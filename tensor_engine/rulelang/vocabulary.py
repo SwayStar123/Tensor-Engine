@@ -139,9 +139,8 @@ def _gradient_coherence(env):
 
 def _across_effective_count(env):
     """Cap T^beta by 1/pi: the table mean persists even when the score-value covariance vanishes."""
-    from ..overlap import mean_collision
     effective = rules._effective_count(env.op.attrs["keys"], env.a.value_independence)
-    collision = mean_collision(env.op)
+    collision = dict(env.a.mean_collisions or ()).get(env.op.output.name)
     return effective if collision is None else mono_min([effective, -collision])
 
 

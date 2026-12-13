@@ -723,7 +723,25 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     _, emitted = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     verdicts = _rejections(certificate.check(emitted)[0])
     assert not any("attend reads init coherence" in v for v in verdicts)
-    assert any("attend reads across overlap" in v for v in verdicts)
+
+
+@needs_core
+def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
+    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
+    of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
+    across overlap; a softmax whose carry is undeclared, or two maps sharing one parameter, bring the refusal back."""
+    lines = plants._attention().text.split("\n")
+
+    def refused(edited):
+        report = plants._checked(edited, frozenset(), rebound=True, of=plants._attention)
+        return any("attend reads across overlap" in v for v in _rejections(report))
+
+    def edit(pattern, old, new):
+        return [line.replace(old, new) if line.startswith("op ") and pattern in line else line for line in lines]
+
+    assert not refused(lines)
+    assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
+    assert refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
 
 
 @needs_core

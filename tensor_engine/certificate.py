@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import core, measurable, primitives, rules, solve
+from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .desiderata import lazy_along
@@ -103,6 +103,33 @@ def _param_sums(op) -> bool:
             and not primitives.of(op).count_dims(op))
 
 
+def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
+    """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
+    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
+    parameter a sign-symmetric draw and every coordinate it sums over parameter-indexed, its slice facts and its
+    overlap carries."""
+    stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
+    return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
+            "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
+            "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
+            "psum": "1" if op.param is not None and _param_sums(op) else "0",
+            "odd": ";".join("p" if i == PARAM else str(i) for i in measurable.init_odd_slots(op)) or "-",
+            "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
+                              for k, src in measurable.slice_carries(op)) or "-",
+            "sums": "?" if (sums := rules.summed_slots(op)) is None else
+                    ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
+            "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
+            "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
+            **overlap.fields(op, enc)}
+
+
+def stream_lines(graph) -> list[str]:
+    """The repeated blocks (`stream` lines): start, output, local parameters and ops."""
+    return [f"stream {token(name)} {token(block.output.name)} "
+            f"{';'.join(token(p) for p in sorted(local_sources(graph, block))) or '-'} "
+            f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
@@ -113,9 +140,11 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
     core's init-coherence decision, `Core/Coherence.lean`), the slots it is odd in at init, the input axes or parameter
     each output axis carries a slice of (in coordinate classes of what size, or regrouped) and its summed coordinates'
     input slots (`measurable.init_odd_slots`, `measurable.slice_carries`, `measurable.slice_blocks`,
-    `measurable.slice_regroups`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), whether it adds its
-    inputs with constant weights (`Primitive.sums_operands`, no parameter) or its parameter (`adds_param`): an exact
-    scale through it, and what the core's update-attainment decision reads
+    `measurable.slice_regroups`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), what the core's
+    score-value overlap decision reads (`overlap.fields`: each input's declared carry, a lookup's collision exponent, the
+    dense inputs of fixed size, a norm's output sizes; `Core/Overlap.lean`), whether it adds its inputs with constant
+    weights (`Primitive.sums_operands`, no parameter) or its parameter (`adds_param`): an exact scale through it, and
+    what the core's update-attainment decision reads
     (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
     own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
@@ -126,27 +155,15 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
-        stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
-        head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
-                "reads": ";".join(token(t.name) for t in reads) or "-",
+        head = {"reads": ";".join(token(t.name) for t in reads) or "-",
                 "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
-                "out": token(op.output.name),
-                "stream": "-" if stream is None else token(stream), "factor": factor,
-                "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
+                "factor": factor, "budget": enc(solve._own_budget(op, maps)),
+                "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
-                "zero": "1" if zeros[op.output.name] else "0",
-                "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
-                "psum": "1" if op.param is not None and _param_sums(op) else "0",
-                "odd": ";".join("p" if i == PARAM else str(i) for i in measurable.init_odd_slots(op)) or "-",
-                "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
-                                  for k, src in measurable.slice_carries(op)) or "-",
-                "sums": "?" if (sums := rules.summed_slots(op)) is None else
-                        ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
-                "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
-                "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
+                **node_fields(graph, op, zeros[op.output.name], enc),
                 "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param
                            else "0",
                 "loss": "1" if op.output.name in losses else "0",
@@ -157,12 +174,22 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
                 "live": "1" if op.output.name in live_uses else "0"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
-    for name, block in blocks(graph).items():
-        local = ";".join(token(p) for p in sorted(local_sources(graph, block))) or "-"
-        members = ";".join(token(op.output.name) for op in block.ops)
-        lines.append(f"stream {token(name)} {token(block.output.name)} {local} {members}")
+    lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
+
+
+def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
+    """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
+    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
+    blocks, and a `sigma` variable for every other parameter."""
+    zero, zeros = zero_at_init(graph, zero)
+    lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
+        **node_fields(graph, op, zeros[op.output.name]),
+        "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
+    lines += stream_lines(graph)
+    kept = [p for p in graph.params if p not in zero]
+    return lines + [f"var {i} sigma {token(p)}" for i, p in enumerate(kept)]
 
 
 def digest(lines: list[str]) -> str:

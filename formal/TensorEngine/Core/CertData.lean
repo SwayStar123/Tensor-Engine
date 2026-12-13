@@ -6,6 +6,7 @@ import TensorEngine.Core.Coherence
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
+import TensorEngine.Core.Overlap
 import TensorEngine.Core.Rank
 import TensorEngine.Generated.Rests
 
@@ -53,6 +54,7 @@ structure GOp where
   blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
+  overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
@@ -88,6 +90,7 @@ structure Cert where
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
+  overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
@@ -217,6 +220,12 @@ def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 
+/-- The op as read by the overlap decision. -/
+def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, g.overlap⟩
+
+/-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
+def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
+
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. -/
 def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool := c.coreCoherent j && !c.exact.getD j false
 
@@ -268,7 +277,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let f := callFields c g call factor (own.getD global)
   let n := Protocol.str f "pname" "_"
   pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
-                coherent := c.coreCoherent call.op, floorPremised := c.floorPremised g f })
+                coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
+                floorPremised := c.floorPremised g f })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
 structure RegimeRead where
@@ -536,12 +546,38 @@ private def carries (s : String) : Except String (List (Nat × Option (Nat × Na
 private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
   if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
 
+/-- `S`, `L`, `R`, `W`, `V` (same, lookup, rows, weights, values), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
+    input axis or `_`), `_` undeclared. -/
+private def roleOf (s : String) : Except String (Option Overlap.Role) :=
+  match s.splitOn ":" with
+  | ["_"] => pure none
+  | ["S"] => pure (some .same)
+  | ["L"] => pure (some .lookup)
+  | ["R"] => pure (some .rows)
+  | ["W"] => pure (some .weights)
+  | ["V"] => pure (some .values)
+  | ["N", ax] => do pure (some (.norm (← nats ax)))
+  | ["Q", ax] => do pure (some (.queries (← nats ax)))
+  | ["K", ax] => do pure (some (.keys (← nats ax)))
+  | ["M", ax, kept] => do
+    let kept ← if kept == "-" then pure [] else (kept.splitOn ",").mapM fun k => if k == "_" then pure none else some <$> nat k
+    pure (some (.map (← nats ax) kept))
+  | _ => throw s!"bad overlap carry {s}"
+
+private def overlapData (f : Protocol.Fields) : Except String Overlap.Data := do
+  pure { roles := ← (items (Protocol.str f "ov" "-")).mapM roleOf,
+         collision := ← match Protocol.str f "ovc" "_" with
+           | "_" => pure none
+           | m => some <$> Protocol.parseMono m,
+         fixed := (items (Protocol.str f "ovf" "-")).map (· == "1"),
+         sizes := ← (items (Protocol.str f "ovs" "-")).mapM Protocol.parseMono }
+
 private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- addends=0|1 loss=0|1
+    blocks=k.b;..|- regroup=k;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
@@ -567,12 +603,13 @@ def gop (tokens : List String) : Except String GOp := do
          carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
          blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
-         addends := Protocol.str f "addends" "0" == "1",
+         addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "loss", "sends", "csum", "osum", "live",
+           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "ov", "ovc", "ovf", "ovs",
+           "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -629,6 +666,7 @@ def parse (text : String) : Except String Cert := do
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr }
+  let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps }
 
 end TensorEngine.Core.Cert
