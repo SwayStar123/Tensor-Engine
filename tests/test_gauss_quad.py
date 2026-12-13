@@ -373,12 +373,13 @@ def test_derivative_programs_match_the_declared_derivatives(fn):
 
 def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative():
     """Each rule of `Program.derivative` against mpmath's numerical derivative of the program, on a program using
-    abs, sign, neg, inv, -, * and sq. Differentiating with respect to another slot holds var fixed."""
+    abs, neg, inv, -, * and sq (a sign of a varying slot has none: `NoWeakDerivative`). Differentiating with respect
+    to another slot holds var fixed."""
     b = Program()
     x = b.var()
     t = b.add(x, b.rat(2))
     smooth = b.sub(b.mul(b.neg(b.inv(t)), b.sq(x)), b.sqrt(t))
-    out = b.add(smooth, b.add(b.abs(x), b.sign(x)))
+    out = b.add(smooth, b.abs(x))
     slope = b.derivative(out, x)
     y = b.scaled(3, x)
     inner = b.derivative(b.sin(y), y)
