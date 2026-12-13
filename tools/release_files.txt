@@ -4697,6 +4697,7 @@ tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
 tests/primchecked.py
+tests/primitive_hooks.json
 tests/primitive_leaks.py
 tests/propagation_cases.py
 tests/propagation_prereg_shared.py
@@ -5054,6 +5055,7 @@ tests/test_primcheck_coverage_b.py
 tests/test_primcheck_coverage_c.py
 tests/test_primcheck_coverage_d.py
 tests/test_primchecked.py
+tests/test_primitive_hooks.py
 tests/test_primitive_isolation.py
 tests/test_primitives.py
 tests/test_probes.py
