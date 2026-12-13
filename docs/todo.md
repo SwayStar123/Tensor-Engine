@@ -126,6 +126,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
+  - **O33 Credit follows certification (scan 2026-12-13).** No Lean proof feeds `Core/Cert`: rows check premises are
+    stated, never that the claim is proved; 187 claims read, 50 credited. A row requires its claim's Lean credit;
+    the 137 demoted read claims become targets.
+  - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
+    the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
+    instances; kinds' limits derived from `master`. Research plan first.
+  - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
+    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+  - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
+    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
+  - **O37 Verification scales with the change.** Suite 17.6k -> 96.3k test-seconds in six weeks (+11% tests); ~720
+    master re-merges vs 174 landed in 3.5 days; whole-engine stamps (seed designs, quad table, derive cache) stale on
+    every merge; `Generated/` rewritten in 68 commits since 12-01. Change-based test selection, per-input stamps, a
+    serialised landing tool.
+  - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
+    new hook names; per-kind logic goes into the Defn.
+  - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
+    derivation; 55 numbered RuleCheck batch files (8.1k) by one rulelang soundness proof.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
@@ -409,6 +427,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory
   (per-token sigma) and a within-sequence centred covariance of the selected tokens from the exposure law, e.g.
@@ -685,6 +704,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The transient referee's H7: mixed coherence states between the brackets (box them or state it).
   - Inputs: ε_norm at width-small staircase inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated ones as N2.
   - Boxes: forward rules', one in another stream feeding a divergence; init-order attainment past the rows.
+  - Raised corners (`onset._lower_corners`): the gate is ids-only; a fixed dense input (Model D's h) keeps the init
+    corner, sound but possibly over-read.
   - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form;
     `solve.forward_premises` still states the concat premises the derivation decided (#694's ``decided``).
   - The box read runs in the aligned bracket only (`_recurrence`'s ``low``); the unaligned one, which
