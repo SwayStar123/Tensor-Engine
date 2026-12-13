@@ -9,7 +9,7 @@ noncomputable section
 namespace TensorEngine.WidthRegion
 
 /-- A Borel function of polynomial growth. -/
-def PolyBdd (f : ℝ → ℝ) : Prop := Measurable f ∧ ∃ C : ℝ, ∃ p : ℕ, ∀ t, |f t| ≤ C * (1 + |t|) ^ p
+def PolyBdd (f : ℝ → ℝ) : Prop := Measurable f ∧ ∃ C : ℝ, ∃ p : ℕ, ∀ t, |f t| ≤ C * (1 + |t| ^ p)
 
 /-- The moving centre of the class-b average at ratio γ = √(a/b): E v(γ E[Z h(Z)] + √(E h(Z)²) G). -/
 def centre (h v : ℝ → ℝ) (γ : ℝ) : ℝ :=
