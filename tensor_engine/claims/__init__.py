@@ -127,6 +127,9 @@ from . import dyck_region
 from . import width_region
 from . import zero_pivot_exec
 from . import zero_pivot_nogo
+from . import dyck_converse
+from . import dyck_tower
+from . import dyck_tracking
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -265,6 +268,22 @@ from .width_region import TWO_USE_WIDTH_REGION as TWO_USE_WIDTH_REGION
 from .zero_pivot_exec import BOREL_FEEDBACK_EXEC_IFF as BOREL_FEEDBACK_EXEC_IFF
 from .zero_pivot_nogo import (BOREL_FEEDBACK_SUPPORT as BOREL_FEEDBACK_SUPPORT,
                               ZERO_PIVOT_NO_PROGRAM_IFF as ZERO_PIVOT_NO_PROGRAM_IFF)
+from .dyck_converse import (
+    VARDIM_STEIN_DOWNSTREAM_CONVERSE as VARDIM_STEIN_DOWNSTREAM_CONVERSE,
+    VARDIM_STEIN_INNER_CONVERSE as VARDIM_STEIN_INNER_CONVERSE,
+    VARDIM_STEIN_INNER_VARIANCE as VARDIM_STEIN_INNER_VARIANCE,
+    VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
+from .dyck_tower import *  # noqa: F401,F403
+from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
+                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
+                            DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
+                            DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
+                            DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
+                            DYCK_PROJECTED_VARIANCE as DYCK_PROJECTED_VARIANCE,
+                            DYCK_REGION_UNBOUNDED_WITNESS as DYCK_REGION_UNBOUNDED_WITNESS,
+                            DYCK_SCHEDULE_AS as DYCK_SCHEDULE_AS,
+                            DYCK_SOURCE_OBSTRUCTION as DYCK_SOURCE_OBSTRUCTION,
+                            VARDIM_DYCK_MOMENT_FREE_RATE as VARDIM_DYCK_MOMENT_FREE_RATE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -287,7 +306,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
                              vardim_modes, vardim_stretched, char_support, dyck_region, width_region, zero_pivot_exec,
-                             zero_pivot_nogo)}
+                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

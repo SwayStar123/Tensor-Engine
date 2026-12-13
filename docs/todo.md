@@ -94,7 +94,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 9 of 355 (`tools/cert_whatif.py --strict`).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 11 of 355 (`tools/cert_whatif.py --strict`; 15 before rows
+  required their claims' Lean credit, O33).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -104,7 +105,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
-  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
   stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
@@ -158,9 +159,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
-  - **O33 Credit follows certification (scan 2026-12-13).** No Lean proof feeds `Core/Cert`: rows check premises are
-    stated, never that the claim is proved; 187 claims read, 50 credited. A row requires its claim's Lean credit;
-    the 137 demoted read claims become targets.
+  - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
+    Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
+    carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
+    names); link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (the 4
+    coefficients lost), blocked while the gradient path reads `linear_backward_random` under a `random backward
+    independence` the engine decides failed (every update then unattained, strict 0); retire `credit.BRIDGES` /
+    `Rule.verification`'s separate "conditional" kind for the core's verdict; prove the credit targets
+    (`tools/cert_whatif.py`) in their order.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
@@ -332,9 +338,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
-    E tr(JCJC) certified by P471 + P475, implemented at 4e00843; the value / output readings need E pᵀCp, W_in
-    mixed-level Gram moments: P476). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
+    way past), ρ near 1 at RMS ≥ 2. The pool's shared-Gram stream at logit RMS > 0 is certified
+    (`gram_softmax`: P476's reduction, P475's certificate; m ≤ 16, chain widths 4..64, ≤ 3 widths, RMS ≤ 4); open:
+    the overlap's two channel halves (C4); the loss gradient's target mean through activations and the pool (needs
+    the input covariance's second moment there; lerp's and sink_softmax's `population_gradient` still read the
+    isotropic sigma_J^2 linearisation, not `Population`; findings 2026-12-13); W_z's coupled gradient's entry kurtosis
+    (6.0-6.7: about 10 points of Adam's W_z 1.09-1.14; the rest open, inside an inherited 12 % allowance). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
     T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; copied streams' column defect is an absolute bound read as a zero step under
     sub-damping degree ≥ 1 (`sinkhorn_defect`, refereed). Open: other n, larger RMS, both procedures' accept decisions
     in the verified core (`sinkhorn_defect` is Python arb). Open: score RMS > 48

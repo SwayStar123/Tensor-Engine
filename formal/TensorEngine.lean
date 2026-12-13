@@ -129,6 +129,9 @@ import TensorEngine.Axioms.DyckRegion
 import TensorEngine.Axioms.WidthRegion
 import TensorEngine.Axioms.ZeroPivotExec
 import TensorEngine.Axioms.ZeroPivotNoGo
+import TensorEngine.Axioms.DyckConverse
+import TensorEngine.Axioms.DyckTower
+import TensorEngine.Axioms.DyckTracking
 import TensorEngine.Proofs.Core.CreditCheck
 
 #check_credits
