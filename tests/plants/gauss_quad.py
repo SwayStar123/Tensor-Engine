@@ -40,6 +40,12 @@ def _answered(reply: str, run):
         gauss_quad.parities.__wrapped__.cache_clear()
 
 
+def _fresh_grid(scale):
+    """`translated_grid` at level 0, computed afresh."""
+    gauss_quad.translated_grid.cache_clear()
+    return gauss_quad.translated_grid(scale, 0)
+
+
 def _parities(slot: int):
     return gauss_quad.parities(tuple(_tanh_program(slot).instructions), (1,))
 
@@ -108,8 +114,7 @@ def _missing_core():
 
 
 PLANTS = {
-    "tensor_engine.gauss_quad:translated_grid": Plant(lambda: gauss_quad.translated_grid(0, 0),
-                                                      lambda: gauss_quad.translated_grid(1., 0),
+    "tensor_engine.gauss_quad:translated_grid": Plant(lambda: _fresh_grid(0), lambda: _fresh_grid(1.),
                                                       raises=DerivationError),
     "tensor_engine.gauss_quad:nested": (
         Plant(_missing_core, _nested, raises=DerivationError, core=True),
