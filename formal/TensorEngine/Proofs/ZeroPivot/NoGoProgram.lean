@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.ZeroPivot.NoGoDecode
 import TensorEngine.Proofs.ZeroPivot.NoGoTransfer
+import TensorEngine.Proofs.BorelFeedback.G4
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
@@ -161,5 +162,46 @@ lemma nogo_standing (hc : c < 2) (hgm : Measurable fun p : ℝ × ℝ × ℝ => 
       exact ⟨code_borel.comp ((measurable_eg 2 c).comp measurable_fst), ⟨1, 0, fun u => by
         have h := code_bounded (eg u c)
         simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩⟩
+
+lemma nogo_same_two : (nogo c g).same 2 = ∅ :=
+  (nogo_retained_empty (c := c) (g := g) (b := 2) le_rfl rfl 1 _ _).1
+
+lemma nogo_pivot (hc : c < 2) (hg0 : ∀ u t₁, g u 0 t₁ = 0) :
+    (nogo c g).pivot 0 = 1 ∧ (nogo c g).pivot 1 = 1 ∧ (nogo c g).pivot 2 = 0 := by
+  refine ⟨pivot_zero_of_const_one _ (nogo_freeze_early (by omega)), ?_, ?_⟩
+  · have hν : IsProbabilityMeasure ((nogo c g).pop 1).law := by
+      rw [nogo_pop_one]
+      exact Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+    obtain ⟨h1, -⟩ := nogo_retained_empty (c := c) (g := g) (b := 1) (by omega) rfl 1 (nogo c g).freeze
+      ((nogo c g).pop 1).law
+    simp [Program.pivot, qStar, Programs.Measurable.resStar, Program.same, h1, Programs.inp,
+      nogo_freeze_early (c := c) (g := g) (show 1 < 2 by omega)]
+  · obtain ⟨h1, -⟩ := nogo_retained_empty (c := c) (g := g) (b := 2) le_rfl rfl 1 (nogo c g).freeze
+      ((nogo c g).pop 2).law
+    simp [Program.pivot, qStar, Programs.Measurable.resStar, h1, Programs.inp,
+      nogo_freeze_two hc hg0]
+
+/-- A parameter-dominated Borel function is `H1` at a parameter where the dominating coordinate vanishes. -/
+lemma h1_of_bound_coord {d l : ℕ} (ν : Measure (Row d)) [IsProbabilityMeasure ν] (θ : Row l) (i : Fin l)
+    (hθ : θ i = 0) {F : Row d × Row l → ℝ} (hm : Measurable F) (hb : ∀ x, |F x| ≤ |x.2 i|) :
+    H1 ν θ F := by
+  have hnorm (t : Row l) : |t i| ≤ ‖t - θ‖ := by
+    simpa only [Pi.sub_apply, hθ, sub_zero, Real.norm_eq_abs] using norm_le_pi_norm (t - θ) i
+  have hF0 (u : Row d) : F (u, θ) = 0 := by
+    have h := hb (u, θ)
+    simp only [hθ, abs_zero] at h
+    exact abs_nonpos_iff.1 h
+  refine ⟨⟨hm, 1, zero_lt_one, 1, 0, fun u t ht => ?_⟩,
+    1, (fun r _ => r), ⟨zero_lt_one, ⟨1, 0, ?_⟩, ?_, ?_⟩, ∅, MeasurableSet.empty, measure_empty, ?_⟩
+  · simpa using (hb (u, t)).trans ((hnorm t).trans ht)
+  · intro r hr hrs
+    exact ⟨measurable_const, fun u => ⟨hr.le, by simpa using hrs⟩⟩
+  · intro r _ _
+    exact integrable_const r
+  · simp only [integral_const, probReal_univ, one_smul]
+    exact tendsto_id.mono_left nhdsWithin_le_nhds
+  · intro r _ _ u _ t ht
+    rw [hF0 u, sub_zero]
+    exact (hb (u, t)).trans ((hnorm t).trans ht)
 
 end TensorEngine.BorelFeedback
