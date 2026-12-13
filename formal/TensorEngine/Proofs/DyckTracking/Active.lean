@@ -1,5 +1,7 @@
 /- Exact simple-use regression on active rows, including a zero input in either orientation. -/
-import TensorEngine.Proofs.DyckTracking.Tracking
+import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.VardimReal.Coupling
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -8,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
-open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
+open BorelFeedback Programs Programs.Measurable
 
 open Matrix GenX
 

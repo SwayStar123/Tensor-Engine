@@ -1,6 +1,6 @@
 /- Projected fluctuations around the row-specific conditional means on an active output window. -/
-import TensorEngine.Proofs.DyckTracking.Menu
 import TensorEngine.Proofs.DyckTracking.Band
+import TensorEngine.Proofs.DyckTracking.Projected
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -13,7 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 open Matrix
 local notation "γ" => gaussianReal 0 1

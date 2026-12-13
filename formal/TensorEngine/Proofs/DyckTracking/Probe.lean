@@ -1,5 +1,6 @@
 /- A four-adic family of normalised kernel differences; the rectangle depends on the profile and tolerance. -/
 import TensorEngine.Proofs.DyckTracking.Movement
+import TensorEngine.Proofs.DyckTracking.Ordinary
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -12,7 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 variable (b : Band U K R k t) {i : Region U K R} {A δ : ℝ} {w : ℕ → ℝ} {p : ℕ}
   {f : Row (k+1) → ℝ} {z z' : Point}

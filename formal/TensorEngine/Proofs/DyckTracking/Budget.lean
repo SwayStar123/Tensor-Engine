@@ -12,7 +12,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 variable {j : ℕ} {W : ℝ} {w : ℕ → ℝ}
 

@@ -1,5 +1,7 @@
 /- Relative oscillation of kernel increments inside the rectangle of empirically attainable coefficients. -/
 import TensorEngine.Proofs.DyckTracking.Convolve
+import TensorEngine.Proofs.DyckTracking.Increment
+import TensorEngine.Proofs.DyckTracking.Noise
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -8,11 +10,9 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
-open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
+open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
-local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 variable (b : Band U K R k t) {i : Region U K R} {A a a' s s' δ : ℝ} {w : ℕ → ℝ} {p : ℕ}
   {f : Row (k+1) → ℝ}

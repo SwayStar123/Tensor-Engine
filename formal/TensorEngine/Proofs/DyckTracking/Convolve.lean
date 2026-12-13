@@ -1,7 +1,7 @@
 /- Split off a fixed positive noise variance. The remaining small mean increment and the change of
    scale now pass through a single additional Gaussian transition with baseline mean zero. -/
-import TensorEngine.Proofs.DyckTracking.Increment
-import TensorEngine.Proofs.DyckTracking.Opening
+import TensorEngine.Proofs.DyckTracking.Kernel
+import TensorEngine.Proofs.Programs.Measurable.ProductIneq
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -10,11 +10,9 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
-open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
+open BorelFeedback Programs Programs.Measurable
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
-local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
+variable {k : ℕ}
 
 open scoped Convolution
 

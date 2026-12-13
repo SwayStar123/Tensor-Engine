@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.DyckTracking.Menu
 import TensorEngine.Proofs.DyckTracking.Noise
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -11,7 +12,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 variable (H : Step U K R k t) (b : Band U K R k t)
   {I : Type} [Countable I] {v : I → ℕ} {p : ℕ} {A ε : ℝ}

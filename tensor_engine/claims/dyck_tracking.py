@@ -5,7 +5,6 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Backward",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.Theorem",

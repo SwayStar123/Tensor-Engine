@@ -1,5 +1,5 @@
 /- Unaffected classes and identically null pivots have the same deterministic reduction. -/
-import TensorEngine.Proofs.DyckTracking.Advance
+import TensorEngine.Proofs.DyckTracking.Band
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

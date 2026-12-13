@@ -1,5 +1,6 @@
 /- One link records either the opening instruction of a return, or k itself at a fresh use. -/
 import TensorEngine.Proofs.DyckTracking.Active
+import TensorEngine.Proofs.DyckTracking.Tracking
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

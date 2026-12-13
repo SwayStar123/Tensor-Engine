@@ -1,4 +1,5 @@
 /- Ordinary averages: a fixed population kernel plus an unweighted smoothing error. -/
+import TensorEngine.Proofs.DyckTracking.Advance
 import TensorEngine.Proofs.DyckTracking.Skip
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -12,7 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 variable {I : Type} [Countable I] {v : I → ℕ} {p : ℕ} {A : ℝ} {w : ℕ → ℝ} {f : Row (k+1) → ℝ}
 

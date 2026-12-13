@@ -1,4 +1,5 @@
 /- A common Gaussian reference for each positive one-dimensional section propagates exact null relations. -/
+import TensorEngine.Proofs.DyckTracking.Noise
 import TensorEngine.Proofs.DyckTracking.Skip
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -12,7 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 local notation "γ" => gaussianReal 0 1
 

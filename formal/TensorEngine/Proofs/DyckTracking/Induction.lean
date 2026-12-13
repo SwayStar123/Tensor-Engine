@@ -13,7 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 private lemma tracks_empty (U : Usage C M) (K : ℕ) (R : ℝ) : Tracks U K R 0 := by
   have he (i : Region U K R) : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl

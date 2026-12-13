@@ -1,6 +1,7 @@
 /- Simultaneous control of the signed empirical response over the rectangle of admissible shifts and scales. -/
-import TensorEngine.Proofs.DyckTracking.Probe
 import TensorEngine.Proofs.DyckTracking.Budget
+import TensorEngine.Proofs.DyckTracking.Opening
+import TensorEngine.Proofs.DyckTracking.Probe
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -13,7 +14,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
-local notation "inC" => U.skeleton.inputClass k
 
 variable (H : Step U K R k t) (b : Band U K R k t) {j : ℕ}
     (hj : j < k) (ha : U.skeleton.outputClass j = U.skeleton.outputClass k) (h0 : U.partners j = ∅)
