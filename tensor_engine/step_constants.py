@@ -39,8 +39,10 @@ covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; ra
 use; the steps without a closed form over the law, `drawn_step`, are the executed steps on that draw, whose Gaussian
 entries miss non-Gaussian signals such as the readout's); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
-by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
-everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
+by default uniform tokens and targets independent of the inputs, so the batch gradient's population part is its target mean
+p - 1/V, zero at vanishing logits; at random logits it follows each use's input and sums coherently over the uses,
+derived on Gaussian maps of a dense input (`Population`), else dropped by (2) (`TARGET_MEAN_INDEPENDENCE`; a coupled
+gradient refuses, `coupled_population`); a skewed unigram law of the targets gives every use the same logit
 gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
 
 Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
@@ -64,7 +66,7 @@ from scipy.special import gammaln
 
 from . import constants
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
-                          USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
+                          TARGET_MEAN_INDEPENDENCE, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -128,9 +130,35 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Coupling:
     """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
-    energy is ``energy`` times the independent reading's."""
+    energy is ``energy`` times the independent reading's, for the sum of ``paths`` gradient paths carrying it.
+    ``below``: (input, energy, paths) of ``input``'s gradient and the map producing it, then down its chain."""
     input: object
     energy: float
+    below: tuple = ()
+    paths: int = 1
+
+    def passed(self) -> "Coupling | None":
+        """The coupling of the gradient this map's transpose passes to ``input``."""
+        return Coupling(*self.below[0][:2], self.below[1:], self.below[0][2]) if self.below else None
+
+
+@dataclass(frozen=True)
+class Population:
+    """The loss gradient's target mean at ``tensor``, through a Jacobian J to the logits that no input moves: E dL/dt =
+    ``slope`` J^T M J t (M = I - 11^T / V for a cross-entropy, I for a squared error; ``slope``: the target mean's
+    slope in the logits times the loss's seed over its rows, `_loss_read`);
+    ``square`` and ``trace``: E (tr A)^2 and E tr A^2 of A = J^T M J over the init."""
+    tensor: object
+    square: float
+    trace: float
+    slope: float
+
+    def passed(self, to, std: float, fan_in: float) -> "Population":
+        """A's moments at ``to`` through a fresh Gaussian map of entry std ``std`` from ``fan_in`` inputs
+        (A' = W^T A W; Wick's theorem)."""
+        s4, n = std ** 4, fan_in
+        return Population(to, s4 * (n * n * self.square + 2 * n * self.trace),
+                          s4 * (n * self.square + n * (n + 1) * self.trace), self.slope)
 
 
 @dataclass(frozen=True)
@@ -235,6 +263,11 @@ class Stat:
     removed: tuple | None = field(default=None, compare=False, repr=False)
     # backward signals only: its correlation with the input of the linear map producing its tensor; None: independent
     coupled: Coupling | None = field(default=None, compare=False, repr=False)
+    # backward signals only: its target mean (`Population`; None: not derived)
+    population: Population | None = field(default=None, compare=False, repr=False)
+    # forward tensors only: (E (tr S)^2, E tr S^2) / (E tr S)^2 of its per-use covariance S over the data given the
+    # weights, for a dense input and Gaussian maps of it (`gaussian_input.covariance_moments`); None: not derived
+    covariance: tuple[float, float] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self, key_source):
         if key_source is not None and self.key_uses is not None:
@@ -326,7 +359,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
     recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
     (`haar_inv_width`), else Gaussian."""
-    # the map's input gradient: coupling is read at uniform weights only, W_z zero there
+    # the map's input gradient: a coupling it carries is the caller's to pass (`Coupling.passed`)
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
                                         along=INDEPENDENT, profile=None, coupled=None, **UNPROJECTED))
     if fan_in is None:
@@ -668,6 +701,9 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
+    # mean_sd is the target mean's coherent sum over the uses (`Population`), a matrix of rank at most the classes', not
+    # i.i.d. entries: read entrywise only (`coherent_mean`)
+    low_rank: bool = False
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
@@ -759,6 +795,32 @@ def population_gradient(g: Stat, energy_derivative: float, multiplier: float) ->
     return multiplier * sigma2 * energy_derivative / rows
 
 
+def coupled_population(name: str, ceiling: float, kurtosis: float, uses: float) -> None:
+    """A gradient coupled to its input (`Stat.coupled`) derives that coupling for the loss gradient's target noise
+    only. Its target mean m (p - 1/V at random logits, 2 y for a squared error) is coupled to the same input x through
+    the logits z and sums coherently over the ``uses``, which is not derived. By Cauchy-Schwarz over the pairs that
+    part is at most (K - 1) E|m|^2|x|^2 / (E|g|^2 E|x|^2) of the independent reading's energy, the Jacobian's energy
+    per unit loss gradient read as the engine reads it; with |m|^2 <= c |z|^2 (c = 1/4: the softmax is 1/2-Lipschitz;
+    4 for 2 y) and a row's E|.|^4 / (E|.|^2)^2 at most its entries' kurtosis (Cauchy-Schwarz), E|m|^2|x|^2 <= c E|z|^2
+    E|x|^2 sqrt(kurt_z kurt_x): ``ceiling`` is c E|z|^2 / E|g|^2, ``kurtosis`` kurt_z kurt_x. Refused where the bound
+    exceeds `ENCLOSURE_TOLERANCE`. The kurtoses are the engine's predicted ones (the pool's logits read 3, measured
+    4.98) and the Jacobian's independence is the engine's reading: a bound conditional on both, not certified."""
+    bound = (uses - 1) * ceiling * math.sqrt(kurtosis)
+    if bound > ENCLOSURE_TOLERANCE:
+        raise FirstStepRefused(f"{name}: a gradient coupled to its input whose loss gradient's target mean, summed "
+                               f"coherently over {uses:g} uses, is not derived and may reach {bound:.3g} of its "
+                               "energy")
+
+
+def coherent_mean(name: str, spread: float, low_rank: bool, entrywise: bool) -> None:
+    """A spread of the target mean that is a low-rank coherent sum (`GradientLaw.low_rank`) is read per entry; a step
+    that is not entrywise (spectral maps, draws, row and column blocks) reads its draw's i.i.d. entries, so it is
+    refused there."""
+    if spread and low_rank and not entrywise:
+        raise FirstStepRefused(f"{name}: the loss gradient's target mean sums coherently over the uses into a matrix "
+                               "of rank at most the classes', which a step that is not entrywise does not read")
+
+
 # the widest enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint of: its
 # error at most 5%, a policy at a third of the 15% model error sign gains are judged by; wider ones refuse
 ENCLOSURE_TOLERANCE = 0.05
@@ -799,7 +861,9 @@ def expected_l1(law: GradientLaw) -> float:
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input; a lookup's inputs are
-    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
+    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`). With a population
+    mean or spread every entry is read as a Gaussian of that mean and of the noise's and spread's variance (a folded
+    Gaussian; `TARGET_MEAN_COHERENCE`), not as the scale mixture."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
@@ -882,6 +946,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    covariance: tuple[float, float] | None = None   # its output's `Stat.covariance`
 
 
 @dataclass
@@ -1320,7 +1385,8 @@ def drawn_action(law: GradientLaw, transform, betas) -> float:
 class LossRead:
     """One loss input's cotangent at the shape: its objective law, classes V, ``rows`` K (batch x its positions: the mean
     loss's divisor), objective ``seed`` (`objectives.at_shape`), the gradient's mean square per logit and use ``ms``, and
-    ``energy`` E |p - onehot|^2 of one use before the mean's normalisation (`_loss_stat`)."""
+    ``energy`` E |p - onehot|^2 of one use before the mean's normalisation (`_loss_stat`); whether its ``target_mean``
+    is non-zero, its ``ceiling`` c E|z|^2 / E|g|^2 at the logits z (`coupled_population`) and their kurtosis."""
     name: str
     law: str
     classes: int
@@ -1328,6 +1394,9 @@ class LossRead:
     seed: float
     ms: float
     energy: float
+    target_mean: bool = False
+    ceiling: float = 0.0
+    logit_kurt: float = 3.0
 
 
 @dataclass(frozen=True)
@@ -1802,9 +1871,19 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 unit = single.ms * single.classes
                 jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / unit if unit else 0.0
                 moment = logit_moment(g, single.classes)
-            if law.delta.coupled is not None and not transform.entrywise:
-                raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
-                                       f"{transform.name}: its coherent part's spectrum is not derived, only its energy")
+            coherent_mean(op.param.name, law.mean_sd, law.low_rank, transform.entrywise)
+            if any(read.target_mean for read in losses) and not (law.mean or law.mean_sd):
+                sc.state(TARGET_MEAN_INDEPENDENCE)
+            if law.delta.coupled is not None:
+                if not transform.entrywise:
+                    raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
+                                           f"{transform.name}: its coherent part's spectrum is not derived, only its "
+                                           "energy")
+                if single is None:
+                    raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) from "
+                                           f"the loss inputs {[read.name for read in losses]}: its target mean's "
+                                           "bound reads one loss's logits")
+                coupled_population(op.param.name, single.ceiling, single.logit_kurt * law.x.kurt, law.uses)
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   moment if g.mixed else 1.0, g.mixed and g.inv_width > 0.0,
@@ -1820,21 +1899,34 @@ def _loss_read(graph, t, law: str, logit_stat: Stat, sc: StepContext, data: Data
     rows = sc.batch * sc.extent(logit_stat)
     seed = objective_at_shape(graph, t, classes, rows // sc.batch, sc.batch)
     per = rows / seed
-    if law == "mse":
+    mse = law == "mse"
+    if mse:
         sc.state(data.mse_targets())
         raw = 4 * (logit_stat.rms ** 2 + data.gaussian_target_rms ** 2)      # E (2 (y - t))^2 per entry
 
-        def loss_stat(uses):
+        def cotangent(uses):
             return _mse_stat(raw / per ** 2, per, logit_stat, data.gaussian_target_rms, uses)
     else:
         raw = constants.cross_entropy_gradient_ms(classes, logit_stat.rms)
 
-        def loss_stat(uses):
+        def cotangent(uses):
             # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p
             return _loss_stat(classes, raw / per ** 2, per, logit_stat.positions,
                               None if uses is None else data.targets, classes * raw,
                               None if uses is None else logit_stat, uses)
-    return LossRead(t.name, law, classes, rows, seed, raw / per ** 2, classes * raw), loss_stat
+    # the target mean's energy: p - 1/V (E |p|^2 - 1/V of E |p - onehot|^2), 2 y (ms(y)); its slope in the logits:
+    # 2, or E[diag p - p p^T] = (1 - E |p|^2) / (V - 1) (I - 11^T / V) (Stein's lemma)
+    follow = logit_stat.rms ** 2 if mse else max(classes * raw - 1 + 1 / classes, 0.0)
+    slope = 2.0 if mse else (1 - follow - 1 / classes) / (classes - 1) if classes > 1 else 0.0
+    centred = classes - (0 if mse else 1)
+    population = Population(t, centred ** 2, centred, slope / per)
+
+    def loss_stat(uses):
+        """Its cotangent at the logits' uses ``uses``, with its target mean (None: i.i.d., without)."""
+        return cotangent(None) if uses is None else replace(cotangent(uses), population=population)
+    ceiling = logit_stat.rms ** 2 / (raw / 4 if mse else 4 * raw) if raw else 0.0
+    return LossRead(t.name, law, classes, rows, seed, raw / per ** 2, classes * raw, follow > 0, ceiling,
+                    logit_stat.kurt), loss_stat
 
 
 SUB_DAMPING_RESOLUTION = float(np.finfo(float).eps)     # a step part below it is below a float64 step's resolution
@@ -1915,9 +2007,9 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                    "exist for an op executed at an output scale other than 1")
         original = rule
         rule = replace(rule,
-                       backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
+                       backward=lambda g, r=original, f=factor: r.backward(replace(scaled(g, f), population=None)),
                        gradient=None if original.gradient is None else
-                       lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
+                       lambda g, r=original, f=factor: r.gradient(replace(scaled(g, f), population=None)),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
                        rms=None if rule.rms is None else abs(factor) * rule.rms)
         y = (abs(factor) * y[0], y[1])
@@ -1937,7 +2029,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, **atoms))
+                            row=rule.row, covariance=rule.covariance if factor == 1.0 else None, **atoms))
     return rule, stat
 
 
@@ -2078,7 +2170,7 @@ def _total(parts: list[Stat]) -> Stat:
     average out)."""
     if not parts:
         return Stat(0.0)
-    if len(parts) == 1:
+    if len(parts) == 1 and (parts[0].coupled is None or parts[0].coupled.paths == 1):
         return parts[0]
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
@@ -2090,11 +2182,13 @@ def _total(parts: list[Stat]) -> Stat:
     positions = next(iter(extents), None)
     if total == 0:
         return Stat(0.0, positions=positions)
+    couplings = {p.coupled for p, _ in active}
+    if len(couplings) > 1 or None not in couplings and next(iter(couplings)).paths != len(active):
+        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths "
+                               "(not exactly the paths its coupling sums): their joint law with that input is not "
+                               "derived")
     if len(active) == 1:
         return active[0][0]
-    if any(p.coupled is not None for p, _ in active):
-        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
-                               "their joint law with that input is not derived")
     active_parts, active_energy = zip(*active)
     w = [e / total for e in active_energy]
     uses = None
@@ -2116,7 +2210,8 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
                radial=_merged_radial(active_parts, active_energy, total),
-               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts))
+               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts),
+               coupled=next(iter(couplings)))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out
@@ -2153,7 +2248,9 @@ def _input_stat(t, sc) -> Stat:
     rms, rho = enc.moments(n, None)
     positions = _input_positions(t, sc)
     if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
-        return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if t.encoding == DENSE else None)
+        dense = t.encoding == DENSE
+        return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if dense else None,
+                    covariance=(1.0, 1.0 / n) if dense else None)
     if t.ids is not None:
         rho = across = float((id_law(t, lambda d: sc.ctx.numel((d,)), sc.token_probs, positions) ** 2).sum())
     elif enc.from_ids and sc.token_probs is not None:

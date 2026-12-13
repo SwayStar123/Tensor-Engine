@@ -1011,7 +1011,17 @@ STEP = {
     "tensor_engine.step_constants:_total": guards(sc_module._total, ([Stat(1.0), Stat(1.0)],), [
         ([Stat(1.0, positions=2), Stat(1.0, positions=3)],), ([Stat(1.0, coupled=Coupling(None, 1.4)), Stat(1.0)],),
         ([Stat(1.0, profile=np.ones(2)), Stat(1.0, profile=np.ones(3))],)],
-        (ValueError, FirstStepRefused, ValueError)),
+        (ValueError, FirstStepRefused, ValueError)) + guards(        # one coupling of exactly the paths it sums
+        sc_module._total, ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2))] * 2,), [
+            ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(0.0, coupled=Coupling(None, 1.4, (), 2))],),
+            ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(1.0, coupled=Coupling(None, 1.5, (), 2))],)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:coupled_population": guards(          # (K - 1) ceiling sqrt(kurtosis) against 5%
+        sc_module.coupled_population, ("W", 0.0003, 9.0, 50.0),
+        [("W", 0.0004, 9.0, 50.0), ("W", 0.0003, 16.0, 50.0), ("W", 0.0003, 9.0, 60.0)], FirstStepRefused),
+    "tensor_engine.step_constants:coherent_mean": guards(               # a low-rank mean under a step not entrywise
+        sc_module.coherent_mean, ("W", 0.1, True, True), [("W", 0.1, True, False)], FirstStepRefused)
+    + guards(sc_module.coherent_mean, ("W", 0.1, False, False), [("W", 0.1, True, False)], FirstStepRefused),
     "tensor_engine.step_constants:_total.<locals>.merged": guards(
         sc_module._total, ([Stat(1.0), Stat(1.0)],), [([Stat(1.0, loss_kernel=KERNEL), Stat(1.0)],)]),
     "tensor_engine.step_constants:_merged_along": guards(
