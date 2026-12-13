@@ -78,4 +78,44 @@ lemma region_subpoly {a b : ℕ → ℕ} (hν : Tendsto (fun j => min (a j) (b j
     _ ≤ Real.exp (Real.log ((min (a j) (b j) : ℕ) : ℝ)) := Real.exp_le_exp.2 hlog
     _ = _ := Real.exp_log (by linarith)
 
+
+lemma missA_le_one (a b : ℕ) (f : ℝ → ℝ) (ε : ℝ) : missA a b f ε ≤ 1 := prob_le_one
+
+lemma missB_le_one (a b : ℕ) (h v : ℝ → ℝ) (ε : ℝ) : missB a b h v ε ≤ 1 := prob_le_one
+
+lemma missA_eq {a b : ℕ} (hb : 0 < b) {f : ℝ → ℝ} (hfm : Measurable f) (ε : ℝ) :
+    missA a b f ε = stdPi a {g | ε ≤ |(∑ i, f (g i)) / a - ∫ t, f t ∂gaussianReal 0 1|} := by
+  have hS : MeasurableSet {g : Fin a → ℝ | ε ≤ |(∑ i, f (g i)) / a - ∫ t, f t ∂gaussianReal 0 1|} := by
+    refine measurableSet_le measurable_const (continuous_abs.measurable.comp ?_)
+    have := hfm
+    fun_prop
+  unfold missA
+  rw [← firstUse_law (a := a) hb, Measure.map_apply measurable_firstUse hS]
+  rfl
+
+/-- Class-a tracking is fast without any condition on the widths. -/
+lemma classA_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j) {f : ℝ → ℝ}
+    (hf : PolyBdd f) {ε : ℝ} (hε : 0 < ε) :
+    FastRate (fun j => min (a j) (b j)) (fun j => missA (a j) (b j) f ε) := by
+  obtain ⟨hfm, C, p, hC⟩ := hf
+  refine fastRate_of_eventually (fun j => lt_min (ha j) (hb j)) (fun j => missA_le_one _ _ _ _) fun s => ?_
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · exact ⟨1, 0, zero_le_one, fun j _ => by simpa using missA_le_one (a j) (b j) f ε⟩
+  refine ⟨((4 * (s : ℝ)) ^ (2 * s) * ((2 * C) ^ (2 * s) * 2 ^ (p * (2 * s)) * kap (p * (2 * s)))) /
+    ε ^ (2 * s), 0, ?_, fun j _ => ?_⟩
+  · have := kap_nonneg (p * (2 * s))
+    have := nonneg_of_growth hC
+    positivity
+  rw [missA_eq (hb j) hfm]
+  refine (class_tail hfm hC hs hε (ha j)).trans (ENNReal.ofReal_le_ofReal ?_)
+  have hν : (0 : ℝ) < ((min (a j) (b j) : ℕ) : ℝ) := Nat.cast_pos.2 (lt_min (ha j) (hb j))
+  have hνa : ((min (a j) (b j) : ℕ) : ℝ) ≤ (a j : ℝ) := Nat.cast_le.2 (min_le_left _ _)
+  have hK : 0 ≤ (4 * (s : ℝ)) ^ (2 * s) * ((2 * C) ^ (2 * s) * 2 ^ (p * (2 * s)) * kap (p * (2 * s))) := by
+    have := kap_nonneg (p * (2 * s))
+    have := nonneg_of_growth hC
+    positivity
+  rw [mul_comm (ε ^ (2 * s)), ← div_div]
+  exact div_le_div_of_nonneg_left (div_nonneg hK (by positivity)) (by positivity)
+    (pow_le_pow_left₀ hν.le hνa s)
+
 end TensorEngine.WidthRegion
