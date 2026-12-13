@@ -4,13 +4,12 @@ import TensorEngine.Proofs.ZeroPivot.ExecEmbed
 
 namespace TensorEngine
 
-/-- Square Gaussian NETSOR⊤⁺ under Standing, with the program class of `borel_feedback_master`. Every (H1) test of the full G-row at its population law and the whole scalar vector converge at every polynomial rate (deviations ≥ ε have probability O(n⁻ˢ) for every s) if and only if: (i) the executed input of every zero-pivot instruction equals the combination of the executed retained inputs with the limit regression coefficients, except on an event of probability O(n⁻ˢ) for every s; (ii) every parameter-free Borel polynomially bounded function of the positive-pivot coordinates concentrates at rate; (iii) the scalar vector converges at rate. In particular a zero pivot whose executed input is inexact with non-vanishing probability, or whose coefficients differ from the limit ones, defeats the test that its relation holds on the row.
-    Used by: No rule reads it: exactness at zero pivots is necessary and sufficient for full-row concentration. -/
+/-- Square Gaussian NETSOR⊤⁺ under Standing, as in `borel_feedback_master`. Every (H1) test of the full G-row concentrates at rate (deviations ≥ ε have probability O(n⁻ˢ) for every s) if and only if: (i) the executed input of every zero-pivot instruction equals the limit-coefficient combination of the executed retained inputs, except on an event of probability O(n⁻ˢ) for every s; (ii) every parameter-free Borel polynomially bounded function of the positive-pivot coordinates concentrates at rate; (iii) the scalar vector converges at rate. These are execution-level conditions, not program-level ones. Not covered: the in-probability analogue and the VarDim (unequal width) port.
+    Used by: No rule reads it: execution-level characterisation of full-row concentration at zero pivots. -/
 def borel_feedback_exec_iff_identity : Prop :=
   ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
-      ((∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
-          BorelFeedback.TestRate P (fun _ => Set.univ) F) ∧
-        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ)) ↔
+      (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
+          BorelFeedback.TestRate P (fun _ => Set.univ) F) ↔
       (P.badRate K (fun _ => {G | ¬ P.execExact G}) ∧ P.PRate K ∧
         BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ))
 
