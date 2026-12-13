@@ -227,6 +227,16 @@ theorem Program.eliminate_run (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧
     (fun G => P.paddedWith_pivot hB hgate v n _ G)
     (fun k G => P.paddedWith_eliminate hB v n _ k G) k i j
 
+omit [Nonempty C] in
+/-- Lemma Z for a usage: the run of its eliminated skeleton. -/
+theorem Usage.Pivot.run {U : Usage C M} (h : U.Pivot u B)
+    (hgate : ∀ (r : Row u) (t : Row 0), U.skeleton.gate u r t =
+      ∑ a ∈ B, c a * U.skeleton.gate a (fun j : Fin a => eg r j.val) t)
+    (v : Convention) (n : PosProfile C) (k : ℕ) (W : Draw M n) (i : Fin (Width n)) (j : Fin k) :
+    (U.eliminate u B c h).skeleton.run v n k W i j =
+      if j.val = u then 0 else U.skeleton.run v n k W i j :=
+  U.skeleton.eliminate_run (fun a ha => ⟨h.earlier a ha, h.mat_eq a ha, h.tr_eq a ha⟩) hgate v n k W i j
+
 end Padded
 
 end TensorEngine.BorelFeedback.VarDim
