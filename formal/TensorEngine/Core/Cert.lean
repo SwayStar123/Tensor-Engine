@@ -136,13 +136,16 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a CLT reading over blocks of terms bounds the sums from above only: no lower witness rests on it
     let blocked := c.coreUpperOnly call.op
     let witness := if blocked then Option.none else witnesses c g call.fn taken (branchClaims branches ++ used)
-    let upper := (branchClaims branches ++ used).eraseDups.filter fun cl => (Generated.upperClaims.lookup cl).isSome
+    let upper := (branchClaims branches ++ used).eraseDups.filter fun cl =>
+      (Generated.upperClaims.lookup cl).isSome || Generated.unattainedClaims.contains cl
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
-        upperOn := if blocked then Option.none else (upper.flatMapM (attainedAt c g call.fn ·)).map List.eraseDups,
+        upperOn := if blocked then Except.error "a CLT reading over blocks" else
+          (upper.flatMapM (m := Except String) fun cl =>
+            (attainedAt c g call.fn cl).elim (Except.error cl) Except.ok).map List.eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted

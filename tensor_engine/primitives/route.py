@@ -504,7 +504,7 @@ class Route(Primitive):
         if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
             return shrinking
         replaced = () if op.attrs["selection_bias"] else (Decided(
-            BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
+            BOUNDARY_AVOIDANCE.name, Decision.UNDECIDED, f"{op.output.name}: two-scale selection would order its "
             "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
         return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 

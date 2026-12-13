@@ -1,6 +1,9 @@
 import Mathlib.Probability.Independence.InfinitePi
 import TensorEngine.Proofs.ParamControlled.ModesReadout
-import TensorEngine.Proofs.ParamControlled.RankRelations
+import TensorEngine.Proofs.Programs.Resampling.Gram
+import TensorEngine.Proofs.Programs.Resampling.LocalMaster
+import TensorEngine.Proofs.Programs.Resampling.RankRelations
+import TensorEngine.Proofs.ProgramsAS.YangDefs
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
@@ -68,22 +71,32 @@ private lemma measurableSet_pivot_ne (hA : ClassALoc p) (n u : ℕ) :
     (Γ := fun G : Fin n → Fin u → ℝ => empGram (xM p.σ p.φ p.ψ) G)
     (fun a b => measurable_empGram_of _ hX measurable_id a b) u u
   exact (measurableSet_singleton (0 : ℝ)).compl.preimage
-    (hC.comp (measurable_gvarsTM p.mat p.tr p.σ hX u))
+    (hC.comp (measurable_gvarsX p.mat p.tr hX u))
 
-private lemma ae_eventually_pivot_zero_A (hA : ClassALoc p)
-    (hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P W.weights p.K)
+/-- On a single weight path, rank stability at this use forces a zero pivot eventually. -/
+lemma eventually_pivot_zero_A (hA : ClassALoc p) {u : ℕ} (hu : u < p.K) (hz : p.pivotStar u = 0)
+    (X : ∀ n, Idx M n → ℝ)
+    (hr : ∀ T : Finset ℕ, (∀ t ∈ T, t ≤ u ∧ cls p.mat p.tr t = cls p.mat p.tr u) →
+      ∀ᶠ n in atTop, (Matrix.of fun (i : Fin n) (t : T) => p.input u t n (X n) i).rank =
+        (Matrix.of fun a b : T => gramG p.mat p.tr p.σ p.φ u (p.star u) a b).rank) :
+    ∀ᶠ n in atTop, p.pivot n u (X n) = 0 := by
+  filter_upwards [hr _ (insert_earlier_cls p.mat p.tr), hr _ (earlier_cls p.mat p.tr)] with n h₁ h₂
+  exact pivot_zero_of_ranks_A p hA hu hz (X n) h₁ h₂
+
+omit [IsProbabilityMeasure P] in
+lemma ae_eventually_pivot_zero_A (hA : ClassALoc p) {X : ∀ n, Ω → Idx M n → ℝ}
+    (hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P X p.K)
     {u : ℕ} (hu : u < p.K) (hz : p.pivotStar u = 0) :
-    ∀ᵐ ω ∂P, ∀ᶠ n in atTop, p.pivot n u (W.weights n ω) = 0 := by
-  filter_upwards [hY u hu _ (insert_earlier_cls p.mat p.tr), hY u hu _ (earlier_cls p.mat p.tr)] with ω h1 h2
-  filter_upwards [h1, h2] with n h₁ h₂
-  exact pivot_zero_of_ranks_A p hA hu hz (W.weights n ω) h₁ h₂
+    ∀ᵐ ω ∂P, ∀ᶠ n in atTop, p.pivot n u (X n ω) = 0 := by
+  filter_upwards [ae_all_iff.2 fun T => ae_all_iff.2 (hY u hu T)] with ω hω
+  exact eventually_pivot_zero_A p hA hu hz (fun n => X n ω) hω
 
 lemma rank_of_yang_A (hA : ClassALoc p)
     (hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P W.weights p.K) : p.rank ProbRate := by
   intro u j hu hj _ hz
   exact tendsto_zero_of_ae_eventually P W.weights W.measurable W.marginal
     (fun n => measurableSet_pivot_ne p hA n u)
-    (by simpa using ae_eventually_pivot_zero_A p W hA hY (hu.trans hj) hz)
+    (by simpa using ae_eventually_pivot_zero_A p hA hY (hu.trans hj) hz)
 
 /-- Yang rank stability implies probability convergence on any coupling. -/
 theorem yang_probability (hA : ClassALoc p)
@@ -107,58 +120,10 @@ lemma rank_summable_of_yang_A (hA : ClassALoc p)
   intro u j hu hj _ hz
   refine (summable_iff_ae_product (μ := matsLaw M) (fun n => measurableSet_pivot_ne p hA n u)).1 ?_
   have h : ∀ᵐ ω ∂(productLaw M), ∀ᶠ n in atTop, p.pivot n u (ω n) = 0 :=
-    ae_eventually_pivot_zero_A p (productCoupling M) hA hY (hu.trans hj) hz
+    ae_eventually_pivot_zero_A p hA hY (hu.trans hj) hz
   filter_upwards [h] with ω hw
   filter_upwards [hw] with n hn
   exact fun hne => hne hn
-
-private lemma local_empGram_cvI {u : ℕ} (hu : u < p.K) (hA : ClassALoc p)
-    (hP : p.pivots SummableRate u) {a b : ℕ} (ha : a ≤ u) (hb : b ≤ u) :
-    CvI SummableRate (matsLaw M)
-      (fun n X => empGram (xM p.σ p.φ p.ψ) (p.rows u n X) a b)
-      (gramG p.mat p.tr p.σ p.φ u (p.star u) a b) := by
-  let hI := rateIdeal_summableRate
-  obtain ⟨δ, hδ, hr⟩ := exists_commonRadius p hA
-  let q := p.clamped δ
-  have hq := classA_clamp p hA hδ hr
-  obtain ⟨hPq, hE⟩ := pivotsOKI_clamp_prefix p hI (global_stage_rate hI).1 hδ hq u hu.le hP
-  have hθ := thetaHatA_cvI hI hq hu.le hPq u le_rfl
-  have hC := contAt_star q.mat q.tr q.σ hq hu.le
-  have hreg (t : ℕ) : LocReg (fun θ e => inpM q.σ q.φ θ u t (zG q.mat q.tr q.σ q.φ u θ e)) (q.star u) :=
-    locReg_inp_zGA q.mat q.tr q.σ hq.1 (q.star u) hC t fun ht =>
-      (regAt_lift q.mat q.tr q.σ u ht).2 (hq.2.2.1 t (ht.trans_lt hu))
-  have hlln := lln_param_reg_I hI ((hreg a).mul (hreg b))
-    (fun _ E => thetaHatG q.mat q.tr q.σ q.φ q.ψ q.K u E) (cvI_norm_parGM hI hθ)
-  have hX := meas_xM_A q.σ hq.1 hq.2.1
-  have hGram : CvI SummableRate (matsLaw M)
-      (fun n X => empGram (xM q.σ q.φ q.ψ) (q.rows u n X) a b)
-      (gramG q.mat q.tr q.σ q.φ u (q.star u) a b) := by
-    refine cvI_rows_of_resample hq (fun _ => measurable_empGram_of _ hX measurable_id a b)
-      (hlln.congr fun n E => ?_)
-    symm
-    have hrow := rowInv_all q.mat q.tr q.σ q.φ q.ψ (K := q.K) u hu.le E
-    let T := thetaHatG q.mat q.tr q.σ q.φ q.ψ q.K u E
-    let R (i : Fin n) := zG q.mat q.tr q.σ q.φ u T (E i)
-    change empGram (xM q.σ q.φ q.ψ) (resGen q.mat q.tr (xM q.σ q.φ q.ψ) u E) a b =
-      empGramM q.σ q.φ T R a b
-    have hR : resGen q.mat q.tr (xM q.σ q.φ q.ψ) u E = R := hrow.1
-    rw [hR]
-    exact congrFun (congrFun (empGramM_eq q.σ q.φ q.ψ T R hrow.2.2.2.2.2.2).symm a) b
-  intro ε hε
-  have hd := (hGram.congr_lim (congrFun (congrFun (gramStar_clamp p hδ hu.le) a) b)) ε hε
-  refine hI.mono (fun n => (measure_mono fun X hX => ?_).trans (measure_union_le _ _)) (hI.add hE hd)
-  by_cases he : X ∈ escape p q u u δ n
-  · exact Or.inl he
-  · apply Or.inr
-    have hs := exec_rows_clamp p hδ he
-    have hval : empGram (xM q.σ q.φ q.ψ) (q.rows u n X) a b =
-        empGram (xM p.σ p.φ p.ψ) (p.rows u n X) a b := by
-      exact congrArg₂ ip (exec_xin_clamp p hδ he hs.1 hs.2 ha)
-        (exec_xin_clamp p hδ he hs.1 hs.2 hb)
-    change ε ≤ |empGram (xM q.σ q.φ q.ψ) (q.rows u n X) a b -
-      gramG p.mat p.tr p.σ p.φ u (p.star u) a b|
-    rw [hval]
-    exact hX
 
 lemma rank_summable_of_yangCond_A (hA : ClassALoc p)
     (hY : YangRankStableCond p.mat p.tr p.σ p.φ p.ψ (productLaw M) (fun n ω => ω n) p.K) :
@@ -183,15 +148,15 @@ lemma rank_summable_of_yangCond_A (hA : ClassALoc p)
             ∀ᵐ ω ∂(productLaw M), ∀ b ∈ T, ∀ c ∈ T,
               Tendsto (fun n => empGram (xM p.σ p.φ p.ψ) (p.rows u n (ω n)) b c) atTop (𝓝 (Γ b c)) := by
           have hh (b c : T) := ae_tendsto_of_summable
-            (local_empGram_cvI p huk hA hp (hT b b.2).1 (hT c c.2).1)
+            (local_empGram_cvI p rateIdeal_summableRate huk.le hA hp b c
+              (fun h => (huk.ne h).elim))
             (productLaw M) Q.weights Q.measurable Q.marginal
           filter_upwards [ae_all_iff.2 fun b => ae_all_iff.2 (hh b)] with ω hω b hb c hc
           exact hω ⟨b, hb⟩ ⟨c, hc⟩
         have hpiv : ∀ᵐ ω ∂(productLaw M), ∀ᶠ n in atTop, p.pivot n u (ω n) = 0 := by
-          filter_upwards [hY u huk _ (insert_earlier_cls p.mat p.tr) Γ (hgram _ (insert_earlier_cls p.mat p.tr)),
-            hY u huk _ (earlier_cls p.mat p.tr) Γ (hgram _ (earlier_cls p.mat p.tr))] with ω h1 h2
-          filter_upwards [h1, h2] with n h₁ h₂
-          exact pivot_zero_of_ranks_A p hA huk h0 (ω n) h₁ h₂
+          have hr := fun T ht => hY u huk T ht Γ (hgram T ht)
+          filter_upwards [ae_all_iff.2 fun T => ae_all_iff.2 (hr T)] with ω hω
+          exact eventually_pivot_zero_A p hA huk h0 ω hω
         exact (summable_iff_ae_product (μ := matsLaw M) (fun n => measurableSet_pivot_ne p hA n u)).1
           (by simpa using hpiv)
       · exact Or.inl h0

@@ -61,14 +61,15 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
   else
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own sub p => match operandRows c sub p with
-      | some (l, g) => Except.ok (Demand.mk what rp own l g (path.getD [] ++ if lower then rp.upperOn.getD [] else []))
+      | some (l, g) =>
+        Except.ok (Demand.mk what rp own l g (path.getD [] ++ if lower then rp.upperOn.toOption.getD [] else []))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match terms with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
       -- a lower replay bounds an attained change only where the upper claims it reads are shown attained
-      | .ok rp =>
-        if lower && rp.upperOn.isNone then [.error (.other s!"call {k}: its claim readings are not shown attained")]
-        else (inChannels (channelsOf kind) rp).map
+      | .ok rp => match lower, rp.upperOn with
+        | true, .error claim => [.error (.other s!"call {k}: {claim}'s reading is not shown attained")]
+        | _, _ => (inChannels (channelsOf kind) rp).map
           (make s!"a term of call {k} bounding variable {i}" rp (some i) [(i, -1)])
     let requires := match upper with
       | .error e => [.error (e.prefixed s!"call {k}: ")]

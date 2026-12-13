@@ -312,9 +312,9 @@ UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, un
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
-def _forward(decided: bool):
-    """The certificate with `FORWARD` also listed decided when ``decided``."""
-    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} planted"] * decided, rebound=True)
+def _forward(how: str = ""):
+    """The certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
+    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True)
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -334,8 +334,8 @@ def _gate_checked(stated: bool):
 
 
 def _gate_change_refused(report) -> bool:
-    """A rule row (the gate's attained change) refused for a replay not shown attained."""
-    return any(why.startswith("call ") and why.endswith("its claim readings are not shown attained")
+    """A rule row (the gate's attained change) refused for reading `act_lipschitz` not shown attained."""
+    return any(why.startswith("call ") and why.endswith("act_lipschitz's reading is not shown attained")
                for why in report.rejected.values())
 
 
@@ -714,8 +714,12 @@ PLANTS = {
         Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _forward(True), lambda: _forward(False),
+        Plant(lambda: _forward("planted"), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
+        Plant(lambda: _forward("failed"), _forward,
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
         Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,

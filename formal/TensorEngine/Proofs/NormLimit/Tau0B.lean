@@ -4,7 +4,7 @@
    independent of act(h1_0). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Idx
-import TensorEngine.Proofs.Programs.General.X.Algebra
+import TensorEngine.Proofs.Programs.General.Algebra
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -43,7 +43,7 @@ lemma isWN_below_bI {s : ℕ} (hs : s < bI T 0) (h : isWN T s) : s = fI T 0 := b
 
 lemma cls_bI_first : ∀ s < bI T 0, cls (matN T) (trN T) s ≠ cls (matN T) (trN T) (bI T 0) := by
   intro s hs hc
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_iff (matN T) (trN T)).1 hc
+  obtain ⟨hm, htr⟩ := (cls_eq_iff (matN T) (trN T)).1 hc
   rw [matN_bI] at hm
   by_cases hW : isWN T s
   · have := isWN_below_bI T hs hW
@@ -53,14 +53,14 @@ lemma cls_bI_first : ∀ s < bI T 0, cls (matN T) (trN T) s ≠ cls (matN T) (tr
 
 lemma cls_opp_bI : ∀ t < bI T 0, cls (matN T) (trN T) t = oppClass (matN T) (trN T) (bI T 0) → t = fI T 0 := by
   intro t ht hc
-  obtain ⟨hm, -⟩ := (GenX.cls_eq_opp_iff (matN T) (trN T)).1 hc
+  obtain ⟨hm, -⟩ := (cls_eq_opp_iff (matN T) (trN T)).1 hc
   rw [matN_bI] at hm
   by_cases hW : isWN T t
   · exact isWN_below_bI T ht hW
   · exact absurd hm (matN_ne_zero_of_not_W T hW)
 
 lemma cls_fI_opp : cls (matN T) (trN T) (fI T 0) = oppClass (matN T) (trN T) (bI T 0) := by
-  refine (GenX.cls_eq_opp_iff (matN T) (trN T)).2 ⟨by rw [matN_fI, matN_bI], ?_⟩
+  refine (cls_eq_opp_iff (matN T) (trN T)).2 ⟨by rw [matN_fI, matN_bI], ?_⟩
   rw [trN_fI, trN_bI]
   simp
 

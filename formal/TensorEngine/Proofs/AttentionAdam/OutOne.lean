@@ -1,7 +1,6 @@
 /- The step-1 limit output at position 0. -/
 import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
-import TensorEngine.Proofs.Programs.General.Algebra
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset

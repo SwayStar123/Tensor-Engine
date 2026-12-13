@@ -8,6 +8,8 @@ import TensorEngine.Proofs.TPCor.RMT.Moments
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology
 
+open TensorEngine.Programs.GenX (psi0)
+
 noncomputable section
 
 namespace TensorEngine.TPCor.RMT
@@ -510,9 +512,9 @@ private lemma hatFunctional_pl {k : ℕ} (L : (Fin k → ℝ) →L[ℝ] ℝ) :
 
 private abbrev goeGenPhi := Programs.phiMF goePhi
 private abbrev goeRow (K : ℕ) := Programs.GenX.zG goeMat goeTr goeScale goeGenPhi K
-  (Programs.GenX.thetaStarG goeMat goeTr goeScale goeGenPhi Programs.psi0 K K)
-private abbrev goeHat := Programs.GenX.zHat goeMat goeTr goeScale goeGenPhi Programs.psi0
-private abbrev goeInput := Programs.GenX.xStar goeMat goeTr goeScale Programs.psi0 (φ := goeGenPhi)
+  (Programs.GenX.thetaStarG goeMat goeTr goeScale goeGenPhi psi0 K K)
+private abbrev goeHat := Programs.GenX.zHat goeMat goeTr goeScale goeGenPhi psi0
+private abbrev goeInput := Programs.GenX.xStar goeMat goeTr goeScale psi0 (φ := goeGenPhi)
 
 /-- The scaled input of either orientation reads the same preceding power. -/
 private lemma goeInput_read {K j : ℕ} (hj : j < K) (hj₀ : j ≠ 0) (ξ : Fin K → ℝ) :
@@ -532,7 +534,7 @@ private lemma goeInput_read {K j : ℕ} (hj : j < K) (hj₀ : j ≠ 0) (ξ : Fin
 /-- The fresh probe has no dot term. -/
 private lemma goeRow_seed {K : ℕ} (hK : 0 < K) (ξ : Fin K → ℝ) :
     Programs.eg (goeRow K ξ) 0 = goeHat K 0 ξ := by
-  obtain ⟨_, h⟩ := ((Programs.GenX.zdot_identification goeMat goeTr goeScale Programs.psi0
+  obtain ⟨_, h⟩ := ((Programs.GenX.zdot_identification goeMat goeTr goeScale psi0
     (Programs.jointPL_phiMF goePhi goePhi_pl) K).2.2 0 hK).1
   simpa [Programs.eg, hK] using h ξ
 
@@ -551,7 +553,7 @@ private lemma goeRow_register {K t k : ℕ} (hk : k = 2 * t + 1 ∨ k = 2 * t + 
     simp only [hatFunctional_apply]
     exact congrArg (a * ·) (hatCoeff_prefix (t := t) (by omega : 2 * t < k) hkK.le
       (fun i => goeHat K i η)).symm
-  have hdot := (((Programs.GenX.zdot_identification goeMat goeTr goeScale Programs.psi0
+  have hdot := (((Programs.GenX.zdot_identification goeMat goeTr goeScale psi0
     (Programs.jointPL_phiMF goePhi goePhi_pl) K).2.2 k hkK).2.2.2.1
     L L.differentiable ⟨_, 0, hatFunctional_pl L⟩ hprev ξ)
   have hd (j : Fin k) : (∫ η, fderiv ℝ (⇑L) (fun i : Fin k => goeHat K i η) (Pi.single j 1)
@@ -629,16 +631,11 @@ theorem goe_limit_coefficients :
   let K := 2 * t + 1
   have htK : 2 * t < K := Nat.lt_succ_self _
   have hK : 0 < K := by omega
-  change (∫ ξ, Programs.eg (Programs.zG goeMat goeTr goeScale goePhi K
-    (Programs.thetaStarG goeMat goeTr goeScale goePhi K K) ξ) 0 *
-    powerRead t (Programs.zG goeMat goeTr goeScale goePhi K
-      (Programs.thetaStarG goeMat goeTr goeScale goePhi K K) ξ) ∂(Programs.stdPi K)) = _
-  rw [Programs.zG_eq_genX goeMat goeTr goeScale goePhi K]
   change (∫ ξ, Programs.eg (goeRow K ξ) 0 * powerRead t (goeRow K ξ) ∂(Programs.stdPi K)) = _
   simp_rw [goeRow_seed hK, goeRow_expansion K t htK]
   have hcov (j : Fin K) : (∫ ξ, goeHat K 0 ξ * goeHat K j ξ ∂(Programs.stdPi K)) =
       if j.val = 0 then 1 else 0 := by
-    rw [(Programs.GenX.zdot_identification goeMat goeTr goeScale Programs.psi0
+    rw [(Programs.GenX.zdot_identification goeMat goeTr goeScale psi0
       (Programs.jointPL_phiMF goePhi goePhi_pl) K).1 0 j hK j.isLt]
     by_cases hj : j.val = 0
     · simp [hj, Programs.GenX.gramG, Programs.GenX.inpM, goeGenPhi, Programs.phiMF, goePhi, goeScale]
@@ -648,7 +645,7 @@ theorem goe_limit_coefficients :
         simp only [Programs.cls, goeMat, if_pos rfl, if_neg hj] at hv
         split_ifs at hv <;> norm_num at hv
       simp [hj, hne]
-  have h := Programs.GenX.zHat_stein goeMat goeTr goeScale (φ := goeGenPhi) Programs.psi0
+  have h := Programs.GenX.zHat_stein goeMat goeTr goeScale (φ := goeGenPhi) psi0
     (k := K) le_rfl hK (hatFunctional t K) (hatFunctional t K).differentiable
     (hatFunctional_pl _)
   rw [h]

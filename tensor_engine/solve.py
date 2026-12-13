@@ -4463,15 +4463,16 @@ def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None
 
 
 def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -> None:
-    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated;
-    ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose failures alone are added."""
+    """The product scale certificates' records (`backward_scale.decided`), an undecided one only where its regime is
+    stated; ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose undecided ones alone are
+    added."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
         found = backward_scale.decided(d.graph, d.assumptions)
-    failed = [o for o in found if o.outcome is Decision.FAILED]
-    d.decided += (tuple(o for o in failed if o.name in added) if added is not None
-                  else tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated))
+    undecided = [o for o in found if o.outcome is Decision.UNDECIDED]
+    d.decided += (tuple(o for o in undecided if o.name in added) if added is not None
+                  else tuple(o for o in found if o.outcome is not Decision.UNDECIDED or o.name in stated))
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:

@@ -350,7 +350,8 @@ class Decision(Choice):
     """How the engine decided an obligation in place of stating it (`Decided`)."""
     DERIVED = "derived"     # derived from the graph and descriptors
     BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
-    FAILED = "failed"       # the decision failed: counted unchecked
+    UNDECIDED = "undecided" # the engine could not decide it: it stays stated, counted unchecked
+    FAILED = "failed"       # refuted, or failed where it may be false: counted unchecked
 
 
 @dataclass(frozen=True)
@@ -741,8 +742,8 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
     "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
     "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
-    "fan_out / fan_in >= 1 it is refuted in general (P60c: constructed losses drive the gain to d^-2 or into W0^T's "
-    "kernel); natural training kept it within [0.58, 3.6] (P60c 5d), unproved.",
+    "fan_out / fan_in >= 1 nothing implies it: constructed losses violate it (P60c: the gain driven to d^-2 or into "
+    "W0^T's kernel); natural training kept it within [0.58, 3.6] (P60c 5d), unproved.",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 

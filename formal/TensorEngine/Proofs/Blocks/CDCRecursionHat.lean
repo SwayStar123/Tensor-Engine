@@ -2,7 +2,6 @@
    within each oriented matrix class, including singular Gram matrices and zero pivots. This supplies the square
    kernel used by the rectangular block embedding; `zG_eq_hatG_add` identifies it in the actual limit row. -/
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory ProbabilityTheory Finset
 

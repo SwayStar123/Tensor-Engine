@@ -37,7 +37,7 @@ private lemma iid_hits_small {X : Type*} [MeasurableSpace X] {n : ℕ} (hn : 0 <
   let b := ν.real A
   have hf : MemLp f 2 ν := by
     exact (memLp_const (1 : ℝ)).indicator hA
-  obtain ⟨havg, hmean, hvar⟩ := pi_avg_gen ν hf hn
+  obtain ⟨havg, hmean, hvar⟩ := Limits.pi_avg ν hf hn
   have hfMean : ∫ z, f z ∂ν = b := integral_indicator_one hA
   have hvarf : ProbabilityTheory.variance f ν ≤ b := by
     refine (ProbabilityTheory.variance_le_expectation_sq hf.aestronglyMeasurable).trans_eq ?_
@@ -258,7 +258,7 @@ lemma threshold_baseline_rate :
     (.of_forall fun _ => bot_le) ?_
   filter_upwards [eventually_gt_atTop 0] with n hn
   have hs := pow_pos (thresholdScale_pos hn) 300
-  obtain ⟨hLp, hm, hvar⟩ := pi_avg_gen ν hf' hn
+  obtain ⟨hLp, hm, hvar⟩ := Limits.pi_avg ν hf' hn
   have htail := meas_ge_le_variance_div_sq hLp hs
   rw [hm, hmean, hvar] at htail
   refine (measure_mono (t := {z : Fin n → ℝ × ℝ |

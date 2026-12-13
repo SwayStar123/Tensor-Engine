@@ -12,7 +12,7 @@ noncomputable section
 namespace TensorEngine.RatesGen
 
 open TensorEngine.Programs.GenX
-open TensorEngine.Programs (cls sg cholRec ip gsDir gsRes gsCoef gs_chol ip_res_self gsCoef_of_ne)
+open TensorEngine.Programs (cls cls_eq_iff sg cholRec ip gsDir gsRes gsCoef gs_chol ip_res_self gsCoef_of_ne)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)

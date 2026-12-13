@@ -141,6 +141,16 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
                 assert uses <= scoped[name] and None not in scoped[name], name
 
 
+def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
+    """`Decision.UNDECIDED` (the engine could not decide: the premise stays stated) emits no decided line; a failed
+    record (refuted) emits one, which the core reads over the statement."""
+    from tensor_engine.assumptions import Decided, Decision
+
+    d = SimpleNamespace(decided=(Decided("p", Decision.UNDECIDED, "no certificate"), Decided("q", Decision.FAILED, "x"),
+                                 Decided("r", Decision.DERIVED, "y")), lazy=lambda: ())
+    assert [name for name, _ in certificate._decisions(d, [])] == ["q", "r"]
+
+
 @needs_core
 def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
     """`cert-whatif`: accepting the family of an exponent's strict blocker gives it another blocker or
@@ -695,8 +705,10 @@ def test_attends_prune_over_unknowns_replays():
 
 
 @needs_core
-def test_attends_exact_scale_rerun_needs_no_member_premise():
-    """Rebuild attend's non-lazy entry at the exact scores, probabilities and values, without a member fallback."""
+def test_attends_attained_change_reading_mul_deltas_unattained_terms_is_refused():
+    """With its member premises dropped and the downstream norm's supplied, attend's attained change still reads
+    `mul_delta`, whose two first-order terms the table leaves unattained: the lower replay bounding it is refused, so
+    nothing certifies (the way back: docs/todo.md, R0)."""
     e = plants._attention()
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
@@ -705,8 +717,9 @@ def test_attends_exact_scale_rerun_needs_no_member_premise():
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
     add = (*sums, product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
     report = _members(e, certificate.DECIDED | {"kind M"}, drop=drop, add=add)
-    assert report.reads and set(drop).isdisjoint(report.stated), _rejections(report)
-    assert all(product in ps for _, ps in report.reads.values())
+    assert set(drop).isdisjoint(report.stated)
+    assert not report.reads and any(re.search(r"call \d+: mul_delta's reading is not shown attained", why)
+                                    for why in report.rejected.values()), _rejections(report)
     assert not any("prune" in v for v in _rejections(report))
 
 

@@ -1,9 +1,10 @@
 /- Proofs of the generated claim statements of area ProgramsAS (`TensorEngine/Generated/ProgramsAS.lean`, generated
    from `tensor_engine/claims/programs_as.py`). One `<claim>_identity_holds` per claim.
 
-   In `Programs/Rate/`, `IID` gives even moments and `MomentLLN` the parametric LLN at every polynomial order.
-   `Param` and `Master` propagate rate ideals through Cholesky coefficients and program averages. The in-probability
-   results use `ProbRate`; `Rank` gives `FastRate` for moment-free programs without a rank hypothesis.
+   `Programs/Rate/MomentLLN` gives Gaussian row tails at every polynomial order. For NETSOR⊤+,
+   `Programs/Resampling/Pivots` defines `RankStableI`; `Programs/Resampling/Master` transfers pivot control
+   to stage parameters and test averages. `Programs/Rate/Master` specializes to jointly pseudo-Lipschitz
+   programs. For moment-free inputs `Programs/Rate/Rank` gives every order without a rank hypothesis.
 
    The claim-level lemmas (`ProgramsAS/`): `Coupling` (Borel–Cantelli under any coupling and under the product
    coupling), `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs),
@@ -61,7 +62,7 @@ theorem netsor_moment_norm_complete_identity_holds : netsor_moment_norm_complete
 
 theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_identity :=
   fun mat tr σ φ ψ hφ hψ K =>
-    ⟨Iff.rfl, fun _ hI =>
+    ⟨Iff.rfl, fun _ {_} hI =>
       ⟨Rate.rankStableI_of_nonDegenerate mat tr σ,
         Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ,
         fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ

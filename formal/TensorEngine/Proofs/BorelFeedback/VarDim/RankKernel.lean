@@ -52,7 +52,7 @@ lemma Sweep.gaussian (hμ : PolyMoments μ) {m : ι → Row d → ℝ} (hm : Swe
   refine ((hm.small.add hs'.small hμ).mul hW).mono ?_
   have hF (u : Row d) (y : ℝ) : |g (Fin.snoc u y)| ≤ C * (1+‖u‖+|y|)^p := by
     refine (hP _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ _) hC)
-    linarith [norm_snoc_le u y]
+    linarith [Limits.norm_snoc_le u y]
   filter_upwards [hb,ht] with b h ht u
   have hbase := hb.self_of_nhds u
   have hdiff := (abs_sub (m b u) (m a u)).trans (add_le_add (h u) hbase)
