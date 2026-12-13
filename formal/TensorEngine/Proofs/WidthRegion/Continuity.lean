@@ -23,8 +23,12 @@ lemma gaussian_density_transfer {m m' : ℝ} {σ2 σ2' : ℝ≥0} (h : σ2 ≠ 0
 /-- Cauchy-Schwarz for square integrable functions. -/
 lemma integral_mul_le_sqrt {μ : Measure ℝ} {f g : ℝ → ℝ} (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
     |∫ x, f x * g x ∂μ| ≤ √(∫ x, f x ^ 2 ∂μ) * √(∫ x, g x ^ 2 ∂μ) := by
-  have hfa : MemLp (fun x => |f x|) (ENNReal.ofReal 2) μ := by simpa using hf.abs
-  have hga : MemLp (fun x => |g x|) (ENNReal.ofReal 2) μ := by simpa using hg.abs
+  have hfa : MemLp (fun x => |f x|) (ENNReal.ofReal 2) μ := by
+    rw [show ENNReal.ofReal 2 = 2 by norm_num]
+    exact hf.abs
+  have hga : MemLp (fun x => |g x|) (ENNReal.ofReal 2) μ := by
+    rw [show ENNReal.ofReal 2 = 2 by norm_num]
+    exact hg.abs
   have h := integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two
     (Filter.Eventually.of_forall fun x => abs_nonneg (f x))
     (Filter.Eventually.of_forall fun x => abs_nonneg (g x)) hfa hga
