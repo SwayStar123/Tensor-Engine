@@ -5,6 +5,6 @@ import TensorEngine.Generated.WidthRegion
 namespace TensorEngine
 
 theorem two_use_width_region_identity_holds : two_use_width_region_identity :=
-  fun ha hb hν => WidthRegion.width_region ha hb hν
+  ⟨fun ha hb hν => WidthRegion.width_region ha hb hν, WidthRegion.twoUseUniform⟩
 
 end TensorEngine
