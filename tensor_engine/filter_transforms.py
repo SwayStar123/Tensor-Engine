@@ -29,15 +29,12 @@ ADEMAMIX_CLOCK = Stated(
 ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
     "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
-    "produces (carried for alpha > 0; alpha = 0 is Adam's step). For the per-entry second moment "
-    "(`Elementwise.moment` entry) at fixed betas with 0 < beta2 < 1, the unmultiplied slow term "
-    "|m2| / (sqrt(v_hat) + eps) is bounded uniformly over time and every gradient history iff beta3^2 < beta2 "
-    "(`ademamix_slow_moment`; for eps > 0 on the executed step, whose 0 / 0 at eps = 0 and a zero state is nan, the "
-    "Lean division being total), which the paper's (0.9, 0.999, 0.9999) breaks. Outside that domain nothing is "
-    "claimed: beta2 = 0 (v_hat = g^2, so the slow term m2 / (|g| + eps) is g / (|g| + eps), bounded, "
-    "only at beta3 = 0; at beta3 > 0 a spike's m2 outlives it over a divisor eps, unbounded) and the factored and block estimators "
-    "(whose denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term) are "
-    "stated, not decided. On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
+    "produces (carried for alpha > 0; alpha = 0 is Adam's step). Decided at fixed betas for the per-entry second moment "
+    "(`ademamix_slow_moment` (e), (f): bounded uniformly over time and histories iff beta3^2 < beta2; `check_betas` "
+    "refuses the rest, the paper's (0.9, 0.999, 0.9999) included). Stated, not decided: the alpha / beta3 warmup "
+    "(beta3 moving below its final value, which the refusal checks), and the factored and block estimators, whose "
+    "denominator at an entry reads other entries' history (beta3^2 < beta2 does not bound the slow term there; the "
+    "refusal applies to them unproved). On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
     "(`ADEMAMIX_CLOCK`).",
     special_cases=("ademamix_slow_moment",),
 )
@@ -70,9 +67,9 @@ class AdEMAMix(Wrapper):
 
     @property
     def also_reads(self):
-        # the slow term's bound needs beta2 > 0 since beta3 >= beta1 is positive; only at memory = 1, beta1 = 0 is
-        # beta3 = 0 and the term bounded at beta2 = 0 too, so the refusal there is conservative
-        return (*self.inner.also_reads, *((ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()))
+        # the slow term is bounded over the run iff beta3^2 < beta2 (beta2 > 0 since beta3 >= beta1; only at memory = 1,
+        # beta1 = 0 is beta3 = 0 and the term bounded at beta2 = 0 too, so the refusal there is conservative)
+        return (ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
@@ -94,12 +91,16 @@ class AdEMAMix(Wrapper):
     def variants(cls):
         return (cls(),)
 
+    def slow_beta(self, beta1: float) -> float:
+        """beta3 past the warmup, as executed: 1 - (1 - beta1) / memory."""
+        return 1 - (1 - beta1) / self.memory
+
     def mixture(self, t: int, beta1: float) -> tuple[float, float]:
         """(alpha_t, beta3_t) at step t: the paper's schedulers over ``warmup`` steps, alpha_t = alpha min(t / T, 1)
         and beta3_t = min(exp(ln b1 ln b3 / ((1 - t/T) ln b3 + (t/T) ln b1)), b3) (its half-life linear in t from
         beta1's); past the warmup, alpha and beta3 = 1 - (1 - beta1) / memory. At alpha = 0 the slow term is unused
         and there is no warmup to run."""
-        beta3 = 1 - (1 - beta1) / self.memory
+        beta3 = self.slow_beta(beta1)
         if t >= self.warmup or self.alpha == 0:
             return self.alpha, beta3
         if beta1 <= 0:

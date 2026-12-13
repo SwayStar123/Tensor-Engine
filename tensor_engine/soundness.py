@@ -248,13 +248,67 @@ def _supported_key_rows(x, m):
     return set(supported.nonzero().flatten().tolist())
 
 
+def _strict(op) -> bool:
+    """Whether single entries and every coordinate of a read are probed: no pointwise dead region
+    (`Primitive.scalar_function`) and no dropout (its dropped entries read none)."""
+    from .assumptions import DROPOUT_EVAL_SUPPORT
+    return of(op).scalar_function(op) is None and not any(
+        DROPOUT_EVAL_SUPPORT in m.assumes for m in of(op).index_map(op).inputs)
+
+
+def _queries(op, out, out_axes) -> list[tuple]:
+    """The cotangents `check_index_map` probes, each (position, feature parts, key coordinate, batch row): first, last or
+    every position; the halves of the last feature dim, and where `_strict` single coordinates and joint ones with the
+    dim before it; the first and last key or slot; the first and last batch row."""
+    dims, lead_count = op.output.dims, lead(op.output, out)
+    once = [d for d in dims if dims.count(d) == 1]
+    last = dims[-1] if dims and dims[-1] in once and out.shape[-1] >= 2 and lead_count is not None else None
+    size = out.shape[-1] if last is not None else 0
+
+    def at(dim, lo, hi):
+        return (dim, ((Fraction(lo), Fraction(hi)),))
+    parts = [(at(last, lo, lo + Fraction(1, 2)),) for lo in (0, Fraction(1, 2))] if last else []
+    entries = _strict(op)
+    if entries and last:
+        parts += [(at(last, Fraction(j, size), Fraction(j + 1, size)),) for j in sorted({0, size - 1})]
+        before = dims[-2] if len(dims) > 1 and dims[-2] in once and out.shape[-2] >= 2 else None
+        if before is not None:
+            parts += [(at(before, Fraction(j, out.shape[-2]), Fraction(j + 1, out.shape[-2])),
+                       at(last, Fraction(i, size), Fraction(i + 1, size))) for j in (0, out.shape[-2] - 1)
+                      for i in (0, size - 1)]
+    maps = of(op).index_map(op)
+    joined = any(m.keys == "part" for m in maps.inputs) or (
+        all(m.keys in ("identity", "prefix") for m in maps.inputs) and laid_out_pairwise(op.output))
+    keys = sorted({0, out.shape[2] - 1}) if entries and joined and out_axes == (1,) and (lead_count or 0) > 2 else []
+    rows = sorted({0, out.shape[0] - 1}) if entries and maps.mask is None and out.shape[0] > 1 and all(
+        m.keys in ("identity", "part") for m in maps.inputs) else []
+    positions = (None,) if not out_axes else (0, -1, None)
+    return ([(k, None, None, None) for k in positions]
+            + [(k, part, None, None) for k in positions[:2] for part in parts]
+            + [(k, None, j, None) for k in positions[:2] for j in keys]
+            + [(k, None, None, r) for k in positions[:2] for r in rows])
+
+
+def _cotangent(y, out_axes, k, g):
+    """A random cotangent of ``y`` at position ``k`` of its ``out_axes`` read as one (None: every one, and the one an
+    output without position axes has)."""
+    if not out_axes:
+        return torch.randn(y.shape, dtype=y.dtype, generator=g)
+    read_at = torch.zeros_like(flat(y, out_axes))
+    at = slice(None) if k is None else k
+    read_at[:, at] = torch.randn(read_at[:, at].shape, dtype=y.dtype, generator=g)
+    return read_at.unflatten(1, [y.shape[a] for a in out_axes]).movedim(
+        tuple(range(1, len(out_axes) + 1)), out_axes).contiguous()
+
+
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
-    row-major order over `grid_axes`; either half of its last feature dim there) or every one, the executed backward
-    (autograd of `run`, at finite inputs except detached controls, whose masks govern selection) reaches inputs only at
-    positions the pulled read ``may`` hold, at every one it ``must`` (every one but its ``missing``, where it reads
-    every one), and only within the feature parts it reads. All-key and causal relations are also probed, one output
-    key at a time when keys are kept."""
+    row-major order over `grid_axes`; either half or one coordinate of its last feature dim there; one coordinate of the
+    other lead axes) or every one, the executed backward (autograd of `run`, at finite inputs except detached controls,
+    whose masks govern selection) reaches inputs only at positions the pulled read ``may`` hold, at every one it
+    ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts it reads; a
+    read that is not ``every`` is reached at some entry of them, an ``every`` one at each coordinate of them at each
+    such position. All-key and causal relations are also probed, one output key at a time when keys are kept."""
     from . import core
     from .index_maps import Reads, exactly, pulled
     if not core.available():        # without the core every read is TOP: nothing to refute
@@ -262,33 +316,42 @@ def check_index_map(site: Site):
     op, out = site.op, site.run()
     g = torch.Generator().manual_seed(23)
     w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
-    if (out_axes := grid_axes(op.output, out)) is None:
+    out_axes = grid_axes(op.output, out)
+    if out_axes is None and lead(op.output, out) == 1:
+        out_axes = ()       # an output with a batch and features only: one position
+    if out_axes is None:
         return _key_reads(site, w, g, out) or None
     found, through = [], False
     cut, _ = backward_cuts(op)
     # A detached row map can depend on the actual mask (a single visible class).
     fixed = [stop or m.detached for stop, m in zip(cut, of(op).index_map(op).inputs)]
-    dims = op.output.dims
-    halves = [(dims[-1], ((lo, lo + Fraction(1, 2)),)) for lo in (Fraction(0), Fraction(1, 2))] if dims and \
-        dims.count(dims[-1]) == 1 and out.shape[-1] >= 2 and lead(op.output, out) is not None else []
-    for k, half in [(0, None), (-1, None), (None, None), *((k, h) for k in (0, -1) for h in halves)]:  # None: every
+    for k, half, key, row in _queries(op, out, out_axes):
         read = exactly(None if k is None else frozenset({k}))
-        query = read if half is None else Reads(read.must, read.may, True, (half,))
+        query = read if half is None else Reads(read.must, read.may, True, half)
         expected = pulled(site.model.graph, op, query, whole_row=True)
         with torch.enable_grad():
             xs = tuple((x.clone() if stopped else torch.where(x.isfinite(), x, noise_like(x, g))).requires_grad_()
                        if x.is_floating_point() else x.clone() for x, stopped in zip(site.xs, fixed))
             y = site.run(xs, w)
-            read_at = torch.zeros_like(flat(y, out_axes))
-            at, where = (slice(None), "every") if k is None else (k, k)
-            read_at[:, at] = torch.randn(read_at[:, at].shape, dtype=y.dtype, generator=g)
-            cotangent = read_at.unflatten(1, [y.shape[a] for a in out_axes]).movedim(
-                tuple(range(1, len(out_axes) + 1)), out_axes).contiguous()
-            if half is not None:        # its last feature dim read in that half only (an odd middle in neither)
-                if half[1][0][0] == 0:
-                    cotangent[..., y.shape[-1] // 2:] = 0
-                else:
-                    cotangent[..., :(y.shape[-1] + 1) // 2] = 0
+            cotangent, where = _cotangent(y, out_axes, k, g), "every" if k is None else k
+            for dim, ((lo, hi),) in half or ():     # each dim read in that part only (an odd middle in neither)
+                axis = lead(op.output, y) + op.output.dims.index(dim)
+                size = y.shape[axis]
+                inside = torch.zeros(size, dtype=torch.bool)
+                inside[[j for j in range(size) if lo * size <= j and (j + 1) <= hi * size]] = True
+                cotangent = cotangent.movedim(axis, 0)
+                cotangent[~inside] = 0
+                cotangent = cotangent.movedim(0, axis)
+            if key is not None:         # one coordinate of the first axis after the positions (a key, a stack's slot)
+                kept = torch.zeros(y.shape[2], dtype=torch.bool)
+                kept[key] = True
+                cotangent = cotangent.movedim(2, 0)
+                cotangent[~kept] = 0
+                cotangent = cotangent.movedim(0, 2)
+                where = f"{where} key {key}"
+            if row is not None:         # one batch row
+                cotangent[torch.arange(y.shape[0]) != row] = 0
+                where = f"{where} row {row}"
             floating = [i for i, x in enumerate(xs) if x.requires_grad]
             grads = (torch.autograd.grad(y, [xs[i] for i in floating], cotangent, allow_unused=True)
                      if y.requires_grad else [None] * len(floating))       # a detached output reaches none
@@ -297,6 +360,9 @@ def check_index_map(site: Site):
             if (axes := grid_axes(op.inputs[i], x)) is None:
                 continue
             m = of(op).index_map(op).inputs[i]
+            # a masked entry reads nothing: a key probe of a mask or a causal row checks only what may be reached
+            lower = key is None or not (of(op).index_map(op).mask is not None or any(
+                n.keys == "prefix" for n in of(op).index_map(op).inputs))
             if m.through:     # its read is the graph's, not this op's run
                 through = True
                 continue
@@ -317,26 +383,102 @@ def check_index_map(site: Site):
                 missed = [k for k in sorted(read.must)
                           if (supported is None or any(_within(j, extent, {k}) for j in supported))
                           and not any(_within(j, extent, {k}) for j in hit)]
-            if missed:
+            if missed and lower:
                 found.append(refute(site, "index_map", f"output position {where} misses input {i} at {missed}"))
             # A `some` witness has no pinned row, unlike the individually required rows above.
             must = supported is None or all(j in supported for j in range(extent) if _within(j, extent, read.may))
-            if must and read.some and not hit:
+            if lower and must and read.some and not hit:
                 found.append(refute(site, "index_map", f"output position {where} reaches no position of input {i}"))
             features = lead(op.inputs[i], x)
-            for dim, parts in read.features if features is not None else ():
+            listed = dict(read.features)
+            dims = [d for d in op.inputs[i].dims if op.inputs[i].dims.count(d) == 1 and (d in listed or read.every)]
+            for dim in dims if features is not None else ():
+                parts = listed.get(dim, ((Fraction(0), Fraction(1)),))
                 axis = features + op.inputs[i].dims.index(dim)
                 size = x.shape[axis]
                 inside = [j for j in range(size) if any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
                 outside = sorted(set(range(size)) - set(inside))
                 if grad is not None and outside and (grad.index_select(axis, torch.tensor(outside)) != 0).any():
                     found.append(refute(site, "index_map", f"input {i} reached outside parts {parts} of {dim.name}"))
-                if must and read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
-                                             .any()):
+                if not (lower and must and read.some and inside):
+                    continue
+                at_axis = grad.index_select(axis, torch.tensor(inside)) if grad is not None else None
+                if at_axis is None or not (at_axis != 0).any():
                     found.append(refute(site, "index_map", f"input {i} not reached in its parts {parts} of {dim.name}"))
-    found += _key_reads(site, w, g, out)
+                elif read.every and _strict(op):
+                    required = [j for j in rows if not _within(j, extent, read.missing)] if read.must is None else [
+                        q % extent for q in read.must if -extent <= q < extent]
+                    gaps = [(q, j) for q in required for j in inside if not _reaches(grad, axes, q, {axis: j})]
+                    if gaps:
+                        found.append(refute(site, "index_map", f"input {i}, read at every point, not reached at "
+                                                               f"(position, {dim.name} coordinate) {gaps[:4]}"))
+            if read.every and _strict(op) and must and read.some and features is not None and grad is not None:
+                found += _joint_gaps(site, i, grad, axes, read, features, rows, extent)
+    found += _key_reads(site, w, g, out) + _covers(site, w, g)
     if through and not found:
         return Skipped("an input read through other ops of the graph (`Map.through`), not this op's run")
+    return found
+
+
+def _hidden(t, value) -> list[int]:
+    """The axes the transfer's points leave out: the batch and, past the positions, the keys or slots."""
+    count = lead(t, value)
+    return [0, 2] if count is not None and count > 2 else [0]
+
+
+def _covers(site: Site, w, g) -> list[str]:
+    """`Map.covers`, point by point (the batch and key axes are hidden coordinates): each input point lies in some
+    output point every hidden coordinate's entry at which reads it."""
+    op, found = site.op, []
+    for i, m in enumerate(of(op).index_map(op).inputs):
+        if not m.covers or i not in site.free:
+            continue
+        x = torch.where(site.xs[i].isfinite(), site.xs[i], noise_like(site.xs[i], g))
+
+        def run(v, i=i):
+            return site.run(tuple(v if j == i else t for j, t in enumerate(site.xs)), w)
+        y, support = run(x), torch.func.jacrev(run)(x) != 0           # (output axes, input axes)
+        hy, hx = _hidden(op.output, y), _hidden(op.inputs[i], x)
+        support = support.any(dim=tuple(y.dim() + a for a in hx))        # an input point: some hidden coordinate reads
+        support = support.movedim(hy, list(range(len(hy)))).flatten(0, len(hy) - 1).all(0)    # every output hidden one
+        reached = support.flatten(0, y.dim() - len(hy) - 1).any(0) if y.dim() > len(hy) else support
+        if not reached.all():
+            found.append(refute(site, "index_map", f"input {i} declared covered: {int((~reached).sum())} points are "
+                                                   "in no output point every hidden coordinate's entry of which "
+                                                   "reads them"))
+    return found
+
+
+def _reaches(grad, axes: tuple[int, ...], position: int, coordinates: dict[int, int]) -> bool:
+    """Whether ``grad`` is nonzero at ``position`` (of its ``axes`` read as one, `flat`) and, on each feature axis of
+    ``coordinates``, at its coordinate."""
+    at = flat(grad, axes)[:, position]
+    others = [a for a in range(1, grad.dim()) if a not in axes]
+    for axis in sorted(coordinates, key=others.index, reverse=True):
+        at = at.select(1 + others.index(axis), coordinates[axis])
+    return bool((at != 0).any())
+
+
+def _joint_gaps(site: Site, i: int, grad, axes, read, features: int, rows, extent: int) -> list[str]:
+    """An every read's input coordinates of two neighbouring feature dims, jointly: a read of the diagonal only is no
+    read of the box."""
+    op, listed, found = site.op, dict(read.features), []
+    dims = [d for d in op.inputs[i].dims if op.inputs[i].dims.count(d) == 1]
+    required = [j for j in rows if not _within(j, extent, read.missing)] if read.must is None else [
+        q % extent for q in read.must if -extent <= q < extent]
+
+    def inside(dim):
+        axis = features + op.inputs[i].dims.index(dim)
+        size = site.xs[i].shape[axis]
+        parts = listed.get(dim, ((Fraction(0), Fraction(1)),))
+        return axis, [j for j in range(size) if any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
+    for d1, d2 in zip(dims, dims[1:]):
+        (a1, in1), (a2, in2) = inside(d1), inside(d2)
+        gaps = [(q, j1, j2) for q in required for j1 in in1 for j2 in in2
+                if not _reaches(grad, axes, q, {a1: j1, a2: j2})]
+        if gaps:
+            found.append(refute(site, "index_map", f"input {i}, read at every point, not reached jointly at (position, "
+                                                   f"{d1.name}, {d2.name} coordinates) {gaps[:4]}"))
     return found
 
 

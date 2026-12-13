@@ -2559,6 +2559,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Undecided is not failed (2026-12-13).** `Decision.UNDECIDED` (product-scale budgets, Theorem 8's boundary
+  avoidance) emits no `decided` line, so the statement stands; a FAILED (refuted) record still overrides it (plant).
+  A lower replay's upper-only and op-unattained claims and its passthrough rows must be shown attained
+  (`Replayed.upperOn`; plants: a re-selecting route, a crop), which refuses attend's attained change (R0 todo); a
+  premise refuted at its op gets no `stated` line there. mlp strict 9 of 9.
+- **Certificate premise bugs (2026-12-11, assumption-calculus §6/§7 stage 0).** The core reads gain helpers' claims
+  (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
+  <op>`; a parameter's set to its uses). New links: `propagation_split` → `SPLIT_DRAW_LAW` (restated for
+  non-Gaussian laws), act backward lowers → `ACT_GRADIENT_INDEPENDENCE`, `reshape_backward_scatter` →
+  `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes, `propagation_split` → unbuilt change
+  independence. Dropped `_stated`'s seed of every op's declared premises (rows export their own). No exponent moved.
 - **Primitive calculus stage 1 (2026-12-11).** act, attend, delta_rule, linear, norm and route each define one
   label-typed term (`Primitive.defn`, `tensor_engine/defn/`) with the kernel `run` executes; the term interpreted
   matches it (`tests/test_defn.py`). `Core/Term.lean` reads `index_map`, `local_along` and `key_consumed` off the term
@@ -2717,9 +2728,32 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Shampoo and AdEMAMix beta domains (2026-12-13, todo B1 C4 analogues).** `check_betas` refuses Kronecker at
+  b1 >= b2^min(e, 1/2) for every total exponent e > 0 (`power_direction_bound`, `BetaPowerStep`; the e = 1/2 case
+  reading `adam_direction_bound` is folded in) and AdEMAMix at alpha > 0 at beta3^2 >= beta2 (`ademamix_slow_moment`
+  (e), (f), `BetaSlowStep`), the paper's defaults included. Hypotheses read their transform through `at`. Plants on
+  each; release rules unchanged.
+- **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
+  claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
+  trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,
+  NullRelu,NullMom,Momentum}` and the bespoke Limit proofs are deleted, the Monte Carlo tests of Lean-proved limits
+  too. `adam_relu_null_h1` runs to r <= T (batch `null_h1` strengthened).
+- **Master theorem on compiled programs (2026-12-13, O34 stage 1).** `Core/Netsor.lean` compiles a certificate's
+  bound graph at x* into a NETSOR program (square Gaussian/zero-init layers, relu/tanh/silu, μP gauges; refuses the
+  rest). `compile_sound` ties every op, the loss inputs and every gradient row to `Ops/`; `rows_converge` gives each
+  row's limit under `pivots` and no relu kink. Not yet read by the checker.
 - **Activation moments certified by the core (2026-12-13, R10 stage 2).** `constants.act_moment`, `act_abs`, the
   derivative moments and kurtosis now read the verified `quad` enclosure (relative check at 1e-4; kurtosis from inputs
   at 1e-4/4) instead of uncertified float Gauss-Legendre, which is deleted with its accuracy tests. `Core/Gauss` grows
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+
+- **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
+  `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
+  copies are deleted, the row-update lemmas of the families kept as one-line instances.
+- **Certain reads at two levels** (2026-12-14, P470): the core no longer certifies a gradient that executes to zero
+  (cat then crop, roll, negative pad, regroups, unbind, stack slices, position folds, adaptive pools: 14 on the grid,
+  0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
+  a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
+  deleted. Release coefficients unchanged; three premises newly cited.

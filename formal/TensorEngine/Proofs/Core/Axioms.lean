@@ -4,12 +4,12 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
-import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorPivots
+import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
-import TensorEngine.Proofs.Core.ReadsMask
-import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
@@ -183,6 +183,15 @@ namespace TensorEngine.Core.Dependence
 
 end TensorEngine.Core.Dependence
 
+namespace TensorEngine.Core.Netsor
+
+#print axioms compile_sound
+#print axioms Prog.rows_converge
+#print axioms Prog.pivots
+#print axioms Prog.noKink
+
+end TensorEngine.Core.Netsor
+
 namespace TensorEngine.Core.Coherence
 
 #print axioms decide_sound
@@ -258,13 +267,14 @@ namespace TensorEngine.Core.Reads
 #print axioms flow_sound
 #print axioms demand_sound
 #print axioms weights_sound
-#print axioms join_sound
-#print axioms combine_sound
-#print axioms seedAt_sound
+#print axioms join_holds
+#print axioms combine_holds
+#print axioms seedAt_holds
 #print axioms pullAt_length
-#print axioms pullAt_sound
-#print axioms pullEventually_sound
-#print axioms seedEventually_sound
+#print axioms pullAt_holds
+#print axioms pullEventually_holds
+#print axioms seedEventually_holds
+#print axioms mask_shows
 
 end TensorEngine.Core.Reads
 
