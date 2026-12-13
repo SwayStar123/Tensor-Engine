@@ -1336,4 +1336,18 @@ theorem tiled_sound {parts : List (Rat × Rat)} {lo hi : Rat} (h : tiled parts l
   refine ⟨full, i, hi', rfl, rfl, exactAt i (by omega), ?_⟩
   simpa using exactAt (i + 1) hi'
 
+/-- Exact fractional boundaries on every integer multiple of an executed group size. -/
+theorem wholeCut_sound {s : Size} {lo hi : Rat} (h : wholeCut s lo hi)
+    (value : Size → Int) (hm : ∀ k x, value (.mul (.lit k) x) = k * value x) :
+    ∃ a b : Int, lo * value s = a ∧ hi * value s = b := by
+  unfold wholeCut at h
+  split at h <;> try contradiction
+  rename_i k x
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  have point (q : Rat) (hq : (q * k).den = 1) :
+      q * (value (.mul (.lit k) x) : Rat) = ((q * k).num * value x : Int) := by
+    have hc : ((q * k).num : Rat) = q * k := Rat.ext rfl hq.symm
+    rw [hm, Rat.intCast_mul, Rat.intCast_mul, hc, Rat.mul_assoc]
+  exact ⟨_, _, point lo h.1.2, point hi h.2⟩
+
 end TensorEngine.Core.Term

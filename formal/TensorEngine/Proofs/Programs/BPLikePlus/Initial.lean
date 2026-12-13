@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.Initial.Law
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.VardimReal.Propagate
 

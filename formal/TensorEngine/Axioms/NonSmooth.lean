@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.NonSmooth
+import TensorEngine.Proofs.ParamControlled.Regularity
 import TensorEngine.Proofs.ParamControlled.WitnessModes
 
 namespace TensorEngine
@@ -15,11 +16,13 @@ namespace TensorEngine
 #print axioms netsor_relu_mlp_init_identity_holds
 #print axioms netsor_relu_mlp_t_steps_identity_holds
 #print axioms netsor_param_controlled_master_identity_holds
+#print axioms netsor_pc_master_identity_holds
+#print axioms netsor_pc_uniform_stage_off_rank_identity_holds
 #print axioms netsor_pc_global_stage_prob_identity_holds
 #print axioms netsor_pc_global_stage_rate_identity_holds
-#print axioms netsor_pc_clamp_reduction_identity_holds
 #print axioms netsor_pc_local_master_prob_identity_holds
 #print axioms netsor_pc_local_master_rate_identity_holds
+#print axioms netsor_pc_clamp_preservation_identity_holds
 #print axioms netsor_pc_frozen_star_bridge_identity_holds
 #print axioms netsor_pc_zg_eq_zrow_ae_identity_holds
 #print axioms netsor_pc_limlaw_frozen_eq_map_zg_identity_holds
@@ -28,7 +31,7 @@ namespace TensorEngine
 #print axioms netsor_pc_external_test_transfer_identity_holds
 #print axioms netsor_pc_internal_independent_rate_identity_holds
 #print axioms netsor_pc_internal_moments_rate_identity_holds
-#print axioms netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity_holds
+#print axioms netsor_pc_rankstablei_of_degmomentfree_a_identity_holds
 #print axioms netsor_pc_internal_independent_as_identity_holds
 #print axioms netsor_pc_external_readout_as_identity_holds
 #print axioms netsor_pc_pivot_zero_of_ranks_a_identity_holds
@@ -54,5 +57,8 @@ namespace TensorEngine
 #print axioms Programs.GenX.ParamControlled.pb_comp_pb
 #print axioms Programs.GenX.ParamControlled.localRegAt_of_paramControl
 #print axioms Programs.GenX.ParamControlled.classA_of_jointPL
+#print axioms Programs.GenX.ParamControlled.master
+#print axioms Programs.GenX.ParamControlled.uniform_stage_off_rank
+#print axioms Programs.GenX.ParamControlled.rankStableI_of_degMomentFree_A
 
 end TensorEngine

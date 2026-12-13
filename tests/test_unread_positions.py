@@ -917,3 +917,31 @@ def test_a_growing_feature_cut_needs_the_other_tiles_to_place_its_rounded_bounda
     cut(0)
     read, = pulled(g, middle, ALL)
     assert read.some and dict(read.features)[d] == ((Fraction(1, 3), Fraction(2, 3)),)
+
+
+def test_a_traced_unequal_feature_split_requires_integral_boundaries_at_execution():
+    from fractions import Fraction
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    from tensor_engine.defn.run import interpret
+
+    class Quarter(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.project = nn.Linear(5, width)
+            self.head = nn.Linear(width // 4, 3)
+
+        def forward(self, x):
+            h = self.project(x)
+            return self.head(h[..., :h.shape[-1] // 4])
+
+    g = trace(Quarter, lambda m: (torch.randn(2, 4, 5),), (8, 16), {"x": "BTF"}).graph
+    op, = (op for op in g.ops if "select" in op.attrs)
+    read, = pulled(g, op, ALL)
+    assert read.some and dict(read.features)[op.inputs[0].dims[0]] == ((0, Fraction(1, 4)),)
+    x = torch.randn(2, 4, 9)
+    ctx = SimpleNamespace(size=lambda d: 2, dtype=x.dtype)
+    with pytest.raises(ValueError, match="multiple of 4"):
+        of(op).run(op, [x], None, ctx)
+    with pytest.raises(ValueError, match="multiple of 4"):
+        interpret(of(op).defn(op), op, [x], None, ctx)

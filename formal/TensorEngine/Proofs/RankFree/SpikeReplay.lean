@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.Programs.General.X.Step
 import TensorEngine.Proofs.RankFree.Program
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 noncomputable section
 
@@ -38,7 +38,7 @@ lemma replay_one {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX
   have hnew : GenX.newCoord mat tr X G (GenX.colOf (GenX.ansS mat tr X 1 E)) =
       fun i => E i 0 := by
     simp [GenX.newCoord, GenX.gam, hA, hL, Fin.sum_univ_one]
-  rw [StableDeg.resGen_succ]
+  rw [GenX.resGen_succ]
   change (fun i => Fin.snoc (α := fun _ => ℝ) (G i)
     (GenX.newCoord mat tr X G (GenX.colOf (GenX.ansS mat tr X 1 E)) i)) = _
   rw [hnew]
@@ -113,7 +113,7 @@ lemma replay_two_same {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
     rw [hAns, GenX.colOf_snoc_last]
     simp [GenX.ansStepS, hN, x, GenX.projOut, Fin.sum_univ_one, hopp]
   refine ⟨?_, ha₀, ha₁⟩
-  rw [StableDeg.resGen_succ, GenX.colOf_snoc_last, hG]
+  rw [GenX.resGen_succ, GenX.colOf_snoc_last, hG]
   unfold GenX.newCoord
   rw [Fin.sum_univ_two]
   change cholRec (cls mat tr) (GenX.empGram X G) 1 0 • _ +
@@ -299,7 +299,7 @@ lemma replay_three_flip {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X
     have hj : j = 0 := Fin.eq_of_val_eq (by omega)
     subst j
     unfold G
-    rw [StableDeg.resGen_succ]
+    rw [GenX.resGen_succ]
     change Fin.snoc (α := fun _ => ℝ) (GenX.resGen mat tr X 1 (initCol F) i) _ ((0 : Fin 1).castSucc) = _
     rw [Fin.snoc_castSucc, h1]
     rfl
@@ -359,7 +359,7 @@ lemma replay_three_flip {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X
       (if c 1 = oppClass mat tr 2 then ip (gsDir c x 1) ξ * gsDir c x 1 i else 0)) = _
     rw [if_pos h₀₂, if_pos h₁₂, hd₀, hd₁]
     simp [avg, ip]
-  rw [StableDeg.resGen_succ, GenX.colOf_snoc_last]
+  rw [GenX.resGen_succ, GenX.colOf_snoc_last]
   change GenX.newCoord mat tr X G A = _
   rw [opposite_two_newCoord mat tr X G A h₀₂ h₁₂ h₀₂' h₁₂' Y hx₂ β rfl hβ,
     hA₀, hA₁, hd₀, hd₁]

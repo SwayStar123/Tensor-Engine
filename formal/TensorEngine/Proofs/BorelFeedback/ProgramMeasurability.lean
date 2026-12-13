@@ -12,7 +12,7 @@ open TensorEngine.Programs.Measurable (measurable_winAvg)
 variable {M L K : ℕ} {P : Program M L}
 
 /-- A finite fold of jointly measurable updates is measurable in the experiment. -/
-private lemma measurable_fin_fold {Ω α : Type*} [MeasurableSpace Ω] [MeasurableSpace α] (n : ℕ) :
+lemma measurable_fin_fold {Ω α : Type*} [MeasurableSpace Ω] [MeasurableSpace α] (n : ℕ) :
     ∀ f : Fin n → Ω → α → α,
       (∀ i (x : Ω → α), Measurable x → Measurable (fun ω => f i ω (x ω))) →
         ∀ x : Ω → α, Measurable x → Measurable (fun ω => Fin.foldl n (fun s i => f i ω s) (x ω)) := by
@@ -28,7 +28,7 @@ private lemma measurable_fin_fold {Ω α : Type*} [MeasurableSpace Ω] [Measurab
 /-- The empirical scalar program is a finite Borel fold, including at a zero input width. -/
 lemma measurable_evalScalars (h : Standing P K) (n k : ℕ) :
     Measurable (P.evalScalars (n := n) (k := k)) := by
-  unfold Program.evalScalars
+  unfold Program.evalScalars Program.sampleFold
   apply measurable_fin_fold
   · intro j x hx
     split_ifs with hj

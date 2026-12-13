@@ -140,4 +140,4 @@ class MehlerSeries:
     def correlation(self, rho: Fraction, degree: int) -> Interval:
         """E <F(s), F(t)> / E |F|^2 (`mehler_tail.correlation`) at the leading ``degree`` + 1 coefficients."""
         self.extend(degree)
-        return correlation(self.coefficients[:degree + 1], self.unit, self.slope, rho)
+        return correlation(self.coefficients[:degree + 1], (self.unit, self.slope), rho)

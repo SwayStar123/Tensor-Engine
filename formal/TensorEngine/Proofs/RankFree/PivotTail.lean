@@ -35,14 +35,14 @@ private lemma measurePreserving_insertColumn {n k : ℕ} (t : Fin (k + 1)) :
 /-- A bounded direction omitting a column gives a Gaussian tail bound for their scalar product. -/
 lemma omitted_column_dot_tail {n k t : ℕ} (ht : t < k)
     (u : (Fin n → Row k) → Row n) (hu : OmitsColumn t u)
-    (hnorm : ∀ E, dot (u E) (u E) ≤ 1) {R : ℝ} (hR : 0 ≤ R) :
-    Limits.weightLaw n k {E | R ≤ |dot (u E) (GenX.colOf E t)|} ≤
+    (hnorm : ∀ E, dotProduct (u E) (u E) ≤ 1) {R : ℝ} (hR : 0 ≤ R) :
+    Limits.weightLaw n k {E | R ≤ |dotProduct (u E) (GenX.colOf E t)|} ≤
       2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2)) := by
   cases k with
   | zero => omega
   | succ k =>
     let j : Fin (k + 1) := ⟨t, ht⟩
-    let S : Set (Fin n → Row (k + 1)) := {E | R ≤ |dot (u E) (GenX.colOf E t)|}
+    let S : Set (Fin n → Row (k + 1)) := {E | R ≤ |dotProduct (u E) (GenX.colOf E t)|}
     have hS : MeasurableSet S :=
       measurableSet_le measurable_const (GenX.measurable_dot_of hu.1
         (GenX.measurable_colOf_of measurable_id t)).abs
@@ -53,7 +53,7 @@ lemma omitted_column_dot_tail {n k t : ℕ} (ht : t < k)
     refine (lintegral_mono (g := fun _ => 2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2))) ?_).trans ?_
     · intro G
       let a := u (insertColumn j (G, 0))
-      have he : Prod.mk G ⁻¹' (insertColumn j ⁻¹' S) = {z : Row n | R ≤ |dot a z|} := by
+      have he : Prod.mk G ⁻¹' (insertColumn j ⁻¹' S) = {z : Row n | R ≤ |dotProduct a z|} := by
         ext z
         have hu' : u (insertColumn j (G, z)) = a := by
           apply hu.2
@@ -65,7 +65,7 @@ lemma omitted_column_dot_tail {n k t : ℕ} (ht : t < k)
           simp only [GenX.colOf, dite_eq_left ht]
           change j.insertNth (α := fun _ => ℝ) (z i) (G i) j = z i
           exact Fin.insertNth_apply_same _ _ _
-        change (R ≤ |dot (u (insertColumn j (G, z))) (GenX.colOf (insertColumn j (G, z)) t)|) ↔ _
+        change (R ≤ |dotProduct (u (insertColumn j (G, z))) (GenX.colOf (insertColumn j (G, z)) t)|) ↔ _
         rw [hu', hz]
         rfl
       change (stdPi n) (Prod.mk G ⁻¹' (insertColumn j ⁻¹' S)) ≤ _
@@ -77,42 +77,42 @@ variable {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap
     (G : Fin n → Row k) (c : Fin (2 * M)) (t : ℕ)
 
 lemma projOut_dot_comm (v w : Row n) :
-    dot (GenX.projOut mat tr X G c t v) w = dot v (GenX.projOut mat tr X G c t w) := by
+    dotProduct (GenX.projOut mat tr X G c t v) w = dotProduct v (GenX.projOut mat tr X G c t w) := by
   let q := GenX.qd (cls mat tr) X G
   conv_lhs => rw [GenX.projOut]
   conv_rhs => rw [GenX.projOut]
-  rw [GenX.dot_comm _ w, GenX.dot_sub_right, GenX.dot_sub_right, GenX.dot_comm w v]
+  rw [dotProduct_comm _ w, dotProduct_sub, dotProduct_sub, dotProduct_comm w v]
   congr 1
-  rw [GenX.dot_comm w, GenX.dot_comm v, GenX.dot_sum_left, GenX.dot_sum_left]
+  rw [dotProduct_comm w, dotProduct_comm v, sum_dotProduct, sum_dotProduct]
   refine Finset.sum_congr rfl fun j _ => ?_
   split_ifs
-  · rw [GenX.dot_smul_left, GenX.dot_smul_left, mul_comm]
-  · simp [dot]
+  · rw [smul_dotProduct, smul_eq_mul, smul_dotProduct, smul_eq_mul, mul_comm]
+  · simp [dotProduct]
 
 lemma projOut_dot_self_le (v : Row n) :
-    dot (GenX.projOut mat tr X G c t v) (GenX.projOut mat tr X G c t v) ≤ dot v v := by
+    dotProduct (GenX.projOut mat tr X G c t v) (GenX.projOut mat tr X G c t v) ≤ dotProduct v v := by
   let q := GenX.qd (cls mat tr) X G
   let p := GenX.projOut mat tr X G c t v
-  let w : Row n := ∑ s : Fin t, if cls mat tr s = c then dot (q s) v • q s else 0
+  let w : Row n := ∑ s : Fin t, if cls mat tr s = c then dotProduct (q s) v • q s else 0
   have hp : v = p + w := by
     change v = (v - w) + w
     abel
-  have hw : dot w p = 0 := by
-    rw [GenX.dot_sum_left]
+  have hw : dotProduct w p = 0 := by
+    rw [sum_dotProduct]
     apply Finset.sum_eq_zero
     intro s _
     split_ifs with hs
-    · rw [GenX.dot_smul_left, GenX.dot_comm (q s) p,
+    · rw [smul_dotProduct, smul_eq_mul, dotProduct_comm (q s) p,
         GenX.dot_projOut_qd mat tr X G c s.isLt hs, mul_zero]
-    · simp [dot]
-  have hw0 : 0 ≤ dot w w := by
-    unfold dot
+    · simp [dotProduct]
+  have hw0 : 0 ≤ dotProduct w w := by
+    unfold dotProduct
     exact Finset.sum_nonneg fun i _ => mul_self_nonneg (w i)
-  have hpw : dot p w = 0 := (GenX.dot_comm p w).trans hw
-  have hsplit : dot (p + w) (p + w) = dot p p + dot w w := by
-    rw [GenX.dot_add_left, GenX.dot_comm p (p + w), GenX.dot_comm w (p + w), GenX.dot_add_left,
-      GenX.dot_add_left, hw, hpw, zero_add, add_zero]
-  change dot p p ≤ dot v v
+  have hpw : dotProduct p w = 0 := (dotProduct_comm p w).trans hw
+  have hsplit : dotProduct (p + w) (p + w) = dotProduct p p + dotProduct w w := by
+    rw [add_dotProduct, dotProduct_comm p (p + w), dotProduct_comm w (p + w), add_dotProduct,
+      add_dotProduct, hw, hpw, zero_add, add_zero]
+  change dotProduct p p ≤ dotProduct v v
   rw [hp, hsplit]
   exact le_add_of_nonneg_right hw0
 

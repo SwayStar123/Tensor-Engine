@@ -13,7 +13,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified, core
-from .calculus import H, STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, stock_of
+from .calculus import H, STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
@@ -63,8 +63,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
     this build's) gives them as run).
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule; with an ``optimizer`` the rendered betas are checked against the claims its
-    transform reads (`calculus.check_betas`), without one they are not. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
+    ``1 - beta``, by its rule; the rendered betas are checked against the claims the executed transform
+    reads (`calculus.check_betas`: the ``optimizer``'s, else its stock class's). ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
@@ -119,10 +119,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         rendered_eps = None if eps is None else eps.value(ratios, base_eps)
         positive = rendered_eps is not None and rendered_eps > 0
-        if not positive and (eps is not None or executed is None
-                             or executed.has_eps(graph.params[name], geometry[name])):
-            if any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
-                raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
+        if not positive and any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
+            raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
         # Exact-base decisions bind to the same inputs on render. Unbound filter proofs use the open box.
         for obligation, constructors in BASE_RECORDS.items():
             found = [o for o in rule.decided if o.name == obligation]
@@ -130,9 +128,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if found and (missing_eps or not any(found == [make(base_betas)] for make in constructors.values())):
                 raise ValueError(f"{name}: its rule's {obligation} was decided at other betas or eps "
                                  f"({found[0].reason}) than base_betas {base_betas} and base_eps {base_eps}")
-            if (obligation == FILTER_BASE.name and not found and not all(0 < beta < 1 for beta in base_betas)
-                    and rule.memory_class is not None):
-                raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
+            if obligation == FILTER_BASE.name and not found and rule.memory_class is not None:
+                if not all(0 < beta < 1 for beta in base_betas):
+                    raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
         horizon = horizon_bound_record(base_betas)
         on_run_clock = horizon in rule.decided
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
@@ -146,9 +144,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
-        if executed is not None:
+        transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
+                     else rule.update[0] if rule.update is not None
+                     else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock), None))
+        if transform is not None:
             try:
-                check_betas(executed.transform_for(graph.params[name], geometry[name]), betas, name)
+                check_betas(transform, betas, name)
             except ValueError as refusal:
                 raise DerivationError(str(refusal)) from refusal
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
