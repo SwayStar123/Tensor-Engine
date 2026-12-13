@@ -202,6 +202,10 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
         extent = lab.dim if lab.extent == "infer" and lab.dim is not None else lab.extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
+        if lab.sort == term.FEATURE and isinstance(extent, Dim) and isinstance(op, Op) and op.counts is not None:
+            unit = op.counts.multiples.get(extent.name, 1)
+            if unit > 1:
+                extent = ("mul", unit, ("floordiv", extent, unit))
         if tiles and lab == tiles[0]:
             cells = sorted(tiles[1])
             data = " ".join(core._fraction(q) for cell in cells for q in cell)
