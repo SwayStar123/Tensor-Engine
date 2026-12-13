@@ -6,7 +6,7 @@ import math
 import numpy as np
 import torch
 
-from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.step_constants import step_constants
@@ -214,7 +214,6 @@ def _head(g):
 
 
 TWO_HEADS_BASE = {"in": 16, "d": 32, "a": 8, "b": 4}
-SUMMED_MSE = Objective("mse", "sum", "mean", "mean")      # in absolute counts as executed (`validate._objective`)
 
 
 def two_heads(shared: bool, second=CROSS_ENTROPY):

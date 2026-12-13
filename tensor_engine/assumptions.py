@@ -1954,10 +1954,11 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 
 SUMMED_LOSS_COTANGENTS = Stated(
     "summed loss cotangents",
-    "Two loss inputs' cotangents meet at a tensor (the loss is their sum; each draws its own targets): their gradients' "
-    "cross term there is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of their "
-    "population parts, read as 0, as one loss's uses are at uniform targets; so they add in mean square. Exact where "
-    "their paths share no tensor and at vanishing logits.")
+    "Two loss inputs' cotangents meet at a tensor (the loss is their sum) and add in mean square. With targets drawn "
+    "independently across the loss inputs (related targets, e.g. multi-token heads, break this) their cross term is "
+    "E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of their population parts, read "
+    "as negligible: exact only as the logits vanish; at O(1) logits it is positive, of the population parts' order "
+    "(todo O17 (i)).")
 
 
 # stated by the concat primitive (its training backward)

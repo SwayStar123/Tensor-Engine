@@ -1332,8 +1332,9 @@ class LossRead:
 class ParamStep:
     """One parameter's first step per unit BASE lr: ``lr`` the engine's per-parameter lr factor, ``response`` its transform's
     step on its gradient law, ``sphere`` whether it is kept on a normalised sphere (the step then has length lr ||W||_F),
-    ``jacobian_ms``: sigma_J^2, the mean square of the loss-gradient-to-parameter-output Jacobian per unit loss gradient
-    (so a backward signal has mean square sigma_J^2 |l|^2; None: several loss inputs reach it, ``losses``)."""
+    ``jacobian``: sigma_J^2, the mean square of the loss-gradient-to-parameter-output Jacobian per unit loss gradient
+    (so a backward signal has mean square sigma_J^2 |l|^2), and ``moment`` its `logit_moment`; None where several loss
+    inputs reach it (``losses``), whose summed signal does not separate them: reading either then refuses."""
     name: str
     layer: int
     law: GradientLaw
@@ -1341,15 +1342,29 @@ class ParamStep:
     lr: float
     sphere: bool
     transform: str
-    jacobian_ms: float | None = 0.0
+    jacobian: float | None = 0.0
     action_ratio: float = 1.0
     mixed: bool = False                 # the Jacobian to the logits is a random matrix (False: the identity, e.g. a readout)
     share: float = 1.0                  # correlation between two uses' Jacobians to the logits (`Stat.share`)
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
-    logit_moment: float | None = 1.0    # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
-    anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): logit_moment reads a ratio
+    moment: float | None = 1.0          # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
+    anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): moment reads a ratio
     losses: tuple[str, ...] = ()        # the loss inputs whose cotangents reach it
+
+    def _one_loss(self, value: float | None, what: str) -> float:
+        if value is None:
+            raise FirstStepRefused(f"{self.name}'s {what}: the loss inputs {list(self.losses)} reach it, and it reads "
+                                   "one loss's Jacobian")
+        return value
+
+    @property
+    def jacobian_ms(self) -> float:
+        return self._one_loss(self.jacobian, "Jacobian mean square")
+
+    @property
+    def logit_moment(self) -> float:
+        return self._one_loss(self.moment, "logit moment")
 
     @property
     def coupling(self) -> float:

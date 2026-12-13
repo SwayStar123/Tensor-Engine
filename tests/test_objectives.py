@@ -304,7 +304,8 @@ def test_finite_execution_binds_the_law_and_seed():
 
 
 def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
-    """`measure_signals_batched` and `finite_trace` (MSE) run on the mean boundary as the sum's over n / n0 = 4."""
+    """`measure_signals_batched` (MSE) runs the mean boundary in absolute counts, as the sum's over n = 32
+    (`validate._shape_seed`, torch's MSELoss); `finite_trace` relative to the base, as the sum's over n / n0 = 4."""
     signals, traces = {}, {}
     targets = torch.randn(2, 1, 32, generator=torch.Generator().manual_seed(1))
     for features in ("mean", "sum"):
@@ -317,7 +318,7 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
     assert signals["sum"].keys() == signals["mean"].keys() and any(map(len, signals["sum"].values()))
     for name, layers in signals["sum"].items():
         for mean, total in zip(signals["mean"][name], layers, strict=True):
-            np.testing.assert_allclose(mean, total / 4, rtol=1e-9, atol=0, err_msg=name)
+            np.testing.assert_allclose(mean, total / 32, rtol=1e-9, atol=0, err_msg=name)
     assert traces["sum"]["grads"][0]
     for key, total in traces["sum"]["grads"][0].items():
         torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 4)

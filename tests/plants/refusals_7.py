@@ -235,8 +235,8 @@ def _spectra(nonfinite: bool):
         return V.measure_spectra(M.mlp(), ADAM, MLP_BASE, {}, batch=4, seq=4)
 
 
-def _first_step(zero: bool, two=False):
-    """A readout group's first step (``zero``: at a zeroed loss gradient; ``two``: of two loss inputs)."""
+def _first_step(fault=None):
+    """A readout group's first step; ``fault``: "zero" at a zeroed loss gradient, "two" over two loss inputs."""
     real = V._record_pass
 
     def zeroed(*args, **kwargs):
@@ -244,10 +244,10 @@ def _first_step(zero: bool, two=False):
         (t,) = targets
         rec[t.name][0].grad.zero_()
         return outputs, rec, targets
-    if two:
+    if fault == "two":
         return V.measure_first_step(two_heads(True), ADAM, TWO_HEADS_BASE, {}, batch=2, seq=2,
                                     groups={"all": ["head_a"]})
-    with mock.patch.object(V, "_record_pass", zeroed) if zero else contextlib.nullcontext():
+    with mock.patch.object(V, "_record_pass", zeroed) if fault == "zero" else contextlib.nullcontext():
         return V.measure_first_step(M.mlp(), ADAM, MLP_BASE, {}, batch=2, seq=2, groups={"all": ["W_out"]})
 
 
@@ -294,7 +294,7 @@ VALIDATE = {
     "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
                                                               raises=RuntimeError),
     "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
-    "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,), (False, True)], U),
+    "tensor_engine.validate:measure_first_step": guards(_first_step, (), [("zero",), ("two",)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
 }
