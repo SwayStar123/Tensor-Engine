@@ -387,6 +387,7 @@ namespace TensorEngine.Core.Equiv
 #print axioms Sign.sign_sound
 #print axioms Sign.result_sound
 #print axioms Sign.corrected_sound
+#print axioms Sign.initial_constant_sound
 #print axioms Sign.oddSlots_sound
 #print axioms Sign.feedback_sound
 #print axioms Sign.spread_sound
@@ -399,13 +400,20 @@ namespace TensorEngine.Core.Equiv
 #print axioms Weight.power_sound
 #print axioms Weight.pin_sound
 #print axioms Weight.quotient_invariant
+#print axioms Weight.slot_sound
+#print axioms Weight.inherit_scale_sound
 #print axioms Shift.plus_sound
 #print axioms Shift.centered
+#print axioms Shift.transport
+#print axioms Shift.pull_sound
 #print axioms Shift.normalized
 #print axioms fixed_of_equivariant
+#print axioms singleton_features
 #print axioms Shift.reduce_sound
 #print axioms degree_add
 #print axioms degree_mul
+#print axioms degree_sum
+#print axioms degree_div
 #print axioms coordinate_order
 #print axioms fixed_sum
 #print axioms contract_permutation
@@ -414,6 +422,7 @@ namespace TensorEngine.Core.Equiv
 #print axioms packed_copy
 #print axioms contract_translation
 #print axioms copied_contraction
+#print axioms copied_scale
 #print axioms normalized_copy
 #print axioms single_selection
 #print axioms selected_scale

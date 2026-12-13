@@ -112,6 +112,19 @@ theorem spread_sound (s : Sign) (x y : R) (h : Holds s x y) :
     Holds (ownMixed s) x y := by
   cases s <;> simp_all [Holds, ownMixed]
 
+/-- On parameter-free paths the init action is the compiled sign action.
+    A growing reduction can only forget a local character. -/
+theorem initial_constant_sound (p : Program) (xs : Array Sign) (law : Law)
+    (own : Bool) (w fed : Sign) (x y : R)
+    (noParam : p.param = false) (src : (projection p).source = .constant)
+    (sem : ∀ a : Witness p xs, witness p xs = some a → Represents a.code p.t.root x y) :
+    Holds (initial p law own xs w fed) x y := by
+  have h := result_sound p xs x y sem
+  simp [initial, src, noParam]
+  split
+  · exact spread_sound _ _ _ h
+  · exact h
+
 end TensorEngine.Core.Equiv.Sign
 
 namespace TensorEngine.Core.Equiv
@@ -213,6 +226,45 @@ theorem quotient_invariant (hf : x.Sound A f) (hg : y.Sound B g)
     div (f u) (g u) = div (f 0) (g 0) := by
   rw [hf u hx, hg u hy, same, eq]
 
+/-- Vary just one log-factor, leaving every other slot fixed. -/
+def atSlot (j : ℕ) (q : ℚ) : Logs := fun i => if j == i then q else 0
+
+lemma evaluate_slot (j : ℕ) (q : ℚ) (t : Form) :
+    evaluate (atSlot j q) t = coeff t j * q := by
+  induction t with
+  | nil => simp [evaluate, coeff]
+  | cons a t ih =>
+    change a.2 * atSlot j q a.1 + evaluate (atSlot j q) t =
+      ((if j == a.1 then a.2 else 0) + coeff t j) * q
+    rw [add_mul, ih]
+    by_cases h : j = a.1 <;> simp [atSlot, h]
+
+theorem slot_sound (hf : x.Sound A f) (j : ℕ) (q : ℚ)
+    (free : ∀ t ∈ x.ties, coeff t j = 0) :
+    f (atSlot j q) = A (coeff x.degree j * q) (f 0) := by
+  have can : x.Admits (atSlot j q) := by
+    intro t ht
+    rw [evaluate_slot, free t ht, zero_mul]
+  rw [hf _ can, evaluate_slot]
+
+/-- Reading a new scale through inheritAction can use neither a pinned
+    coordinate nor a tie to a different slot. -/
+theorem inherit_scale_sound (hf : x.Sound A f) (j : ℕ) (q : ℚ)
+    (out own direct : List String) (wise scalar assumed : Bool)
+    (newScale : "scale" ∉ direct)
+    (reported : "scale" ∈ inheritAction out own direct wise scalar (coeff x.degree j)
+      (x.ties.map (fun t => coeff t j)) assumed)
+    (loss : U → V) (ignored : "scale" ∈ out → ∀ u v, loss (A u v) = loss v) :
+    loss (f (atSlot j q)) = loss (f 0) := by
+  by_cases free : (out.contains "scale" && !assumed && coeff x.degree j != 0 &&
+      (x.ties.map (fun t => coeff t j)).all (· == 0)) = true
+  · simp only [Bool.and_eq_true, List.contains_iff_mem, List.all_eq_true, beq_iff_eq, and_assoc] at free
+    have ties : ∀ t ∈ x.ties, coeff t j = 0 := fun t ht => free.2.2.2 _ (List.mem_map_of_mem ht)
+    rw [slot_sound hf j q ties, ignored free.1]
+  · simp only [inheritAction, Bool.eq_false_iff.mpr free, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      at reported
+    split at reported <;> simp [newScale] at reported
+
 end Weight
 
 namespace Shift
@@ -255,6 +307,33 @@ theorem plus_sound (sub : Bool) (x y u v : V) (a b : Shift) (hd : δ ∈ K)
 theorem centered (mean : V → V) (eq : ∀ x, mean (x + δ) = mean x + δ) (x : V) :
     x + δ - mean (x + δ) = x - mean x := by rw [eq, add_sub_add_right_eq_sub]
 
+/-- A fixed linear operand (including a reindexing) transports any
+    translation in the subgroup, not necessarily the original vector. -/
+theorem transport {W : Type*} [AddCommGroup W] (L : AddSubgroup W)
+    (F : V →+ W) (preserves : ∀ d ∈ K, F d ∈ L) (x y : V) (h : y - x ∈ K) :
+    F y - F x ∈ L := by
+  rw [← map_sub]
+  exact preserves _ h
+
+private lemma sameAction (s t : Shift) : (s == t) = true ↔ s = t := by
+  cases s <;> cases t <;> constructor <;> intro h <;> first | rfl | cases h
+
+/-- The stabilizer pull accepts a fixed result unconditionally. Any
+    other transported translation needs the corresponding output action. -/
+theorem pull_sound {Z : Type*} (loss : V → Z) (out : List String) (name : String)
+    (inv : name ∈ out → ∀ v d, d ∈ K → loss (v + d) = loss v)
+    (s : Shift) (x y : V) (hd : δ ∈ K) (h : Acts K δ scale s x y)
+    (ok : (s == .fixed || (out.contains name && (s == .same || s == .translated))) = true) :
+    loss y = loss x := by
+  simp only [Bool.or_eq_true, Bool.and_eq_true, sameAction, List.contains_iff_mem] at ok
+  rcases ok with rfl | ⟨declared, rfl | rfl⟩
+  · exact congrArg loss h
+  · change y = x + δ at h
+    rw [h]
+    exact inv declared x δ hd
+  · have hi := inv declared x (y - x) h
+    rwa [add_comm, sub_add_cancel] at hi
+
 theorem normalized {W Z : Type*} (e : V → V) (total : V → W) (den : W → W)
     (div : V → W → Z) (shift : ∀ x, e (x + δ) = scale (e x))
     (sum : ∀ x, total (scale x) = den (total x))
@@ -267,6 +346,19 @@ end Shift
 theorem fixed_of_equivariant {X Y : Type*} (P : X → X) (Q : Y → Y) (F : X → Y)
     (eq : ∀ x, F (P x) = Q (F x)) (x : X) (copies : P x = x) : Q (F x) = F x := by
   rw [← eq, copies]
+
+/-- On a one-entry feature fibre every possible change is a shift
+    by one constant per position. -/
+theorem singleton_features {P I V Z : Type*} [Unique I] [AddCommGroup V]
+    (loss : (P → I → V) → Z)
+    (inv : ∀ (x : P → I → V) (d : P → V), loss (fun p i => x p i + d p) = loss x)
+    (x y : P → I → V) : loss y = loss x := by
+  let d := fun p => y p default - x p default
+  have eq : (fun p i => x p i + d p) = y := by
+    funext p i
+    dsimp only [d]
+    rw [Subsingleton.elim (default : I) i, add_comm, sub_add_cancel]
+  rw [← eq, inv]
 
 end TensorEngine.Core.Equiv
 
@@ -344,6 +436,28 @@ theorem degree_mul {n m : ℕ} {f g : ℚ → ℚ} (hf : Degree n f) (hg : Degre
       rw [hg.1 hm t, hg.1 hm 1, hf.2 (by omega) t]
       ring
 
+theorem degree_sum {ι : Type*} (is : Finset ι) (n : ℕ) (f : ι → ℚ → ℚ)
+    (hf : ∀ i ∈ is, Degree n (f i)) : Degree n (fun t => ∑ i ∈ is, f i t) := by
+  classical
+  induction is using Finset.induction_on with
+  | empty => simp [Degree]
+  | @insert i is fresh ih =>
+    have tail := ih (fun j hj => hf j (Finset.mem_insert_of_mem hj))
+    have total := degree_add (hf i (by simp)) tail
+    simpa [fresh] using total
+
+theorem degree_div {n : ℕ} {f g : ℚ → ℚ} (hf : Degree n f) (hg : Degree 0 g) :
+    Degree n (fun t => f t / g t) := by
+  have constant := hg.1 rfl
+  constructor
+  · intro hn t
+    dsimp only
+    rw [constant t, hf.1 hn t]
+  · intro hn t
+    dsimp only
+    rw [constant t, constant 1, hf.2 hn t]
+    ring
+
 theorem coordinate_order (F : ℚ → ℚ) (mono : StrictMono F) (δ d : ℚ) (hd : 0 < d) :
     StrictMono (fun x => F (x - δ) / d) := by
   intro x y h
@@ -404,6 +518,18 @@ theorem copied_contraction {ι : Type*} (is : Finset ι) (w v : ι → ℚ) (x :
   calc
     _ = ∑ j ∈ is, w j * x := Finset.sum_congr rfl fun j hj => by rw [copies j hj]
     _ = x := by rw [← Finset.sum_mul, total, one_mul]
+
+/-- Without a fixed total the copy contraction is a scalar times the
+    copied vector. Only totals on the same ray give positive rescalings. -/
+theorem copied_scale {ι : Type*} (is : Finset ι) (a b v : ι → ℚ) (x : ℚ)
+    (copies : ∀ j ∈ is, v j = x) (nz : (∑ j ∈ is, a j) ≠ 0)
+    (ray : 0 < (∑ j ∈ is, b j) / ∑ j ∈ is, a j) :
+    ∃ c : ℚ, 0 < c ∧ (∑ j ∈ is, b j * v j) = c * ∑ j ∈ is, a j * v j := by
+  have factor (w : ι → ℚ) : ∑ j ∈ is, w j * v j = (∑ j ∈ is, w j) * x := by
+    rw [Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j hj => by rw [copies j hj]
+  refine ⟨_, ray, ?_⟩
+  rw [factor b, factor a, ← mul_assoc, div_mul_cancel₀ _ nz]
 
 theorem normalized_copy {ι : Type*} (is : Finset ι) (x : ℚ)
     (nz : x ≠ 0) (hn : (is.card : ℚ) ≠ 0) :
