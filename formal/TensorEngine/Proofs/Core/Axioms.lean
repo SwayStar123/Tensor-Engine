@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -70,6 +71,10 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_stepOrder
+#print axioms sval_compact
+#print axioms sval_merge
+#print axioms round_roundTrip
 #print axioms sval_unitShift
 #print axioms wf_unitShift
 #print axioms unitShift_ops
@@ -251,6 +256,10 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms atLeastAt_sound
+#print axioms maskLag_sound
+#print axioms flow_sound
+#print axioms demand_sound
+#print axioms weights_sound
 #print axioms join_sound
 #print axioms combine_sound
 #print axioms seedAt_sound

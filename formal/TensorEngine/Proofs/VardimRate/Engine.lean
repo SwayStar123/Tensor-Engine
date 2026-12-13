@@ -76,7 +76,7 @@ lemma norm_mv_le (Λ : Fin k → Fin k → ℝ) (u : Fin k → ℝ) : ‖mv Λ u
 lemma _root_.TensorEngine.Programs.Measurable.Controlled.comp_mv {f : (Fin k → ℝ) → ℝ} (hf : Controlled f)
     (Λ : Fin k → Fin k → ℝ) :
     Controlled fun u => f (mv Λ u) :=
-  TPCor.controlled_comp_of_growth hf (by positivity) fun u => (norm_mv_le Λ u).trans
+  Programs.Measurable.Controlled.comp_growth hf (by positivity) fun u => (norm_mv_le Λ u).trans
     (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one) (by positivity))
 
 lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_two {f : (Fin k → ℝ) → ℝ} (hm : Measurable f)

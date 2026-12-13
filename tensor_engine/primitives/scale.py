@@ -71,7 +71,8 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     sums = Sums.NONE  # a multiplier
 
     def index_map(self, op):
-        return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        rows = 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
+        return position_wise(op, rows, origins=(0,) if rows == 1 and _known_scale(op) else ())
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)

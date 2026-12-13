@@ -207,8 +207,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown, no
     use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
-        "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
+        "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "lineage", "lineage_energy", "exclusion", "lag_ends", "clock_reading", "filter_report", "reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -247,6 +247,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.NONE, im.ALL) == im.ALL
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im.at_least(1, 1)
+    assert im.mask_lag(4, 2, 1, 2, 2, 1, 1) == (None, False)
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
@@ -371,6 +372,63 @@ def test_a_time_round_is_the_hand_computed_recurrence_step():
     assert core.time_class(params, 2, [{}, read(low), {}]) is False         # a read copy with no reading
 
 
+def _assert_compact(state):
+    """No more monomials on the wire than after the Python decoder's reduction."""
+    tokens = iter(state.text.split())
+    for orders in (state.grown, state.history, state.update, state.attained):
+        assert int(next(tokens)) == len(orders)
+        for _ in orders:
+            key = core._unname(next(tokens)), int(next(tokens))
+            raw = core.read_groups(tokens)
+            assert sum(map(len, raw)) == sum(map(len, core.representation(orders[key])))
+
+
+@pytest.mark.parametrize("eps", [Mono.of(w=1), None])
+def test_time_round_compacts_adjacent_gradient_pieces(eps):
+    """The intervals [(k-1)d, kd] cover [0, kd]: the echoed maximum needs just two monomials, even with damping."""
+    step = core.TimeStep(Fraction(0), Fraction(1), False, Mono(), Mono(), eps)
+    params = {"p": core.TimeParam(step, 1, False, None)}
+    state = core.TimeState()
+    for k in range(1, 13):
+        falling = Mono.of(d=k, w=-1)
+        reading = mono_min([Mono(), Mono.of(w=1, d=1 - k), falling])
+        state = core.time_round(params, k, {("p", 0): reading}, (), state)
+        _assert_compact(state)
+        history = mono_min([Mono(), falling])
+        assert state.history == {("p", 0): history}
+        assert state.update == {("p", 0): Mono() if eps is None else history - eps}
+
+
+def test_time_round_damps_a_max_of_minima():
+    step = core.TimeStep(Fraction(0), Fraction(1), False, Mono(), Mono(), Mono())
+    params = {"p": core.TimeParam(step, 1, False, None)}
+    state = core.TimeState()
+    readings = [mono_min([Mono.of(a=i, b=-i*i, c=-j, d=j*j) for j in (1, 2)]) for i in (1, 2)]
+    for k, g in enumerate(readings, 1):
+        state = core.time_round(params, k, {("p", 0): g}, (), state)
+        _assert_compact(state)
+    history = mono_max(readings)
+    assert state.history == {("p", 0): history}
+    assert state.update == {("p", 0): mono_min([Mono(), history])}
+
+
+def test_time_round_echoes_large_fractions_and_refuses_unreadable_results():
+    q = Fraction(-(1 << 18000) - 7, (1 << 15001) + 3)
+    mu = Mono.of(d=q)
+    params = {"p": core.TimeParam(core.TimeStep(Fraction(0), None, False, mu, Mono(), None), 1, False, None)}
+    reading = {("p", 0): mu}
+    state = core.time_round(params, 1, reading, (), core.TimeState())
+    assert state.update == reading
+    assert core.time_round(params, 2, reading, (), state).text == state.text
+
+    # Both inputs fit, but their sum has one more axis than the parser accepts.
+    full = Mono.from_dict({str(i): -1 for i in range(256)})
+    step = core.TimeStep(Fraction(1), None, False, full, Mono(), None)
+    with pytest.raises(core.CoreError, match="count exceeds 256"):
+        core.time_round({"p": core.TimeParam(step, 1, False, None)}, 1, {("p", 0): Mono.of(extra=-1)}, (),
+                        core.TimeState())
+
+
 def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     """Orders with names the protocol escapes come back from a round that reads nothing unchanged; an update above
     `mu` (a step growing with its gradient, read above its sizing) is the core's refusal, naming the update."""
@@ -378,8 +436,15 @@ def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     assert core._read_orders(iter(core._orders(names).split())) == names
     params = {n: core.TimeParam(core.TimeStep(Fraction(0), None, False, Mono(), Mono(), None), None, False, None)
               for n in ("a b%", "ä")}
-    state = core.time_round(params, 1, {}, (), core.TimeState(grown=names, history=names))
+    encoded = core._orders(names)
+    state = core.time_round(params, 1, {}, (), core.TimeState(f"{encoded} {encoded} 0 0 0 0 0"))
     assert state.grown == state.history == names and not state.update
+    # Echo even a redundant group verbatim, but ignore that difference for the convergence test.
+    raw = core.encode(((Mono(),), (Mono.of(width=1),)))
+    redundant = state.text.replace(core._scale(Mono.of(width=1)), raw)
+    assert redundant != state.text
+    echoed = core.time_round(params, 2, {}, (), core.TimeState(redundant))
+    assert echoed == state and echoed.text == redundant
     rising = {"w": core.TimeParam(core.TimeStep(Fraction(1), None, False, Mono(), Mono(), None), 1, False, None)}
     with pytest.raises(core.TimeOverstep) as refused:
         core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())

@@ -14,7 +14,7 @@ The helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effe
 
 Equality is exact, in every channel (shared, local, prop, prop_grown and the noise and deviation channels): the same
 list of monomials in the same order (rational exponents), the same checks, the same emitted terms. Each corpus shard's
-queries go through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
+queries go through one executable call. Protocol: formal/TensorEngine/Rules/Query.lean.
 
 The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.lean): for every derivation, the
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
@@ -593,7 +593,7 @@ RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
-# ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
+# ----- serialisation (protocol: formal/TensorEngine/Rules/Query.lean) -------------------------------------------
 
 def _parse_mono(s: str) -> Mono:
     if s == "1":

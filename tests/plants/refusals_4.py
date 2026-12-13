@@ -414,19 +414,20 @@ def _first_step_visibility(mask, queries=4):
 class _KeymaskedLinear(nn.Module):
     """A window keymask over q k^T, or (``on_features``) over a projection whose last axis is features."""
 
-    def __init__(self, width, length, on_features=False):
+    def __init__(self, width, length, on_features=False, count=2):
         super().__init__()
-        self.length, self.on_features = length, on_features
+        self.length, self.on_features, self.count = length, on_features, count
         self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
 
     def forward(self, x):
         if self.on_features:
             return keymask(self.q(x), "window", count=2)
-        return torch.softmax(keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=2), dim=-1) @ self.k(x)
+        return torch.softmax(keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=self.count),
+                             dim=-1) @ self.k(x)
 
 
-def _traced_keymask(on_features: bool):
-    return trace(lambda **config: _KeymaskedLinear(**config, on_features=on_features),
+def _traced_keymask(on_features: bool, count=2):
+    return trace(lambda **config: _KeymaskedLinear(**config, on_features=on_features, count=count),
                  lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
                  axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
 
@@ -486,8 +487,9 @@ ATTENTION = {
                            DerivationError))) + (
         Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
     ),
-    "tensor_engine.primitives.keymask:Keymask.trace": Plant(lambda: _traced_keymask(True),
-                                                            lambda: _traced_keymask(False), raises=FrontendError),
+    "tensor_engine.primitives.keymask:Keymask.trace": (
+        Plant(lambda: _traced_keymask(True), lambda: _traced_keymask(False), raises=FrontendError),
+        Plant(lambda: _traced_keymask(False, 1.5), lambda: _traced_keymask(False), raises=FrontendError)),
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
                                                       lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
                                                       raises=ValueError),

@@ -51,7 +51,7 @@ lemma exact_rank_event_rate (h : Valid P p (.hybrid ∅ b) K) (hl : ActiveLimits
   obtain ⟨S,hS⟩ := (active_prefix_induction h hl k hk).1
   apply matrix_rate_of_resampled h hk (fun n => {G | rankRows P v p n G}ᶜ)
     (fun n => (measurableSet_window_rankRows (valid_jointBorel h) hk n).compl)
-  refine resRate_mono ?_ S.rare
+  refine (rateClosed_profile F).subset ?_ S.rare
   intro n E hE
   refine ⟨Set.mem_univ _,fun he => hE ?_⟩
   intro j hj hz
@@ -94,16 +94,15 @@ lemma exact_prefix_rank_rate (h : Valid P p (.hybrid ∅ b) K) (hl : ActiveLimit
       Module.finrank ℝ (windowSpan P v k w n W) ≠ (liveInputs P p k w).card} := by
   let B (j : ℕ) (n : PosProfile C) := {W : Draw M n | gsNrm (cls P.mat P.tr)
     (GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n j W)) j = 0}
-  have hd := fixed_window_rate_algebra (F := F) (L := L)
+  have hd := rateClosed_profile F
   have hB (j : ℕ) (hj : j ∈ liveInputs P p k w) :
       Rate F fun n => matsLaw M (Width n) (B j n) := by
     obtain ⟨hj,_,hp⟩ := mem_filter.1 hj
     simpa only [restrictDraw,Set.univ_inter] using
       active_positive_zero_tail h hl ((mem_range.1 hj).trans_le hk) hp
-  have hu := family_rate_biUnion hd (fun n => matsLaw M (Width n)) (liveInputs P p k w) B hB
-  refine hd.mono ?_ (hd.add (exact_rank_event_rate h hl hk) hu)
+  have hu := hd.biUnion (μ := (fun n => matsLaw M (Width n))) (liveInputs P p k w) (A := B) hB
+  refine hd.subset ?_ (hd.union (exact_rank_event_rate h hl hk) hu)
   intro n
-  refine (measure_mono ?_).trans (measure_union_le _ _)
   intro W hW
   by_contra hn
   exact hW (window_span_rank h hk w n W (not_not.1 (fun hw => hn (Or.inl hw)))

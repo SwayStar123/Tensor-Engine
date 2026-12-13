@@ -30,7 +30,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from ..index_maps import IndexMap, Map
+from ..index_maps import position_wise
 from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
                    weights_logits)
 
@@ -72,7 +72,7 @@ class Dropout(Primitive):
         return False
 
     def index_map(self, op):
-        return IndexMap((Map(passes=True),), None)      # a fresh mask per entry
+        return position_wise(op, rows=None, origins=(0,))      # a fresh mask per entry
 
     def axis_links(self, op):
         return same_axes(op, [0])

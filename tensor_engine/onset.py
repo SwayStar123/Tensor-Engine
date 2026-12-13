@@ -989,9 +989,9 @@ def _copy_readings(grads: dict[str, Scale | None], layers: dict[str, tuple]) -> 
 
 def _staircase(run: Orders, time: dict[str, core.TimeParam] | None = None) -> bool:
     """Whether ``run``'s bracket, stepped at ``time`` (default its own steps), is in the staircase class on its own
-    readings (`core.time_class`): every update is then `mu` at any readings at or above eps (`staircase_feedback`, on
-    `hN`: the engine's decode of a state between rounds leaves it unchanged, not proved). Undecided without the core,
-    or refused by it: not. On the undamped run (no eps read) the damped one's class is `_damps_nothing`'s."""
+    readings (`core.time_class`): every update is then `mu` at any readings at or above eps (`staircase_feedback`).
+    Undecided without the core, or refused by it: not. On the undamped run (no eps read) the damped one's class is
+    `_damps_nothing`'s."""
     try:
         return core.time_class(run.time if time is None else time, len(run.grad) - 1,
                                [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
@@ -1359,7 +1359,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     init-scale coherence (the alignment training builds never built). A gradient-linear step's lr is sized at the
     larger of its ``peak`` and its training-scale gradient (under `GradientScale.INIT` the over-step that hides is
     `INIT_SIZED_STEP`'s), any other step's at the training-scale one. Each step is the core's `round`; closed when
-    a step leaves the core's whole state as it found it, cut at the round limit while still changing (not
+    a step leaves every decoded order and mark as it found it, cut at the round limit while still changing (not
     `Orders.converged`)."""
     graph = derivation.graph
     geometry = param_geometry(graph)

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
 import TensorEngine.Proofs.VardimRate.BorelTails.RayCalibration
 
 open Filter MeasureTheory

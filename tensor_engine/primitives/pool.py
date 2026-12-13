@@ -45,8 +45,9 @@ from ..capture import Law, averaged
 from ..closed_forms import gram_pair
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
-                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
+                        Prune, Regime, Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present,
+                        semantics)
 from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
@@ -116,6 +117,10 @@ def _fresh_map(t: Tensor):
     return op if not is_lookup_input(x) and set(summed_side(op)) == set(x.dims) else None
 
 
+# an owned bias with an init or grown part: one frozen at zero (`solve.unstepped_graph`, a one-slot pool) reads nothing
+LIVE_BIAS = And(Flag("owns_param"), Not(And(Absent(Var("sigma")), Absent(Var("grown")))))
+
+
 class Pool(BaseValue, Primitive):
     kind = "pool"
     sums_operands = False
@@ -146,7 +151,9 @@ class Pool(BaseValue, Primitive):
     def index_map(self, op):
         # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
         values = Map(("block", op.attrs["block"]), "all")
-        return IndexMap((values, replace(values, detached=one_slot(op))), None)
+        complete = not op.attrs["overlap"]
+        return IndexMap((values, replace(values, detached=one_slot(op))), None,
+                        uniform=complete, origins=(0,) if complete else ())
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
@@ -255,7 +262,7 @@ class Pool(BaseValue, Primitive):
         # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
         # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
         # (claims.CONVEX_MEAN_PLUS_NOISE)
-        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
+        forward=Do(Regime(1, "logits"), Do(If(LIVE_BIAS, Regime(None, "positional bias"), NOTHING), Prune(
             claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
                   mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
                                  common_part(SIZE, Str("value_independence")))))))),
@@ -670,10 +677,10 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
     counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
     if logit_rms != 0:
-        refuse("the joint law of the normalised Gram and the softmax of logits read through it has no closed form or "
-               "certified enclosure derived: its exact reduction to softmax moments under a chi-product scale "
-               "(results/pro_answers/P471, refereed) lacks a certified evaluation at these sizes "
-               "(results/pro_prompts/P475)")
+        refuse("random logits: the logit map's E tr(J C J C) is certifiable (results/pro_answers/P471 "
+               "reduction, P475 certificate, refereed), but the values' gradient and the output's power read "
+               "E p^T C p and the input map's gradient Gram moments at another level of the chain, none derived "
+               "(results/pro_prompts/P476)")
 
     a, b = covariance_moments(widths)
     energy = shared = 0.0

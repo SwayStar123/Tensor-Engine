@@ -4,6 +4,9 @@ namespace TensorEngine.Core.Protocol
 
 abbrev Parser := StateT (List String) (Except String)
 
+def tokens (s : String) : List String :=
+  ((s.split ' ').toList.map (·.copy)).filter (!·.isEmpty)
+
 def token : Parser String := do
   match ← get with
   | [] => throw "unexpected end of input"
@@ -21,12 +24,12 @@ def hexDigit (c : Char) : Option Nat :=
   else none
 
 /-- Assemble large operands in a balanced tree rather than shifting a growing integer once per digit. -/
-private def hex (s : ByteArray) (i n : Nat) : Option Nat := do
+def hexNat (s : ByteArray) (i n : Nat) : Option Nat := do
   if n = 0 then none
   else if n = 1 then hexDigit (Char.ofNat (← s[i]?).toNat)
   else
     let k := n / 2
-    return ((← hex s i (n - k)) <<< (4 * k)) + (← hex s (i + n - k) k)
+    return ((← hexNat s i (n - k)) <<< (4 * k)) + (← hexNat s (i + n - k) k)
 termination_by n
 decreasing_by all_goals omega
 
@@ -36,7 +39,7 @@ def int : Parser Int := do
   if t.startsWith "0x" || t.startsWith "-0x" then
     let neg := t.startsWith "-"
     let i := if neg then 3 else 2
-    if let some n := hex t.toUTF8 i (t.utf8ByteSize - i) then
+    if let some n := hexNat t.toUTF8 i (t.utf8ByteSize - i) then
       return if neg then -Int.ofNat n else Int.ofNat n
   throw "expected an integer"
 
@@ -54,10 +57,13 @@ def repeatP {α : Type} (p : Parser α) : Nat → Parser (List α)
     let a ← p
     pure (a :: (← repeatP p k))
 
+def countLimit := 256
+def countError := s!"count exceeds {countLimit}"
+
 /-- Bound the depth of recursive consumers as well as that of the parser. -/
 def boundedList {α : Type} (p : Parser α) : Parser (List α) := do
   let n ← nat
-  if n > 256 then throw "count exceeds 256"
+  if n > countLimit then throw countError
   repeatP p n
 
 def flag : Parser Bool := do

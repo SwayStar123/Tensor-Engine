@@ -197,7 +197,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     builders = ("residual",)
 
     def index_map(self, op):
-        return position_wise(op)
+        return position_wise(op, origins=(0,))
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with

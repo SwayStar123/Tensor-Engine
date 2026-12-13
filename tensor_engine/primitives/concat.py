@@ -97,6 +97,13 @@ class Concat(Gather, Primitive):
     def keeps_entries(self, op):
         return False
 
+    def copy_flow(self, op, copies, shared):
+        keep = super().copy_flow(op, copies, shared)
+        if (j := op.attrs.get("joined")) is not None and len(set(op.inputs)) == 1:
+            if j in copies[0] or op.inputs[0].dims[j].extent == 1:
+                return keep | {j}
+        return keep
+
     def axis_links(self, op):
         if op.attrs["along"] == "positions":
             return same_axes(op, list(range(len(op.inputs))))
@@ -130,13 +137,15 @@ class Concat(Gather, Primitive):
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            if _joined_axis(op, _rank(op.inputs[0])) == 1:
+            axis = _joined_axis(op, _rank(op.inputs[0]))
+            if axis == 1:
                 return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
-            return IndexMap((Map(keys="part"),) * n, None)
+            return IndexMap((Map(keys="part", row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
             return IndexMap((Map(),) * n)
-        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
+        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
+                        origins=tuple(range(n)))
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum

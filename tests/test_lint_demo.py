@@ -92,7 +92,8 @@ ROUTER = MOE_LAYER + "mlp.gate.weight"
 MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its trained scale; the read is n^(-1/2), "
                                   "vanishing on the ray width=1")
 # with experts growing too, the coupled joint-ray derivation fails its evaluation (the stream sweep stops unconverged),
-# so the per-axis product n^-1 is held below its joint stable bound (`assumptions.CROSSED_FAN_INITS`)
+# so the per-axis product n^-1 is held below its joint stable bound (`assumptions.CROSSED_FAN_INITS`); a softmax
+# router's joint rays are instead undetermined (O29, #726: its count and its logits' sum grow together), so none is held
 HELD_ROUTER = ("not_maximal", (ROUTER,), "held at n^-1, the product of its per-axis rules")
 # unnormalised weights over a softmax of all N: the router's gradient is dense (only the experts starve) and the routed
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
@@ -114,7 +115,7 @@ STARVED = "falls as experts^-1, and these rules do not follow it: `training=` le
 
 def raw_experts(*one_sided):
     return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-            ("starved", EXPERTS, STARVED), *one_sided, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+            ("starved", EXPERTS, STARVED), *one_sided, *MOE_GAUGES, *QK_NORM_GAUGES,
             *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
@@ -124,7 +125,7 @@ ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
 def normalized_experts(*one_sided):
-    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
+    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *ROUTED_GAUGES, *QK_NORM_GAUGES,
             *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (

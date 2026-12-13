@@ -27,7 +27,7 @@ from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulat
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .base import ForwardSum
 from ..softmax_moments import KEY, expect, mobius, set_partitions
-from .keymask import Visibility
+from .keymask import Visibility, score_axes
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
@@ -93,6 +93,11 @@ class Softmax(Primitive):
         return (0,)                         # each query's row of keys normalised: the probabilities keep them
 
     def index_map(self, op):
+        from . import of
+        from .base import score_source
+        source = score_source(op.inputs[0])
+        if source is not None and (support := of(source).index_map(source).mask) is not None and support.singleton:
+            return IndexMap((Map(detached=True),), rows=None)
         extent = _declared_key_extent(op)
         keys = exact_count(extent)
         plain = op.attrs["plain_rows"]
@@ -103,7 +108,8 @@ class Softmax(Primitive):
         many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and at_least(extent, 2))
         causal = _mask(op) == "causal"
         support = None if plain and many else (2, TWO_VISIBLE_KEYS)
-        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support),), None)
+        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support,
+                             row_use="" if causal else "normalize"),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -125,6 +131,8 @@ class Softmax(Primitive):
         restriction = None if mask == "causal" else visible_keys(x)
         plain = restriction is None or restriction.hidden != MASKED
         nonempty = plain or restriction.pairs is not None and not restriction.empty
+        if key_count is None and plain and (axes := score_axes(graph, x)) is not None and exact_count(axes[1]) == 1:
+            key_count = 1
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
                          plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
 
