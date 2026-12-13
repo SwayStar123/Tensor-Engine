@@ -551,7 +551,8 @@ Since done (`docs/done.md`):
   base rows; Lean checks exact prefix equality and derives semantic equivalence from each accepted replay.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
-- [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
+- [x] Envelope extraction: a piece set reproduces every sampled ray (`lp_certificate`, `envelope_certificate`; since
+  2026-12-13 run by the core's `solver` request for every derivation)
 - [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`; since 2026-12-13 run by the core's `solver` request for every derivation):
   per solve, each objective either at its maximum with only the pins fixed (a dual step) or
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the

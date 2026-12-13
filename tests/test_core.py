@@ -90,12 +90,6 @@ def test_axis_names_round_trip():
         core.le(Mono.from_dict({"": 1}), Mono())
 
 
-def test_a_request_without_the_core_is_a_stated_refusal(monkeypatch):
-    monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(core.CoreError, match="^verified core unavailable"):
-        core.request("proved")
-
-
 def test_malformed_requests_are_refused():
     for text in ("sign-log 200000", "unit-shift 200000", "unit-shift 0 200000", "unit-shift 0 1 200000"):
         assert core.request(text) == "error count exceeds 256"

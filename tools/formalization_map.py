@@ -1171,9 +1171,10 @@ ASSUMPTION_DISPOSITIONS = {
         "`sinkhorn_moments` arb enclosures) for n = 4, iters >= 20, eps <= 1e-6, sigma <= 0.05 — i.i.d. Gaussian "
         "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
         "zero mean where its law is read); the read uses the enclosure's midpoint"),
-    "sub-damping Sinkhorn column defect": ("upper-bound reading — the column-sum defect's gradient moment bounded in "
-        "exact arithmetic (`sinkhorn_defect`, refereed, not formalised) and read as a zero first step for sub-damping "
-        "degree >= 1; the executed rounding residue is not modelled"),
+    "sub-damping Sinkhorn column defect": ("upper-bound reading — a cotangent constant along the output's rows (copied "
+        "streams) reaches the logits only through the column-sum defect, whose gradient moment is bounded in exact "
+        "arithmetic (`sinkhorn_defect`, refereed) and read as a first step below that bound for sub-damping degree "
+        ">= 1; the executed rounding residue is not modelled, as nowhere in the first step"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
         "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "

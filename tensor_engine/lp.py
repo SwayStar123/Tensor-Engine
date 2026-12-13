@@ -765,7 +765,7 @@ def complete_point(rows: Sequence[Row], n: int, fixed: dict[int, Fraction]) -> l
     if satisfies(rows, x):
         return x
     # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
-    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items())    # boundary: float — HiGHS point read back
+    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items())  # boundary: float — a HiGHS point
              for form, bound in rows]
     tight = [row for row, s in zip(rows, slack) if abs(s) < TOL]
     free = [i for i in range(n) if i not in fixed]

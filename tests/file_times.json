@@ -584,7 +584,7 @@
   "tests/test_copies.py": [115.8, 71],
   "tests/test_copy_sum.py": [688.5, 144],
   "tests/test_copy_ties.py": [11.5, 16],
-  "tests/test_core.py": [115.9, 189],
+  "tests/test_core.py": [115.9, 188],
   "tests/test_crossovers.py": [136.4, 59],
   "tests/test_damped.py::test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined[read0-ratio 2: [], ratio 2: [], ratio 8: [1], ratio 8: [1]]": [8.1, 1],
   "tests/test_damped.py::test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined[read1-ratio 2: [], ratio 2: [1], ratio 8: [1], ratio 8: [1]]": [6.8, 1],

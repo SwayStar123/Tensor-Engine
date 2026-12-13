@@ -920,13 +920,12 @@ def _solves(name: str) -> list:
     return SC.capture(lambda: derive_for(PRUNING_GRAPHS[name](), ADAM))
 
 
-def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = False):
-    """The first solve of ``name`` (`_solves`) pruning a ``kind`` step, its first (``last``: last) such step
-    changed by ``change(step, call)`` (None: dropped)."""
+def _pruned(name: str, kind: str, change=lambda step, call: step):
+    """The first solve of ``name`` (`_solves`) pruning a ``kind`` step, its first such step changed by
+    ``change(step, call)`` (None: dropped)."""
     call = next(c for c in _solves(name) if c.pruning and any(st.kind == kind for st in c.pruning.steps))
     steps = call.pruning.steps
-    k = max(i for i, st in enumerate(steps) if st.kind == kind) if last else next(
-        i for i, st in enumerate(steps) if st.kind == kind)
+    k = next(i for i, st in enumerate(steps) if st.kind == kind)
     changed = change(steps[k], call)
     steps = steps[:k] + (() if changed is None else (changed,)) + steps[k + 1:]
     return dataclasses.replace(call, pruning=dataclasses.replace(call.pruning, steps=steps))
