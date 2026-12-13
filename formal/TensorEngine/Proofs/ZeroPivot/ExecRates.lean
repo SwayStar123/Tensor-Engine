@@ -100,7 +100,8 @@ lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : I
       rwa [he] at this
   · exfalso
     have h1 := hcount hnrm
-    have h2 : (n : ℝ) ≤ k + _ := by exact_mod_cast h1
+    have h2 : (n : ℝ) ≤ k + ((univ.filter fun i : Fin n =>
+        eg (P.run n K W i) k ≠ P.regressed k (P.run n K W i)).card : ℝ) := by exact_mod_cast h1
     have h3 : (2 * k + 1 : ℝ) ≤ n := by exact_mod_cast hn
     have h4' := (div_lt_iff₀ hn').1 (hf.trans_le hεf)
     linarith
