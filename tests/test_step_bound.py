@@ -43,30 +43,33 @@ def test_memoryless_filters_give_the_unit_constant():
 
 def _witness_steps(transform, numerator, denominator, betas, T):
     """The executed 1 x 1 step at count T on the history attaining the constant: the gradient at lag k is a_k / b_k,
-    scaled so sum_k b_k g_k^2 = 1 (then |N| / V^e = sqrt S_T at eps = 0 for every exponent e)."""
+    scaled so sum_k b_k g_k^2 = 1 (then |N| / V^e = sqrt S_T as eps -> 0 for every exponent e; eps = 1e-150 keeps an
+    all-zero history's 0 / 0 out). T is 1 mod 10 so Shampoo's roots (refreshed every 10 steps) are fresh there."""
     lags = range(T)
     ratio = [numerator(k) / denominator(k) for k in lags]
     scale = math.sqrt(sum(denominator(k) * r * r for k, r in zip(lags, ratio)))
     state, step = {}, None
     for t in range(1, T + 1):
         g = torch.tensor([[ratio[T - t] / scale]], dtype=torch.float64)
-        step = transform.execute(g, state, t, betas, 0.0).item()
+        step = transform.execute(g, state, t, betas, 1e-150).item()
     return abs(step), math.sqrt(sum(numerator(k) * r for k, r in zip(lags, ratio)))
 
 
 def _decided(betas, verdict):
-    """(transform, numerator, denominator) for each executed transform's step-bound pair with that core verdict."""
+    """(transform, numerator, denominator) for each executed transform's step-bound pair on the gradient itself (its
+    numerator the momentum filter; a pair on a transformed sequence, MARS's or a post-moment's, reads that sequence)
+    with that core verdict."""
     for transform in executed_transforms():
         for symbolic, (numerator, denominator) in zip(transform.step_bounds(Gaps.betas()),
                                                       transform.step_bounds(betas)):
             bound = core.step_bound(betas, *symbolic)
-            if bound.verdict == verdict:
+            if bound.verdict == verdict and numerator == transform.momentum_filter(betas):
                 yield transform, numerator, denominator, bound
 
 
-@pytest.mark.parametrize("betas, T, names", [((0.9, 0.5), 60, {"adam", "soap", "shampoo"}),
-                                             ((0.75, 0.5625), 800, {"adam", "soap", "shampoo"}),
-                                             ((0.9, 0.999), 12000, {"ademamix_adam"})],
+@pytest.mark.parametrize("betas, T, names", [((0.9, 0.5), 61, {"adam", "soap", "shampoo"}),
+                                             ((0.75, 0.5625), 801, {"adam", "soap", "shampoo"}),
+                                             ((0.9, 0.999), 12001, {"ademamix_adam"})],
                          ids=["geometric", "linear", "ademamix"])
 def test_each_growing_refusal_is_attained_on_the_executed_step(betas, T, names):
     """`check_betas`' growing refusals (claim `step_bound` (e)): on the history a_k / b_k the executed step tracks sqrt
@@ -76,7 +79,7 @@ def test_each_growing_refusal_is_attained_on_the_executed_step(betas, T, names):
     assert {t.name for t, *_ in refused} >= names
     for transform, numerator, denominator, _ in refused:
         step, attained = _witness_steps(transform, numerator, denominator, betas, T)
-        early, _ = _witness_steps(transform, numerator, denominator, betas, T // 4)
+        early, _ = _witness_steps(transform, numerator, denominator, betas, T // 40 * 10 + 1)
         assert step >= 0.99 * attained and step > 1.9 * early, transform.name
 
 
@@ -87,5 +90,5 @@ def test_each_bounded_constant_is_attained_on_the_executed_step():
     bounded = list(_decided((0.9, 0.99), "bounded"))
     assert {t.name for t, *_ in bounded} >= {"adam", "soap", "shampoo"}
     for transform, numerator, denominator, bound in bounded:
-        step, _ = _witness_steps(transform, numerator, denominator, (0.9, 0.99), 3000)
+        step, _ = _witness_steps(transform, numerator, denominator, (0.9, 0.99), 3001)
         assert step == pytest.approx(math.sqrt(bound.constant), rel=1e-6), transform.name
