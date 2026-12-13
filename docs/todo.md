@@ -695,8 +695,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     fuzz 34's first-block zero.
   - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
     DeepSeek-V4.1 is in the class; ten of its coefficients (four hyper-connection fn weights, both collapses) keep it.
-    B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
-    at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
@@ -1188,20 +1186,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
   - Muon's flat spectrum and saturated branch at a fixed fan: capture cannot entail them (scale-free); a claim
     proving a reading-level pair (comparable singular values, band fraction) from a sound parent would deduplicate them.
-  - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
-    Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
+  - P59's universal upper bracket (50), E u² ≤ C_univ R: its pathwise part is `step_bound`'s. Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
     not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
-  - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
-    though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
-  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
-    reachable via
-    `parameterize(base=)` (checked at render), conditional on `representable second moment` at rendered coefficients
-    and state dtype; open: the base on the optimizer descriptor and `Rule` so `param_groups` renders only from the
-    rule (rest of #328), and `ademamix
-    slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
-    `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
-    (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
+  - moving-beta step bounds (P45, task 114d): the core decides them from the step filters (`step_bound`,
+    `adam_clock_bound` (d)) via `parameterize(base=)`, conditional on `representable second moment`; open: the base on
+    the optimizer descriptor and `Rule` (rest of #328); a corrected numerator of several terms (AdEMAMix's, MARS's) and
+    filters outside EMA / EMA stay stated; `adamDirS` is a Python-checked mirror without a Lean differential; the
+    AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
     EMA dominates `core.schedule`, its only reader); False would break clocks beyond the run. Declare the uncorrected
