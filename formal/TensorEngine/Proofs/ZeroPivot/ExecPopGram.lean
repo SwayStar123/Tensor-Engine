@@ -51,14 +51,16 @@ lemma combo_snoc {S : Finset ℕ} {v : ℕ → ℝ} {m : ℕ} (hm : m ∈ S) (hm
       (if a < m then v a * eg u a else 0) + (if a = m then v m * x else 0) := by
     intro a ha
     rcases lt_trichotomy a m with h | rfl | h
-    · rw [if_pos h, if_neg h.ne, add_zero, eg_of_lt u ⟨a, h⟩]
+    · simp only [h, h.ne, ↓reduceIte, add_zero]
+      rw [eg_of_lt u ⟨a, h⟩]
       exact congrArg (v a * ·) (GenX.NonSmooth.eg_snoc_lt u x ⟨a, h⟩)
     · simp [GenX.NonSmooth.eg_snoc_last]
     · have : v a = 0 := by
         by_contra hv
         exact absurd (hmax a ha hv) (not_le.2 h)
       simp [this, h.ne', not_lt.2 h.le]
-  rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, Finset.sum_ite_eq' S m, if_pos hm]
+  rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, Finset.sum_ite_eq' S m]
+  simp only [hm, ↓reduceIte]
 
 lemma combo_restr {S : Finset ℕ} {v : ℕ → ℝ} {m K : ℕ} (hmK : m + 1 ≤ K)
     (hmax : ∀ a ∈ S, v a ≠ 0 → a ≤ m) (u : Row K) :
@@ -72,7 +74,7 @@ lemma combo_restr {S : Finset ℕ} {v : ℕ → ℝ} {m K : ℕ} (hmK : m + 1 �
 variable {M L K : ℕ} {P : Program M L}
 
 /-- The population law at the next stage appends the regression mean and the innovation to the previous law. -/
-lemma pop_succ_law (h : Standing P K) {m : ℕ} (hm : m < K) :
+lemma pop_succ_law {m : ℕ} :
     (P.pop (m + 1)).law = ((P.pop m).law.prod (gaussianReal 0 1)).map
       (Programs.Measurable.stepRow P.mat P.tr 1 P.freeze 1 (P.pop m).law) := by
   rw [pop_eq_frozen P (m + 1), pop_eq_frozen P m]
@@ -125,9 +127,9 @@ lemma pop_sq_lower (h : Standing P K) {S : Finset ℕ} (hS : ∀ a ∈ S, a < K)
       integral_map (GenX.measurable_restrRow hmK').aemeasurable
         ((measurable_combo S v _).pow_const 2).aestronglyMeasurable]
     exact integral_congr_ae (Filter.Eventually.of_forall fun u => by simp only [combo_restr hmK' hmax u])
-  rw [h1, pop_succ_law h hmK,
+  rw [h1, pop_succ_law,
     integral_map hstep.aemeasurable ((measurable_combo S v _).pow_const 2).aestronglyMeasurable]
-  rw [pop_succ_law h hmK, integrable_map_measure ((measurable_combo S v _).pow_const 2).aestronglyMeasurable
+  rw [pop_succ_law, integrable_map_measure ((measurable_combo S v _).pow_const 2).aestronglyMeasurable
     hstep.aemeasurable] at hint
   set A : Row m → ℝ := fun u => (∑ a ∈ S, if a < m then v a * eg u a else 0) +
     v m * Programs.Measurable.meanStar P.mat P.tr 1 P.freeze 1 (P.pop m).law u with hA

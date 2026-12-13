@@ -66,7 +66,7 @@ lemma sum_sq_eq_zero_of_few_violations (S : Finset ℕ) (u : Fin n → ℕ → �
 
 /-- Entrywise Gram concentration upgrades a population lower bound to the empirical Gram form. -/
 lemma gram_lower_of_entries (S : Finset ℕ) (u : Fin n → ℕ → ℝ) (Gm : ℕ → ℕ → ℝ) {lam : ℝ}
-    (hn : 0 < n) (hS : 0 < S.card) (hlam : 0 < lam)
+    (hS : 0 < S.card) (hlam : 0 < lam)
     (hpop : ∀ v : ℕ → ℝ, lam * ∑ a ∈ S, v a ^ 2 ≤ ∑ a ∈ S, ∑ b ∈ S, v a * v b * Gm a b)
     (hent : ∀ a ∈ S, ∀ b ∈ S, |(n : ℝ)⁻¹ * ∑ i, u i a * u i b - Gm a b| ≤ lam / (2 * S.card))
     (v : ℕ → ℝ) :

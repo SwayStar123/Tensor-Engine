@@ -32,10 +32,10 @@ lemma integral_combo_sq (h : Standing P K) (S : Finset ℕ) (v : ℕ → ℝ) :
     rw [sq, Finset.sum_mul_sum]
     exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
   simp_rw [hexp]
-  rw [integral_finset_sum _ fun a _ => integrable_finset_sum _ fun b _ =>
+  rw [integral_finsetSum _ fun a _ => integrable_finsetSum _ fun b _ =>
     (integrable_eg_mul h a b).const_mul _]
   refine Finset.sum_congr rfl fun a _ => ?_
-  rw [integral_finset_sum _ fun b _ => (integrable_eg_mul h a b).const_mul _]
+  rw [integral_finsetSum _ fun b _ => (integrable_eg_mul h a b).const_mul _]
   exact Finset.sum_congr rfl fun b _ => integral_const_mul _ _
 
 /-- The retained innovations make the population Gram form of the earlier coordinates positive definite. -/
@@ -58,7 +58,7 @@ lemma pop_gram_lower (h : Standing P K) {S : Finset ℕ} (hS : ∀ a ∈ S, a < 
     have hpos (w : S → ℝ) (hw : w ∈ Metric.sphere (0 : S → ℝ) 1) : 0 < qq w := by
       have hw' : ∃ a : S, w a ≠ 0 := by
         by_contra hall
-        push_neg at hall
+        push Not at hall
         have : w = 0 := funext hall
         rw [this] at hw
         simp at hw

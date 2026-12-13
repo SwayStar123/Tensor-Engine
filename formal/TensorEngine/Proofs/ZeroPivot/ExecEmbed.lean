@@ -91,9 +91,8 @@ lemma run_row_eq_frozenEmbed (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ)
     (hex : P.execExact (P.run n K W)) (i : Fin n) :
     P.frozenEmbed K (pick (P.pos K) (P.run n K W i)) = P.run n K W i := by
   funext c
-  have hT : P.deadAt (∅ : Set ℕ) K = ∅ := by simp [Program.deadAt, zeroSlots]
   by_cases hp : c ∈ P.pos K
-  · simp [Program.frozenEmbed, Program.embed, rebuildRow, hp, picked_pick_of_mem _ _ c hp, hT]
+  · simp [Program.frozenEmbed, Program.embed, rebuildRow, hp, picked_pick_of_mem _ _ c hp]
   · have hz : P.pivot c.val = 0 :=
       pivot_eq_zero_of_not_pos P _ (fun hpos => hp (by simp [Program.pos, positiveSlots, hpos]))
     have hrel := run_coord_of_comb h W c.isLt (P.coef c.val) (hex c.val c.isLt hz) i

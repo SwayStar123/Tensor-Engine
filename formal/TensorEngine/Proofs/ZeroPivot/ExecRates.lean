@@ -102,7 +102,7 @@ lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : I
       by_cases hS : (P.same k).card = 0
       · rw [Finset.card_eq_zero.1 hS]
         simp
-      · exact gram_lower_of_entries (P.same k) (fun i a => eg (P.run n K W i) a) _ hn0
+      · exact gram_lower_of_entries (P.same k) (fun i a => eg (P.run n K W i) a) _
           (Nat.pos_of_ne_zero hS) hlam hpd (fun a ha b hb => (hent a ha b hb).trans (hεG hS)) v
     · have := mul_lt_mul_of_pos_right (hf.trans_le hεf') hM4
       have he : lam ^ 2 / (4 * M₄) * M₄ = lam ^ 2 / 4 := by field_simp
@@ -160,7 +160,7 @@ theorem failRate (h : Standing P K)
   refine FastRate.mono (fun n hn1 => ?_)
     (((r1.add (FastRate.finset_sum (S ×ˢ S) r2)).add r3).add hbelow)
   by_cases hn : 2 * k + 1 ≤ n
-  · rw [if_neg (not_lt.2 hn), add_zero]
+  · simp only [not_lt.2 hn, ↓reduceIte, add_zero]
     let Z : Set (Idx M n → ℝ) := {W | ¬ (gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k ≠ 0 →
         n ≤ k + (univ.filter fun i : Fin n =>
           eg (P.run n K W i) k ≠ P.regressed k (P.run n K W i)).card)}
@@ -199,7 +199,7 @@ theorem failRate (h : Standing P K)
           rw [hZ, zero_add]
           gcongr
           exact measure_biUnion_finset_le _ _
-  · rw [if_pos (not_le.1 hn)]
+  · simp only [not_le.1 hn, ↓reduceIte]
     exact (prob_le_one).trans le_add_self
 
 end TensorEngine.BorelFeedback

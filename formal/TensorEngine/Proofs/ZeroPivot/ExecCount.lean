@@ -39,7 +39,7 @@ lemma run_count_ae (h : Standing P K) {k : ℕ} (hk : k < K) (n : ℕ) :
       xin_gvarsT_stage P.mat P.tr P.X ha hk.le W
     rw [e1, e3]
     unfold xin
-    rw [dif_pos ha, dif_pos ha]
+    simp only [dite_eq_left ha]
     simp [clippedInput, lt_of_le_of_lt ha hk]
   have hnrm : gsNrm (cls P.mat P.tr) (xin P.X (P.run n K W)) k =
       gsNrm (cls P.mat P.tr) (xin (clippedInput P K) (gvarsT P.mat P.tr (clippedInput P K) n k W)) k :=

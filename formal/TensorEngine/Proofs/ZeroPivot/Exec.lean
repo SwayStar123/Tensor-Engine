@@ -55,7 +55,7 @@ theorem borel_feedback_exec_iff (h : Standing P K) :
     (P.badRate K (fun _ => {G | ¬ P.execExact G}) ∧ P.PRate K ∧
       ScalarRate (k := K) P (fun _ => Set.univ)) :=
   ⟨fun ⟨hT, hS⟩ => ⟨badRate_execExact h hT,
-    fun g hg hp => hT _ (h1_parameterFree (hg.comp (measurable_pick _)) (polyBounded_pick hp) _ _), hS⟩,
+    fun _ hg hp => hT _ (h1_parameterFree (hg.comp (measurable_pick _)) (polyBounded_pick hp) _ _), hS⟩,
    fun ⟨hex, hP, hS⟩ => ⟨fun _ hF => testRate_of_exec_exact h hex hP hS hF, hS⟩⟩
 
 end TensorEngine.BorelFeedback
