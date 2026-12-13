@@ -174,6 +174,93 @@ lemma abs_psi_le (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) 
           (Filter.Eventually.of_forall hpt)
     _ = _ := by rw [integral_const_mul]; rfl
 
+
+lemma measurable_centredHead (n : ℕ) : Measurable (centredHead n) := by
+  unfold centredHead
+  fun_prop
+
+/-- The class-b miss probability in a fibre: iid concentration through the √b domination, plus the last
+    coordinate by Markov. -/
+lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) (hC : 0 ≤ C)
+    {s : ℕ} (hs : 0 < s) {ε : ℝ} (hε : 0 < ε) {n : ℕ} (hn : 0 < n) (M V R : ℝ) (hV : 0 ≤ V)
+    (hR : 1 + |M| + √V ≤ R) (k : ℕ)
+    (hΨ : 2 * C * R ^ p * kap p ≤ ε * ((n : ℝ) + 1) / 4) :
+    stdPi (n + 1) {z | ε ≤ |Yavg v (n + 1) M V z - Psi v M V.toNNReal|} ≤
+      ENNReal.ofReal (√((n : ℝ) + 1)) *
+        ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) *
+          ((2 * C) ^ (2 * s) * R ^ (p * (2 * s)) * kap (p * (2 * s)))) /
+            ((ε / 2) ^ (2 * s) * (n : ℝ) ^ s)) +
+      ENNReal.ofReal ((2 * C * R ^ p) ^ k * kap (p * k) / (ε * ((n : ℝ) + 1) / 4) ^ k) := by
+  set Ψ := Psi v M V.toNNReal with hΨdef
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  set T : ℝ := ε * ((n : ℝ) + 1) / 4 with hT
+  have hT0 : 0 < T := by positivity
+  set E' : Set (Fin n → ℝ) := {x | ε / 2 ≤ |(∑ j, v (M + √V * x j)) / n - Ψ|} with hE'
+  set EL : Set (Fin (n + 1) → ℝ) := {z | T ≤ (2 * C * R ^ p) * (1 + |lastCentred n z|) ^ p} with hEL
+  have hE'm : MeasurableSet E' := by
+    refine measurableSet_le measurable_const (continuous_abs.measurable.comp ?_)
+    have : Measurable v := hvm
+    fun_prop
+  have hΨle : |Ψ| ≤ T := (abs_psi_le hvm hv hC M V R hV hR).trans hΨ
+  have hsub : {z | ε ≤ |Yavg v (n + 1) M V z - Ψ|} ⊆ (centredHead n) ⁻¹' E' ∪ EL := by
+    intro z hz
+    by_contra hnot
+    simp only [Set.mem_union, Set.mem_preimage, not_or, hE', hEL, Set.mem_setOf_eq, not_le] at hnot hz
+    obtain ⟨hA, hL⟩ := hnot
+    have hY : Yavg v (n + 1) M V z =
+        (∑ j : Fin n, v (M + √V * centredHead n z j) + v (M + √V * lastCentred n z)) / ((n + 1 : ℕ) : ℝ) := by
+      unfold Yavg
+      rw [Fin.sum_univ_castSucc]
+      rfl
+    have hw : |v (M + √V * lastCentred n z)| ≤ 2 * C * R ^ p * (1 + |lastCentred n z|) ^ p := by
+      refine (poly_pointwise hv hC M (√V) _ (Real.sqrt_nonneg _)).trans ?_
+      have h1 : (1 + |M| + √V) ^ p ≤ R ^ p := pow_le_pow_left₀ (by positivity) hR p
+      have h2 : 0 ≤ (1 + |lastCentred n z|) ^ p := by positivity
+      have h3 : 0 ≤ 2 * C := by positivity
+      gcongr
+    set A := (∑ j : Fin n, v (M + √V * centredHead n z j)) / n with hAdef
+    have hS : ∑ j : Fin n, v (M + √V * centredHead n z j) = n * A := by
+      rw [hAdef]
+      field_simp
+    set w := v (M + √V * lastCentred n z) with hwdef
+    have hid : Yavg v (n + 1) M V z - Ψ =
+        ((n : ℝ) / (n + 1)) * (A - Ψ) + (w - Ψ) / ((n : ℝ) + 1) := by
+      rw [hY, hS]
+      push_cast
+      field_simp
+      ring
+    have hfrac : (n : ℝ) / (n + 1) ≤ 1 := by
+      rw [div_le_one (by positivity)]
+      linarith
+    have h1 : |((n : ℝ) / (n + 1)) * (A - Ψ)| ≤ |A - Ψ| := by
+      rw [abs_mul, abs_of_nonneg (by positivity)]
+      exact mul_le_of_le_one_left (abs_nonneg _) hfrac
+    have h2 : |(w - Ψ) / ((n : ℝ) + 1)| ≤ (T + T) / ((n : ℝ) + 1) := by
+      rw [abs_div, abs_of_pos (by positivity)]
+      refine div_le_div_of_nonneg_right ?_ (by positivity)
+      calc |w - Ψ| ≤ |w| + |Ψ| := abs_sub _ _
+        _ ≤ T + T := add_le_add (by linarith) hΨle
+    have h3 : (T + T) / ((n : ℝ) + 1) = ε / 2 := by
+      rw [hT]
+      field_simp
+      ring
+    rw [hid] at hz
+    have := (abs_add_le (((n : ℝ) / (n + 1)) * (A - Ψ)) ((w - Ψ) / ((n : ℝ) + 1)))
+    have hAlt : |A - Ψ| < ε / 2 := hA
+    linarith
+  have hch : Measurable (centredHead n) := measurable_centredHead n
+  have hmapA : stdPi (n + 1) ((centredHead n) ⁻¹' E') ≤
+      ENNReal.ofReal (√((n : ℝ) + 1)) *
+        ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) *
+          ((2 * C) ^ (2 * s) * R ^ (p * (2 * s)) * kap (p * (2 * s)))) /
+            ((ε / 2) ^ (2 * s) * (n : ℝ) ^ s)) := by
+    rw [← Measure.map_apply hch hE'm]
+    refine (centredHead_dominated hn E').trans ?_
+    rw [Measure.smul_apply, smul_eq_mul]
+    exact mul_le_mul_left' (iid_fibre_tail hvm hv hC hs (half_pos hε) hn M V R hV hR) _
+  have hL := lastCoord_tail n (K₀ := 2 * C * R ^ p) (by positivity) p k hT0
+  refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add hmapA hL))
+
 end
 
 end TensorEngine.WidthRegion
