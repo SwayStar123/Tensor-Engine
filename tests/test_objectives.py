@@ -9,8 +9,8 @@ from torch import nn
 
 from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph, Mono, Objective, derive_for,
                            format_table, parameterize, trace, validate)
-from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
-from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, DataLaw
+from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
 from tensor_engine.objectives import seed_attained
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
@@ -226,6 +226,27 @@ def test_cross_entropy_over_one_class_or_no_class_dims_has_no_attained_seed(clas
                else graph.linear(y, graph.dim("c", base_size=classes), "U"), CROSS_ENTROPY)
     (t,) = graph.loss_inputs
     assert seed_attained(graph, t) is attained
+    if not attained:
+        with pytest.raises(DerivationError, match="one-class cross-entropy"):
+            derive_for(graph, SGD)
+
+
+def test_ce_rejects_all_singleton_feature_axes_and_underived_key_support():
+    from tensor_engine.objectives import seed
+
+    graph = Graph(seq=Mono.of(tokens=1))
+    one = graph.dim("one", base_size=1)
+    singleton = graph.input("scalar", (one, one), encoding="dense")
+    graph.loss(singleton, CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="one-class"):
+        seed(graph, singleton)
+    q = graph.input("q", one, encoding="dense")
+    scores = graph.contract(q, q, one, "scores")
+    window = graph.keymask(scores, "window", "window", count=2)
+    unknown = graph.mul(window, scores, "unresolved_mask")
+    graph.loss(unknown, CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="visible class count"):
+        seed(graph, unknown)
 
 
 def test_a_fixed_boundary_needs_no_feature_reduction():
@@ -256,11 +277,145 @@ def test_an_independent_objective_seeds_only_its_own_parameters():
 def test_the_seed_follows_the_boundary_through_graph_maps():
     """`Graph.along` remaps the boundary's dims, and so its seed; its axes are the graph's."""
     from tensor_engine.objectives import seed
-    graph = _hand_built(MSE)
-    (t,) = graph.loss_inputs
-    assert seed(graph, t) == -Mono.of(width=1) and "width" in graph.scaling_axes
-    along = graph.along({"width": 2})
-    assert seed(along, along.loss_inputs[0]) == -Mono.of(t=2)
+    for objective, power in ((MSE, -1), (CROSS_ENTROPY, Fraction(-1, 2))):
+        graph = _hand_built(objective)
+        (t,) = graph.loss_inputs
+        assert seed(graph, t) == Mono.of(width=power) and "width" in graph.scaling_axes
+        along = graph.along({"width": 2})
+        assert seed(along, along.loss_inputs[0]) == Mono.of(t=2 * power)
+
+
+@pytest.mark.parametrize("keys_case", ["fixed", "growing", "singleton", "singleton_scaled", "singleton_remasked"])
+def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
+    """At zero scores with K keys, the per-entry cotangent has mean square (1-1/K)/K, for any head count."""
+    from tensor_engine.objectives import seed, seed_premise
+
+    grow_keys = keys_case != "fixed"
+    singleton = keys_case.startswith("singleton")
+    graph = Graph(seq=Mono.of(tokens=int(grow_keys)))
+    heads, feature = graph.dim("heads", width=1, base_size=2), graph.dim("feature", base_size=4)
+    q, k = (graph.input(name, (heads, feature), encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, feature, "scores")
+    if singleton:
+        scores = graph.keymask(scores, "diagonal", "window", count=1)
+        if keys_case == "singleton_scaled":
+            scores = graph.scale(scores, Mono(), name="positive_scale", base_factor=2.0)
+        elif keys_case == "singleton_remasked":
+            scores = graph.keymask(scores, "wide_window", "window", count=2)
+    graph.loss(scores, CROSS_ENTROPY)
+    measured = []
+    for width, tokens in ((1, 1), (16, 4 if grow_keys else 1)):
+        ratios = AxisRatios({"width": width, "tokens": tokens})
+        shape = Shape({"heads": 2, "feature": 4}, ratios, {})
+        model = GraphModel(graph, None, {}, shape).double()
+        keys = 4 * tokens
+        data = torch.zeros(1, keys, 2 * width, 4, dtype=torch.float64, requires_grad=True)
+        (y,), _ = model(None, inputs={"q": data, "k": data})
+        y.retain_grad()
+        loss = validate.mean_loss(graph, [y], None, 1, ratios)
+        loss.backward()
+        if singleton:
+            assert torch.isfinite(y).sum(dim=2).eq(1).all()
+            assert loss.item() == 0 and not torch.count_nonzero(y.grad) and not torch.count_nonzero(data.grad)
+            continue
+        per_entry_ms = y.grad.square().mean() * keys ** 2
+        torch.testing.assert_close(per_entry_ms, y.new_tensor((1 - 1 / keys) / keys))
+        measured.append(float(per_entry_ms) / (1 - 1 / keys))
+    if singleton:
+        for reader in (seed, seed_premise):
+            with pytest.raises(DerivationError, match="non-singleton visible class count"):
+                reader(graph, scores)
+    else:
+        assert seed_premise(graph, scores) == (SPREAD_CE_TARGETS if grow_keys else None)
+        assert measured[1] / measured[0] == pytest.approx(seed(graph, scores).value(ratios) ** 2)
+
+
+def test_a_feature_projection_keeps_the_scores_key_count():
+    """A projection reads every feature but does not reduce or replicate key positions."""
+    from tensor_engine.objectives import seed_orders
+
+    graph = Graph(seq=Mono.of(tokens=1))
+    h, f = graph.dim("heads", base_size=2), graph.dim("features", base_size=4)
+    q = graph.input("q", (h, f), encoding="dense")
+    scores = graph.contract(q, q, f, "scores")
+    projected = graph.linear(scores, graph.dim("channels", width=1), "projection")
+    graph.loss(projected, CROSS_ENTROPY)
+    assert seed_orders(graph, projected) == (-graph.seq / 2, Mono())
+
+
+@pytest.mark.parametrize("case", ["growing_window", "cap", "expression", "bias", "broadcast", "projected_bias", "sink"])
+def test_ce_refuses_uncertified_key_support(case):
+    from tensor_engine.objectives import seed
+
+    g = Graph(seq=Mono.of(tokens=1))
+    h, f = g.dim("heads", base_size=2), g.dim("features", base_size=2)
+    q, k = (g.input(name, (h, f), encoding="dense") for name in ("q", "k"))
+    scores = g.contract(q, q, f, "scores")
+    if case in ("cap", "expression", "broadcast"):
+        cap = ("mul", 1, 1) if case == "expression" else 1
+        cross = g.contract(q, k, f, "cross", keys=Mono(), key_count=cap)
+        logits = g.keymask(cross, "window", "window", count=2)
+        if case == "broadcast":
+            logits = g.add(logits, scores, "broadcast")
+    elif case == "growing_window":
+        logits = g.keymask(scores, "window", "window", count=g.dim("w", tokens=1))
+    elif case == "bias":
+        logits = g.bias(g.keymask(scores, "window", "window", count=1), "b")
+    elif case == "sink":
+        logits = g.sink_softmax(scores, "prob", sink="sink")
+    else:
+        logits = g.bias(g.linear(scores, g.dim("bins", base_size=4), "projection"), "bias")
+    g.loss(logits, CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="non-singleton visible class count"):
+        seed(g, logits)
+
+
+@pytest.mark.parametrize("growth", [0, 1])
+def test_one_key_slice_has_zero_ce_cotangent(growth):
+    from tensor_engine.objectives import seed_orders
+
+    g = Graph(seq=Mono.of(tokens=growth))
+    h, f = g.dim("heads", base_size=2), g.dim("features", base_size=2)
+    q = g.input("q", (h, f), encoding="dense")
+    scores = g.contract(q, q, f, "scores")
+    logits = g.slice(scores, scores.dims, "onekey", position_index=(2, slice(0, 1)))
+    g.loss(logits, CROSS_ENTROPY)
+    shape = Shape({"heads": 2, "features": 2}, AxisRatios({"tokens": 1}), {})
+    model = GraphModel(g, None, {}, shape)
+    (y,), _ = model(None, inputs={"q": torch.ones(1, 8, 2, 2, requires_grad=True)})
+    assert y.shape == (1, 8, 1, 2)
+    loss = validate.mean_loss(g, [y], None, 1, shape.ratios)
+    assert loss.item() == 0 and not torch.count_nonzero(torch.autograd.grad(loss, y)[0])
+    assert not seed_attained(g, logits)
+    with pytest.raises(DerivationError, match="non-singleton visible class count"):
+        seed_orders(g, logits)
+
+
+def test_a_scaled_ce_head_states_target_spread_and_possible_adam_damping():
+    rules = parameterize(derive_for(_hand_built(CROSS_ENTROPY), ADAM), ADAM)
+    assert {SPREAD_CE_TARGETS, EPS_DAMPED_ONSET} <= set(rules["W_out"].assumes)
+    assert f"@ {SPREAD_CE_TARGETS.name}: {SPREAD_CE_TARGETS.statement}" in format_table(rules)
+
+
+@pytest.mark.parametrize("grow_classes", [False, True])
+def test_cross_entropy_refuses_a_transposed_class_layout(grow_classes):
+    """The last physical axis is positions, not classes; do not silently run CE over it."""
+    from tensor_engine.objectives import seed, seed_premise
+
+    graph = Graph()
+    classes = graph.dim("classes", width=int(grow_classes), base_size=3)
+    x = graph.input("x", classes, encoding="dense")
+    logits = graph.reshape(x, (classes,), "transposed", order=(0, 2, 1))
+    graph.loss(logits, CROSS_ENTROPY)
+    assert seed(graph, logits) == Mono()
+    assert seed_premise(graph, logits) == (UNIT_LOSS_GRADIENT if grow_classes else None)
+    width = 4 if grow_classes else 1
+    shape = Shape({"classes": 3}, AxisRatios({"width": width}), {})
+    model = GraphModel(graph, None, {}, shape).double()
+    (y,), _ = model(None, inputs={"x": torch.zeros(1, 4, 3 * width, dtype=torch.float64)})
+    assert y.shape == (1, 3 * width, 4)
+    with pytest.raises(UnsupportedMeasurementError, match="unsupported physical class layout"):
+        validate._objective(graph, logits, y, torch.zeros(1, 3 * width, dtype=torch.long), 1)
 
 
 def _models(objective, ratio=4.0, zero=False):
@@ -324,7 +479,7 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
 
 
 def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
-    """MSE's first step, a finite prediction in absolute counts (`objectives.at_shape`): the loss gradient's mean
+    """MSE's first step, a finite prediction in absolute counts (`objectives.reduction_at_shape`): the loss gradient's mean
     square is 4 (ms(y) + ms(t)) s^2 / rows^2 with s = 1/V under the feature mean (the trainer's own MSELoss follows
     it at its executed ms(y)), its curvature 2 V s rms^2. At V = 32 against the sum, under each one's lr (n / n0 = 4 apart): mean square
     V^-2, gain 4 V^-2 and curvature 16 V^-3 times, so the greedy base lr is V / 4 = V0 = 8 times the sum's (the base

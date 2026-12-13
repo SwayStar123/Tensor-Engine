@@ -19,8 +19,8 @@ from fractions import Fraction
 from . import core, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
-                          NotDerived, Stated)
+                          CLASS_PEAK_BOUND, SPREAD_CE_TARGETS, UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          Decided, Decision, Deduplicated, NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -420,7 +420,7 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
     or a marker's multiplier), the premises under which its sigma / mu / alpha are not checked maximal (a per-axis
-    product kept, a built share bounded, or an excluded ray domain; `solve.QUALIFYING_KINDS`).
+    product kept, a built share or class peak bounded, or an excluded ray domain; `solve.QUALIFYING_KINDS`).
     These qualify the same coefficients in `Rule`, rule exports and codegen."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in QUALIFYING_KINDS)
             for name in (*d.source.params, *d.factors)}
@@ -722,7 +722,7 @@ def _shape(param) -> str:
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
     `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
-    (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
+    (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, ``@`` on `SPREAD_CE_TARGETS`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
     derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
@@ -736,7 +736,7 @@ def format_table(rules: dict[str, Rule]) -> str:
         premises = {s.name for s in r.qualified_by}
         return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
-                + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
+                + "@" * (SPREAD_CE_TARGETS in r.assumes) + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
 
     rows = [header] + [(name(r), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
@@ -746,13 +746,16 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
     qualified = {s.name for r in rules.values() for s in r.qualified_by}
-    if qualified - {EXCLUDED_RULE_DIRECTIONS}:
+    if CLASS_PEAK_BOUND.name in qualified:
+        lines.append(f"* {CLASS_PEAK_BOUND.statement} (Rule.qualified_by)")
+    if qualified - {EXCLUDED_RULE_DIRECTIONS, CLASS_PEAK_BOUND.name}:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
     if EXCLUDED_RULE_DIRECTIONS in qualified:
         lines.append("~ excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")
     lines += [f"^ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
-    if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
-        lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
+    for mark, premise in (("+", UNIT_LOSS_GRADIENT), ("@", SPREAD_CE_TARGETS)):
+        if any(premise in r.assumes for r in rules.values()):
+            lines.append(f"{mark} {premise.name}: {premise.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"

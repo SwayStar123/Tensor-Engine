@@ -876,8 +876,8 @@ SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
     "a step linear in the gradient is sized by its run's peak gradient P (`onset.peak_gradients`, "
     "`ParamResult.grad_peak`): the largest of its training-scale gradient and every step's in both brackets of the "
-    "onset recurrence, so no step exceeds its derived update. Where P exceeds the training-scale gradient (a "
-    "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
+    "onset recurrence, including the peak/RMS bound on concentrated class axes. Where P exceeds the training-scale "
+    "gradient (e.g. before a normaliser input grows), the trained RMS step is below the update mu the "
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
     "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
@@ -1001,9 +1001,23 @@ UNIT_LOSS_GRADIENT = Stated(
     "whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero "
     "limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
+SPREAD_CE_TARGETS = Stated(
+    "spread cross-entropy targets",
+    "labels uniform and independent of logits on d visible classes, nondegenerate on a nonvanishing fraction "
+    "of rows: expected squared cotangent norm between "
+    "1 - 1/d and 2 - 2/d, but label entry order one. With spread probabilities a typical nonlabel entry is "
+    "order 1/d: Adam eps at RMS order 1/sqrt(d) can damp rows without a label. Class-indexed updates are "
+    "bounded at their peak, not necessarily attained in RMS; a contraction reads the spread RMS. An unplaced axis keeps "
+    "the peak bound unless the step is scale-invariant and caps both axes. Renormalizing a damped direction "
+    "can amplify the label by sqrt(d), so an inner coordinate cap does not survive that normalization.")
+
+CLASS_PEAK_BOUND = Stated(
+    "class peak bound",
+    "step sized to bound a concentrated coordinate, not shown maximal in RMS")
+
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
-    "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
+    "The fixed-count selector reading uses a unit seed before averaging. A selector gets its gradient from its own "
     "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
     "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
     "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "

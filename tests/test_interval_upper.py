@@ -24,6 +24,7 @@ from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_K
                                       NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
                                       SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker, check_betas
+from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
@@ -456,11 +457,14 @@ def test_a_falling_steps_eps_is_its_training_gradient_without_readings(monkeypat
 def test_a_regressions_seed_is_stated_where_its_derivative_may_vanish(objective, classes, seeded):
     """A fixed-size output's backward seed is read Theta(1): derived under cross-entropy over several classes
     (softmax - e_y), a premise under a regression, whose derivative vanishes at a target equal to the output's zero
-    init limit, and under one class, where it is zero; there the gradients over-read and eps sized below them damps
-    (P452 Ex Z; T5 referee, B2)."""
+    init limit (P452 Ex Z; T5 referee, B2). With one class the CE derivative is identically zero: refused."""
     g = Graph()
     d, o = g.dim("d", width=1), g.dim("o", base_size=classes)
     g.loss(g.linear(g.input("u", d, "dense"), o, "W"), objective)
+    if classes == 1:
+        with pytest.raises(DerivationError, match="one-class cross-entropy has an identically zero cotangent"):
+            derive_for(g, ADAM)
+        return
     stated = derive_for(g, ADAM).param_stated["W"]
     assert (UNIT_LOSS_GRADIENT in stated) is seeded and (EPS_DAMPED_ONSET in stated) is seeded
 

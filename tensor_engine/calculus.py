@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, NamedTuple
 
 
 from ._scalar import full_rank_rms_width
@@ -72,6 +72,21 @@ from .working_precision import working_dtype
 if TYPE_CHECKING:
     from .solve import ParamResult
     from .step_constants import StepResponse
+
+
+class PeakAxes(NamedTuple):
+    """Output peak/RMS powers of input peak/RMS on the matrix's row and column indices.
+    One preserves concentration, zero caps it (attained, undamped direction with spread background)."""
+    rows: int = 1
+    columns: int = 1
+
+    def after(self, inner: PeakAxes) -> PeakAxes:
+        return PeakAxes(self.rows * inner.rows, self.columns * inner.columns)
+
+    @classmethod
+    def for_blocks(cls, blocks: str) -> PeakAxes:
+        """Normalizing each block caps variation across blocks, not within one."""
+        return {"rows": cls(0, 1), "columns": cls(1, 0), "entries": cls(0, 0), "matrix": cls()}[blocks]
 
 
 class Optimizer:
@@ -145,13 +160,45 @@ class Optimizer:
 
     def sized_by_peak(self, param, geometry: ParamGeometry) -> bool:
         """Whether the step grows with the gradient (``noise_powers`` degree above 0, SGD), so the largest gradient of
-        the run sizes it (`ParamResult.grad_peak`); a normalised one is sized at the training scale."""
+        the run sizes it (`ParamResult.grad_peak`). Without that time peak use the current coordinate bound.
+        A normalised step reads RMS, with any concentration charged separately (`step_peak_excess`)."""
         return self.noise_powers(param, geometry)[0] > 0
 
+    def coordinate_peak(self, r, gradient, peaks):
+        """Absolute gradient order sizing the step: include peaks only on axes its direction retains."""
+        from .objectives import GROUP, UNPLACED
+        if not peaks or gradient is None:
+            return gradient
+        transform = self.transform_for(r.param, r.geometry)
+        manifold = self.manifold_for(r.param, r.geometry)
+        powers = transform.peak_axes if manifold is None else manifold.peak_axes(transform, r.stream_side)
+        rows = transform.stored_rows(r.param) if len(r.param.shape) > 1 else 0
+        largest = gradient
+        for axis, peak in peaks:
+            # An unknown placement may be either matrix axis or a whole independent group member.
+            if axis in (UNPLACED, GROUP):
+                retained = self.sized_by_peak(r.param, r.geometry) or (axis == UNPLACED and max(powers) > 0)
+            else:
+                retained = powers[int(axis >= rows)]
+            if retained:
+                largest = largest.max(peak)
+        return largest
+
     def step_gradient(self, r) -> Scale:
-        """The gradient entry scale ``r``'s step is sized by: its peak where `sized_by_peak` and one is derived
-        (`onset.peak_gradients`, under `GradientScale.TRAINING`), else its gradient."""
-        return r.grad_peak if r.grad_peak is not None and self.sized_by_peak(r.param, r.geometry) else r.grad
+        """Largest entry across the run for a growing step, else the RMS used by its entry rule."""
+        if not self.sized_by_peak(r.param, r.geometry):
+            return r.grad
+        return r.grad_peak if r.grad_peak is not None else self.coordinate_peak(r, r.grad, r.entry_peaks)
+
+    def step_peak_excess(self, r) -> Scale:
+        """The coordinate bound not already charged by the homogeneous step's gradient exponent."""
+        if not r.entry_peaks or r.grad is None:
+            return ONE
+        degree = self.noise_powers(r.param, r.geometry)[0]
+        if degree >= 1:
+            return ONE
+        peak = self.coordinate_peak(r, r.grad, r.entry_peaks)
+        return (peak - r.grad).max(r.transient_excess) * (1 - max(0, degree))
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
@@ -289,7 +336,7 @@ class Optimizer:
         larger than the update the rules ask for."""
         from .sde import Undetermined
         step = self.step_entry(r, alpha, self.step_gradient(r))
-        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step
+        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step - self.step_peak_excess(r)
 
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
@@ -578,6 +625,7 @@ class Transform:
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     input_law: Law | None = None  # the input law its rule needs, checked by `capture.require_input_laws` (None: any)
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
+    peak_axes = PeakAxes()  # a coupled direction with no stronger declaration retains the peak bound
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
@@ -743,6 +791,12 @@ class Transform:
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
         raise NotImplementedError(f"transform {self}: below-damping degree is not specified")
+
+    @property
+    def normalized_peak_axes(self) -> PeakAxes:
+        """Dividing by realized RMS can amplify a damped direction: the nonlabels can be below epsilon
+        while the label still takes a full step. Only undiminished directions pass on their caps."""
+        return PeakAxes() if (self.below_damping_degree() or 0) > 0 else self.peak_axes
 
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
@@ -987,6 +1041,13 @@ class Wrapper(Transform):
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")
 
+    @property
+    def peak_axes(self):
+        # A scalar that cancels the inner damping normalizes the step. Clipping alone cannot amplify it.
+        if self.scalar_reads_step and self.below_damping_degree() == 0:
+            return self.inner.normalized_peak_axes
+        return self.inner.peak_axes
+
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
         the law's expectation: fixed given the init, or reading the step's RMS where the law fixes it
@@ -1097,6 +1158,7 @@ class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
     entrywise = True
+    peak_axes = PeakAxes()
     linear = True               # heavy ball: a fixed linear filter of the gradients
     plain_step = True
     stock = "SGD"
@@ -1180,6 +1242,14 @@ class SecondMoment(Choice):
     ROWS = "rows"              # one per row, the EMA of its mean square (Adam-mini; NorMuon's neuron)
     COLUMNS = "columns"        # one per column (Adam-mini on a lookup: one per one-hot index)
     BLOCK = "block"            # Adam-mini's partition, read off the parameter (`resolved`)
+
+    @property
+    def peak_axes(self) -> PeakAxes:
+        if self is SecondMoment.BLOCK:  # no axis before the parameter resolves it
+            return PeakAxes()
+        if self in (SecondMoment.ENTRY, SecondMoment.FACTORED):
+            return PeakAxes(0, 0)
+        return PeakAxes.for_blocks(self.value)     # resolved row or column blocks
 
     def estimate(self) -> Expression:
         """V over new states: an EMA of g^2, or the factored R C^T / sum R (R, C: EMAs of g^2's row and column sums)."""
@@ -1386,6 +1456,10 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    @property
+    def peak_axes(self):
+        return self.moment.peak_axes
 
     def sign_type(self, eps_vanishing):
         # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (P450 R2-A §7)
@@ -2334,6 +2408,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     covariant = True            # the exact polar's rank cut is relative to the top singular value
+    peak_axes = PeakAxes()     # a spectral direction need not spread either singular vector
 
     def sign_type(self, eps_vanishing):
         return False        # normalised as a whole: the polar factor (P450: Muon reads no non-PL kernel)
@@ -2618,6 +2693,7 @@ class Kronecker(Transform):
     second_moment_sized = True
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
+    peak_axes = PeakAxes()     # a spectral direction need not spread either singular vector
 
     @property
     def also_reads(self):
@@ -2860,6 +2936,7 @@ class Rotated(Transform):
     covariant = False
     second_moment_bias_corrected = True
     eigenbasis_formed = Formed.FLOAT32      # where it decomposes L + eps I and R + eps I (`execute`)
+    peak_axes = PeakAxes()     # a spectral direction need not spread either singular vector
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -3172,6 +3249,10 @@ class Grafted(Transform):
     @property
     def keeps_row_space(self):
         return self.direction.keeps_row_space       # the step is a positive multiple of the direction's
+
+    @property
+    def peak_axes(self):
+        return self.direction.normalized_peak_axes     # grafting divides by the direction's own norm
 
     @property
     def one_use_direction(self):
@@ -3637,6 +3718,9 @@ class Constraint:
         """Whether the parameter can be kept on it: a matrix with a nonzero init."""
         return param.is_matrix and not param.zero_init
 
+    def peak_axes(self, transform: Transform, side: str) -> PeakAxes:
+        return transform.peak_axes
+
     def step_entry(self, r, alpha: Mono, inner: Callable[[], Mono]) -> Mono:
         """The constrained step's entry per unit lr (``inner``: the inner optimizer's, `Optimizer.step_entry`)."""
         return inner()
@@ -3701,6 +3785,15 @@ class Manifold(Constraint):
     def rank_one_gain_from(self, transform):
         # a tangent step runs the exact LMO of the transform's unit ball on filtered(), not the transform
         return self.step != ManifoldStep.TANGENT or transform.rules_read_lmo
+
+    def peak_axes(self, transform, side):
+        if self.step == ManifoldStep.TANGENT:
+            # The tangent step maximizes in the LMO ball, not the inner preconditioner's metric.
+            return PeakAxes.for_blocks(transform.unit_ball().blocks)
+        if self.step == ManifoldStep.NORMALIZED:
+            blocks = ("rows" if side == "in" else "columns") if self.per == ManifoldPer.ROW else "matrix"
+            return PeakAxes.for_blocks(blocks).after(transform.normalized_peak_axes)
+        return transform.peak_axes
 
     def step_entry(self, r, alpha, inner):
         """A normalised step's is the stored radius (lr = mu - sigma, a relative step); raw and tangent steps keep the
