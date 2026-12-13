@@ -33,7 +33,35 @@ lemma closeConst_nonneg (C : ℝ) (p : ℕ) (d : ℝ) {v₀ : ℝ} (hv₀ : 0 < 
   have := kap_nonneg (p * 2)
   positivity
 
-set_option maxHeartbeats 800000 in
+/-- The second-moment envelope at the limit mean is polynomial in 1 + γ. -/
+lemma sqrt_secEnv_le (C : ℝ) (p : ℕ) (d : ℝ) {v₀ γ : ℝ} (hv₀ : 0 < v₀) (hγ : 0 ≤ γ) (W : ℝ≥0)
+    (hW : (W : ℝ) ≤ v₀ + 1) :
+    √(secEnv C p (γ * d) W) ≤
+      √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p := by
+  have hsq : (NNReal.sqrt W : ℝ) ≤ 1 + v₀ := by
+    rw [Real.coe_sqrt]
+    have h1 : √(W : ℝ) ≤ (1 + (W : ℝ)) / 2 := by
+      nlinarith [Real.sq_sqrt W.2, sq_nonneg (√(W : ℝ) - 1)]
+    linarith
+  have hbase : 1 + |γ * d| + (NNReal.sqrt W : ℝ) ≤ (2 + |d| + v₀) * (1 + γ) := by
+    rw [abs_mul, abs_of_nonneg hγ]
+    nlinarith [abs_nonneg d, mul_nonneg hγ (abs_nonneg d)]
+  have hk := kap_nonneg (p * 2)
+  have h2 : secEnv C p (γ * d) W ≤
+      (2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2 := by
+    unfold secEnv
+    have hpow : (1 + |γ * d| + (NNReal.sqrt W : ℝ)) ^ (p * 2) ≤ ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) :=
+      pow_le_pow_left₀ (by positivity) hbase _
+    calc (2 * C) ^ 2 * (1 + |γ * d| + (NNReal.sqrt W : ℝ)) ^ (p * 2) * kap (p * 2)
+        ≤ (2 * C) ^ 2 * ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) * kap (p * 2) := by gcongr
+      _ = _ := by
+        rw [mul_pow (2 + |d| + v₀) (1 + γ) (p * 2), pow_mul (1 + γ) p 2]
+        ring
+  calc √(secEnv C p (γ * d) W)
+      ≤ √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2) :=
+        Real.sqrt_le_sqrt h2
+    _ = _ := by rw [Real.sqrt_mul (by positivity), Real.sqrt_sq (by positivity)]
+
 /-- Gaussian averages at the empirical mean and variance are close to those at the limit. -/
 lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) {d v₀ : ℝ}
     (hv₀ : 0 < v₀) {γ θ D V : ℝ} (hγ : 0 ≤ γ) (hθ0 : 0 < θ) (hθ1 : θ ≤ 1) (hθv : θ ≤ v₀ / 2)
@@ -65,34 +93,9 @@ lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |
   have hminge : v₀ / 2 ≤ min V v₀ := le_min hVlow (by linarith)
   have hminpos : 0 < min V v₀ := by linarith
   -- the second moment envelope
-  have hsec : √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal)) ≤
-      √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p := by
-    have hsq : (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ) ≤ 1 + v₀ := by
-      rw [Real.coe_sqrt, hmax]
-      have h1 : √(max V v₀) ≤ (1 + max V v₀) / 2 := by
-        nlinarith [Real.sq_sqrt (le_trans hminpos.le (min_le_max)), sq_nonneg (√(max V v₀) - 1)]
-      linarith
-    have hbase : 1 + |γ * d| + (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ) ≤ (2 + |d| + v₀) * (1 + γ) := by
-      rw [abs_mul, abs_of_nonneg hγ]
-      nlinarith [abs_nonneg d, mul_nonneg hγ (abs_nonneg d)]
-    have h2 : secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal) ≤
-        (2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2 := by
-      unfold secEnv
-      have hk := kap_nonneg (p * 2)
-      have hpow : (1 + |γ * d| + (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ)) ^ (p * 2) ≤
-          ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) :=
-        pow_le_pow_left₀ (by positivity) hbase _
-      calc (2 * C) ^ 2 * (1 + |γ * d| + (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ)) ^ (p * 2) * kap (p * 2)
-          ≤ (2 * C) ^ 2 * ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) * kap (p * 2) := by gcongr
-        _ = _ := by
-          rw [mul_pow (2 + |d| + v₀) (1 + γ) (p * 2), pow_mul (1 + γ) p 2]
-          ring
-    calc √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal))
-        ≤ √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2) :=
-          Real.sqrt_le_sqrt h2
-      _ = _ := by
-          have hk := kap_nonneg (p * 2)
-          rw [Real.sqrt_mul (by positivity), Real.sqrt_sq (by positivity)]
+  have hsec := sqrt_secEnv_le C p d hv₀ hγ (max V.toNNReal v₀.toNNReal) (by
+    rw [hmax]
+    exact hmaxle)
   -- the mean-shift term
   have hu : (γ * D - γ * d) ^ 2 / V ≤ 1 / 2 := by
     have h1 : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by

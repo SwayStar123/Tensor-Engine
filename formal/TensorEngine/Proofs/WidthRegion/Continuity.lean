@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.DepthRay.Flip
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal NNReal
@@ -20,26 +21,13 @@ lemma gaussian_density_transfer {m m' : ℝ} {σ2 σ2' : ℝ≥0} (h : σ2 ≠ 0
   simp only [smul_eq_mul, hρ]
   ring
 
-/-- Cauchy-Schwarz for square integrable functions. -/
-lemma integral_mul_le_sqrt {μ : Measure ℝ} {f g : ℝ → ℝ} (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
-    |∫ x, f x * g x ∂μ| ≤ √(∫ x, f x ^ 2 ∂μ) * √(∫ x, g x ^ 2 ∂μ) := by
-  have hfa : MemLp (fun x => |f x|) (ENNReal.ofReal 2) μ := by
-    rw [show ENNReal.ofReal 2 = 2 by norm_num]
-    exact hf.abs
-  have hga : MemLp (fun x => |g x|) (ENNReal.ofReal 2) μ := by
-    rw [show ENNReal.ofReal 2 = 2 by norm_num]
-    exact hg.abs
-  have h := integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two
-    (Filter.Eventually.of_forall fun x => abs_nonneg (f x))
-    (Filter.Eventually.of_forall fun x => abs_nonneg (g x)) hfa hga
-  calc |∫ x, f x * g x ∂μ| ≤ ∫ x, |f x * g x| ∂μ := abs_integral_le_integral_abs
-    _ = ∫ x, |f x| * |g x| ∂μ := by simp only [abs_mul]
-    _ ≤ _ := h
-    _ = _ := by
-      simp only [Real.rpow_two, sq_abs, one_div]
-      rw [Real.sqrt_eq_rpow, Real.sqrt_eq_rpow]
-      simp [one_div]
-
+/-- Cauchy-Schwarz for square integrable functions, in absolute-value form. -/
+lemma integral_mul_le_sqrt {μ : Measure ℝ} [IsProbabilityMeasure μ] {f g : ℝ → ℝ} (hf : MemLp f 2 μ)
+    (hg : MemLp g 2 μ) : |∫ x, f x * g x ∂μ| ≤ √(∫ x, f x ^ 2 ∂μ) * √(∫ x, g x ^ 2 ∂μ) := by
+  have h1 := DepthRay.integral_mul_le_sqrt hf hg
+  have h2 := DepthRay.integral_mul_le_sqrt hf.neg hg
+  simp only [neg_mul, integral_neg, neg_sq] at h2
+  exact abs_le.2 ⟨by linarith, h1⟩
 
 lemma gauss_exp_integrable (α β m : ℝ) (σ2 : ℝ≥0) :
     Integrable (fun x => Real.exp (α * x + β)) (gaussianReal m σ2) := by

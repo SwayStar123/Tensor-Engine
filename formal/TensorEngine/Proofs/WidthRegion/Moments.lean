@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.AdamSde.Basic
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -8,10 +9,6 @@ namespace TensorEngine.WidthRegion
 
 /-- The l-th moment of the standard normal. -/
 def gmom (l : ℕ) : ℝ := ∫ t, t ^ l ∂gaussianReal 0 1
-
-lemma integrable_pow_gauss (l : ℕ) : Integrable (fun t : ℝ => t ^ l) (gaussianReal 0 1) :=
-  (Limits.integrable_abs_pow_gaussian l 1).mono' (by fun_prop)
-    (Filter.Eventually.of_forall fun t => by simp)
 
 lemma gmom_odd {l : ℕ} (hl : Odd l) : gmom l = 0 := by
   have h : ∫ t, t ^ l ∂gaussianReal 0 1 = ∫ t, (-t) ^ l ∂gaussianReal 0 1 := by
@@ -40,7 +37,7 @@ lemma Qstar_eq (d : ℕ) (x : ℝ) :
     Qstar d x = ∑ m ∈ range (d + 1), x ^ m * gmom (d - m) * d.choose m := by
   unfold Qstar gmom
   simp_rw [add_pow]
-  rw [integral_finset_sum _ fun m _ => ((integrable_pow_gauss (d - m)).const_mul (x ^ m)).mul_const _]
+  rw [integral_finset_sum _ fun m _ => ((AdamSde.integrable_pow_gauss (d - m)).const_mul (x ^ m)).mul_const _]
   refine Finset.sum_congr rfl fun m _ => ?_
   rw [integral_mul_const, integral_const_mul]
 
