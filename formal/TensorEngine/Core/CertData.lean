@@ -107,7 +107,8 @@ structure Cert where
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
 /-- Whether a what-if (`cert-whatif`) names blocker `family`; none does in the strict check. A refusal
-    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
+    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `relaxed desideratum`;
+    a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
 def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
 
 /-- `accepts`, or a what-if naming `decided`: every decision of the engine's Python (decided reads and call fields,

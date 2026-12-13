@@ -20,7 +20,7 @@ TOL = 1e-7
 
 @dataclass
 class Certificate:
-    """Exact lexicographic LP certificate; rows after base_row_count restrict it to a union piece."""
+    """Exact lexicographic LP certificate."""
 
     label: str
     names: list[str]

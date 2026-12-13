@@ -135,16 +135,15 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
       | Option.none => Rejection.other msg)
   lazyCovers c replays j g l ls
 
-/-- The disjunction of each forward term's own-change alternatives, with what it reads. -/
+/-- The disjunction of each forward term's own-change alternatives (the first row of each, a weaker row where an
+    alternative is a minimum's two), with what it reads. -/
 def alternatives (c : Cert) (g : GOp) (l : Lazy) (read : Read) : List (List Row × Read) :=
   (lazyRows c g l).filterMap fun
     | some alts => if alts.isEmpty then Option.none else some (alts.map (·.headD ⟨[], 0⟩), read)
     | Option.none => Option.none
 
-/-- The disjunctions of covered ops' non-laziness: each forward term's own-change alternatives (the first row of
-    each, a weaker row where an alternative is a minimum's two), with what its coverage reads (a what-if takes a
-    refusal of a family it accepts as given). One of them holds wherever the desideratum does
-    (`Proofs/Core/Cert.lean`). -/
+/-- The covered ops' `alternatives`, with what their coverage reads (a what-if takes a refusal of a family it
+    accepts as given). One of them holds wherever the desideratum does (`Proofs/Core/Cert.lean`). -/
 def unions (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (List Row × Read) :=
   if !((Protocol.str c.assume "ds" "-").splitOn "|").contains "non_lazy" then [] else
   (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
