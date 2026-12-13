@@ -511,7 +511,7 @@ theorem init_feature_energy (hi : p.InitStable) (l : Fin (H+1)) (post : Bool) :
   have hB : (0 : ℝ) < B := by exact_mod_cast a.pos
   refine ⟨(∑ b, m b) / B, div_pos (hm.trans_le
     (Finset.single_le_sum (fun b _ => hmn b) (Finset.mem_univ a))) hB, ?_⟩
-  have h₁ := Rate.CvI.finset_sum Rate.rateIdeal_summableRate Finset.univ (fun b _ => hcv b)
+  have h₁ := Rate.CvI.finset_sum Rate.rateIdeal_summableRate.toRateClosed Finset.univ (fun b _ => hcv b)
   have h₂ := h₁.comp Rate.rateIdeal_summableRate (fun x => x / (B : ℝ))
     (continuous_id.div_const _).continuousAt
   have h₃ := ProgramsAS.ae_tendsto_of_summable h₂ (widthLaw H d) (fun n z => z n)
