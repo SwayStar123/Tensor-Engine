@@ -120,13 +120,17 @@ def reads(op: Op, defn: term.Defn) -> Reads:
         positions = ("window", next(tokens) == "1") if rel == "window" else RELATIONS[rel]
         if next(tokens) != "0":
             raise core.CoreError("a term's map relates no feature")
-        passes, detached, lag, unsure = next(tokens) == "1", next(tokens) == "1", int(next(tokens)), next(tokens) == "1"
+        named = {core._name(d.name): d for d in op.inputs[i].dims}
+        whole = tuple(named[next(tokens)] for _ in range(int(next(tokens))))
+        passes, detached, lag, unsure, moves, covers = (next(tokens) == "1", next(tokens) == "1", int(next(tokens)),
+                                                        next(tokens) == "1", next(tokens) == "1", next(tokens) == "1")
         keys = next(tokens)
-        whole = next(tokens) == "1"
-        if whole:
+        keyed = next(tokens) == "1"
+        if keyed:
             consumed.append(i)
-        use = "whole" if whole and i == 0 and not unsure and _weighted_sum(defn.out) else ""
-        maps.append(Map(positions, keys, passes=passes, detached=detached, lag=lag, unsure=unsure, row_use=use))
+        use = "whole" if keyed and i == 0 and not unsure and _weighted_sum(defn.out) else ""
+        maps.append(Map(positions, keys, passes=passes, whole=whole, moves=moves, covers=covers, detached=detached, lag=lag,
+                        unsure=unsure, row_use=use))
         absent = _verdict(next(tokens))
         verdicts = [_verdict(next(tokens)) for _ in range(int(next(tokens)))]
         local.append((dict(zip(op.inputs[i].dims, verdicts)), absent))
