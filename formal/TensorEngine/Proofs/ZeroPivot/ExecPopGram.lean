@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.Master
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.Programs.Resampling.FreshColumn
 
 open Finset MeasureTheory ProbabilityTheory
 
@@ -35,5 +36,34 @@ lemma sq_innovation_le_integral {m : ℕ} (ν : Measure (Row m)) [IsProbabilityM
   simp_rw [hinner] at hg
   calc c ^ 2 = ∫ _ : Row m, c ^ 2 ∂ν := by simp
     _ ≤ _ := integral_mono (integrable_const _) hg fun u => by nlinarith [sq_nonneg (A u)]
+
+/-- The combination of earlier coordinates with a given weight vector. -/
+def combo (S : Finset ℕ) (v : ℕ → ℝ) {k : ℕ} (u : Row k) : ℝ := ∑ a ∈ S, v a * eg u a
+
+lemma combo_snoc {S : Finset ℕ} {v : ℕ → ℝ} {m : ℕ} (hm : m ∈ S) (hmax : ∀ a ∈ S, v a ≠ 0 → a ≤ m)
+    (u : Row m) (x : ℝ) :
+    combo S v (Fin.snoc (α := fun _ => ℝ) u x : Row (m + 1)) =
+      (∑ a ∈ S, if a < m then v a * eg u a else 0) + v m * x := by
+  unfold combo
+  have hterm : ∀ a ∈ S, v a * eg (Fin.snoc (α := fun _ => ℝ) u x : Row (m + 1)) a =
+      (if a < m then v a * eg u a else 0) + (if a = m then v m * x else 0) := by
+    intro a ha
+    rcases lt_trichotomy a m with h | rfl | h
+    · rw [if_pos h, if_neg h.ne, add_zero, ← eg_of_lt u ⟨a, h⟩, ← eg_snoc_lt u x ⟨a, h⟩]
+    · simp [eg_snoc_last]
+    · have : v a = 0 := by
+        by_contra hv
+        exact absurd (hmax a ha hv) (not_le.2 h)
+      simp [this, h.ne', not_lt.2 h.le]
+  rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib, Finset.sum_ite_eq' S m, if_pos hm]
+
+lemma combo_restr {S : Finset ℕ} {v : ℕ → ℝ} {m K : ℕ} (hmK : m + 1 ≤ K)
+    (hmax : ∀ a ∈ S, v a ≠ 0 → a ≤ m) (u : Row K) :
+    combo S v u = combo S v (GenX.restrRow hmK u) := by
+  unfold combo
+  refine Finset.sum_congr rfl fun a ha => ?_
+  by_cases hv : v a = 0
+  · simp [hv]
+  · rw [Programs.Measurable.eg_restrRow hmK (Nat.lt_succ_of_le (hmax a ha hv))]
 
 end TensorEngine.BorelFeedback
