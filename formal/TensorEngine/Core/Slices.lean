@@ -2,12 +2,13 @@
    and fixes the rest. Classes have a fixed size `b` (1: one coordinate; an op mixing pairs, rope's: 2). A sum over
    coordinates an input is sliced along, whose other factors `p` cannot affect, is a sum of pairwise orthogonal blocks:
    it reads CLT, each block's second moment at most `b` times its terms'. A block of one coordinate also gives the
-   lower side (`exactAt`); a larger block may cancel inside, so it bounds the sum from above only. Two class
+   lower side (`slicedSum true`); a larger block may cancel inside, so it bounds the sum from above only. Two class
    partitions meet only where one is trivial, so a block never grows past the largest op's. A regroup (a row-major
    split of one axis) reads a digit of a coordinate: flipping the slices with that digit is one flip, so it passes
    only a one-coordinate slice. Trusted: the per-op odd slots (`Node.odd`), carries (`Node.carry`), class sizes
    (`Node.blocks`, width-independent), regroups (`Node.regroup`) and summed coordinates (`Node.sums`), and the flip
-   symmetry of a draw. Soundness: Proofs/Core/Slices.lean. -/
+   symmetry of a draw. Soundness: Proofs/Core/Slices.lean (the decisions supply the hypotheses of
+   Proofs/Core/Orthogonal.lean's second-moment lemmas). -/
 import TensorEngine.Core.Dependence
 
 namespace TensorEngine.Core.Slices
@@ -65,11 +66,5 @@ def uncorrelated (a : Analysis) (fs : Facts) (n : Node) : Bool :=
     through a n i p
   let param := n.param.isSome && !(n.draw && !(own a n).isEmpty)
   inputs.length + (if param then 1 else 0) ≤ 1
-
-/-- The sum reads CLT from above. -/
-def sumAt : Analysis → Facts → Node → Bool := slicedSum false
-
-/-- The sum reads CLT on both sides: its blocks are single terms. -/
-def exactAt : Analysis → Facts → Node → Bool := slicedSum true
 
 end TensorEngine.Core.Slices

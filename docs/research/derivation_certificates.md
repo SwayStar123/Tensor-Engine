@@ -177,17 +177,15 @@ Independence and init coherence follow feedback except across a change of copy. 
 overlapping blocks) disable both decisions for the entire graph.
 An op read CLT sums only over parameter-paired coordinates of a fresh draw, or over coordinates an input is sliced
 along by a draw its other inputs do not read (`Proofs/Core/Coherence.lean`, `decide_sound`; `Proofs/Core/Slices.lean`:
-a slice fact is a parameter use's own axis or an odd input slot's carried one, `facts_sound`, `sumAt_sound`; the odd
+a slice fact is a parameter use's own axis or an odd input slot's carried one, `facts_sound`, `slicedSum_sound`; the second-moment step is `Proofs/Core/Orthogonal.lean`; the odd
 slots, carries and summed coordinates are trusted). A fact flips a class of coordinates of fixed size: rope's pairs
 (2) flip together, so the scores are a sum of orthogonal pairs, each at most twice its terms' second moments; such a
-sum is read CLT from above only (`exactAt`: a pair may cancel inside, so no lower witness rests on it,
+sum is read CLT from above only (`slicedSum true` reads both sides: a pair may cancel inside, so no lower witness rests on it,
 `Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
-and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum whose addends
-are pairwise uncorrelated (all but one flip alone under a draw: `Slices.uncorrelated`, `Primitive.sums_operands` or
-`adds_param` declaring the sum) has exact scale the largest of its terms (`Cert.exactOf`): a nondegenerate read takes
-the form largest at x* (each is a lower bound everywhere), a non-lazy row is imposed at every choice of its inputs'
-forms (`choices`: the truth is one at each point, and each row is affine in them). A sum whose addends may cancel
-(x - x) has none. A decided choice between branches that evaluate to the same terms, with no
+and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum of pairwise uncorrelated addends (all
+but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
+largest term (`Cert.exactOf`): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
+choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
 effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
 the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is

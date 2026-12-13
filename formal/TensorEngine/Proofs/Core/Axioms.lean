@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
@@ -28,6 +29,15 @@ namespace TensorEngine.Core
 #print axioms signLog_sound
 
 end TensorEngine.Core
+
+namespace TensorEngine.Orthogonal
+
+#print axioms cross_moment
+#print axioms sum_second_moment
+#print axioms blocks_orthogonal
+#print axioms block_second_moment
+
+end TensorEngine.Orthogonal
 
 namespace TensorEngine.Core.Scale
 

@@ -869,7 +869,6 @@ NONCANCELLING = Stated(
 
 AVERAGED_READING = f"init_coherent={AVERAGED}"   # an averaged count read coherent, as the core keys its premise
 
-
 COHERENT_AVERAGE = Stated(
     "coherent averages",
     "averages over a growing count whose operands meet at init (`Assumptions.init_coherent`: their averaged count): "

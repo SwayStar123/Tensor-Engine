@@ -131,24 +131,9 @@ def stream_lines(graph) -> list[str]:
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
-    """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): each op's fields (`op_fields`
-    under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
-    declared encodings, output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
-    own-change budget (`solve._own_budget`), whether its output is exactly zero or unit, whether its parameter is mapped
-    (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
-    its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
-    core's init-coherence decision, `Core/Coherence.lean`), the slots it is odd in at init, the input axes or parameter
-    each output axis carries a slice of (in coordinate classes of what size, or regrouped) and its summed coordinates'
-    input slots (`measurable.init_odd_slots`, `measurable.slice_carries`, `measurable.slice_blocks`,
-    `measurable.slice_regroups`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), what the core's
-    score-value overlap decision reads (`overlap.fields`: each input's declared carry, a lookup's collision exponent, the
-    dense inputs of fixed size, a norm's output sizes; `Core/Overlap.lean`), whether it adds its inputs with constant
-    weights (`Primitive.sums_operands`, no parameter) or its parameter (`adds_param`): an exact scale through it, and
-    what the core's update-attainment decision reads
-    (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
-    (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
-    own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
-    each repeated block (its start, output, local parameters and ops) and each LP variable's kind and owner."""
+    """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
+    read (`Core/{Coherence,Slices,Overlap,Gradient}.lean`; each key names its source where set), then each repeated
+    block and each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
