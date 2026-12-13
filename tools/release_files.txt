@@ -5226,7 +5226,6 @@ tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py
 tools/core_differential.py
-tools/core_reads_differential.py
 tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py
