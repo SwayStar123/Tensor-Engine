@@ -141,7 +141,7 @@ lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a �
   have hν : 0 < ∫ g, Y g ^ 2 ∂(stdPi a) := lt_of_lt_of_le (by positivity) hYsq
   have hlow : σ2 ^ 2 / (4 * (256 * M + 1)) ≤ (1 - 1 / 2) ^ 2 * σ2 ^ 2 / (∫ g, Y g ^ 2 ∂(stdPi a)) := by
     rw [show (1 - 1 / 2 : ℝ) ^ 2 * σ2 ^ 2 = σ2 ^ 2 / 4 by ring, div_div]
-    exact div_le_div_of_nonneg_left (by positivity) hν (by nlinarith)
+    exact div_le_div_of_nonneg_left (by positivity) (by linarith) (by linarith)
   refine hlow.trans (hpz'.trans (ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono ?_)))
   intro g hg
   simp only [Set.mem_setOf_eq] at hg ⊢
@@ -149,7 +149,10 @@ lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a �
     rw [div_le_iff₀ ha']
     simp only [Y] at hg
     nlinarith
-  rw [← Real.sqrt_div' _ ha'.le |>.symm ▸ rfl]
-  sorry
+  have hsq : √(σ2 / 2) / √(a : ℝ) = √(σ2 / 2 / a) := (Real.sqrt_div' _ ha'.le).symm
+  rw [hsq]
+  change _ ≤ |avg g - absMean|
+  calc √(σ2 / 2 / a) ≤ √((avg g - absMean) ^ 2) := Real.sqrt_le_sqrt hle
+    _ = |avg g - absMean| := Real.sqrt_sq_eq_abs _
 
 end TensorEngine.WidthRegion
