@@ -47,6 +47,7 @@ structure GOp where
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
+  passes : Option Nat                     -- the input its output equals at init: it adds an exactly zero parameter
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
@@ -600,7 +601,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 passes=i|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
     blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
@@ -624,6 +625,9 @@ def gop (tokens : List String) : Except String GOp := do
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
          zero := Protocol.str f "zero" "1" != "0",
+         passes := ← match Protocol.str f "passes" "-" with
+           | "-" => pure none
+           | i => some <$> nat i,
          unknown := Protocol.str f "unk" "1" == "1",
          psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
          carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
@@ -635,7 +639,7 @@ def gop (tokens : List String) : Except String GOp := do
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
+           "split", "zero", "passes", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
            "ovf", "ovs", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 

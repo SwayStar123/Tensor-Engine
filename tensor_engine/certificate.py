@@ -111,6 +111,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
             "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
+            "passes": "-" if (passes := measurable.init_passes(op)) is None else str(passes),
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",

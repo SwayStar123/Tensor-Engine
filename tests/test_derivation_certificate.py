@@ -896,3 +896,30 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+
+
+def _zero_bias_residual() -> Graph:
+    """An embedding plus a zero-init bias of a linear of it, normed: the sum equals the embedding at init."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "wte")
+    delta = g.bias(g.linear(g.norm(x, "ln", gain=False), d, "w"), "b", zero_init=True)
+    g.loss(g.linear(g.norm(g.add(x, delta, "res"), "ln_res", gain=False), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("passes", [True, False])
+def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
+    """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact inputs; with the bias's
+    `passes` field removed the sum has no exact scale (its parameter has no `sigma` variable)."""
+    e = certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
+    lines = e.text.split("\n")
+    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
+    if not passes:
+        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)]
+    verdicts = [v for r in certificate.check(emitted) for v in r.verdicts.values()]
+    refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
+    assert verdicts and (not refused if passes else refused == verdicts), verdicts
