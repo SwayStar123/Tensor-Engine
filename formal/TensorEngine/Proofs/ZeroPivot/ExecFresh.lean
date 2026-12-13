@@ -106,4 +106,28 @@ lemma newCoord_answer_split {k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ →
   simp only [hlt, hlast, Fin.val_last, smul_add]
   abel
 
+/-- The new G-var of the resampled program: a past-measurable part plus the scaled fresh projected column. -/
+lemma resGen_last_eq {k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
+    resGen mat tr X (k + 1) E i (Fin.last k) =
+      newCoord mat tr X (resGen mat tr X k (initCol E)) (colOf (ansS mat tr X k (initCol E))) i +
+      cholRec (cls mat tr) (empGram X (resGen mat tr X k (initCol E))) k k *
+        (if gsNrm (cls mat tr) (xin X (resGen mat tr X k (initCol E))) k = 0 then 0
+         else projOut mat tr X (resGen mat tr X k (initCol E)) (oppClass mat tr k) k (lastCol E) i) := by
+  have hcol : colOf E k = lastCol E := by
+    funext i
+    simp only [colOf, dite_eq_left (Nat.lt_succ_self k)]
+    rfl
+  have hupd : Function.update (colOf (ansS mat tr X (k + 1) E)) k 0 = colOf (ansS mat tr X k (initCol E)) := by
+    funext s
+    rcases lt_trichotomy s k with hs | rfl | hs
+    · rw [Function.update_of_ne hs.ne, ansS_succ, colOf_snoc_lt _ _ hs]
+    · rw [Function.update_self]
+      funext i
+      simp [colOf]
+    · rw [Function.update_of_ne hs.ne']
+      funext i
+      simp [colOf, not_lt.2 (Nat.succ_le_of_lt hs), not_lt.2 hs.le]
+  rw [resGen_succ, Fin.snoc_last, newCoord_answer_split, hupd, answer_at mat tr X le_rfl, hcol]
+  split_ifs <;> simp
+
 end TensorEngine.BorelFeedback
