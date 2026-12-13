@@ -478,6 +478,15 @@ ASSUMPTION_DISPOSITIONS = {
     "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
                            "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
                            "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
+    "injective selection": ("decided from the op's fixed table (`primitives.reshape.repeats_positions`) — the "
+                            "injectivity hypothesis of reshape_backward_scatter; a repeating table is read "
+                            "under repeated selection"),
+    "propagation split's draw law": ("conditional modelling assumption — propagation_split proves its "
+                                     "operator-norm tail and CLT term for i.i.d. Gaussian init entries; a uniform or "
+                                     "orthogonal init is an unproved extension (restated by `init_law`)"),
+    "activation gradient independence": ("conditional modelling assumption, not proved — the G, X independence "
+                                         "hypothesis of the activation backward lower bounds; a real backward pass "
+                                         "computes G through the forward"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "
@@ -703,10 +712,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
-    "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
-                         "`desiderata.DesiderataReport.unmet`)"),
-    "nondegenerate reads": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "
-                            "unmet: `desiderata.DesiderataReport.unmet`)"),
+    "non-lazy tensor at " + PREFIX_MARK: "solver obligation checked by `solve.Derivation.lazy`; "
+                                         "open members are stated separately",
+    "nondegenerate read at " + PREFIX_MARK: "solver obligation checked by `desiderata.DesiderataReport.regimes`; "
+                                            "open members are stated separately",
     "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved. "
                                     "For the additive pre-norm stream the MLP and attention sublayer bounds and the "
                                     "stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, "
@@ -1181,7 +1190,8 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "validation-only spectra", "non-lazy tensor at " + PREFIX_MARK, "nondegenerate read at " + PREFIX_MARK,
+    "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",

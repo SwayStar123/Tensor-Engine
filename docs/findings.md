@@ -737,6 +737,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [mlp's sigma[W_out] certifies: the gate change premise was charged on every activation](findings_log.md#2026-12-12--mlps-sigmaw_out-certifies-the-gate-change-premise-was-charged-on-every-activation)
 - [An asserted duration exponent speaks of the gain the step transmits](findings_log.md#2026-12-12--an-asserted-duration-exponent-speaks-of-the-gain-the-step-transmits)
 - [The fixed-grid attention test's moved eps reading matches execution](findings_log.md#2026-12-12--the-fixed-grid-attention-tests-moved-eps-reading-matches-execution)
 - [Channels-first index maps fixed at the root: positions are the layout's grid, row-major](findings_log.md#2026-12-12--channels-first-index-maps-fixed-at-the-root-positions-are-the-layouts-grid-row-major)
@@ -744,6 +745,7 @@ before they are relied on.
 - [Channels-first index maps read the channel axis as positions; probed over the grid, pool, crop and roll are refuted](findings_log.md#2026-12-11--channels-first-index-maps-read-the-channel-axis-as-positions-probed-over-the-grid-pool-crop-and-roll-are-refuted)
 - [First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)](findings_log.md#2026-12-11--first-strict-certifications-9-of-355-mlps-six-mu-lookup_mlps-three)
 - [Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences](findings_log.md#2026-12-11--unit-scaling-divided-the-delta-rules-gates-off-their-facts-rope-and-contract-carry-rho-attend-misses-two-dependences)
+- [Certificate premises: helper claims and op-scoped premises were unchecked; the over-statement is in broad export](findings_log.md#2026-12-11--certificate-premises-helper-claims-and-op-scoped-premises-were-unchecked-the-over-statement-is-in-broad-export)
 - [A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c](findings_log.md#2026-12-10--a-sums-mean-is-read-given-the-other-sources-wt-w-hs-z-dot-part-and-two-maps-over-a-fixed-side-along-c)
 - [Init coherence: a sum no decision covers is read coherent, never CLT by default](findings_log.md#2026-12-11--init-coherence-a-sum-no-decision-covers-is-read-coherent-never-clt-by-default)
 - [A shared position mean reaches attend's init moment only through an input law's rho](findings_log.md#2026-12-11--a-shared-position-mean-reaches-attends-init-moment-only-through-an-input-laws-rho)

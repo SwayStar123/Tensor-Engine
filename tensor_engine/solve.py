@@ -100,7 +100,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
+                          name_fields, nested_share, non_lazy_tensor, nondegenerate_read,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
@@ -934,8 +934,7 @@ class _LPContext(_Channels):
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
-        self.parameter: str | None = None
-        self.reads: list[tuple[Tensor | str, str, bool, Mono]] = []   # (a tensor, or the op's parameter's name, ...)
+        self.reads: list[tuple[int | None, str, bool, Mono]] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
@@ -956,13 +955,10 @@ class _LPContext(_Channels):
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`build`)
             return
-        if input_index is None:
-            self.reads.append((self.parameter, what, saturates, gain))
-            return
-        if not 0 <= input_index < len(self.operands):
+        if input_index is not None and not 0 <= input_index < len(self.operands):
             raise EngineBug(
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
-        self.reads.append((self.operands[input_index], what, saturates, gain))
+        self.reads.append((input_index, what, saturates, gain))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
         if not self.checking:
@@ -1147,7 +1143,7 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
     each term's role."""
     name = op.param.name if op.param else None
     ctx = _LPContext(a, known)
-    ctx.operands, ctx.parameter = op.inputs, name
+    ctx.operands = op.inputs
     param = None if concrete is None else ParamScales(
         *(Affine.var(Var(kind, name)) if getattr(concrete, kind) is not None else None
           for kind in ("sigma", "mu", "grown")))
@@ -1699,31 +1695,31 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
-    """State each applying desideratum, also on the rules it bound (`Derivation.bound`), naming its open and failed
-    members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
-    that reading rests on `absorption` knowing every change an op ignores, which break-it rounds keep refuting (lerp of
-    equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
-    covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
+    """State each open member on the derivation and the rules its family moved. Failures are not premises.
+    Without gaps, keep all members open: the attained reading still relies on absorption being complete."""
+    def member(r):
+        return nondegenerate_read(r.tensor, r.op, r.input_index, r.what)
+
     regimes = d.regimes()
-    read = [r for r in d.reads if r.enforced]
-    named = [f"{r.tensor} (read by {r.op})" for r in read]
-    # an op absorbing every change reaching it (`absorption`) is constant in its parameters' updates
-    silent = [f"{op.output.name} (absorbs every change)" for op in graph.ops if op.attrs.get("silent")]
-    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(),
-                          list(d.lazy()) + silent),
-             "nondegenerate": (nondegenerate_reads, named,
-                               [f"{r.tensor} (read by {r.op})" for r in read if regimes[r] == "unknown"],
-                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()])}
+    reads = [r for r in d.reads if r.enforced]
     for family in d.assumptions.desiderata:
-        statement, members, open_members, failed = cases[family]
-        if not members and not failed:
-            continue
-        item = statement(open_members if open_members or failed else members, failed)
-        d.stated += (item,)
-        for name in d.bound.get(family, ()):      # the rules it moved rest on its open and failed members
-            d.param_stated[name] = d.param_stated.get(name, ()) + (item,)
-        if failed:
-            d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(failed))),)
+        if family == "non_lazy":
+            members = [non_lazy_tensor(t.name) for t in d._learning() if d.delta[t.name] is not None]
+            opened = [non_lazy_tensor(t) for t in d.unattained_non_lazy() + d.exempt_non_lazy()]
+            failed = {non_lazy_tensor(t).name: t for t in d.lazy()}
+            for op in graph.ops:
+                if op.attrs.get("silent"):
+                    t = op.output.name
+                    failed[non_lazy_tensor(t).name] = f"{t} (absorbs every change)"
+        else:
+            members = [member(r) for r in reads]
+            opened = [member(r) for r in reads if regimes[r] == "unknown"]
+            failed = {member(r).name: f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
+        items = tuple(dict.fromkeys(s for s in (opened if opened or failed else members) if s.name not in failed))
+        d.stated += items
+        for name in d.bound.get(family, ()):
+            d.param_stated[name] = d.param_stated.get(name, ()) + items
+        d.decided += tuple(Decided(name, Decision.FAILED, why) for name, why in sorted(failed.items()))
 
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
@@ -1934,7 +1930,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
                            if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in rules.operands(op)]
-        ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
+        ctx.operands, ctx.reads = op.inputs, []
         with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
             read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
@@ -2036,9 +2032,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             streamed.add(out)
         if not whole:
             partial[out] = dict(NO_CHANGE)
-        required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
+        required = {(read.input_index, read.what)
                     for read in primitives.of(op).regime_reads(op) if read.desideratum}
-        for t, what, saturates, gain in dict.fromkeys(ctx.reads):
+        for index, what, saturates, gain in dict.fromkeys(ctx.reads):
+            t = name if index is None else op.inputs[index]
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
                 sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
                 # a pretrained frozen zero-init parameter's init is the grown size its pretraining updates gave it,
@@ -2048,7 +2045,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 change_scale = [] if mu is None else typed([mu], weak)
                 why = f"parameter {t} is Theta(1) in training (read by {out.name})"
                 read = Read(out.name, op.kind, t, what, saturates, gain, lower(forward_scale, why),
-                            lower(change_scale, why), True, desideratum=(t, what) in required)
+                            lower(change_scale, why), index, desideratum=(index, what) in required)
                 reads.append(read)
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
@@ -2057,7 +2054,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            if init_zero[t] and not change_terms_of.get(t) and saturates and (t, what) not in required:
+            if init_zero[t] and not change_terms_of.get(t) and saturates and (index, what) not in required:
                 continue          # zero at every step and every size (a `zero` op's output): no ray where it vanishes
             forward_scale = forward_typed[t]
             # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
@@ -2066,7 +2063,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                                              for term in terms]
             why = f"{t.name} is Theta(1) in training (read by {out.name})"
             read = Read(out.name, op.kind, t.name, what, saturates, gain, lower(forward_scale, why),
-                        None if t.name in absorbed else lower(change_scale, why), desideratum=(t, what) in required,
+                        None if t.name in absorbed else lower(change_scale, why), index,
+                        desideratum=(index, what) in required,
                         change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed)
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
@@ -2078,7 +2076,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 t = read.ratio_of
                 reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
                                   lower(forward_typed[t], f"{t.name}'s init over trained scale (read by {out.name})"),
-                                  None, ratio=True, diagnostic=read.diagnostic))
+                                  None, None, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         # the inputs' exact scales an attained change reads: none for one exactly zero at init (`init_zero`: a zero
         # op's output, a zero-init writer's), whose exact form is only a bound
@@ -2881,7 +2879,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
     forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
-    is attained; their closure is the other steps', not its own). On the rows: each
+    is attained; their closure is the other steps', not its own). On the rows: the regimes each row's rule logs, each
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
@@ -2929,6 +2927,9 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
+    for (at, row), regimes in logging.items():
+        placed = (r for r in regimes.values() if r.name not in HELD_KINDS and (at, r) not in decided)
+        own[row] = _union(own.get(row, ()), tuple(placed))
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
@@ -2946,16 +2947,16 @@ def _matches(premise: Stated, logged) -> bool:
     return premise.name in logged or (premise.trained is not None and premise.trained.name in logged)
 
 
-def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], set[str]]:
-    """By (id(op), row) the names of the regimes op's rule for that row logged (`claims.core.regimes_read`, gated by
+def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], dict[str, Stated]]:
+    """By (id(op), row) the regimes op's rule for that row logged, by name (`claims.core.regimes_read`, gated by
     the count each sums over): its forward and change rules' in the derivation's passes (`Derivation.row_regimes`),
     its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`)."""
     from .provenance import _gradient_flow      # cycle: provenance imports solve
     flows, own_readings, _, _, _ = _gradient_flow(d.graph, assumptions, d.scales)
-    out: dict[tuple[int, tuple[str, str]], set[str]] = {}
+    out: dict[tuple[int, tuple[str, str]], dict[str, Stated]] = {}
 
     def add(op, row, regimes):
-        out.setdefault((id(op), row), set()).update(r.name for r in regimes)
+        out.setdefault((id(op), row), {}).update((r.name, r) for r in regimes)
     for op in d.graph.ops:
         for quantity in ("forward", "delta"):
             add(op, (quantity, op.output.name), d.row_regimes.get((quantity, op.output.name), ()))
@@ -9190,13 +9191,13 @@ def _entries(graph: Graph, assumptions: Assumptions) -> dict:
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
-    """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
-    ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
+    """The stated assumptions of the graph (`Graph.stated`), each once, then those the ops reading correlated operands
+    as independent rest on (`provenance.correlated_operands`); an op's own (`Primitive.stated`) are stated where its
+    rows read them (`_export_premises`). ``required``: the requirements each rule applied and met
+    (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION, copies.CENTERED_BUILT) if copies.flows(graph) else ()
-    facts = measurable.analyse(graph)
-    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
-              *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
+    stated = [*graph.stated, *copied, *correlated_operands(graph)[1],
+              *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
               *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
               *_undecided_reads(graph, assumptions), *_clt_premises(graph, assumptions),

@@ -23,8 +23,9 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, measurable, primitives, rules, solve
-from .assumptions import Assumptions, Decision, ExactRank
+from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .desiderata import lazy_along
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
@@ -105,7 +106,7 @@ def _param_sums(op) -> bool:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
-    declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
+    declared encodings, output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly zero or unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
@@ -184,7 +185,7 @@ class Report:
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
-    stated: tuple[str, ...]
+    stated: tuple[str, ...]                 # premise names, whether stated for the whole derivation or one op
     verdicts: dict
     rejected: dict = field(default_factory=dict)
     reads: dict = field(default_factory=dict)
@@ -225,6 +226,24 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
+def _premise_lines(d) -> list[str]:
+    """The `stated` lines: a premise an op's own hooks state (`measurable.stated`) is stated for those ops, one only a
+    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, any other for the whole derivation."""
+    facts = measurable.analyse(d.graph)
+    scopes: dict = {}
+    for op in d.graph.ops:
+        for s in measurable.stated(op, facts, d.assumptions):
+            scopes.setdefault(s, []).append(op.output.name)
+    for name, held in d.param_stated.items():
+        uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+        for s in held:
+            if s not in d.stated:
+                scopes.setdefault(s, []).extend(uses)
+    every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
+    return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
+                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+
+
 def _rank_source(a: Assumptions) -> None:
     """Every parameter with a descriptor has its core rank as its `update_ranks` entry (an exact rank: an `ExactRank`):
     a manually set entry has no descriptor, else the certificate would read the descriptor's in its place."""
@@ -242,6 +261,25 @@ def _given(d, axis: str, index: dict) -> list[str]:
     return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
+def _decisions(d, lexes):
+    """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
+    failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
+    scoped = {non_lazy_tensor(t).name: [] for t in d.lazy()} if failed else {}
+    if scoped:
+        for lex in lexes:
+            rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
+            for t in lazy_along(d, rates):
+                if (name := non_lazy_tensor(t).name) in scoped:
+                    scoped[name].append(token(mono(Mono.from_dict(rates))))
+    for item in d.decided:
+        if item.outcome is not Decision.FAILED:
+            yield item.name, _deciders(item.reason)
+        elif item.name in scoped:
+            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
+        else:
+            yield item.name, "failed"
+
+
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
@@ -251,8 +289,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     _rank_source(derivation.assumptions)
     graph = derivation.graph
     _, zeros = zero_at_init(graph, zero_init_params(derivation))
-    stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
-    decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
+    stated = _premise_lines(derivation)
+    decided = list(_decisions(derivation, lexes))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):
@@ -273,8 +311,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         if isinstance(lex.axis, str):
             lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
-        premises = [f"stated {token(s.name)}" for s in stated]
-        premises += [f"decided {token(d.name)} {token(_deciders(d.reason))}" for d in decided]
+        premises = list(stated)
+        premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
         bound = digest(lines + pins + premises)
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += pins
@@ -394,8 +432,9 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     for line in lines:
         fields = line.split(" ")
         match fields if all(fields) else []:
-            case ["stated", name] if indep is None:
-                stated.append(_decode(name))
+            case ["stated", name, *_] if indep is None:     # for the whole derivation or one op
+                if (premise := _decode(name)) not in stated:
+                    stated.append(premise)
                 continue
             case ["indep", names] if indep is None:
                 indep = _names(names)

@@ -36,15 +36,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds, derived = shipped) running; stages 2-7 after its go/no-go.
-  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
+  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
+    Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
+    charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
+    where it holds by construction (Python states none): needs a core checker (graph input, drawn weight) and scoped
+    `decided` lines; blocks mlp's `sigma[W_in]`; linear's `FORWARD` `Flag("selects")` coherent disjunct is unreachable
+    since cd51f3c (a lookup takes no `init_coherent`): delete it with its `Rules/Gen.lean` counterpart;
+    hyper_residual's rule drops `FIXED_MIXING` when depth-tied while its hook keeps it (review: still needed).
+    A premise in `d.stated` that some op's own hooks also state is emitted for those ops only, even when it came
+    from a graph-wide source (conservative: other ops' rows refused).
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses). Then split `RowCalc.PrevSites` and `NoAtom` (gradient sites at t < T) to drop r = T
-    from AdamBatch's `KinkFree` / `NullTop`.
+    relu' `NoAtom` witnesses).
     - Consolidate `BorelFeedback.VarDim.active_prefix_of_steps` (the `FamilyInvariant` induction) with
       `Programs.Measurable.PrefixInvariant`; derive `netsor_measurable_master_rate` and
       `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
@@ -64,10 +71,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
-  desideratum terms; nondegenerate reads without an exact scale (llama's silu: lowered forward terms) and partial
-  inputs' attained changes (`mul`'s `Ashared`). Remaining decisions: init coherence through a reshape's index map
-  and rope's pairs (llama's scores, 61: equal second moments within a pair, a law of the draw), across overlaps
-  (attend's coherent branch, 137), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
+  desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
+  nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
+  Remaining decisions: init coherence through a reshape's index map and rope's pairs (llama's scores: equal second
+  moments within a pair, a law of the draw), across overlaps (attend's coherent branch), the premise bugs E1/E2
+  holding mlp's sigmas, a contraction's share in an
   upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma

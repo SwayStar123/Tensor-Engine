@@ -8,14 +8,14 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import Assumptions
+from ..assumptions import SYMMETRIC_ACT_INPUT, Assumptions
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
+from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS, premises
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -204,7 +204,7 @@ class Unattained:
     """Where a graph's claim readings are not attained. A claim with `Claim.unattained`: where the op says so
     (`Primitive.unattained_inputs`). An UPPER claim (`Claim.bounds`): at each term whose ATTAINS entries at the op (its
     role prefix, the reading's direction), `gated` on ``structure()``, include an upper_only one; a conditional entry is
-    attained, its premise stated (`positivity.READINGS`). A term with no entry while another term has one reads
+    attained, its premises stated (`positivity.READINGS`). A term with no entry while another term has one reads
     unattained (conservative: an equal-valued alternative of a listed term, or one with no lower bound)."""
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
@@ -336,9 +336,11 @@ class InitStructure:
         for key, reading in READINGS.items():
             for o in self.graph.ops:
                 if (o.kind == key[0] and key[4].startswith(role_prefix(o))
-                        and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                        and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o))):
-                    found.setdefault(reading, []).append((key, o))
+                        and set(STRUCTURAL.get(key, {})) <= self.met(o)):
+                    discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
+                    for premise in premises(reading):
+                        if not (discharged and premise is SYMMETRIC_ACT_INPUT):
+                            found.setdefault(premise, []).append((key, o))
         return found
 
 
@@ -689,11 +691,18 @@ def _variant_kinds() -> tuple[str, ...]:
     return tuple(sorted(kind for kind, p in primitives.PRIMITIVES.items() if type(p).variant is not base))
 
 
+def _rests(key, detail: str) -> list[str]:
+    """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
+    given = re.search(r"(?:^| )given (.+)$", detail)
+    return list(dict.fromkeys([r.name for r in premises(READINGS.get(key, ()))]
+                              + (given[1].split("; ") if given else [])))
+
+
 def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
     term's value), its result slot (`_in_slot`), the operand names its role reads (`_names_operands`), whether it is
-    attained (exact, lower or conditional, no `positivity.STRUCTURAL` gate) and the premise it is attained on
-    (`positivity.READINGS`, a conditional row's `given`); the UPPER claims a missing row makes unattained, with their
+    attained (exact, lower or conditional, no `positivity.STRUCTURAL` gate) and the premises it is attained on
+    (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
     variants = _variant_kinds()
@@ -705,10 +714,10 @@ def readings_lean() -> str:
         names = [slot] * (slot is not None) + [m[1] for m in map(_SYMBOL.fullmatch, re.split(r"[+-]",
                                                                  rest.rpartition(": ")[2])) if m is not None]
         attained = how in ("exact", "lower", "conditional") and key not in STRUCTURAL
-        premise = READINGS[key].name if key in READINGS else detail.rpartition(" given ")[2] * (how == "conditional")
+        rests = _rests(key, detail)
         rows.append(f'  ⟨{_string(kind)}, {_string(direction)}, {_string(claim)}, {_string(variant)}, {index}, '
                     f'{_string(rest)}, {_string(slot or "")}, [{", ".join(map(_string, dict.fromkeys(names)))}], '
-                    f'{str(attained).lower()}, {_string(premise)}⟩')
+                    f'{str(attained).lower()}, [{", ".join(map(_string, rests))}]⟩')
     upper = sorted((name, len(c.terms)) for name, c in CLAIMS.items() if c.bounds is Bounds.UPPER and not c.unattained)
     decided = sorted(name for name, c in CLAIMS.items() if c.unattained)
     return ("/- GENERATED by `python -m tensor_engine.claims --write` from `claims.positivity.ATTAINS`\n"
@@ -717,10 +726,10 @@ def readings_lean() -> str:
             "namespace TensorEngine.Generated\n\n"
             "/-- One row of `positivity.ATTAINS`: its op kind, direction, claim, variant (`\"\"` for a kind without\n"
             "    variants), term index, role (the term's value), result slot (`\"\"`: none), the operands its role names,\n"
-            "    whether it is attained, and the premise it is attained on (`\"\"`: none). -/\n"
+            "    whether it is attained, and the premises it is attained on. -/\n"
             "structure Reading where\n  kind : String\n  direction : String\n  claim : String\n  variant : String\n"
             "  term : Nat\n  role : String\n  slot : String\n  operands : List String\n  attained : Bool\n"
-            "  premise : String\n\n"
+            "  premises : List String\n\n"
             "def readings : List Reading := [\n" + ",\n".join(rows) + "\n]\n\n"
             f"def variantKinds : List String := [{', '.join(map(_string, variants))}]\n\n"
             "/-- The UPPER claims (`Claim.bounds`) and their term counts. -/\n"
