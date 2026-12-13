@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.OuterRate.Complete
-import TensorEngine.Proofs.Programs.OuterRate.Program
 
 open MeasureTheory
 
@@ -34,13 +34,7 @@ private def rootMode (I : TailIdeal) {Ω : ℕ → Type*} [∀ n, MeasurableSpac
   Cv X x := RootRate I μ fun n ω => X n ω - x
   Small A := I.rate fun m => μ (m + 1) (A (m + 1))
   const c := by simpa only [sub_self] using rootRate_zero I μ
-  zero {X} hz := by
-    intro ε _ δ hδ
-    refine I.ideal.subset (μ := fun m => μ (m + 1)) (fun m ω hω => ?_) hz
-    intro he
-    change δ * _ ≤ |X (m + 1) ω - 0| at hω
-    rw [he, sub_self, abs_zero] at hω
-    exact (not_le_of_gt (by positivity)) hω
+  zero {X} hz := by simpa only [sub_zero] using rootRate_of_zero (I := I) (μ := μ) (X := X) hz
   comp₂ {X Y a b} hx hy f hf := by
     obtain ⟨C, hC, hnear⟩ := Asymptotics.isBigO_iff'.mp hf.isBigO_sub
     obtain ⟨r, hr, hball⟩ := Metric.eventually_nhds_iff.mp hnear
@@ -103,13 +97,13 @@ private lemma rootRate_of_dom {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
 /-- P74 (1), a locally PL Gaussian row average can read its own root-rate parameter. -/
 theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     {F : T → (Fin k → ℝ) → ℝ} {t : T} (hF : LocPL F t)
-    {θ : ∀ n, Rows n k → T}
+    {θ : ∀ n, (Fin n → Fin k → ℝ) → T}
     (hθ : RootRate I (fun n => Limits.weightLaw n k) fun n E => ‖θ n E - t‖) :
     RootRate I (fun n => Limits.weightLaw n k) fun n E =>
       (∑ i, F (θ n E) (E i)) / n - ∫ ξ, F t ξ ∂(stdPi k) := by
   let μ (n : ℕ) := Limits.weightLaw n k
   let m := rootMode I μ
-  let avg (f : (Fin k → ℝ) → ℝ) (n : ℕ) (E : Rows n k) := (∑ i, f (E i)) / n
+  let avg (f : (Fin k → ℝ) → ℝ) (n : ℕ) (E : Fin n → Fin k → ℝ) := (∑ i, f (E i)) / n
   let c := ∫ u, F t u ∂(stdPi k)
   obtain ⟨_, _, hfixed⟩ := hF.pl_at
   have hfrozen : m.Cv (avg (F t)) c := gaussian_mean_rootRate_of_growth hfixed.continuous hfixed.growth
@@ -120,7 +114,7 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     simpa only [m, rootMode, sub_zero] using hθ
   have hprod : RootRate I μ fun n E => avg w n E * ‖θ n E - t‖ := by
     simpa only [m, rootMode, mul_zero, sub_zero] using m.mul hW herr
-  let Δ (n : ℕ) (E : Rows n k) := avg (F (θ n E)) n E - avg (F t) n E
+  let Δ (n : ℕ) (E : Fin n → Fin k → ℝ) := avg (F (θ n E)) n E - avg (F t) n E
   have hΔ : m.Cv Δ 0 := by
     change RootRate I μ fun n E => Δ n E - 0
     simp only [sub_zero]
@@ -148,7 +142,7 @@ abbrev newSlotRate (I : TailIdeal) (K k : ℕ) (t : Fin (k + 1)) (q : Fin 5) :=
     GenX.newRowStar mat tr σ φ psi0 K k
       (GenX.thetaStarG mat tr σ φ psi0 K k) t q
 
-private theorem rootRate_initCol {k : ℕ} {X : ∀ n, Rows n k → ℝ}
+private theorem rootRate_initCol {k : ℕ} {X : ∀ n, (Fin n → Fin k → ℝ) → ℝ}
     (h : RootRate I (fun n => Limits.weightLaw n k) X) :
     RootRate I (fun n => Limits.weightLaw n (k + 1)) (fun n E => X n (initCol E)) := by
   intro ε hε δ hδ
@@ -187,17 +181,17 @@ private theorem momentFree_rowPivot_null (hφ : GenX.JointPL φ) (hm : GenX.Mome
 private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ)
     {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ I K k) :
     ∀ t q, newSlotRate mat tr σ φ I K k t q := by
-  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ psi0 K k E
+  let θ (n : ℕ) (E : Fin n → Fin k → ℝ) := GenX.thetaHatG mat tr σ φ psi0 K k E
   let θs := GenX.thetaStarG mat tr σ φ psi0 K k
-  let T (n : ℕ) (E : Rows n (k+1)) := θ n (initCol E)
+  let T (n : ℕ) (E : Fin n → Fin (k+1) → ℝ) := θ n (initCol E)
   let m := rootMode I (fun n => Limits.weightLaw n (k+1))
-  let emp (F : GenX.ParG k → (Fin k → ℝ) → ℝ) (n : ℕ) (E : Rows n (k+1)) :=
+  let emp (F : GenX.ParG k → (Fin k → ℝ) → ℝ) (n : ℕ) (E : Fin n → Fin (k+1) → ℝ) :=
     (∑ i, F (T n E) (Fin.init (E i))) / n
   let pop (F : GenX.ParG k → (Fin k → ℝ) → ℝ) := ∫ ξ, F θs ξ ∂(stdPi k)
   have avg {F : GenX.ParG k → (Fin k → ℝ) → ℝ} (hF : LocPL F θs) : m.Cv (emp F) (pop F) :=
     rootRate_initCol (X := fun n E => (∑ i, F (θ n E) (E i)) / n - pop F)
       (locPL_mean_rootRate (θ := θ) hF ih)
-  let G (n : ℕ) (E : Rows n (k+1)) := GenX.empGramM σ φ (T n E)
+  let G (n : ℕ) (E : Fin n → Fin (k+1) → ℝ) := GenX.empGramM σ φ (T n E)
     (fun i => GenX.zG mat tr σ φ k (T n E) (Fin.init (E i)))
   let S := GenX.gramG mat tr σ φ k θs
   have hp (u : ℕ) (hu : u ≤ k) :
@@ -224,7 +218,7 @@ private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ
   have hi := GenX.locPL_inp_zGM mat tr σ φ hφ θs
   have hL := m.chol (cls mat tr) G S (fun a b => avg ((hi a).mul (hi b))) k
     (fun u hu _ => hp u hu.le) (.inr (hp k le_rfl))
-  have masked (p : Prop) [Decidable p] {X : ∀ n, Rows n (k+1) → ℝ} {a : ℝ} (h : m.Cv X a) :
+  have masked (p : Prop) [Decidable p] {X : ∀ n, (Fin n → Fin (k+1) → ℝ) → ℝ} {a : ℝ} (h : m.Cv X a) :
       m.Cv (fun n E => if p then X n E else 0) (if p then a else 0) := by
     by_cases hp : p
     · simpa only [ite_eq_left hp] using h
@@ -241,7 +235,7 @@ private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ
       GenX.locPL_aRowM mat tr (P := id) (fun q a b => GenX.locPL_pgM (m := k) θs q a b)
         hS (fun s => locPL_eg s) t
     let D (u : Fin k) (p : GenX.ParG k) (e : Fin k → ℝ) := row p e * dir u p e
-    let U (u : Fin k) (n : ℕ) (E : Rows n (k+1)) :=
+    let U (u : Fin k) (n : ℕ) (E : Fin n → Fin (k+1) → ℝ) :=
       if cls mat tr u = cls mat tr k then cholRec (cls mat tr) (G n E) k u * emp (D u) n E else 0
     let B (u : Fin k) := if cls mat tr u = cls mat tr k then cholRec (cls mat tr) S k u * pop (D u) else 0
     have hu (u : Fin k) : m.Cv (U u) (B u) :=
@@ -253,7 +247,7 @@ private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ
 /-- P74 §4, empirical parameters and their deterministic counterparts on the same innovations. -/
 theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
     ∀ k, k ≤ K → parameterRate mat tr σ φ I K k := by
-  let θ (k n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ psi0 K k E
+  let θ (k n : ℕ) (E : Fin n → Fin k → ℝ) := GenX.thetaHatG mat tr σ φ psi0 K k E
   let θs := GenX.thetaStarG mat tr σ φ psi0 K
   have entries (k : ℕ) (hk : k ≤ K) : ∀ s t q, RootRate I (fun n => Limits.weightLaw n k)
       fun n E => θ k n E s t q - θs k s t q := by
@@ -282,20 +276,20 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
       (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ psi0 K K) (E i)) := by
   classical
   let t := GenX.thetaStarG mat tr σ φ psi0 K K
-  let θ (n : ℕ) (E : Rows n K) := GenX.thetaHatG mat tr σ φ psi0 K K E
-  let err (n : ℕ) (E : Rows n K) := ‖θ n E - t‖
+  let θ (n : ℕ) (E : Fin n → Fin K → ℝ) := GenX.thetaHatG mat tr σ φ psi0 K K E
+  let err (n : ℕ) (E : Fin n → Fin K → ℝ) := ‖θ n E - t‖
   let Z := GenX.zG mat tr σ φ K
-  let gap (n : ℕ) (E : Rows n K) := traceDistance
+  let gap (n : ℕ) (E : Fin n → Fin K → ℝ) := traceDistance
     (fun i => Z (θ n E) (E i)) (fun i => Z t (E i))
   change RootRate I (fun n => Limits.weightLaw n K) err at hθ
   -- Each simulated column uses the same innovation as its limiting column.
-  have hrow (n : ℕ) (E : Rows n K) : GenX.resGen mat tr (GenX.xM σ φ psi0) K E =
+  have hrow (n : ℕ) (E : Fin n → Fin K → ℝ) : GenX.resGen mat tr (GenX.xM σ φ psi0) K E =
       fun i => Z (θ n E) (E i) := funext (GenX.resGenM_eq_rowmap mat tr σ φ psi0 K E)
   simp only [TraceRate, hrow]
   change RootRate I (fun n => Limits.weightLaw n K) gap
   choose w hw hloc using fun c : Fin K => locPL_weight (GenX.locPL_stGM mat tr σ φ hφ K t c 0)
   let W (u : Fin K → ℝ) := ∑ c, (w c u) ^ 2
-  let avg (n : ℕ) (E : Rows n K) := (∑ i, W (E i)) / n
+  let avg (n : ℕ) (E : Fin n → Fin K → ℝ) := (∑ i, W (E i)) / n
   let b := ∫ u, W u ∂(stdPi K)
   have hb : 0 ≤ b := integral_nonneg fun u => Finset.sum_nonneg fun c _ => sq_nonneg _
   have hW : LocPL (fun (_ : ℝ) u => W u) 0 := by

@@ -56,17 +56,18 @@ def CompleteOrder (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) (a : ℝ) (X : �
 
 abbrev RootRate (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) := CompleteOrder I μ (-(1 / 2 : ℝ))
 
-theorem rootRate_zero (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) : RootRate I μ (fun _ _ => 0) := by
-  intro ε hε δ hδ
-  have empty_tail (m : ℕ) :
-      {ω : Ω (m + 1) | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |(0 : ℝ)|} = ∅ := by
-    have hp : 0 < δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by positivity
-    -- A zero observation lies below the strictly positive threshold at every sample point.
-    apply Set.eq_empty_iff_forall_notMem.mpr
-    intro ω
-    simpa only [Set.mem_ofPred_eq, abs_zero] using (not_le.mpr hp)
-  simp only [empty_tail, measure_empty]
-  exact I.ideal.zero
+/-- Exact vanishing outside a small event controls every positive threshold. -/
+lemma rootRate_of_zero {μ : ∀ n, Measure (Ω n)} {X : ∀ n, Ω n → ℝ}
+    (h : I.rate fun m => μ (m + 1) {ω | X (m + 1) ω ≠ 0}) : RootRate I μ X := by
+  intro ε _ δ hδ
+  refine I.ideal.subset (μ := fun m => μ (m + 1)) (fun m ω hω => ?_) h
+  intro he
+  change δ * _ ≤ |X (m + 1) ω| at hω
+  rw [he, abs_zero] at hω
+  exact (not_le_of_gt (by positivity)) hω
+
+theorem rootRate_zero (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) : RootRate I μ (fun _ _ => 0) :=
+  rootRate_of_zero (I.ideal.of_eq_zero fun _ => by simp)
 
 /-- The Frobenius distance of two traces divided by the square root of the width. -/
 def traceDistance {n k : ℕ} (A B : Fin n → Fin k → ℝ) : ℝ :=
