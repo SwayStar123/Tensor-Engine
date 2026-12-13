@@ -1324,6 +1324,7 @@ RESEARCH_AREA_REASONS = {
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
     "DyckConverse": "VarDim transpose reuse: tracking limits under Gaussian init; research, not a shipped rule",
+    "DyckTracking": "Borel variable-width tracking on the Dyck region, not a shipped rule",
 }
 
 
