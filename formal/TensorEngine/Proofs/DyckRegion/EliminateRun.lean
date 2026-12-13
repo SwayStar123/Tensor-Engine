@@ -150,9 +150,8 @@ lemma Program.mask_substitute (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧
     have hterm : ∀ a ∈ B, eg (P.mask d r) a = if P.outputClass u = d then eg r a else 0 := fun a ha => by
       have hak : a < k := (hB a ha).1.trans hu
       simp only [eg, dif_pos hak, Program.mask, (P.class_of_mate hB ha).2]
-      split_ifs <;> rfl
     simp only [Program.mask, Row.substitute, hj, if_true]
-    rw [sum_congr rfl fun a ha => by rw [hterm a ha]]
+    rw [sum_congr rfl fun a ha => congrArg (c a * ·) (hterm a ha)]
     by_cases ho : P.outputClass u = d <;> simp [ho]
   · simp [Program.mask, Row.substitute, hj]
 
@@ -161,8 +160,7 @@ lemma Program.gate_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ 
     (P.eliminate u B c).gate k r t = if k = u then 0 else P.gate k (Row.substitute u B c r) t := by
   by_cases hk : k = u
   · simp [Program.gate, Program.eliminate, BorelFeedback.Program.input, hk]
-  · simp only [Program.gate, hk, if_false, P.mask_substitute hB]
-    rfl
+  · simp [Program.gate, BorelFeedback.Program.input, Program.eliminate, hk, P.mask_substitute hB]
 
 end Run
 
