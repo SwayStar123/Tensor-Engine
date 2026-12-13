@@ -42,7 +42,7 @@ private lemma ratProgram_mean (n : ℕ) (hn : 0 < n) : ∀ᵐ W ∂matsLaw 3 n,
   left
   rintro ⟨q, hq⟩
   rw [h0] at hq
-  exact hW q hq
+  exact hW q hq.symm
 
 private lemma nogo_pivot_cases {k : ℕ} (hk : k < 3) (hz : (nogo 0 ratGate).pivot k = 0) : k = 2 := by
   obtain ⟨h0, h1, -⟩ := nogo_pivot (c := 0) (g := ratGate) (by omega) ratGate_zero
@@ -62,7 +62,7 @@ private lemma ratProgram_support : SupportHyp (nogo 0 ratGate) 3 ratSupport wher
     unfold ratGate
     rcases ht with ht | ht
     · rw [if_neg ht]
-    · split_ifs <;> exact ht
+    · split_ifs <;> first | exact ht | rfl
   measurable k _ := by
     unfold ratSupport
     split_ifs
