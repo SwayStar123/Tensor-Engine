@@ -959,6 +959,8 @@ STEP = {
         lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second)),
     "tensor_engine.step_constants:StepConstants.loss": guards(lambda names: _two_losses_once().loss(names), ({"head_a"},),
                                                               [(None,)], FirstStepRefused),
+    "tensor_engine.step_constants:ParamStep._one_loss": guards(
+        lambda name: _two_losses_once().params[(name, 0)].jacobian_ms, ("head_a",), [("W_h",)], FirstStepRefused),
     "tensor_engine.step_constants:_rule": (
         *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
         Plant(lambda: _step(*_identical_bias_copies()), lambda: _step(transformer(), TRANSFORMER_BASE),
