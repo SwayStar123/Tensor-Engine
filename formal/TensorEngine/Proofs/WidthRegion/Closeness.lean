@@ -80,13 +80,82 @@ lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |
         pow_le_pow_left₀ (by positivity) hbase _
       calc (2 * C) ^ 2 * (1 + |γ * d| + (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ)) ^ (p * 2) * kap (p * 2)
           ≤ (2 * C) ^ 2 * ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) * kap (p * 2) := by gcongr
-        _ = _ := by rw [mul_pow, ← pow_mul, mul_comm p 2, pow_mul]; ring
+        _ = _ := by rw [mul_pow, pow_mul (1 + γ) p 2]; ring
     calc √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal))
         ≤ √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2) :=
           Real.sqrt_le_sqrt h2
       _ = _ := by
           rw [Real.sqrt_mul (by have := kap_nonneg (p * 2); positivity), Real.sqrt_sq (by positivity)]
-  sorry
+  -- the mean-shift term
+  have hu : (γ * D - γ * d) ^ 2 / V ≤ 1 / 2 := by
+    have h1 : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by
+      rw [← mul_sub, mul_pow]
+      have : (D - d) ^ 2 ≤ θ ^ 2 := by
+        nlinarith [abs_lt.1 hD, sq_abs (D - d)]
+      nlinarith [sq_nonneg γ]
+    have h2 : (γ * θ) ^ 2 ≤ v₀ / 4 := by
+      have := Real.sq_sqrt hv₀.le
+      nlinarith [mul_nonneg hγ hθ0.le, Real.sqrt_nonneg v₀]
+    rw [div_le_iff₀ hVpos]
+    nlinarith
+  have hexp : √(Real.exp ((γ * D - γ * d) ^ 2 / ((V.toNNReal : ℝ≥0) : ℝ)) - 1) ≤ 2 * (γ * θ) / √v₀ := by
+    rw [hVn]
+    have hu0 : 0 ≤ (γ * D - γ * d) ^ 2 / V := by positivity
+    have h1 := exp_sub_one_le hu0 hu
+    have h2 : (γ * D - γ * d) ^ 2 / V ≤ 2 * (γ * θ) ^ 2 / v₀ := by
+      have : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by
+        rw [← mul_sub, mul_pow]
+        have : (D - d) ^ 2 ≤ θ ^ 2 := by nlinarith [abs_lt.1 hD, sq_abs (D - d)]
+        nlinarith [sq_nonneg γ]
+      rw [div_le_div_iff₀ hVpos hv₀]
+      nlinarith [sq_nonneg (γ * θ)]
+    calc √(Real.exp ((γ * D - γ * d) ^ 2 / V) - 1) ≤ √(4 * (γ * θ) ^ 2 / v₀) :=
+          Real.sqrt_le_sqrt (by
+            have : 4 * (γ * θ) ^ 2 / v₀ = 2 * (2 * (γ * θ) ^ 2 / v₀) := by ring
+            rw [this]
+            linarith)
+      _ = 2 * (γ * θ) / √v₀ := by
+          rw [Real.sqrt_div (by positivity), Real.sqrt_mul (by norm_num), Real.sqrt_sq (by positivity)]
+          rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  -- the variance-ratio term
+  have hratio : ((max V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) / ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1 ≤
+      2 * θ / v₀ := by
+    rw [hmax, hmin]
+    have h1 : max V v₀ - min V v₀ = |V - v₀| := by
+      rcases le_total V v₀ with h | h
+      · rw [max_eq_right h, min_eq_left h, abs_of_nonpos (by linarith)]
+        ring
+      · rw [max_eq_left h, min_eq_right h, abs_of_nonneg (by linarith)]
+    rw [div_sub_one hminpos.ne', h1, div_le_div_iff₀ hminpos hv₀]
+    nlinarith [abs_nonneg (V - v₀)]
+  have hratio0 : 0 ≤ ((max V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) / ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1 := by
+    rw [hmax, hmin, sub_nonneg, le_div_iff₀ hminpos, one_mul]
+    exact min_le_max
+  have hsq0 : 0 ≤ √(3 / 2 : ℝ) := Real.sqrt_nonneg _
+  have hγθ' : γ * θ ≤ (1 + γ) * θ := by nlinarith
+  calc √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal)) * (√(Real.exp ((γ * D - γ * d) ^ 2 /
+        ((V.toNNReal : ℝ≥0) : ℝ)) - 1) + √(3 / 2) * (((max V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) /
+        ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1))
+      ≤ (√((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p) *
+        (2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀)) := by
+        gcongr
+    _ ≤ (√((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p) *
+        ((2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ)) := by
+        have hsv : 0 < √v₀ := Real.sqrt_pos.2 hv₀
+        gcongr
+        have e : 2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀) =
+            (2 / √v₀) * (γ * θ) + (2 * √(3 / 2) / v₀) * θ := by ring
+        rw [e]
+        have e2 : (2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ) =
+            (2 / √v₀) * ((1 + γ) * θ) + (2 * √(3 / 2) / v₀) * ((1 + γ) * θ) := by ring
+        rw [e2]
+        have h3 : θ ≤ (1 + γ) * θ := by nlinarith
+        have h4 : 0 ≤ 2 / √v₀ := by positivity
+        have h5 : 0 ≤ 2 * √(3 / 2) / v₀ := by positivity
+        exact add_le_add (mul_le_mul_of_nonneg_left hγθ' h4) (mul_le_mul_of_nonneg_left h3 h5)
+    _ = closeConst C p d v₀ * ((1 + γ) ^ (p + 1) * θ) := by
+        unfold closeConst
+        ring
 
 end
 
