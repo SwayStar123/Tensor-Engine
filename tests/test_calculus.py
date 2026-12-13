@@ -846,6 +846,17 @@ def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentu
             check_betas(transform, (0.9, 0.0), "W")
 
 
+def domain_betas(transform, b1: float = 0.9) -> tuple[float, float]:
+    """(b1, b2) with b2 the first of 0.99, 0.999, 0.9999 inside ``transform``'s beta domain (`check_betas`)."""
+    for b2 in (0.99, 0.999, 0.9999):
+        try:
+            check_betas(transform, (b1, b2), "W")
+            return b1, b2
+        except ValueError:
+            continue
+    raise ValueError(f"{transform}: no b2 of 0.99, 0.999, 0.9999 inside its beta domain at b1 = {b1}")
+
+
 def test_betas_inside_every_domain_pass_every_transform():
     for transform in executed_transforms():
         check_betas(transform, (0.9, 0.9999), "W")

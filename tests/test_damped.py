@@ -9,6 +9,7 @@ import scipy.stats
 import torch
 import torch.nn as nn
 
+from tests.test_calculus import domain_betas
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
@@ -17,7 +18,7 @@ from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
 from tensor_engine.dual import Dual
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.filter_transforms import ADEMAMIX
 from tensor_engine.grades import Norm
 from tensor_engine.model_zoo import models
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
@@ -94,8 +95,8 @@ def _sizes(transform, c: float, steps: int = 3) -> list[float]:
     torch.manual_seed(0)
     gradients = [torch.randn(6, 5, dtype=torch.double) for _ in range(steps)]
     weight = nn.Parameter(torch.randn(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
-                          record_damping=True)
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform,
+                            "betas": domain_betas(transform), "eps": 1e-14, "lr": 1e-3}], record_damping=True)
     for g in gradients:
         weight.grad = c * g
         opt.step()
@@ -399,7 +400,7 @@ def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(mon
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=8)
 ALLOWANCE = 0.15            # tests/test_conformance.py's MLP_SIZES
 SEED_SETS = 8
-FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (Chain(AdEMAMix(memory=10.0)), Elementwise),
+FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (ADEMAMIX, Elementwise),
             "muon": (MUON, Orthogonal), "shampoo": (SHAMPOO, Kronecker), "soap": (SOAP, Rotated),
             "normuon": (NORMUON, PostSecondMoment)}
 SHIFT = Mono.of(width=Fraction(1, 2))        # a planted eps fault: n^(1/2) per gradient power too large
@@ -436,7 +437,7 @@ def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
     rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
     size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
     families = list(FAMILIES.values())
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step,
+    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform),
                                     seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
             for i, (optimizer, _) in enumerate(families) for k in range(SEED_SETS)]
     for optimizer, checks in runs:
@@ -476,7 +477,7 @@ def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatc
     planted = parameterize(derive_for(graph, optimizer), optimizer)
     moved = {name for name, rule in planted.items() if rule.eps != clean[name].eps}
     assert moved
-    checks = conformance(graph, optimizer, "width", **MLP, step=step)
+    checks = conformance(graph, optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform))
     assert all(c.bound is None for c in _damped(checks))
     assert _gated(checks)[2] <= crossed and _gated(checks)[0] == moved - crossed
     level = ERROR_RATE / n_tests(checks)

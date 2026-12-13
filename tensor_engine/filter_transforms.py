@@ -89,7 +89,7 @@ class AdEMAMix(Wrapper):
 
     @classmethod
     def variants(cls):
-        return (cls(memory=10.0),)     # beta3 = 0.99 at the betas (0.9, 0.99): inside beta3^2 < beta2
+        return (cls(),)
 
     def slow_beta(self, beta1: float) -> float:
         """beta3 past the warmup, as executed: 1 - (1 - beta1) / memory."""

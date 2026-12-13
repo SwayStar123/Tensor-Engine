@@ -23,6 +23,7 @@ import torch.nn.functional as F
 from scipy import stats
 from torch import nn
 
+from tests.test_calculus import domain_betas
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
@@ -266,7 +267,7 @@ def test_mlp_width(opt, init_law):
     (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
-    checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
+    checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law, base_betas=domain_betas(opt.transform))
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,

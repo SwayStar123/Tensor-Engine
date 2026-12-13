@@ -5,6 +5,7 @@ import io
 import pytest
 import torch
 
+from tests.test_calculus import domain_betas
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import derive_for, parameterize
 from tensor_engine.calculus import SGD, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
@@ -186,7 +187,8 @@ def test_a_sphere_group_takes_normalised_steps_by_default():
 def _group(transform, **extra):
     weight = torch.nn.Parameter(torch.randn(3, 4, generator=torch.Generator().manual_seed(0)))
     weight.grad = torch.randn(3, 4, generator=torch.Generator().manual_seed(1))
-    return {"optimizer": Chain(transform), "name": "probe", "betas": (0.9, 0.99), "params": [weight], "lr": 0.1, "transform": transform, **extra}
+    return {"optimizer": Chain(transform), "name": "probe", "betas": domain_betas(transform), "params": [weight], "lr": 0.1,
+            "transform": transform, **extra}
 
 
 @pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)

@@ -14,11 +14,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
+from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
-from tensor_engine.calculus import LION, MUON, SGD, Chain, Sphere
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tests.test_calculus import domain_betas
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
@@ -383,7 +383,7 @@ def test_generated_groups_state_no_decay_and_require_eps():
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP,
-                                       Chain(AdEMAMix(memory=10.0)), MARS, LION], ids=lambda o: o.name)
+                                       ADEMAMIX, MARS, LION], ids=lambda o: o.name)
 def test_codegen_refuses_what_it_cannot_express(optimizer):
     """Rules of a sphere, a matrix transform, an entrywise transform with settings of its own (AdEMAMix's slow EMA,
     MARS's correction: `Transform.plain_step`) or one torch has no class for (Lion) are refused (`Rule.stock`), not
@@ -391,9 +391,10 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     traced = _mlp_trace()
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
+    betas = domain_betas(optimizer.transform) if hasattr(optimizer, "transform") else (0.9, 0.99)
     with pytest.raises(UnsupportedMeasurementError, match="no torch.optim class executes"):
         generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
-                 premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases)
+                 premises=coefficient_premises(d), base_betas=betas, reference=traced.bases)
 
 
 @pytest.mark.parametrize("generated", [False, True])
