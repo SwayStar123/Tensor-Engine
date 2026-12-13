@@ -13,7 +13,8 @@ torch = pytest.importorskip("torch")
 from tensor_engine.defn.run import interpret
 from tensor_engine.primitives import of
 from tensor_engine.index_maps import reads
-from tests.defn_corpus import ADVERSARIAL, READS, corpus, graph, reads_case
+from tensor_engine.errors import FrontendError
+from tests.defn_corpus import ADVERSARIAL, READS, REFUSED, corpus, graph, reads_case
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
@@ -102,7 +103,13 @@ def _resolved(index, length: int) -> set[int]:
     return set(range(length)) if index is None else {i % length for i in index}
 
 
-@pytest.mark.parametrize("name", READS)
+@pytest.mark.parametrize("name", REFUSED)
+def test_the_frontend_refuses_a_composition_whose_reads_it_does_not_model(name):
+    with pytest.raises(FrontendError):
+        reads_case(name)
+
+
+@pytest.mark.parametrize("name", [name for name in READS if name not in REFUSED])
 def test_derived_reads_match_the_gradient_support_of_compositions(name):
     """Through the shipped path (a traced module, `index_maps.reads`): a position a tensor's read says unread has
     exactly zero gradient, one it must read has some; a feature outside the parts read has none."""

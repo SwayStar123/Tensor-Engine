@@ -248,7 +248,9 @@ READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
          "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, 4)[:, :, 0].sum(-1, keepdim=True)),
          "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
          "patch_regroup_then_one_row": (1, _regroup)}
-"""name -> (matrices, body of their outputs): compositions whose reads are not one kind's term (`test_reads_match_...`)."""
+REFUSED = ("negative_pad_crop", "adaptive_average_pool", "opposite_stack_slices", "patch_regroup_then_one_row")
+"""name -> (matrices, body of their outputs): compositions whose reads are not one kind's term, and those of them the
+frontend refuses to trace (`test_defn.py`'s checks)."""
 
 
 def reads_case(name: str):
