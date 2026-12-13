@@ -18,16 +18,15 @@ def Program.withInput (P : Program M L)
 
 variable {φ' : (k : ℕ) → Row k × ({j : Fin L // P.time j ≤ k} → ℝ) → ℝ}
 
-set_option pp.explicit true in
 lemma popScalars_withInput {k : ℕ} (μ : Measure (Row k)) (t : Row L) :
     (P.withInput φ').popScalars μ t = P.popScalars μ t := by
   simp only [Program.popScalars, Program.lawFold, Program.withInput]
   congr 1
   funext t j
   split
-  · trace_state
-    sorry
-  · sorry
+  · congr 2
+    rcases P.scalar j with Φ | ψ <;> rfl
+  · rfl
 
 /-- Inputs agreeing on the frozen population scalars give the same population. -/
 lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k).θ = P.input k u (P.pop k).θ) :
