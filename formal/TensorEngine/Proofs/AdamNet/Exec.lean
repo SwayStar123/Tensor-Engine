@@ -133,6 +133,11 @@ lemma slot_lt_slot_step {r t : ℕ} (h : r < t) (a b : Tag) : net.slot b r < net
   unfold slot
   omega
 
+lemma slot_le_slot (a : Tag) {r t : ℕ} (h : r ≤ t) : net.slot a r ≤ net.slot a t := by
+  unfold slot
+  have := Nat.mul_le_mul_right (Fintype.card Tag) h
+  omega
+
 lemma slot_lt_K {t T : ℕ} (ht : t ≤ T) (a : Tag) : net.slot a t < net.K T := by
   have ha := net.N.lt_card a
   have h2 : (t + 1) * Fintype.card Tag ≤ (T + 1) * Fintype.card Tag := Nat.mul_le_mul_right _ (by omega)

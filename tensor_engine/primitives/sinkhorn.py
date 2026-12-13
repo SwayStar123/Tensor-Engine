@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
@@ -255,7 +256,7 @@ class Sinkhorn(Primitive):
         if scale.powers:
             tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
         else:
-            tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero)"
+            tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
         if iters == 1:
             return Stated("Sinkhorn leakage over depth", text + tail)
         return Stated("Sinkhorn leakage over depth", text + tail,
@@ -307,10 +308,36 @@ class Sinkhorn(Primitive):
         return provenance.par_generic(xs[0])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    first_step_excluded = (
-        "the executed map's moments over the logits' Gaussian law have no closed form or certified enclosure: their "
-        "sigma^2 coefficients are exact (refereed, on paper) but the proved remainder grows like 2^(4 x iterations), "
-        "vacuous at any logit RMS in use; a remainder uniform in the iterations is open")
+    def first_step(self, op, xs, y, sc):
+        """The executed map's moments over Gaussian logits as certified small-sigma enclosures (`sinkhorn_moments`,
+        P474): the output's mean, covariance over its 16 entries, fourth moment and use correlations; the logits'
+        gradient from E[J^T S J] (S the cotangent's second moments over the entries), its use correlations, and where
+        a trained gradient reads its law, E sqrt((J^T S J)_bb) and E (J^T S J)_bb^2 (a Gaussian cotangent)."""
+        from .. import sinkhorn_moments as moments
+        from ..along import of_second
+        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
+        sigma = _logit_rms(op, xs[0], sc)
+        sc.state(SMALL_LOGITS)
+        iters, eps = op.attrs["iters"], float(sc.ctx.numeric(op, "eps"))
+        out = moments.forward(iters, eps, sigma)
+        ms, along = of_second(out.second, out.mean)
+        z = sc.uses_of(xs[0])
+
+        def backward(g):
+            s = _cotangent(op, g)
+            ms_g, g_along = of_second(moments.backward(iters, eps, sigma, s), 0.0)
+            abs_mean, kurt = None, 3.0                  # unread (`StepContext.reads`)
+            if sc.reads(op.inputs[0], g):
+                _centred_cotangent(op, g)
+                root, square = moments.backward_roots(iters, eps, sigma, s)
+                abs_mean, kurt = sign_mean() * g.rms * root, 3.0 * square / ms_g ** 2
+            dz = mapped_signal(sc, g, z, moments.backward_correlation(iters, eps, sigma, s), math.sqrt(ms_g),
+                               abs_mean, kurt)
+            # orthogonal to row constants, not derived along the logits themselves
+            return (replace(dz, along=g_along, radial=None, projected=True, oblique=False),)
+        return StepRule(backward, abs_mean=out.mean, kurt=out.fourth / ms ** 2,
+                        uses=mapped_uses(z, moments.forward_correlation(iters, eps, sigma)), rms=math.sqrt(ms),
+                        structured=True, along=along)
 
     def noncancelling(self, op):
         return True                         # positive entries: exp of the logits, then positive normalisations
@@ -374,3 +401,47 @@ def _conformance_graph() -> Graph:
     y = g.mix(b, g.linear(x, (n, n, m), "W_v"), (n, n), "read")
     g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
+
+
+SMALL_LOGITS = Stated(
+    "small gaussian sinkhorn logits",
+    "first-step Sinkhorn (n = 4, iters >= 20, 0 <= eps <= 1e-6, logit RMS sigma <= 0.05): each position's 16 logits "
+    "i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits Z' = c Z + sqrt(1 - c^2) Y with c their predicted "
+    "correlation; the output's gradient independent of the logits and, where its law is read, Gaussian of zero mean "
+    "given them. Every moment is a certified enclosure (`sinkhorn_moments`: exact sigma^(2k), k <= 5, by cubature, "
+    "P474's majorant and Gaussian-complement remainder) read at its midpoint")
+
+
+def _logit_rms(op, x, sc) -> float:
+    """sigma of logits P474's certificate covers (`SMALL_LOGITS`), else refused."""
+    from .. import sinkhorn_moments as moments
+    from ..along import fixed_size
+    from .base import UnsupportedFirstStepError
+    n = sc.ctx.size(op.attrs["rows"])
+    if n != moments.STREAMS or fixed_size(op.output.dims, sc.ctx) != moments.CELLS:
+        raise UnsupportedFirstStepError(op.kind, op, f"{n} x {n} logits beside {fixed_size(op.output.dims, sc.ctx)} "
+                                        "fixed entries: the certified moments are for one 4 x 4 matrix per position "
+                                        "(P474's cubature and constants)")
+    if x.along is None or x.along.mean is None or abs(x.along.mean) > 0.0 or x.along.cov is not None:
+        raise UnsupportedFirstStepError(op.kind, op, "logits whose entries are not derived independent of zero mean")
+    moments.premises(op.attrs["iters"], float(sc.ctx.numeric(op, "eps")), x.rms)
+    return x.rms
+
+
+def _cotangent(op, g):
+    """S: the output gradient's second moments over the 16 entries per unit mean square."""
+    from ..sinkhorn_moments import CELLS
+    from .base import UnsupportedFirstStepError
+    if g.along is None or g.along.mean is None:
+        raise UnsupportedFirstStepError(op.kind, op, "an output gradient whose second moments over the entries are "
+                                        "not derived")
+    return g.along.second(CELLS)
+
+
+def _centred_cotangent(op, g) -> None:
+    """Refuses reading the logit gradient's law from a cotangent of nonzero mean (E |J^T g| is then not
+    sqrt(2/pi) E sqrt((J^T S J)_bb))."""
+    from .base import UnsupportedFirstStepError
+    if abs(g.along.mean) > 0.0:
+        raise UnsupportedFirstStepError(op.kind, op, "a read logit gradient law from an output gradient of nonzero "
+                                        "mean")

@@ -20,30 +20,6 @@ open Limits (PseudoLipschitz)
 
 /-! ### Continuous mapping in probability for finitely many variables -/
 
-lemma CvP.comp_pi {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {κ : Type*} [Fintype κ]
-    {X : κ → ∀ n, Ω n → ℝ} {a : κ → ℝ} (h : ∀ k, CvP μ (X k) (a k)) (F : (κ → ℝ) → ℝ) (hF : ContinuousAt F a) :
-    CvP μ (fun n ω => F (fun k => X k n ω)) (F a) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hF ε hε
-  have hsub : ∀ n, {ω : Ω n | ε ≤ |F (fun k => X k n ω) - F a|} ⊆ ⋃ k, {ω | δ ≤ |X k n ω - a k|} := by
-    intro n ω hω
-    by_contra hc
-    simp only [Set.mem_iUnion, Set.mem_setOf_eq, not_exists, not_le] at hc
-    have hd : dist (fun k => X k n ω) a < δ := by
-      rw [dist_pi_lt_iff hδ]
-      intro k
-      rw [Real.dist_eq]
-      exact hc k
-    have := hball hd
-    rw [Real.dist_eq] at this
-    exact absurd hω (not_le.mpr this)
-  have hsum : Tendsto (fun n => ∑ k, μ n {ω | δ ≤ |X k n ω - a k|}) atTop (𝓝 0) := by
-    have := tendsto_finset_sum (Finset.univ : Finset κ) fun k _ => h k δ hδ
-    simpa using this
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
-  exact (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _)
-
 /-- Continuous mapping within a set: if the vector X n ω stays in s and tends to a coordinatewise in probability, and F
     is continuous within s at a, then F(X) tends to F(a) in probability. -/
 lemma CvP.comp_within {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {κ : Type*} [Fintype κ]
@@ -361,7 +337,8 @@ theorem cond_rows_limit (hdh : 0 < dh) (G : (ι × Fin d → ℝ) → ℝ) (hG :
     simp_rw [lmix_id]
   rw [← hlim]
   have hcont := continuous_PsiG hG hB
-  have hcvp := CvP.comp_pi (κ := Fin d × Fin d) (X := fun cs m (X : Fin d × Fin (m * dh) → ℝ) => cholX X cs.1 cs.2)
+  have hcvp := Rate.CvI.comp_pi (I := Rate.ProbRate) Rate.rateIdeal_probRate (κ := Fin d × Fin d)
+    (X := fun cs m (X : Fin d × Fin (m * dh) → ℝ) => cholX X cs.1 cs.2)
     (a := fun cs => if cs.1 = cs.2 then (1 : ℝ) else 0) (fun cs => cholX_cvp hdh cs.1 cs.2)
     (fun v => PsiG G (fun c s => v (c, s)))
     (hcont.comp (continuous_pi fun c => continuous_pi fun s => continuous_apply (c, s))).continuousAt

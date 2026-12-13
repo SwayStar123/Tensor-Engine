@@ -148,7 +148,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        return position_wise(op)  # mixes the streams of one position
+        return position_wise(op, origins=(0,))  # mixes the streams of one position
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))

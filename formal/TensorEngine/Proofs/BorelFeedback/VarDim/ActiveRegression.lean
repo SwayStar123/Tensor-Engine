@@ -17,7 +17,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
   {D : WindowFamily C L} {q : StagePolicy L}
 
 /-- Impose a finite tuple of measurable scalar deviations on an existing prefix event. -/
-lemma family_stat_cutoff (hD : WindowRateAlgebra D) {ι : Type*} (J : Finset ι)
+lemma family_stat_cutoff (hD : Rate.RateClosed D.rate) {ι : Type*} (J : Finset ι)
     (R : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k))
     (hR : ∀ z, MeasurableSet (R z))
     (f : ∀ z : D.Index, ι → (Fin (Width (D.profile z)) → Row k) → ℝ)
@@ -32,10 +32,9 @@ lemma family_stat_cutoff (hD : WindowRateAlgebra D) {ι : Type*} (J : Finset ι)
   have hm j z (hj : j ∈ J) : MeasurableSet (bad j z) :=
     (hR z).inter (measurableSet_le measurable_const (((hf z j hj).sub measurable_const).abs))
   have hRare : familyResRate D (fun z => ⋃ j ∈ J, bad j z) := by
-    exact family_rate_biUnion hD (fun z => Limits.weightLaw (Width (D.profile z)) k)
-      J bad (fun i hi => ht i hi δ hδ)
+    exact hD.biUnion (μ := (fun z => Limits.weightLaw (Width (D.profile z)) k)) J (A := bad) (fun i hi => ht i hi δ hδ)
   refine ⟨S,fun z => ⟨(hR z).diff (J.measurableSet_biUnion fun j hj => hm j z hj),Set.diff_subset⟩,?_,?_⟩
-  · apply family_resRate_mono hD _ hRare
+  · apply hD.subset _ hRare
     intro z E hE
     by_contra hn
     exact hE.2 ⟨hE.1,hn⟩
@@ -98,7 +97,7 @@ lemma measurable_family_cross (hB : P.jointBorel K) (hk : k < K) (z : D.Index) (
     ((measurable_pi_apply i).comp ((measurable_pi_apply b).comp (measurable_family_input hB hk z))))).div_const _)
 
 /-- Comparison of an actual retained Gram entry with its population Gram. -/
-lemma family_gram_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_gram_rate (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (hl : ActiveLimits P v p F K) (hk : k < K) (hb : FamilySeedRates P v p D q k)
     {a b : ℕ} (ha : a ≤ k) (hb' : b ≤ k) (hab : cls P.mat P.tr a = cls P.mat P.tr b)
     (ht : (P.inputClass a,fun t => windowSeedGate P p a t * windowSeedGate P p b t) ∈ SeedTests P p k) :
@@ -125,7 +124,7 @@ lemma family_gram_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
   simpa only [familyResRate,hEq,one_mul] using h δ hδ
 
 /-- Comparison of a normalized cross entry, retaining its directed Stein factor. -/
-lemma family_cross_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_cross_rate (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (hl : ActiveLimits P v p F K) (hk : k < K) (hb : FamilySeedRates P v p D q k)
     {a b : ℕ} (ha : a ∈ P.keep p k (oppClass P.mat P.tr k))
     (hb' : b ∈ insert k (P.keep p k (cls P.mat P.tr k))) :
@@ -220,7 +219,7 @@ lemma scaled_sqrt_q_tol (hL : ∀ j, MemLp (inp p.σ (P.freeze p) k j) 2 (P.pop 
   exact he
 
 /-- Tolerances for all the active regression entries on a positive prefix event. -/
-lemma family_regression_seed_cutoff_on (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_regression_seed_cutoff_on (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k)
     (R : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k))
@@ -270,17 +269,17 @@ lemma family_regression_seed_cutoff_on (hD : WindowRateAlgebra D) (hLift : Profi
     (fun z j _ => measurable_family_gram (h.borel) hk z j.1 j.2)
     (fun j => g₀ j.1 j.2) (fun j hj η hη => by
       obtain ⟨ha,hb',hab,hs⟩ := hA j hj
-      exact family_resRate_mono hD (fun z => Set.inter_subset_inter_left _ (hR z))
+      exact hD.subset (fun z => Set.inter_subset_inter_left _ (hR z))
         (family_gram_rate hD hLift hl hk hb ha hb' hab hs η hη)) δ hδ
   obtain ⟨S₂,hS₂,hS₂t,h₂⟩ := family_stat_cutoff hD B R hRm P₂
     (fun z j _ => measurable_family_cross (h.borel) hk z j.1 j.2)
     (fun j => p.γ k*c₀ j.1 j.2) (fun j hj η hη => by
       obtain ⟨ha,hb'⟩ := Finset.mem_product.1 hj
-      exact family_resRate_mono hD (fun z => Set.inter_subset_inter_left _ (hR z))
+      exact hD.subset (fun z => Set.inter_subset_inter_left _ (hR z))
         (family_cross_rate hD hLift hl hk hb ha hb' η hη)) δ hδ
   refine ⟨fun z => S₁ z ∩ S₂ z,fun z => ⟨(hS₁ z).1.inter (hS₂ z).1,
       Set.inter_subset_left.trans (hS₁ z).2⟩,?_,?_⟩
-  · apply family_resRate_mono hD _ (family_resRate_union hD hS₁t hS₂t)
+  · apply hD.subset _ (hD.union hS₁t hS₂t)
     intro z E hE
     by_cases hE₁ : E ∈ S₁ z
     · exact Or.inr ⟨hE.1,fun hE₂ => hE.2 ⟨hE₁,hE₂⟩⟩
@@ -300,7 +299,7 @@ def referenceRegCoef (P : Program C M L) (p : Scales) (k : ℕ) :=
   regCoef P.mat P.tr p.σ (P.freeze p) (P.pop p k).law (P.coef p k) (P.stein p k)
 
 /-- The same regression cutoff controls the fluctuation moments and the bias. -/
-lemma family_frame_regression_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_frame_regression_cutoff (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k)
     {η : ℝ} (T : FamilyFrameWindow D P v p q k η)
@@ -328,7 +327,7 @@ lemma family_frame_regression_cutoff (hD : WindowRateAlgebra D) (hLift : Profile
         ((h.moments _ hk.le).integrable (hm.pow_const 2).aestronglyMeasurable
           (by simpa only [sq] using (polyBounded_eg (k := k) a).mul (polyBounded_eg (k := k) a)))
     exact hE.integrable_mul (hL b)
-  have hc := scaled_coefF_population (mat := P.mat) (tr := P.tr) (γ := p.γ) hI
+  have hc := (regCoef_star_eq_coefF (mat := P.mat) (tr := P.tr) (θ := p.γ) hI).symm
   obtain ⟨δ₁,hδ₁,h₁⟩ := scaled_coefficient_tol (mat := P.mat) (tr := P.tr) hL Ξ₀ hε
   obtain ⟨δ₂,hδ₂,h₂⟩ := scaled_sqrt_q_tol (P := P) (p := p) hL hε
   obtain ⟨S,hS,hSR,hCut⟩ := family_regression_seed_cutoff_on hD hLift h hl hk hb T.event T.measurable T.subset
@@ -357,7 +356,7 @@ lemma family_frame_regression_cutoff (hD : WindowRateAlgebra D) (hLift : Profile
     exact h₂ Γ (fun a ha b hb => (hΓ a b (Or.inl ⟨ha,hb⟩)).trans_le (min_le_right _ _))
 
 /-- The same estimates apply to the positive-density support with its stronger event. -/
-lemma family_regression_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_regression_cutoff (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k) (T : FamilyPositiveWindow D P v p q k)
     (ε : ℝ) (hε : 0 < ε) :

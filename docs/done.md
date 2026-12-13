@@ -2674,6 +2674,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **P475 refereed and implemented; pool's shared-Gram stream stays refused (2026-12-12, O17(a)).** P471's reduction
+  evaluated by P475's certificate (C1-C3) encloses W_z's E tr(JCJC) to ≤ 2e-4 in 1-2 s and passes execution (commit
+  4e00843), but SGD's W_v / W_out / W_in gains read 0.85-0.87 at logit RMS ≥ 1:
+  they need E pᵀCp and mixed-level Gram moments (P476). Not shipped.
+- **Sinkhorn's first step certified (2026-12-12, O17(a)).** `sinkhorn_moments` encloses the executed map's
+  moments over Gaussian logits (n = 4, T ≥ 20, eps ≤ 1e-6, RMS ≤ 0.05): exact σ^2k (k ≤ 5) by P474's integer-node
+  cubature plus its majorant and Gaussian-complement remainder, in arb; E[J^T S J] for any cotangent S, E√q and E q²
+  for invariant S. Matches execution (Adam: W_res 0.98, E_r 1.03, embed 0.99; SGD within 3 %); 11 s per (T, eps),
+  cached. Muon still refuses there: the logits' gradient is correlated along the streams (`_law_entries`).
+- **The onset recurrence's state crosses rounds unchanged, proved (2026-12-13, `hN`).** Python echoes the core's own
+  state text, and parse ∘ show is the identity on every state a round emits (`round_roundTrip`), so `staircase_feedback`
+  no longer assumes it; carried orders are compacted in the core by certified equalities (`sval_compact`,
+  `sval_stepOrder`), 1.5x to over 100x faster per round on multi-term histories. Release rules unchanged (182).
 - **Adam's betas refused at b2 <= b1^2 (2026-12-12, todo B1 C4).** `check_betas` refuses
   0 < b2 <= b1^2 (exactly) for the Adam family (AdEMAMix and Graft through their inner step), Shampoo (total
   exponent 1/2) and SOAP (`adam_direction_bound` (a), `BetaUniformStep`), also on stock groups (their rule's
@@ -2683,6 +2696,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
+  are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
+  separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
+  2026-12-12, orders derived twice and measured), `core.time_class` true on both brackets. No eps master sized is lost
+  (1,472 parameter readings over the zoo, grid, community and release models).
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
+- **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.

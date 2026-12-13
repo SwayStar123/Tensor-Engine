@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BalancedTracking
 import TensorEngine.Proofs.VardimRate.SharedWitness
 
 /-! P444 Prop T2.CE: a.s. convergence does not give a.s. convergence of conditional means given varying two-atom

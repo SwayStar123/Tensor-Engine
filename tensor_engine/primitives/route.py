@@ -400,6 +400,12 @@ def _flips(op, assumptions) -> bool:
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
 
+def _run(op, xs, ctx):
+    from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
+    return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
+                           bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"])
+
+
 class Route(Primitive):
     kind = "route"
     sums_operands = False
@@ -425,7 +431,6 @@ class Route(Primitive):
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
         selected scores' sum, normalised) times their value."""
-        from .. import torch_ops
         scores, values = op.inputs
         n = term.feature(scores.dims[0])
         d = tuple(map(term.feature, values.dims[1:]))
@@ -442,9 +447,7 @@ class Route(Primitive):
         out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
                        name="forward", grads=("score gradient", None))
         scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
-        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
-            xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
-            bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"]))
+        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: _run(op, xs, ctx))
 
     rule_set = rulelang.RuleSet(
         "route",

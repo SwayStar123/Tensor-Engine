@@ -13,6 +13,10 @@
    Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
    `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
+   `reads.mask <queries> <keys> <count> <width> <ratio> <b> <c>` answers lag or `_`, then short 0|1;
+   `reads.flow <form> <k> <rows>… <j> <life>… <caps>` returns rows (zone, life, thresholds one/two, short);
+   `reads.demand <use> <x> <y> <k> <needs>… <j> <siblings>… <key> <inherited> <full> <uniform>`
+   `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
    `reads.term <k> <label>… <k> <node>… <root> <k> <dims>… <dims>` (`Term.readings`): a label is its sort (`b`, `p`,
@@ -21,6 +25,7 @@
    or `rec <ls> <ns> <n> <ns> <n> <n>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
    then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
    or `_`) and the rows (`_` or an int), a map as an input's above. -/
+import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
 
@@ -152,6 +157,77 @@ def showThresholds (ts : List Threshold) : String :=
 def showList {α : Type} (show_ : α → String) (xs : List α) : String :=
   " ".intercalate (toString xs.length :: xs.map show_)
 
+def life : Parser Life := do
+  match ← token with
+  | "live" => pure .live
+  | "distinct" => pure .distinct
+  | _ => pure .unknown
+
+def optNat : Parser (Option Nat) := do
+  let t ← token
+  if t == "_" then return none
+  match t.toNat? with
+  | some n => return some n
+  | none => throw "bad row threshold"
+
+def rows : Parser Rows := do
+  let z ← token
+  let zone := match z with
+    | "clear" => Zone.clear
+    | "raw" => .raw
+    | "masked" => .masked
+    | "joint" => .joint
+    | "weights" => .weights
+    | _ => .lost
+  pure ⟨zone, ← life, ← optNat, ← optNat, ← bit⟩
+
+def showRows (r : Rows) : String :=
+  let z := match r.zone with
+    | .clear => "clear"
+    | .raw => "raw"
+    | .masked => "masked"
+    | .joint => "joint"
+    | .weights => "weights"
+    | .lost => "lost"
+  let l := match r.life with
+    | .unknown => "unknown"
+    | .live => "live"
+    | .distinct => "distinct"
+  " ".intercalate [z, l, (r.one.map toString).getD "_", (r.two.map toString).getD "_", if r.short then "1" else "0"]
+
+def rowForm : Parser Form := do
+  match ← token with
+  | "sum" => pure .sum
+  | "scores" => pure .scores
+  | "mask" => pure .mask
+  | "join" => pure .join
+  | "normalize" => pure .normalize
+  | "consume" => pure .consume
+  | "entry" => return .entry (← bit) (← bit)
+  | _ => pure .other
+
+def rowUse : Parser Use := do
+  match ← token with
+  | "whole" => return .whole (← repeatP life (← nat))
+  | "sink" => pure .sink
+  | "normalize" => pure .normalize
+  | "partition" => pure .part
+  | "pass" => pure .pass
+  | "mask" => pure .mask
+  | "seed" => pure .seed
+  | _ => pure .stop
+
+def needs := [Need.unknown, .whole, .single, .compete, .partOne, .partTwo]
+
+def rowDemand : Parser String := do
+  let use ← rowUse
+  let x ← rows
+  let y ← rows
+  let ds ← repeatP (do pure (needs.getD (← nat) .unknown)) (← nat)
+  let others ← repeatP (do return (← optNat, ← bit)) (← nat)
+  let (d, u, lag) := demand use x y ds others (← bit) (← bit) (← bit) (← bit)
+  pure s!"{needs.idxOf d} {if u then 1 else 0} {(lag.map toString).getD "_"}"
+
 def nats : Parser (List Nat) := do repeatP nat (← nat)
 
 def label : Parser Label := do
@@ -208,6 +284,12 @@ def showReading (r : Reading) : String :=
 
 def op : Parser String := do
   match ← token with
+  | "reads.flow" =>
+      let form ← rowForm
+      let xs ← repeatP rows (← nat)
+      let values ← repeatP life (← nat)
+      pure (showRows (flow form xs values (← rows)))
+  | "reads.demand" => rowDemand
   | "reads.pull" =>
       let ev ← bit
       let F ← nat
@@ -227,6 +309,15 @@ def op : Parser String := do
   | "reads.seedev" =>
       let (f, ts) := seedEventually (← floor)
       pure (showFlat f ++ " " ++ showThresholds ts)
+  | "reads.mask" =>
+      let q ← span
+      let keys ← cexpr
+      let count ← cexpr
+      let width ← cexpr
+      let ratio ← optInt
+      let b ← nat
+      let (lag, impossible) := maskLag q keys count width ratio b (← nat)
+      pure (((lag.map toString).getD "_") ++ if impossible then " 1" else " 0")
   | "reads.atleast" => do
       let F ← nat
       let e ← cexpr

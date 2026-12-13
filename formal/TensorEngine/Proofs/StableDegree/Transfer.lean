@@ -10,6 +10,7 @@
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.StableDegree.Clip
 
@@ -25,12 +26,6 @@ open Stab (ms MsToZero)
 variable {M k : ℕ}
 
 /-! ### Deterministic estimates -/
-
-/-- |(1/n) Σ x_i − (1/n) Σ y_i| ≤ (1/n) Σ w_i when |x_i − y_i| ≤ w_i. -/
-lemma abs_avg_sub_le {n : ℕ} (x y w : Fin n → ℝ) (h : ∀ i, |x i - y i| ≤ w i) :
-    |(∑ i, x i) / n - (∑ i, y i) / n| ≤ (∑ i, w i) / n := by
-  rw [← sub_div, abs_div, Nat.abs_cast, ← sum_sub_distrib]
-  exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => h i)) (Nat.cast_nonneg n)
 
 section Det
 
@@ -66,10 +61,7 @@ lemma avg_diff_le_tail (hf : PseudoLipschitz f L p) {R : ℝ} (hR : 1 ≤ R) {n 
       rw [abs_sub_comm (f (clip R (g i))) (f (g i))] at h4
       linarith
     linarith
-  have hsum := abs_avg_sub_le (fun i => f (g' i)) (fun i => f (g i))
-    (fun i => c * (if R < ‖g i‖ then ‖g i‖ ^ (p + 1) else 0) + K * ‖g i - g' i‖
-        + c * (if R < ‖g' i‖ then ‖g' i‖ ^ (p + 1) else 0)) hpt
-  refine hsum.trans (le_of_eq ?_)
+  refine (abs_avg_sub_le hpt).trans_eq ?_
   have hq : p + 1 ≠ 0 := Nat.succ_ne_zero p
   rw [tailPow_pow_eq hq hR0, tailPow_pow_eq hq hR0]
   simp only [sum_add_distrib, ← mul_sum]

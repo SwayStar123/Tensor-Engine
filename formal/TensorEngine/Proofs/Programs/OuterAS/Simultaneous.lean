@@ -128,8 +128,7 @@ theorem ae_all_pl_tests {S : Type*} [MeasurableSpace S] {μ : Measure S} {j b : 
   -- Average the weighted pointwise error over the finite array.
   have hemp (n : ℕ) : |avg ω f n - avg ω (g k) n| ≤ δ * avg ω (weight (p + 1)) n := by
     simpa only [avg, ← Finset.mul_sum, mul_div_assoc] using
-      (StableDeg.abs_avg_sub_le (fun i => f (X n ω i)) (fun i => g k (X n ω i))
-        (fun i => δ * weight (p + 1) (X n ω i)) (fun i => hk (X n ω i)))
+      (abs_avg_sub_le fun i => hk (X n ω i))
   -- Integrate the same error bound against the ket law.
   have hket : |mean f - mean (g k)| ≤ δ * M := by
     change |(∫ ξ, f (Z ξ) ∂stdPi b) - (∫ ξ, g k (Z ξ) ∂stdPi b)| ≤ δ * M

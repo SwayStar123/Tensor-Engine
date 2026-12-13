@@ -1,18 +1,13 @@
 /- The generated delta rules (`Rules/Gen.lean`) through `rules.delta` (`Rules/Delta.lean`), as the per-op change
    theorems read them: the activation's, the norm's and the linear op's. Split from `GenRules.lean` so the forward and
    backward proofs do not rebuild with the delta rule. -/
+import TensorEngine.Proofs.Except
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Delta
 
 namespace TensorEngine.Rules
 
 open Claims
-
-theorem except_bind_ok {ε α β : Type} {m : Except ε α} {f : α → Except ε β} {b : β} (h : (m >>= f) = .ok b) :
-    ∃ a, f a = .ok b := by
-  cases m with
-  | error e => simp [bind, Except.bind] at h
-  | ok a => exact ⟨a, h⟩
 
 /-- The claim the generated activation delta reads for `fn`, its input read nonpositive when `np`, else sub-Gaussian
     when `sg` (claims.ACT_SOFTPLUS_LIPSCHITZ for softplus, ACT_EXP_LIPSCHITZ for exp, ACT_EXP_NONPOSITIVE_CHANGE /
@@ -49,18 +44,18 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp)
     by_cases hE : op.fn = "exp"
     · cases hnp : op.nonpositiveInput <;> cases hsg : op.subgaussianInput <;>
         simp [delta, hk, hE, hnp, hsg, Gen.act, nth, need, evalCase, Claim.present] at h ⊢ <;>
-      · obtain ⟨a, ha⟩ := except_bind_ok h
+      · obtain ⟨a, _, ha⟩ := bind_ok h
         exact ⟨a.2, by simpa [Claim.present] using ha⟩
     simp [delta, hk, hE, Gen.act, nth, need, evalCase, Claim.present] at h
     by_cases hS : op.fn = "softplus" ∨ op.fn = "sqrt_softplus"
     · rcases hS with hf | hf <;> simp [hf] at h ⊢ <;>
-      · obtain ⟨a, ha⟩ := except_bind_ok h
+      · obtain ⟨a, _, ha⟩ := bind_ok h
         exact ⟨a.2, by simpa [Claim.present] using ha⟩
     · have hf1 : op.fn ≠ "softplus" := fun e => hS (Or.inl e)
       have hf2 : op.fn ≠ "sqrt_softplus" := fun e => hS (Or.inr e)
       by_cases hQ : op.fn = "sqrt"
       · simp [hQ] at h ⊢
-        obtain ⟨a, ha⟩ := except_bind_ok h
+        obtain ⟨a, _, ha⟩ := bind_ok h
         exact ⟨a.2, by simpa [Claim.present] using ha⟩
       by_cases hA : op.fn = "abs" ∨ op.fn = "bounded_decay" ∨ op.fn = "gelu" ∨ op.fn = "gelu_tanh" ∨
           op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "identity" ∨ op.fn = "leaky_relu" ∨
@@ -68,7 +63,7 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp)
       · rcases hA with hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf] at h ⊢ <;>
           first
             | exact ⟨s, by simpa [Claim.present] using h⟩
-            | (obtain ⟨a, ha⟩ := except_bind_ok h
+            | (obtain ⟨a, _, ha⟩ := bind_ok h
                exact ⟨a.2, by simpa [Claim.present] using ha⟩)
       · simp [hA, hf1, hf2, hE, hQ, throw, throwThe, MonadExceptOf.throw] at h
         simp only [bind, Except.bind] at h
