@@ -247,6 +247,8 @@ end TensorEngine.Core.Gradient
 namespace TensorEngine.Core.Lookup
 
 #print axioms selects_iff
+#print axioms sign_update_onehot
+#print axioms sign_update_onehot_abs
 
 end TensorEngine.Core.Lookup
 

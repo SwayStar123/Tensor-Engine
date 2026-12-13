@@ -20,7 +20,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-from tensor_engine.graph import POSITION_INDEX
+from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
@@ -525,6 +525,21 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
 
 
 @needs_core
+@pytest.mark.parametrize("encoding", [ONE_HOT, DENSE])
+def test_a_lookups_sign_update_is_attained_and_a_dense_layers_is_not(encoding):
+    """A sign update on a one-hot input is one term (`Proofs/Core/Lookup.lean`'s `sign_update_onehot`): the lookup's
+    delta replay is attained and the desideratum covers it. A dense input's update acts on a sum, its roles stay
+    upper only."""
+    g = Graph()
+    d, n = g.dim("in"), g.dim("hidden", width=1)
+    g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding=encoding), n, "W"), "relu"), g.dim("out"), "V"), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e], certificate.DECIDED)
+    unread = [why for why in report.rejected.values() if "W: call" in why and "claim readings are not shown" in why]
+    assert ("W" in report.covered) == (encoding == ONE_HOT) and bool(unread) == (encoding == DENSE), report.rejected
+
+
+@needs_core
 def test_the_core_decides_update_structure_whatever_st_says():
     """Every parameter has an `xf` line, and the `st` entries are not read: mlp's strict check is the same with every
     entry flipped between sign and aligned."""
@@ -630,11 +645,10 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            # The engine accepts the exact identities. Their use for a sign update or a grown bias is upper only.
+            # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
+            # only: the core covers W_in alone, a lookup of the declared one-hot input.
             assert engine == {"W_in", "b_in", "b_h1", "b_out"}
-            assert not core_
-            row = plants._of(emitted[0].text.splitlines(), "why ").index("why desideratum non_lazy")
-            assert "claim readings are not shown attained" in report.rejected[row]
+            assert core_ == {"W_in"}
 
 
 @cache

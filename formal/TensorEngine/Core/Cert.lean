@@ -154,7 +154,14 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       else pure (ts.map fun t => (t, t))
     -- a CLT reading over blocks of terms bounds the sums from above only: no lower witness rests on it
     let blocked := c.coreUpperOnly call.op
-    let witness := if blocked then Option.none else witnesses c g call.fn taken (branchClaims branches ++ used)
+    -- an operand with no change in this call has none of the terms that read it
+    let rt : Routing :=
+      { g, channel := ctx.channel,
+        unchanged := if call.fn == "delta" then
+          let dxs := (Protocol.optList f "dxs").toOption.getD []
+          (List.range dxs.length).filter fun i => (dxs[i]?).any (·.isNone)
+        else [] }
+    let witness := if blocked then Option.none else witnesses c rt call.fn taken (branchClaims branches ++ used)
     let upper := (branchClaims branches ++ used).eraseDups.filter fun cl =>
       (Generated.upperClaims.lookup cl).isSome || Generated.unattainedClaims.contains cl
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
@@ -164,7 +171,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         attained := witness.isSome, premises := witness.getD [],
         upperOn := if blocked then Except.error "a CLT reading over blocks" else
           (upper.flatMapM (m := Except String) fun cl =>
-            (attainedAt c g call.fn cl).elim (Except.error cl) Except.ok).map List.eraseDups,
+            (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok).map List.eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
