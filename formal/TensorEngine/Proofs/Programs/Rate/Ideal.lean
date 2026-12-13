@@ -41,14 +41,17 @@ theorem rateClosed_filterRate {ι : Type*} (f : Filter ι) (m : ι → ℕ) : Ra
     exact ⟨A + B, ENNReal.add_ne_top.2 ⟨hA, hB⟩, (ha.and hb).mono fun _ h =>
       (add_le_add h.1 h.2).trans_eq ENNReal.add_div.symm⟩
 
-theorem rateIdeal_probRate : RateIdeal ProbRate 2 where
+theorem rateClosed_probRate : RateClosed ProbRate where
   zero := tendsto_const_nhds
-  null h := h
   mono h hb := tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hb (fun n => zero_le) h
   add ha hb := by
     have h := Tendsto.add ha hb
     rw [add_zero] at h
     exact h
+
+theorem rateIdeal_probRate : RateIdeal ProbRate 2 where
+  toRateClosed := rateClosed_probRate
+  null h := h
   inv_pow C hC := (tsum_inv_sq_ne_top hC |> ENNReal.tendsto_atTop_zero_of_tsum_ne_top)
 
 theorem rateIdeal_summableRate : RateIdeal SummableRate 2 where
@@ -61,8 +64,17 @@ theorem rateIdeal_summableRate : RateIdeal SummableRate 2 where
     exact ENNReal.add_ne_top.2 ⟨ha, hb⟩
   inv_pow C hC := tsum_inv_sq_ne_top hC
 
-theorem rateIdeal_invPow {s : ℕ} (hs : 1 ≤ s) : RateIdeal (InvPowRate s) s where
+theorem rateClosed_invPow (s : ℕ) : RateClosed (InvPowRate s) where
   zero := ⟨0, ENNReal.zero_ne_top, fun _ _ => zero_le⟩
+  mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n hn => (h n).trans (hb n hn)⟩
+  add := by
+    rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
+    refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
+    rw [ENNReal.add_div]
+    exact add_le_add (ha n hn) (hb n hn)
+
+theorem rateIdeal_invPow {s : ℕ} (hs : 1 ≤ s) : RateIdeal (InvPowRate s) s where
+  toRateClosed := rateClosed_invPow s
   null {a} := by
     rintro ⟨C, hC, h⟩
     have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
@@ -72,12 +84,6 @@ theorem rateIdeal_invPow {s : ℕ} (hs : 1 ≤ s) : RateIdeal (InvPowRate s) s w
       (Eventually.of_forall fun n => zero_le) ?_
     filter_upwards [eventually_ge_atTop 1] with n hn
     exact (h n hn).trans (ENNReal.div_le_div_left (le_self_pow₀ (by exact_mod_cast hn) (by omega)) C)
-  mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n hn => (h n).trans (hb n hn)⟩
-  add := by
-    rintro a b ⟨C, hC, ha⟩ ⟨D, hD, hb⟩
-    refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
-    rw [ENNReal.add_div]
-    exact add_le_add (ha n hn) (hb n hn)
   inv_pow C hC := ⟨C, hC, fun _ _ =>
     ENNReal.div_le_div_left (pow_le_pow_left₀ zero_le le_self_add s) C⟩
 
