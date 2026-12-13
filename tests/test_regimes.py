@@ -350,11 +350,11 @@ def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
 
 
 def test_a_biased_pool_cannot_be_evaluated_with_its_scale_entry_missing():
-    """The op owns a parameter its rule reads as a regime read: a call without that parameter's scales is malformed."""
+    """The op owns a parameter its rule reads (the live-bias guard, f0228b13e2): a call without its scales is malformed."""
     from tensor_engine.errors import DerivationError
     g = PRIMITIVES["pool"].conformance_case().graph()
     scales = {name: s for name, s in derive_for(g, ADAM).scales.items() if name != "pooled_bias"}
-    with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
+    with pytest.raises(DerivationError, match=r"pool pooled: no parameter scales \(sigma\)"):
         evaluate(g, scales)
 
 
