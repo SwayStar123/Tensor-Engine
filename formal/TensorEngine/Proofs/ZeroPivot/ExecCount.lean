@@ -12,10 +12,6 @@ open TensorEngine.Programs.GenX
 
 variable {M L K : ℕ} {P : Program M L}
 
-/-- The limit-coefficient combination of the earlier coordinates of a row. -/
-def Program.regressed (P : Program M L) (k : ℕ) {d : ℕ} (u : Row d) : ℝ :=
-  ∑ a ∈ P.same k, P.coef k a * eg u a
-
 /-- A nonzero fresh scale leaves at most k executed rows on the limit regression of earlier coordinates. -/
 lemma run_count_ae (h : Standing P K) {k : ℕ} (hk : k < K) (n : ℕ) :
     ∀ᵐ W ∂matsLaw M n, gsNrm (cls P.mat P.tr) (xin P.X (P.run n K W)) k ≠ 0 →
