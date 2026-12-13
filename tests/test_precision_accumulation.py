@@ -32,6 +32,7 @@ from tensor_engine.primitives.score_bias import conformance_graph as score_bias_
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tests import bands
+from tests.defn_corpus import copied_sum
 from tests.cached import cache, copied
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -675,6 +676,8 @@ N = Mono.of(experts=1, granularity=1)
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
 HAND = {
+    "peer sum": ("add", lambda: copied_sum(T, uses=T), "sum", "training", [
+        ("broadcast gradient of input 1", T, T, TR)]),
     "mix": ("mix", mixed, "mix", "training", [
         ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),
         ("values gradient", ONE, ONE, TR)]),
@@ -739,6 +742,7 @@ def test_declared_sums_by_hand(case):
     """Each declared sum's K, gain and the assumptions it rests on, derived by hand (exponents; `rules.sum_gains`:
     K / 2 independent, K aligned; a forward product sum's gain is the output's trained scale over a term's):
 
+    * peer sum: the alias contributes to every position; its pullback adds all T cotangents, aligned in training.
     * mix: sum_i w_i x_i over n (grows): the trained output n^(1/2) w x over a term w x gives n (its init reading,
       orthogonal terms from different random maps, is K / 2); the weights' gradient sums g x over the values' rest m
       (fixed), the values' gradient sum_k w_ik g_k over the k targets (fixed).

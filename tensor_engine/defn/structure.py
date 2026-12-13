@@ -273,10 +273,12 @@ def _parameter_contraction(out):
 def matrix(out):
     """A diagonal filter can contract a tap without writing a new axis."""
     from .matrix import contracts
+    from .member import sides
     mat = _parameter_contraction(out)
-    if mat and len(mat.args) == 2 and isinstance(mat.args[1], Param) and contracts(mat):
-        return mat
-    return mat if mat and {"in", "out"} <= set(roles(out)) else None
+    if mat and len(mat.args) == 2 and isinstance(mat.args[1], Param):
+        if contracts(mat) or sides(mat):
+            return mat
+    return None
 
 
 def query(out):
