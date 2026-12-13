@@ -30,15 +30,24 @@ variable (W : Witness U k r)
 /-- Indicator of the window (true) or a two-sided tail (false). -/
 def bit (b : Bool) (x : ℝ) : ℝ := (gate b 0 1).indicator 1 x
 
-/-- Override the linear chain's zero gates along the path. -/
-def extend (j : ℕ) (u : Row j) (z : ℝ) : Bool → ℕ → List ℕ → ℝ
-  | _, _, [] => z
-  | b, i, a :: as => if j = a then bit b (eg u i) else extend j u z false a as
+abbrev path := W.first :: W.rest
+abbrev route := W.tree.chain ++ W.path
+abbrev stop := W.path.getLastD 0 + 1
+
+/-- Last active instruction strictly before j. -/
+def prev (j : ℕ) := (W.route.filter (· < j)).getLastD 0
+
+def input (j : ℕ) (u : Row j) : ℝ :=
+  if j ∈ W.route then
+    if j = r then 1
+    else if j ≤ k then eg u (W.prev j)
+    else bit (j == W.first) (eg u (W.prev j))
+  else 0
 
 /-- The VarDim program, including zero gates at all unused instructions. -/
 def program : Program C M 0 :=
   { U.skeleton with toProgram := { U.skeleton.toProgram with
-      φ := fun j x => extend j x.1 (chainGate W.tree.chain j x.1) true k (W.first :: W.rest) } }
+      φ := fun j x => W.input j x.1 } }
 
 /-- Evaluation widths, not the widths of the vectors produced by the gates. -/
 def widths (n : PosProfile C) :=

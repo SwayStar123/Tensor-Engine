@@ -21,7 +21,7 @@ private lemma closePower (x : Row n) (f y : Row m) (w : Row n) :
   let b := √(ip x x * ip y y)
   let v := perp x w
   have he : b^2 = ip x x * ip y y := sq_sqrt (mul_nonneg (ip_self_nonneg x) (ip_self_nonneg y))
-  have hz : ip v x = 0 := perp_zero .. 
+  have hz : ip v x = 0 := perp_zero ..
   change ip (fun i => (a • x) i + (b • v) i) (fun i => (a • x) i + (b • v) i) ≤ _
   rw [ip_add_left, ip_add_right, ip_add_right]
   simp only [ip_smul_left, ip_smul_right, ip_comm x v, hz, mul_zero, add_zero, zero_add]
