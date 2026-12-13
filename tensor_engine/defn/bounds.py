@@ -63,6 +63,11 @@ def rms(out, op, xs, w, ctx):
 
 
 def bound(out, op, xs, weight, ctx):
+    from .step_moves import rotated_axis
+    if rotated_axis(out):
+        # Each fixed orthogonal pair preserves energy and an entry is at most the pair's Euclidean norm.
+        x = xs[0]
+        return OpBound(("rms",), (UNIT_BOUND,), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
     if movement.physical(op, out):
         return _physical(out, op, xs[0])
     if movement.view(op, out):
@@ -517,13 +522,12 @@ def _physical(out, op, x):
         return scaled(x)
     shape = op.attrs["input_shape"]
     placed = shape and feature_axes(op.inputs[0]) == (1 - len(shape),)
-    if isinstance(out, Red) or isinstance(out, Co) and out.fn == "div":
+    if total := movement.pooling(out):
         from ..primitives.spatial_pool import _may_be_empty
         if isinstance(out, Red) and out.how == "max" and _may_be_empty(op):
             return no_rule(op, "max pooling may return -inf on an all-padding window")
         if not placed:
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
-        total = out if isinstance(out, Red) else out.args[0]
         window = x.numel if isinstance(total.arg, Co) else const(math.prod(l.extent for l in total.over))
         if total.how == "max":
             # The sum of per-channel maxima of squares is bounded by both C and the window size times max slot energy.

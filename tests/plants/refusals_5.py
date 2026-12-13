@@ -603,8 +603,6 @@ CONCAT = {
             (lambda: _joined(lambda graph, parts: parts[0].dims, "positions", a=1, b=1), ValueError),
             (lambda: _joined(lambda graph, parts: parts[0].dims, a=1, a2=1), DerivationError),
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
-    "tensor_engine.primitives.concat:Concat.validate_shape": Plant(lambda: _concat_shape(both=10), _concat_shape,
-                                                                   raises=ValueError),
     "tensor_engine.defn.limit:_concat": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.defn.step_moves:concatenate": tuple(

@@ -48,13 +48,6 @@ class Expand(BaseValue, Gather, Primitive):
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them
 
-    def validate_shape(self, op, ctx) -> None:
-        x = op.inputs[0].dims
-        for j, i in enumerate(op.attrs["sources"]):
-            if i is not None:
-                out = op.output.dims[j]
-                check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
-
     def defn(self, op):
         def execute(xs, w, ctx):
             return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)

@@ -20,10 +20,10 @@ import math
 from fractions import Fraction
 
 from ..defn import rules as exponents, term
-from ..objectives import CROSS_ENTROPY
+from ..defn.probe import width_probe
 from .. import certified
 from ..assumptions import Stated
-from ..graph import DENSE, Dim, Graph, Tensor
+from ..graph import Dim, Graph, Tensor
 from .base import Dependence, OwnGains, Primitive, gradient_formed, product_sum
 
 TAP_INDEPENDENCE = Stated(
@@ -121,14 +121,9 @@ class ShortConv(Primitive):
                     ("batch", 1), ("seeds", 6)))
 
 
-def conformance_graph() -> Graph:
-    """A short convolution between two linear maps along width, as on KDA's q / k / v projections."""
-    g = Graph()
-    d_in, d, kernel, out = g.dim("in"), g.dim("d", width=1), g.dim("kernel"), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_in")
-    y = g.act(g.shortconv(h, kernel, "conv"), "silu", "act")
-    g.loss(g.linear(y, out, "W_out"), CROSS_ENTROPY)
-    return g
+@width_probe(width="d")
+def conformance_graph(g, h, width):
+    yield g.act(g.shortconv(h, g.dim("kernel"), "conv"), "silu", "act"), "W_out"
 
 
 # ----- the torch-level function (frontend: autowrapped where a model calls it; executor: `ShortConv.defn`) ------------

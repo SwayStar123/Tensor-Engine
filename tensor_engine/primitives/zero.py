@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 
-from ..objectives import CROSS_ENTROPY
-from ..graph import DENSE, Graph, Tensor
+from ..defn.probe import width_probe
+from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import Dependence, OwnGains, Primitive
@@ -43,9 +43,6 @@ class Zero(Primitive):
                                        ("seq", 3), ("batch", 2), ("seeds", 8)))
 
 
-def conformance_graph():
-    g = Graph()
-    width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
-    g.loss(g.linear(g.add(h, g.zero(h, "zero"), "with_zero"), g.dim("out"), "W_out"), CROSS_ENTROPY)
-    return g
+@width_probe()
+def conformance_graph(g, h, width):
+    yield g.add(h, g.zero(h, "zero"), "with_zero"), "W_out"

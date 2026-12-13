@@ -30,7 +30,6 @@ def physical_labels(x):
                  for lab, size in zip(labels, x.physical_layout, strict=True))
 
 
-
 def window(out):
     """An exposed tap axis, possibly packed with the channels or followed by a spatial flatten."""
     while isinstance(out, term.Move) and isinstance(out.ix, term.Radix):
@@ -45,6 +44,16 @@ def physical(op, out):
     return window(out) is not None or "input_sizes" in op.attrs and "input_shape" in op.attrs
 
 
+def pooling(out):
+    """A window maximum or a normalised sum, not a sum selecting one slot during a resize."""
+    match out:
+        case term.Red(how="max"):
+            return out
+        case term.Co(fn="div", args=(term.Red(how="sum") as total, _)):
+            return total
+    return None
+
+
 def copies(out):
     """Each broadcast feature is new, or folded into an existing feature as its low digits."""
     plan = repeated_axes(out)
@@ -54,7 +63,6 @@ def copies(out):
     dims = tuple(l.dim for l in source.labels if l.sort == term.FEATURE)
     outputs = (l.dim for l in out.labels if l.sort == term.FEATURE)
     return [(d, None if i is None else dims[i]) for d, i in zip(outputs, slots, strict=True)]
-
 
 def view(op, out):
     """Regroup or select coordinates without duplicating them. A physical identity may have no index steps."""
@@ -197,3 +205,34 @@ def repeated_axes(out):
     if tuple(l for l in origins.values() if l is not None) != features:
         return None
     return x, tuple(None if l is None else features.index(l) for l in origins.values())
+
+
+def extents(out, size):
+    """A join fixes its output feature's size to the sum of its parts."""
+    if isinstance(out, term.Move) and isinstance(out.ix, term.Cat):
+        join = out.ix
+        if join.out.sort == term.FEATURE and join.axes and all(l.dim is not None for l in join.axes):
+            return {join.out.dim.name: sum(size(l.dim) for l in join.axes)}
+    return {}
+
+
+def validate(out, op, size):
+    """Check joins, integral repetitions and ranges read from parameter storage."""
+    if axes := extents(out, size):
+        axis = out.ix.out.dim
+        if size(axis) != axes[axis.name]:
+            raise ValueError(f"concat {op.output.name}: output feature extent {size(axis)} does not equal "
+                             f"the sum of input extents {axes[axis.name]}")
+    if isinstance(out, term.Move) and (pairs := copies(out)):
+        from ..primitives.expand import check_repeat
+        for dst, src in pairs:
+            if src is not None:
+                check_repeat(f"expand {op.output.name}", src, dst, size(src), size(dst))
+    match out:
+        case term.Co(fn="add", args=(_, term.Move(ix=term.Aff() as crop, args=(term.Param(),)))):
+            from ..primitives.bias import Bias
+            Bias._slice_bounds(op, size(crop.axis.dim), size(crop.window.dim))
+        case term.Co(fn="add", args=(_, term.Ein(args=(
+                term.Pred(pred=("=", axis, ("table", index, _, _))), term.Param() as table)))) if axis in table.labels:
+            if max(row for keys in index for row in keys) >= size(axis.dim):
+                raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {axis.dim} rows")

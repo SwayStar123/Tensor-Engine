@@ -70,10 +70,6 @@ class ScoreBias(AddedParameter):
                          index_table=tuple(tuple(int(row) for row in keys) for keys in index),
                          uses=graph._parameter_uses(x, dims, name=name))
 
-    def validate_shape(self, op, ctx) -> None:
-        if max(row for keys in op.attrs["index_table"] for row in keys) >= ctx.size(op.param.out_dims[0]):
-            raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
-                             "rows")
 
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 

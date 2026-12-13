@@ -131,10 +131,6 @@ class Bias(AddedParameter):
             raise ValueError(f"{owner}slice {start}:{end} has size {hi - lo}, expected {expected_size}")
         return lo, hi
 
-    def validate_shape(self, op, ctx) -> None:
-        if op.attrs.get("param_slice") is not None:
-            self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
-
     rule_set = AddedParameter.rule_set      # owned here: its claims are Bias's (`claim_readers`, `rulelang.lean`)
     claims = rule_set.claims()
 

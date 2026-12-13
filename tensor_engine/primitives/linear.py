@@ -130,16 +130,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     output_factor = True
 
-    def layout_map(self, op, layout):
-        """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
-        channels, else on the trailing axes (`output_layout`, the executor's reading); None elsewhere."""
-        x_dims, y_dims = op.inputs[0].dims, op.output.dims
-        trailing = len(x_dims) <= len(layout) and layout[len(layout) - len(x_dims):] == x_dims
-        if len(x_dims) != len(y_dims) or any(layout.count(d) != 1 for d in x_dims) or not (
-                trailing or "kernel" in op.attrs):
-            return None
-        swap = dict(zip(x_dims, y_dims))
-        return tuple(swap.get(axis, axis) if isinstance(axis, Dim) else axis for axis in layout)
 
     def certificates(self, op):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}

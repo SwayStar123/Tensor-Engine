@@ -77,7 +77,7 @@ from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
 from ..defn import contractions, equiv, memo, pointwise, term
 from ..defn.memo import term_for
-from ..index_maps import IndexMap, position_map
+from ..index_maps import IndexMap
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import divisor, jet, lower, require_scalar, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
@@ -586,10 +586,8 @@ class Primitive(TapeLowering):
         has it and the op keeps their positions or gathers them, `index_maps.position_map`); None where the op does not
         determine it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
-        from ..lipschitz import layout_of
-        positions = position_map(op)
-        kept = positions.gathers or positions.keeps
-        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
+        from ..defn.layout import propagate
+        return propagate(op, term_for(self, op).out, layout)
 
     def defn(self, op: Op) -> "Defn":
         """The labelled computation and the kernel that executes it."""
@@ -655,10 +653,13 @@ class Primitive(TapeLowering):
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
         extent), by dim name: what `validate_shape` demands where none is declared. Default: none."""
-        return {}
+        from ..defn.movement import extents
+        return extents(term_for(self, op).out, size)
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
+        from ..defn.movement import validate
+        validate(term_for(self, op).out, op, ctx.size)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its

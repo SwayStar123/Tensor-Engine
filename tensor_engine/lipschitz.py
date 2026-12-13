@@ -448,6 +448,7 @@ def spread_ratio(op, xs: list, ctx) -> float:
     of a head's RMS to its slot's over its operands and slots (`Primitive.spread_heads`); 0 if every slot is 0."""
     from .graph import Dim
     from .primitives import of
+    from .defn.term import features
     worst = 0.0
     for i, heads in of(op).spread_heads(op).items():
         t = op.inputs[i]
@@ -457,7 +458,9 @@ def spread_ratio(op, xs: list, ctx) -> float:
         if set(dims) != set(t.dims):
             raise ValueError(f"{t.name}: its layout {layout} does not name its dims, so its heads cannot be found")
         axes = tuple(range(x.dim() - len(dims), x.dim()))
-        inner = tuple(a for a, d in zip(axes, dims) if d not in heads)
+        # A contracted feature may reuse the head dimension. Bind its occurrences in order.
+        retained = features(heads)
+        inner = tuple(a for a, label in zip(axes, features(dims)) if label not in retained)
         slot, head = x.mean(axes), (x.mean(inner, keepdim=True) if inner else x).amax(axes)
         live = slot > 0
         if live.any():
