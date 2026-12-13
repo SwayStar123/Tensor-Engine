@@ -97,6 +97,6 @@ theorem borel_feedback_transfer (h : TransferReady S ν θ f m R good)
   have ht : ‖S.param z w - θ‖ ≤ r := le_of_not_gt fun hn => hw (Or.inl (Or.inr hn))
   have hn (i) : S.row z i w ∉ N := fun hi => hw (Or.inr (Set.mem_iUnion.2 ⟨i,hg,hi⟩))
   simp only [avg, winAvg_self, ← div_eq_inv_mul]
-  exact Rate.abs_avg_sub_le_add (fun i => hosc r hr hrr _ (hn i) _ ht) _
+  exact abs_avg_sub_le_add (fun i => hosc r hr hrr _ (hn i) _ ht) _
 
 end TensorEngine.BorelFeedback

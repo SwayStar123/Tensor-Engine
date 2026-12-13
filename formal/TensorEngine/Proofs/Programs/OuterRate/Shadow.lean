@@ -123,7 +123,7 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     have ht : ‖θ n E - t‖ ≤ 1 := (le_abs_self _).trans (lt_of_not_ge he).le
     have h (i : Fin n) : |F (θ n E) (E i) - F t (E i)| ≤ w (E i) * ‖θ n E - t‖ := hloc _ _ ht
     simpa only [Δ, avg, ← Finset.sum_mul, ← div_mul_eq_mul_div, sub_self, abs_zero, add_zero] using
-      Rate.abs_avg_sub_le_add h (avg (F t) n E)
+      abs_avg_sub_le_add h (avg (F t) n E)
   have := m.comp₂ hΔ hfrozen (· + ·) (differentiableAt_fst.add differentiableAt_snd)
   simpa only [m, rootMode, Δ, avg, c, zero_add, sub_add_cancel] using this
 
