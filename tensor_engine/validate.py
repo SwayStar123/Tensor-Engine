@@ -107,8 +107,8 @@ from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
                        drew, generator_states, graph_reads, input_signature, node_block,
-                       original_parameter_name, recorded_form, restore_generators, stack_member, stack_stream,
-                       stream_inputs, tensor_layout, trace, trace_form)
+                       original_parameter_name, recorded_form, restore_generators, same_form, stack_member,
+                       stack_stream, stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
 from .fx_ops import VARYING_READS, storages
 
@@ -3341,8 +3341,8 @@ class _Carrier:
             records.append(recorded_form(raws[-1], model, inputs))
         forms, records = tuple(map(trace_form, raws)), tuple(records)
         self._mode(model, False)            # read in eval mode
-        if held is not None and signature is not None and (signature, forms, records) == (
-                held.signature, held.forms, held.records) and graph_reads(model, held.targets) == held.reads \
+        if held is not None and signature is not None and same_form((signature, forms, records), (
+                held.signature, held.forms, held.records)) and graph_reads(model, held.targets) == held.reads \
                 and self._loaded(model):
             return held.model, *held.graphs
         traced_targets = fetched(raws)
