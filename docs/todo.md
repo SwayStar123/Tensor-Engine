@@ -41,7 +41,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Sliced weight, fan-in 16, the contraction sums 8 of its rows; the unit-scaling constant reads fan-in 16
         (1/√16); the sum's 8 terms (1/√8, √2 larger), unless the derivation shows the other 8 enter. A count:
         the linear port's projection law reads the summed labels' extent in the term, not the parameter's slots.
-  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
+  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
+    Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
+    charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
+    where it holds by construction (Python states none): needs a core checker (graph input, drawn weight) and scoped
+    `decided` lines; blocks mlp's `sigma[W_in]`; linear's `FORWARD` `Flag("selects")` coherent disjunct is unreachable
+    since cd51f3c (a lookup takes no `init_coherent`): delete it with its `Rules/Gen.lean` counterpart;
+    hyper_residual's rule drops `FIXED_MIXING` when depth-tied while its hook keeps it (review: still needed).
+    A premise in `d.stated` that some op's own hooks also state is emitted for those ops only, even when it came
+    from a graph-wide source (conservative: other ops' rows refused).
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
@@ -86,11 +94,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
   Remaining decisions: init coherence beyond parameter-side sums
-  (attention scores' `contract`), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
-  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
+  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
+  stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  unattained in its table): attention's frozen ln_f rows are refused.
+- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
+  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
+  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
+  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:

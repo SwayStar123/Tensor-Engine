@@ -163,7 +163,7 @@ def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dic
     decided = tuple(dict.fromkeys((*derivation.decided, *(o for rules in rules_list for rule in rules.values()
                                                           for o in rule.decided))))
     for o in decided:
-        if o.outcome is not Decision.FAILED and o.name not in decided_only():
+        if o.outcome in (Decision.DERIVED, Decision.BOUNDED) and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
             "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided],
@@ -354,7 +354,7 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
 def removals(before: dict[str, dict], after: dict[str, dict]) -> dict[str, dict[str, int]]:
     """Per family, over the models in both dumps: the instances stated before and not after ("removed", and by the
     worst outcome among the decision records of the same name after, or "no record") and stated after only ("added")."""
-    worst = {d.value: rank for rank, d in enumerate(Decision)}     # DERIVED < BOUNDED < FAILED
+    worst = {d.value: rank for rank, d in enumerate(Decision)}     # DERIVED < BOUNDED < UNDECIDED < FAILED
     out: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for model in sorted(before.keys() & after.keys()):
         was, now = before[model]["stated"], after[model]["stated"]

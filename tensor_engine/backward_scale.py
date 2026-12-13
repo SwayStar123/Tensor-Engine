@@ -333,7 +333,7 @@ def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> St
 
 
 def decided(graph, assumptions) -> tuple[Decided, ...]:
-    """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (failed:
+    """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (undecided:
     their regime stays stated)."""
     from .provenance import trainable_upstream
     upstream = trainable_upstream(graph)
@@ -341,7 +341,7 @@ def decided(graph, assumptions) -> tuple[Decided, ...]:
     out = []
     for scale, regime in REGIMES.items():
         found = budgets(graph, replace(assumptions, gradient_scale=scale))
-        for outcome, certified in ((Decision.DERIVED, True), (Decision.FAILED, False)):
+        for outcome, certified in ((Decision.DERIVED, True), (Decision.UNDECIDED, False)):
             if reasons := list(dict.fromkeys(b.reason for use, b in found.items()
                                              if use in read and b.certified == certified)):
                 tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
