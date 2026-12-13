@@ -1,9 +1,11 @@
 /- The contraction forward product law at init (`assumptions.CONTRACT_FORWARD_PRODUCT_LAW`), decided from the bound
-   graph. A two-operand contraction (no parameter, two inputs, summed coordinates) has it when no operand is read at a
-   grown size and every op reached from exactly one operand (its producer closure, never through a stream's carry; ops
-   reached from both are the common input) whose parameter's value is unknown at init uses a draw that is fresh for its
-   input (`Dependence.Analysis.fresh`) and that the other operand does not read. Trusted: the bound graph, and per op
-   whether its parameter's value is unknown at init (a zero or constant parameter has no draw to be independent of).
+   graph: no operand is read at a grown size, and every op reached from exactly one operand (its producer closure,
+   never through a stream's carry; ops reached from both are the common input) whose parameter is unknown at init uses
+   a draw that is fresh for its input (`Dependence.Analysis.fresh`) and that the other operand does not read.
+   Trusted: the bound graph and the per-op `unknown` flag, "this op's parameter value is known" being `unknown = false`
+   (a zero or constant parameter has no draw to be independent of); skipping such an op is safe because
+   `Analysis.draws` requires every use of a draw to be a nonzero draw. A two-input, parameter-free, summing op is
+   recognised by shape: the statement is generic over two operands, so any such op may be decided.
    Soundness: Proofs/Core/Product.lean. Lean core only. -/
 import TensorEngine.Core.Dependence
 

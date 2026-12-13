@@ -1,19 +1,20 @@
-/- The core's product-law decision (`Core/Product.lean`) in the bound graph's terms: for the op's two operands
-   `x`, `y`, neither is downstream of a zero at init, and every op `m` of unknown parameter `p` that one operand reads
-   alone (`Reaches`: through ops, never a stream's carry) reads a draw that is `Dependence.Independent` of its input
-   and of the other operand's tensor, every use of `p` being a nonzero draw (`Slices.Drawn`). `producers_iff` shows the
-   sweep computes `Reaches` exactly, so an op reached from both operands is excluded as their common input and none
-   reached from one is missed. Not proved: that this is the product law's joint representation (the premise itself,
-   `assumptions.CONTRACT_FORWARD_PRODUCT_LAW`), the draws' independence and the trusted per-op `unknown` flag. -/
+/- The core's product-law decision (`Core/Product.lean`) in the bound graph's terms: for the op's operands `x`, `y`,
+   neither is downstream of a zero at init, and every op of unknown parameter `p` that one operand reads alone
+   (`Reaches`, never through a stream's carry) reads a nonzero draw (`Slices.Drawn`) that is `Dependence.Independent`
+   of its input and of the other operand's tensor; `producers_iff` shows the sweep computes `Reaches` exactly.
+   `Independent` (invariance of those inputs under changing the draw `θ p`) gives the premise's mutual independence of
+   `x`, `p`, `w` only through the trusted fact that distinct draws, noise and data are independent
+   (`Core/Dependence.lean`). The common part is safe to exclude: a common op never reads a one-sided op's output
+   (`common_reads_no_one_sided`), and a draw shared with the other side is caught by `dependents`. Not proved: the
+   premise itself and the per-op `unknown` flag. -/
 import TensorEngine.Core.Product
-import TensorEngine.Proofs.Core.Dependence
 import TensorEngine.Proofs.Core.Slices
+
+universe u v
 
 namespace TensorEngine.Core.Product
 
 open Dependence
-
-universe u v
 
 /-- Tensor `x` is read, through any number of ops, to compute `t`. -/
 inductive Reaches (ns : List Node) (t : String) : String → Prop
@@ -21,6 +22,10 @@ inductive Reaches (ns : List Node) (t : String) : String → Prop
   | step {n : Node} {x : String} : n ∈ ns → Reaches ns t n.out → x ∈ n.ins → Reaches ns t x
 
 variable {ns : List Node} {t : String}
+
+/-- An op reached from `t` reads no output that `t` does not reach: a common op reads no one-sided output. -/
+theorem common_reads_no_one_sided {c m : Node} (hc : c ∈ ns) (hr : Reaches ns t c.out) (h : m.out ∈ c.ins) :
+    Reaches ns t m.out := .step hc hr h
 
 private theorem insert_fold (l : List String) (acc : List String) {x : String}
     (h : x ∈ l.foldl (·.insert ·) acc) : x ∈ acc ∨ x ∈ l := by
@@ -105,7 +110,6 @@ private theorem side_sound {ops : List Op} {cs : List Carry} {px py : List Strin
     cases hc
   · exact absurd ((hy _).mp h) hry
   · exact ⟨(fresh_facts h).2.1, fresh_independent h⟩
-
 
 theorem decide_sound {ops : List Op} {cs : List Carry} {j : Nat} (h : (decide ops cs)[j]? = some true) :
     ∃ o x y, ops[j]? = some o ∧ o.node.ins = [x, y] ∧ ¬FromZero (ops.map (·.node)) cs x ∧

@@ -138,7 +138,7 @@ class Contract(Primitive):
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: measurable.product_law}
+        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

@@ -456,6 +456,22 @@ def test_the_cores_product_premise_is_the_engines():
     assert listed == assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
 
 
+def _product_law_refused(lines) -> bool:
+    """The product law is refused at its use: the core does not show it (`Core/CertData.lean`'s `unstated`)."""
+    law = assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
+    report = plants._checked(lines, certificate.DECIDED, rebound=True, of=plants._attention)
+    return any(law in why and "not shown by the core at this use" in why for why in report.rejected.values())
+
+
+def _with_fields(lines, out, **fields):
+    """``lines`` with op ``out``'s fields set."""
+    def edit(line):
+        for key, value in fields.items():
+            line = re.sub(rf" {key}=\S+", f" {key}={value}", line, count=1)
+        return line
+    return [edit(line) if line.startswith("op ") and f" out={out} " in line else line for line in lines]
+
+
 @needs_core
 @pytest.mark.parametrize("fault", [lambda line: re.sub(r"pname=W_k\b", "pname=W_q", line),
                                    lambda line: line.replace(" draw=1 ", " draw=0 ") if " out=W_k " in line else line],
@@ -464,15 +480,20 @@ def test_the_core_decides_the_contraction_product_law_from_the_graph(fault):
     """`Product.decide`: attention_block's scores contract two maps of one norm's output by distinct draws, so its read
     certifies past `CONTRACT_FORWARD_PRODUCT_LAW`; W_k sharing W_q's draw, or not a sign-symmetric draw, puts the
     refusal back, though the certificate still lists the premise decided."""
-    law = assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
-
-    def refused(lines):
-        report = plants._checked(lines, certificate.DECIDED, rebound=True, of=plants._attention)
-        return any(law in why for why in report.rejected.values())
     lines = plants._attention().text.split("\n")
-    assert not refused(lines)
+    assert not _product_law_refused(lines)
     faulty = [fault(line) if line.startswith("op ") else line for line in lines]
-    assert faulty != lines and refused(faulty)
+    assert faulty != lines and _product_law_refused(faulty)
+
+
+@needs_core
+def test_a_known_value_side_parameter_is_no_draw_to_be_independent_of():
+    """`Product.Op.unknown` (`unk`): a side op whose parameter value is known at init (zero, constant) is skipped, so
+    the product law is shown without a draw; the same op with an unknown non-draw value is refused."""
+    lines = plants._attention().text.split("\n")
+    known = _with_fields(lines, "W_k", draw=0, unk=0)
+    assert known != lines and not _product_law_refused(known)
+    assert _product_law_refused(_with_fields(lines, "W_k", draw=0, unk=1))
 
 
 def test_the_cores_lookup_encodings_are_the_engines():
@@ -743,13 +764,16 @@ def test_a_coherent_average_rests_on_its_stated_premise():
 @needs_core
 def test_a_choice_between_agreeing_branches_reads_nothing():
     """`branchesAgree`: an attend over a fixed number of positions with values of their own (no score-value overlap)
-    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached (it is
-    refused for its across-overlap read). Attention_block's count grows with its positions, its branches disagree,
-    and the decided read is charged."""
+    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached (rows are
+    rejected at its own calls, not upstream). Attention_block's count grows with its positions, its branches disagree,
+    and the decided read is charged. Not `transformer()`: its attend has a core-decided overlap, so its arms differ."""
     _, emitted = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
     reports = certificate.check(emitted)
     whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
-    assert any("attend reads across overlap" in why for why in whys)
+    lines = emitted[0].text.split("\n")
+    attend = {line.split()[1] for line in plants._of(lines, "op ") if " kind=attend " in line}
+    calls = {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in attend}
+    assert any(why.split(":")[0] in calls for r in reports for why in r.rejected.values())   # the replay is reached
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)

@@ -192,8 +192,7 @@ the axis does not grow). An averaged count the engine reads coherent rests on `c
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
-contraction the core decides (`Core/Product.lean`, `Product.decide_sound`: no grown operand, each side's own unknown
-draws fresh and apart from the other operand). A zero is an exactly zero output
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand). A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
