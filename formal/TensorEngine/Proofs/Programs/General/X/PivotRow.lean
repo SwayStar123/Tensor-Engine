@@ -1,4 +1,4 @@
-/- The limit row and pivot at a stage, for any NETSOR⊤+ program: shared by the pivot files of every Adam-family program. -/
+/- Row-map and Cholesky-pivot corollaries of `MPivot` for any NETSOR⊤+ program (Adam, Muon and MlpT pivots). -/
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 namespace TensorEngine.Programs.GenX
@@ -12,7 +12,7 @@ lemma chol_stage (hφ : JointPL φ) {K s u : ℕ} (hsu : s < u) :
       = cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s :=
   cholRec_congr (cls mat tr) s (fun _ _ hc hd => gramGM_stage mat tr σ hφ hsu.le hc hd) s
 
-/-- The stored slope of an instruction whose pivot at its own stage is nonzero is nonzero at every later stage. -/
+/-- An instruction with a nonzero pivot at its own stage has a nonzero stored slope at every later stage. -/
 lemma slope_ne (hφ : JointPL φ) {K j u : ℕ} (hju : j < u)
     (hp : cholRec (cls mat tr) (gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j)) j j ≠ 0) :
     pg (thetaStarG mat tr σ φ ψ K u) 0 j j ≠ 0 := by

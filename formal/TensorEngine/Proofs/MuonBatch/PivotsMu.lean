@@ -50,15 +50,6 @@ lemma mu_inp (u : ℕ) (ξ : Fin u → ℝ) :
   rw [dif_pos le_rfl, one_mul]
   rfl
 
-lemma muRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    muRow C μ ks nz act dact dl η lam u (Function.update ξ j x) i = muRow C μ ks nz act dact dl η lam u ξ i :=
-  eg_zG_update_lt _ _ _ _ ξ j x hi
-
-lemma muRow_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
-    muRow C μ ks nz act dact dl η lam u (Function.update ξ j x) j
-      = muRow C μ ks nz act dact dl η lam u ξ j + pg (muTh C μ ks nz act dact dl η lam u) 0 j j * (x - ξ j) :=
-  eg_zG_update_self _ _ _ _ ξ j x
-
 lemma muRow_congr_lt {u : ℕ} (ξ ξ' : Fin u → ℝ) (j : ℕ) (h : ∀ i : Fin u, (i : ℕ) < j → ξ' i = ξ i)
     {i : ℕ} (hi : i < j) :
     muRow C μ ks nz act dact dl η lam u ξ' i = muRow C μ ks nz act dact dl η lam u ξ i := by

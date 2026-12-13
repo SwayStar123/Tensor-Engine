@@ -151,13 +151,13 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
   have hagree : ∀ i, i < C.lay.fIdx p → muRow C μ ks nz act dact dl η lam u ξ0 i
       = muRow C μ ks nz act dact dl η lam u
         (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L)) i :=
-    fun i hi => (muRow_update_lt C μ ks nz act dact dl η lam ξ0 ⟨C.lay.fIdx p, hj⟩ _ hi).symm
+    fun i hi => (eg_zG_update_lt _ _ _ _ ξ0 ⟨C.lay.fIdx p, hj⟩ _ hi).symm
   have hsh := h2B_shift (C := C) (μ := μ) (ks := ks) (nz := nz) (act := act) (dact := dact) (dl := dl) (η := η)
     (lam := lam) (muRow C μ ks nz act dact dl η lam u ξ0)
     (muRow C μ ks nz act dact dl η lam u
       (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L)))
     mo p (L * (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L - ξ0 ⟨C.lay.fIdx p, hj⟩)) hagree
-    (muRow_update_self C μ ks nz act dact dl η lam ξ0 ⟨C.lay.fIdx p, hj⟩ _)
+    (eg_zG_update_self _ _ _ _ ξ0 ⟨C.lay.fIdx p, hj⟩ _)
   have hval : h2B C μ ks nz act dact dl η lam
       (muRow C μ ks nz act dact dl η lam u
         (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L))) mo p = y := by

@@ -63,8 +63,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Rectangular forward programs (`VardimRate/Forward.sampleFactor_tendsto_of`): not necessary, not done; needs the
       master theorem on rectangular designs.
     - `NoRank.close_of_momBdd` stays on `frozen_close_upto`: the `RankFree.transfer_prefix` route adds lines.
-  - Adam pivots: the stage / slope / row-update lemmas are shared (`GenX/PivotRow.lean`). Open: the family `pTh` / `pPiv`
-    onto `AdamNet/Piv.lean`, which needs the pivot objects generalised over outer functions (Fs Gs), not just `Ostar`.
+  - Adam pivots: the stage / slope / row-update lemmas are shared (`GenX/PivotRow.lean`). Open: the family `pTh` /
+    `pPiv` onto `AdamNet/Piv.lean`, which needs the pivot objects generalised over outer functions (Fs Gs), not just
+    `Ostar`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in

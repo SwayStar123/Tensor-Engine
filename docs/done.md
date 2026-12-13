@@ -2733,5 +2733,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
 
-- **Pivot lemmas shared** (R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` stated once in `GenX/PivotRow.lean`; the
-  AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT and AdamNet copies are deleted or one-line instances.
+- **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
+  `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
+  copies are deleted, the row-update lemmas of the families kept as one-line instances.

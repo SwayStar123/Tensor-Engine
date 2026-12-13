@@ -368,16 +368,13 @@ lemma tPhi_bIdx {t : ℕ} (ht : t < T) (m u : Fin (bIdx T t) → ℝ) :
     stepOf_bIdx]
 
 lemma tRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    tRow act dact dl η T u (Function.update ξ j x) i = tRow act dact dl η T u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    tRow act dact dl η T u (Function.update ξ j x) i = tRow act dact dl η T u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma tRow_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     tRow act dact dl η T u (Function.update ξ j x) j
-      = tRow act dact dl η T u ξ j + pg (tTh act dact dl η T u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = tRow act dact dl η T u ξ j + pg (tTh act dact dl η T u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 lemma tK_ge : 2 + (2 * T + 3) ≤ tK T := by
   unfold tK bsz
