@@ -5052,6 +5052,7 @@ tests/test_geometry.py
 tests/test_grades.py
 tests/test_gradient_checks.py
 tests/test_gradient_peak.py
+tests/test_grown_map.py
 tests/test_hdepth_adversary.py
 tests/test_hdit.py
 tests/test_hdit_tables.py

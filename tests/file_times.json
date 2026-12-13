@@ -1078,6 +1078,7 @@
   "tests/test_grades.py": [19.0, 225],
   "tests/test_gradient_checks.py": [37.9, 27],
   "tests/test_gradient_peak.py": [74.4, 36],
+  "tests/test_grown_map.py": [130.5, 77],
   "tests/test_hdepth_adversary.py": [16.4, 9],
   "tests/test_hdit.py": [1027.8, 15],
   "tests/test_hdit_tables.py": [13.8, 1],
