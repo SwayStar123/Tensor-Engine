@@ -124,13 +124,11 @@ CASES = ((2, 0.25), (1, 1.0), (4, 3.0))
 
 @pytest.mark.parametrize(("fn", "p", "r"), [*((fn, *CASES[k % 3]) for k, fn in enumerate(SMOOTH)), ("exp", 2, 0.25)])
 def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
-    """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and the engine's own quadrature
-    (`constants.act_moment`, composite Gauss-Legendre, no bound of its own), and reaches `gauss_quad.TOLERANCE` (of
-    1 where a zero moment leaves no relative scale)."""
+    """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and reaches `gauss_quad.TOLERANCE` (of 1
+    where a zero moment leaves no relative scale)."""
     lo, hi = act_moment_bound(fn, p, r)
     reference = _reference(fn, p, r)
     assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
-    assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
 
 

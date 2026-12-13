@@ -17,6 +17,7 @@ from fractions import Fraction
 
 from tensor_engine import closed_forms, constants, core
 from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.errors import DerivationError
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -185,7 +186,7 @@ def test_exp_kurtosis_is_exact_where_the_truncated_quadrature_was_half():
 def test_the_constants_come_from_the_core(monkeypatch):
     """act_abs of silu is the midpoint of the core's certified enclosure, which holds E|silu(z)| = E|z| / 2 (the
     symmetry `act_abs_mean` proves); act_rms of a leaky relu member is its decided second moment (1 + s^2) / 2. Without
-    the core nothing is decided: the closed forms and the numeric quadrature answer."""
+    the core nothing is decided: the closed forms answer, and an activation without one is refused."""
     from tensor_engine.gauss_quad import act_abs_bound
     exact = 1.3 * math.sqrt(2 / math.pi) / 2
     low, high = act_abs_bound("silu", 1.3)
@@ -196,4 +197,5 @@ def test_the_constants_come_from_the_core(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     assert constants.exact_second_moment(member) is None
     assert constants.act_rms(member, 2.0) == pytest.approx(2.0 * math.sqrt((1 + 0.04) / 2), rel=1e-12)
-    assert constants.act_abs("silu", 1.3) == pytest.approx(exact, rel=1e-12)
+    with pytest.raises(DerivationError, match="no certified Gaussian expectation"):
+        constants.act_abs("silu", 1.4)

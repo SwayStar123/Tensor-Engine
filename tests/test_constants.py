@@ -8,7 +8,6 @@ import pytest
 import mpmath as mp
 import torch
 
-from tensor_engine.gaussian_quadrature import normal_nodes
 
 from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms
@@ -81,13 +80,6 @@ def test_zero_input_derivative_constants_match_executed_autograd(fn):
 ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
 
 
-def _legacy_act_rms(fn, input_rms):
-    """The 120-node Gauss-Hermite act_rms that composite Gauss-Legendre replaced (kept to compare)."""
-    from tensor_engine.constants import ACTIVATIONS
-    nodes, weights = normal_nodes(120)
-    return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
-
-
 @cache
 def _mpmath_act_moment(fn, p, r, tail=12):
     """E fn(r Z)^p at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z, 0 among them)."""
@@ -101,23 +93,6 @@ def _mpmath_act_moment(fn, p, r, tail=12):
         return float(mp.quad(lambda z: f(r * z) ** p * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points))
 
 
-@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
-@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0, 10.0])
-def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
-    """Error bound of `gaussian_mean` (relative ~1e-16 here, asserted 1e-13): against mpmath at 30 digits, from a tiny input
-    scale to one where the activation is a step (r = 10: tanh(10 z) is within 1e-8 of sign(z) beyond |z| = 1.3)."""
-    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(_mpmath_act_moment(fn, 2, r)), rel=1e-13)
-
-
-@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])    # the activations with a Lipschitz claim
-@pytest.mark.parametrize("p", [2, 4])
-@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0])
-def test_act_moment_matches_a_high_precision_reference(fn, p, r):
-    """`act_moment` (the second and fourth moments `min_width` encloses) against mpmath at 30 digits."""
-    assert constants.act_moment(fn, p, r) == pytest.approx(_mpmath_act_moment(fn, p, r), rel=1e-13)
-    assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
-
-
 @pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
 @pytest.mark.parametrize("p", [1, 2, 4])
 @pytest.mark.parametrize("r", [1e-3, 0.3, 1.0, 4.0])
@@ -129,20 +104,6 @@ def test_act_moment_range_encloses_a_high_precision_reference(fn, p, r):
     exact = _mpmath_act_moment(fn, p, r)
     assert low <= exact <= high
     assert high - low <= constants.MOMENT_TOLERANCE * max(abs(exact), float(moment_unit(fn, r)) ** p) * (1 + 1e-9)
-
-
-@pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
-@pytest.mark.parametrize("r", [100.0, 1000.0])
-def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
-    """r = 100 and 1000: scipy's adaptive QUADPACK with a breakpoint every 1/r (the same integral, different algorithm)."""
-    from scipy.integrate import quad
-    f = constants.ACTIVATIONS[fn]
-    n = int(24 * r)
-    points = [-12 + 24 * k / n for k in range(1, n)]
-    with np.errstate(over="ignore"):
-        value, _ = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -12, 12,
-                        points=points, limit=2 * n + 10, epsabs=0, epsrel=1e-13)
-    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(value), rel=1e-11)
 
 
 def test_act_rms_sin_has_a_closed_form_at_every_scale():
@@ -273,35 +234,6 @@ def test_tanh_value_correlation_matches_independent_scaled_reference(
 def test_act_corr_at_large_scale_approaches_the_sign_kernel():
     """tanh(1000 x) is nearly sign(x): its correlation map nearly (2 / pi) arcsin rho."""
     assert constants.act_corr("tanh", 1000.0, 0.37) == pytest.approx(2 / math.pi * math.asin(0.37), abs=3e-4)
-
-
-@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
-@pytest.mark.parametrize("r", [0.3, 10.0, 100.0])
-def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
-    f = constants.ACTIVATIONS[fn]
-    breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
-    mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
-    expected = mean ** 2 / constants.act_rms(fn, r) ** 2
-    lo, hi = (0, 0) if constants.REGISTRY[fn].gaussian is not None else act_corr_bound(fn, r, 0.0)
-    assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=float(hi - lo) / 2 + 2e-15)
-
-
-def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
-    """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
-    reference = math.sqrt(_mpmath_act_moment("tanh", 2, 10.0))
-    assert abs(_legacy_act_rms("tanh", 10.0) - reference) > 1e-2
-    assert abs(constants.act_rms("tanh", 10.0) - reference) < 1e-13
-    # sin at r = 10: the legacy rule returned 0.757 for a quantity that is 1 / sqrt(2) = 0.7071 to 1e-9
-    assert abs(_legacy_act_rms("sin", 10.0) - 0.5 ** 0.5) > 0.04
-    assert abs(constants.act_rms("sin", 10.0) - 0.5 ** 0.5) < 1e-13
-
-
-@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
-def test_unit_scaling_constants_at_unit_input_rms_do_not_change(fn):
-    """Unit scaling evaluates act_rms at input_rms ~ 1. There the legacy rule was accurate to ~1e-10: the new constants
-    agree with it to 1e-10 (and with the reference to 1e-13), so no derived constant changes."""
-    for r in (1.0, 0.9, 1.1):
-        assert abs(constants.act_rms(fn, r) - _legacy_act_rms(fn, r)) < 1e-10, (fn, r)
 
 
 def test_kinks_are_resolved_by_declared_breaks():
