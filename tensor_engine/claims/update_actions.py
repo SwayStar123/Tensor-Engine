@@ -120,7 +120,7 @@ ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
     used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from "
-             "base betas 0 <= b1 < b2 < 1 and base eps > 0 (part (e); at eps = 0 a zero state and gradient make the "
+             "base betas 0 <= b1 < 1, b1^2 < b2 < 1 and base eps > 0 (part (d); at eps = 0 a zero state and gradient make the "
              "executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
     statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
                "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
@@ -187,14 +187,17 @@ STEP_BOUND = Claim(
                "(sharp); (c) |N| / (sqrt V + eps) <= sqrt S, and with eps on V or on V^e (Adam's form) |N| / D <= sqrt S "
                "V^(1/2 - e): eps only lowers the step, and a total exponent e reads V^(1/2 - e); (d) for a statistic "
                "Sum_k b_k |x_k|^p (p, q Hoelder conjugate) |N| <= (Sum_k |a_k|^q b_k^(1-q))^(1/q) (Sum_k b_k |x_k|^p)^(1/p); "
-               "(e) a support failure (a_k != 0, b_k = 0, eps > 0) or a diverging S (b > 0, eps >= 0) gives unbounded "
-               "steps, the witnesses of the refusals; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias "
+               "(e) a support failure (a_k != 0, b_k = 0, eps > 0) or a diverging S (b_k >= 0, eps >= 0) gives "
+               "unbounded steps, the witnesses of the refusals; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias "
                "correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have "
                "sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) one clock: "
                "an EMA denominator gamma s (1 - gamma s)^k and a numerator with L head coefficients eta_k s and a tail "
                "sum_j sigma_j s (1 - alpha_j s)^k (2 alpha_j - gamma - alpha_j^2 > 0) have S at most its value at "
                "s = 1 plus m times the tail sums, uniformly over s in (0, 1]; (i) Adam's instance: `Rules.Actions.adamDir` "
-               "is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights. Not covered: "
+               "is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; (j) per-step "
+               "factors c_t, e_t in [m, M] (0 < m, 1 <= M; bias corrections) on the numerator and on sqrt V keep an "
+               "unbounded step c_t N / (e_t sqrt V + eps) unbounded when N / (sqrt V + eps) is, so (e)'s refusals "
+               "cover the corrected step. Not covered: "
                "stochastic gradients, a statistic that is not a weighted sum of squares or |x|^p."),
     terms=(),
     lean_identity="""
@@ -218,7 +221,8 @@ STEP_BOUND = Claim(
     ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
 (∀ (t k : ℕ) (a b : ℕ → ℝ) (ε M : ℝ), k < t → a k ≠ 0 → b k = 0 → 0 < ε → ∃ x : ℕ → ℝ,
   M < |(∑ j ∈ Finset.range t, a j * x j) / (Real.sqrt (∑ j ∈ Finset.range t, b j * x j ^ 2) + ε)|) ∧
-(∀ (a b : ℕ → ℝ) (ε : ℝ), (∀ k, 0 < b k) → 0 ≤ ε → (∀ M : ℝ, ∃ t, M < ∑ k ∈ Finset.range t, a k ^ 2 / b k) →
+(∀ (a b : ℕ → ℝ) (ε : ℝ), (∀ k, 0 ≤ b k) → 0 ≤ ε →
+  (∀ M : ℝ, ∃ t, M < ∑ k ∈ Finset.range t, a k ^ 2 / b k) →
   ∀ M : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
     M < |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|) ∧
 (∀ (t : ℕ) (a a' b b' : ℕ → ℝ), (∀ k < t, |a k| ≤ a' k) → (∀ k < t, 0 < b' k) → (∀ k < t, b' k ≤ b k) →
@@ -235,7 +239,12 @@ STEP_BOUND = Claim(
 (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
   Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
 (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
-  |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t)
+  |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
+(∀ (a b c e : ℕ → ℝ) (m M ε : ℝ), 0 < m → 1 ≤ M → 0 ≤ ε → (∀ t, m ≤ c t ∧ c t ≤ M) → (∀ t, m ≤ e t ∧ e t ≤ M) →
+  (∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
+    B < |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|) →
+  ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
+    B < |c t * (∑ k ∈ Finset.range t, a k * x k) / (e t * Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|)
 """,
 )
 

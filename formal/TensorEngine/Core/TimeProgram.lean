@@ -20,7 +20,7 @@ deriving Repr
 inductive Premise where
   | iso | convergence | hybridGeneral | dominance | sameOrders | memory | forgetting | displacement | kept | moving
   | units | ownBatch | customLimit | filterBase
-  | stepBound | clock | representable
+  | clock | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
   | monotonicity | sign | norm | innovations | mehler | negative | unknown
   | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | badSums | openOffset
@@ -160,9 +160,9 @@ def regime (i : Input) (b : Exp) : Regime :=
 
 def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else []
 
-/-- `ema`: a bias-corrected EMA over an EMA; `bounded`: a step whose numerator is bounded by its denominator. -/
+/-- `ema`: a bias-corrected EMA over an EMA, Adam's step. -/
 inductive Bound where
-  | none | assumed | bounded | ema
+  | none | assumed | ema
 deriving DecidableEq
 
 /-- One pair, the EMA in g₁ over the EMA in g₂. -/
@@ -171,21 +171,15 @@ def Input.emas (i : Input) : Bool :=
   | [(m, d)] => m.isEma 0 && d.isEma 1
   | _ => false
 
-def Input.stepBounded (i : Input) (g : Rat × Rat) : Bool :=
-  !i.bounds.isEmpty && i.bounds.all fun p => Filter.homogeneous p && Filter.boundedAt g p
-
 /-- At most one bound can be discharged. The base pair consists of gaps, not betas. -/
 def clockBound (i : Input) : Bound :=
-  let x := i.seen i.clocks.first
-  let y := i.seen i.clocks.second
-  if !i.sized || y == [] then .none else
+  if !i.sized || i.seen i.clocks.second == [] then .none else
   match i.clocks.base with
   | some (a, b) =>
-    if !i.positiveEps || i.zeroEps || x != y || !(0 < a && a ≤ 1 && 0 < b && b < 1) then .assumed
-    else if !i.corrected && !i.secondCorrected then if i.stepBounded (a, b) then .bounded else .assumed
-    else if i.corrected && i.secondCorrected then
-      -- claim `adam_clock_bound` (d) at kappa = b / a, h0 = a
-      if i.emas && (1 - a) ^ 2 < 1 - b then .ema else .assumed
+    -- claim `adam_clock_bound` (d) at kappa = b / a, h0 = a, on the one clock the gaps share
+    if !i.positiveEps || i.zeroEps || i.clocks.first != i.clocks.second || !i.clocks.first.le .zero ||
+        !(0 < a && a ≤ 1 && 0 < b && b < 1) then .assumed
+    else if i.corrected && i.secondCorrected && i.damping == [(0, 1)] && i.emas && (1 - a) ^ 2 < 1 - b then .ema
     else .assumed
   | none => .assumed
 
@@ -196,7 +190,6 @@ def clockPremises (i : Input) : List Premise :=
     whenP (i.gaps.any (·.batch != 0)) .ownBatch ++ match clockBound i with
       | .none => []
       | .assumed => [.moving]
-      | .bounded => [.stepBound, .representable]
       | .ema => [.clock, .representable]
 
 def checkMemory (i : Input) (r : Filter.Report) : Except Reason Unit := do

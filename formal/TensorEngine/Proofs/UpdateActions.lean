@@ -48,7 +48,8 @@ theorem step_bound_identity_holds : step_bound_identity :=
     fun _ _ _ _ _ hb hα => Rules.Actions.sqrt_stepSum_add_le hb hα,
     fun _ _ _ _ _ _ _ hL hγ0 hγ1 hs0 hs1 hα t => Rules.Actions.clock_bound hL hγ0 hγ1 hs0 hs1 hα t,
     Rules.Actions.adamDir_eq_adamUpdate,
-    fun _ _ _ hb1 hb1' hb2 hb2' hε g _ ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht⟩
+    fun _ _ _ hb1 hb1' hb2 hb2' hε g _ ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht,
+    fun _ _ _ _ _ _ _ hm hM hε hc he hS B => Rules.Actions.step_unbounded_scaled hm hM hε hc he hS B⟩
 
 theorem sign_row_action_identity_holds : sign_row_action_identity := by
   intro Ω _ _ n X W b P hP hX hWm hW hind hcoh

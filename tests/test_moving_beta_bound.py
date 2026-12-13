@@ -1,6 +1,6 @@
 """The moving-beta step bound (`MOVING_BETA_STEP_BOUND`) as `schedule` decides it from a transform's step-bound filters
-(claims `step_bound` (h), uncorrected; `adam_clock_bound` (d), a corrected EMA over an EMA), on the executed steps
-(`Elementwise.execute`) with per-step betas."""
+(claim `adam_clock_bound` (d), a corrected EMA over an EMA), on the executed steps (`Elementwise.execute`) with
+per-step betas."""
 from __future__ import annotations
 
 import math
@@ -12,7 +12,7 @@ import torch
 from tensor_engine import Mono
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, Decision, Rung
 from tensor_engine.calculus import Elementwise, Identity, MemoryClocks, transform_rule_data
-from tensor_engine.claims import ADAM_CLOCK_BOUND, STEP_BOUND
+from tensor_engine.claims import ADAM_CLOCK_BOUND
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.sde import TrainingScale, schedule
 
@@ -21,14 +21,15 @@ MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 
 def _clock(scheduled) -> str:
     """How `schedule` treats the moving-beta step bound at this use: "corrected" (an `adam_clock_bound` record in
-    `ScheduleExponents.decided`, not stated), "uncorrected" (a `step_bound` record) or "stated"."""
+    `ScheduleExponents.decided`, not stated) or "stated"."""
     stated = MOVING_BETA_STEP_BOUND in scheduled.assumes
     records = [o for o in scheduled.decided if o.name == MOVING_BETA_STEP_BOUND.name]
     assert not (stated and records) and len(records) <= 1 and all(o.outcome is Decision.DERIVED for o in records)
     if not records:
         assert stated
         return "stated"
-    return {ADAM_CLOCK_BOUND.name: "corrected", STEP_BOUND.name: "uncorrected"}[records[0].reason.split(" ")[0]]
+    assert records[0].reason.split(" ")[0] == ADAM_CLOCK_BOUND.name
+    return "corrected"
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
     """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""
@@ -76,7 +77,8 @@ def test_the_clock_discharge_needs_a_positive_eps():
 
 def test_one_clock_decides_the_bound_from_the_step_filters():
     """`schedule` decides the bound exactly where a claim covers it: one clock, base b1^2 < b2 (`check_betas`' own
-    condition, both betas below 1), eps > 0 and a second moment that is an EMA; corrected only for an EMA numerator."""
+    condition, both betas below 1), eps > 0 and a second moment that is an EMA; corrected only for an EMA numerator, with
+    eps outside the root (`adam_clock_bound` (d) is about m / (sqrt v + eps))."""
     scale = TrainingScale(Mono.of(tokens=-1))
 
     def clock(transform=Elementwise(), betas=(0.9, 0.95), eps=1e-8):
@@ -97,6 +99,7 @@ def test_one_clock_decides_the_bound_from_the_step_filters():
     for other in (AdEMAMix(), Elementwise(moment="rows")):
         assert clock(other) == "stated"     # a corrected numerator of two EMAs; a block second moment
     assert clock(Corrected(Elementwise())) == "corrected"           # Adam on the corrected gradient c
+    assert clock(Elementwise(power=2)) == "stated"                  # eps inside the root: not (d)'s step
     for unmoved in (Elementwise(memory_class="fixed"), Elementwise(damped=False), Identity()):
         assert MOVING_BETA_STEP_BOUND not in schedule(unmoved, scale, betas=(0.9, 0.95)).assumes  # no moving V
 

@@ -3342,7 +3342,7 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
         else:
             continue
         raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
-                         f"run (claim {STEP_BOUND.name}): {witness}")
+                         f"run (claim {STEP_BOUND.name} (e), carried to a bias-corrected step by (j)): {witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

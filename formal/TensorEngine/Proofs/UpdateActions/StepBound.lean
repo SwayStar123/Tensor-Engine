@@ -134,7 +134,7 @@ theorem step_unbounded_support {t k : ℕ} {a b : ℕ → ℝ} {ε : ℝ} (M : �
   linarith [le_abs_self M]
 
 /-- (e) a diverging sum gives unbounded steps, on `x = λ a/b` with `λ` large. -/
-theorem step_unbounded_sum {a b : ℕ → ℝ} {ε : ℝ} (hb : ∀ k, 0 < b k) (hε : 0 ≤ ε)
+theorem step_unbounded_sum {a b : ℕ → ℝ} {ε : ℝ} (hb : ∀ k, 0 ≤ b k) (hε : 0 ≤ ε)
     (hS : ∀ M : ℝ, ∃ t, M < ∑ k ∈ range t, a k ^ 2 / b k) (M : ℝ) :
     ∃ (t : ℕ) (x : ℕ → ℝ),
       M < |(∑ k ∈ range t, a k * x k) / (Real.sqrt (∑ k ∈ range t, b k * x k ^ 2) + ε)| := by
@@ -155,14 +155,47 @@ theorem step_unbounded_sum {a b : ℕ → ℝ} {ε : ℝ} (hb : ∀ k, 0 < b k) 
   have hV : ∑ k ∈ range t, b k * (l * (a k / b k)) ^ 2 = l ^ 2 * S := by
     rw [hS', mul_sum]
     refine sum_congr rfl fun k _ => ?_
-    have := (hb k).ne'
-    field_simp
+    by_cases hbk : b k = 0
+    · simp [hbk]
+    · field_simp
   rw [hN, hV, Real.sqrt_mul (sq_nonneg l), Real.sqrt_sq hl0.le]
   have hpos : 0 < l * s + ε := by nlinarith [hc.trans hs]
   have : |M| + 1 < l * S / (l * s + ε) := by
     rw [lt_div_iff₀ hpos, ← hsS]
     nlinarith
   exact lt_of_le_of_lt (by linarith [le_abs_self M]) (this.trans_le (le_abs_self _))
+
+/-- (j) per-step factors in [m, M] on the numerator and the root second moment keep an unbounded step unbounded. -/
+theorem step_unbounded_scaled {a b c e : ℕ → ℝ} {m M ε : ℝ} (hm : 0 < m) (hM : 1 ≤ M) (hε : 0 ≤ ε)
+    (hc : ∀ t, m ≤ c t ∧ c t ≤ M) (he : ∀ t, m ≤ e t ∧ e t ≤ M)
+    (hS : ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
+      B < |(∑ k ∈ range t, a k * x k) / (Real.sqrt (∑ k ∈ range t, b k * x k ^ 2) + ε)|) (B : ℝ) :
+    ∃ (t : ℕ) (x : ℕ → ℝ),
+      B < |c t * (∑ k ∈ range t, a k * x k) / (e t * Real.sqrt (∑ k ∈ range t, b k * x k ^ 2) + ε)| := by
+  have hM0 : 0 < M := by linarith
+  obtain ⟨t, x, h⟩ := hS ((|B| + 1) * M / m)
+  refine ⟨t, x, ?_⟩
+  set N := ∑ k ∈ range t, a k * x k
+  set R := Real.sqrt (∑ k ∈ range t, b k * x k ^ 2)
+  have hR : 0 ≤ R := Real.sqrt_nonneg _
+  have hw : 0 < (|B| + 1) * M / m := by positivity
+  have hP : 0 < R + ε := by
+    by_contra hn
+    have : R + ε = 0 := le_antisymm (not_lt.1 hn) (by linarith)
+    rw [this, div_zero, abs_zero] at h
+    linarith
+  have hem : 0 < e t := hm.trans_le (he t).1
+  have hQ : 0 < e t * R + ε := by
+    by_contra hn
+    nlinarith [mul_nonneg hem.le hR, mul_le_mul_of_nonneg_right (he t).1 hR]
+  rw [abs_div, abs_of_pos hP, lt_div_iff₀ hP, div_mul_eq_mul_div, div_lt_iff₀ hm] at h
+  rw [abs_div, abs_of_pos hQ, lt_div_iff₀ hQ, abs_mul, abs_of_pos (hm.trans_le (hc t).1)]
+  have hQP : e t * R + ε ≤ M * (R + ε) := by nlinarith [mul_le_mul_of_nonneg_right (he t).2 hR]
+  have h1 : B * (e t * R + ε) ≤ |B| * (M * (R + ε)) :=
+    calc B * (e t * R + ε) ≤ |B| * (e t * R + ε) := mul_le_mul_of_nonneg_right (le_abs_self B) hQ.le
+      _ ≤ |B| * (M * (R + ε)) := mul_le_mul_of_nonneg_left hQP (abs_nonneg B)
+  have h3 : m * |N| ≤ c t * |N| := mul_le_mul_of_nonneg_right (hc t).1 (abs_nonneg N)
+  nlinarith [mul_pos hM0 hP]
 
 /-- (f) monotone in the weights. -/
 theorem stepSum_mono {t : ℕ} {a a' b b' : ℕ → ℝ} (ha : ∀ k < t, |a k| ≤ a' k) (hb' : ∀ k < t, 0 < b' k)

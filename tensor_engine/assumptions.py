@@ -1426,15 +1426,14 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform whose step is sized by a running second moment keeps its step O(1) when its betas move with the "
-    "duration rules, for the gradients training produces. Proved over every gradient history, the run and the sizes "
-    "at and above the base when every beta runs on one clock, the second moment is an EMA, the base betas pass "
-    "`check_betas`' decision and either the step is uncorrected with numerator coefficients shrinking with its gaps "
-    "(claim `step_bound` (h)) or it is a corrected EMA over a corrected EMA (`adam_clock_bound` (d)), at a base eps > 0 "
-    "given to `parameterize(base=)` (`sde.parameter_schedules`, which `param_groups` must render at), conditional on "
-    "the separate representable second moment premise (at eps = 0 a zero state and gradient step by 0/0). Elsewhere "
-    "the worst case can be unbounded (b1 fixed while b2 moves: the bound grows like 1/(1 - b2); different clocks; a "
-    "warmup moving b2 alone) or is not derived (a corrected numerator with several terms).",
-    special_cases=("step_bound", "adam_clock_bound"),
+    "duration rules, for the gradients training produces. Proved over every gradient history while the gaps stay at "
+    "most the base's, in the base's ratio, when every beta runs on one clock and the step is a corrected EMA over a "
+    "corrected EMA with a second-moment eps (`adam_clock_bound` (d)), at a base eps > 0 given to `parameterize(base=)` "
+    "(`sde.parameter_schedules`, which `param_groups` must render at), conditional on the separate representable "
+    "second moment premise (at eps = 0 a zero state and gradient step by 0/0). Elsewhere the worst case can be "
+    "unbounded (b1 fixed while b2 moves: the bound grows like 1/(1 - b2); different clocks; a warmup moving b2 "
+    "alone) or is not derived (an uncorrected step, a corrected numerator with several terms, eps inside the root).",
+    special_cases=("adam_clock_bound",),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(

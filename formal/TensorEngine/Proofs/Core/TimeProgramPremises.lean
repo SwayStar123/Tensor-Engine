@@ -83,7 +83,7 @@ def ClockNames (i : Input) (ps : List Premise) : Prop :=
   (i.seen i.clocks.first ≠ [] ∨ i.seen i.clocks.second ≠ [] → .kept ∈ ps) ∧
   (i.gaps.any (·.batch != 0) → .ownBatch ∈ ps) ∧
   (i.sized → i.seen i.clocks.second ≠ [] → .moving ∈ ps ∨
-    .representable ∈ ps ∧ (.stepBound ∈ ps ∨ .clock ∈ ps))
+    .representable ∈ ps ∧ .clock ∈ ps)
 
 private theorem clock_names (h : Emitted i o r x) : ClockNames i o.rests := by
   have hc := clocks_in h

@@ -90,36 +90,17 @@ def verdict (a b : RFilter) : StepBound :=
 
 def stepBound (a b : RFilter) : StepBound := verdict a.normal b.normal
 
-/-- Equal as rational functions of the gaps. -/
-def Gaps.equiv (f g : Gaps) : Bool := ((f.num.mul g.den).add (g.num.mul f.den).neg).isEmpty
+/-- Equal as rational functions of the gaps (both denominators nonzero: an empty fraction is not a function). -/
+def Gaps.equiv (f g : Gaps) : Bool :=
+  !f.den.normal.isEmpty && !g.den.normal.isEmpty && ((f.num.mul g.den).add (g.num.mul f.den).neg).isEmpty
 
 /-- The gap g₁ or g₂, as a rational function. -/
 def Gaps.gap (j : Nat) : Gaps := ⟨[(if j == 0 then (1, 0) else (0, 1), 1)], [((0, 0), 1)]⟩
-
-/-- Homogeneous of degree 1: every numerator monomial one degree above the denominator's. -/
-def Gaps.degreeOne (f : Gaps) : Bool :=
-  match f.den with
-  | [] => false
-  | ((i, j), _) :: _ => f.den.all (fun m => m.1.1 + m.1.2 == i + j) &&
-      f.num.all fun m => m.1.1 + m.1.2 == i + j + 1
 
 /-- The EMA in gap g_j, as `Filter.ema` encodes it: heads [g], tails [(g, 1 - g)]. -/
 def Filter.isEma (j : Nat) (f : Filter) : Bool :=
   let g := Gaps.gap j
   f.heads.length == 1 && f.tails.length == 1 && f.heads.all g.equiv &&
     f.tails.all fun (c, r) => g.equiv c && g.complement.equiv r
-
-/-- Claim `step_bound` (d)'s shape: the denominator the EMA in g₂, the numerator's coefficients and
-    1 - (tail ratios) homogeneous of degree 1. -/
-def Filter.homogeneous (p : Filter × Filter) : Bool :=
-  p.2.isEma 1 && p.1.heads.all Gaps.degreeOne && p.1.tails.all fun (c, r) => c.degreeOne && r.complement.degreeOne
-
-/-- The pair's numerator is bounded by its denominator at the base gaps. -/
-def Filter.boundedAt (g : Rat × Rat) (p : Filter × Filter) : Bool :=
-  match p.1.atBase g, p.2.atBase g with
-  | some a, some b => match stepBound a b with
-    | .bounded _ => true
-    | _ => false
-  | _, _ => false
 
 end TensorEngine.Core.Time
