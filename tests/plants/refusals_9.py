@@ -47,7 +47,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
 from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
-from tensor_engine.step_constants import Column, GradientLaw, Stat, StepContext, _check_sub_damping
+from tensor_engine.step_constants import Column, GradientLaw, Stat, StepContext, _check_meeting, _check_sub_damping
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
@@ -360,7 +360,9 @@ def _centred(mean: float):
 
 CELL = np.arange(16)
 SAME_COLUMN = (CELL[:, None] % 4 == CELL[None, :] % 4).astype(float)
-def _sub_damping(transform, eps, sphere=False, eps_scale=1.0):
+
+
+def _damped_check(transform, eps, sphere=False, eps_scale=1.0):
     law = GradientLaw(1, (Column(1, 1.0, 1.0),), 1.0, Stat(1e-30), 1)
     group = {"transform": transform, "eps": None if eps is None else eps * eps_scale, "sphere": sphere,
              "step": "normalized" if sphere else "raw"}
@@ -370,7 +372,9 @@ def _sub_damping(transform, eps, sphere=False, eps_scale=1.0):
 SINKHORN_MOMENTS = {
     "tensor_engine.sinkhorn_defect:gradient_moment": guards(gradient_moment, (20, 1e-6, 0.05), [
         (19, 1e-6, 0.05), (20, 1e-2, 0.05)], FirstStepRefused),
-    "tensor_engine.step_constants:_check_sub_damping": guards(_sub_damping, (ADAM.transform, 1e-12), [
+    "tensor_engine.step_constants:_check_meeting": guards(_check_meeting, ("x", 1e-30, 1.0), [("x", 1e-10, 1.0)],
+                                                          FirstStepRefused),
+    "tensor_engine.step_constants:_check_sub_damping": guards(_damped_check, (ADAM.transform, 1e-12), [
         (LION.transform, None), (ADAM.transform, 1e-12, True), (ADAM.transform, 1e-12, False, 1e-13)],
                                                               FirstStepRefused),
     "tensor_engine.sinkhorn_moments:premises": guards(moments.premises, (20, 1e-6, 0.05), [

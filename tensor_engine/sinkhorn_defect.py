@@ -16,6 +16,7 @@ Perron vector is found in float and enters only through inequalities arb verifie
 from __future__ import annotations
 
 import functools
+import math
 
 import numpy as np
 from flint import arb, ctx
@@ -92,15 +93,15 @@ def _bulk(radius, eps):
     return None
 
 
-def gradient_moment(iters: int, eps: float, sigma: float) -> float:
-    """An upper bound on E max_j |dC_j / dZ_ab|^2 (any a, b), refused where the bulk recursion does not certify."""
+def gradient_moment(iters: int, eps: float, sigma: float, power: int = 2) -> float:
+    """An upper bound on E max_j |dC_j / dZ_ab|^power (any a, b), refused where the bulk recursion does not certify."""
     if iters < MIN_ITERS:
         raise FirstStepRefused(f"sinkhorn column defect: {iters} iterations; its bound is uniform from {MIN_ITERS}")
-    return 0.0 if eps == 0 else _moment(iters, eps, sigma)
+    return 0.0 if eps == 0 else _moment(iters, eps, sigma, power)
 
 
 @functools.cache
-def _moment(iters: int, eps: float, sigma: float) -> float:
+def _moment(iters: int, eps: float, sigma: float, power: int) -> float:
     saved = ctx.prec
     ctx.prec = PREC
     try:
@@ -118,8 +119,8 @@ def _moment(iters: int, eps: float, sigma: float) -> float:
             if bound is None:
                 raise FirstStepRefused(f"sinkhorn column defect: the bulk recursion does not certify at logit range "
                                        f"{float((s * w).mid()):.3g}")
-            total = _up(total + bound ** 2 * tail(w - SHELL))
-        total = _up(total + arb(4) ** (2 * iters) * tail(cut))
-        return float(total.upper())
+            total = _up(total + bound ** power * tail(w - SHELL))
+        total = _up(total + arb(4) ** (power * iters) * tail(cut))
+        return math.nextafter(float(total.upper()), math.inf)     # rounded up, never to 0
     finally:
         ctx.prec = saved

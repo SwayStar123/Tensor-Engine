@@ -258,8 +258,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     way past), ρ near 1 at RMS ≥ 2. Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
     E tr(JCJC) certified by P471 + P475, implemented at 4e00843; the value / output readings need E pᵀCp, W_in
     mixed-level Gram moments: P476). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
-    T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; open: other n, larger RMS, a cotangent J(0) annihilates (copied streams:
-    the logits' gradient is the eps defect alone), its accept decision in the verified core. Open: score RMS > 48
+    T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; copied streams' column defect is an absolute bound read as a zero step under
+    sub-damping degree ≥ 1 (`sinkhorn_defect`, refereed). Open: other n, larger RMS, both procedures' accept decisions
+    in the verified core (`sinkhorn_defect` is Python arb). Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign

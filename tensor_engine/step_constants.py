@@ -207,8 +207,7 @@ class Stat:
     radial: float | None = 1.0
     projected: bool = False
     oblique: bool = False
-    # a backward signal read as exactly 0 whose RMS is certified at most ``below`` (a sub-damping residue,
-    # `_sub_damping`); set only by the op that bounds it, stripped where the sweep collects it
+    # a signal read as 0 whose RMS is certified at most ``below`` (`_sub_damping`), stripped where the sweep collects it
     below: float = 0.0
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
@@ -1781,40 +1780,49 @@ SUB_DAMPING_RESOLUTION = float(np.finfo(float).eps)     # a step part below it i
 
 
 def _sub_damping(model, instances, rules_, totals, groups, start: int, bound: Stat, sc: StepContext) -> None:
-    """Refuse a sub-damping residue (`Stat.below`, its certified bound ``bound`` at instance ``start``) a parameter's
-    step could make visible. It is carried back through the ops whose signal is 0 to where it meets a nonzero one
-    (there it adds at most bound^2 to a mean square). A parameter it reaches steps by at most r^k of a step: k its
-    transform's degree below damping (`Transform.below_damping_degree`; undamped: its step degree), r the entry's
-    bound over eps (undamped: over its cotangent's scale), refused at k < 1 (a normalisation amplifying it: sign,
-    Lion, a trust ratio, a unit-RMS step), on a normalised sphere, or where r^k is above `SUB_DAMPING_RESOLUTION`.
-    ``bound.below`` is its RMS over the cotangent's that produced it."""
+    """Refuse a sub-damping residue (`Stat.below`: its bound ``bound`` at instance ``start``, ``bound.below`` that
+    bound over the cotangent that produced it) a parameter's step could make visible. It is carried back through the
+    ops whose signal is 0, checking each parameter it reaches (`_check_sub_damping`), to where it meets a nonzero
+    signal: there it must be below `SUB_DAMPING_RESOLUTION` of it, and the ops beyond, linear in the cotangent, carry
+    the two alike."""
     signals: dict[int, list[Stat]] = {start: [bound]}
     for iid in range(start, -1, -1):
         if iid not in signals:
             continue
         op, layer, ins = instances[iid]
-        g = _total(signals.pop(iid))
+        g = replace(_total(signals.pop(iid)), below=bound.below)    # every part of one residue: one relative bound
         rule = rules_[iid]
         if op.param is not None and rule.gradient is not None:
             group = groups.get(model.key(op.param.name, layer))
             if group is not None:
                 _check_sub_damping(op.param.name, rule.gradient(g), g.below, group)
         if totals[iid].rms > 0.0:
+            _check_meeting(op.output.name, g.rms, totals[iid].rms)
             continue
-        for i, gi in zip(ins, rule.backward(g)):
+        for i, gi in zip(ins, rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)):
             if i is not None:
-                signals.setdefault(i, []).append(replace(gi, below=g.below))
+                signals.setdefault(i, []).append(gi)
+
+
+def _check_meeting(name: str, residue: float, signal: float) -> None:
+    if not residue <= SUB_DAMPING_RESOLUTION * signal:
+        raise FirstStepRefused(f"{name}: a sub-damping gradient residue of RMS up to {residue:.3g} meets a signal of "
+                               f"RMS {signal:.3g}: not below its resolution")
 
 
 def _check_sub_damping(name: str, law: "GradientLaw", relative: float, group: dict) -> None:
+    """A parameter a residue reaches steps by at most r^k of a step, k its transform's gradient degree below its
+    damping (`Transform.below_damping_degree`; undamped: its step degree), r the gradient entry's bound over eps
+    (undamped: ``relative``, the residue over the cotangent it came from); refused at k < 1 (a normalisation amplifying
+    it), on a normalised sphere, or above `SUB_DAMPING_RESOLUTION`."""
     from .calculus import step_degree
     from .exponents import ONE, Mono
     transform = group["transform"]
     if group["sphere"] and group["step"] == "normalized":
         raise FirstStepRefused(f"{name}: a sub-damping gradient residue on a normalised sphere, whose step rescales it "
                                "to lr times the radius")
-    eps = group.get("eps")          # None: executed undamped
-    damped = eps is not None and transform.eps(Mono.of(gradient=1), ONE, ONE) is not None
+    eps = group.get("eps")          # the group's eps; None: executed undamped
+    damped = eps is not None and transform.eps(Mono.of(gradient=1), ONE, ONE) is not None    # and the transform reads it
     degree = transform.below_damping_degree() if damped else step_degree(transform, None)
     if degree is None or degree < 1:
         raise FirstStepRefused(f"{name}: a sub-damping gradient residue under {transform.name}, whose step has "

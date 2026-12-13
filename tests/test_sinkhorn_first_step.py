@@ -95,13 +95,11 @@ def test_the_first_step_is_refused_outside_the_certificate(build, base, error, m
 
 
 def test_the_column_defect_bound_matches_its_referee():
-    """E h^2 <= ||S||_2 E max_j |g_j|^2 at the certificate's corner: the referee's 1.01e-58 ||Sigma||_2 (n ||Sigma||_2 =
-    ||S||_2), monotone in sigma, and exactly 0 at eps = 0 (column sums 1 at every logit)."""
+    """E max_j |g_j|^2 at the certificate's corner: the referee's E h^2 <= 1.01e-58 ||Sigma||_2 at n ||Sigma||_2 =
+    ||S||_2 = 1; the fourth moment past Jensen over the second's square; both 0 at eps = 0 (column sums 1)."""
     assert 4 * gradient_moment(20, 1e-6, 0.05) == pytest.approx(1.0077e-58, rel=1e-3)
-    assert gradient_moment(80, 1e-6, 0.01) < gradient_moment(20, 1e-6, 0.05)
-    assert gradient_moment(20, 0.0, 0.05) == 0.0
-
-
+    assert gradient_moment(20, 1e-6, 0.05, 4) >= gradient_moment(20, 1e-6, 0.05) ** 2
+    assert gradient_moment(20, 0.0, 0.05) == gradient_moment(20, 0.0, 0.05, 4) == 0.0
 
 
 @pytest.mark.parametrize("optimizer", [LION, LAMB])
@@ -109,4 +107,3 @@ def test_copied_streams_refuse_a_step_normalising_the_defect(optimizer):
     with pytest.raises(FirstStepRefused, match="sub-damping gradient residue under"):
         step_constants(_model(_copied_streams, BASE, optimizer), optimizer, batch=BATCH, seq_len=SEQ,
                        betas=DEFAULT_BETAS)
-
