@@ -52,8 +52,8 @@ lemma sumAbs_second_moment (a : ℕ) :
     · simp only [fun i => TensorEngine.Programs.integral_stdPi_coord i (f := fun x : ℝ => |x|)
         (by fun_prop)]
       simp [absMean]
-    · exact Integrable.comp_measurePreserving (memLp_abs_gauss.integrable one_le_two)
-        (measurePreserving_eval (fun _ : Fin a => gaussianReal 0 1) i)
+    · exact (memLp_abs_gauss.comp_measurePreserving
+        (measurePreserving_eval (fun _ : Fin a => gaussianReal 0 1) i)).integrable one_le_two
   rw [variance_eq_integral (by fun_prop)] at hv
   simp only [Finset.sum_apply, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hv
   have hm' : ∫ x : Fin a → ℝ, ∑ c, |x c| ∂(Measure.pi fun _ => gaussianReal 0 1) = a * absMean := hm
