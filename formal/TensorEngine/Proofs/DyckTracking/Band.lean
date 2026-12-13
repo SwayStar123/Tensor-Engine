@@ -16,7 +16,6 @@ structure Step (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) : Prop where
   adm : Admissible U K
   link : Link U k t
   bound : k < K
-  radius : 0 ≤ R
   prev : Tracks U K R k
 
 /-- Uniform deterministic bounds for a positive innovation. -/
@@ -38,10 +37,10 @@ structure Band (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) where
 variable (H : Step U K R k t)
 
 lemma Step.old (h : Step U K R k t) : Population U K R k :=
-  dyck_population h.adm h.radius h.bound.le
+  dyck_population h.adm h.bound.le
 
 lemma Step.next (h : Step U K R k t) : Population U K R (k+1) :=
-  dyck_population h.adm h.radius h.bound
+  dyck_population h.adm h.bound
 
 def Ready (x : Sample U K R k) (t : ℕ) (δ : ℝ) : Prop :=
   |slopeHat x t - slope U k t x.i.val| ≤ δ * span x.i k t ∧
@@ -60,7 +59,7 @@ lemma Step.cases : Nonempty (Band U K R k t) ∨ ∀ i : Region U K R, pivot U i
   rcases hq with hq | hq
   case inr => exact Or.inr hq
   obtain ⟨V,d,hd,ho⟩ := H.link.feature_osc H.adm H.bound
-  obtain ⟨A,hA,hb⟩ := span_bound (U := U) H.bound H.radius t
+  obtain ⟨A,hA,hb⟩ := span_bound (U := U) H.bound t
   obtain ⟨B,hB,hc⟩ := slope_bound H.link H.next
   refine Or.inl ⟨V,d,√l/4,√S+1,A+B,hd,ho,by positivity,by simp,
     hA.trans (le_add_of_nonneg_right hB),fun i => ?_,fun i => (hb i).trans (le_add_of_nonneg_right hB),

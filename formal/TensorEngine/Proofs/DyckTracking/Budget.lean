@@ -16,13 +16,13 @@ local notation "outC" => U.skeleton.outputClass k
 variable {j : ℕ} {W : ℝ} {w : ℕ → ℝ}
 
 omit [Fintype C] [Nonempty C] [DecidableEq C] in
-lemma path_cap (U : Usage C M) (hR : 0 ≤ R) (hk : k ≤ K) :
+lemma path_cap (U : Usage C M) (hk : k ≤ K) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ i : Region U K R, ∀ j < k, ∀ v, U.pathWeight i.val v j ≤ B := by
   induction k with
   | zero => exact ⟨0,le_rfl,fun _ _ hj => (Nat.not_lt_zero _ hj).elim⟩
   | succ k ih =>
     obtain ⟨B,hB,h⟩ := ih (Nat.le_of_succ_le hk)
-    let L := fun r => (Fintype.card (Refocusing U k r) : ℝ) * R * ∑ _ ∈ U.reads r, B
+    let L := fun r => (Fintype.card (Refocusing U k r) : ℝ) * max R 0 * ∑ _ ∈ U.reads r, B
     have hl : 0 ≤ ∑ r ∈ U.partners k, L r :=
       sum_nonneg fun r _ => mul_nonneg (by positivity) (sum_nonneg fun _ _ => hB)
     refine ⟨B + 1 + ∑ r ∈ U.partners k, L r, by positivity, fun i j hj v => ?_⟩
@@ -64,7 +64,7 @@ lemma Link.no_later_read (ht : Link U k t) : touched U t k = 0 := by
 lemma move_gain (H : Step U K R k t) (b : Band U K R k t) (hj : j < k) (hW : 0 ≤ W) :
     ∃ D : ℝ, 0 < D ∧ ∀ (i : Region U K R) (w : ℕ → ℝ), (∀ l, 0 ≤ w l) → (∀ l, w l ≤ W) →
       gain i k j outC (movedTwice i k t w) ≤ D * gain i (k+1) j outC w := by
-  obtain ⟨B,hB,hu⟩ := path_cap U H.radius H.bound.le
+  obtain ⟨B,hB,hu⟩ := path_cap U H.bound.le
   let L : ℝ := ∑ _ ∈ range k, B
   have hL : 0 ≤ L := sum_nonneg fun _ _ => hB
   refine ⟨2 + 2*W*L, by positivity, fun i w hw hb => ?_⟩

@@ -6,8 +6,10 @@ from .core import Claim, claim_exports
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Backward",
+    "TensorEngine.Proofs.DyckTracking.Schedule",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.Theorem",
+    "TensorEngine.Proofs.DyckTracking.Witness",
 )
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
@@ -35,9 +37,8 @@ DYCK_PROJECTED_VARIANCE = Claim(
     name="dyck_projected_variance",
     used_by="No rule reads it: the unbounded part of the projected fluctuation estimate in P479",
     statement=(
-        "Mehler variance estimate for the same innovations, proved by taking the quadratic term of the log "
-        "product inequality. For square-integrable Borel tests the mean square deviation is at most 2/n "
-        "times the average marginal second moment, for projections of any rank."),
+        "Mehler variance estimate for the same innovations. For square-integrable Borel tests the mean square "
+        "deviation is at most 2/n times the average marginal second moment, for projections of any rank."),
     terms=(),
     lean_identity="""
 ∀ {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ}, Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) →
@@ -69,7 +70,7 @@ DYCK_PROJECTED_FLOOR = Claim(
     name="dyck_projected_floor",
     used_by="No rule reads it: the every-order CLT-scale application of P479 Lemma 3",
     statement=(
-        "For any positive minimum width m and class width n, the parameter-uniform fluctuation at threshold "
+        "For any positive natural m and class width n, the parameter-uniform fluctuation at threshold "
         "eta sqrt(m/n) has probability O(m^(-s)) at every order s given an average envelope moment of order "
         "4s+4. No relation between m and n is required."),
     terms=(),
@@ -96,29 +97,27 @@ DYCK_POPULATION = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
-  Admissible U K → 0 ≤ R → ∀ k ≤ K, Population U K R k ∧ ∀ t (ht : t < k), Backward U K R k t ht
+  Admissible U K → ∀ k ≤ K, Population U K R k ∧ ∀ t (ht : t < k), Backward U K R k t ht
 """,
 )
 
 DYCK_SOURCE_OBSTRUCTION = Claim(
     name="dyck_source_obstruction",
-    used_by="No rule reads it: distinguishes the source-normalized evaluator from P479 Convention II",
+    used_by="No rule reads it: distinguishes source-normalized execution from P479 Convention II",
     statement=(
-        "Source normalization (Convention I), not P479 Theorem 1. On a simple one-step prefix executedAverage cannot "
-        "satisfy the Dyck rate. For one transpose applied to ones at widths m and m squared, there is no return "
-        "but the output average is standard normal for every m. The order-one bound fails at threshold one, "
-        "even with the exact moving realLimit. This is not a counterexample to input normalization."),
+        "The main theorem with `.input` replaced by `.source` (Convention I) is false. On a simple one-step "
+        "prefix, one transpose applied to ones at widths m and m squared has no return, yet the source-normalized "
+        "output average is exactly standard normal for every m. So the bound fails at every tolerance, order and "
+        "centre; the statement is tolerance one, order one, any centre, in particular the balanced realLimit. "
+        "This is not a counterexample to input normalization."),
     terms=(),
     lean_identity="""
-Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
-  (∀ k < 1, PolyBounded fun u => oneTranspose.σ k * oneTranspose.φ k 0 u) ∧
-  Measurable firstRead ∧ PolyBounded firstRead ∧
+Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded fun u => firstRead (u,0)) ∧
   (∀ j, wideTarget j ∈ DyckRegion oneUsage 1 1 ∧ minDim (stepProfile j) = j+1 ∧
-    (law oneTranspose (stepProfile j)).map (executedAverage oneTranspose (stepProfile j) false firstRead) =
-      gaussianReal 0 1) ∧
-  ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, law oneTranspose n.val
-    {W | 1 ≤ |executedAverage oneTranspose n.val false firstRead W -
-      oneTranspose.realLimit (minimumRatios n.val) false firstRead|} ≤ ENNReal.ofReal (B / minDim n.val)
+    (matsLaw 1 (Width (wideTarget j))).map
+      (oneUsage.skeleton.average .source (wideTarget j) false firstRead) = gaussianReal 0 1) ∧
+  ∀ a : PosProfile Bool → ℝ, ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, matsLaw 1 (Width n)
+    {W | 1 ≤ |oneUsage.skeleton.average .source n false firstRead W - a n|} ≤ ENNReal.ofReal (B / minDim n.val)
 """,
 )
 
@@ -133,7 +132,7 @@ DYCK_PROFILE_RATE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
-  Admissible U K → 0 ≤ R → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
+  Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
   (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
   (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
   ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -144,17 +143,18 @@ DYCK_PROFILE_RATE = Claim(
 
 VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
     name="vardim_dyck_moment_free_rate",
-    used_by="No rule reads it: P479 Theorem 1 on the executed rectangular Borel program",
+    used_by="No rule reads it: the in-probability rate of P479 Theorem 1 on the executed rectangular Borel program",
     statement=(
-        "P479 Theorem 1 (Convention II). On simple usages with moment-free, polynomially bounded Borel gates "
-        "respecting the declared reads, every polynomially bounded Borel class average tracks its population "
-        "centre at the exact input/output ratios. For each positive tolerance and every order s, the failure "
-        "probability is at most B times the minimum width to power -s uniformly over the Dyck region. B may "
-        "depend on the gates, but not on the width profile. Individual Stein ratios need not be bounded."),
+        "The in-probability rate of P479 Theorem 1 (Convention II); the sample-coefficient clause is not "
+        "formalised. On simple usages with moment-free, polynomially bounded Borel gates respecting the declared "
+        "reads, every polynomially bounded Borel class average tracks its population centre at the exact "
+        "input/output ratios. For each positive tolerance and every order s, the failure probability is at most "
+        "B times the minimum width to power -s uniformly over the Dyck region. B may depend on the gates, but "
+        "not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
-  Admissible U K → 0 ≤ R → ∀ (c : C) (f : Observable K),
+  Admissible U K → ∀ (c : C) (f : Observable K),
   (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
   ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
     {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
@@ -162,7 +162,41 @@ VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
 """,
 )
 
+DYCK_SCHEDULE_AS = Claim(
+    name="dyck_schedule_as",
+    used_by="No rule reads it: the almost sure clause of P479 Theorem 1 under every coupling",
+    statement=(
+        "For a schedule of profiles in the Dyck region whose inverse minimum width is summable at some order, "
+        "the class average tracks the moving population centre almost surely under every coupling of draws with "
+        "the right matrix laws (Borel-Cantelli on the rate of vardim_dyck_moment_free_rate)."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
+  Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+  ∀ {n : ℕ → PosProfile C}, (∀ j, n j ∈ DyckRegion U K R) →
+  (∃ s : ℕ, Summable fun j => ((minDim (n j).val : ℝ)⁻¹) ^ s) →
+  ASOn.{0} U.skeleton .input c f n (fun j => moving U (n j)) (fun _ => Set.univ)
+""",
+)
+
+DYCK_REGION_UNBOUNDED_WITNESS = Claim(
+    name="dyck_region_unbounded_witness",
+    used_by="No rule reads it: shows the Dyck region does not bound individual Stein ratios (P449d2 CE 7.7)",
+    statement=(
+        "A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible "
+        "usage with a return whose only refocusing tree has monomial one, so the width profiles with one class "
+        "growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows "
+        "without bound. Whether the return's Stein coefficient is nonzero is not formalised."),
+    terms=(),
+    lean_identity="""
+Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
+  (∀ j, wideProfile j ∈ DyckRegion exampleYUsage 4 1) ∧
+  Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop
+""",
+)
+
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
-          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_PROFILE_RATE, VARDIM_DYCK_MOMENT_FREE_RATE)
+          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_PROFILE_RATE, VARDIM_DYCK_MOMENT_FREE_RATE,
+          DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
 
 __all__ = claim_exports(globals())

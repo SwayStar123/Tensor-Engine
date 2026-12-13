@@ -16,7 +16,7 @@ abbrev Observable (K : ℕ) := Row K × Row 0 → ℝ
 
 def observe (U : Usage C M) (c : C) (f : Observable K) (u : Row K) := f (U.skeleton.mask c u,0)
 
-variable (h : Admissible U K) (hR : 0 ≤ R) (c : C)
+variable (h : Admissible U K) (c : C)
 
 lemma observe_test {A : ℝ} {p : ℕ} {f : Observable K} (hA : 0 ≤ A)
     (hm : Measurable fun u => f (u,0)) (hg : ∀ u, |f (u,0)| ≤ A * (1 + ‖u‖)^p) :
@@ -61,8 +61,6 @@ private lemma on_matrices (i : Region U K R) (f : Observable K) (hm : Measurable
   simp only [heq,VarDim.Program.average,hθ]
   exact H
 
-include hR
-
 /-- Uniform over profiles, with a different Borel observable allowed at each profile and tolerance. -/
 theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K)
     (hm : ∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0))
@@ -72,7 +70,7 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
       {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg
-  have hp := (dyck_tracks h hR le_rfl).plain c _ unit_tariff A hA p
+  have hp := (dyck_tracks h le_rfl).plain c _ unit_tariff A hA p
     (fun i _ => observe U c (F i.val))
     (fun i _ => observe_test c hA (hm _ i.property) (hg _ i.property)) _ (half_pos hε)
   obtain ⟨D,hD,hd⟩ := high_iff.mp hp s
@@ -94,6 +92,6 @@ theorem vardim_dyck_moment_free_rate (f : Observable K)
       {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
-  exact dyck_profile_rate h hR c hε (fun _ => f) (fun _ _ => hm) ⟨A,hA,p,fun _ _ => hg⟩ s
+  exact dyck_profile_rate h c hε (fun _ => f) (fun _ _ => hm) ⟨A,hA,p,fun _ _ => hg⟩ s
 
 end TensorEngine.DyckTracking

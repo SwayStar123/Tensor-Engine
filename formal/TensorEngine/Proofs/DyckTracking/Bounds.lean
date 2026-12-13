@@ -105,8 +105,8 @@ lemma zero_stein (n : PosProfile C) (hz : pivot U n k = 0) : stein U n k t = 0 :
 
 omit h hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma refocus_upper (n : Region U K R) (hk : k < K) (t : ℕ) :
-    U.refocusSum n.val k t ≤ Fintype.card (Refocusing U k t) * R := by
-  exact (sum_le_sum fun T _ => n.property k hk t T).trans_eq (by simp)
+    U.refocusSum n.val k t ≤ Fintype.card (Refocusing U k t) * max R 0 := by
+  exact (sum_le_sum fun T _ => (n.property k hk t T).trans (le_max_left R 0)).trans_eq (by simp)
 
 omit h hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma transfer_single (n : PosProfile C) (ht : U.partners k = {t}) (j) :
@@ -132,14 +132,14 @@ lemma osc_restrict {A : ℝ} {d : ℕ} (htk : t ≤ k)
     rw [he, sub_self, abs_zero]
     exact mul_nonneg (mul_nonneg hg.nonneg (hg.weights _)) (by positivity)
 
-lemma return_osc (hD : SteinBound U K R k t) (hR : 0 ≤ R) :
+lemma return_osc (hD : SteinBound U K R k t) :
     ∃ V d, 1 ≤ d ∧ ∀ i : Region U K R,
       Osc V d (transfer U i.val k) (meanAt U i.val k) := by
   obtain ⟨A,d,hd,hg⟩ := h.gate_osc (ht.1.trans hk)
   have hg' := osc_restrict ht.1.le hg
   obtain ⟨B,hB,hb⟩ := hD
   have ha := hg.nonneg
-  let T := (Fintype.card (Refocusing U k t) : ℝ) * R
+  let T := (Fintype.card (Refocusing U k t) : ℝ) * max R 0
   have hn : 0 ≤ T := by
     unfold T
     positivity

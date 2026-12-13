@@ -40,14 +40,14 @@ def Backward (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) (ht : t < k) : Prop
           ∫ u, ψ u * g u ∂lawAt U i.val (t+1)
 
 /-- Iterating the transition estimate costs exactly the read-path weights. -/
-theorem dyck_backward (h : Admissible U K) (hR : 0 ≤ R) (hk : k ≤ K) (ht : t < k) :
+theorem dyck_backward (h : Admissible U K) (hk : k ≤ K) (ht : t < k) :
     Backward U K R k t ht := by
   induction k with
   | zero => omega
   | succ k ih =>
     intro p
     rcases Nat.lt_succ_iff_lt_or_eq.mp ht with ht | he
-    · obtain ⟨V,d,l,S,H⟩ := (dyck_population h hR hk).steps k (Nat.lt_succ_self _)
+    · obtain ⟨V,d,l,S,H⟩ := (dyck_population h hk).steps k (Nat.lt_succ_self _)
       obtain ⟨B,hB,q,hq⟩ := ih (Nat.le_of_succ_le hk) ht (d*(p+1))
       let C₀ := kernelCost V S p + shiftCost V S l p * V
       have hp : ∀ i, IsProbabilityMeasure (laws U K R k i) :=

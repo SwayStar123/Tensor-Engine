@@ -1624,12 +1624,14 @@ formal/TensorEngine/Proofs/DyckTracking/Population.lean
 formal/TensorEngine/Proofs/DyckTracking/Probe.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
+formal/TensorEngine/Proofs/DyckTracking/Schedule.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Source.lean
 formal/TensorEngine/Proofs/DyckTracking/Support.lean
 formal/TensorEngine/Proofs/DyckTracking/Theorem.lean
 formal/TensorEngine/Proofs/DyckTracking/Tracking.lean
 formal/TensorEngine/Proofs/DyckTracking/Variance.lean
+formal/TensorEngine/Proofs/DyckTracking/Witness.lean
 formal/TensorEngine/Proofs/Elementwise.lean
 formal/TensorEngine/Proofs/ElementwiseBasic.lean
 formal/TensorEngine/Proofs/ElementwiseClaims.lean
@@ -4552,7 +4554,6 @@ tensor_engine/seeded.py
 tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
-tensor_engine/sinkhorn_defect.py
 tensor_engine/sinkhorn_moments.py
 tensor_engine/softmax_mehler.py
 tensor_engine/softmax_moments.py

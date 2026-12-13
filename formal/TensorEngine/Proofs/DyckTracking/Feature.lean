@@ -20,9 +20,9 @@ lemma span_pos (i : Region U K R) (k t) : 0 < span i k t :=
   add_pos_of_nonneg_of_pos (refocus_nonneg _ _ _ _) (floor_pos _ _)
 
 omit [DecidableEq C] in
-lemma span_bound (hk : k < K) (hR : 0 ≤ R) (t : ℕ) :
+lemma span_bound (hk : k < K) (t : ℕ) :
     ∃ B : ℝ, 1 ≤ B ∧ ∀ i : Region U K R, span i k t ≤ B := by
-  refine ⟨Fintype.card (Refocusing U k t) * R + 1,le_add_of_nonneg_left (by positivity),fun i => ?_⟩
+  refine ⟨Fintype.card (Refocusing U k t) * max R 0 + 1,le_add_of_nonneg_left (by positivity),fun i => ?_⟩
   exact add_le_add (refocus_upper i hk t) (floor_le _ _)
 
 lemma emp_square (x : Sample U K R k) (a : C) (f : Row k → ℝ) :

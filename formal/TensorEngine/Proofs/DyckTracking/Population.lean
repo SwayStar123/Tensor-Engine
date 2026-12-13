@@ -24,8 +24,8 @@ structure Population (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) : Prop where
   steins : ∀ j < k, ∀ t, U.Opp t j → SteinBound U K R j t
   steps : ∀ j < k, BoundedStep U K R j
 
-variable (h : Admissible U K) (hR : 0 ≤ R)
-include h hR
+variable (h : Admissible U K)
+include h
 
 private lemma bounded_step (hk : k < K) (hq : PivotBounds U K R k)
     (hd : ∀ t, U.Opp t k → SteinBound U K R k t) : BoundedStep U K R k := by
@@ -35,7 +35,7 @@ private lemma bounded_step (hk : k < K) (hq : PivotBounds U K R k)
     · refine ⟨0,1,le_rfl,fun i => ?_⟩
       rw [h.first_mean i.val hk he]
       exact ⟨measurable_const, le_rfl, fun j => by simp [transfer, he], fun u => by simp, fun _ _ _ _ _ => by simp⟩
-    · exact return_osc h hk (U.mem_partners.mp ht) (hd t (U.mem_partners.mp ht)) hR
+    · exact return_osc h hk (U.mem_partners.mp ht) (hd t (U.mem_partners.mp ht))
   obtain ⟨V,d,hn,ho⟩ := H
   obtain ⟨l,S,hl,_,hs,hb⟩ := hq
   have hzero (i : Region U K R) (hi : pivot U i.val k = 0) : meanAt U i.val k = 0 := by
@@ -71,7 +71,7 @@ theorem dyck_population (hk : k ≤ K) : Population U K R k := by
     have H := ih (Nat.le_of_succ_le hk)
     have hq := pivot_bounds h hk H.regular
     have hd (t) (ht : U.Opp t k) := relative_bound h hk ht H.cancel (H.pivots t ht.1)
-    have hs := bounded_step h hR hk hq hd
+    have hs := bounded_step h hk hq hd
     obtain ⟨_,_,_,_,ht⟩ := id hs
     have hp : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)

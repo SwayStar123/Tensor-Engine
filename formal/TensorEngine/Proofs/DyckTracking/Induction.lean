@@ -43,7 +43,7 @@ private lemma advance_all (H : Step U K R k t) (a : C) :
   · subst j
     exact live_opening H b h0
 
-theorem dyck_tracks (h : Admissible U K) (hR : 0 ≤ R) (hk : k ≤ K) : Tracks U K R k := by
+theorem dyck_tracks (h : Admissible U K) (hk : k ≤ K) : Tracks U K R k := by
   induction k with
   | zero => exact tracks_empty U K R
   | succ k ih =>
@@ -51,7 +51,7 @@ theorem dyck_tracks (h : Admissible U K) (hR : 0 ≤ R) (hk : k ≤ K) : Tracks 
       rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t,ht⟩
       · exact ⟨k,.inl ⟨rfl,he⟩⟩
       · exact ⟨t,.inr (U.mem_partners.mp ht)⟩
-    have H := advance_all (show Step U K R k t from ⟨h,ht,hk,hR,ih (Nat.le_of_succ_le hk)⟩)
+    have H := advance_all (show Step U K R k t from ⟨h,ht,hk,ih (Nat.le_of_succ_le hk)⟩)
     exact ⟨fun a => (H a).1,fun a => (H a).2.2,fun a => (H a).2.1⟩
 
 end TensorEngine.DyckTracking
