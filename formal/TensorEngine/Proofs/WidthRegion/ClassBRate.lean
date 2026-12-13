@@ -155,4 +155,100 @@ lemma fib_real {Kf Q ρ ν b : ℝ} (t Nf : ℕ) (hKf : 0 ≤ Kf) (hQ : 0 ≤ Q)
     _ ≤ Kf * Q ^ Nf * ν ^ (2 * (2 * t)) := mul_le_mul_of_nonneg_left h2 hA
     _ ≤ Kf * Q ^ Nf * b ^ (2 * (2 * t)) := mul_le_mul_of_nonneg_left h1 hA
 
+
+section
+variable {h v : ℝ → ℝ} {Ch Cv : ℝ} {ph pv : ℕ}
+
+/-- When 1 + γ is subpolynomial in ν = min(a, b), the class-b miss probability decays like ν^(-t). -/
+lemma classB_rate (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| ≤ Ch * (1 + |t| ^ ph))
+    (hv : ∀ t, |v t| ≤ Cv * (1 + |t| ^ pv)) (hv₀ : 0 < varCoeff h) {ε : ℝ} (hε : 0 < ε) {t : ℕ}
+    (ht : 1 ≤ t) :
+    ∃ (K : ℝ) (m N₀ : ℕ), 0 ≤ K ∧ ∀ a b : ℕ, N₀ ≤ min a b →
+      (1 + √((a : ℝ) / b)) ^ m ≤ ((min a b : ℕ) : ℝ) →
+      missB a b h v ε ≤ ENNReal.ofReal (K / ((min a b : ℕ) : ℝ) ^ t) := by
+  obtain ⟨c, Kf, hc, hKf0, hraw⟩ := classB_raw hhm hvm hh hv hv₀ hε (2 * t) (by omega)
+  have hCh := nonneg_of_growth hh
+  have hCv := nonneg_of_growth hv
+  set d := meanCoeff h with hd
+  set v₀ := varCoeff h with hv₀def
+  set Q : ℝ := 2 + |d| + v₀ with hQdef
+  have hQ : 0 ≤ Q := by positivity
+  set K₁ : ℝ := (4 * ((2 * t : ℕ) : ℝ)) ^ (2 * (2 * t)) * ((2 * (2 * Ch)) ^ (2 * (2 * t)) *
+    2 ^ ((ph + 1) * (2 * (2 * t))) * kap ((ph + 1) * (2 * (2 * t)))) with hK₁
+  set K₂ : ℝ := (4 * ((2 * t : ℕ) : ℝ)) ^ (2 * (2 * t)) * ((2 * (2 * Ch ^ 2)) ^ (2 * (2 * t)) *
+    2 ^ ((ph * 2) * (2 * (2 * t))) * kap ((ph * 2) * (2 * (2 * t)))) with hK₂
+  have hK₁0 : 0 ≤ K₁ := by
+    have := kap_nonneg ((ph + 1) * (2 * (2 * t)))
+    positivity
+  have hK₂0 : 0 ≤ K₂ := by
+    have := kap_nonneg ((ph * 2) * (2 * (2 * t)))
+    positivity
+  set Nf : ℕ := pv * (2 * (2 * (2 * t) + 1)) with hNf
+  set m : ℕ := 4 * (pv + 1) + Nf with hm
+  set A₀ : ℝ := 2 * Cv * kap pv * Q ^ pv with hA₀
+  have hA₀0 : 0 ≤ A₀ := by
+    have := kap_nonneg pv
+    positivity
+  refine ⟨(K₁ + K₂) / c ^ (2 * (2 * t)) + Kf * Q ^ Nf, m, max 2 ⌈64 * A₀ ^ 2 / ε ^ 2⌉₊, by positivity, ?_⟩
+  intro a b hN hρ
+  have hN2 : 2 ≤ min a b := (le_max_left _ _).trans hN
+  have hb2 : 2 ≤ b := hN2.trans (min_le_right _ _)
+  have ha0 : 0 < a := by have := min_le_left a b; omega
+  obtain ⟨n, rfl⟩ : ∃ n, b = n + 1 := ⟨b - 1, by omega⟩
+  have hn0 : 0 < n := by omega
+  set ν : ℝ := ((min a (n + 1) : ℕ) : ℝ) with hν
+  have hν2 : (2 : ℝ) ≤ ν := by exact_mod_cast hN2
+  have hν1 : (1 : ℝ) ≤ ν := by linarith
+  have hνa : ν ≤ (a : ℝ) := Nat.cast_le.2 (min_le_left _ _)
+  have hνb : ν ≤ ((n : ℝ) + 1) := by
+    have := Nat.cast_le (α := ℝ) |>.2 (min_le_right a (n + 1))
+    simpa using this
+  set γ : ℝ := √((a : ℝ) / ((n + 1 : ℕ) : ℝ)) with hγ
+  have hγ0 : 0 ≤ γ := Real.sqrt_nonneg _
+  set ρ : ℝ := 1 + γ with hρdef
+  have hρ1 : 1 ≤ ρ := by linarith
+  have hρm : ρ ^ m ≤ ν := hρ
+  have hρ4 : ρ ^ (4 * (pv + 1)) ≤ ν :=
+    (pow_le_pow_right₀ hρ1 (by omega)).trans hρm
+  have hρN : ρ ^ Nf ≤ ν := (pow_le_pow_right₀ hρ1 (by omega)).trans hρm
+  have hρ2p : ρ ^ (pv * 2) ≤ ν := (pow_le_pow_right₀ hρ1 (by omega)).trans hρm
+  have hθ : 0 < c / ρ ^ (pv + 1) := by positivity
+  -- the condition on the second moment
+  have hΨ : 2 * Cv * (Q * ρ) ^ pv * kap pv ≤ ε / 2 * ((n : ℝ) + 1) / 4 := by
+    have h1 : 2 * Cv * (Q * ρ) ^ pv * kap pv = A₀ * ρ ^ pv := by
+      rw [hA₀, mul_pow]
+      ring
+    rw [h1]
+    have hsq : (A₀ * ρ ^ pv) ^ 2 ≤ (ε * ν / 8) ^ 2 := by
+      have hN64 : 64 * A₀ ^ 2 / ε ^ 2 ≤ ν := by
+        have h2 : (⌈64 * A₀ ^ 2 / ε ^ 2⌉₊ : ℝ) ≤ min a (n + 1) := by
+          exact_mod_cast (le_max_right _ _).trans hN
+        exact (Nat.le_ceil _).trans h2
+      have h3 : 64 * A₀ ^ 2 ≤ ε ^ 2 * ν := by
+        rw [div_le_iff₀ (by positivity)] at hN64
+        linarith
+      calc (A₀ * ρ ^ pv) ^ 2 = A₀ ^ 2 * ρ ^ (pv * 2) := by rw [mul_pow, ← pow_mul]
+        _ ≤ A₀ ^ 2 * ν := mul_le_mul_of_nonneg_left hρ2p (by positivity)
+        _ ≤ (ε * ν / 8) ^ 2 := by nlinarith [sq_nonneg ν]
+    have h4 : A₀ * ρ ^ pv ≤ ε * ν / 8 :=
+      (pow_le_pow_iff_left₀ (by positivity) (by positivity) (by norm_num : (2 : ℕ) ≠ 0)).1 hsq
+    have : ε * ν / 8 ≤ ε / 2 * ((n : ℝ) + 1) / 4 := by nlinarith
+    linarith
+  have hmain := hraw a n ha0 hn0 (c / ρ ^ (pv + 1)) (Q * ρ) hθ le_rfl le_rfl hΨ
+  refine hmain.trans ?_
+  have hT1 := tail_real (K := K₁) (c := c) (ρ := ρ) (ν := ν) (a := (a : ℝ)) t pv hK₁0 hc hρ1 hν1 hρ4 hνa
+  have hT2 := tail_real (K := K₂) (c := c) (ρ := ρ) (ν := ν) (a := (a : ℝ)) t pv hK₂0 hc hρ1 hν1 hρ4 hνa
+  have hT3 := fib_real (Kf := Kf) (Q := Q) (ρ := ρ) (ν := ν) (b := (n : ℝ) + 1) t Nf hKf0 hQ hρ1 hν1 hρN hνb ht
+  have hn1 : (0 : ℝ) < (n : ℝ) + 1 := by positivity
+  have hnn1 : 0 ≤ K₁ / ((c / ρ ^ (pv + 1)) ^ (2 * (2 * t)) * (a : ℝ) ^ (2 * t)) := by positivity
+  have hnn2 : 0 ≤ K₂ / ((c / ρ ^ (pv + 1)) ^ (2 * (2 * t)) * (a : ℝ) ^ (2 * t)) := by positivity
+  have hnn3 : 0 ≤ Kf * (Q * ρ) ^ Nf / ((n : ℝ) + 1) ^ (2 * (2 * t)) := by positivity
+  rw [← ENNReal.ofReal_add hnn1 hnn2, ← ENNReal.ofReal_add (add_nonneg hnn1 hnn2) hnn3]
+  refine ENNReal.ofReal_le_ofReal ?_
+  calc _ ≤ K₁ / c ^ (2 * (2 * t)) / ν ^ t + K₂ / c ^ (2 * (2 * t)) / ν ^ t + Kf * Q ^ Nf / ν ^ t :=
+        add_le_add (add_le_add hT1 hT2) hT3
+    _ = _ := by ring
+
+end
+
 end TensorEngine.WidthRegion
