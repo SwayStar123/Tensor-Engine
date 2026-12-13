@@ -41,7 +41,7 @@ def _linear(rank: int):
     return of(op).defn(op)
 
 
-def _norm(dims: str = "ee", layout: bool | str = True, over: str = "e", axes: tuple | None = (3,), rank: int = 4,
+def _norm(dims: str = "ee", layout: bool | str = True, over: str = "e", axes: tuple | None = (3,), rank: int | None = 4,
           gain: str = "e"):
     """`Norm.defn` of a norm over dims ``over`` (letters of e, f) at executed ``axes`` of rank ``rank`` (None: the
     trailing dims) of an input of ``dims`` (laid out (batch, positions, *dims) if ``layout``, "split": with positions
@@ -52,7 +52,8 @@ def _norm(dims: str = "ee", layout: bool | str = True, over: str = "e", axes: tu
     x.layout = (("batch", g.seq, x.dims[0], g.seq, *x.dims[1:]) if layout == "split" else
                 ("batch", g.seq, *x.dims) if layout else None)
     extents = tuple(named[c] for c in over)
-    reduction = Reduction.of(g, extents, "n", None if axes is None else (axes, rank))
+    executed, trailing_rank = (None, rank) if axes is None else ((axes, rank), None)
+    reduction = Reduction.of(g, extents, "n", executed, rank=trailing_rank)
     op = g.norm(x, "n", over=reduction, gain_dims=(x.dims[-1],)).producer
     op.param.out_dims = (named[gain],)
     return of(op).defn(op)
@@ -76,7 +77,8 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           "tensor_engine.defn.counts:forward_sums.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
-          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ef", "split", "f", None)]),
+          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ef", "split", "f", None, None),
+                                                       ("ef", "split", "f", None, 4)]),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many
           # dims, place no features
           "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),

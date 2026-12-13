@@ -229,8 +229,10 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     refuses."""
     features, layout = term.features(x.dims), x.physical_layout
     rank = reduction.rank if reduction.axes is not None else None
-    if rank is None:
-        rank = len(x.dims) + 2 if layout is None else len(layout)
+    if rank is None and layout is None:
+        rank = len(x.dims) + 2
+    elif rank is None:      # trailing dims of a laid-out tensor: the recorded rank where the layout fits it
+        rank = reduction.rank if reduction.rank is not None and _fits(layout, reduction.rank) else len(layout)
     axes = reduction.executed(rank)
     scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
@@ -252,9 +254,12 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         generic = term.laid_out(x, features, b)         # one position run absorbs the axes the layout leaves
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
             order = generic
-        elif reduction.rank != rank:
+        elif reduction.rank is None:
             raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "
                              "reduction (which of them the tensor keeps is unknown)")
+        elif reduction.rank != rank:
+            raise ValueError(f"{name}: the executed rank {reduction.rank} of the reduction does not fit the layout "
+                             f"{layout}")
     over = {}
     for e, a in zip(reduction.extents, axes):
         lab = entries[a]
@@ -267,20 +272,25 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     return order, tuple(over), entries
 
 
+def _fits(layout: tuple, rank: int) -> bool:
+    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default ``g.seq``
+    among them, which a module's tensor drops)."""
+    return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
+
+
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default ``g.seq`` among
     them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
-    the reduction's and the channel's named axes place them (a tensor of one position axis is the canonical one).
-    Refused where the record leaves the batch or the features unplaced."""
+    the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where the
+    named axes leave the batch or the features' placement undetermined."""
     layout = x.physical_layout
     if layout is not None:
-        fixed = [k for k, e in enumerate(layout) if not isinstance(e, (Dim, str)) and e in (1, ONE)]
-        dropped = len(layout) - rank
-        if dropped not in (0, len(fixed)):
+        if not _fits(layout, rank):
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
-        kept = tuple(e for k, e in enumerate(layout) if not (dropped and k in fixed))
+        kept = layout if len(layout) == rank else tuple(
+            e for e in layout if isinstance(e, (Dim, str)) or e not in (1, ONE))
         return term.laid_out(x, features, b, axis=position, layout=kept)
-    if reduction.axes is None or rank == len(features) + 2:        # the canonical (batch, positions, *dims)
+    if reduction.axes is None:
         return (b, position(1), *features)
     at = {}
     for e, a in zip(reduction.extents, axes):
