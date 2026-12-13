@@ -44,4 +44,10 @@ def Consistent : Prop := (∀ t a, Fs t a = Fform c T Fs Gs t a) ∧ (∀ t b, G
 
 end Pair
 
+/-- **The no-atom hypothesis**: e has no atom along the limit pre-activations h1*_r (r < T, read by h1_(r+1)) and
+    h2*_t (t ≤ T, read by δh2_t) of the ideal program of (Fs, Gs). -/
+def KinkFree (c : Cfg) (T : ℕ) (e : NonSmooth.PExpr 1) (Fs Gs : OuterFns) : Prop :=
+  (∀ r < T, e.NoKinkAtom (stdPi (K T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r]) ∧
+    ∀ t ≤ T, e.NoKinkAtom (stdPi (K T)) fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t]
+
 end TensorEngine.Programs.NormAdamExec
