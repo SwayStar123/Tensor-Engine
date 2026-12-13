@@ -2708,3 +2708,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
 - **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
+- **Sinkhorn first step from copied streams (2026-12-13, O17).** mHC's n identical streams leave the Sinkhorn logits only
+  the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
+  σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
+  transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
