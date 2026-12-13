@@ -151,6 +151,14 @@ theorem energy_sound (ht : 0 < t) (x : Term) (live : List Nat)
         (smul_ne_zero (Real.rpow_pos_of_pos ht _).ne' (hl i h.2)))
   contradiction
 
+/-- No opposition means every shared non-uniform atom, at one power, has same-sign
+    collected coefficients. -/
+theorem opposed_iff (a b : Term) : opposed a b = false ↔
+    ∀ p ∈ collect a, ∀ q ∈ collect b, p.1.1.uniform = false → p.1 = q.1 → 0 ≤ p.2 * q.2 := by
+  simp only [opposed, List.any_eq_false, Bool.not_eq_true, Prod.forall]
+  refine forall_congr' fun x => forall_congr' fun m => forall_congr' fun c => forall_congr' fun _ => ?_
+  cases hu : x.uniform <;> simp [List.any_eq_false, Prod.forall, Prod.ext_iff, not_lt]
+
 private theorem normalized (w : Ray) (x : Term) (p : Rat) {t : ℝ} (ht : 0 < t) :
     eval a w x p t = (t ^ (p : ℝ))⁻¹ • value a w x t := by
   induction x generalizing p with

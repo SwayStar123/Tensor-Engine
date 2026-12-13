@@ -29,11 +29,17 @@ def term : Nat → Parser Term
     | _ => throw "unknown lineage term"
 
 def run : Parser String := do
-  if (← token) == "lineage.energy" then
+  let verb ← token
+  if verb == "lineage.energy" then
     let live ← ids
     let t ← term (← get).length
     if !(← get).isEmpty then throw "trailing lineage"
     return toString (energy t live)
+  if verb == "lineage.opposed" then
+    let a ← term (← get).length
+    let b ← term (← get).length
+    if !(← get).isEmpty then throw "trailing lineage"
+    return toString (opposed a b)
   let write ← flag
   let size ← mono
   let fixed ← nat

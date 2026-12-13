@@ -625,10 +625,8 @@ def entry(op, decl):
 
 
 def _unopposed(op):
-    """Exclude sums with opposite copies of one affine source (including x + (-x))."""
-    from .affine_lineage import terms
-    a, b = (terms(t, lambda _: False) for t in op.inputs)
-    return not any(t.source is not None and c * b.get(t, 0) < 0 for t, c in a.items())
+    from .affine_lineage import opposed
+    return not opposed(op)
 
 
 def _form(op, decl, spans):

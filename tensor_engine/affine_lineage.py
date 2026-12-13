@@ -45,50 +45,30 @@ def _live_source(t, d, base):
     return _positive_base(initial) and rule.keeps_energy(updates[0], initial, copies_at_init(d.graph, zero))
 
 
-def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
-    """Pull coordinate maps to the leaves: pointwise functions commute with reindexing."""
-    from .entrywise_cones import scalar_cone_op
-    from .own_rows import own_rows, unit_rescales
-    from .primitives import of
-    from .primitives.base import declared_base
-    rows = measurable.rows(d)
-    ids, maps = {stream: 1}, {}
-    live = {0}  # the uniform unit
-    budget = 512  # bound expansion on shared DAGs; an opaque leaf has no size
+def _walk(x, leaf, *, zero, rescales, stream=None, bends=False):
+    """Pull coordinate maps to the leaves: pointwise functions commute with reindexing.
 
-    def source(t, path, *, opaque=False):
-        original = held = coordinates.source(t.name, t.dims)
-        for op in path:
-            held = of(op).held_coordinates(op, held)
-            if held is None:
-                break
-        coord = 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
-        key = ids.setdefault(t, len(ids) + 1)
-        if opaque or (t is not stream and any(unit_rescales(op, own) for op in d.graph.upstream_ops((t,)))):
-            return core.lineage_opaque(key, coord)
-        if energy and _live_source(t, d, declared_base(t, d.graph)):
-            live.add(key)
-        parity = rows.facts.parity[t.name]
-        orth = bool(parity.odd) if stream is None else provenance.odd_product(parity, rows.facts.parity[stream.name])
-        base = declared_base(t) if fixed and not coord and t.dims == x.dims else None
-        white = base is not None and bool(over) and set(over) <= base.centred
-        return core.lineage_source(key, coord, d.forward[t.name], orth or white, white)
+    ``leaf(t, path, opaque)`` builds a source; ``rescales(op)`` marks a unit-gauge rescaling.
+    """
+    from .entrywise_cones import scalar_cone_op
+    from .primitives import of
+    budget = 512  # bound expansion on shared DAGs; an opaque leaf has no size
 
     def read(t, path=(), whole=True):
         nonlocal budget
         budget -= 1
         op = t.producer
-        if rows.zeros[t.name]:
+        if zero(t):
             return None
         if budget < 0:
-            return source(t, path, opaque=True)
+            return leaf(t, path, True)
         if t is stream or op is None:
-            return source(t, path)
+            return leaf(t, path, False)
         p = of(op)
         # Unit gauge can rescale a whole homogeneous output, never a summand
         # whose relative coefficient the checker would use for cancellation.
-        if p.stream_role is not None or not whole and unit_rescales(op, own):
-            return source(t, path)
+        if p.stream_role is not None or not whole and rescales(op):
+            return leaf(t, path, False)
         if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return read(op.inputs[0], path, whole)
         if multiplier := p.scalar_multiplier(op):
@@ -105,20 +85,69 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
                         part = core.lineage_mul(c, ONE, term)
                         result = part if result is None else core.lineage_add(result, part)
                 return result
-            if stream is None and (branch := p.half_line_term(op)):
+            if bends and (branch := p.half_line_term(op)):
                 term = read(op.inputs[0], path, whole)
                 return core.lineage_bend(branch, term) if term else None
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
             arg = op.inputs[0]
             if p.held_coordinates(op, coordinates.source(arg.name, arg.dims)) is not None:
                 return read(arg, (op, *path), whole)
-        return source(t, path)
+        return leaf(t, path, False)
+
+    return read(x)
+
+
+def _held(t, path, maps):
+    """Index of the tensor's coordinate map after ``path`` (0: unchanged)."""
+    from .primitives import of
+    original = held = coordinates.source(t.name, t.dims)
+    for op in path:
+        held = of(op).held_coordinates(op, held)
+        if held is None:
+            break
+    return 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
+
+
+def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
+    from .own_rows import own_rows, unit_rescales
+    from .primitives.base import declared_base
+    rows = measurable.rows(d)
+    ids, maps = {stream: 1}, {}
+    live = {0}  # the uniform unit
+
+    def leaf(t, path, opaque):
+        coord = _held(t, path, maps)
+        key = ids.setdefault(t, len(ids) + 1)
+        if opaque or (t is not stream and any(unit_rescales(op, own) for op in d.graph.upstream_ops((t,)))):
+            return core.lineage_opaque(key, coord)
+        if energy and _live_source(t, d, declared_base(t, d.graph)):
+            live.add(key)
+        parity = rows.facts.parity[t.name]
+        orth = bool(parity.odd) if stream is None else provenance.odd_product(parity, rows.facts.parity[stream.name])
+        base = declared_base(t) if fixed and not coord and t.dims == x.dims else None
+        white = base is not None and bool(over) and set(over) <= base.centred
+        return core.lineage_source(key, coord, d.forward[t.name], orth or white, white)
 
     with provenance.scoped():
         own = provenance.cached(("lineage own rows",), d.graph,
                                 lambda: own_rows(d.graph, provenance.init_provenance(d.graph)))
-        term = read(x)
+        term = _walk(x, leaf, zero=lambda t: rows.zeros[t.name], stream=stream, bends=stream is None,
+                     rescales=lambda op: unit_rescales(op, own))
     return term, live
+
+
+def opposed(op) -> bool:
+    """A summing op's inputs hold opposite copies of one affine source, ``x + (-x)`` included."""
+    ids, maps = {}, {}
+
+    def leaf(t, path, opaque):
+        key = ids.setdefault(t, len(ids) + 1)
+        coord = _held(t, path, maps)
+        return core.lineage_opaque(key, coord) if opaque else core.lineage_source(key, coord, ONE, False)
+
+    with provenance.scoped():
+        a, b = (_walk(t, leaf, zero=lambda _: False, rescales=lambda _: False) for t in op.inputs)
+    return a is not None and b is not None and core.lineage_opposed(a, b)
 
 
 def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):

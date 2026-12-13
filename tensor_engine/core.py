@@ -422,6 +422,12 @@ def lineage_energy(term: str, live: Collection[int]) -> bool:
     return _truth(ask(f"lineage.energy {len(live)} {keys} {term}"))
 
 
+@verified(lambda a, b: True)
+def lineage_opposed(a: str, b: str) -> bool:
+    """Some non-uniform atom has opposite-sign collected coefficients at one power in the two terms."""
+    return _truth(ask(f"lineage.opposed {a} {b}"))
+
+
 def lineage_mul(c: Fraction, power: Mono, term: str) -> str:
     return f"* {_fraction(c)} {_mono(power)} {term}"
 
@@ -728,7 +734,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ",
-                            "lineage ", "lineage.energy ", "exclusion ", "lag ")):
+                            "lineage ", "lineage.energy ", "lineage.opposed ", "exclusion ", "lag ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

@@ -53,6 +53,7 @@ def proved : List (String × List String) :=
    ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_ok_iff"]),
    ("lineage", ["TensorEngine.Core.Lineage.refute_sound"]),
    ("lineage.energy", ["TensorEngine.Core.Lineage.energy_sound"]),
+   ("lineage.opposed", ["TensorEngine.Core.Lineage.opposed_iff"]),
    ("lag", ["TensorEngine.Core.Lag.check_sound", "TensorEngine.Core.Lag.energy_eq"]),
    ("time.dominant", time ["Program.dominant_sound"]),
    ("time.schedule", time ["Program.schedule_class", "Program.schedule_guards", "Program.schedule_certified",
@@ -85,7 +86,7 @@ def query (request : String) : Except String String :=
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
     | some "exclusion" => ExclusionApi.run.run' tokens
-    | some "lineage" | some "lineage.energy" => LineageApi.run.run' tokens
+    | some "lineage" | some "lineage.energy" | some "lineage.opposed" => LineageApi.run.run' tokens
     | some "lag" => LagApi.run.run' tokens
     | some "proved" => if tokens.length == 1
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
