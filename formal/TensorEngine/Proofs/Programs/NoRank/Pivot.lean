@@ -111,7 +111,7 @@ lemma empPivot_cvp (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ} (hu : u ≤
     (fun n Ws => GenX.empGram (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n u Ws))
     (GenX.gramG mat tr σ φ u (GenX.thetaStarG mat tr σ φ ψ K u)) (empGram_cvp mat tr σ hφ hψ hu hB) u
     (fun v hv hc => ?_) u
-  rw [cholRec_congr (cls mat tr) v (fun c d hc hd => GenX.gramGM_stage mat tr σ hφ hv.le hc hd) v]
+  rw [GenX.chol_stage mat tr σ ψ hφ hv]
   simp only [GenX.empPivot_stage mat tr σ φ ψ hv.le]
   exact hOK v hv hc
 

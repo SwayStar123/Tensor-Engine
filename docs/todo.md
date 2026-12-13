@@ -71,8 +71,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Rectangular forward programs (`VardimRate/Forward.sampleFactor_tendsto_of`): not necessary, not done; needs the
       master theorem on rectangular designs.
     - `NoRank.close_of_momBdd` stays on `frozen_close_upto`: the `RankFree.transfer_prefix` route adds lines.
-  - Adam pivots: migrate the `pTh` / `pPiv` forks in `AdamBatch`, `NormAdam` and `Programs/Adam` Pivots onto
-    `AdamNet/Piv.lean`.
+  - Adam pivots: the stage / slope / row-update lemmas are shared (`GenX/PivotRow.lean`). Open: the family `pTh` /
+    `pPiv` onto `AdamNet/Piv.lean`, which needs the pivot objects generalised over outer functions (Fs Gs), not just
+    `Ostar`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
@@ -744,8 +745,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     fuzz 34's first-block zero.
   - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
     DeepSeek-V4.1 is in the class; ten of its coefficients (four hyper-connection fn weights, both collapses) keep it.
-    B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
-    at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
+    `power_direction_bound`: Shampoo's boundary b1 = b2^e at e < 1/2 is bounded on paper and refused (prove it), and
+    the refusal of b2^(1/2) <= b1 at e > 1/2 lacks an unboundedness proof against the smallest gradient.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
