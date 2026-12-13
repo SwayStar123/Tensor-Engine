@@ -96,8 +96,10 @@ private lemma indep_first_perp (hb : 0 < b) :
   have hs : (√(b : ℝ)) ^ 2 = b := Real.sq_sqrt (Nat.cast_nonneg b)
   have h := indepFun_linear (rowSumMat a b).mulVecLin (rowPerpMat a b).mulVecLin fun i q => by
     simp only [coefOf_mulVecLin, rowSumMat, rowPerpMat, Matrix.of_apply]
-    rw [Fintype.sum_prod_type]
-    sorry
+    rw [Fintype.sum_prod_type, Finset.sum_eq_single i (fun k _ hk => by simp [hk]) (by simp)]
+    by_cases hi : i = q.1
+    · simp [hi, Prod.ext_iff, Finset.sum_sub_distrib, ← Finset.mul_sum, hb.ne']
+    · simp [hi, Prod.ext_iff]
   rw [funext rowSumMat_apply, funext rowPerpMat_apply] at h
   exact h
 
