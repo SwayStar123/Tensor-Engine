@@ -67,12 +67,15 @@ lemma Usage.pathTerm_eq_zero (n : PosProfile C) (t : ℕ) :
     ∀ L v, v < L → U.pathTerm n t L v = 0 := by
   intro L
   induction L with
-  | zero => intro v hv; omega
+  | zero =>
+    intro v hv
+    omega
   | succ L ih =>
     intro v hv
     refine sum_eq_zero fun r hr => ?_
     have hrv := mem_range.1 (mem_filter.1 hr).1
-    rw [sum_eq_zero fun w hw => ih w (by have := (U.causal r w hw).1; omega), mul_zero]
+    rw [sum_eq_zero fun w hw => ih w ((U.causal r w hw).1.trans (hrv.trans_le (Nat.lt_succ_iff.1 hv))),
+      mul_zero]
 
 lemma Usage.pathWeight_rec (n : PosProfile C) (t v : ℕ) :
     U.pathWeight n t v = (if v = t then 1 else 0) +

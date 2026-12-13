@@ -88,7 +88,8 @@ lemma Usage.Pivot.reads_sim (h : U.Pivot u B) (c : ℕ → ℝ) {k k₀ s : ℕ}
     rcases hs with ⟨_, hm⟩ | hs
     · exact ⟨s, h.sim_refl s, h.reads_le k hkB hm⟩
     · split_ifs at hs with hu
-      · exact absurd (h.earlier k hkB) (by have := (U.causal k u hu).1; omega)
+      · have hlt := (U.causal k u hu).1
+        exact absurd (h.earlier k hkB) (by omega)
       · simp at hs
 
 /-- A derivation of the eliminated usage is matched by one of the original through the pivot, with
