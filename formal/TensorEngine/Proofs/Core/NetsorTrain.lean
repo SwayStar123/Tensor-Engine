@@ -1041,4 +1041,151 @@ theorem train_converge (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) {
   rw [hf]
   exact h
 
+/-- What `compile` recorded, at the final state: every op's `Done`, and every op with a backward row its `BwdInstr`. -/
+theorem compile_ctx (hc : compile c = .ok p) : ∃ s : State, p = { s.prog with rows := rowsOf s } ∧
+    (∀ j g, c.ops[j]? = some g → Done c j s g) ∧ ∀ g ∈ c.ops, ∀ d, s.bw.lookup g.out = some d → BwdInstr c s g := by
+  obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
+  have hi0 := hB (Wts.zero 0)
+  refine ⟨s, hp, fun j g hj => ?_, fun g hg d hd => ?_⟩
+  · exact (hf.done j g (List.getElem?_eq_some_iff.1 hj).1 hj).mono hi0.le fun h => by rw [hi0.fw]; exact h
+  · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hg
+    obtain ⟨j', hj', hjo⟩ := hi0.keys2 g.out d (lookup_mem hd)
+    have hjj : j' = j := out_inj hnd hjo (k := j) (by simp [hj])
+    rw [hjj] at hj'
+    exact hi0.trs g (List.mem_iff_getElem?.2 ⟨j, by simp [List.getElem?_drop, List.getElem?_take, hj', hj]⟩)
+
+/-- **The SGD step is the gradient step of the network `compile_sound` describes.** For op `g` of parameter `q` on
+    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): a square linear op's entry is `s` times the
+    cotangent row of `g.out` at `i` times the row of `t` at `j`; an input layer's or Gaussian bias's (which has a
+    backward row) is `s` times the cotangent row of `g.out` at `i`; the readout's row `r` entry is `s` times
+    ℓ′_r(κy) times the row of `t` at `i`; entries owned by no parameter are `0`. -/
+theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (θ : Idx (p.matrices μ) n → ℝ)
+    {g : GOp} (hg : g ∈ c.ops) {q t : String} (hq : g.param = some q) (hins : g.ins = [t]) :
+    (Protocol.str g.fields "kind" "" = "linear" → size c g "pin" = .ok 1 → size c g "pout" = .ok 1 →
+      (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
+      ∀ (hm : p.mats.idxOf q < p.matrices μ) (a b : Fin n),
+        p.delta μ θ (⟨p.mats.idxOf q, hm⟩, a, b) =
+          μ.stepAt n (p.params.idxOf q) * p.val μ θ g.out true a * p.val μ θ t false b) ∧
+    ((Protocol.str g.fields "kind" "" = "linear" ∧ size c g "pin" = .ok 0 ∧ size c g "pout" = .ok 1 ∨
+        Protocol.str g.fields "kind" "" = "bias" ∧ Protocol.str g.fields "law" "-" = "gaussian") →
+      (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
+      ∀ (hm : p.mats.length + p.vecs.idxOf q < p.matrices μ) (a b : Fin n),
+        p.delta μ θ (⟨p.mats.length + p.vecs.idxOf q, hm⟩, a, b) =
+          μ.stepAt n (p.params.idxOf q) * p.val μ θ g.out true a) ∧
+    (Protocol.str g.fields "kind" "" = "linear" → size c g "pin" = .ok 1 → size c g "pout" = .ok 0 →
+      ∀ (r : Fin μ.dOut) (hm : p.mats.length + p.vecs.length + r < p.matrices μ) (a b : Fin n),
+        p.delta μ θ (⟨p.mats.length + p.vecs.length + r, hm⟩, a, b) = μ.stepAt n (p.params.idxOf q) *
+          μ.loss (fun r' => μ.κ (p.params.idxOf q) * p.out μ θ r') r * p.val μ θ t false a) ∧
+    ∀ x : Idx (p.matrices μ) n, p.mats.length + p.vecs.length + μ.dOut ≤ x.1.val → p.delta μ θ x = 0 := by
+  obtain ⟨s, hp, hdone, hbwd⟩ := compile_ctx hc
+  have hr : p.rows = rowsOf s := by rw [hp]
+  have hpar : p.params = s.prog.params := by rw [hp]
+  have hma : p.mats = s.prog.mats := by rw [hp]
+  have hvec : p.vecs = s.prog.vecs := by rw [hp]
+  have hins' : p.instrs = s.prog.instrs := by rw [hp]
+  have hvo : p.vecOut = s.prog.vecOut := by rw [hp]
+  have hsc : p.scale = s.prog.scale := by rw [hp]
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hg
+  have hd := hdone j g hj
+  refine ⟨fun hkind hpin hpout hrow hm a b => ?_, fun hkind hrow hm a b => ?_, fun hkind hpin hpout r hm a b => ?_,
+    fun x hx => ?_⟩
+  · have hbw := (Prog.rows_any_bw p s hr g.out).symm.trans hrow
+    obtain ⟨d, hdl⟩ := Option.isSome_iff_exists.1 hbw
+    obtain ⟨hmq, hpq, k', hk'⟩ := hbwd g hg d hdl q d hq hkind hpin hdl
+    cases hd with
+    | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
+      rename_i q' t' e k
+      obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
+      obtain rfl : t' = t := (List.cons.inj (h2.symm.trans hins)).1
+      have hfl : p.instrs[k]? = some (Instr.mk (p.mats.idxOf q') false (p.params.idxOf q') e) := by
+        rw [hins', hma, hpar]
+        exact h12
+      have hbl : p.instrs[k']? = some (Instr.mk (p.mats.idxOf q') true (p.params.idxOf q') d) := by
+        rw [hins', hma, hpar]
+        exact hk'
+      have hu1 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hfl).1) hfl
+      have hu2 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hbl).1) hbl
+      rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 (by rw [hma]; exact hmq)) a b]
+      simp only [hu1, hu2, Prog.val_eq p μ θ s hr, ite_true, Bool.false_eq_true, ite_false, hdl, h8]
+    | act h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
+    | biasOut h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
+    | biasZero h1 h2 h3 => exact absurd (h3.symm.trans hkind) (by decide)
+    | biasDrawn h1 h2 h3 => exact absurd (h3.symm.trans hkind) (by decide)
+    | input h1 h2 h3 h4 => exact absurd (h4.symm.trans hpin) (by simp)
+    | readout h =>
+      obtain ⟨-, -, -, -, -, -, -, h5, -⟩ := h
+      exact absurd (h5.symm.trans hpout) (by simp)
+  · have hbw := (Prog.rows_any_bw p s hr g.out).symm.trans hrow
+    obtain ⟨hqv, hvo'⟩ : q ∈ s.prog.vecs ∧ s.prog.vecOut.lookup q = some g.out := by
+      cases hd with
+      | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
+        rename_i q' t'
+        obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
+        exact ⟨h9, h11⟩
+      | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
+        rename_i q' t' e
+        obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
+        exact ⟨h8, h11⟩
+      | act h1 h2 =>
+        rcases hkind with ⟨k1, -⟩ | ⟨k1, -⟩ <;> exact absurd (h2.symm.trans k1) (by decide)
+      | biasOut h1 h2 h3 h4 =>
+        rcases hkind with ⟨k1, -⟩ | ⟨-, k2⟩
+        · exact absurd (h2.symm.trans k1) (by decide)
+        · exact absurd (h4.symm.trans k2) (by decide)
+      | biasZero h1 h2 h3 h4 =>
+        rcases hkind with ⟨k1, -⟩ | ⟨-, k2⟩
+        · exact absurd (h3.symm.trans k1) (by decide)
+        · exact absurd (h4.symm.trans k2) (by decide)
+      | square h1 h2 h3 h4 =>
+        rcases hkind with ⟨-, k2, -⟩ | ⟨k1, -⟩
+        · exact absurd (h4.symm.trans k2) (by simp)
+        · exact absurd (h3.symm.trans k1) (by decide)
+      | readout h =>
+        obtain ⟨-, -, -, -, -, h3, -, h5, -⟩ := h
+        rcases hkind with ⟨-, -, k3⟩ | ⟨k1, -⟩
+        · exact absurd (h5.symm.trans k3) (by simp)
+        · exact absurd (h3.symm.trans k1) (by decide)
+    have hqv' : q ∈ p.vecs := by rw [hvec]; exact hqv
+    have hlt : p.vecs.idxOf q < p.vecs.length := List.idxOf_lt_length_iff.2 hqv'
+    have hfs : (p.rows.find? fun r => r.backward && r.tensor == g.out).isSome = true := by
+      rw [List.find?_isSome]
+      obtain ⟨r, hr, h⟩ := List.any_eq_true.1 hrow
+      exact ⟨r, hr, by simpa [Bool.and_comm] using h⟩
+    obtain ⟨r0, hr0⟩ := Option.isSome_iff_exists.1 hfs
+    have hfe : (p.rows.find? fun r : Row => r.tensor == g.out && r.backward == true) = some r0 := by
+      rw [← hr0]
+      congr 1
+      funext r
+      simp [Bool.and_comm]
+    have hvg : p.vecGrad (p.vecs.idxOf q) = some (p.params.idxOf q, r0.expr) := by
+      simp [Prog.vecGrad, List.getElem?_idxOf hqv', show p.vecOut.lookup q = some g.out by rw [hvo]; exact hvo', hr0]
+    unfold Prog.delta
+    dsimp only
+    rw [dif_neg (by omega), dif_pos (by omega)]
+    simp only [Nat.add_sub_cancel_left, hvg]
+    simp only [Prog.val, hfe]
+    rfl
+  · cases hd with
+    | readout h =>
+      obtain ⟨q', t', e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := h
+      obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
+      obtain rfl : t' = t := (List.cons.inj (h2.symm.trans hins)).1
+      have hsc' : p.scale = p.params.idxOf q' := by rw [hsc, hpar, h13]
+      have hro : p.readout = e := by rw [hp]; exact h11
+      unfold Prog.delta
+      dsimp only
+      rw [dif_neg (by omega), dif_neg (by omega), dif_pos (by omega)]
+      simp only [Prog.val_eq p μ θ s hr, ite_true, Bool.false_eq_true, ite_false, h8, hsc', hro]
+      have hrr : (⟨p.mats.length + p.vecs.length + r - p.mats.length - p.vecs.length, by omega⟩ : Fin μ.dOut) = r :=
+        Fin.ext (by simp only; omega)
+      rw [hrr]
+    | act h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
+    | biasOut h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
+    | biasZero h1 h2 h3 => exact absurd (h3.symm.trans hkind) (by decide)
+    | biasDrawn h1 h2 h3 => exact absurd (h3.symm.trans hkind) (by decide)
+    | input h1 h2 h3 h4 => exact absurd (h4.symm.trans hpin) (by simp)
+    | square h1 h2 h3 h4 h5 => exact absurd (h5.symm.trans hpout) (by simp)
+  · unfold Prog.delta
+    rw [dif_neg (by omega), dif_neg (by omega), dif_neg (by omega)]
+
 end TensorEngine.Core.Netsor
