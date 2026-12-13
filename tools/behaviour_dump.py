@@ -351,7 +351,7 @@ RULE_RECORD = {
                      _verification),
     "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
     "memory_class": (_same, _same),
-    "status": (lambda status: status.value, lambda value: _status(value)),     # execution skips unreached rules
+    "status": (lambda status: status.value, _status),     # execution skips unreached rules
 }
 
 
