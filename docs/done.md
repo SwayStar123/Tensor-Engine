@@ -2717,3 +2717,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Master theorem on compiled programs (2026-12-13, O34 stage 1).** `Core/Netsor.lean` compiles a certificate's
+  bound graph at x* into a NETSOR program (square Gaussian/zero-init layers, relu/tanh/silu, μP gauges; refuses the
+  rest). `compile_sound` ties every op, the loss inputs and every gradient row to `Ops/`; `rows_converge` gives each
+  row's limit under `pivots` and no relu kink. Not yet read by the checker.
