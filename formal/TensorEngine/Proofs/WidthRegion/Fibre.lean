@@ -161,16 +161,17 @@ lemma abs_psi_le (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) 
     (Limits.integrable_one_add_abs_pow p 1).const_mul _
   have hfm : Measurable fun t : ℝ => v (M + √V * t) :=
     hvm.comp (measurable_const.add (measurable_const.mul measurable_id))
+  have hpt (t : ℝ) : |v (M + √V * t)| ≤ 2 * C * R ^ p * (1 + |t|) ^ p := by
+    refine (poly_pointwise hv hC M (√V) t (Real.sqrt_nonneg _)).trans ?_
+    have h1 : (1 + |M| + √V) ^ p ≤ R ^ p := pow_le_pow_left₀ (by positivity) hR p
+    have h2 : 0 ≤ (1 + |t|) ^ p := by positivity
+    have h3 : 0 ≤ 2 * C := by positivity
+    gcongr
   calc |∫ t, v (M + √V * t) ∂gaussianReal 0 1| ≤ ∫ t, |v (M + √V * t)| ∂gaussianReal 0 1 :=
         abs_integral_le_integral_abs
-    _ ≤ ∫ t, 2 * C * R ^ p * (1 + |t|) ^ p ∂gaussianReal 0 1 := by
-        refine integral_mono_of_nonneg (Filter.Eventually.of_forall fun t => abs_nonneg _) hint
-          (Filter.Eventually.of_forall fun t => ?_)
-        refine (poly_pointwise hv hC M (√V) t (Real.sqrt_nonneg _)).trans ?_
-        have : (1 + |M| + √V) ^ p ≤ R ^ p := pow_le_pow_left₀ (by positivity) hR p
-        have h2 : 0 ≤ (1 + |t|) ^ p := by positivity
-        have h3 : 0 ≤ 2 * C := by positivity
-        calc 2 * C * (1 + |M| + √V) ^ p * (1 + |t|) ^ p ≤ 2 * C * R ^ p * (1 + |t|) ^ p := by gcongr
+    _ ≤ ∫ t, 2 * C * R ^ p * (1 + |t|) ^ p ∂gaussianReal 0 1 :=
+        integral_mono_of_nonneg (Filter.Eventually.of_forall fun t => abs_nonneg _) hint
+          (Filter.Eventually.of_forall hpt)
     _ = _ := by rw [integral_const_mul]; rfl
 
 end
