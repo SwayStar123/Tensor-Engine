@@ -1806,7 +1806,9 @@ formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Matrix.lean
 formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Sandwich.lean
 formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Witness.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
+formal/TensorEngine/Proofs/Gaussian/CameronMartin.lean
 formal/TensorEngine/Proofs/Gaussian/Defs.lean
+formal/TensorEngine/Proofs/Gaussian/ShiftLemma.lean
 formal/TensorEngine/Proofs/Gelu/Cdf.lean
 formal/TensorEngine/Proofs/Gelu/CdfSeries.lean
 formal/TensorEngine/Proofs/Gelu/Elementwise.lean
