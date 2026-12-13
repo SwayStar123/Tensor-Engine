@@ -1,6 +1,7 @@
 /- The init forward and backward passes of a certificate's bound graph, compiled at x* to a NETSOR⊤+ program (O34): square
    Gaussian matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`. -/
+   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`, and `NetsorPivots.lean` for the
+   master theorem's premises. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -245,5 +246,66 @@ where
     if !losses.all fun l => l == r || (c.ops[l]?).any (·.ins == [((c.ops[r]?).map (·.out)).getD ""]) then
       throw "a loss input other than the readout or its bias"
     backwardPass c r input
+
+/-- `e` reads no VJP. -/
+def Expr.vjpFree : Expr → Bool
+  | .vjp .. => false
+  | .act _ e => e.vjpFree
+  | .add a b | .mul a b => a.vjpFree && b.vjpFree
+  | _ => true
+
+/-- The leaf terms of a sum of G-vars below `b` and columns `c q * v i` (`q < np`, `i < nv`); none for anything else. -/
+def Expr.leaves (np nv b : Nat) : Expr → Option (List Expr)
+  | .g j => if j < b then some [.g j] else none
+  | .mul (.c q) (.v i) => if q < np && i < nv then some [.mul (.c q) (.v i)] else none
+  | .add x y => match x.leaves np nv b, y.leaves np nv b with
+    | some l, some m => some (l ++ m)
+    | _, _ => none
+  | _ => none
+
+/-- A leaf's identity: which G-var or which column. -/
+def Expr.key : Expr → Bool × Nat
+  | .g j => (false, j)
+  | .mul _ (.v i) => (true, i)
+  | _ => (false, 0)
+
+/-- `e` is a sum of pairwise distinct leaves (`Expr.leaves`): nondegenerate Gaussian for nonzero base constants. -/
+def Expr.gauss (np nv b : Nat) (e : Expr) : Bool :=
+  match e.leaves np nv b with
+  | some l => decide (l.map Expr.key).Nodup
+  | none => false
+
+/-- A Gaussian pre-activation, through at most one map. -/
+def Expr.pre (np nv b : Nat) : Expr → Bool
+  | .act _ e => e.gauss np nv b
+  | e => e.gauss np nv b
+
+/-- Every relu VJP in `e` reads a Gaussian pre-activation (`Expr.gauss`). -/
+def Expr.kinkFree (np nv b : Nat) : Expr → Bool
+  | .act _ e => e.kinkFree np nv b
+  | .vjp k dy x =>
+    dy.kinkFree np nv b && x.kinkFree np nv b && (match k with | .relu => x.gauss np nv b | _ => true)
+  | .add x y | .mul x y => x.kinkFree np nv b && y.kinkFree np nv b
+  | _ => true
+
+/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of `mats`, and `forward ≤ instrs.length`. -/
+def Prog.unshared (p : Prog) : Bool :=
+  decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
+  (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
+    decide (i.val < j.val → p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
+
+/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most one map. -/
+def Prog.gaussFwd (p : Prog) : Bool :=
+  (List.finRange p.instrs.length).all fun i =>
+    decide (p.forward ≤ i.val) ||
+      (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length i)
+
+/-- Includes `gaussFwd`; the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation (a forward
+    G-var or an initial-vector column, or a distinct-leaf sum of them). -/
+def Prog.kinkFree (p : Prog) : Bool :=
+  p.gaussFwd && p.readout.vjpFree &&
+  (List.finRange p.instrs.length).all
+    (fun i => p.instrs[i].input.kinkFree p.params.length p.vecs.length (min i p.forward)) &&
+  p.rows.all fun r => r.expr.kinkFree p.params.length p.vecs.length p.forward
 
 end TensorEngine.Core.Netsor
