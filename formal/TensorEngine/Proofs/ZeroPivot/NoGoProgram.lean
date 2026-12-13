@@ -15,8 +15,7 @@ open TensorEngine.Programs.Measurable (PolyBounded measurable_eg polyBounded_eg 
 /-- The gate: zero on the decoded sample, the first scalar elsewhere. -/
 def nogoGate (u t₀ t₁ : ℝ) : ℝ := if u ∈ decoded t₁ then 0 else t₀
 
-/-- Three independent matrices: two constant inputs read by the scalars, then a gated input
-`g(u₀; θ)`; the scalars average a function of column `c`. -/
+/-- Two constant-input columns, then a third matrix on the input `g(u₀; θ)`; the scalars read column `c`. -/
 def nogo (c : ℕ) (g : ℝ → ℝ → ℝ → ℝ) : Program 3 2 where
   mat := fun k => if k = 0 then 0 else if k = 1 then 1 else 2
   tr := fun _ => false
@@ -91,7 +90,8 @@ private lemma eg_snoc_lt {k s : ℕ} (hs : s < k) (u : Row k) (y : ℝ) :
     eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) s = eg u s := by
   simp [eg, hs, hs.trans (Nat.lt_succ_self k), Fin.snoc]
 
-private lemma nogo_pop_two_mean_aux (hc : c < 2) :
+/-- The first two population coordinates are centred. -/
+lemma nogo_pop_two_mean (hc : c < 2) :
     ∫ u, eg u c ∂((nogo c g).pop 2).law = 0 := by
   have hν : IsProbabilityMeasure (limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1) :=
     Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
@@ -116,10 +116,6 @@ private lemma nogo_pop_two_mean_aux (hc : c < 2) :
     rw [integral_fun_snd (fun y : ℝ => y)]
     simp only [probReal_univ, one_smul]
     exact integral_id_gaussianReal
-
-/-- The first two population coordinates are centred. -/
-lemma nogo_pop_two_mean (hc : c < 2) : ∫ u, eg u c ∂((nogo c g).pop 2).law = 0 :=
-  nogo_pop_two_mean_aux hc
 
 lemma nogo_theta_zero (hc : c < 2) : ((nogo c g).pop 2).θ 0 = 0 := by
   rw [population_instruction (P := nogo c g) (k := 2) (0 : Fin 2) rfl]

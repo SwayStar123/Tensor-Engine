@@ -62,7 +62,10 @@ lemma ae_column_entry_ne_zero {n : ℕ} (w : Fin 3) (i : Fin n) :
   have : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
   have h : ∀ᵐ y ∂gaussianReal 0 1, y ≠ 0 := by
     apply ae_iff.2
-    rw [show {y : ℝ | ¬ y ≠ 0} = {0} by ext y; simp, measure_singleton]
+    have hset : {y : ℝ | ¬ y ≠ 0} = {0} := by
+      ext y
+      simp
+    rw [hset, measure_singleton]
   rw [← gaussianColumn_coordinate_law w i] at h
   exact ae_of_ae_map ((measurable_pi_apply i).comp (measurable_gaussianColumn w)).aemeasurable h
 

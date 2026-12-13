@@ -107,7 +107,9 @@ lemma ae_run_withInput {Ω : Type u} [MeasurableSpace Ω] {k : ℕ}
     (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
     (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ) (hW : Coupled μ W) :
     ∀ᵐ w ∂μ, ∀ n, (P.withInput φ').run n k (W n w) = P.run n k (W n w) :=
-  ae_all_iff.2 fun n => ae_of_ae_map (hW.1 n).aemeasurable (by rw [hW.2 n]; exact hrun n)
+  ae_all_iff.2 fun n => ae_of_ae_map (hW.1 n).aemeasurable (by
+    rw [hW.2 n]
+    exact hrun n)
 
 lemma asLimit_withInput {k : ℕ}
     (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)

@@ -146,7 +146,9 @@ lemma nogoMinus_center : nogoMinus.center nogoTest = 0 := by
   have h := nogo_pop_three_last (c := 1) (g := nogoGate) (by omega) measurable_nogoGate nogoGate_zero
   unfold Program.center
   calc (∫ x, nogoTest (x, (nogoMinus.pop 3).θ) ∂(nogoMinus.pop 3).law) = ∫ _ : Row 3, (0 : ℝ) ∂(nogoMinus.pop 3).law :=
-        integral_congr_ae (by filter_upwards [h] with x hx; simp [nogoTest, hx])
+        integral_congr_ae (by
+          filter_upwards [h] with x hx
+          simp [nogoTest, hx])
     _ = 0 := integral_zero _ _
 
 lemma nogoMinus_stat {n : ℕ} (hn : 0 < n) :
