@@ -2551,8 +2551,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
 - **Undecided is not failed (2026-12-13).** `Decision.UNDECIDED` (product-scale budgets, Theorem 8's boundary
   avoidance) emits no `decided` line, so the statement stands; a FAILED (refuted) record still overrides it (plant).
-  A lower replay's upper-only and op-unattained claims must be shown attained (`Replayed.upperOn`), which refuses
-  attend's attained change (R0 todo). mlp strict 9 of 9.
+  A lower replay's upper-only and op-unattained claims and its passthrough rows must be shown attained
+  (`Replayed.upperOn`; plants: a re-selecting route, a crop), which refuses attend's attained change (R0 todo); a
+  premise refuted at its op gets no `stated` line there. mlp strict 9 of 9.
 - **Certificate premise bugs (2026-12-11, assumption-calculus §6/§7 stage 0).** The core reads gain helpers' claims
   (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
   <op>`; a parameter's set to its uses). New links: `propagation_split` → `SPLIT_DRAW_LAW` (restated for
