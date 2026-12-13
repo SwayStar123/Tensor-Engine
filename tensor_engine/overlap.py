@@ -24,6 +24,7 @@ class Role(Enum):
     ROWS = auto()       # each query's row normalised over its keys, positions and axes kept
     WEIGHTS = auto()    # an average's weights over (query, key) pairs
     VALUES = auto()     # the values it averages at the key positions, the weights' axes a prefix of theirs
+    SUM = auto()        # one addend of a plain sum, every input carried exactly at the output's positions and coordinates
 
 
 @dataclass(frozen=True)
@@ -79,7 +80,7 @@ def _fixed(t: Tensor) -> bool:
     return t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
 
 
-_LETTERS = {Role.SAME: "S", Role.LOOKUP: "L", Role.ROWS: "R", Role.WEIGHTS: "W", Role.VALUES: "V",
+_LETTERS = {Role.SAME: "S", Role.LOOKUP: "L", Role.ROWS: "R", Role.WEIGHTS: "W", Role.VALUES: "V", Role.SUM: "A",
             Role.NORM: "N", Role.QUERIES: "Q", Role.KEYS: "K", Role.MAP: "M"}
 
 

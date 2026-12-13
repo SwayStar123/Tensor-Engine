@@ -843,6 +843,50 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
+def _summed_attention() -> Graph:
+    """One pre-norm attention block over the normed sum of a token and a position lookup."""
+    g = Graph()
+    vocab, ctx, d = g.dim("vocab"), g.dim("ctx"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
+              g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@cache
+def _summed():
+    return certificate.emit(lambda: derive_for(_summed_attention(), ADAM))[1][0]
+
+
+@needs_core
+def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_checker_finds_their_scales_tied():
+    """`Overlap.gram`'s sum branch: the sum of a colliding and a never-colliding lookup reads the colliding one's
+    value (that of attention_block's lone lookup); an addend that is no accepted lookup leaves it undecided; the checker
+    refuses the read where x* gives the two tables different init scales (`Cert.untied`)."""
+    emitted, graph = _summed(), _summed_attention()
+    decided = lambda lines: core.overlaps("\n".join(lines))  # noqa: E731
+    overlap = certificate.overlap_lines(graph, frozenset())
+    assert decided(overlap)["attn"] == decided(certificate.overlap_lines(M.attention_block(), frozenset()))["attn"] \
+        == (Mono(), Mono())
+    plain = [line.replace(" ov=L ", " ov=_ ") if " pname=wpe" in line else line for line in overlap]
+    assert decided(plain)["attn"] == (None, None)
+    lines = emitted.text.split("\n")
+
+    def refused(edited):
+        bound = certificate.digest([line for line in edited if line.startswith(certificate.BOUND)])
+        report, = certificate.check([certificate.Emitted("\n".join(edited), emitted.variables, bound, emitted.solution)])
+        return any("summed lookups' init scales" in why for why in report.rejected.values())
+
+    assert not refused(lines)
+    # the position table renamed to W_o, whose init scale at x* differs from the token table's
+    assert refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
+
+
 @needs_core
 def test_attends_prune_over_unknowns_replays():
     """`pruneKept`: no replay of attend's prune over its values' unknowns, at its forward or exact scales, is refused

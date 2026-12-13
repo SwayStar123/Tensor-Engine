@@ -2,9 +2,10 @@
    bound graph, and a decided contraction the shape its Gram is read at. The weights are rows of a pairwise contraction
    over the same coordinates; its two operands and the values are maps of one norm's output over exactly the
    contracted coordinates; the three maps are distinct draws, each `Dependence.Independent` of what it is applied to
-   (across layers too); every op walked is declared and none is a stream's start. The Gram's value is the lookup law's
+   (across layers too); every op walked is declared (or passes its input, adding a zero parameter) and none is a stream's start. The Gram's value is the lookup law's
    max(pi, 1 / |contracted|) read from the trusted collision exponent through a lookup that is nonzero at init, or
-   Theta(1) for a dense input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent
+   through a sum of such lookups of distinct fresh tables (at the largest collision, the tables named `tied`, whose
+   init scales the checker finds equal at x*), or Theta(1) for a dense input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent
    those shapes read (P36's law, `claims.attention_score_scale_moment`; `claims.keymask_hidden_diagonal`). Trusted: the
    declared carries, the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
    (`Proofs/Core/Dependence.lean`). -/
@@ -86,29 +87,108 @@ theorem source_sound : ∀ (n : Nat) (a x : String), source ops cs n a = some x 
     · simp only [Option.some.injEq] at h
       exact ⟨a, .refl, .inr h.symm⟩
 
-/-- The Gram's exponent is a lookup's rows read through its collision law, through a lookup nonzero at init, or a dense
-    input of fixed size's, through nonzero maps (`source_sound`). -/
-theorem gram_sound {s : Shared} {e : Exp} (h : gram ops cs s = some e) :
-    (∃ lk ids, behind ops cs s.input = some (lk, [Role.lookup]) ∧ lk ∈ ops ∧ (∀ c ∈ cs, c.start ≠ lk.node.out) ∧
-        ¬ lk.node.zero = true ∧ lk.node.ins[0]? = some ids ∧ (∀ x ∈ ops, x.node.out ≠ ids) ∧
-        ((s.over.neg.le (lk.data.collision.getD s.over.neg) = true ∧
-            e = (lk.data.collision.getD s.over.neg).smul (1 / 2)) ∨
-          ((lk.data.collision.getD s.over.neg).le s.over.neg = true ∧ e = s.over.neg.smul (1 / 2)))) ∨
-    (e = Exp.one ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true) := by
-  unfold gram at h
+/-- A lookup accepted at init is a declared lookup op of the graph, nonzero, its ids no op's output, its table a fresh
+    draw, its collision the trusted one. -/
+theorem lookupAt_sound {a : Analysis} {c : Option Exp} {p : String} (h : lookupAt a ops cs t = some (c, p)) :
+    ∃ lk ids, behind ops cs t = some (lk, [Role.lookup]) ∧ lk ∈ ops ∧ (∀ x ∈ cs, x.start ≠ lk.node.out) ∧
+      ¬ lk.node.zero = true ∧ lk.node.ins[0]? = some ids ∧ (∀ x ∈ ops, x.node.out ≠ ids) ∧
+      lk.node.param = some p ∧ a.fresh lk.node p = true ∧ c = lk.data.collision := by
+  unfold lookupAt at h
   split at h
   · rename_i lk heq
     obtain ⟨hm, -, hs⟩ := behind_sound heq
+    obtain ⟨ids, hids, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.mp h
     split at h
-    · rename_i ids hids
+    · cases h
+    · rename_i hn
+      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at hn
+      cases h
+      refine ⟨lk, ids, heq, hm, hs, by simpa using hn.1.1, hids, ?_, hq, by simpa using hn.2, rfl⟩
+      intro x hx hxe
+      exact hn.1.2 (List.any_eq_true.mpr ⟨x, hx, by simp [hxe]⟩)
+  · cases h
+
+theorem mapM_some {α β : Type} {f : α → Option β} :
+    ∀ {xs : List α} {ls : List β}, xs.mapM f = some ls → ∀ x ∈ xs, ∃ l ∈ ls, f x = some l
+  | [], _, _, x, hx => by simp at hx
+  | y :: xs, ls, h, x, hx => by
+    simp only [List.mapM_cons, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
+    obtain ⟨l, hl, ls', hls, rfl⟩ := h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨l, List.mem_cons_self .., hl⟩
+    · obtain ⟨m, hm, he⟩ := mapM_some hls x hx
+      exact ⟨m, List.mem_cons_of_mem _ hm, he⟩
+
+/-- The lookups behind a tensor are one accepted lookup, or the inputs of an op declared a sum on every input, each an
+    accepted lookup, over distinct tables. -/
+theorem lookupsAt_sound {a : Analysis} {ls : List (Option Exp × String)} (h : lookupsAt a ops cs t = some ls) :
+    (∃ l, ls = [l] ∧ lookupAt a ops cs t = some l) ∨
+    (∃ o rs, behind ops cs t = some (o, rs) ∧ o ∈ ops ∧ rs ≠ [] ∧ (∀ r ∈ rs, r = Role.sum) ∧
+      (∀ x ∈ o.node.ins, ∃ l ∈ ls, lookupAt a ops cs x = some l) ∧ (ls.map (·.2)).Nodup) := by
+  unfold lookupsAt at h
+  split at h
+  · rename_i l hl
+    cases h
+    exact .inl ⟨l, rfl, hl⟩
+  · split at h
+    · rename_i o rs hb
       split at h
       · cases h
-      · rename_i hn
-        simp only [Bool.or_eq_true, not_or] at hn
-        refine .inl ⟨lk, ids, heq, hm, hs, hn.1, hids, ?_, lookupGram_spec h⟩
-        intro x hx hxe
-        exact hn.2 (List.any_eq_true.mpr ⟨x, hx, by simp [hxe]⟩)
+      · rename_i hc
+        have hc : rs.isEmpty = false ∧ (rs.all (· == Role.sum)) = true := by
+          revert hc
+          cases rs.isEmpty <;> cases rs.all (· == Role.sum) <;> simp
+        obtain ⟨ls', hls, hn⟩ := Option.bind_eq_some_iff.mp h
+        split at hn
+        · rename_i hnd
+          cases hn
+          exact .inr ⟨o, rs, hb, (behind_sound hb).1, by simpa using hc.1, fun r hr => by simpa using List.all_eq_true.mp hc.2 r hr,
+            mapM_some hls, hnd⟩
+        · cases hn
     · cases h
+
+/-- The collision of a list of addends is none only for an empty list, else one of them. -/
+theorem maxCollision_spec : ∀ {l : List Exp} {m : Option Exp}, maxCollision l = some m →
+    (m = none ↔ l = []) ∧ ∀ e, m = some e → e ∈ l
+  | [], m, h => by
+    simp only [maxCollision, Option.some.injEq] at h
+    subst h
+    simp
+  | c :: cs, m, h => by
+    simp only [maxCollision, Option.bind_eq_some_iff] at h
+    obtain ⟨m', hm', h⟩ := h
+    obtain ⟨hn, ih⟩ := maxCollision_spec hm'
+    cases m' with
+    | none =>
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [hn.1 rfl]
+    | some x =>
+      have hx := ih x rfl
+      simp only at h
+      split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        exact ⟨by simp, fun e he => by cases he; simp⟩
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          exact ⟨by simp, fun e he => by cases he; exact List.mem_cons_of_mem _ hx⟩
+        · cases h
+
+/-- The Gram's exponent is a lookup's rows (or those of a sum of lookups, at the largest collision) read through
+    `lookupGram`, or a dense input of fixed size's, through nonzero maps (`source_sound`). -/
+theorem gram_sound {a : Analysis} {s : Shared} {e : Exp} (h : gram a ops cs s = some e) :
+    (∃ ls c, lookupsAt a ops cs s.input = some ls ∧ maxCollision (ls.filterMap (·.1)) = some c ∧
+        ((s.over.neg.le (c.getD s.over.neg) = true ∧ e = (c.getD s.over.neg).smul (1 / 2)) ∨
+          ((c.getD s.over.neg).le s.over.neg = true ∧ e = s.over.neg.smul (1 / 2)))) ∨
+    (e = Exp.one ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true) := by
+  unfold gram at h
+  split at h
+  · rename_i ls hls
+    obtain ⟨c, hc, hg⟩ := Option.bind_eq_some_iff.mp h
+    exact .inl ⟨ls, c, hls, hc, lookupGram_spec hg⟩
   · split at h
     · rename_i x hx
       split at h
@@ -117,6 +197,17 @@ theorem gram_sound {s : Shared} {e : Exp} (h : gram ops cs s = some e) :
         exact .inr ⟨rfl, x, hx, hf⟩
       · cases h
     · cases h
+
+/-- The tied tables are none, or the tables of the lookups `lookupsAt` reads. -/
+theorem tied_spec {a : Analysis} {s : Shared} {ts : List String} (h : tied a ops cs s = ts) :
+    ts = [] ∨ ∃ ls, lookupsAt a ops cs s.input = some ls ∧ ts = ls.map (·.2) := by
+  unfold tied at h
+  split at h
+  · rename_i ls hls
+    split at h
+    · exact .inl h.symm
+    · exact .inr ⟨ls, hls, h.symm⟩
+  · exact .inl h.symm
 
 /-- P36's shape at `o`: what its decided shared input says of the bound graph. -/
 theorem shared_sound {a : Analysis} {s : Shared} (ha : a = analyse (ops.map (·.node)) cs)
@@ -153,15 +244,18 @@ theorem shared_sound {a : Analysis} {s : Shared} (ha : a = analyse (ops.map (·.
       hsa, hh', sizes, hsz, rfl⟩
   · cases hc
 
-/-- A decided op's value is the Gram and collision of its shared input, at a shape `shared_sound` describes. -/
+/-- A decided op's value is the Gram, collision and tied tables of its shared input, at a shape `shared_sound`
+    describes. -/
 theorem decide_sound {j : Nat} {d : Decision} (h : (decide ops cs)[j]? = some (some d)) :
     ∃ o s, ops[j]? = some o ∧ shared (analyse (ops.map (·.node)) cs) ops cs o = some s ∧
-      d.overlap = gram ops cs s ∧ d.collision = collision ops cs s := by
+      d.overlap = gram (analyse (ops.map (·.node)) cs) ops cs s ∧
+      d.collision = collision (analyse (ops.map (·.node)) cs) ops cs s ∧
+      d.tied = tied (analyse (ops.map (·.node)) cs) ops cs s := by
   simp only [decide, List.getElem?_map] at h
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   obtain ⟨s, hs, he⟩ := Option.map_eq_some_iff.mp h
   cases he
-  exact ⟨o, s, ho, hs, rfl, rfl⟩
+  exact ⟨o, s, ho, hs, rfl, rfl, rfl⟩
 
 /-- A contraction's operand is the first of a declared pairwise contraction, over the coordinates it sizes, none of which
     a map behind it keeps. -/
@@ -186,7 +280,8 @@ theorem pairShared_sound {s : Shared} (h : pairShared ops cs o = some s) :
 
 /-- A decided contraction's value is the Gram of the first operand `pairShared_sound` describes. -/
 theorem grams_sound {j : Nat} {e : Exp} (h : (grams ops cs)[j]? = some (some e)) :
-    ∃ o s, ops[j]? = some o ∧ pairShared ops cs o = some s ∧ gram ops cs s = some e := by
+    ∃ o s, ops[j]? = some o ∧ pairShared ops cs o = some s ∧
+      gram (analyse (ops.map (·.node)) cs) ops cs s = some e := by
   simp only [grams, List.getElem?_map] at h
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   obtain ⟨s, hs, hg⟩ := Option.bind_eq_some_iff.mp h

@@ -67,6 +67,15 @@ def pairedRuns (runs : List (Env × Expr)) : Except String (List (Exp × Exp)) :
     let (ts, eff) ← (pairedTerms env e).run {}
     pure (if i == 0 then ts else ts ++ eff.emits.map fun (_, t) => (t, t))
 
+/-- The init scales at x* of tables that must tie (`Overlap.Decision.tied`), each `name scale`, none where they are all
+    equal. -/
+def untied (c : Cert) (tables : List String) : Option (List String) :=
+  let xs := tables.map fun p => (varOf c "sigma" p).map c.lp.at
+  let equal := match xs with
+    | some x :: rest => rest.all (· == some x)
+    | _ => tables.isEmpty
+  if equal then none else some (tables.zip xs |>.map fun (p, x) => s!"{p} {(x.map toString).getD "missing"}")
+
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
     `lower_share_le`), so it refuses an over-stated read (`boundRead`). -/
@@ -85,7 +94,11 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let a := if lower then { a with propagation.shares := (op.outputName, Option.none) :: a.propagation.shares } else a
   -- an op whose init coherence the core decides reads its sums CLT: an empty entry ahead of the engine's
   let a := if own.coherent then { a with initCoherent := a.initCoherent.map ((op.outputName, []) :: ·) } else a
-  -- an op whose score-value overlap the core decides reads the core's value in place of the engine's
+  -- an op whose score-value overlap the core decides reads the core's value in place of the engine's, where a sum's
+  -- tables share one init scale
+  if let some scales := (c.coreOverlap call.op).bind fun d => untied c d.tied then
+    throw (Rejection.mk "across overlap"
+      s!"the summed lookups' init scales ({", ".intercalate scales}) differ at x*, so their shares are not all Theta(1)")
   let (op, a) : OpInfo × Assumptions := match c.coreOverlap call.op with
     | some d => ({ op with meanCollision := d.collision },
         { a with acrossOverlaps :=

@@ -206,7 +206,12 @@ namespace TensorEngine.Core.Overlap
 #print axioms behind_sound
 #print axioms lookupGram_spec
 #print axioms source_sound
+#print axioms lookupAt_sound
+#print axioms mapM_some
+#print axioms lookupsAt_sound
+#print axioms maxCollision_spec
 #print axioms gram_sound
+#print axioms tied_spec
 #print axioms shared_sound
 #print axioms decide_sound
 #print axioms pairShared_sound

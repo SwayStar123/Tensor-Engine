@@ -3,14 +3,18 @@
    never read from the engine. An average whose weights are a row-normalised pairwise contraction of two maps of one
    normed shared input H, its values a third map, reads P^1/2 of H's Gram across positions where the three maps are
    distinct draws that cannot affect H (`Dependence.Analysis.fresh`, across layers too), H is normed exactly over the
-   contracted coordinates, and every op between is declared to carry its input's values and positions exactly. A
+   contracted coordinates, and every op between is declared to carry its input's values and positions exactly (or adds an exactly zero
+   parameter). A
    stream's start describes its first layer only, so nothing is read past it. H's Gram: a lookup's rows (P ~ max(pi,
    1 / |contracted|), pi the ids' collision chance), or a dense input of fixed size through maps (Theta(1)); a lookup
-   or map that is zero at init decides nothing. A pairwise contraction's Gram is that of its first operand over the
+   or map that is zero at init decides nothing. A sum of fresh lookups of distinct tables has Gram sum_k s_k 1[id_k
+   equal] with s_k the tables' shares of the init variance, so P ~ max(max_k s_k^2 pi_k, 1 / |contracted|): the
+   largest collision where every s_k is Theta(1), which holds where the tables' init scales tie. The core decides the
+   value and names the tied tables (`Decision.tied`); the certificate checker verifies the tie at x* (`Cert.untied`). A pairwise contraction's Gram is that of its first operand over the
    coordinates it contracts, the same read.
    What the decision's soundness is: structural. The shape it decided is present in the bound graph
    (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law (P36 for the average,
-   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries, the ids'
+   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries and zero-parameter passes, the ids'
    collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes. -/
 import TensorEngine.Core.Dependence
 import TensorEngine.Rules.Exp
@@ -21,7 +25,7 @@ open Dependence TensorEngine.Rules
 
 /-- How an op's output carries one input exactly (`overlap.Role`); `kept` per output axis: the input axis it keeps. -/
 inductive Role
-  | same | lookup | rows | weights | values
+  | same | lookup | rows | weights | values | sum
   | norm (axes : List Nat)
   | map (axes : List Nat) (kept : List (Option Nat))
   | queries (axes : List Nat)
@@ -29,23 +33,26 @@ inductive Role
 deriving DecidableEq
 
 /-- Per op: each input's carry (none: undeclared), a lookup's collision exponent (none: never), per input whether it is
-    a dense graph input of fixed size, and the sizes of the dims its carry's axes index (a norm's output dims, a
-    pairwise contraction's first operand's). -/
+    a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's output dims, a
+    pairwise contraction's first operand's) and the input it equals at init by adding an exactly zero parameter. -/
 structure Data where
   roles : List (Option Role) := []
   collision : Option Exp := none
   fixed : List Bool := []
   sizes : List Exp := []
+  passes : Option Nat := none
 deriving BEq
 
 structure Op where
   node : Node
   data : Data
 
-/-- The value the core reads: P^1/2's exponent (none: not derived) and the shared lookup's collision floor. -/
+/-- The value the core reads: P^1/2's exponent (none: not derived), the shared lookup's collision floor and, for a sum
+    of lookups, the tables whose init scales the certificate must find equal at x*. -/
 structure Decision where
   overlap : Option Exp
   collision : Option Exp
+  tied : List String := []
 deriving BEq
 
 /-- The op producing `t`; none for a graph input and for a stream's start. -/
@@ -55,13 +62,15 @@ def producerOf (ops : List Op) (cs : List Carry) (t : String) : Option Op :=
 def Op.declared (o : Op) : Option (List Role) :=
   if o.data.roles.isEmpty then none else o.data.roles.mapM id
 
-/-- `t` followed back through ops returning their one input unchanged. -/
+/-- `t` followed back through ops returning their one input unchanged, or an input they equal at init. -/
 def through (ops : List Op) (cs : List Carry) : Nat → String → String
   | 0, t => t
   | n + 1, t => match producerOf ops cs t with
-    | some o => match o.declared, o.node.ins with
-      | some [Role.same], x :: _ => through ops cs n x
-      | _, _ => t
+    | some o => match o.data.passes with
+      | some i => (o.node.ins[i]?).elim t (through ops cs n)
+      | none => match o.declared, o.node.ins with
+        | some [Role.same], x :: _ => through ops cs n x
+        | _, _ => t
     | none => t
 
 /-- The op behind `t` (past `through`) with its roles, none unless every input is declared. -/
@@ -156,26 +165,56 @@ def lookupGram (collision : Option Exp) (over : Exp) : Option Exp :=
   let p := collision.getD rows
   if rows.le p then some (p.smul (1 / 2)) else if p.le rows then some (rows.smul (1 / 2)) else none
 
-/-- The exponent of P^1/2 of H's Gram across positions. -/
-def gram (ops : List Op) (cs : List Carry) (s : Shared) : Option Exp :=
-  match behind ops cs s.input with
-  | some (lk, [Role.lookup]) => match lk.node.ins[0]? with
-    | some ids => if lk.node.zero || ops.any (·.node.out == ids) then none else lookupGram lk.data.collision s.over
+/-- A lookup at init: its collision exponent and table, where it is nonzero, its ids are no op's output and its table
+    is a fresh draw. -/
+def lookupAt (a : Analysis) (ops : List Op) (cs : List Carry) (t : String) : Option (Option Exp × String) :=
+  match behind ops cs t with
+  | some (lk, [Role.lookup]) => do
+    let ids ← lk.node.ins[0]?
+    let p ← lk.node.param
+    if lk.node.zero || ops.any (·.node.out == ids) || !a.fresh lk.node p then none else some (lk.data.collision, p)
+  | _ => none
+
+/-- The lookups `t` is: one, or the sum of distinct-table lookups (`Role.sum` on every input). -/
+def lookupsAt (a : Analysis) (ops : List Op) (cs : List Carry) (t : String) : Option (List (Option Exp × String)) :=
+  match lookupAt a ops cs t with
+  | some l => some [l]
+  | none => match behind ops cs t with
+    | some (o, rs) =>
+      if rs.isEmpty || !rs.all (· == Role.sum) then none else
+        (o.node.ins.mapM (lookupAt a ops cs)).bind fun ls =>
+          if (ls.map (·.2)).Nodup then some ls else none
     | none => none
-  | _ => match source ops cs ops.length s.input with
+
+/-- The largest collision among `cs` (none inside: no addend collides), where they are ordered. -/
+def maxCollision : List Exp → Option (Option Exp)
+  | [] => some none
+  | c :: cs => (maxCollision cs).bind fun
+    | none => some (some c)
+    | some m => if m.le c then some (some c) else if c.le m then some (some m) else none
+
+/-- The exponent of P^1/2 of H's Gram across positions. -/
+def gram (a : Analysis) (ops : List Op) (cs : List Carry) (s : Shared) : Option Exp :=
+  match lookupsAt a ops cs s.input with
+  | some ls => (maxCollision (ls.filterMap (·.1))).bind (lookupGram · s.over)
+  | none => match source ops cs ops.length s.input with
     | some x => if fixedInput ops x then some Exp.one else none
     | none => none
 
-/-- The shared lookup's collision chance (none: not a lookup, or never). -/
-def collision (ops : List Op) (cs : List Carry) (s : Shared) : Option Exp :=
-  match behind ops cs s.input with
-  | some (lk, [Role.lookup]) => lk.data.collision
-  | _ => none
+/-- The shared lookups' largest collision chance (none: not lookups, or never). -/
+def collision (a : Analysis) (ops : List Op) (cs : List Carry) (s : Shared) : Option Exp :=
+  (lookupsAt a ops cs s.input).bind fun ls => (maxCollision (ls.filterMap (·.1))).bind id
+
+/-- The tables of a sum whose init scales must tie (none for one lookup: its share is all of H). -/
+def tied (a : Analysis) (ops : List Op) (cs : List Carry) (s : Shared) : List String :=
+  match lookupsAt a ops cs s.input with
+  | some ls => if ls.length < 2 then [] else ls.map (·.2)
+  | none => []
 
 /-- Per op: the value read where P36's shape holds (none: undecided). -/
 def decide (ops : List Op) (cs : List Carry) : List (Option Decision) :=
   let a := analyse (ops.map (·.node)) cs
-  ops.map fun o => (shared a ops cs o).map fun s => ⟨gram ops cs s, collision ops cs s⟩
+  ops.map fun o => (shared a ops cs o).map fun s => ⟨gram a ops cs s, collision a ops cs s, tied a ops cs s⟩
 
 /-- No map behind `h` keeps one of the coordinates `qa` (they are fresh coordinates, not ones of the map's input). -/
 def freshCoords (ops : List Op) (cs : List Carry) (qa : List Nat) (h : String) : Bool :=
@@ -193,6 +232,7 @@ def pairShared (ops : List Op) (cs : List Carry) (o : Op) : Option Shared :=
 
 /-- Per op: the exponent of P^1/2 of a pairwise contraction's first operand's Gram (none: not one, or undecided). -/
 def grams (ops : List Op) (cs : List Carry) : List (Option Exp) :=
-  ops.map fun o => (pairShared ops cs o).bind (gram ops cs)
+  let a := analyse (ops.map (·.node)) cs
+  ops.map fun o => (pairShared ops cs o).bind (gram a ops cs)
 
 end TensorEngine.Core.Overlap

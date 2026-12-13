@@ -230,7 +230,7 @@ def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
 
 /-- The op as read by the overlap decision. -/
-def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, g.overlap⟩
+def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap with passes := g.passes }⟩
 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
@@ -570,7 +570,7 @@ private def jointCarries (s : String) : Except String (List (Nat × List (Nat ×
 private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
   if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
 
-/-- `S`, `L`, `R`, `W`, `V` (same, lookup, rows, weights, values), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
+/-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
     input axis or `_`), `_` undeclared. -/
 private def roleOf (s : String) : Except String (Option Overlap.Role) :=
   match s.splitOn ":" with
@@ -580,6 +580,7 @@ private def roleOf (s : String) : Except String (Option Overlap.Role) :=
   | ["R"] => pure (some .rows)
   | ["W"] => pure (some .weights)
   | ["V"] => pure (some .values)
+  | ["A"] => pure (some .sum)
   | ["N", ax] => do pure (some (.norm (← nats ax)))
   | ["Q", ax] => do pure (some (.queries (← nats ax)))
   | ["K", ax] => do pure (some (.keys (← nats ax)))
