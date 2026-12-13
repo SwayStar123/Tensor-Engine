@@ -96,7 +96,7 @@ def dyck_schedule_as_identity : Prop :=
     Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 
-/-- A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible usage with a return whose only refocusing tree has monomial one, so the width profiles with one class growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows without bound. Whether the return's Stein coefficient is nonzero is not formalised.
+/-- A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible usage with a return each of whose refocusing trees has monomial one, so the width profiles with one class growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows without bound. Whether the return's Stein coefficient is nonzero is not formalised.
     Used by: No rule reads it: shows the Dyck region does not bound individual Stein ratios (P449d2 CE 7.7). -/
 def dyck_region_unbounded_witness_identity : Prop :=
   Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧

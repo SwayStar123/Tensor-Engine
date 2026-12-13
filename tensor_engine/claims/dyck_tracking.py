@@ -181,8 +181,8 @@ DYCK_REGION_UNBOUNDED_WITNESS = Claim(
     used_by="No rule reads it: shows the Dyck region does not bound individual Stein ratios (P449d2 CE 7.7)",
     statement=(
         "A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible "
-        "usage with a return whose only refocusing tree has monomial one, so the width profiles with one class "
-        "growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows "
+        "usage with a return each of whose refocusing trees has monomial one, so the width profiles with one "
+        "class growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows "
         "without bound. Whether the return's Stein coefficient is nonzero is not formalised."),
     terms=(),
     lean_identity="""

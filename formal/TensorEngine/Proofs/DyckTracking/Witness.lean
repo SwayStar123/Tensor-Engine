@@ -95,7 +95,7 @@ private lemma example_y_admissible : Admissible exampleYUsage 4 := by
     · have hk3 : k ≤ 3 := by omega
       have h1 : k - 1 < k := by omega
       have hk' : k ∈ Icc (1 : ℕ) 3 := mem_Icc.2 ⟨hk1, hk3⟩
-      have := huv ⟨k-1, h1⟩ (by rw [reads_eq hk1 hk3]; exact mem_singleton_self _)
+      have := huv ⟨k-1, h1⟩ (by rw [reads_eq hk1 hk3, mem_singleton])
       rw [gate_pos hk1 hk3, gate_pos hk1 hk3]
       simpa [eg, h1] using this
 

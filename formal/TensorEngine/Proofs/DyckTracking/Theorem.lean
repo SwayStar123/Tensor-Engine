@@ -54,7 +54,6 @@ theorem dyck_tracks (h : Admissible U K) (hk : k ≤ K) : Tracks U K R k := by
     have H := advance_all (show Step U K R k t from ⟨h,ht,hk,ih (Nat.le_of_succ_le hk)⟩)
     exact ⟨fun a => (H a).1,fun a => (H a).2.2,fun a => (H a).2.1⟩
 
-
 abbrev Observable (K : ℕ) := Row K × Row 0 → ℝ
 
 def observe (U : Usage C M) (c : C) (f : Observable K) (u : Row K) := f (U.skeleton.mask c u,0)
@@ -146,7 +145,7 @@ private lemma dyck_tails (f : Observable K) (hm : Measurable fun u => f (u,0)) (
   · rintro W ⟨-,hW | hW⟩
     · exact hW
     · have h0 : ∀ x : Fin 0 → ℝ, ‖x‖ = 0 := fun x => by rw [Subsingleton.elim x 0, norm_zero]
-      exact absurd hW (not_le.2 (by rw [h0]; exact hε))
+      exact absurd hW (not_le.2 (by rwa [h0]))
   · have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.2 (minDim_pos n.2)
     rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hpos.le, ENNReal.ofReal_natCast]
 

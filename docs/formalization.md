@@ -1215,8 +1215,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.
-      `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling (Theorem 1's coupling
-      clause).
+      `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
+      minimum width is summable at some order (Theorem 1's coupling clause).
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
