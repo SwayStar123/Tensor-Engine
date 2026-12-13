@@ -1,0 +1,217 @@
+/- The init forward pass and its backward pass of a certificate's bound graph, compiled at its point x* to a NETSOR⊤+
+   program (O34, `docs/research/limits_from_master.md`): square Gaussian matrices in the 1/√n gauge, Gaussian initial
+   vectors (a selected column, a drawn bias, the readout's rows), entrywise maps from the `Ops` catalogue, and the μP
+   readout as moments whose loss gradient seeds the backward pass. The program's rows are every width tensor in the
+   O(1) gauge (forward at n^0, backward at n^(readout's σ)). Refuses whatever is outside. Trusted: the bound graph
+   (its `law` field included). Soundness: `Proofs/Core/Netsor.lean`. Lean core only. -/
+import TensorEngine.Core.CertData
+
+namespace TensorEngine.Core.Netsor
+
+open TensorEngine.Rules Cert
+
+/-- The entrywise maps with a limit rule: each is `Ops`' forward map and VJP. -/
+inductive Kernel
+  | relu | tanh | silu
+deriving BEq, DecidableEq, Repr
+
+def Kernel.ofName : String → Option Kernel
+  | "relu" => some .relu
+  | "tanh" => some .tanh
+  | "silu" => some .silu
+  | _ => none
+
+/-- One coordinate of a row: of the program's G-vars, initial vectors and base constants (an O(1) init scale per
+    parameter, a free choice the derivation leaves open), through the catalogue's maps and VJPs. `seed` is the readout's
+    backward Σ_r ℓ'_r(y) u_r: u_r its rows, y_r = (1/n) Σ_i u_ri x̃_i its moments, ℓ' any continuous loss gradient. -/
+inductive Expr
+  | g (j : Nat)
+  | v (i : Nat)
+  | c (p : Nat)
+  | act (k : Kernel) (e : Expr)
+  | vjp (k : Kernel) (dy x : Expr)
+  | add (a b : Expr)
+  | mul (a b : Expr)
+  | seed
+deriving BEq, Repr
+
+/-- g^k = (1/√n) W_mat x̃ (Wᵀ when `tr`), x̃ = κ_scale · input. -/
+structure Instr where
+  mat : Nat
+  tr : Bool
+  scale : Nat
+  input : Expr
+deriving BEq, Repr
+
+/-- A width tensor's row: its name, whether it is a gradient, and its coordinate map. -/
+structure Row where
+  tensor : String
+  backward : Bool
+  expr : Expr
+deriving BEq, Repr
+
+structure Prog where
+  mats : List String         -- each square matrix's parameter
+  vecs : List String         -- each initial vector's parameter (the readout's rows follow them)
+  params : List String       -- the base constants' parameters, by index
+  instrs : List Instr
+  forward : Nat              -- the forward pass's instructions, ahead of the backward pass's
+  readout : Expr             -- x̃ the readout reads
+  scale : Nat                -- the readout's base constant
+  rows : List Row
+deriving BEq, Repr
+
+abbrev Refusal := String
+
+/-- A monomial's exponent along the certificate's axis; none if it grows along another key. -/
+def along (c : Cert) (e : Exp) : Option Rat :=
+  if e.all fun (k, _) => k == c.axis then some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0) else none
+
+/-- A size field's exponent along the axis. -/
+def size (c : Cert) (g : GOp) (key : String) : Except Refusal Rat := do
+  let e ← (Protocol.parseMono (Protocol.str g.fields key "_")).mapError fun _ => s!"{g.out}: no {key}"
+  (along c e).elim (throw s!"{g.out}: {key} grows along another axis") pure
+
+/-- The exponent at x* of a parameter's init scale times its op's factor. -/
+def gauge (c : Cert) (g : GOp) (p : String) : Except Refusal Rat := do
+  let some s := varOf c "sigma" p | throw s!"{g.out}: {p} has no init scale (an undrawn init)"
+  let f ← match g.factor with
+    | Option.none => pure 0
+    | some (some e) => (along c e).elim (throw s!"{g.out}: its factor grows along another axis") pure
+    | some Option.none => match varOf c "alpha" g.out with
+      | some a => pure (c.lp.at a)
+      | Option.none => throw s!"{g.out}: no multiplier variable"
+  pure (c.lp.at s + f)
+
+/-- The compiler's state: the program so far and each width tensor's forward (and gradient) coordinate map. -/
+structure State where
+  prog : Prog := ⟨[], [], [], [], 0, .seed, 0, []⟩
+  fw : List (String × Expr) := []
+  bw : List (String × Expr) := []
+  readout : Option (Nat × String) := none    -- the readout op and its input
+
+abbrev M := StateT State (Except Refusal)
+
+def const (p : String) : M Nat := do
+  let s ← get
+  match s.prog.params.idxOf? p with
+  | some i => pure i
+  | Option.none =>
+    set { s with prog.params := s.prog.params ++ [p] }
+    pure s.prog.params.length
+
+def vec (p : String) : M Nat := do
+  let s ← get
+  if s.prog.vecs.contains p then throw s!"{p} read twice as an initial vector"
+  set { s with prog.vecs := s.prog.vecs ++ [p] }
+  pure s.prog.vecs.length
+
+def mat (p : String) : M Nat := do
+  let s ← get
+  match s.prog.mats.idxOf? p with
+  | some i => pure i
+  | Option.none =>
+    set { s with prog.mats := s.prog.mats ++ [p] }
+    pure s.prog.mats.length
+
+def instr (m : Nat) (tr : Bool) (scale : Nat) (input : Expr) : M Expr := do
+  let s ← get
+  set { s with prog.instrs := s.prog.instrs ++ [Instr.mk m tr scale input] }
+  pure (.g s.prog.instrs.length)
+
+def fwOf (t : String) : M Expr := do
+  match (← get).fw.lookup t with
+  | some e => pure e
+  | Option.none => throw s!"{t} is not a compiled width tensor"
+
+def setFw (t : String) (e : Expr) : M Unit := modify fun s => { s with fw := s.fw ++ [(t, e)] }
+
+/-- Add `e` to `t`'s gradient (a tensor read by several ops sums their VJPs). -/
+def addBw (t : String) (e : Expr) : M Unit := modify fun s =>
+  match s.bw.lookup t with
+  | some d => { s with bw := s.bw.map fun (u, x) => (u, if u == t then .add d e else x) }
+  | Option.none => { s with bw := s.bw ++ [(t, e)] }
+
+def single (g : GOp) : M String := match g.ins with
+  | [t] => pure t
+  | _ => throw s!"{g.out}: not one input"
+
+def param (g : GOp) : M String := g.param.elim (throw s!"{g.out}: no parameter") pure
+
+/-- One op of the forward pass. -/
+def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
+  let kind := Protocol.str g.fields "kind" ""
+  if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
+  if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
+  match kind with
+  | "act" =>
+    let some k := Kernel.ofName (Protocol.str g.fields "fn" "") |
+      throw s!"{g.out}: activation {Protocol.str g.fields "fn" ""} outside the catalogue"
+    setFw g.out (.act k (← fwOf (← single g)))
+  | "linear" | "bias" =>
+    let p ← param g
+    if Protocol.str g.fields "transpose" "0" != "0" then throw s!"{g.out}: a transposed (tied) use"
+    let fin ← size c g "pin"
+    let fout ← size c g "pout"
+    let drawn := (varOf c "sigma" p).isSome
+    if drawn && Protocol.str g.fields "law" "-" != "gaussian" then throw s!"{g.out}: {p} is not a Gaussian draw"
+    let t ← single g
+    if kind == "bias" then
+      if (← get).readout.any fun (r, _) => (c.ops[r]?).any (·.out == t) then
+        return    -- the readout's bias: ℓ' is any continuous function of the shifted readout
+      if !drawn then return ← setFw g.out (← fwOf t)    -- zero at init
+      if fout != 1 || (← gauge c g p) != 0 then throw s!"{g.out}: a bias off the O(1) gauge"
+      return ← setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p))))
+    match fin, fout with
+    | 0, 1 =>
+      if !Lookup.selects (produced c) g.ins g.encs then throw s!"{g.out}: a dense fixed fan-in input"
+      if (← gauge c g p) != 0 then throw s!"{g.out}: an input layer off the O(1) gauge"
+      setFw g.out (.mul (.c (← const p)) (.v (← vec p)))
+    | 1, 1 =>
+      if (← gauge c g p) != -1/2 then throw s!"{g.out}: a square matrix off the 1/√n gauge"
+      setFw g.out (← instr (← mat p) false (← const p) (← fwOf t))
+    | 1, 0 =>
+      if (← gauge c g p) != -1 then throw s!"{g.out}: a readout off the μP gauge (its value is not a moment)"
+      if (← get).readout.isSome then throw s!"{g.out}: a second readout"
+      let x ← fwOf t
+      let k ← const p
+      modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
+    | _, _ => throw s!"{g.out}: fan-in n^{fin}, fan-out n^{fout}: not square, an input layer or a readout"
+  | _ => throw s!"{g.out}: kind {kind} outside the program catalogue"
+
+/-- One op of the backward pass, its output's gradient complete (the ops in reverse). -/
+def backward (c : Cert) (g : GOp) : M Unit := do
+  let some d := (← get).bw.lookup g.out | return
+  match Protocol.str g.fields "kind" "" with
+  | "act" =>
+    let t ← single g
+    let some k := Kernel.ofName (Protocol.str g.fields "fn" "") | throw s!"{g.out}: not in the catalogue"
+    addBw t (.vjp k d (← fwOf t))
+  | "bias" => addBw (← single g) d
+  | _ =>
+    let p ← param g
+    if (← size c g "pin") == 1 then
+      addBw (← single g) (← instr (← mat p) true (← const p) d)
+
+/-- The program of `c`'s init forward and backward passes at its point, or why it is outside the class. -/
+def compile (c : Cert) : Except Refusal Prog := do
+  if !c.streams.isEmpty then throw "a repeated block (stream)"
+  if (c.ops.map (·.out)).eraseDups.length != c.ops.length then throw "two ops with one output"
+  let ((), s) ← (go c).run {}
+  pure s.prog
+where
+  go (c : Cert) : M Unit := do
+    for (g, j) in c.ops.zipIdx do forward c j g
+    let some (r, input) := (← get).readout | throw "no readout"
+    let losses := (c.ops.zipIdx.filter (·.1.loss)).map (·.2)
+    if !losses.all fun l => l == r || (c.ops[l]?).any (·.ins == [((c.ops[r]?).map (·.out)).getD ""]) then
+      throw "a loss input other than the readout or its bias"
+    modify fun s => { s with prog.forward := s.prog.instrs.length }
+    let k := (← get).prog.scale
+    addBw input (.mul (.c k) .seed)
+    for g in (c.ops.take r).reverse do backward c g
+    let s ← get
+    let rows := s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
+    set { s with prog.rows := rows }
+
+end TensorEngine.Core.Netsor
