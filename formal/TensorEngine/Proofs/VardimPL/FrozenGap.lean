@@ -307,7 +307,7 @@ private theorem outMoment_cvp_step {b : ℕ} (hb : b < T)
       simp only [empiricalAverage, c]
       ring
     rw [he]
-    refine (abs_add_le _ _).trans (add_le_add ((abs_avg_sub_avg_le _ _).trans_eq ?_) le_rfl)
+    refine (abs_add_le _ _).trans (add_le_add ((abs_avg_sub_le (fun _ => le_rfl)).trans_eq ?_) le_rfl)
     simp only [rowGap, pow_one]
     rfl
   exact ((hd.add (CvP.const (α b))).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)

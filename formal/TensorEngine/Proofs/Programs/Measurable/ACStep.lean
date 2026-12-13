@@ -195,48 +195,62 @@ lemma resGen_snocCol_good {S : Set (Fin n → Fin k → ℝ)} (hSX : ∀ j ∈ S
 
 include hX
 
-/-- **Restricted absolute continuity through one instruction** (P76 §5.6): if the prefix rows are restrictedly
-    absolutely continuous w.r.t. ν on a measurable set S of good prefixes, every Borel set B whose sections are
-    null for ν ⊗ N(m(u), q), q > 0, is hit by no new row on S, almost surely. -/
-theorem resGen_restricted_ac_succ {ν : Measure (Fin k → ℝ)} {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
+/-- Append a nondegenerate Gaussian coordinate to a measurable projection of selected prefix rows. -/
+theorem resGen_restricted_ac_succ {α ι : Type*} [MeasurableSpace α] {ν : Measure α}
+    {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
     (hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k)
-    (hSU : ∀ t ∈ SU, t < k ∧ cls mat tr t = oppClass mat tr k)
-    (hgood : ∀ f ∈ S, GoodPrefix (k := k) mat tr X SX SU f)
-    (hac : RestrictedAC (Limits.weightLaw n k) ν S fun i f => GenX.resGen mat tr X k f i)
-    {m : (Fin k → ℝ) → ℝ} (hm : Measurable m) {q : ℝ≥0} (hq : q ≠ 0) {B : Set (Fin (k + 1) → ℝ)}
-    (hB : MeasurableSet B) (hnull : ∫⁻ v, gaussianReal (m v) q (Prod.mk v ⁻¹' snocSet B) ∂ν = 0) (i : Fin n) :
-    Limits.weightLaw n (k + 1) (initCol ⁻¹' S ∩ {E | GenX.resGen mat tr X (k + 1) E i ∈ B}) = 0 := by
-  set P := (Limits.weightLaw n k).prod (stdPi n)
-  have hR := GenX.measurable_resGen mat tr X hX (n := n) k
-  have hset : MeasurableSet (initCol ⁻¹' S ∩ {E | GenX.resGen mat tr X (k + 1) E i ∈ B}) :=
-    ((measurable_initCol n k) hS).inter
-      (hB.preimage ((measurable_pi_apply i).comp (GenX.measurable_resGen mat tr X hX (k + 1))))
-  rw [weightLaw_eq_snocCol, Measure.map_apply (measurable_snocCol n k) hset]
-  have hw := fun j => measurable_condWeight (mat := mat) (tr := tr) (k := k) SU hX hS j
-  have hacP : RestrictedAC P ν (Prod.fst ⁻¹' S) fun j p => GenX.resGen mat tr X k p.1 j := fun B' _ hν j => by
-    have h : Prod.fst ⁻¹' S ∩ (fun p : (Fin n → Fin k → ℝ) × (Fin n → ℝ) => GenX.resGen mat tr X k p.1 j) ⁻¹' B'
-        = (S ∩ (fun f => GenX.resGen mat tr X k f j) ⁻¹' B') ×ˢ Set.univ := by
-      ext p
-      simp
-    rw [h, Measure.prod_prod, hac B' ‹_› hν j, zero_mul]
-  have hstep := restricted_ac_step (P := P) measurable_fst hS
-    (fun j => (measurable_pi_apply j).comp hR) hacP (a := fun j f => condMean mat tr X SX SU f j)
-    (σ := fun j f => condScale mat tr X SU f j) (fun j => measurable_condMean SX SU hX j)
-    (fun j => measurable_condScale SU hX j)
-    (fun j f hf => mul_ne_zero (hgood f hf).2.2.2.2.1 (Real.sqrt_pos.2 (sub_pos.2 ((hgood f hf).2.2.2.2.2 j))).ne')
-    (fun j => measurable_unitFun (hw j))
-    (fun j => (indep_unit_functional _ (hw j) (sum_condWeight_sq hgood j)).1)
-    (fun j => (indep_unit_functional _ (hw j) (sum_condWeight_sq hgood j)).2) hm hq
-    (measurableSet_snocSet hB) hnull i
-  refine measure_mono_null (fun p hp => ?_) hstep
-  obtain ⟨hp1, hp2⟩ := hp
-  have hpS : p.1 ∈ S := by
-    rw [← initCol_snocCol p.1 p.2]
-    exact hp1
-  refine ⟨hpS, ?_⟩
-  change Fin.snoc (α := fun _ => ℝ) (GenX.resGen mat tr X k p.1 i) _ ∈ B
-  rw [← resGen_snocCol_good hSX hSU hpS (hgood _ hpS) i, ← initCol_snocCol p.1 p.2, ← resGen_succ_row]
-  exact hp2
+    (hSU : ∀ j ∈ SU, j < k ∧ cls mat tr j = oppClass mat tr k)
+    (hgood : ∀ E ∈ S, GoodPrefix mat tr X SX SU E)
+    {U : (Fin k → ℝ) → α} (hU : Measurable U) (idx : ι → Fin n)
+    (hAC : RestrictedAC (Limits.weightLaw n k) ν S (fun i E => U (GenX.resGen mat tr X k E (idx i))))
+    {m : α → ℝ} (hm : Measurable m) {q : ℝ≥0} (hq : q ≠ 0) {B : Set (α × ℝ)}
+    (hB : MeasurableSet B) (hnull : ∫⁻ v, gaussianReal (m v) q (Prod.mk v ⁻¹' B) ∂ν = 0) (i : ι) :
+    Limits.weightLaw n (k+1) (initCol ⁻¹' S ∩ {E |
+      let u := GenX.resGen mat tr X (k+1) E (idx i)
+      (U (Fin.init u),u (Fin.last k)) ∈ B}) = 0 := by
+  let P₀ := (Limits.weightLaw n k).prod (stdPi n)
+  let u (i : ι) (E : Fin n → Fin k → ℝ) := U (GenX.resGen mat tr X k E (idx i))
+  have hu (i : ι) : Measurable (u i) := hU.comp
+    ((measurable_pi_apply (idx i)).comp (GenX.measurable_resGen mat tr X hX k))
+  have hR := (measurable_pi_apply (idx i)).comp (GenX.measurable_resGen mat tr X hX (k+1))
+  have hInit : Measurable (Fin.init : (Fin (k+1) → ℝ) → Fin k → ℝ) :=
+    measurable_pi_iff.2 fun j => measurable_pi_apply j.castSucc
+  have hset : MeasurableSet (initCol ⁻¹' S ∩ {E |
+      let u := GenX.resGen mat tr X (k+1) E (idx i)
+      (U (Fin.init u),u (Fin.last k)) ∈ B}) :=
+    (hS.preimage (measurable_initCol n k)).inter
+      (hB.preimage ((hU.comp (hInit.comp hR)).prodMk ((measurable_pi_apply _).comp hR)))
+  rw [weightLaw_eq_snocCol,Measure.map_apply (measurable_snocCol n k) hset]
+  have hacP : RestrictedAC P₀ ν (Prod.fst ⁻¹' S)
+      (fun i (x : (Fin n → Fin k → ℝ) × (Fin n → ℝ)) => u i x.1) := by
+    intro A hA hn j
+    have h : Prod.fst ⁻¹' S ∩ (fun p : (Fin n → Fin k → ℝ) × (Fin n → ℝ) => u j p.1) ⁻¹' A =
+        (S ∩ u j ⁻¹' A) ×ˢ Set.univ := by ext p; simp
+    rw [h,Measure.prod_prod,hAC A hA hn j,zero_mul]
+  have hWeight (j : ι) := measurable_condWeight (mat := mat) (tr := tr) (k := k) SU hX hS (idx j)
+  have hStd (j : ι) := indep_unit_functional (Limits.weightLaw n k) (hWeight j) (sum_condWeight_sq hgood (idx j))
+  have hStep := restricted_ac_step (P := P₀) measurable_fst hS hu hacP
+    (a := fun j f => condMean mat tr X SX SU f (idx j))
+    (σ := fun j f => condScale mat tr X SU f (idx j)) (fun j => measurable_condMean SX SU hX (idx j))
+    (fun j => measurable_condScale SU hX (idx j))
+    (fun j f hf => mul_ne_zero (hgood f hf).2.2.2.2.1
+      (Real.sqrt_pos.2 (sub_pos.2 ((hgood f hf).2.2.2.2.2 (idx j)))).ne')
+    (fun j => measurable_unitFun (hWeight j)) (fun j => (hStd j).1) (fun j => (hStd j).2)
+    hm hq hB hnull i
+  refine measure_mono_null (fun x hx => ?_) hStep
+  obtain ⟨hx₁,hx₂⟩ := hx
+  have hxS : x.1 ∈ S := by
+    rw [← initCol_snocCol x.1 x.2]
+    exact hx₁
+  refine ⟨hxS,?_⟩
+  change (u i x.1,condMean mat tr X SX SU x.1 (idx i) +
+    condScale mat tr X SU x.1 (idx i) * unitFun (condWeight mat tr X SU S (idx i)) x) ∈ B
+  rw [← resGen_snocCol_good hSX hSU hxS (hgood _ hxS) (idx i)]
+  change (U (Fin.init (GenX.resGen mat tr X (k+1) (snocCol x) (idx i))),
+    GenX.resGen mat tr X (k+1) (snocCol x) (idx i) (Fin.last k)) ∈ B at hx₂
+  rw [resGen_succ_row (mat := mat) (tr := tr) (X := X) (snocCol x) (idx i), Fin.init_snoc,
+    Fin.snoc_last, initCol_snocCol] at hx₂
+  exact hx₂
 
 /-- **Restricted absolute continuity w.r.t. the limit law** (P76 (5.2) at m + 1 on the positive-innovation branch):
     rows restrictedly absolutely continuous w.r.t. μ_k on a measurable set of good prefixes, and q_* > 0, give
@@ -249,8 +263,16 @@ theorem resGen_restricted_ac_limLaw {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin 
     (hac : RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ θ k) S fun i f => GenX.resGen mat tr X k f i)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
     RestrictedAC (Limits.weightLaw n (k + 1)) (limLaw mat tr σ φ θ (k + 1)) (initCol ⁻¹' S)
-      fun i E => GenX.resGen mat tr X (k + 1) E i := fun _ hB h0 i =>
-  resGen_restricted_ac_succ hX hS hSX hSU hgood hac (measurable_meanStar hφ _) (Real.toNNReal_pos.2 hq).ne' hB
-    (limLaw_hnull hφ hB h0) i
+      fun i E => GenX.resGen mat tr X (k + 1) E i := by
+  intro B hB h0 i
+  refine measure_mono_null ?_ (resGen_restricted_ac_succ hX hS hSX hSU hgood measurable_id id hac
+    (measurable_meanStar hφ _) (Real.toNNReal_pos.2 hq).ne' (measurableSet_snocSet hB)
+    (limLaw_hnull hφ hB h0) i)
+  rintro E ⟨he,h⟩
+  refine ⟨he,?_⟩
+  change Fin.snoc (α := fun _ => ℝ) (Fin.init (GenX.resGen mat tr X (k+1) E i))
+    (GenX.resGen mat tr X (k+1) E i (Fin.last k)) ∈ B
+  rw [Fin.snoc_init_self]
+  exact h
 
 end TensorEngine.Programs.Measurable

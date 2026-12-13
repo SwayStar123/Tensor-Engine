@@ -104,27 +104,17 @@ theorem momStar_rowPhi (hφ : JointPL φ) (Ψ : ℕ → (ℕ → ℝ) → (ℕ �
     momStar mat tr σ φ (rowPhi Ψ Ev) K j = ∫ ξ, Ψ j (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ))
       (Ev (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ))
         fun b => pg (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) 4 b b) ∂(stdPi K) := by
-  set θ := thetaStarG mat tr σ φ (rowPhi Ψ Ev) K j
-  set R : (Fin j → ℝ) → ℕ → ℝ := fun ζ => eg (zG mat tr σ φ j θ ζ)
-  set mS : ℕ → ℝ := fun b => pg (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) 4 b b
-  have hR : ∀ b, Plx fun ζ => R ζ b := plx_eg_zG mat tr σ hφ θ
-  have hm : ∀ b < j, eg (fun b' : Fin j => pg θ 4 b' b') b = mS b := fun b hb => by
-    simp only [eg, dif_pos hb, mS]
-    exact (pg_thetaStarGM_stage mat tr σ φ _ hj.le 4 hb hb).symm
-  have h1 : momStar mat tr σ φ (rowPhi Ψ Ev) K j = ∫ ζ, Ψ j (R ζ) (Ev (R ζ) mS) ∂(stdPi j) := by
-    unfold momStar
-    refine integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_)
-    exact hΨ _ _ _ _ (fun _ _ => rfl) fun e he => hEv e _ _ _ _ (fun _ _ => rfl) fun i hi => hm i (by omega)
-  have hF : Continuous fun ζ => Ψ j (R ζ) (Ev (R ζ) mS) := by
-    obtain ⟨_, _, hpl⟩ := (hP mS R hR).pl
-    exact hpl.continuous
-  rw [h1, ← integral_restr hj.le hF]
-  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-  have hrow : ∀ i < j, R (restrRow hj.le ξ) i = eg (zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ) i :=
-    fun i hi => by
-      simp only [R, eg, hi, (hi.trans hj), ↓reduceDIte]
-      exact (zG_stage mat tr σ φ _ hj.le ξ ⟨i, hi⟩).symm
-  exact hΨ _ _ _ _ hrow fun e he => hEv e _ _ _ _ (fun i hi => hrow i (hi.trans he)) fun _ _ => rfl
+  refine (momStar_full mat tr σ hj ?_).trans ?_
+  · obtain ⟨_, _, hp⟩ := (hP (eg (fun b : Fin j => momStar mat tr σ φ (rowPhi Ψ Ev) K b)) _
+      (plx_eg_zG mat tr σ hφ (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K j))).pl
+    exact hp.continuous.measurable
+  · refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+    let u := zG mat tr σ φ K (thetaStarG mat tr σ φ (rowPhi Ψ Ev) K K) ξ
+    have hu : ∀ i < j, eg (fun c : Fin j => u (Fin.castLE hj.le c)) i = eg u i := fun i hi => by
+      simp only [eg, hi, hi.trans hj, ↓reduceDIte]
+      rfl
+    exact hΨ _ _ _ _ hu fun e he => hEv e _ _ _ _ (fun i hi => hu i (hi.trans he))
+      fun _ hi => eg_momStar mat tr σ φ _ hj.le (hi.trans_lt he)
 
 /-- **LLN for row functionals of a frozen program's rows**: if the events Z are pseudo-Lipschitz in the row, then for
     `GenPL` functionals q_e and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i, Z(row i))) → E f(q(limit row, Z(limit row))),

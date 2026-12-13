@@ -125,7 +125,7 @@ lemma CvP.of_le {X : ∀ n, Ω n → ℝ} {c : ℝ} (b : ℝ → ℕ → ENNReal
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (hb ε hε)
     (Eventually.of_forall fun n => zero_le) (h ε hε)
 
-lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := Rate.CvI.const Rate.rateIdeal_probRate c
+lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := Rate.CvI.const Rate.rateClosed_probRate c
 
 /-- LLN for iid samples: (1/n) Σ_i ψ(y i) → E ψ in probability under the product law (Chebyshev, ψ ∈ L²). -/
 lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν] {ψ : X → ℝ}
@@ -173,43 +173,43 @@ lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' 
     {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, Measurable (f n))
     (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
     CvP μ' (fun n ω => X n (f n ω)) c :=
-  Rate.CvI.transport Rate.rateIdeal_probRate hf hmap h
+  Rate.CvI.transport Rate.rateClosed_probRate hf hmap h
 
 /-- Continuous mapping in two variables. -/
 lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
     (hF : ContinuousAt (fun p : ℝ × ℝ => F p.1 p.2) (a, b)) :
     CvP μ (fun n ω => F (X n ω) (Y n ω)) (F a b) :=
-  Rate.CvI.comp₂ Rate.rateIdeal_probRate hX hY F hF
+  Rate.CvI.comp₂ Rate.rateClosed_probRate hX hY F hF
 
 /-- Continuous mapping in one variable. -/
 lemma CvP.comp {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) (F : ℝ → ℝ) (hF : ContinuousAt F a) :
     CvP μ (fun n ω => F (X n ω)) (F a) :=
-  Rate.CvI.comp Rate.rateIdeal_probRate hX F hF
+  Rate.CvI.comp Rate.rateClosed_probRate hX F hF
 
 lemma CvP.add {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
     CvP μ (fun n ω => X n ω + Y n ω) (a + b) :=
-  Rate.CvI.add Rate.rateIdeal_probRate hX hY
+  Rate.CvI.add Rate.rateClosed_probRate hX hY
 
 lemma CvP.sub {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
     CvP μ (fun n ω => X n ω - Y n ω) (a - b) :=
-  Rate.CvI.sub Rate.rateIdeal_probRate hX hY
+  Rate.CvI.sub Rate.rateClosed_probRate hX hY
 
 lemma CvP.mul {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) :
     CvP μ (fun n ω => X n ω * Y n ω) (a * b) :=
-  Rate.CvI.mul Rate.rateIdeal_probRate hX hY
+  Rate.CvI.mul Rate.rateClosed_probRate hX hY
 
 lemma CvP.div {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (hb : b ≠ 0) :
     CvP μ (fun n ω => X n ω / Y n ω) (a / b) :=
-  Rate.CvI.div Rate.rateIdeal_probRate hX hY hb
+  Rate.CvI.div Rate.rateClosed_probRate hX hY hb
 
 lemma CvP.sqrt {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvP μ X a) :
     CvP μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt a) :=
-  Rate.CvI.sqrt Rate.rateIdeal_probRate hX
+  Rate.CvI.sqrt Rate.rateClosed_probRate hX
 
 lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ} {a : ι → ℝ}
     (h : ∀ i ∈ s, CvP μ (X i) (a i)) :
     CvP μ (fun n ω => ∑ i ∈ s, X i n ω) (∑ i ∈ s, a i) :=
-  Rate.CvI.finset_sum Rate.rateIdeal_probRate s h
+  Rate.CvI.finset_sum Rate.rateClosed_probRate s h
 
 variable [∀ n, IsProbabilityMeasure (μ n)]
 

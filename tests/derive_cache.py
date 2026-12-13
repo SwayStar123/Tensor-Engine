@@ -311,8 +311,8 @@ class _Bound(pickle.Unpickler):
         self.root = root
 
     def persistent_load(self, path):
-        if path and path[0] == "global":
-            return getattr(importlib.import_module(path[1]), path[2])     # a worker may not have imported it yet
+        if path and path[0] == "global":     # a module this process has not imported yet (a lazy import's)
+            return getattr(importlib.import_module(path[1]), path[2])
         return follow(self.root, path)
 
 

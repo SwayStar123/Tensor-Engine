@@ -42,18 +42,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
-    (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses), and the two families with their own proof route:
-    - Consolidate `BorelFeedback.VarDim.active_prefix_of_steps` (the `FamilyInvariant` induction) with
-      `Programs.Measurable.PrefixInvariant`; derive `netsor_measurable_master_rate` and
-      `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
-      `vardim_rankfree_box` prove the same frozen coupling twice; share the prefix recursion for linear gates
-      and quadratic moments and tests.
-    - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
-      (`Rate.frozen_feedback_prefix`).
-    - Reuse `Rate.lln_envelope` and `Rate.rateIdeal_invPow` where a stronger copy remains: `BorelFeedback/Transfer`
-      (exceptional null sets), `RankFree/{RateAdapter, ModeRate, PivotRates, OscTransfer}` (weighted rates),
-      `BetaStar/{UniformAverage, UniformRoot}`.
+    (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
+    relu' `NoAtom` witnesses; AdamBatch and AttentionAdam done, `Programs/Adam` and `NormAdam` open). One rate
+    calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
+    - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
+      and Theorem B's growth is not polynomial.
+    - Non-Gaussian entries (`Univ`): necessary; a law comparison (Lindeberg, Haar) on top of the Gaussian theorem.
+    - Outer products (`Outer*`): necessary; inputs read row averages (1/n) Σ_j Q(R_i, R_j), outside the program class.
+    - Explicit constants (`RatesGeneral/ParamMain.thetaHat_cvr`): not necessary, not done; at a last-use zero pivot
+      `rDiag` bounds the row residual, not the root of a Gram estimate, so the shared recursion does not yield `rPar`.
+    - Rectangular forward programs (`VardimRate/Forward.sampleFactor_tendsto_of`): not necessary, not done; needs the
+      master theorem on rectangular designs.
+    - `NoRank.close_of_momBdd` stays on `frozen_close_upto`: the `RankFree.transfer_prefix` route adds lines.
+  - Adam pivots: migrate the `pTh` / `pPiv` forks in `AdamBatch`, `NormAdam` and `Programs/Adam` Pivots onto
+    `AdamNet/Piv.lean`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in

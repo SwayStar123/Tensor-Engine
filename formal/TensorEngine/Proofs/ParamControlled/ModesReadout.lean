@@ -1,8 +1,6 @@
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
 import TensorEngine.Proofs.ParamControlled.ModesDefs
 import TensorEngine.Proofs.Programs.Resampling.OffRank
-import TensorEngine.Proofs.Programs.Resampling.Readouts
-import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
@@ -138,7 +136,7 @@ lemma output_envelopes_as (θ₀ : Fin l → ℝ) (hA : ClassALoc p) (hΘ : Conv
     exact hξ.comp (x := (c, p.row p.K ξ)) continuous_snd.continuousAt
   have hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi p.K) :=
     limit_row_integrable (p.withReadoutParam θ₀) le_rfl hA
-  have h := (external_test_transfer d (P := P) rateIdeal_probRate F hMom (Or.inr hF)).2 hbase' hθ
+  have h := (external_test_transfer d (P := P) rateClosed_probRate F hMom (Or.inr hF)).2 hbase' hθ
   have hsplit' (v : Fin r → ℝ) (w : Fin l → ℝ) : split (Fin.append v w) = (v, w) := by
     simp only [split, Fin.append_left, Fin.append_right]
   have hread : d.readExt F = fun n ω =>

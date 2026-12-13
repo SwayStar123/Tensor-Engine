@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 import TensorEngine.Proofs.BorelFeedback.VarDim.TerminalSample
@@ -130,7 +131,7 @@ private lemma terminal_restricted_residual {B : Row (Fintype.card ↑(P.pos p k)
   exact (selectedPrefix_norm_le (classDead P p Set.univ k c) Z ((B-A) w)).trans (((B-A).le_opNorm w).trans
     (mul_le_mul_of_nonneg_left (extendClass_norm_le (P := P) J c _) (norm_nonneg _)))
 
-private lemma terminal_dead_rates_hybrid (hD : WindowRateAlgebra D)
+private lemma terminal_dead_rates_hybrid (hD : Rate.RateClosed D.rate)
     (S : WindowSupportFor (D := D) P v p (.hybrid dead b) k)
     (hs : HybridReconstructionFor (D := D) P v p S) (c : C) :
     DeadWindowRates (D₀ := D) (S := terminalSample (P := P) (p := p) (v := v) (k := k) D c)
@@ -148,7 +149,7 @@ private lemma terminal_dead_rates_hybrid (hD : WindowRateAlgebra D)
   exact winAvg_mono _ fun i _ => terminal_hybrid_residual (P := P) (p := p)
     (dead := dead) c (familyResampled (P := P) (v := v) D z E (Fin.castLE (le_outerWidth (D.profile z).1 c) i)) m hm
 
-private lemma terminal_dead_rates_restricted (hD : WindowRateAlgebra D)
+private lemma terminal_dead_rates_restricted (hD : Rate.RateClosed D.rate)
     (S : WindowSupportFor (D := D) P v p .restricted k)
     (hs : RestrictedReconstructionFor (D := D) P v p S)
     (ht : FamilyReducedRates (D := D) P v p (fun _ => PolyBounded) .restricted k) (c : C) :
@@ -178,15 +179,11 @@ private lemma terminal_dead_rates_restricted (hD : WindowRateAlgebra D)
     have hp : ∀ᶠ x : ℝ in 𝓝[Set.Ioi 0] 0, 0 < x := self_mem_nhdsWithin
     exact (hp.and hh).exists
   obtain ⟨δ,hδ,hδε⟩ := hδ
-  let U₀ z := R z \ S.good z
-  let U₁ z := R z ∩ {E | δ ≤ ‖B' z E - A‖}
   let U₂ z := R z ∩ {E | 1 ≤ |avg (fun i => H (S'.row z i E)) - h₀|}
   have hU₂ : D.rate (fun z => S'.P z (U₂ z)) := by
     exact (terminal_transfer_ready S ht c).frozen H hHm hH 1 one_pos
-  apply hD.mono _ (hD.add (hD.add S.rare (hB δ hδ)) hU₂)
+  apply hD.subset _ (hD.union (hD.union S.rare (hB δ hδ)) hU₂)
   intro z
-  refine (measure_mono ?_).trans ((measure_union_le (U₀ z ∪ U₁ z) (U₂ z)).trans
-    (add_le_add (measure_union_le (U₀ z) (U₁ z)) le_rfl))
   rintro E ⟨hER,hE⟩
   by_contra hn
   have hGood : E ∈ S.good z := by
@@ -241,7 +238,7 @@ def FamilyLocalRows (D : WindowFamily C L) (q : StagePolicy L) (c : C)
         ε ≤ |winAvg ((D.profile z).1 c) (fun i => f (P.mask c (G i),t)) - P.realLimit p c f|})
 
 /-- Reconstruction correctness and dead-error bounds are the only policy-specific parts. -/
-private lemma terminal_transfer_of_reconstruction (hD : WindowRateAlgebra D)
+private lemma terminal_transfer_of_reconstruction (hD : Rate.RateClosed D.rate)
     (h : Valid P p q K) (hk : k ≤ K)
     (S : WindowSupportFor (D := D) P v p q k)
     (hs : FamilyReducedRates (D := D) P v p (fun _ => PolyBounded) q k)
@@ -267,7 +264,8 @@ private lemma terminal_transfer_of_reconstruction (hD : WindowRateAlgebra D)
   have hF := class_window_oscillation h hk (valid_reduced_moments h hk) c (f := f) hf
   have hCenter := terminal_center h hk c hf hC
   intro ε hε
-  obtain ⟨δ,hδ,hRate⟩ := hybrid_window_transfer_local hD hReady
+  obtain ⟨δ,hδ,hRate⟩ := hybrid_window_transfer_local hD
+    (measurableSet_family_restrict (q := q) (p := p) (v := v) D (valid_jointBorel h) hk) hReady
     (V := V) (show DeadWindowRates (D₀ := D) (S := T) (R := R) (classSurrogate P p dead k c) V from hV) hF hε
   refine ⟨δ,hδ,?_⟩
   let Av (z : D.Index) (E : T.Ω z) :=
@@ -276,9 +274,8 @@ private lemma terminal_transfer_of_reconstruction (hD : WindowRateAlgebra D)
   have hU : D.rate (fun z => T.P z (U z)) := by
     rw [hCenter] at hRate
     exact hRate
-  apply hD.mono _ (hD.add S.rare hU)
+  apply hD.subset _ (hD.union S.rare hU)
   intro z
-  refine (measure_mono ?_).trans (measure_union_le (R z \ S.good z) (U z))
   rintro E ⟨hER,hEq,hE⟩
   by_cases he : E ∈ S.good z
   · right
@@ -297,7 +294,7 @@ private lemma terminal_transfer_of_reconstruction (hD : WindowRateAlgebra D)
 
 /-- Transforming terminal scalars is permitted so long as it leaves the hybrid
     reconstruction unchanged. Restricted reconstruction is scalar independent. -/
-lemma family_window_transfer_local {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_window_transfer_local {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (h : Valid P p q K) (hk : k ≤ K)
     (S : WindowSupportFor (D := D) P v p q k) (hS : ReconstructionFor (D := D) P v p q S)
     (hr : FamilyReducedRates (D := D) P v p (fun _ => PolyBounded) q k)
@@ -338,15 +335,14 @@ lemma family_window_transfer_local {D : WindowFamily C L} (hD : WindowRateAlgebr
     rw [hQ]
     exact (hS.1 z E hE).1 i
 
-lemma family_terminal_of_local (hD : WindowRateAlgebra D)
+lemma family_terminal_of_local (hD : Rate.RateClosed D.rate)
     (ht : FamilyScalarRates (D := D) P v p q k) {c : C} {f : Row k × Row L → ℝ}
     (hl : FamilyLocalRows (P := P) (p := p) (v := v) D q c id f) :
     FamilyTerminalRows (P := P) (p := p) (v := v) D q c f := by
   intro ε hε
   obtain ⟨δ,hδ,hLoc⟩ := hl ε hε
-  apply hD.mono _ (hD.add hLoc (ht δ hδ))
+  apply hD.subset _ (hD.union hLoc (ht δ hδ))
   intro z
-  refine (measure_mono ?_).trans (measure_union_le _ _)
   rintro E ⟨hER,hE⟩
   by_cases hδ' : ‖P.scalarsWith (D.profile z) (D.seed z)
       (familyResampled (P := P) (v := v) D z E) - (P.pop p k).θ‖ ≤ δ
@@ -355,7 +351,7 @@ lemma family_terminal_of_local (hD : WindowRateAlgebra D)
 
 /-- The global form uses the scalar rates of the same invariant, rather than
     requiring any convergence of the original observable in its row argument. -/
-lemma family_window_transfer {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_window_transfer {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (h : Valid P p q K) (hk : k ≤ K)
     (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
     (c : C) {f : Row k × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
@@ -372,6 +368,6 @@ lemma active_window_transfer (h : Valid P p q K) (hk : k ≤ K) (hs : Invariant 
         f (P.mask c (P.resampled v n E i), P.scalars n (P.resampled v n E))) -
           P.realLimit p c f|} :=
   by
-    cases q <;> exact family_window_transfer fixed_window_rate_algebra h hk hs c hf
+    cases q <;> exact family_window_transfer (rateClosed_profile F) h hk hs c hf
 
 end TensorEngine.BorelFeedback.VarDim

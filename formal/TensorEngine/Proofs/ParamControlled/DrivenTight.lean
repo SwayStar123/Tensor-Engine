@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.Blocks.CDCZdotReindex
 import TensorEngine.Proofs.ParamControlled.DrivenPath
 import TensorEngine.Proofs.ParamControlled.DrivenTightAux
-import TensorEngine.Proofs.Programs.Rate.Param
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal
@@ -205,14 +202,14 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
         CvI ProbRate (matsLaw M) (fun n w => restrictClass (Γ n w) i j) (restrictClass Γ₀ i j) := by
       by_cases hh : i ≤ a ∧ j ≤ a ∧ Cl i = c ∧ Cl j = c
       · simpa only [restrictClass, if_pos hh] using hGram hh.1 hh.2.1 hh.2.2.1 hh.2.2.2
-      · simpa only [restrictClass, if_neg hh] using (CvI.const (μ := matsLaw M) rateIdeal_probRate 0)
-    have hpC := cholRec_cvI_deg Cl rateIdeal_probRate _ _ hgram t (fun s hs hcs => by
+      · simpa only [restrictClass, if_neg hh] using (CvI.const (μ := matsLaw M) rateClosed_probRate 0)
+    have hpC := cholRec_cvI_deg Cl rateClosed_probRate _ _ hgram t (fun s hs hcs => by
       have hsc := hcs.trans hc
       rw [hpiv₀ s ((hs.trans ht).le) hsc]
       simpa only [hpiv s ((hs.trans ht).le) hsc] using (hfree s (hs.trans ht) hsc).1) t
     have hP : CvI ProbRate (matsLaw M) (fun n w => p.pivot n t w) (p.pivotStar t) :=
       (hpC.congr (hpiv t ht.le hc)).congr_lim (hpiv₀ t ht.le hc)
-    exact Stab.bddInProb_of_tendsto _ (inv_pivot_cvI_deg rateIdeal_probRate hP (hfree t ht hc).1)
+    exact Stab.bddInProb_of_tendsto _ (inv_pivot_cvI_deg rateClosed_probRate hP (hfree t ht hc).1)
   have hMom (t : ℕ) (ht : t < a) (hc : Cl t = c) (q : ℕ) :
       Stab.BddInProb (fun n w => StableDeg.mom q (Y n w t)) := by
     obtain ⟨δ, hδ, C, d, hC, hb⟩ := hpure t ht.le hc

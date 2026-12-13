@@ -37,7 +37,7 @@ section Calculus
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- The error profile of the mean-square estimates tends to 0 with rate I when its pieces converge. -/
-lemma cvI_err {s : ℕ} (hI : RateIdeal I s) {D Δ W2 W4 : ∀ n, Ω n → ℝ} {w2 w4 : ℝ} (hD : CvI I μ D 0) (hΔ : CvI I μ Δ 0)
+lemma cvI_err (hI : RateClosed I) {D Δ W2 W4 : ∀ n, Ω n → ℝ} {w2 w4 : ℝ} (hD : CvI I μ D 0) (hΔ : CvI I μ Δ 0)
     (h2 : CvI I μ W2 w2) (h4 : CvI I μ W4 w4) :
     CvI I μ (fun n ω => D n ω + Δ n ω * W2 n ω + √(W4 n ω) * √(D n ω)) 0 :=
   ((hD.add hI (hΔ.mul hI h2)).add hI ((h4.sqrt hI).mul hI (hD.sqrt hI))).congr_lim (by simp)
@@ -47,7 +47,7 @@ variable {a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin
 
 /-- Degree 0 (inputs): h(Mo; A) and h(m0; B) are close in mean square with rate I when the rows A, B are close in
     mean square, the moments Mo are close to m0 and the weight averages of B converge, all with rate I. -/
-lemma cvI_ms_stableLip {s : ℕ} (hI : RateIdeal I s) (hr : 0 < r) (hh : StableLipBnd 0 h m0 r L p)
+lemma cvI_ms_stableLip (hI : RateClosed I) (hr : 0 < r) (hh : StableLipBnd 0 h m0 r L p)
     (hD : CvI I μ (fun n ω => (∑ i, ‖A n ω i - B n ω i‖ ^ 2) / n) 0)
     (hΔ : CvI I μ (fun n ω => ‖Mo n ω - m0‖) 0)
     (h2 : ∃ w, CvI I μ (fun n ω => (∑ i, (1 + ‖B n ω i‖) ^ (2 * p)) / n) w)
@@ -65,7 +65,7 @@ lemma cvI_ms_stableLip {s : ℕ} (hI : RateIdeal I s) (hr : 0 < r) (hh : StableL
 
 /-- Degree 1 (moments): the averages of h(Mo; A) and h(m0; B) are close with rate I under the same conditions, and
     the mean squared norm of B converges. -/
-lemma cvI_avg_stableLip {s : ℕ} (hI : RateIdeal I s) (hr : 0 < r) (hh : StableLipBnd 1 h m0 r L p)
+lemma cvI_avg_stableLip (hI : RateClosed I) (hr : 0 < r) (hh : StableLipBnd 1 h m0 r L p)
     (hD : CvI I μ (fun n ω => (∑ i, ‖A n ω i - B n ω i‖ ^ 2) / n) 0)
     (hΔ : CvI I μ (fun n ω => ‖Mo n ω - m0‖) 0)
     (h2 : ∃ w, CvI I μ (fun n ω => (∑ i, (1 + ‖B n ω i‖) ^ (2 * p)) / n) w)
@@ -127,7 +127,7 @@ lemma cols_restrict_I (X X' : InMap) {k K : ℕ} (hk : k ≤ K)
   rw [← congrFun (congrFun (gvars_restrict mat tr X Ws hk) i) c, ← congrFun (congrFun (gvars_restrict mat tr X' Ws hk) i) c]
 
 /-- The mean squared distance of the rows is controlled by the columns (rate I). -/
-lemma cvI_rowDist {X X' : InMap} {k : ℕ} {s : ℕ} (hI : RateIdeal I s)
+lemma cvI_rowDist {X X' : InMap} {k : ℕ} (hI : RateClosed I)
     (hcols : ∀ c : Fin k, CvI I (fun n => matsLaw M n)
       (fun n Ws => ms fun i => gvarsT mat tr X n k Ws i c - gvarsT mat tr X' n k Ws i c) 0) :
     CvI I (fun n => matsLaw M n)

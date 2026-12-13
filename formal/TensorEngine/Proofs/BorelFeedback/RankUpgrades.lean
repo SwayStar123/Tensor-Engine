@@ -58,12 +58,12 @@ lemma rank_quantitative_upgrade (h : Standing P K) {F : Row K × Row L → ℝ} 
     intro ε hε
     simp only [Program.badRate, Set.univ_inter]
     exact Rate.FastRate.mono (fun n _ => remove_rank_restriction_le P _)
-      ((hr ε hε).add he)
+      (Rate.rateClosed_fastRate.add (hr ε hε) he)
   have hsc : ScalarRate (k := K) P (fun _ => Set.univ) := by
     intro ε hε
     simp only [Program.badRate, Set.univ_inter]
     exact Rate.FastRate.mono (fun n _ => remove_rank_restriction_le P _)
-      ((hs ε hε).add he)
+      (Rate.rateClosed_fastRate.add (hs ε hε) he)
   exact ⟨ht, as_of_test_and_scalar_rate h hmF ht hsc⟩
 
 lemma rank_probability_upgrade {F : Row K × Row L → ℝ}

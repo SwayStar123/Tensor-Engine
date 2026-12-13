@@ -22,7 +22,7 @@ lemma seeded_lifts_profile_rates (J : Finset (Fin L)) (B : Set (Row L)) (x₀ : 
     ProfileRatesLift F (WindowFamily.seeded F J B x₀) := by
   intro b hb s
   obtain ⟨A,hA,h⟩ := hb s
-  exact ⟨1,one_pos,A,hA,h.mono fun n hn _ _ _ => hn⟩
+  exact ⟨A,hA,tendsto_fst.eventually h⟩
 
 /-- A conditional fluctuation estimate may choose a different cutoff at every
     moment order. The other bad events still have all-order family rates. -/
@@ -31,33 +31,18 @@ def WindowOrderClosure (D : WindowFamily C L) : Prop :=
     (∀ s : ℕ, ∃ b : D.Index → ℝ≥0∞, D.rate b ∧ ∃ A : ℝ≥0∞, A ≠ ⊤ ∧
       ∀ z, a z ≤ b z + A / (minDim (D.profile z).1 : ℝ≥0∞)^s) → D.rate a
 
-lemma fixed_window_order_closure : WindowOrderClosure (WindowFamily.fixed (L := L) F) := by
-  intro a ha s
-  obtain ⟨b,hb,A,hA,hAB⟩ := ha s
-  obtain ⟨B,hB,hBt⟩ := hb s
-  refine ⟨B+A,ENNReal.add_ne_top.2 ⟨hB,hA⟩,?_⟩
-  filter_upwards [hBt] with n hn
-  exact (hAB n).trans ((add_le_add hn le_rfl).trans_eq ENNReal.add_div.symm)
+lemma fixed_window_order_closure : WindowOrderClosure (WindowFamily.fixed (L := L) F) :=
+  fun _ => Rate.FilterRate.of_le_add_div_pow
 
 lemma seeded_window_order_closure (J : Finset (Fin L)) (B : Set (Row L)) (x₀ : Row L) :
-    WindowOrderClosure (WindowFamily.seeded F J B x₀) := by
-  intro a ha s
-  obtain ⟨b,hb,A,hA,hAB⟩ := ha s
-  obtain ⟨r,hr,D,hD,hDt⟩ := hb s
-  refine ⟨r,hr,D+A,ENNReal.add_ne_top.2 ⟨hD,hA⟩,?_⟩
-  filter_upwards [hDt] with n hn
-  intro x hx hxx
-  exact (hAB (n,x)).trans ((add_le_add (hn x hx hxx) le_rfl).trans_eq ENNReal.add_div.symm)
+    WindowOrderClosure (WindowFamily.seeded F J B x₀) :=
+  fun _ => Rate.FilterRate.of_le_add_div_pow
 
 /-- Any eventual deterministic profile condition can be imposed at zero rate cost. -/
 lemma eventual_profile_exception (G : Set (PosProfile C)) (hG : G ∈ F) :
     Rate F (fun n => if n ∈ G then 0 else 1) := by
-  intro s
-  have hEv : ∀ᶠ n in F, n ∈ G := hG
-  refine ⟨0,ENNReal.zero_ne_top,hEv.mono fun n hn => ?_⟩
-  change (if n ∈ G then (0 : ℝ≥0∞) else 1) ≤ _
-  rw [if_pos hn]
-  exact zero_le
+  apply Rate.FilterRate.of_eventually
+  exact (show ∀ᶠ n in F, n ∈ G from hG).mono fun _ hn => ite_eq_left hn
 
 /-- Retained finite-frame data used at both positive and dead pivots. -/
 structure WindowFrame {n : ℕ} (P : Program C M L) (p : Scales) (k : ℕ)
@@ -158,7 +143,7 @@ lemma family_earlier_spans {D : WindowFamily C L} {K : ℕ} {q : StagePolicy L}
     exact ⟨a,ha⟩
 
 /-- Deterministic scale convergence preserves all empirical-family deviation exponents. -/
-lemma family_rate_mul_scale {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_rate_mul_scale {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) {Ω : D.Index → Type*} [∀ z, MeasurableSpace (Ω z)]
     (μ : ∀ z, Measure (Ω z)) [∀ z, IsProbabilityMeasure (μ z)] (R : ∀ z, Set (Ω z))
     (α : PosProfile C → ℝ) {α₀ a : ℝ} (hα : Tendsto α F (𝓝 α₀))
@@ -166,53 +151,23 @@ lemma family_rate_mul_scale {D : WindowFamily C L} (hD : WindowRateAlgebra D)
     (hZ : ∀ ε > (0 : ℝ), D.rate (fun z => μ z (R z ∩ {w | ε ≤ |Z z w-a|}))) :
     ∀ ε > (0 : ℝ), D.rate (fun z => μ z (R z ∩
       {w | ε ≤ |α (D.profile z) * Z z w - α₀*a|})) := by
+  have hA : Rate.CvI D.rate μ (fun z _ => α (D.profile z)) α₀ := by
+    intro ε hε
+    have hG : {n | |α n-α₀| < ε} ∈ F := by
+      change ∀ᶠ n in F, |α n-α₀| < ε
+      simpa only [Real.dist_eq] using Metric.tendsto_nhds.1 hα ε hε
+    refine hD.mono (fun z => ?_) (hLift _ (eventual_profile_exception _ hG))
+    split_ifs with hz
+    · simp [not_le.mpr (show |α (D.profile z)-α₀| < ε from hz)]
+    · exact prob_le_one
+  have hY : Rate.CvI D.rate μ (fun z w => if w ∈ R z then Z z w else a) a := by
+    intro ε hε
+    refine hD.subset (fun z w hw => ?_) (hZ ε hε)
+    by_cases hwR : w ∈ R z
+    · exact ⟨hwR, by simpa only [ite_eq_left hwR, Set.mem_ofPred_eq] using hw⟩
+    · simp [hwR, hε.not_ge] at hw
   intro ε hε
-  let r := min 1 (ε / (2*(1+|a|)))
-  let τ := ε / (2*(1+|α₀|))
-  have hr : 0 < r := by dsimp [r]; positivity
-  have hτ : 0 < τ := by dsimp [τ]; positivity
-  let G : Set (PosProfile C) := {n | |α n-α₀| < r}
-  have hG : G ∈ F := by
-    have hg := hα.eventually (Metric.ball_mem_nhds α₀ hr)
-    exact hg.mono fun n hn => by simpa only [Metric.mem_ball,Real.dist_eq] using hn
-  have hBad := hLift _ (eventual_profile_exception G hG)
-  apply hD.mono _ (hD.add hBad (hZ τ hτ))
-  intro z
-  by_cases hz : D.profile z ∈ G
-  · change μ z _ ≤ (if D.profile z ∈ G then 0 else 1) + μ z _
-    rw [if_pos hz,zero_add]
-    apply measure_mono
-    rintro w ⟨hR,hw⟩
-    refine ⟨hR,?_⟩
-    by_contra hsmall
-    have hsmall' : |Z z w-a| < τ := lt_of_not_ge hsmall
-    have ha : |α (D.profile z)-α₀| < r := hz
-    have hαB : |α (D.profile z)| ≤ 1+|α₀| := by
-      have hc := ha.le.trans (min_le_left _ _)
-      calc
-        |α (D.profile z)| = |(α (D.profile z)-α₀)+α₀| := by ring_nf
-        _ ≤ |α (D.profile z)-α₀| + |α₀| := abs_add_le _ _
-        _ ≤ _ := by linarith
-    have hL : |α (D.profile z)-α₀| * |a| ≤ ε/2 := by
-      calc
-        _ ≤ (ε/(2*(1+|a|))) * |a| :=
-          mul_le_mul_of_nonneg_right (ha.le.trans (min_le_right _ _)) (abs_nonneg _)
-        _ ≤ (ε/(2*(1+|a|))) * (1+|a|) := mul_le_mul_of_nonneg_left (by linarith) (by positivity)
-        _ = ε/2 := by field_simp
-    have hE : |α (D.profile z)| * |Z z w-a| < ε/2 := by
-      calc
-        _ ≤ (1+|α₀|) * |Z z w-a| := mul_le_mul_of_nonneg_right hαB (abs_nonneg _)
-        _ < (1+|α₀|) * τ := mul_lt_mul_of_pos_left hsmall' (by positivity)
-        _ = ε/2 := by dsimp [τ]; field_simp
-    have hd : |α (D.profile z) * Z z w - α₀*a| ≤
-        |α (D.profile z)| * |Z z w-a| + |α (D.profile z)-α₀| * |a| := by
-      rw [show α (D.profile z) * Z z w - α₀*a =
-        α (D.profile z) * (Z z w-a) + (α (D.profile z)-α₀)*a by ring]
-      simpa only [abs_mul] using abs_add_le (α (D.profile z) * (Z z w-a)) ((α (D.profile z)-α₀)*a)
-    have hBig : ε ≤ |α (D.profile z) * Z z w - α₀*a| := hw
-    linarith
-  · change μ z _ ≤ (if D.profile z ∈ G then 0 else 1) + μ z _
-    rw [if_neg hz]
-    exact (prob_le_one (μ := μ z)).trans (le_add_of_nonneg_right bot_le)
+  refine hD.subset (fun z w hw => ?_) ((hA.mul hD hY) ε hε)
+  simpa only [Set.mem_ofPred_eq, ite_eq_left hw.1] using hw.2
 
 end TensorEngine.BorelFeedback.VarDim

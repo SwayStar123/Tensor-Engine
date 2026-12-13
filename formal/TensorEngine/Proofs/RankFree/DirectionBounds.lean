@@ -29,7 +29,7 @@ lemma opposite_gram_cv (S : Set ℕ) {k a b : ℕ} (hk : k < K) (ha : P.opp a k)
   have hav (j : ℕ) (hj : P.opp j k) :
       Conv Rate.FastRate (fun n W => ip (x j n W - y j n W) (x j n W - y j n W)) 0 := by
     have hp' := prefix_restrict P .fast S hj.1.le hk.le h hp
-    have hc := mixed_transfer P .fast S (hj.1.le.trans hk.le) (Or.inr rfl)
+    have hc := mixed_transfer P .fast S (Or.inr rfl)
       (frozen_stats P (hj.1.le.trans hk.le) hreg) hp'.1 hp'.2.2
       (fun n W l => P.emp (P.rows j n W) l) (fun l => P.star j l)
       (fun l => hp'.2.1 l l.isLt) (P.φ j) (h.gate j (hj.1.trans hk))
@@ -62,7 +62,7 @@ lemma opposite_gram_cv (S : Set ℕ) {k a b : ℕ} (hk : k < K) (ha : P.opp a k)
     · exact bdd_of_mode_cv .fast
         (hstats.average (fun u : Row k => f a u * f a u) ((hm a).mul (hm a)) ((hf a).mul (hf a)))
   have hz : Conv Rate.FastRate Z 0 := by
-    simpa only [Mode.rate, Z, add_zero] using Mode.fast.cv_add (hav a ha) (hav b hb)
+    simpa only [Z, add_zero] using Rate.CvI.add Rate.rateClosed_fastRate (hav a ha) (hav b hb)
   have herr : Conv Rate.FastRate U 0 := by
     apply Mode.fast.cv_zero_of_cutoff hbdd hz
     intro B ε hε
@@ -101,7 +101,7 @@ lemma opposite_gram_cv (S : Set ℕ) {k a b : ℕ} (hk : k < K) (ha : P.opp a k)
   have he (n : ℕ) (W : Draw M n) :
       U n W + ip (y a n W) (y b n W) = GenX.empGram P.input (P.rows k n W) a b := by
     simp only [U, sub_add_cancel, GenX.empGram_eq_ip, x]
-  exact (by simpa only [Mode.rate, zero_add] using Mode.fast.cv_add herr hy :
+  exact (by simpa only [zero_add] using Rate.CvI.add Rate.rateClosed_fastRate herr hy :
     Conv Rate.FastRate (fun n W => U n W + ip (y a n W) (y b n W)) _).congr he
 
 lemma flat_of_gram_and_stable {k : ℕ} (hk : k < K) {S : Set ℕ} (h : P.Mixed S)

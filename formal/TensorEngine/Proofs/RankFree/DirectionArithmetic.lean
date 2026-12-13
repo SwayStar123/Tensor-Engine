@@ -19,16 +19,7 @@ lemma pure_growth_moments (S : Set ℕ) {k t : ℕ} (hk : k < K) (ht : t < k)
   let c : Row (count L P.stage t) := fun l => P.star t l
   let θ (n : ℕ) (W : Draw M n) : Row (count L P.stage t) := fun l => P.emp (P.rows t n W) l
   have hθ := P.scalarCv_prefix_of_mixed hm ht.le hk.le hp.2.1
-  have hcube := Mode.fast.cv_map_tuple θ c (fun l => hθ l l.isLt) (fun a => ‖a - c‖)
-    ((continuous_id.sub continuous_const).norm.continuousAt)
-  have hbad : Rate.FastRate fun n => matsLaw M n {W | ρ < ‖θ n W - c‖} := by
-    apply Rate.FastRate.mono _ (hcube ρ hρ)
-    intro n _
-    apply measure_mono
-    intro W hW
-    change ρ < ‖θ n W - c‖ at hW
-    change ρ ≤ |‖θ n W - c‖ - ‖c - c‖|
-    simpa only [sub_self, norm_zero, sub_zero, abs_of_nonneg (norm_nonneg _)] using hW.le
+  have hbad := scalar_cube_fast P hθ hρ
   intro r hr
   have hm' := masked_pow_avg_bdd P .fast S (moments_restrict P .fast S ht.le hp.2.2) (p * (2 * r))
   apply Mode.bdd_fast_of_le_off hbad

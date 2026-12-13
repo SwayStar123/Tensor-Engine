@@ -138,7 +138,7 @@ private lemma measurable_feature_average {N : ℕ} {Ω : Type} [MeasurableSpace 
     (fun i => hm.comp (((measurable_pi_apply i).comp hG).prodMk ht))
 
 /-- Cut off moments of the active features on any measurable subevent of the policy. -/
-lemma feature_energy_cutoff (hD : WindowRateAlgebra D) (h : Valid P p q K) (hk : k < K)
+lemma feature_energy_cutoff (hD : Rate.RateClosed D.rate) (h : Valid P p q K) (hk : k < K)
     (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k)
     (R : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k))
     (hRm : ∀ z, MeasurableSet (R z))
@@ -168,7 +168,7 @@ lemma feature_energy_cutoff (hD : WindowRateAlgebra D) (h : Valid P p q K) (hk :
     exact measurable_feature_average hmF hG ht ((D.profile z).1 c)
   obtain ⟨S,hS,hSr,hCut⟩ := family_stat_cutoff hD ({()} : Finset Unit) R hRm
     (fun z _ => fN z) (fun z _ _ => hMeasure z) (fun _ => a)
-    (fun _ _ ε hε => family_resRate_mono hD (fun z => Set.inter_subset_inter_left _ (hR z))
+    (fun _ _ ε hε => hD.subset (fun z => Set.inter_subset_inter_left _ (hR z))
       (family_window_transfer hD h hk.le hs c (f := f) hF ε hε)) 1 one_pos
   refine ⟨1+|a|,by positivity,S,hS,hSr,fun z E hE => ?_⟩
   let G := familyResampled (P := P) (v := v) D z E
