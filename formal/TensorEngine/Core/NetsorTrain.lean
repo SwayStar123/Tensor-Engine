@@ -29,20 +29,44 @@ def sgdRate (c : Cert) (q : String) : Except Refusal Rat := do
   let some mu := varOf c "mu" q | throw s!"{q}: no update size"
   pure (c.lp.at mu + (← factor c g) + (← size c g "pout") - 2 * (← gauge c g q))
 
-/-- The program trains every parameter of the certificate, each at SGD learning-rate exponent 1 in its units, and no
-    two instructions of one orientation share a matrix: its SGD run is the engine's. -/
-def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
+/-- The first instruction applying matrix `m` (its transpose if `tr`). -/
+def Prog.useOf (p : Prog) (m : Nat) (tr : Bool) : Option Instr := p.instrs.find? fun i => i.mat == m && i.tr == tr
+
+/-- Initial vector `i`'s base constant and gradient: the backward row of the tensor κ_k v_i writes. -/
+def Prog.vecGrad (p : Prog) (i : Nat) : Option (Nat × Expr) := do
+  let r ← p.rows.find? fun r => !r.backward && match r.expr with
+    | .mul (.c _) (.v j) => j == i
+    | _ => false
+  let .mul (.c k) _ := r.expr | none
+  let g ← p.rows.find? fun r' => r'.backward && r'.tensor == r.tensor
+  pure (k, g.expr)
+
+/-- Instruction `k` is the first to apply its matrix in its orientation. -/
+def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
+  | some i => p.instrs.findIdx (fun j => j.mat == i.mat && j.tr == i.tr) == k
+  | none => true
+
+/-- The base constants whose learning rates the run reads: the readout's, each instruction's and each trained
+    vector's. -/
+def Prog.lrScales (p : Prog) : List Nat :=
+  p.scale :: p.instrs.map (·.scale) ++ (List.range p.vecs.length).filterMap fun j => (p.vecGrad j).map (·.1)
+
+/-- Every base constant the run reads (by index) names a parameter taking SGD steps at learning-rate exponent 1 in its
+    units, or why not. -/
+def lrCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
   sgdCheck c
+  if let some q := p.lrScales.find? fun q => (sgdRate c (p.params[q]?.getD "")).toOption != some 1 then
+    let e ← sgdRate c (p.params[q]?.getD "")
+    throw s!"{p.params[q]?.getD ""}: SGD learning-rate exponent {e}, not 1"
+
+/-- The program trains every parameter of the certificate at SGD learning-rate exponent 1, and each instruction is its
+    matrix's only use in its orientation: its SGD run is the engine's. -/
+def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
+  lrCheck c p
   let ro := p.params[p.scale]?.getD ""
-  for g in c.ops do
-    if let some q := g.param then
-      if !(p.mats.contains q || p.vecs.contains q || q == ro) then throw s!"{q}: trained, not a program parameter"
-  for q in p.params do
-    let e ← sgdRate c q
-    if e != 1 then throw s!"{q}: SGD learning-rate exponent {e}, not 1"
-  for m in List.range p.mats.length do
-    for tr in [false, true] do
-      if 1 < (p.instrs.filter fun i => i.mat == m && i.tr == tr).length then throw s!"matrix {m}: shared"
+  if let some q := (c.ops.filterMap (·.param)).find? fun q => !(p.mats.contains q || p.vecs.contains q || q == ro) then
+    throw s!"{q}: trained, not a program parameter"
+  if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
 
 /-! ### T steps of SGD as one tape -/
 
@@ -56,18 +80,6 @@ def rate2 (q : Nat) : Term := .neg (.mul (.lr q) (.c q))
 def rate3 (q a : Nat) : Term := .mul (rate2 q) (.c a)
 
 variable (p : Prog) (d T : Nat)
-
-/-- The first instruction applying matrix `m` (its transpose if `tr`). -/
-def Prog.useOf (m : Nat) (tr : Bool) : Option Instr := p.instrs.find? fun i => i.mat == m && i.tr == tr
-
-/-- Initial vector `i`'s base constant and gradient: the backward row of the tensor κ_k v_i writes. -/
-def Prog.vecGrad (i : Nat) : Option (Nat × Expr) := do
-  let r ← p.rows.find? fun r => !r.backward && match r.expr with
-    | .mul (.c _) (.v j) => j == i
-    | _ => false
-  let .mul (.c k) _ := r.expr | none
-  let g ← p.rows.find? fun r' => r'.backward && r'.tensor == r.tensor
-  pure (k, g.expr)
 
 /-- A step's stages: per instruction T slots (T - 1 moments, then its G-var), d readout moments, T readout moments. -/
 def Prog.block : Nat := p.instrs.length * T + d + T
