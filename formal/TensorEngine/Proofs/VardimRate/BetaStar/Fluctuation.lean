@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.EventRates
 import TensorEngine.Proofs.VardimRate.BetaStar.ProjectionFluctuation
 import TensorEngine.Proofs.VardimRate.BetaStar.UniformRoot
 

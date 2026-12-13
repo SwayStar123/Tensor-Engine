@@ -22,7 +22,7 @@ private def stat (P : Program C M L) (v : Convention) (D : WindowFamily C L)
     (f : CtrlRow P k → ℝ) (n : D.Index) (E : Fin (Width (D.profile n)) → Row k) :=
   winAvg ((D.profile n).1 (P.outputClass k)) (fun i => f (rows P v D n E i))
 
-private lemma controlled_average_cutoff (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k < K)
+private lemma controlled_average_cutoff (h : CtrlData P b K) (hD : Rate.RateClosed D.rate) (hk : k < K)
     (hr : FamilyReducedRates (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k)
     (T : FamilyPositiveWindow D P v unitScales (ctrlPolicy b) k)
     {f : CtrlRow P k → ℝ} (hm : Measurable f) (hf : Controlled f) :
@@ -37,7 +37,7 @@ private lemma controlled_average_cutoff (h : CtrlData P b K) (hD : WindowRateAlg
   let A (n : D.Index) := T.event n ∩ {E | |stat P v D f n E-m| < 1}
   refine ⟨|m|+1,by positivity,A,fun n => ⟨(T.measurable n).inter
     (measurableSet_lt ((hs n).sub_const m).abs measurable_const),Set.inter_subset_left⟩,
-    family_resRate_mono hD ?_ (hr _ f hm hf 1 one_pos),?_⟩
+    hD.subset ?_ (hr _ f hm hf 1 one_pos),?_⟩
   · intro n E he
     refine ⟨T.subset n he.1,?_⟩
     change 1 ≤ |stat P v D f n E-m|
@@ -46,7 +46,7 @@ private lemma controlled_average_cutoff (h : CtrlData P b K) (hD : WindowRateAlg
   have hh : |stat P v D f n E-m| < 1 := hE.2
   linarith [(abs_lt.1 hh).2,le_abs_self m]
 
-lemma conditional_moments (h : CtrlData P b K) (hD : WindowRateAlgebra D)
+lemma conditional_moments (h : CtrlData P b K) (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) (hl : ActiveLimits P v unitScales F K) (hk : k < K)
     (hp : 0 < P.pivot unitScales k)
     (hr : FamilyReducedRates (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k)
@@ -62,7 +62,7 @@ lemma conditional_moments (h : CtrlData P b K) (hD : WindowRateAlgebra D)
   obtain ⟨A,hA,hAr,hR⟩ := family_regression_cutoff hD hLift h.facts hl hk hb T δ hδ
   obtain ⟨B,_,U,hU,hUr,hM⟩ := h.controlled_average_cutoff hD hk hr T hH hc
   refine ⟨B,fun n => A n ∩ U n,fun n => ⟨(hA n).1.inter (hU n).1,
-    Set.inter_subset_left.trans (hA n).2⟩,family_resRate_mono hD ?_ (family_resRate_union hD hAr hUr),?_⟩
+    Set.inter_subset_left.trans (hA n).2⟩,hD.subset ?_ (hD.union hAr hUr),?_⟩
   · intro n E he
     by_cases ha : E ∈ A n
     · exact Or.inr ⟨he.1,fun hu => he.2 ⟨ha,hu⟩⟩
@@ -73,7 +73,7 @@ lemma conditional_moments (h : CtrlData P b K) (hD : WindowRateAlgebra D)
   exact ⟨fun i => (hp' _).1,(winAvg_mono _ (h := fun i => H (rows P v D n E i))
     (fun i _ => (hp' _).2.1)).trans (hM n E he.2)⟩
 
-lemma conditional_bias (h : CtrlData P b K) (hD : WindowRateAlgebra D)
+lemma conditional_bias (h : CtrlData P b K) (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) (hl : ActiveLimits P v unitScales F K) (hk : k < K)
     (hp : 0 < P.pivot unitScales k)
     (hr : FamilyReducedRates (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k)
@@ -93,7 +93,7 @@ lemma conditional_bias (h : CtrlData P b K) (hD : WindowRateAlgebra D)
     (min δ η) (lt_min hδ hη)
   have hF := hr _ (frozen P hp g) (h.frozen_meas hk hp hm) hf (ε/2) (half_pos hε)
   rw [h.frozen_integral hk hp hm hg] at hF
-  apply family_resRate_mono hD _ (family_resRate_union hD (family_resRate_union hD hAr hUr) hF)
+  apply hD.subset _ (hD.union (hD.union hAr hUr) hF)
   intro n E hE
   by_cases he : E ∈ A n
   case neg => exact Or.inl (Or.inl ⟨hE.1,he⟩)

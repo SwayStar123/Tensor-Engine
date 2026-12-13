@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
 

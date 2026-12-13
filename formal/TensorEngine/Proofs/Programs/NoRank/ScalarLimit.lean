@@ -28,12 +28,8 @@ lemma cvp_append {M r k : ℕ} {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ}
 /-- Convergence in probability makes the scalars tight. -/
 lemma tight_of_cvp {M r : ℕ} {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ} {θ0 : Fin r → ℝ}
     (hθ : ∀ i, CvP (fun n => matsLaw M n) (fun n W => θ n W i) (θ0 i)) :
-    Tight (fun n => matsLaw M n) fun n W => ‖θ n W‖ := by
-  have h := GenX.cvp_comp_vec (c := fun v => ‖v - θ0‖) hθ (by fun_prop)
-  simp only [sub_self, norm_zero] at h
-  refine Tight.mono (Eventually.of_forall fun n W => ?_)
-    ((Stab.bddInProb_of_tendsto 0 h).add (Programs.tight_const ‖θ0‖))
-  linarith [norm_le_insert' (θ n W) θ0]
+    Tight (fun n => matsLaw M n) fun n W => ‖θ n W‖ :=
+  Stab.bddInProb_of_tendsto ‖θ0‖ (GenX.cvp_comp_vec hθ (c := fun v => ‖v‖) continuous_norm.continuousAt)
 
 variable {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   {φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}

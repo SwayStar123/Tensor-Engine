@@ -31,37 +31,19 @@ lemma active_gram_kernel (hr : 0 < r) (hrN : r ≤ N)
   rw [hc,LinearMap.mem_ker]
   simp [funext_iff, Matrix.mulVec, dotProduct, A, mul_comm]
 
-/-- For bounded features the population Gram kernel is exactly the almost-everywhere zero relation. -/
-lemma bounded_window_population_kernel (μ : Measure (Row k)) [IsFiniteMeasure μ]
-    {Z : Row k → Row d} (hm : Measurable Z) (hB : ∀ u i, |Z u i| ≤ 1) (v : Row d) :
+/-- The population Gram kernel is the space of a.e. relations among square-integrable features. -/
+lemma window_population_kernel {μ : Measure (Row k)} {Z : Row k → Row d}
+    (hZ : ∀ i, MemLp (fun u => Z u i) 2 μ) (v : Row d) :
     v ∈ matrixKer (Matrix.of fun i j => ∫ u, Z u i * Z u j ∂μ) ↔
       ∀ᵐ u ∂μ, ∑ j, v j * Z u j = 0 := by
   let A := Matrix.of fun i j => ∫ u, Z u i * Z u j ∂μ
   let z (i : Fin d) (u : Row k) := Z u i
   let L (u : Row k) := ∑ j, v j * z j u
-  let B := ∑ j, |v j|
-  have hzm (i : Fin d) : Measurable (z i) := (measurable_pi_apply i).comp hm
-  have hLm : Measurable L := Finset.measurable_sum _ fun i _ => (hzm i).const_mul _
-  have hB₀ : 0 ≤ B := sum_nonneg fun _ _ => abs_nonneg _
-  have hL (u : Row k) : |L u| ≤ B := by
-    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
-    rw [abs_mul]
-    conv_rhs => rw [← mul_one |v j|]
-    exact mul_le_mul_of_nonneg_left (hB u j) (abs_nonneg _)
-  have hI (i j : Fin d) : Integrable (fun u => z i u*z j u*v j) μ := by
-    refine (integrable_const |v j|).mono'
-      (((hzm i).mul (hzm j)).mul_const _).aestronglyMeasurable (ae_of_all _ fun u => ?_)
-    rw [Real.norm_eq_abs,abs_mul,abs_mul]
-    exact (mul_le_mul_of_nonneg_right
-      (mul_le_mul (hB u i) (hB u j) (abs_nonneg _) zero_le_one) (abs_nonneg _)).trans_eq (by simp)
-  have hJ (i : Fin d) : Integrable (fun u => z i u*L u) μ := by
-    refine (integrable_const B).mono' ((hzm i).mul hLm).aestronglyMeasurable (ae_of_all _ fun u => ?_)
-    rw [Real.norm_eq_abs,abs_mul]
-    exact (mul_le_mul (hB u i) (hL u) (abs_nonneg _) zero_le_one).trans_eq (one_mul _)
-  have hQ : Integrable (fun u => L u^2) μ := by
-    refine (integrable_const (B^2)).mono' (hLm.pow_const 2).aestronglyMeasurable (ae_of_all _ fun u => ?_)
-    rw [Real.norm_eq_abs,abs_pow]
-    exact pow_le_pow_left₀ (abs_nonneg _) (hL u) 2
+  have hL : MemLp L 2 μ := memLp_finsetSum _ fun i _ => (hZ i).const_mul _
+  have hI (i j : Fin d) : Integrable (fun u => z i u*z j u*v j) μ :=
+    ((hZ i).integrable_mul (hZ j)).mul_const _
+  have hJ (i : Fin d) : Integrable (fun u => z i u*L u) μ := (hZ i).integrable_mul hL
+  have hQ : Integrable (fun u => L u^2) μ := (memLp_two_iff_integrable_sq hL.aestronglyMeasurable).1 hL
   have hRow (i : Fin d) : (A *ᵥ v) i = ∫ u, z i u*L u ∂μ := by
     change (∑ j, (∫ u, z i u*z j u ∂μ)*v j) = _
     simp_rw [← integral_mul_const]

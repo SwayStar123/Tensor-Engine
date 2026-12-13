@@ -264,8 +264,7 @@ theorem random_scalar_mu_limit {T : ℕ} (u : Routine M V S B) (o : Outputs M V 
   have hemp (n : ℕ) : |avg ω (C.test f) n - avg ω (g j) n| ≤ δ * avg ω (weight (p + 1)) n := by
     let Y := P.rows K (θ n ω) (X n ω)
     simpa only [avg, PrimitiveProgram.avg, ← Finset.mul_sum, mul_div_assoc, Y] using
-      (StableDeg.abs_avg_sub_le (fun i => C.test f (Y i)) (fun i => g j (Y i))
-        (fun i => δ * weight (p + 1) (Y i)) (fun i => hj (Y i)))
+      (abs_avg_sub_le fun i => hj (Y i))
   have hket : |mean ω (C.test f) - mean ω (g j)| ≤ δ * m := by
     change |(∫ ξ, C.test f (Z ξ) ∂stdPi K) - (∫ ξ, g j (Z ξ) ∂stdPi K)| ≤ δ * m
     rw [← integral_sub (StableDeg.integrable_comp_Z hZ htest) (StableDeg.integrable_comp_Z hZ (hpl j))]

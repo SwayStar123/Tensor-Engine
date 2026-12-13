@@ -1,5 +1,4 @@
 import Mathlib.Probability.Independence.Integration
-import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TPCor.RMT.GaussianWords

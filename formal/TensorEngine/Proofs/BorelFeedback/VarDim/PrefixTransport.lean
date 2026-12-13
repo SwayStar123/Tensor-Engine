@@ -42,7 +42,7 @@ lemma family_restrict_init (D : WindowFamily C L) (z : D.Index) {E : Fin (Width 
     exact Finset.sum_congr rfl fun a ha => by rw [he a ((mem_retained_iff.1 ha).1.trans hj).le]
 
 /-- Prefix projection transports family rates, even for non-Borel exceptional sets. -/
-lemma family_resRate_init {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_resRate_init {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     {A : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)} (h : familyResRate D A) :
     familyResRate D (fun z => initCol ⁻¹' A z) := by
   apply hD.mono _ h
@@ -136,7 +136,7 @@ lemma classPosLaw_carry (hB : P.jointBorel K) (hk : k < K) (c : C)
   exact funext (pick_init_carry c h)
 
 /-- A class with no new retained coordinate inherits all its polynomial reduced rates. -/
-lemma family_reducedRates_no_new_class {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_reducedRates_no_new_class {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     {T : (j : ℕ) → (Row j → ℝ) → Prop}
     (hProj : ∀ {j l : ℕ} {f : Row l → ℝ} (A : Row j → Row l), T l f →
       (∀ u, ‖A u‖ ≤ ‖u‖) → T j (f ∘ A))

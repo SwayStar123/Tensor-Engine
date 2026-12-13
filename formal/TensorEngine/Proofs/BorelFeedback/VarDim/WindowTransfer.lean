@@ -55,7 +55,7 @@ def MomentTransfers (P : Program C M L) (v : Convention) (p : Scales) (q : Stage
       (fun x : Row (k+1) × Row L => ψ (GenX.restrRow hj.le x.1,prior j x.2))
 
 /-- A new moment needs the row transfer only with its own earlier scalar slots fixed to tolerance. -/
-lemma family_new_moment_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
+lemma family_new_moment_rate {D : WindowFamily C L} (hD : Rate.RateClosed D.rate) (hD₀ : OnlyInitialSeeds P D)
     (hx : MomentTransfers P v p q D k) :
     ∀ j : Fin L, P.time j = k+1 → ∀ ψ : Row (P.time j) × Row j.val → ℝ, P.scalar j = .moment ψ →
       ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ), familyResRate D (fun z =>
@@ -95,7 +95,7 @@ lemma family_new_moment_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (
   rwa [hEmp,hPop] at hE
 
 /-- One scalar instruction, after its earlier scalar reads have stabilized. -/
-lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
+lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : Rate.RateClosed D.rate) (hD₀ : OnlyInitialSeeds P D)
     (hSReg : P.scalarRegular p K) (hs : FamilyScalarRates (D := D) P v p q k)
     (hx : MomentTransfers P v p q D k) :
     ∀ j : Fin L, ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ), familyResRate D (fun z =>
@@ -178,7 +178,7 @@ lemma family_scalar_instruction_rate {D : WindowFamily C L} (hD : WindowRateAlge
     exact (not_lt_of_ge hbad hsmall).elim
 
 /-- Propagate scalar moments after the next G-coordinate, using the common triangular rate calculus. -/
-lemma scalar_block_of_transfers {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
+lemma scalar_block_of_transfers {D : WindowFamily C L} (hD : Rate.RateClosed D.rate) (hD₀ : OnlyInitialSeeds P D)
     (hSReg : P.scalarRegular p K) (hs : FamilyScalarRates (D := D) P v p q k)
     (hx : MomentTransfers P v p q D k) :
     FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q (k+1) :=
@@ -187,7 +187,7 @@ lemma scalar_block_of_transfers {D : WindowFamily C L} (hD : WindowRateAlgebra D
     (fun z E => P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E))
     (P.pop p (k+1)).θ (family_scalar_instruction_rate hD hD₀ hSReg hs hx)
 
-lemma family_scalar_block {D : WindowFamily C L} (hD : WindowRateAlgebra D) (hD₀ : OnlyInitialSeeds P D)
+lemma family_scalar_block {D : WindowFamily C L} (hD : Rate.RateClosed D.rate) (hD₀ : OnlyInitialSeeds P D)
     (h : Valid P p q K) (hk : k < K)
     (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k)
     (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q (k+1))

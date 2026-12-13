@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.ModeModel
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
