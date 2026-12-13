@@ -86,4 +86,60 @@ lemma lastCentred_law (n : ℕ) :
   rw [hf, hs] at h
   exact h
 
+
+lemma kap_mono_gauss (q : ℕ) {σ2 : ℝ≥0} (h : (σ2 : ℝ) ≤ 1) :
+    ∫ x, (1 + |x|) ^ q ∂gaussianReal 0 σ2 ≤ kap q := by
+  rw [gaussianReal_eq_map_affine 0 σ2, integral_map (by fun_prop) (by fun_prop)]
+  unfold kap
+  refine integral_mono_of_nonneg (Filter.Eventually.of_forall fun t => by positivity)
+    (Limits.integrable_one_add_abs_pow q 1) (Filter.Eventually.of_forall fun t => ?_)
+  have hs : (NNReal.sqrt σ2 : ℝ) ≤ 1 := by
+    rw [Real.coe_sqrt]
+    exact Real.sqrt_le_one.2 h
+  have : |0 + (NNReal.sqrt σ2 : ℝ) * t| ≤ |t| := by
+    rw [zero_add, abs_mul, abs_of_nonneg (NNReal.coe_nonneg _)]
+    exact mul_le_of_le_one_left (abs_nonneg t) hs
+  exact pow_le_pow_left₀ (by positivity) (by linarith) q
+
+/-- Markov for the last centred coordinate: a polynomial of it is rarely large. -/
+lemma lastCoord_tail (n : ℕ) {K₀ : ℝ} (hK₀ : 0 ≤ K₀) (p k : ℕ) {T : ℝ} (hT : 0 < T) :
+    stdPi (n + 1) {z | T ≤ K₀ * (1 + |lastCentred n z|) ^ p} ≤
+      ENNReal.ofReal (K₀ ^ k * kap (p * k) / T ^ k) := by
+  let G : ℝ → ℝ := fun x => (K₀ * (1 + |x|) ^ p) ^ k
+  have hG : ∀ x, G x = K₀ ^ k * (1 + |x|) ^ (p * k) := fun x => by
+    simp only [G]
+    rw [mul_pow, ← pow_mul]
+  have hGm : Measurable G := by
+    unfold G
+    fun_prop
+  have hσ : ((((n : ℝ) / (n + 1)).toNNReal : ℝ≥0) : ℝ) ≤ 1 := by
+    rw [Real.coe_toNNReal _ (by positivity)]
+    rw [div_le_one (by positivity)]
+    linarith
+  have hGint : Integrable G (gaussianReal 0 ((n : ℝ) / (n + 1)).toNNReal) := by
+    simp_rw [hG]
+    exact (Limits.integrable_one_add_abs_pow (p * k) _).const_mul _
+  have hint : Integrable (fun z => G (lastCentred n z)) (stdPi (n + 1)) := by
+    have := (integrable_map_measure hGm.aestronglyMeasurable (measurable_lastCentred n).aemeasurable).1
+      (by rw [lastCentred_law]; exact hGint)
+    exact this
+  have hnonneg : 0 ≤ fun z => G (lastCentred n z) := fun z => by
+    simp only [G]
+    positivity
+  have hmean : ∫ z, G (lastCentred n z) ∂stdPi (n + 1) ≤ K₀ ^ k * kap (p * k) := by
+    rw [← integral_map (measurable_lastCentred n).aemeasurable hGm.aestronglyMeasurable,
+      lastCentred_law]
+    simp_rw [hG]
+    rw [integral_const_mul]
+    exact mul_le_mul_of_nonneg_left (kap_mono_gauss _ hσ) (by positivity)
+  have hmk := mul_meas_ge_le_integral_of_nonneg hnonneg hint (T ^ k)
+  have hsub : {z : Fin (n + 1) → ℝ | T ≤ K₀ * (1 + |lastCentred n z|) ^ p} ⊆
+      {z | T ^ k ≤ G (lastCentred n z)} := fun z hz =>
+    pow_le_pow_left₀ hT.le hz k
+  refine (measure_mono hsub).trans ?_
+  rw [← ofReal_measureReal (measure_ne_top _ _)]
+  refine ENNReal.ofReal_le_ofReal ?_
+  rw [le_div_iff₀ (pow_pos hT k), mul_comm]
+  exact hmk.trans hmean
+
 end TensorEngine.WidthRegion
