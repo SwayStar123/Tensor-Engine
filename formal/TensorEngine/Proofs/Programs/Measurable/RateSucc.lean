@@ -48,7 +48,8 @@ theorem rate_succ_off {k : ℕ} (hI : PrefixInvariant D T k) {f : (Fin (k + 1) �
     rw [hFs u 0, hFs v 0]
     exact hsnoc u v 0 0 h
   have hμ := hT.integral_limLaw_succ hφm hf hfT
-  refine (hI.rate Fs (measurable_smoothStar hφm hf) (hT.smoothStar_mem hf hfT) o hFa ε hε).mono fun z => ?_
+  refine D.rateClosed.mono (fun z => ?_)
+    (hI.rate Fs (measurable_smoothStar hφm hf) (hT.smoothStar_mem hf hfT) o hFa ε hε)
   have e : devEvent D (k + 1) z o f ε = initCol ⁻¹' devEvent D k z o Fs ε := by
     ext E
     simp only [devEvent, Set.mem_setOf_eq, Set.mem_preimage, hμ]
@@ -60,7 +61,8 @@ theorem rate_succ_off {k : ℕ} (hI : PrefixInvariant D T k) {f : (Fin (k + 1) �
 theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant D T k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hfT : T (k + 1) f) (hfa : D.Adm (D.oOut k) f) {ε : ℝ} (hε : 0 < ε) :
-    D.Rate fun z => Limits.weightLaw (D.N z) (k + 1) (devEvent D (k + 1) z (D.oOut k) f ε) := fun s => by
+    D.Rate fun z => Limits.weightLaw (D.N z) (k + 1) (devEvent D (k + 1) z (D.oOut k) f ε) := by
+  refine Rate.FilterRate.of_le_add_div_pow fun s => ?_
   set ν := limLaw mat tr σ φ θ k
   set o := D.oOut k
   set η := ε / 3
@@ -73,7 +75,7 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant D T k)
   have hFm : Measurable Fs := measurable_smoothStar hφm hf
   have hFr := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) o (hfa.smoothStar ν) η hη
   have hμ := hT.integral_limLaw_succ hφm hf hfT
-  refine (((hS s).add (D.rateAt_ofReal s (concG s Hb η) fun z => D.m_le z o)).add (hFr s)).mono fun z => ?_
+  refine ⟨_, D.rateClosed.add hS hFr, ENNReal.ofReal (concG s Hb η), ENNReal.ofReal_ne_top, fun z => ?_⟩
   set r := D.r z o
   set K := fun E i => condK mat tr (D.X z) (retained mat tr σ φ ν (cls mat tr k))
     (retained mat tr σ φ ν (oppClass mat tr k)) f (initCol E) i
@@ -109,7 +111,10 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant D T k)
         (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _))
     _ ≤ _ := by
         rw [weightLaw_initCol_compl (hSm z), weightLaw_initCol_preimage (measurableSet_devEvent z o hFm η)]
-        exact add_le_add (add_le_add le_rfl hfl) le_rfl
+        rw [add_right_comm]
+        refine add_le_add le_rfl (hfl.trans ?_)
+        rw [Rate.ofReal_div_pow _ (D.r_pos z o).ne']
+        exact ENNReal.div_le_div_left (pow_le_pow_left₀ zero_le (Nat.cast_le.2 (D.m_le z o)) s) _
 
 /-- **The rate at k + 1 for q_* = 0** (P76 (5.9)): P_(k+1) f = P_k F_* on Ω_k almost surely. -/
 theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant D T k)
@@ -126,7 +131,7 @@ theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant D T k)
   have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφm k
   have hFz : ∀ u, Fs u = f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) (limLaw mat tr σ φ θ k) u) := fun u => by
     simp [Fs, smoothStar_apply, stepRow, zeroRow, hq, meanStar_of_qStar_eq_zero hint hq]
-  refine (hΩ.add hFr).mono fun z => ?_
+  refine D.rateClosed.mono (fun z => ?_) (D.rateClosed.add hΩ hFr)
   have hsub : devEvent D (k + 1) z o f ε ⊆ (initCol ⁻¹' Ω z)ᶜ ∪ (initCol ⁻¹' Ω z ∩
       {E | GenX.colOf (GenX.resGen mat tr (D.X z) (k + 1) E) k
         ≠ ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ θ k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ θ k) j
