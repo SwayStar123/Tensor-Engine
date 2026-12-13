@@ -6,7 +6,8 @@ outside `primitives/` that name a kind (comparing an `.kind`, an alias of one or
 
 A hook is every public, non-dunder name of `Primitive` or of any class in a registered kind's MRO (the kind classes,
 their bases and their mixins) except: the annotation-only declarations of `Primitive` (assumes, sums, rule_set, ...),
-which every new kind sets; the names a kind's `builders` lists (the `Graph` methods it installs); `defn` (the target);
+which every new kind sets; a kind's own builders (a static method it lists in `builders`, taking the graph first, which
+`Graph` installs); `defn` (the target);
 `claims` (the registry tying rules to Lean claims); `conformance_case` (every primitive has one). A new kind declares
 those plus its `defn`; everything else comes from the Defn or refuses.
 No registered primitive has an instance attribute (`tests/primitive_leaks.py` resets them before each test)."""
@@ -28,16 +29,22 @@ def hook_names(base: type, primitives: dict) -> set[str]:
     classes = {c for p in primitives.values() for c in type(p).__mro__ if c not in base.__mro__}
     names = {name for c in (*base.__mro__, *classes) for name in (*vars(c), *inspect.get_annotations(c))}
     declared = {name for name in inspect.get_annotations(base) if name not in vars(base)}
-    builders = {name for p in primitives.values() for name in getattr(p, "builders", ())}
-    return {name for name in names if not name.startswith("_")} - declared - builders - NOT_RULES
+    return {name for name in names if not name.startswith("_")} - declared - NOT_RULES
 
 
 def owner(cls: type, name: str) -> type | None:
     return next((c for c in cls.__mro__ if name in vars(c)), None)
 
 
+def builds(p, name: str) -> bool:
+    raw = inspect.getattr_static(type(p), name, None)
+    return (name in getattr(p, "builders", ()) and isinstance(raw, staticmethod)
+            and next(iter(inspect.signature(raw.__func__).parameters), None) == "graph")
+
+
 def overrides(base: type, primitives: dict) -> dict[str, list[str]]:
-    found = {hook: sorted(kind for kind, p in primitives.items() if owner(type(p), hook) not in (None, base))
+    found = {hook: sorted(kind for kind, p in primitives.items()
+                          if owner(type(p), hook) not in (None, base) and not builds(p, hook))
              for hook in sorted(hook_names(base, primitives))}
     return {hook: kinds for hook, kinds in found.items() if kinds}
 
@@ -167,7 +174,8 @@ class Declaring(Base):
     builders = ("build",)
 
     @staticmethod
-    def build(): ...
+    def build(graph): ...
+
     claims = ("claim",)
 
     def defn(self): ...
@@ -195,11 +203,22 @@ def test_the_audit_fires_on_a_new_override_a_new_method_a_new_mixin_and_an_insta
     class Inheriting(Mid):
         pass
 
+    class Borrowing(Base):
+        def build(self): ...
+
+    class Disguised(Base):
+        builders = ("rule",)
+
+        def rule(self): ...
+
     clean = planted(declaring=Declaring, clean=Base, private=Private)
     assert problems(overrides(Base, clean), {}) == []
     assert problems(overrides(Base, planted(setting=Setting)), {}) == [f"setting.flag: {PUT_IN_DEFN}"]
     assert problems(overrides(Base, planted(adds=Adds)), {}) == [f"adds.extra: {PUT_IN_DEFN}"]
     assert problems(overrides(Base, planted(mixed=Mixed)), {}) == [f"mixed.extra_rule: {PUT_IN_DEFN}"]
+    assert problems(overrides(Base, planted(declaring=Declaring, borrowing=Borrowing)), {}) == [
+        f"borrowing.build: {PUT_IN_DEFN}"]
+    assert problems(overrides(Base, planted(disguised=Disguised)), {}) == [f"disguised.rule: {PUT_IN_DEFN}"]
     assert problems(overrides(Base, planted(mid=Mid)), {"hook": ["mid"]}) == []
     assert problems(overrides(Base, planted(mid=Mid, inheriting=Inheriting)), {"hook": ["mid"]}) == [
         f"inheriting.hook: {PUT_IN_DEFN}"]
