@@ -36,7 +36,7 @@ def Usage.eliminate (U : Usage C M) (u : ℕ) (B : Finset ℕ) (c : ℕ → ℝ)
   causal k j hj := by
     by_cases hk : k = u
     · simp [hk] at hj
-    simp only [hk, if_false, mem_union, mem_erase] at hj
+    simp only [hk, ↓reduceIte, mem_union, mem_erase] at hj
     rcases hj with ⟨_, hj⟩ | hj
     · exact U.causal k j hj
     · split_ifs at hj with hu
@@ -53,24 +53,24 @@ def Usage.Pivot.Sim (_ : U.Pivot u B) (a b : ℕ) : Prop := a = b ∨ (a ∈ B �
 
 lemma Usage.Pivot.sim_refl (h : U.Pivot u B) (a : ℕ) : h.Sim a a := Or.inl rfl
 
-lemma Usage.Pivot.sim_matTr {h : U.Pivot u B} {a b : ℕ} (hs : h.Sim a b) :
+lemma Usage.Pivot.sim_matTr (h : U.Pivot u B) {a b : ℕ} (hs : h.Sim a b) :
     U.skeleton.mat a = U.skeleton.mat b ∧ U.skeleton.tr a = U.skeleton.tr b := by
   rcases hs with rfl | ⟨ha, rfl⟩
   · exact ⟨rfl, rfl⟩
   · exact ⟨h.mat_eq a ha, h.tr_eq a ha⟩
 
-lemma Usage.Pivot.sim_edgeRatio {h : U.Pivot u B} {a b : ℕ} (hs : h.Sim a b) (n : PosProfile C) :
+lemma Usage.Pivot.sim_edgeRatio (h : U.Pivot u B) {a b : ℕ} (hs : h.Sim a b) (n : PosProfile C) :
     U.edgeRatio b n = U.edgeRatio a n := by
-  obtain ⟨hm, ht⟩ := hs.sim_matTr
+  obtain ⟨hm, ht⟩ := h.sim_matTr hs
   simp only [Usage.edgeRatio, inputClass_eq, outputClass_eq, hm, ht]
 
 lemma Usage.Pivot.sim_opp (h : U.Pivot u B) {t s t₁ s₀ : ℕ} (ho : U.Opp t s) (ht : h.Sim t t₁)
     (hs : h.Sim s s₀) (hlt : t₁ < s₀) : U.Opp t₁ s₀ := by
   refine ⟨hlt, ?_⟩
   have hc : cls U.skeleton.mat U.skeleton.tr t₁ = cls U.skeleton.mat U.skeleton.tr t :=
-    (cls_eq_iff U.skeleton.mat U.skeleton.tr).2 ⟨ht.sim_matTr.1.symm, ht.sim_matTr.2.symm⟩
+    (cls_eq_iff U.skeleton.mat U.skeleton.tr).2 ⟨h.sim_matTr ht.1.symm, h.sim_matTr ht.2.symm⟩
   rw [hc, ho.2]
-  simp only [oppClass, hs.sim_matTr.1, hs.sim_matTr.2]
+  simp only [oppClass, h.sim_matTr hs.1, h.sim_matTr hs.2]
 
 lemma Usage.Pivot.reads_sim (h : U.Pivot u B) (c : ℕ → ℝ) {k k₀ s : ℕ}
     (hs : s ∈ (U.eliminate u B c h).reads k) (hk : h.Sim k k₀) :
@@ -109,7 +109,7 @@ theorem Usage.Pivot.derivation (h : U.Pivot u B) (c : ℕ → ℝ) {k r : ℕ}
     obtain ⟨t₁, htt, D₁, hw₁⟩ := ih₁ s₀ hss
     obtain ⟨r₀, hrr, D₂, hw₂⟩ := ih₂ t₁ htt
     refine ⟨r₀, hrr, .node hs₀ (h.sim_opp ho htt hss D₁.lt) D₁ D₂, fun n => ?_⟩
-    rw [Derivation.weight_node, Derivation.weight_node, hw₁, hw₂, hss.sim_edgeRatio]
+    rw [Derivation.weight_node, Derivation.weight_node, hw₁, hw₂, h.sim_edgeRatio hss]
     rfl
 
 /-- Every refocusing tree of the eliminated usage is matched by a refocusing tree of the original
