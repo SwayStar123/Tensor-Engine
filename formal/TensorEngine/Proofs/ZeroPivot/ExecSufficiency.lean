@@ -1,0 +1,41 @@
+import TensorEngine.Proofs.ZeroPivot.ExecEmbed
+import TensorEngine.Proofs.ZeroPivot.ExecTransfer
+
+open Filter MeasureTheory
+open scoped Topology ENNReal
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback
+
+open TensorEngine.Programs
+open TensorEngine.Rate (FastRate)
+
+variable {M L K : ℕ} {P : Program M L}
+
+/-- Fast exactness of the executed inputs, positive-pivot concentration and scalar rate give every (H1) test. -/
+theorem testRate_of_exec_exact (h : Standing P K) (hex : P.badRate K fun _ => {G | ¬ P.execExact G})
+    (hP : P.PRate K) (hS : ScalarRate (k := K) P fun _ => Set.univ)
+    {F : Row K × Row L → ℝ} (hF : H1 (P.pop K).law (P.pop K).θ F) :
+    TestRate P (fun _ => Set.univ) F := by
+  have hF' := fixed_h1_comp h le_rfl hF
+  have hy : ∀ g : Row (Fintype.card ↑(P.pos K)) → ℝ, Measurable g → PolyBounded g → ∀ η > 0,
+      FastRate fun n => matsLaw M n {W | η ≤ |avg (fun i => g (pick (P.pos K) (P.run n K W i))) -
+        ∫ u, g u ∂P.reducedLaw K|} := by
+    intro g hg hp η hη
+    have := hP g hg hp η hη
+    unfold Program.badRate at this
+    have hc : P.center (fun x : Row K × Row L => g (pick (P.pos K) x.1)) = ∫ u, g u ∂P.reducedLaw K := by
+      unfold Program.center Program.reducedLaw
+      rw [integral_map (measurable_pick _).aemeasurable hg.aestronglyMeasurable]
+    simpa [hc, Program.stat] using this
+  have ht : ∀ δ > 0, FastRate fun n => matsLaw M n {W | δ ≤ ‖P.evalScalars (P.run n K W) - (P.pop K).θ‖} := by
+    intro δ hδ
+    simpa using hS δ hδ
+  intro ε hε
+  have key := h1_rate_transfer (fun n => matsLaw M n) (fun n W i => pick (P.pos K) (P.run n K W i))
+    (fun n W => P.evalScalars (P.run n K W)) hy ht hF' hε
+  refine FastRate.mono (fun n _ => ?_) (hex.add key)
+  sorry
+
+end TensorEngine.BorelFeedback
