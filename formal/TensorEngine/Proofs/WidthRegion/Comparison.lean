@@ -56,11 +56,12 @@ private lemma headMat_lastMat (hn : 0 < n) (j : Fin n) (r : Fin 2) :
     ∑ p, coefOf (headMat n).mulVecLin j p * coefOf (lastMat n).mulVecLin r p = 0 := by
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
   simp only [coefOf_mulVecLin, headMat, lastMat, Matrix.of_apply]
+  have hlt (x : Fin n) : (x : ℕ) ≠ n := x.isLt.ne
   rw [Fin.sum_univ_castSucc]
   fin_cases r
-  · simp [Finset.sum_ite_eq, Fin.ext_iff, mul_sub, Finset.sum_sub_distrib]
-    field_simp
+  · simp [Finset.sum_ite_eq, Fin.ext_iff, hlt, mul_sub, Finset.sum_sub_distrib, hn']
+    trace_state
     sorry
-  · simp [Fin.ext_iff]
+  · simp [Fin.ext_iff, hlt, j.isLt.ne']
 
 end TensorEngine.WidthRegion
