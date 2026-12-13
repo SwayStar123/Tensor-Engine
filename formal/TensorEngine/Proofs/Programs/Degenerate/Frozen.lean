@@ -1,25 +1,17 @@
 /- The NETSOR⊤+ master theorem WITHOUT any rank or nondegeneracy hypothesis, for mean-square stable
    nonlinearities, via the frozen program (round 3).
 
-   The frozen program F replaces every moment in the inputs by its limit value m*_b (`phiFrozen`). F is moment-free,
-   hence rank stable (`rankStableG_of_momentFree`), so its master theorem holds at every stage (`good_frozen`); and
-   F has the SAME limit as the original program P (`thetaStar_frozen`: the limit parameters coincide, since P's
-   limit row map reads the moments from the limit parameters, which are m*). P and F run on the same matrices; if
-   the inputs are stable along F's arrays (`StabAlong`), the moments have stable averages (`AvgStabAlong`) and F's
-   moment averages converge, the program stability theorem (`Stab.gvars_msClose`, given the operator-norm bound)
-   keeps every G-var of P within o(1) of F's in mean square, by induction over instructions with the moments
-   (`frozen_close`); test averages of degree 1 transfer (`Stab.avg_limit_transfer`). `MsStab` / `AvgStab` give the
-   stability along every good array, and F's arrays are good (`frozen_close_stab`). All of this holds under any
-   law `P` of the matrices once F's arrays are good under `P` (`master_frozen_of_good`); `netsorGenM_master_frozen`
-   is the Gaussian case, F's arrays being good by `good_frozen`. The moment maps need no joint
-   regularity: F's G-vars read ψ only through inputs that ignore it, so F is also the frozen program of ψ frozen at m*
-   (`psiFrozen`), which is jointly pseudo-Lipschitz when each ψ_b(m*; ·) is (`good_frozen`). The frozen program, its
-   limit and the freezing lemmas are in `FrozenLimit.lean`; `good_frozen*` and `frozen_mom_lln` are the instances
-   I = `ProbRate` of `Rate/Frozen.lean`. -/
+   The frozen program reads limit moments, has the same limit and is moment-free
+   (`FrozenLimit`), hence satisfies the master theorem (`Rate.Frozen` at `ProbRate`).
+   On the same matrices, `Rate.frozen_feedback_prefix` accumulates column errors and
+   refreshes the empirical moments. Stability along the frozen arrays suffices, under
+   any matrix law with the operator-norm bound and the frozen LLN. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Rate.Frozen
 import TensorEngine.Proofs.Programs.Stability.OpNorm
+import TensorEngine.Proofs.ProgramsAS.ExecArrays
+import TensorEngine.Proofs.RankFree.RateAdapter
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -51,22 +43,6 @@ theorem good_frozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k =>
 
 /-! ### Closeness to the frozen program -/
 
-/-- The frozen input at a stage k < K reads the limit moments. -/
-lemma xin_frozen {K k : ℕ} (hk : k < K) (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) :
-    xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k j
-      = σ k * φ k (fun c : Fin k => momStar mat tr σ φ ψ K c)
-        (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws j) := by
-  rw [xin_xM σ _ ψ _ le_rfl j]
-  simp only [phiFrozen, if_pos hk]
-  rfl
-
-/-- The executed input at a stage k reads the empirical moments. -/
-lemma xin_exec {k : ℕ} (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) :
-    xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k j
-      = σ k * φ k (fun c : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (gvarsT mat tr (xM σ φ ψ) n k Ws j) := by
-  rw [xin_xM σ φ ψ _ le_rfl j]
-  rfl
-
 /-- The inputs at stage k < K are close in mean square when φ_k at the empirical moments on the executed rows is
     close to φ_k at the limit moments on the frozen rows; the executed program (φn, ψn) may depend on the matrices. -/
 lemma msToZero_xin_close (φn ψn : ∀ n, (Idx M n → ℝ) → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {K k : ℕ}
@@ -83,7 +59,8 @@ lemma msToZero_xin_close (φn ψn : ∀ n, (Idx M n → ℝ) → (k : ℕ) → (
   rw [mul_div_assoc', mul_sum]
   congr 1
   refine sum_congr rfl fun j _ => ?_
-  rw [Pi.sub_apply, xin_frozen mat tr σ hk, xin_exec mat tr σ]
+  simp only [Pi.sub_apply, ProgramsAS.xin_self, phiFrozen, ite_eq_left hk]
+  unfold ProgramsAS.momV
   ring
 
 /-- **The program stays close to its frozen program up to a stage k0 ≤ K**, under any law `P` of the matrices with
@@ -113,34 +90,43 @@ theorem frozen_close_upto (φn ψn : ∀ n, (Idx M n → ℝ) → (k : ℕ) → 
     ∀ b ≤ k0, CvP P (fun n Ws => momF (ψn n Ws) (gvarsT mat tr (xM σ (φn n Ws) (ψn n Ws)) n k0 Ws) b)
       (momStar mat tr σ φ ψ K b) := by
   let XF : InMap := xM σ (phiFrozen mat tr σ φ ψ K) ψ
-  let XP : ∀ n, (Idx M n → ℝ) → InMap := fun n Ws => xM σ (φn n Ws) (ψn n Ws)
-  -- the moments of P converge when its G-vars stay close to F's
-  have hmom : ∀ k ≤ k0, (∀ c : Fin k, Stab.MsToZero (fun n Ws i =>
-        gvarsT mat tr XF n k Ws i c - gvarsT mat tr (XP n Ws) n k Ws i c) P) →
-      ∀ b ≤ k, CvP P (fun n Ws => momF (ψn n Ws) (gvarsT mat tr (XP n Ws) n k Ws) b)
-        (momStar mat tr σ φ ψ K b) := by
-    intro k hk hcols b
-    induction b using Nat.strong_induction_on with
-    | _ b ih =>
-    intro hb
-    have hrP : ∀ n (Ws : Idx M n → ℝ), (fun i (c : Fin b) => gvarsT mat tr (XP n Ws) n k Ws i (Fin.castLE hb c))
-        = gvarsT mat tr (XP n Ws) n b Ws := fun n Ws => gvarsT_restrictD mat tr (XP n Ws) hb Ws
-    have colsb := Stab.cols_restrict mat tr (fun _ _ => XF) XP hb fun s _ => hcols s
-    have hm : ∀ c : Fin b, CvP P (fun n Ws => momF (ψn n Ws) (gvarsT mat tr (XP n Ws) n k Ws) c)
-        (momStar mat tr σ φ ψ K c) := fun c => ih c c.isLt (c.isLt.le.trans hb)
-    have hA := hψS b (hb.trans hk) (fun n Ws (c : Fin b) => momF (ψn n Ws) (gvarsT mat tr (XP n Ws) n k Ws) c)
-      colsb hm
-    refine CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => ?_) (hA.add (hψL b (hb.trans hk))))
-    rw [sub_add_cancel, momF_eq, dite_eq_left hb]
-    congr 1
-    refine sum_congr rfl fun i _ => ?_
-    rw [← congrFun (hrP n Ws) i]
-  -- stability: every G-var of P below k0 stays close to F's
-  have hcl := Stab.gvars_msClose hM mat tr (fun _ _ => XF) XP k0 (fun k hk hs => by
-    have cols := Stab.cols_restrict mat tr (fun _ _ => XF) XP hk.le hs
-    have hm := hmom k hk.le cols
-    exact msToZero_xin_close mat tr σ φn ψn (hk.trans_le hk0) (hφS k hk _ cols fun c => hm c c.isLt.le))
-  exact ⟨hcl, fun b hb => hmom k0 le_rfl hcl b hb⟩
+  let XP : ∀ n, (Idx M n → ℝ) → InMap := fun n W => xM σ (φn n W) (ψn n W)
+  let d (k n : ℕ) (W : Idx M n → ℝ) (s : Fin k) :=
+    Stab.ms fun i => gvarsT mat tr XF n k W i s - gvarsT mat tr (XP n W) n k W i s
+  let D (k n : ℕ) (W : Idx M n → ℝ) := ∑ s, d k n W s
+  let scalars (k : ℕ) := ∀ b ≤ k, CvP P (fun n W => momF (ψn n W) (gvarsT mat tr (XP n W) n k W) b)
+    (momStar mat tr σ φ ψ K b)
+  have cols {k} (h : CvP P (D k) 0) (s : Fin k) : Stab.MsToZero (fun n W i =>
+      gvarsT mat tr XF n k W i s - gvarsT mat tr (XP n W) n k W i s) P := by
+    intro ε hε
+    refine Stab.tendsto_measure_zero_of_subset' (fun n W hw => ?_) (h ε hε)
+    have hle : d k n W s ≤ D k n W := single_le_sum (f := d k n W) (fun _ _ => Stab.ms_nonneg _) (mem_univ s)
+    simpa only [Set.mem_ofPred_eq, sub_zero] using (le_trans hw (hle.trans (le_abs_self _)))
+  suffices (∀ _ : ℕ, CvP P (D k0) 0) ∧ scalars k0 ∧ True from ⟨cols (this.1 0), this.2.1⟩
+  refine Rate.frozen_feedback_prefix Rate.rateIdeal_probRate (fun _ => P) D (scalars := scalars)
+    (extra := fun _ => True) (input := fun _ => True) (fun _ _ => by simp [D]) trivial ?_
+    (fun _ _ _ _ _ _ _ => trivial) ?_
+  · intro k hk he hm _
+    obtain ⟨C, hC⟩ := hM
+    have hx := msToZero_xin_close mat tr σ φn ψn (hk.trans_le hk0)
+      (hφS k hk _ (cols (he 0)) fun c => hm c c.isLt.le)
+    have hc := Stab.gvar_step_msApprox mat tr (fun _ _ => XF) XP (Nat.lt_succ_self k) hC
+      (Stab.msApprox_zero_iff.mpr hx)
+    rw [mul_zero, Stab.msApprox_zero_iff] at hc
+    refine ⟨fun _ ε hε => ?_, trivial⟩
+    simpa only [Rate.ProbRate, D, d, Fin.sum_univ_castSucc, gvarsT, Fin.snoc_castSucc, Fin.last, add_sub_cancel_left,
+      sub_zero, abs_of_nonneg (Stab.ms_nonneg _)] using hc ε hε
+  · intro k hk hs he _
+    have prev (b : ℕ) (hb : b < k) := CvP.congr (fun n W =>
+      ProgramsAS.momF_gvarsT_restrict mat tr σ (φn n W) (ψn n W) hb.le W b le_rfl) (hs b hb b le_rfl)
+    intro b hb
+    rcases hb.lt_or_eq with hb | e
+    · exact prev b hb
+    subst b
+    have hA := hψS k hk (fun n W => ProgramsAS.momV (ψn n W) (gvarsT mat tr (XP n W) n k W))
+      (cols (he 0)) fun c => prev c c.isLt
+    refine CvP.congr_lim (zero_add _) (CvP.congr (fun n W => ?_) (hA.add (hψL k hk)))
+    rw [sub_add_cancel, ProgramsAS.momF_self]
 
 /-- **The program stays close to its frozen program** under any law `P` of the matrices with the operator-norm bound
     when, along the frozen program's arrays, the inputs are stable and the moments have stable averages, and the
