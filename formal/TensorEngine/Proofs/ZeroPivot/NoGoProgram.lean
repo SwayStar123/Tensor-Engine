@@ -9,7 +9,7 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
-open TensorEngine.Programs.Measurable (PolyBounded measurable_eg polyBounded_eg retained limLaw stepRow)
+open TensorEngine.Programs.Measurable (PolyBounded measurable_eg polyBounded_eg retained limLaw stepRow meanStar qStar)
 
 /-- The gate: zero on the decoded sample, the first scalar elsewhere. -/
 def nogoGate (u t₀ t₁ : ℝ) : ℝ := if u ∈ decoded t₁ then 0 else t₀
@@ -36,7 +36,6 @@ lemma nogo_time (j : Fin 2) : (nogo c g).time j = 2 := rfl
 lemma nogo_input {k : ℕ} (h : 2 ≤ k) (u : Row k) (t : Row 2) :
     (nogo c g).input k u t = g (eg u 0) (t 0) (t 1) := by
   simp only [Program.input, nogo, h, dite_true]
-  rfl
 
 lemma nogo_input_early {k : ℕ} (hk : k < 2) (u : Row k) (t : Row 2) : (nogo c g).input k u t = 1 := by
   simp only [Program.input, nogo, show ¬ 2 ≤ k by omega, dite_false]
@@ -58,5 +57,56 @@ lemma nogo_retained_empty {b : ℕ} (hb : b ≤ 2) {k : ℕ} (hk : k = b) (σ : 
   · refine Finset.filter_eq_empty_iff.2 fun a ha h => ?_
     have := nogo_cls_ne (c := c) (g := g) (Finset.mem_range.1 ha) hb
     first | exact this.1 h.1 | exact this.2 h.1
+
+private lemma nogo_pop_one :
+    ((nogo c g).pop 1).law = limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1 :=
+  first_pop_constant_law _ (nogo_freeze_early (by omega) _)
+
+private lemma nogo_pop_two :
+    ((nogo c g).pop 2).law =
+      ((limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1).prod (gaussianReal 0 1)).map
+        (stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1
+          (limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1)) := by
+  rw [square_frozen_law (nogo c g) 2 (fun _ _ => 1)
+    (fun j hj => funext fun u => (nogo_freeze_early hj u).symm)]
+  rfl
+
+private lemma nogo_meanStar (ν : Measure (Row 1)) (u : Row 1) :
+    meanStar (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 ν u = 0 := by
+  obtain ⟨h1, h2⟩ := nogo_retained_empty (c := c) (g := g) (b := 1) (by omega) rfl 1 (fun _ _ => 1) ν
+  simp [meanStar, h1, h2]
+
+private lemma nogo_qStar (ν : Measure (Row 1)) [IsProbabilityMeasure ν] :
+    qStar (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) ν = 1 := by
+  obtain ⟨h1, -⟩ := nogo_retained_empty (c := c) (g := g) (b := 1) (by omega) rfl 1 (fun _ _ => 1) ν
+  simp [qStar, Programs.Measurable.resStar, h1, Programs.inp]
+
+private lemma eg_snoc_last {k : ℕ} (u : Row k) (y : ℝ) : eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) k = y := by
+  simp [eg]
+
+private lemma eg_snoc_lt {k s : ℕ} (hs : s < k) (u : Row k) (y : ℝ) :
+    eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) s = eg u s := by
+  simp [eg, hs, hs.trans (Nat.lt_succ_self k), Fin.snoc]
+
+/-- The first two population coordinates are centred. -/
+lemma nogo_pop_two_mean (hc : c < 2) : ∫ u, eg u c ∂((nogo c g).pop 2).law = 0 := by
+  let ν := limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1
+  haveI : IsProbabilityMeasure ν := Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+  have hf : Measurable (stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 ν) :=
+    Programs.Measurable.measurable_stepRow (fun _ => measurable_const) ν
+  rw [nogo_pop_two, integral_map (hf.aemeasurable) ((measurable_eg 2 c).aestronglyMeasurable)]
+  have hstep (p : Row 1 × ℝ) : stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 ν p =
+      Fin.snoc (α := fun _ => ℝ) p.1 p.2 := by
+    simp only [stepRow, nogo_meanStar, nogo_qStar, zero_add, Real.sqrt_one, one_mul]
+  simp only [hstep]
+  interval_cases c
+  · simp only [eg_snoc_lt (Nat.zero_lt_one)]
+    rw [integral_fun_fst]
+    have h := first_pop_mean (nogo c g) (nogo_freeze_early (by omega) _)
+    rw [nogo_pop_one] at h
+    simpa [eg] using h
+  · simp only [eg_snoc_last]
+    rw [integral_fun_snd]
+    exact integral_id_gaussianReal
 
 end TensorEngine.BorelFeedback
