@@ -149,9 +149,9 @@ def init_gain(size: Mono) -> Mono:
 
 def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
     """The names of the dims ``Assumptions.init_coherent`` reads this op coherent along at init: summed dims, a
-    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`)."""
-    dims = next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
-    return canonical_coherence_dims(op, dims)
+    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`), as
+    `solve.resolve_assumptions` canonicalised them."""
+    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
 
 
 def coherence_aliases(op: Op) -> dict[str, str]:

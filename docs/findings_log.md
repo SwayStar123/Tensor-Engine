@@ -28,6 +28,17 @@ export is where over-statement lives. A rule's logged regimes reached no paramet
 each row now carries them. Dropout's mask-independent gradient link holds but is kept for the backward replay.
 Zoo what-if against master: mlp 6 -> 7 of 9, gpt 34 -> 41 of 57 (master stopped them at linear_init_forward's unstated
 unbuilt change independence, now stated where `propagation_gain` reads it); strict verdicts unchanged.
+## 2026-12-12 — The interval box's lower corner rises to the attained change where the rows recur
+
+Copy-sum `readout_norm` (tok -> E -> copies -> W_c -> tanh -> W_out -> norm): step 1 moves the norm's input to Θ(1),
+attained, but the box kept its lower corner at the init order n^-1/2, so step 2 read the norm's Jacobian at n^1/2 and
+E's step over-stepped by n^1/2; one executed run (one seed, an observation) showed E's step-2 update relative to a
+steady step falling with width (2.36 -> 1.18 over width ratios 1..16). The corner is now max(init, the change attained
+at the state, none where its unattained part is not shown below it), computed in the core (`Core/Box.lean`,
+`corner_sound`), behind a structural filter (`onset.rows_recur`: no dense input or ids over a growing dim upstream)
+and the stated `UPDATE_INPUT_ALIGNMENT`, `FIXED_ID_LAW`, `ROW_MEMORY`. Model C's fresh dense input fails the filter
+and keeps its n^1/2 (measured n^0.417 ± 0.049). The raise's premises reach only parameters whose readings differ from the run with no raise (`onset._raise_bears`), less the staircase drop.
+
 ## 2026-12-12 — Eight smaller Adam eps in V4.1
 
 In reduced DeepSeek-V4.1 the unknown reads of earlier-block scores left 15 of 83 Adam eps unsized.
