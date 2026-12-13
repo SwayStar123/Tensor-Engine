@@ -102,7 +102,7 @@ private lemma ratProgram_not_constant : ¬ ConstantHyp (nogo 0 ratGate) 3 := by
   have ht : ‖((nogo 0 ratGate).pop 2).θ + Pi.single (0 : Fin 2) (q : ℝ) - ((nogo 0 ratGate).pop 2).θ‖ ≤ r := by
     rw [add_sub_cancel_left]
     refine (pi_norm_le_iff_of_nonneg hr.le).2 fun a => ?_
-    by_cases ha : a = 0 <;> simp [Pi.single_apply, ha, abs_of_pos hq0, hqr.le]
+    by_cases ha : a = 0 <;> simp [Pi.single_apply, ha, Real.norm_eq_abs, abs_of_pos hq0, hqr.le]
   have := hex u hu _ ht
   rw [nogo_input le_rfl, nogo_same_two, Finset.sum_empty] at this
   simp only [Pi.add_apply, hθ, Pi.single_eq_same, zero_add, ratGate] at this
