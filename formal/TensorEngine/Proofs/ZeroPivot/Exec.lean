@@ -59,7 +59,8 @@ lemma h1_coordinate (ν : Measure (Row K)) [IsProbabilityMeasure ν] (θ : Row L
   · have := hcoord t
     calc |t j| ≤ |t j - θ j| + |θ j| := by simpa using abs_add_le (t j - θ j) (θ j)
       _ ≤ _ := by simp only [pow_zero, mul_one]; linarith
-  · simpa using (continuous_id.tendsto 0).mono_left nhdsWithin_le_nhds
+  · simp only [integral_const, measure_univ, ENNReal.toReal_one, smul_eq_mul, one_mul]
+    exact (continuous_id.tendsto 0).mono_left nhdsWithin_le_nhds
   · exact (hcoord t).trans ht
 
 /-- Rate for every (H1) test gives the scalar rate, by the coordinate tests. -/
@@ -67,7 +68,7 @@ lemma scalarRate_of_testRate (h : Standing P K)
     (hT : ∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F) :
     ScalarRate (k := K) P fun _ => Set.univ := by
   classical
-  haveI := (probability_moments_pop h K le_rfl).1
+  have := (probability_moments_pop h K le_rfl).1
   intro ε hε
   let E : Fin L → ∀ n, Set (Idx M n → ℝ) := fun j n => P.run n K ⁻¹'
     (Set.univ ∩ {G | ε ≤ |P.stat (fun x : Row K × Row L => x.2 j) G - P.center (fun x : Row K × Row L => x.2 j)|})
@@ -88,8 +89,9 @@ lemma scalarRate_of_testRate (h : Standing P K)
     have h3 : P.center (fun x : Row K × Row L => x.2 j) = (P.pop K).θ j := by simp [Program.center]
     rw [h2, h3] at h1
     exact not_le.1 h1
-  have := (pi_norm_lt_iff hε).2 fun j => by simpa [Real.norm_eq_abs] using hlt j
-  exact absurd hW (not_le.2 this)
+  have hnorm : ‖P.evalScalars (P.run n K W) - (P.pop K).θ‖ < ε :=
+    (pi_norm_lt_iff hε).2 fun j => by simpa only [Pi.sub_apply, Real.norm_eq_abs] using hlt j
+  exact absurd hW (not_le.2 hnorm)
 
 /-- Every (H1) test converges at rate iff zero-pivot inputs are fast-exact, positive pivots concentrate and scalars do. -/
 theorem borel_feedback_exec_iff (h : Standing P K) :
