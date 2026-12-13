@@ -157,6 +157,7 @@ lemma nec_det {n a b : ℕ} (hb : 0 < b) (hba : b ≤ a) {z : Fin b → ℝ} {g 
         c * d₀ ^ (n + 1) / 2 * γ ^ (n + 1) / √(b : ℝ) =
         (γ ^ n * (c * d₀ ^ (n + 1) * γ - 2 * A) / 2) / √(b : ℝ) := by
       rw [hA]
+      simp only [mul_pow]
       field_simp
       ring
     have h0 : 0 ≤ (γ ^ n * (c * d₀ ^ (n + 1) * γ - 2 * A) / 2) / √(b : ℝ) := by positivity
