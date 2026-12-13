@@ -2,11 +2,13 @@
 and a shared one is bound to the caller's arguments."""
 import contextlib
 import functools
+import io
 import sys
 import warnings
 
 import pytest
 
+import tensor_engine
 from tensor_engine import ADAM, derive_for, solve
 from tensor_engine.exponents import _counter, search_budget
 from tensor_engine.rulelang.semantics import record_branches
@@ -174,3 +176,15 @@ def test_a_result_held_by_a_filled_memo_loads_for_a_caller_whose_memo_is_unfille
     fresh = _Memoed(1)
     assert shared(fresh) == [1, 1]
     assert "pair" not in vars(fresh)
+
+
+def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_imported_loads(tmp_path, monkeypatch):
+    """A worker that loads a shared result runs none of the lazy imports that made it (`torch_ops`)."""
+    from tensor_engine import torch_ops
+    path = tmp_path / "shared.pkl"
+    derive_cache.store(path, False, [torch_ops.ACTIVATIONS], ())
+    assert path.exists()
+    monkeypatch.setattr(tensor_engine, "torch_ops", torch_ops)
+    monkeypatch.delitem(sys.modules, "tensor_engine.torch_ops")
+    _, loaded = derive_cache._Bound(io.BytesIO(path.read_bytes()), ()).load()
+    assert loaded[0] is sys.modules["tensor_engine.torch_ops"].ACTIVATIONS

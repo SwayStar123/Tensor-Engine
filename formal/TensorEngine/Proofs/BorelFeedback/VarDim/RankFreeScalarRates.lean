@@ -19,6 +19,39 @@ private lemma parameters_prefix (n : PosProfile C) (W : Draw M n) {a : ℕ} (ha 
     funext (window_run_prefix P v n W ha)]
   exact window_scalars_prefix n _ ha _ j hj
 
+/-- The same frozen comparison controls a scalar moment and the terminal test. -/
+private lemma coupled_average {c₀ : C} {f : Row K × Row L → ℝ}
+    (h : RankFreeHyp P p K c₀ f) (hSc : ClassScales P p) (hl : ActiveLimits P v p F K)
+    (hk : k ≤ K) (hRows : CoupledRowRates P p v F k) (c : C)
+    (t : ∀ n : PosProfile C, Draw M n → Row L)
+    (ht : ∀ δ > (0 : ℝ), MatrixRate F (fun n => {W | δ ≤ ‖t n W-(P.pop p k).θ‖}))
+    {g : Row k × Row L → ℝ} (hg : HCont 2 (P.pop p k).law (P.pop p k).θ (P.classTest c g)) :
+    Rate.CvI (Rate F) (fun n => matsLaw M (Width n))
+      (fun n W => winAvg (n.1 c) fun i => g (P.mask c (P.run v n k W i), t n W))
+      (∫ u, g (P.mask c u,(P.pop p k).θ) ∂P.classLaw p k c) := by
+  let g₀ (u : Row k) := g (P.mask c u,(P.pop p k).θ)
+  have hm : Measurable g₀ := hg.1.comp (measurable_id.prodMk measurable_const)
+  have hp : PolyBounded g₀ := by
+    obtain ⟨_,r,hr,A,_,_,_,hG,_⟩ := hg
+    exact ⟨A,2,fun u => hG u _ (by simpa using hr.le)⟩
+  have hB := rankfree_jointBorel P h
+  have hM := polynomial_population hB (fun j hj => rankfree_frozen_growth P h hj) hk
+  obtain ⟨hNull,hMom⟩ := frozen_reference_rates h hSc hl hk c
+  have hΔ := quadratic_abs_increment (rankfree_class_localization hB hk hM c hg)
+  let G n := (P.frozen p).run v n k
+  have hD := rankfree_increment_window c G (P.run v · k) t hΔ hNull hMom ht (hRows c)
+  have hF : Rate.CvI (Rate F) (fun n => matsLaw M (Width n))
+      (fun n W => winAvg (n.1 c) fun i => g₀ (P.mask c (G n W i))) (∫ u, g₀ u ∂P.classLaw p k c) :=
+    hMom g₀ hm hp
+  have hI := rateClosed_profile F
+  refine .of_approx hI fun ε hε =>
+    ⟨_, _, _, hD _ (half_pos hε), (Rate.CvI.const hI (ε/2)).add hI hF.abs_sub,
+      by simpa using half_lt_self hε, fun n W hw => ?_⟩
+  refine (abs_sub_le _ (winAvg (n.1 c) fun i => g₀ (P.mask c (G n W i))) _).trans (add_le_add ?_ le_rfl)
+  rw [← winAvg_sub]
+  refine (abs_winAvg_le _ _).trans (le_of_not_ge ?_)
+  simpa only [g₀,Program.classTest,Set.mem_setOf_eq,mask_idempotent] using hw
+
 /-- Feedback moments use only the earlier members of their scalar block.
     Before comparing one moment, replace unread slots by their reference
     values; the already proved earlier scalar rates then suffice. -/
@@ -30,8 +63,7 @@ lemma coupled_scalar_rates {c₀ : C} {f : Row K × Row L → ℝ}
   let θ := (P.pop p k).θ
   let bad (j : Fin L) (ε : ℝ) (n : PosProfile C) := {W | ε ≤ |t n W j-θ j|}
   have hB := rankfree_jointBorel P h
-  have hM (a : ℕ) (ha : a ≤ K) : PolyMoments (P.pop p a).law :=
-    polynomial_population hB (fun j hj => rankfree_frozen_growth P h hj) ha
+  have hI := rateClosed_profile F
   have hSlot (j : Fin L) : ∀ ε > (0 : ℝ), MatrixRate F (bad j ε) := by
     induction j using WellFoundedLT.induction with
     | ind j ih =>
@@ -49,7 +81,7 @@ lemma coupled_scalar_rates {c₀ : C} {f : Row K × Row L → ℝ}
         have hQ : ∀ δ > (0 : ℝ), MatrixRate F (fun n => {W | δ ≤ ‖Q n W-η‖}) := by
           intro δ hδ
           let I := Finset.univ.filter (fun i : Fin L => i < j)
-          apply matrixRate_subset _ (matrixRate_biUnion I (fun i => bad i δ)
+          apply hI.subset _ (hI.biUnion I (A := fun i => bad i δ)
             (fun i hi => ih i (Finset.mem_filter.1 hi).2 δ hδ))
           intro n W hW
           by_contra hnot
@@ -66,7 +98,7 @@ lemma coupled_scalar_rates {c₀ : C} {f : Row K × Row L → ℝ}
           have hC := h.1.2 j
           rw [he] at hC
           obtain ⟨δ,hδ,hΦ⟩ := Metric.continuousAt_iff.1 hC.2 ε hε
-          apply matrixRate_subset _ (hQ δ hδ)
+          apply hI.subset _ (hQ δ hδ)
           intro n W hW
           by_contra he'
           have hQ' : ‖Q n W-η‖ < δ := lt_of_not_ge he'
@@ -89,52 +121,29 @@ lemma coupled_scalar_rates {c₀ : C} {f : Row K × Row L → ℝ}
           have hrSelf (u : Row (P.time j)) : GenX.restrRow (le_rfl : P.time j ≤ P.time j) u = u := rfl
           let g (x : Row a × Row L) := ψ (x.1,prior j x.2)
           let g₀ (u : Row a) := g (P.mask c u,η)
-          let G₀ (n : PosProfile C) (W : Draw M n) := (P.frozen p).run v n a W
           have hg : HCont 2 (P.pop p a).law η (P.classTest c g) := by
             have hh := h.2.2.1 j
             rw [he] at hh
             exact hh
           have hgm : Measurable g₀ := hg.1.comp (measurable_id.prodMk measurable_const)
-          have hgp : PolyBounded g₀ := by
-            obtain ⟨_,r,hr,A,D,hE,hB',hG,_⟩ := hg
-            exact ⟨A,2,fun u => hG u η (by simpa using hr.le)⟩
-          obtain ⟨hNull,hMom⟩ := frozen_reference_rates h hSc hl (hj.trans hk) c
-          have hΔ := quadratic_abs_increment
-            (rankfree_class_localization hB (hj.trans hk) (hM a (hj.trans hk)) c hg)
-          have hR := rankfree_increment_window c G₀ G Q hΔ hNull hMom hQ (hRows a hj c) (ε/2) (half_pos hε)
           let mean := ∫ u, g₀ u ∂P.classLaw p a c
           have hMean : mean = θ j := by
             unfold mean Program.classLaw
             rw [integral_map (measurable_mask c).aemeasurable hgm.aestronglyMeasurable,← hη j le_rfl]
             simp only [he] at hηInstr
             simpa only [g₀,g,η,a,c,Function.comp_apply,mask_idempotent,hrSelf] using hηInstr.symm
-          have hFr := hMom g₀ hgm hgp (ε/2) (half_pos hε)
-          apply matrixRate_subset _ (matrixRate_union hR hFr)
+          have hav := coupled_average h hSc hl (hj.trans hk) (hRows a hj) c Q hQ hg
+          apply hI.subset _ (hav ε hε)
           intro n W hBig
-          by_contra hno
-          let U (i : Fin (Width n)) := g (P.mask c (G n W i),Q n W)
-          let V (i : Fin (Width n)) := g₀ (P.mask c (G₀ n W i))
-          have hD : winAvg (n.1 c) (fun i => |U i-V i|) < ε/2 := by
-            apply lt_of_not_ge
-            intro h
-            apply hno
-            left
-            simpa only [U,V,g₀,η,a,Set.mem_setOf_eq,Program.classTest,mask_idempotent] using h
-          have hC : |winAvg (n.1 c) V-mean| < ε/2 := lt_of_not_ge fun h => hno (Or.inr h)
-          have hE : t n W j = winAvg (n.1 c) U := by
+          have hE : t n W j = winAvg (n.1 c) (fun i => g (P.mask c (G n W i),Q n W)) := by
             rw [← ht n W j le_rfl]
             have hh := htInstr n W
             simp only [he,Program.parameters] at hh
-            simpa only [s,Program.parameters,U,G,c,g,Q,prior_scalarBefore,Program.scalars,
+            simpa only [s,Program.parameters,G,c,g,Q,prior_scalarBefore,Program.scalars,
               a,hrSelf] using hh
-          have hM : |winAvg (n.1 c) U-mean| ≤
-              winAvg (n.1 c) (fun i => |U i-V i|)+|winAvg (n.1 c) V-mean| := by
-            refine (abs_sub_le _ (winAvg (n.1 c) V) _).trans ?_
-            rw [← winAvg_sub]
-            exact add_le_add (abs_winAvg_le _ _) le_rfl
           change ε ≤ |t n W j-θ j| at hBig
           rw [hE,← hMean] at hBig
-          linarith
+          exact hBig
       · intro s
         have hlt := lt_of_not_ge hj
         have he (n : PosProfile C) (W : Draw M n) : |t n W j-θ j| = 0 := by
@@ -142,16 +151,9 @@ lemma coupled_scalar_rates {c₀ : C} {f : Row K × Row L → ℝ}
             show θ j = 0 from windowPopulation_future_zero p j hlt,sub_zero,abs_zero]
         exact ⟨0,by simp,Filter.Eventually.of_forall fun n => by simp [bad,he,hε.not_ge]⟩
   intro ε hε
-  apply matrixRate_subset _ (matrixRate_biUnion Finset.univ (fun j => bad j ε)
-    (fun j _ => hSlot j ε hε))
-  intro n W hW
-  by_contra hno
-  have hh : ‖t n W-θ‖ < ε := by
-    apply (pi_norm_lt_iff hε).2
-    intro j
-    exact lt_of_not_ge fun hj => hno (Set.mem_iUnion₂.2 ⟨j,mem_univ _,by
-      simpa only [bad,Set.mem_setOf_eq,Pi.sub_apply,Real.norm_eq_abs] using hj⟩)
-  exact (not_lt_of_ge hW) hh
+  have hn := Rate.CvI.norm_pi (μ := fun n => matsLaw M (Width n)) hI
+    (Z := fun i n W => t n W i) (z := θ) hSlot
+  simpa only [sub_zero, abs_of_nonneg (norm_nonneg _)] using hn ε hε
 
 /-- One frozen-coupling recursion covers both normalization conventions. It
     consumes moment-free window rates; it does not prove those rates again. -/
@@ -173,44 +175,16 @@ lemma rankfree_coupling_tails {c : C} {f : Row K × Row L → ℝ}
         exact frozen_coupling_rows_succ h hSc hl hW hj' (hG j le_rfl)
           (coupled_scalar_rates h hSc hl hj'.le hG)
   have hT : CoupledScalarRates P p v F K := coupled_scalar_rates h hSc hl le_rfl hRows
-  obtain ⟨hNull,hMom⟩ := frozen_reference_rates h hSc hl le_rfl c
   let θ := (P.pop p K).θ
   let f₀ (u : Row K) := f (P.mask c u,θ)
   have hm : Measurable f₀ := h.2.2.2.1.comp (measurable_id.prodMk measurable_const)
-  have hp : PolyBounded f₀ := by
-    obtain ⟨_,r,hr,A,D,hE,hB,hG,_⟩ := h.2.2.2
-    exact ⟨A,2,fun u => hG u θ (by simpa only [θ,sub_self,norm_zero] using hr.le)⟩
-  have hB := rankfree_jointBorel P h
-  have hM := polynomial_population hB (fun j hj => rankfree_frozen_growth P h hj) (le_rfl : K ≤ K)
-  have hΔ := quadratic_abs_increment (rankfree_class_localization hB le_rfl hM c h.2.2.2)
-  have hD := rankfree_increment_window c ((P.frozen p).run v · K) (P.run v · K)
-    (P.parameters v · K) hΔ hNull hMom hT (hRows K le_rfl c)
   have hMean : (∫ u, f₀ u ∂P.classLaw p K c) = P.realLimit p c f := by
     rw [Program.classLaw,integral_map (measurable_mask c).aemeasurable hm.aestronglyMeasurable]
     simp only [Program.realLimit,f₀,θ,mask_idempotent,Function.comp_apply]
+  have hav := coupled_average h hSc hl le_rfl (hRows K le_rfl) c (P.parameters v · K) hT h.2.2.2
+  have hI := rateClosed_profile F
   intro ε hε
-  have hF := hMom f₀ hm hp (ε/2) (half_pos hε)
-  apply matrixRate_subset _ (matrixRate_union (matrixRate_union (hD (ε/2) (half_pos hε)) hF) (hT ε hε))
-  rintro n W ⟨_, hTest | hθ⟩
-  · left
-    by_contra H
-    let U (i : Fin (Width n)) := f (P.mask c (P.run v n K W i), P.parameters v n K W)
-    let V (i : Fin (Width n)) := f₀ (P.mask c ((P.frozen p).run v n K W i))
-    have hA : winAvg (n.1 c) (fun i => |U i-V i|) < ε/2 := by
-      apply lt_of_not_ge
-      intro h
-      apply H
-      left
-      simpa only [U,V,f₀,θ,Set.mem_setOf_eq,Program.classTest,mask_idempotent] using h
-    have hF' : |winAvg (n.1 c) V-P.realLimit p c f| < ε/2 := by
-      apply lt_of_not_ge
-      intro h
-      exact H (Or.inr (by simpa only [V,hMean,Set.mem_setOf_eq] using h))
-    have hs : |winAvg (n.1 c) U - winAvg (n.1 c) V| ≤ winAvg (n.1 c) (fun i => |U i-V i|) := by
-      rw [← winAvg_sub]
-      exact abs_winAvg_le _ _
-    have hBig : ε ≤ |winAvg (n.1 c) U-P.realLimit p c f| := hTest
-    linarith [abs_sub_le (winAvg (n.1 c) U) (winAvg (n.1 c) V) (P.realLimit p c f)]
-  · exact Or.inr hθ
+  apply hI.subset _ (hI.union (hav.congr_lim hMean ε hε) (hT ε hε))
+  exact fun _ _ hw => hw.2
 
 end TensorEngine.BorelFeedback.VarDim

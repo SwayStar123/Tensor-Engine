@@ -1,5 +1,5 @@
 /- The infinite-width limit of T executed Adam steps of an AdamNet, for every network of the IR (the Tensor Programs
-   IVb limit of `AttentionAdam.Prog.limits`, for the general IR).
+   IVb limit, for the general IR).
 
    The closeness induction of `ContClose.lean` at the constant learning-rate sequence η ≡ 1 is about `net.scaleLr 1`,
    which is `net` (`scaleLr_one`): every executed event and row expression is close to the frozen ideal one

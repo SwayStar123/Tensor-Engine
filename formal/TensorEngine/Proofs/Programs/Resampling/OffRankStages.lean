@@ -144,7 +144,7 @@ lemma uniformStageOff_newRow (horder : 1 ≤ order) (he : ExtLocal e) {r : ℝ} 
     intro u hu hl
     by_cases hz : e.limit.pivotStar u = 0
     · right
-      refine (rateIdeal_invPow horder).mono (fun n => ?_) hD
+      refine (rateClosed_invPow order).mono (fun n => ?_) hD
       change (Limits.weightLaw n (k+1)).restrict (resampledRank e (θ n) (k+1) n)ᶜ _ ≤
         (Limits.weightLaw n (k+1)).restrict (resampledRank e (θ n) (k+1) n)ᶜ (D n)
       rw [Measure.restrict_apply' (hB (θ n) n).compl, Measure.restrict_apply' (hB (θ n) n).compl]
@@ -164,14 +164,14 @@ lemma uniformStageOff_newRow (horder : 1 ≤ order) (he : ExtLocal e) {r : ℝ} 
       change cholRec (cls e.mat e.tr) (gramG e.mat e.tr e.σ (φ v₀) k (e.limit.star k)) u u ≠ 0
       rw [hφ₀, cholRec_congr _ u hEq u]
       exact hz
-  have hRows := StageKernel.newRow e.mat e.tr e.σ Prod.fst φ (rateIdeal_invPow horder) ψ v₀ T
+  have hRows := StageKernel.newRow e.mat e.tr e.σ Prod.fst φ (rateClosed_invPow order) ψ v₀ T
     e.K hk reg hAvg hPiv t q
   rw [show newRowStar e.mat e.tr e.σ (φ v₀) (ψ v₀) e.K k (e.limit.star k) t q =
     newRowStar e.mat e.tr e.σ e.limit.φ e.limit.ψ e.K k (e.limit.star k) t q by rw [hφ₀,hψ₀]] at hRows
   intro ε hε
-  refine (rateIdeal_invPow horder).mono
+  refine (rateClosed_invPow order).mono
     (fun n => (measure_mono ?_).trans (measure_union_le _ _))
-    ((rateIdeal_invPow horder).add hD (hRows ε hε))
+    ((rateClosed_invPow order).add hD (hRows ε hε))
   intro E hE
   by_cases hn : E ∈ D n
   · exact Or.inl hn
@@ -203,7 +203,7 @@ lemma uniformStageOff_grow (horder : 1 ≤ order) (he : ExtLocal e) {k : ℕ} (h
   have hcoord (s t : Fin k) (q : Fin 5) :
       CvI (InvPowRate order) (μ θ) (fun n E => T θ n E s t q) (e.limit.star k s t q) := by
     intro ε hε
-    refine (rateIdeal_invPow horder).mono (fun n => measure_mono ?_) (hold ε hε)
+    refine (rateClosed_invPow order).mono (fun n => measure_mono ?_) (hold ε hε)
     intro E hE
     change ε ≤ |T θ n E s t q - e.limit.star k s t q| at hE
     change ε ≤ |‖T θ n E - e.limit.star k‖ - 0|
@@ -216,10 +216,10 @@ lemma uniformStageOff_grow (horder : 1 ≤ order) (he : ExtLocal e) {k : ℕ} (h
   have hfull : ∀ s t q, CvI (InvPowRate order) (μ θ)
       (fun n E => thetaHatG e.mat e.tr e.σ (e.atParam (θ n)).φ (e.atParam (θ n)).ψ e.K (k+1) E s t q)
       (e.limit.star (k+1) s t q) := by
-    exact cvI_growP (InvPowRate order) (rateIdeal_invPow horder) hcoord
+    exact cvI_growP (InvPowRate order) (rateClosed_invPow order) hcoord
       (fun t q => UniformOff.along e horder (hrow t q) hB θ hθ)
   intro ε hε
-  simpa only [sub_zero, abs_of_nonneg (norm_nonneg _)] using (cvI_norm_parGM (rateIdeal_invPow horder) hfull ε hε)
+  simpa only [sub_zero, abs_of_nonneg (norm_nonneg _)] using (cvI_norm_parGM (rateClosed_invPow order) hfull ε hε)
 
 /-- Uniform polynomial tails for every resampled prefix outside rank failure. -/
 theorem uniform_stage_off_rank (he : ExtLocal e)
