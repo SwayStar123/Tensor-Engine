@@ -116,6 +116,29 @@ lemma PosPoly.integrable (hf : PosPoly d f) : Integrable f (stdG ι) :=
   hf.cone (fun u => Integrable u (stdG ι)) (integrable_zero _ _ _) powerProduct_integrable
     (fun hu hv => hu.add hv) (fun _ hu => hu.const_mul _)
 
+omit [Fintype ι] in
+lemma PosPoly.power (hf : PosPoly d f) (p : ℕ) : PosPoly (d*p) (fun x => f x ^ p) := by
+  induction p with
+  | zero => simpa using (PosPoly.one (ι := ι))
+  | succ p ih =>
+    simp only [Nat.mul_succ, pow_succ]
+    exact ih.mul hf
+
+omit [Fintype ι] in
+lemma PosPoly.sq (hf : PosPoly d f) : PosPoly (d+d) (fun x => f x ^ 2) := by
+  simpa only [Nat.mul_two] using hf.power 2
+
+lemma PosPoly.differentiable (hf : PosPoly d f) : Differentiable ℝ f := by
+  induction hf with
+  | zero => exact differentiable_const _
+  | one => exact differentiable_const _
+  | step i _ ih => exact (differentiable_apply i).mul ih
+  | scale _ _ ih => exact ih.const_mul _
+  | add _ _ h₁ h₂ => exact h₁.add h₂
+
+lemma PosPoly.memLp_two (hf : PosPoly d f) : MemLp f 2 (stdG ι) :=
+  (memLp_two_iff_integrable_sq hf.differentiable.continuous.aestronglyMeasurable).2 hf.sq.integrable
+
 lemma PosPoly.integral_nonneg (hf : PosPoly d f) : 0 ≤ ∫ x, f x ∂stdG ι := by
   refine (hf.cone (fun u => Integrable u (stdG ι) ∧ 0 ≤ ∫ x, u x ∂stdG ι)
     ⟨integrable_zero _ _ _,by simp⟩ ?_ ?_ ?_).2

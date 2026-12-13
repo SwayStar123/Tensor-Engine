@@ -359,6 +359,7 @@ formal/TensorEngine/Axioms/Decay.lean
 formal/TensorEngine/Axioms/DepthMix.lean
 formal/TensorEngine/Axioms/DepthRay.lean
 formal/TensorEngine/Axioms/Dropout.lean
+formal/TensorEngine/Axioms/DyckConverse.lean
 formal/TensorEngine/Axioms/DyckRegion.lean
 formal/TensorEngine/Axioms/Elementwise.lean
 formal/TensorEngine/Axioms/ErfBridge.lean
@@ -548,6 +549,7 @@ formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
 formal/TensorEngine/Generated/Desiderata.lean
 formal/TensorEngine/Generated/Dropout.lean
+formal/TensorEngine/Generated/DyckConverse.lean
 formal/TensorEngine/Generated/DyckRegion.lean
 formal/TensorEngine/Generated/Elementwise.lean
 formal/TensorEngine/Generated/ErfBridge.lean
@@ -1594,6 +1596,14 @@ formal/TensorEngine/Proofs/DiscreteGronwall.lean
 formal/TensorEngine/Proofs/Dropout.lean
 formal/TensorEngine/Proofs/Dropout/Basic.lean
 formal/TensorEngine/Proofs/Dropout/Pair.lean
+formal/TensorEngine/Proofs/DyckConverse.lean
+formal/TensorEngine/Proofs/DyckConverse/Converse.lean
+formal/TensorEngine/Proofs/DyckConverse/Cut.lean
+formal/TensorEngine/Proofs/DyckConverse/Floors.lean
+formal/TensorEngine/Proofs/DyckConverse/Stein.lean
+formal/TensorEngine/Proofs/DyckConverse/Variance.lean
+formal/TensorEngine/Proofs/DyckConverse/Walk.lean
+formal/TensorEngine/Proofs/DyckConverse/Wick.lean
 formal/TensorEngine/Proofs/DyckRegion.lean
 formal/TensorEngine/Proofs/DyckRegion/Eliminate.lean
 formal/TensorEngine/Proofs/DyckRegion/EliminateRun.lean
@@ -4258,6 +4268,7 @@ tensor_engine/claims/decay.py
 tensor_engine/claims/depth_ray.py
 tensor_engine/claims/depthmix.py
 tensor_engine/claims/dropout.py
+tensor_engine/claims/dyck_converse.py
 tensor_engine/claims/dyck_region.py
 tensor_engine/claims/elementwise.py
 tensor_engine/claims/erf_bridge.py
