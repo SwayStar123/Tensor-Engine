@@ -36,15 +36,18 @@ def _run(instructions, x, ops):
                       "*": lambda: a[0] * a[1], "neg": lambda: -a[0], "sq": lambda: a[0] * a[0],
                       "abs": lambda: abs(a[0]), "sign": lambda: ops["sign"](a[0]),
                       "inv": lambda: 1 / a[0], "sqrt": lambda: ops["sqrt"](a[0]), "exp": lambda: ops["exp"](a[0]),
+                      "log1p": lambda: ops["log1p"](a[0]), "expm1": lambda: ops["expm1"](a[0]),
                       "tanh": lambda: ops["tanh"](a[0]), "erf": lambda: ops["erf"](a[0]),
                       "sin": lambda: ops["sin"](a[0]), "softplus": lambda: ops["softplus"](a[0])}[op]())
     return slots
 
 
 FLOAT = {"rat": float, "pi": math.pi, "sqrt": math.sqrt, "exp": math.exp, "tanh": math.tanh, "erf": math.erf,
+         "log1p": math.log1p, "expm1": math.expm1,
          "sign": np.sign, "sin": math.sin, "softplus": lambda v: math.log1p(math.exp(v))}
 MP = {"rat": lambda q: mpmath.mpf(q.numerator) / q.denominator, "pi": mpmath.pi, "sqrt": mpmath.sqrt,
       "exp": mpmath.exp, "tanh": mpmath.tanh, "erf": mpmath.erf, "sin": mpmath.sin,
+      "log1p": mpmath.log1p, "expm1": mpmath.expm1,
       "sign": mpmath.sign, "softplus": lambda v: mpmath.log(1 + mpmath.exp(v))}
 
 
@@ -391,6 +394,8 @@ def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative
     y = b.scaled(3, x)
     inner = b.derivative(b.sin(y), y)
     fixed = b.derivative(b.mul(x, y), y)
+    shifted = b.add(b.expm1(x), b.log1p(t))
+    tangent = b.derivative(shifted, x)
     with mpmath.workdps(30):
         for point in (mpmath.mpf("0.7"), mpmath.mpf("-1.3")):
             slots = _run(b.instructions, point, MP)
@@ -398,3 +403,5 @@ def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative
             assert float(slots[slope]) == pytest.approx(float(numerical), rel=1e-15)
             assert float(slots[inner]) == pytest.approx(float(mpmath.cos(3 * point)), rel=1e-15)
             assert float(slots[fixed]) == pytest.approx(float(point), rel=1e-15)
+            numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[shifted], point)
+            assert float(slots[tangent]) == pytest.approx(float(numerical), rel=1e-15)

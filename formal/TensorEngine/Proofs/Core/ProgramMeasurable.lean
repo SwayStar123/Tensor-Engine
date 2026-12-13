@@ -7,7 +7,7 @@ namespace TensorEngine.Core.Interval
 /-- The algebra with one value, total everywhere. -/
 def unitOps : Ops Unit :=
   ⟨fun _ => (), (), fun _ => (), (), fun _ _ => (), fun _ _ => (), fun _ _ => (), fun _ => (), fun _ => (),
-    fun _ => some (), fun _ => some (), fun _ => (), fun _ => (), fun _ => (), fun _ => some (), fun _ => some (),
+    fun _ => some (), fun _ => some (), fun _ => (), fun _ => some (), fun _ => (), fun _ => (), fun _ => some (), fun _ => some (),
     fun _ => some (), fun _ => some ()⟩
 
 lemma unitOps_run : ∀ (p : List Instr) (st : Slots Unit) (n : ℕ), ∃ st', unitOps.run p st n = some st'
@@ -35,6 +35,7 @@ def funOps (X : α → ℝ) (B : ℕ → α → ℝ) : Ops (α → ℝ) where
   inv f := some (fun x => (f x)⁻¹)
   sqrt f := some (Real.sqrt ∘ f)
   exp f := Real.exp ∘ f
+  log1p f := some fun x => Real.log (1 + f x)
   tanh f := Real.tanh ∘ f
   erf f := ScalarErf.erf ∘ f
   sin f := some (Real.sin ∘ f)
@@ -60,6 +61,7 @@ lemma fun_meas [MeasurableSpace α] {X : α → ℝ} {B : ℕ → α → ℝ} (h
   inv ha _ := ⟨_, rfl, measurable_inv.comp ha⟩
   sqrt ha _ := ⟨_, rfl, Real.continuous_sqrt.measurable.comp ha⟩
   exp ha := Real.measurable_exp.comp ha
+  log1p ha _ := ⟨_, rfl, Real.measurable_log.comp (measurable_const.add ha)⟩
   tanh ha := continuous_tanh'.measurable.comp ha
   erf ha := continuous_erf.measurable.comp ha
   sin ha _ := ⟨_, rfl, Real.measurable_sin.comp ha⟩

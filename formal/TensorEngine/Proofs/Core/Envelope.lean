@@ -25,6 +25,7 @@ structure Rel (v z x : ℝ) (a : Bound) : Prop where
   cap : ∀ p, a.cap = some p → |x| ≤ Real.exp (p.atR v z)
   num : ∀ q, a.num = some q → x = q
   unit : a.unit → 0 ≤ x ∧ x ≤ 1
+  negUnit : a.negUnit → 0 ≤ -x ∧ -x ≤ 1
 
 lemma unknown (v z x : ℝ) : Rel v z x {} := by constructor <;> simp
 
@@ -48,6 +49,8 @@ lemma Rel.neg (ha : Rel v z x a) : Rel v z (-x) a.neg := by
   · exact ha.hi
   · exact ha.lo
   · exact ha.cap
+  · simpa using ha.negUnit
+  · exact ha.unit
 
 lemma Rel.sub (ha : Rel v z x a) (hb : Rel v z y b) : Rel v z (x - y) (a.sub b) := by
   unfold Bound.sub
@@ -160,6 +163,8 @@ lemma Rel.exp (ha : Rel v z x a) (t : ℚ) : Rel v z (Real.exp x) (a.exponential
     intro h
     exact ⟨(Real.exp_pos _).le, Real.exp_le_one_iff.mpr (by simpa using ha.hi _ h)⟩
 
+  · simp [Bound.exponential]
+
 lemma bounds_sound {ρ : ℕ → ℝ} {B : ℕ → Bound} (hp : ∀ i, Rel v z (ρ i) (B i)) (hx : Rel v z x a)
     (t : ℚ) (r : Bool) : Ops.Sound (Rel v z) (valOps ρ x) (bounds t r B a) where
   rat q := by
@@ -177,7 +182,22 @@ lemma bounds_sound {ρ : ℕ → ℝ} {B : ℕ → Bound} (hp : ∀ i, Rel v z (
   sub := Rel.sub
   neg := Rel.neg
   mul := Rel.mul
-  sq {y A} h := by simpa only [valOps, bounds, pow_two] using h.mul h
+  sq {y A} h := by
+    simp only [valOps, bounds]
+    split
+    · rename_i hu
+      obtain ⟨h0, h1⟩ := h.unit hu
+      have h2 : y ^ 2 ≤ 1 := by nlinarith
+      constructor <;> simp [abs_of_nonneg (sq_nonneg y), sq_nonneg, h2]
+    · simpa only [pow_two] using h.mul h
+  log1p {y A D} ha h := by
+    obtain rfl := Option.some.inj h
+    refine ⟨_, rfl, ?_⟩
+    split
+    · rename_i h
+      have h0 := (ha.unit h).1
+      constructor <;> simp [Real.log_nonneg (show 1 ≤ 1+y by linarith)]
+    · exact unknown _ _ _
   inv {y A D} ha h := by
     obtain rfl := Option.some.inj h
     refine ⟨_, rfl, ?_⟩

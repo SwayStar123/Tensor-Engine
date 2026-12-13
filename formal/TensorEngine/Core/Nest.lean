@@ -1,6 +1,6 @@
 /- Nested quadrature. A Gaussian program reads x = Z and parameters v :: θ.
    The outer program reads x = v and parameters (inner means) ++ θ.
-   Soundness: Proofs/Core/Nest.lean. -/
+   Soundness: Proofs/Core/Gauss.lean. -/
 import TensorEngine.Core.Envelope
 import TensorEngine.Core.Gauss
 
@@ -115,15 +115,20 @@ def centered (C D H : Ival) : Ival :=
   let m := (D.lo + D.hi) >>> 1
   C.add ((D.sub ⟨m, m⟩).mul H)
 
-def cell (q : Request) (G Z : Nat) (a : Int) (b : Panel) : Option Ival := do
-  let V := grid G a b.stop
-  let M := mid G a b.stop
+def window (q : Request) (G : Nat) (a b : Int) (As : List Line) : Option Ival := do
+  let V := grid G a b
+  let M := mid G a b
   let H := V.sub M
-  let As ← q.ins.mapM (fun g => inner g q.box V M Z b.pts)
   let box := ratBox q.box
   let C ← output (ivalOps (As.map Line.c ++ box) M) q.outer q.k
   let D ← output (jets (variableJet V) (As.map (·.jet H) ++ box.map IJ.const)) q.outer q.k
-  return flatOf G (b.stop - a) (centered C D.d1 H)
+  return flatOf G (b - a) (centered C D.d1 H)
+
+def cell (q : Request) (G Z : Nat) (a : Int) (b : Panel) : Option Ival := do
+  let V := grid G a b.stop
+  let M := mid G a b.stop
+  let As ← q.ins.mapM (fun g => inner g q.box V M Z b.pts)
+  window q G a b.stop As
 
 def cells (q : Request) (G Z : Nat) : Ival → Int → List Panel → Option Ival
   | acc, _, [] => some acc

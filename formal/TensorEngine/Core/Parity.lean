@@ -47,6 +47,7 @@ def parityOps : Ops Parity where
   inv a := some a
   sqrt a := some a.apply
   exp := Parity.apply
+  log1p a := some a.apply
   tanh a := a
   erf a := a
   sin a := some a

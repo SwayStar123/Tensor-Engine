@@ -83,6 +83,12 @@ class Program:
     def exp(self, i: int) -> int:
         return self._push("exp", i)
 
+    def expm1(self, i: int) -> int:
+        return self._push("expm1", i)
+
+    def log1p(self, i: int) -> int:
+        return self._push("log1p", i)
+
     def tanh(self, i: int) -> int:
         return self._push("tanh", i)
 
@@ -145,6 +151,8 @@ class Program:
                  "inv": lambda: self.neg(self.sq(k)),
                  "sqrt": lambda: self.inv(self.scaled(2, k)),
                  "exp": lambda: k,
+                 "expm1": lambda: self.exp(i),
+                 "log1p": lambda: self.inv(self.add(self.rat(1), i)),
                  "tanh": lambda: self.sub(self.rat(1), self.sq(k)),
                  "erf": lambda: self.mul(self.scaled(2, self.inv(self.sqrt(self.pi()))), self.exp(self.neg(self.sq(i)))),
                  "sin": lambda: self.sin(self.add(i, self.scaled(half, self.pi()))),
@@ -230,14 +238,11 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
 
 
 def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: int, start: int,
-           blocks, box: tuple[Range, ...] = ()) -> Range:
-    """Enclose the integral over v of outer(v, means..., θ), θ in box (`Nest.integrate_sound`).
-
-    Each inner is (program, slot, uniform, left, right), reading x = Z and parameters (v, θ...).
-    Slopes t select affine lower bounds on exp (zero for t ≤ 0) in each
-    program's uniform or tail bound. Each (z_points, v_stops) block shares one inner grid.
-    Integer coordinates, units 2^-grid in v and 2^-z_grid in Z. Refuses without a certificate.
-    """
+           blocks, box: tuple[Range, ...] = (), shift: bool = False) -> Range:
+    """Enclose ∫ outer(v, means..., θ) dv over box; shift shares an expansion for kernels of Z + v."""
+    # Inner tuples: (program, slot, uniform, left, right), reading x=Z and parameters (v, θ...).
+    # Positive slope hints select affine minorants of exp; nonpositive selects zero.
+    # A block (z_points, v_stops) shares the Z grid, coordinates in units of 2^-{z_grid,grid}.
     if not core.available():
         raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
 
@@ -250,14 +255,19 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
         header.extend(code(*spec))
     header.extend(code(outer, slot, left, right))
     header.extend(map(str, (grid, z_grid, start)))
-    lines = ["nest", " ".join(header)]
+    if shift and z_grid != grid:
+        raise ValueError("the translated rule uses one grid exponent")
+    lines = ["nest-shift" if shift else "nest", " ".join(header)]
     for zs, stops in blocks:
         lines.append(" ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)]))
     try:
         answer = core.ask("\n".join(lines))
     except core.CoreError as error:
         raise DerivationError(f"no certified integral: {error}") from error
-    a, b, c, d = map(int, answer.split())
+    try:
+        a, b, c, d = map(int, answer.split())
+    except ValueError as error:
+        raise DerivationError("unreadable integral enclosure; refine the grid") from error
     return Fraction(a, b), Fraction(c, d)
 
 

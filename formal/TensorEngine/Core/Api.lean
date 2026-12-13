@@ -12,7 +12,8 @@ namespace TensorEngine.Core.Api
 @[export te_core_call]
 def call (request : String) : String :=
   let reply := match request.splitOn "\n" with
-    | "nest" :: lines => NestApi.answer lines
+    | "nest" :: lines => NestApi.answer false lines
+    | "nest-shift" :: lines => NestApi.answer true lines
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | first :: certificate => match first.dropPrefix? "cert-whatif " with
       | some families => Cert.answer ("\n".intercalate certificate) (families.toString.splitOn "|")

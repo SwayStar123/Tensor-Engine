@@ -19,6 +19,8 @@ inductive Instr
   | inv (i : Nat)
   | sqrt (i : Nat)
   | exp (i : Nat)
+  | expm1 (i : Nat)
+  | log1p (i : Nat)
   | tanh (i : Nat)
   | erf (i : Nat)
   | sin (i : Nat)
@@ -40,6 +42,7 @@ structure Ops (α : Type) where
   inv : α → Option α
   sqrt : α → Option α
   exp : α → α
+  log1p : α → Option α
   tanh : α → α
   erf : α → α
   sin : α → Option α
@@ -108,6 +111,9 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .inv i => o.inv (o.slot st n i)
   | .sqrt i => o.sqrt (o.slot st n i)
   | .exp i => some (o.exp (o.slot st n i))
+  -- Subtraction of one is exact on the dyadic lattice, even for an output close to zero.
+  | .expm1 i => some (o.neg (o.sub (o.rat 1) (o.exp (o.slot st n i))))
+  | .log1p i => o.log1p (o.slot st n i)
   | .tanh i => some (o.tanh (o.slot st n i))
   | .erf i => some (o.erf (o.slot st n i))
   | .sin i => o.sin (o.slot st n i)
@@ -129,6 +135,26 @@ end Ops
 def Ival.abs (A : Ival) : Ival :=
   if A.pos then A else if A.neg.pos then A.neg else ⟨0, A.mag⟩
 
+namespace Ival
+
+/-- Log of a positive dyadic: check a Newton proposal against exp on both sides. -/
+def logPt (n : Int) : Option Ival := do
+  guard (0 < n)
+  let y := n * pow2 (W - P)
+  let guess := ((n.toNat.log2 : Int) - P) * 12786308645202655660
+  let m := logNewton y 9 guess
+  guard ((expPt (m - 4) P).hi ≤ y ∧ y ≤ (expPt (m + 4) P).lo)
+  return ⟨m - 4, m + 4⟩
+
+end Ival
+
+def Ival.log1p (A : Ival) : Option Ival := do
+  let B := Ival.one.add A
+  let L ← Ival.logPt B.lo
+  if B.lo = B.hi then return L
+  let U ← Ival.logPt B.hi
+  return ⟨L.lo, U.hi⟩
+
 def Ival.sign (A : Ival) : Ival :=
   ⟨(ofInt A.lo.sign).lo, (ofInt A.hi.sign).hi⟩
 
@@ -146,6 +172,7 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   inv A := bif A.invOk then some A.inv else none
   sqrt A := bif Ival.nonneg A.lo then some A.sqrt else none
   exp := Ival.exp
+  log1p := Ival.log1p
   tanh := Ival.tanh
   erf := Ival.erf
   sin A := some A.sin
@@ -200,6 +227,9 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
       some (A.comp A.v.sqrt (IJ.half.mul A.v.sqrt.inv) (IJ.eighth.mul (A.v.inv.mul A.v.sqrt.inv)).neg)
     else none
   exp A := A.comp A.v.exp A.v.exp (A.v.exp.mul IJ.half)
+  log1p A := A.v.log1p.map fun L =>
+    let R := (Ival.one.add A.v).inv
+    A.comp L R (IJ.half.mul R.sq).neg
   tanh A := A.comp A.v.tanh (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq)).neg
   erf A := A.comp A.v.erf (Ival.erfC.mul A.v.sq.neg.exp) (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp)).neg
   sin A := some (A.comp A.v.sin A.v.cos (A.v.sin.mul IJ.half).neg)

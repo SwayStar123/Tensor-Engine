@@ -1,7 +1,8 @@
 /- nest\n<box> <m> (<program> <slot> <uniform> <left> <right>)… <program> <slot> <left> <right> <G> <Z> <start>
    followed by lines <nz> <z points> <nv> <v stops>. Each line shares a Gaussian grid.
+   nest-shift uses one exponent (G = Z) and shares a translated expansion per line.
    Slopes are rationals; the grid units are 2^-G in v and 2^-Z in z. -/
-import TensorEngine.Core.Nest
+import TensorEngine.Core.Shift
 import TensorEngine.Core.GaussApi
 
 namespace TensorEngine.Core.NestApi
@@ -21,18 +22,21 @@ def header : Parser (Request × Nat × Nat × Int) := do
   if !(← get).isEmpty then throw "trailing input in nest header"
   return (q, g, z, a)
 
-def block : Parser (List Panel) := do
+def block : Parser Block := do
   let pts ← ints (← nat)
   let stops ← ints (← nat)
   if !(← get).isEmpty then throw "trailing input in nest grid"
-  return stops.map fun stop => ⟨stop, pts⟩
+  return ⟨pts, stops⟩
 
-def answer : List String → Except String String
+def answer (shift : Bool) : List String → Except String String
   | [] => .error "missing nest header"
   | h :: lines => do
     let (q, g, z, a) ← header.run' (tokens h)
+    if shift && g != z then throw "nest-shift requires equal grid exponents"
     let blocks ← lines.mapM fun line => block.run' (tokens line)
-    match integrate q g z a blocks.flatten with
+    let result := if shift then translated q g a blocks else
+      integrate q g z a (blocks.flatMap fun b => b.stops.map fun stop => ⟨stop, b.pts⟩)
+    match result with
     | none => throw "nest: invalid grid, no tail bound or no cell enclosure"
     | some I => return s!"{showEnd I.lo} {showEnd I.hi}"
 

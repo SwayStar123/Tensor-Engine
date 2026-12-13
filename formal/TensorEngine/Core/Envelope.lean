@@ -30,6 +30,7 @@ structure Bound where
   cap : Option Plane := none
   num : Option Rat := none
   unit : Bool := false
+  negUnit : Bool := false
 
 namespace Bound
 
@@ -42,7 +43,9 @@ def add (a b : Bound) : Bound :=
   { lo := a.lo.bind fun l => b.lo.map l.plus
     hi := a.hi.bind fun u => b.hi.map u.plus }
 
-def neg (a : Bound) : Bound := { lo := a.hi.map (.scale (-1)), hi := a.lo.map (.scale (-1)), cap := a.cap }
+def neg (a : Bound) : Bound :=
+  { lo := a.hi.map (.scale (-1)), hi := a.lo.map (.scale (-1)), cap := a.cap,
+    unit := a.negUnit, negUnit := a.unit }
 
 def sub (a b : Bound) : Bound :=
   if a.num = some 1 ∧ b.unit then { cap := some .zero, unit := true } else a.add b.neg
@@ -83,11 +86,12 @@ def bounds (t : Rat) (right : Bool) (ρ : Nat → Bound) (x : Bound) : Ops Bound
   sub := Bound.sub
   mul := Bound.mul
   neg := Bound.neg
-  sq a := a.mul a
+  sq a := if a.unit then { unit := true, cap := some .zero } else a.mul a
   inv a := some { cap := a.lo.bind fun l =>
     if l.v = 0 ∧ l.z = 0 ∧ 1 ≤ l.c then some .zero else none }
   sqrt a := some { cap := a.cap.map (.scale (1 / 2)) }
   exp := Bound.exponential t
+  log1p a := some (if a.unit then { lo := some .zero } else {})
   tanh _ := { cap := some .zero }
   erf _ := { cap := some .zero }
   sin _ := some { cap := some .zero }
