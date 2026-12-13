@@ -255,7 +255,8 @@ from .vardim_stretched import (
     VARDIM_LIPSCHITZ_BALANCED_RATE as VARDIM_LIPSCHITZ_BALANCED_RATE,
     VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
 from .char_support import C2_CHARACTER_SUPPORT as C2_CHARACTER_SUPPORT
-from .zero_pivot_nogo import ZERO_PIVOT_NO_PROGRAM_IFF as ZERO_PIVOT_NO_PROGRAM_IFF
+from .zero_pivot_nogo import (BOREL_FEEDBACK_SUPPORT as BOREL_FEEDBACK_SUPPORT,
+                              ZERO_PIVOT_NO_PROGRAM_IFF as ZERO_PIVOT_NO_PROGRAM_IFF)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,

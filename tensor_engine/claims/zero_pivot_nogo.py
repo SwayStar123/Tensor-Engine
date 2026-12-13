@@ -1,13 +1,14 @@
-"""P478's T1-NG: no program-level criterion decides success of the zero-pivot feedback class.
+"""P478's T1-NG and T1-S: no program-level criterion decides success of the zero-pivot feedback class; exactness on a
+support set the scalars leave at a fast rate suffices.
 
 Lean: statement generated into `formal/TensorEngine/Generated/ZeroPivotNoGo.lean`; proof in
-`formal/TensorEngine/Proofs/ZeroPivotNoGo.lean` from `Proofs/ZeroPivot/NoGo.lean`."""
+`formal/TensorEngine/Proofs/ZeroPivotNoGo.lean` from `Proofs/ZeroPivot/NoGo.lean` and `Proofs/ZeroPivot/Support.lean`."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "ZeroPivotNoGo"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BorelFeedback.Master",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BorelFeedback.Master", "TensorEngine.Proofs.ZeroPivot.Support")
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory",)
 LEAN_UNIVERSES = ("u",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -48,6 +49,32 @@ ZERO_PIVOT_NO_PROGRAM_IFF = Claim(
 """,
 )
 
-CLAIMS = (ZERO_PIVOT_NO_PROGRAM_IFF,)
+BOREL_FEEDBACK_SUPPORT = Claim(
+    name="borel_feedback_support",
+    used_by="No rule reads it: concentration with frozen coefficients when exactness holds only on a support",
+    statement=("Take a square program with Standing, H1 integrands, a Borel set E_k of scalar vectors per instruction "
+               "that reads only the scalars available at k and contains the population scalars, and constant "
+               "exactness at every zero pivot k for the scalar vectors in E_k near θ* (one null set). Let the "
+               "scalars executed up to k leave E_k at a fast rate. Then every conclusion of "
+               "`borel_feedback_constant` holds: the program whose zero-pivot input is replaced by its "
+               "constant-coefficient relation outside E_k is a constant-exactness program with the same "
+               "population, and the two executions agree outside the fast event (Borel-Cantelli gives the "
+               "almost-sure convergence). Constant exactness is E_k = everything."),
+    terms=(),
+    lean_identity="""
+(∀ {M L K : ℕ} {P : BorelFeedback.Program M L}, BorelFeedback.ConstantHyp P K →
+    BorelFeedback.SupportHyp P K fun _ => Set.univ) ∧
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {E : ℕ → Set (BorelFeedback.Row L)}
+    (h : BorelFeedback.SupportHyp P K E),
+    (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
+      BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F) ∧
+    ∀ g : BorelFeedback.Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
+      BorelFeedback.TestRate P (fun _ => Set.univ) (fun x => g x.1) ∧
+      BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P (fun x => g x.1)
+""",
+)
+
+CLAIMS = (ZERO_PIVOT_NO_PROGRAM_IFF, BOREL_FEEDBACK_SUPPORT)
 
 __all__ = claim_exports(globals())

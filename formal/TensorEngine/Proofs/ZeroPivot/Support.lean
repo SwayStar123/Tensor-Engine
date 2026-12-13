@@ -63,4 +63,18 @@ theorem borel_feedback_support (h : SupportHyp P K E) :
   rw [hpop]
   exact hF
 
+/-- Constant exactness is the case of every scalar vector. -/
+lemma supportHyp_of_constant (h : ConstantHyp P K) : SupportHyp P K fun _ => Set.univ where
+  standing := h.standing
+  integrands := h.integrands
+  exact k hk hz := by
+    obtain ⟨r, hr, N, hN, hN0, hex⟩ := h.exact k hk hz
+    exact ⟨r, hr, N, hN, hN0, fun u hu t ht _ => hex u hu t ht⟩
+  measurable _ _ := MeasurableSet.univ
+  causal _ _ _ _ _ := Iff.rfl
+  mem _ _ := Set.mem_univ _
+  rate k _ _ := by
+    simp only [Program.badRate, Set.mem_univ, not_true, Set.setOf_false, Set.preimage_empty, measure_empty]
+    exact FastRate.zero
+
 end TensorEngine.BorelFeedback
