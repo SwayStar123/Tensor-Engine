@@ -36,11 +36,11 @@ lemma driven_test_readout (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.cent
     refine ⟨hf.1.measurable.comp (measurable_const.prodMk measurable_id), C, q, hC, fun u => hb c u ?_⟩
     change ‖c - c‖ ≤ δ
     simpa only [sub_self, norm_zero] using hδ.le
-  have hm := CvI.norm_pi rateClosed_probRate fun b : Fin (e.K+1) => h.1 b (Nat.lt_succ_iff.mp b.isLt)
+  have hm := CvI.norm_pi rateIdeal_probRate fun b : Fin (e.K+1) => h.1 b (Nat.lt_succ_iff.mp b.isLt)
   have hnear : ParamClose (fun _ => P) m c := by
     intro ε hε
-    refine rateClosed_probRate.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-      (rateClosed_probRate.add (hm ε hε) (hΘ ε hε))
+    refine rateIdeal_probRate.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+      (rateIdeal_probRate.add (hm ε hε) (hΘ ε hε))
     have heω : ε ≤ ‖m n ω - c‖ := hω
     rw [Prod.norm_def, le_max_iff] at heω
     simpa only [m, c, Prod.fst_sub, Prod.snd_sub, Set.mem_union, Set.mem_ofPred_eq, sub_zero,
@@ -52,7 +52,7 @@ lemma driven_test_readout (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.cent
   have hB : CvI ProbRate (fun _ => P) B (e.expect f) := hF g hg
   have hdiff : CvI ProbRate (fun _ => P)
       (fun n ω => e.average f (Θ n ω) n (W.weights n ω) - B n ω) 0 := by
-    refine CvI.zero_of_abs_le rateClosed_probRate hsplit fun n ω => ?_
+    refine CvI.zero_of_abs_le rateIdeal_probRate hsplit fun n ω => ?_
     change |(∑ i, f (m n ω) (drivenRows e W Θ e.K n ω i)) / n -
       (∑ i, g (drivenFrozen e W e.K n ω i)) / n| ≤ _
     have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
@@ -61,7 +61,7 @@ lemma driven_test_readout (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.cent
     let D (i : Fin n) := f (m n ω) (drivenRows e W Θ e.K n ω i) - g (drivenFrozen e W e.K n ω i)
     change |∑ i, D i| / n ≤ (∑ i, |D i|) / n
     exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs D Finset.univ) hn
-  have hsum := hdiff.add rateClosed_probRate hB
+  have hsum := hdiff.add rateIdeal_probRate hB
   rw [zero_add] at hsum
   exact hsum.congr fun n ω => sub_add_cancel _ _
 

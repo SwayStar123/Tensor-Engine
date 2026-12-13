@@ -2,6 +2,7 @@
    within δ + (polynomial)/R of a compactly supported C^∞ function. `master_of_polySmooth`: if the master conclusion
    holds for every PolySmooth test function and every row moment (1 + ‖G^K_α‖)^q is bounded uniformly in n, α under
    the law family P and under the Gaussian law, it holds for every pseudo-Lipschitz ψ of any degree. -/
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Programs.Univ.Apriori.PolyOps
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Approx
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Limit
@@ -89,9 +90,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 lemma abs_testAvg_sub_le {ψ' : (Fin K → ℝ) → ℝ} (n : ℕ) (W : Idx M n → ℝ) :
     |testAvg mat tr σ φ K ψ n W - testAvg mat tr σ φ K ψ' n W|
       ≤ testAvg mat tr σ φ K (fun u => |ψ u - ψ' u|) n W := by
-  simp only [testAvg, ← sub_div, ← Finset.sum_sub_distrib]
-  rw [abs_div, Nat.abs_cast]
-  exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) (Nat.cast_nonneg n)
+  exact abs_avg_sub_le fun _ => le_rfl
 
 /-- The test average of a nonnegative f below δ + c (1 + ‖u‖)^q has mean below δ + c B under a law with row moments
     below B. -/

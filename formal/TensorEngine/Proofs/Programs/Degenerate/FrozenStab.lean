@@ -111,26 +111,8 @@ lemma msToZero_of_toZero {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ}
 /-- A function continuous at m0 of moments converging in probability to m0 converges in probability. -/
 lemma cvp_comp_vec {a : ℕ} {m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ} {m0 : Fin a → ℝ}
     (hm : ∀ b, CvP P (fun n Ws => m n Ws b) (m0 b)) {c : (Fin a → ℝ) → ℝ}
-    (hc : ContinuousAt c m0) : CvP P (fun n Ws => c (m n Ws)) (c m0) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hc ε hε
-  have hsub : ∀ n, {Ws : Idx M n → ℝ | ε ≤ |c (m n Ws) - c m0|}
-      ⊆ ⋃ b : Fin a, {Ws | δ / 2 ≤ |m n Ws b - m0 b|} := by
-    intro n Ws hw
-    by_contra hcon
-    simp only [Set.mem_iUnion, Set.mem_setOf_eq, not_exists, not_le] at hcon
-    have hd : dist (m n Ws) m0 < δ := by
-      rw [dist_pi_lt_iff hδ]
-      intro b
-      rw [Real.dist_eq]
-      linarith [hcon b]
-    have := hball hd
-    rw [Real.dist_eq] at this
-    exact absurd hw (not_le.mpr this)
-  have hsum : Tendsto (fun n => ∑ b : Fin a, P n {Ws | δ / 2 ≤ |m n Ws b - m0 b|}) atTop (𝓝 0) := by
-    simpa using tendsto_finsetSum univ fun b _ => hm b (δ / 2) (by positivity)
-  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le)
-    fun n => (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _)
+    (hc : ContinuousAt c m0) : CvP P (fun n Ws => c (m n Ws)) (c m0) :=
+  Rate.CvI.comp_pi (I := Rate.ProbRate) Rate.rateIdeal_probRate hm c hc
 
 /-! ### Good arrays and regular values -/
 

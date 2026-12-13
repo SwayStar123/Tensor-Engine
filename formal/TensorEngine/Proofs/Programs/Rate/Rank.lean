@@ -14,11 +14,11 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 lemma rankStableI_of_nonDegenerate {K : ℕ} (h : NonDegenerateG mat tr σ φ ψ K) : RankStableI I mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => absurd h0 (h u j huj hjK hm)
 
-lemma rankStableI_of_degMomentFree (hI : RateClosed I) (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ}
+lemma rankStableI_of_degMomentFree (hI : I fun _ => 0) (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ}
     (hMF : DegMomentFree mat tr σ φ ψ K) : RankStableI I mat tr σ φ ψ K := by
   intro u j huj hjK _ h0
   obtain ⟨β, hβ⟩ := exact_of_momentFree mat tr σ hφ hψ hMF u (huj.trans hjK) h0
-  refine hI.of_eq_zero fun n => ?_
+  refine (congrArg I (funext fun n => ?_)).mpr hI
   have he : {Ws : Idx M n → ℝ | empPivot mat tr σ φ ψ n u Ws ≠ 0} = ∅ := by
     ext Ws
     simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_not]
@@ -37,7 +37,7 @@ theorem netsor_general_master_fast {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
       - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)|} := by
   have hφ' := jointPL_phiMF φ hφ
   have hOK := pivotsOKI_of_rankStableI mat tr σ
-    (rankStableI_of_degMomentFree mat tr σ rateClosed_fastRate hφ' jointPL_psi0
+    (rankStableI_of_degMomentFree (I := FastRate) mat tr σ rateClosed_fastRate.zero hφ' jointPL_psi0
       (degMomentFree_of_momentFree mat tr σ _ _ (momentFree_phiMF φ) K)) K
   simp_rw [gvarsT_eq_genX mat tr σ φ]
   exact netsorGenM_master_fast mat tr σ hφ' jointPL_psi0 le_rfl hOK ψ L p hψ ε hε

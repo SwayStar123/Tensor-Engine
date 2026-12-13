@@ -7,11 +7,6 @@ open scoped ENNReal
 
 namespace TensorEngine.Rate
 
-/-- Rows within D of reference rows move the average by at most the average of D. -/
-lemma abs_avg_sub_le_add {n : ℕ} {f g D : Fin n → ℝ} (h : ∀ i, |f i - g i| ≤ D i) (c : ℝ) :
-    |(∑ i, f i) / n - c| ≤ (∑ i, D i) / n + |(∑ i, g i) / n - c| := by
-  exact (abs_sub_le _ ((∑ i, g i) / n) _).trans (add_le_add_left (abs_avg_sub_le h) _)
-
 /-- A bad average requires a distant parameter, a large envelope average or a bad reference average. -/
 lemma envelope_bad_subset {Ω X Θ : Type*} [SeminormedAddCommGroup Θ] {F : Θ → X → ℝ} {θ₀ : Θ}
     {D : X → ℝ} {δ d ε c : ℝ} (hdom : ∀ θ x, ‖θ - θ₀‖ ≤ δ → |F θ x - F θ₀ x| ≤ D x)

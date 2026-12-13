@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 import TensorEngine.Proofs.ProgramsAS.InvSq
 import TensorEngine.Proofs.ProgramsModes.VarDimModes
@@ -116,10 +117,8 @@ theorem ClassSeeds.average_sub_le (N : C → ℕ) (q : E.Sample N) (c : C)
     {f g w : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} {K : ℝ} (h : ∀ μ u, |f μ u - g μ u| ≤ K * w μ u) :
     |E.average N q c f - E.average N q c g| ≤ K * E.average N q c w := by
   unfold ClassSeeds.average empiricalAverage
-  rw [← sub_div, abs_div, abs_of_nonneg (Nat.cast_nonneg (N c) : (0 : ℝ) ≤ N c), mul_div_assoc', Finset.mul_sum,
-    ← Finset.sum_sub_distrib]
-  exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
-    (Finset.sum_le_sum fun i _ => h _ _)) (Nat.cast_nonneg _)
+  rw [mul_div_assoc', Finset.mul_sum]
+  exact abs_avg_sub_le fun i => h _ _
 
 omit [DecidableEq C] [Fintype C] in
 /-- If test-monotone averages A_m track bounded targets ℓ_m a.s. for every PL test, they do so for every test PL

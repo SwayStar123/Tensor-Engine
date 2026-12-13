@@ -94,10 +94,10 @@ lemma independentExample_eventualRank :
     externalExample_no_rank_failure (independentExample n ω) n ((productCoupling 1).weights n ω)
 
 /-- The independent parameter is always in the good-rank event, even before taking limits. -/
-lemma independentExample_rank_rate (I : (ℕ → ENNReal) → Prop) (hI : RateClosed I) :
+lemma independentExample_rank_rate (I : (ℕ → ENNReal) → Prop) (hI : RateIdeal I 2) :
     I (fun n => productLaw 1 {ω | ω n ∈ externalExample.badRank
       (independentExample n ω) externalExample.K n}) := by
-  refine hI.of_eq_zero fun n => ?_
+  refine hI.mono (b := fun _ => 0) (fun n => ?_) hI.zero
   have hz : {ω | ω n ∈ externalExample.badRank (independentExample n ω) externalExample.K n} = ∅ :=
     Set.eq_empty_iff_forall_notMem.mpr fun ω => externalExample_no_rank_failure (independentExample n ω) n (ω n)
   rw [hz, measure_empty]

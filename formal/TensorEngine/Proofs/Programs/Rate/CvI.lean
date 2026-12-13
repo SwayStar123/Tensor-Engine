@@ -1,5 +1,5 @@
-/- Convergence in probability with bad events in a rate ideal I (`CvI`): the calculus of `CvP` with `Tendsto … (𝓝 0)`
-   replaced by membership in I. `CvI ProbRate` is `CvP`. -/
+/- The `CvI` calculus only needs closure of the class of bad-event probabilities.
+   For a null class such as a rate ideal it implies convergence in probability; `CvI ProbRate` is `CvP`. -/
 import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open MeasureTheory Filter Topology
@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Rate
 
-/-- X n → c with every ε-bad-event sequence in I. -/
+/-- For each ε > 0, the probabilities of deviations from c by at least ε belong to I. -/
 def CvI {ι : Type*} (I : (ι → ℝ≥0∞) → Prop) {Ω : ι → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
     (X : ∀ n, Ω n → ℝ) (c : ℝ) : Prop :=
   ∀ ε > 0, I fun n => μ n {ω | ε ≤ |X n ω - c|}

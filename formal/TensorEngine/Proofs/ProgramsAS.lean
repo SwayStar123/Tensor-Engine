@@ -64,8 +64,8 @@ theorem netsor_rank_stability_rate_identity_holds : netsor_rank_stability_rate_i
   fun mat tr σ φ ψ hφ hψ K =>
     ⟨Iff.rfl, fun _ {_} hI =>
       ⟨Rate.rankStableI_of_nonDegenerate mat tr σ,
-        Rate.rankStableI_of_degMomentFree mat tr σ hI.toRateClosed hφ hψ,
-        fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI.toRateClosed hφ hψ
+        Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ,
+        fun hMF => Rate.rankStableI_of_degMomentFree mat tr σ hI.zero hφ hψ
           (Programs.GenX.degMomentFree_of_momentFree mat tr σ φ ψ hMF K),
         Rate.rankStableG_of_rankStableI mat tr σ hI⟩⟩
 
