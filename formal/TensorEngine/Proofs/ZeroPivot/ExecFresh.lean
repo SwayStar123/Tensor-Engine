@@ -21,8 +21,10 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
   have hmem (i : Fin n) (hi : i ∈ Z) : (Pi.single i 1 : Fin n → ℝ) ∈ Submodule.span ℝ (q '' (U : Set (Fin k))) := by
     sorry
   have hb : LinearIndependent ℝ (fun i : Fin n => (Pi.single i 1 : Fin n → ℝ)) := by
-    have := (Pi.basisFun ℝ (Fin n)).linearIndependent
-    simpa only [Pi.basisFun_apply] using this
+    have he : (⇑(Pi.basisFun ℝ (Fin n))) = fun i => (Pi.single i 1 : Fin n → ℝ) :=
+      funext fun i => Pi.basisFun_apply ℝ (Fin n) i
+    rw [← he]
+    exact (Pi.basisFun ℝ (Fin n)).linearIndependent
   have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) :=
     hb.comp _ Subtype.val_injective
   have h1 : Fintype.card Z ≤ Module.finrank ℝ (Submodule.span ℝ (q '' (U : Set (Fin k)))) :=
