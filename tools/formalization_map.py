@@ -1243,6 +1243,7 @@ RESEARCH_AREA_REASONS = {
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
     "ParamControlled": "parameter-controlled Tensor Programs proofs and witnesses for NonSmooth, not a shipped rule",
     "BorelFeedback": "Borel Tensor Programs with moment feedback, claims in ProgramsMeasurable, not a shipped rule",
+    "ZeroPivotExec": "execution-level necessity at zero pivots for Borel feedback programs, not a shipped rule",
     "RankFree": "rank-free square feedback research, claims in NoRank, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",

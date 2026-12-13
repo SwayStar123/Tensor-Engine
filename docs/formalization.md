@@ -1123,6 +1123,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     (`borel_feedback_constant`). Also `borel_feedback_prefix_rank` (on the rank event), `borel_feedback_rank_stability`,
     `borel_feedback_modes`, `borel_feedback_identification` (the limit); counterexamples C1, C1b, C1c, C3 in
     `Proofs/BorelFeedback/`. The square master, modes and rank results specialize the one-class VarDim program.
+    `borel_feedback_exec_iff` (`Proofs/ZeroPivot/Exec.lean`): every (H1) test of the full row converges at rate iff executed
+    zero-pivot inputs equal the limit-coefficient combination of the retained inputs except on an O(n⁻ˢ) event, positive-pivot
+    functions concentrate and scalars converge.
     On paper only: counterexamples C2a, C2b, C4, C6, C7. Open: general necessity with zero pivots and transposes;
     the sharp width region for transposes beyond bounded Stein ratios.
   - **VarDim Borel feedback, any transposes** (`Proofs/BorelFeedback/VarDim/`). Write m for the minimum width.
