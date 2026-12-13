@@ -18,6 +18,15 @@ def Program.withInput (P : Program M L)
 
 variable {φ' : (k : ℕ) → Row k × ({j : Fin L // P.time j ≤ k} → ℝ) → ℝ}
 
+example {k : ℕ} (μ : Measure (Row k)) (t : Row L) : (P.withInput φ').popScalars μ t = P.popScalars μ t := by
+  unfold Program.popScalars Program.lawFold
+  rfl
+example {k : ℕ} (μ : Measure (Row k)) (t : Row L) : (P.withInput φ').popScalars μ t = P.popScalars μ t := by
+  simp only [Program.popScalars, Program.lawFold, Program.withInput]
+example {k : ℕ} (μ : Measure (Row k)) (t : Row L) : (P.withInput φ').popScalars μ t = P.popScalars μ t := by
+  cases P
+  rfl
+
 /-- Inputs agreeing on the frozen population scalars give the same population. -/
 lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k).θ = P.input k u (P.pop k).θ) :
     ∀ k ≤ K, (P.withInput φ').pop k = P.pop k := by
