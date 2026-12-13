@@ -3,18 +3,8 @@
    a vector or forward stage's limit row is its pivot times its own Gaussian coordinate, so the pivot is positive, a
    Gaussian pre-activation is a nonzero linear form of the row (null at 0) and a readout moment stage's input is 0. -/
 import TensorEngine.Proofs.Core.NetsorDenote
-import TensorEngine.Proofs.Programs.Chol
-import TensorEngine.Proofs.Programs.Defs
-import TensorEngine.Proofs.Programs.Degenerate.Defs
-import TensorEngine.Proofs.Programs.GS
-import TensorEngine.Proofs.Programs.GaussianGrowth
-import TensorEngine.Proofs.Programs.General.Algebra
-import TensorEngine.Proofs.Programs.General.X.Base
-import TensorEngine.Proofs.Programs.General.X.MDefs
-import TensorEngine.Proofs.Programs.General.X.MPivot
-import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Core.NetsorReg
 import TensorEngine.Proofs.Programs.NonSmooth.Dir
-import TensorEngine.Proofs.Programs.Rate.Defs
 import TensorEngine.Proofs.Programs.Resampling.Spec
 
 open MeasureTheory

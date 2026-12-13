@@ -3,6 +3,7 @@
    Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`, and `NetsorPivots.lean` for the
    master theorem's premises. -/
 import TensorEngine.Core.CertData
+import TensorEngine.Proofs.Core.NetsorPivots
 
 namespace TensorEngine.Core.Netsor
 

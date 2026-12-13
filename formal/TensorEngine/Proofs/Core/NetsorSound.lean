@@ -2,8 +2,12 @@
    equation (weights are the program's draw, scaled by their base constant times n^gauge) and each gradient row is the
    sum of its consumers' VJPs, seeded by ℓ' at the readout. Every op is plain and is a row, the readout or the readout's
    zero bias; only the latter two are loss ops. The bound graph's `law` and `square` fields are trusted. -/
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.Core.NetsorCompile
 import TensorEngine.Proofs.Core.NetsorDenote
+import TensorEngine.Proofs.Core.NetsorReg
+import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.Resampling.Spec
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled
 
