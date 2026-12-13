@@ -7,7 +7,6 @@
    `growing <r> <rho>`, `undecided` (rationals as `<num> <den>`), or `pole` where a function has no value at the gaps. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.StepBound
-import TensorEngine.Core.TimeFilter
 
 namespace TensorEngine.Core.TimeFilterApi
 

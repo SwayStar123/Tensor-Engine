@@ -1,6 +1,5 @@
 /- Premises for every emitted field, including partial successes. The exclusive limit is a row:
    fixed can carry the declared-response or fast-diffusion conditions as well. -/
-import TensorEngine.Core.StepBound
 import TensorEngine.Proofs.Core.TimeProgramDepend
 import TensorEngine.Proofs.Core.TimeProgramOutput
 

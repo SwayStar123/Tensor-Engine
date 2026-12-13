@@ -2,7 +2,6 @@
    monomials after exposure. The linear forms are generated from the claims in claims/schedules.py. -/
 import TensorEngine.Core.SignLog
 import TensorEngine.Core.StepBound
-import TensorEngine.Core.TimeFilter
 import TensorEngine.Core.TimeForms
 import TensorEngine.Core.TimeUnits
 

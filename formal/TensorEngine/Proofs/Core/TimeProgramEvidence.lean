@@ -1,8 +1,7 @@
 /- Conditions discharged by a schedule instruction, as distinct from assumptions
    on which its stochastic interpretation still rests. -/
-import TensorEngine.Core.StepBound
-import TensorEngine.Core.TimeProgram
 import Mathlib.Tactic.Linarith
+import TensorEngine.Core.TimeProgram
 
 namespace TensorEngine.Core.Time.Program
 

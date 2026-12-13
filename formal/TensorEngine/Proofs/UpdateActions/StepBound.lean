@@ -4,7 +4,8 @@
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Algebra.Order.Field.GeomSum
 import Mathlib.Analysis.MeanInequalities
-import TensorEngine.Proofs.UpdateActions.AdamClock
+import Mathlib.Algebra.EuclideanDomain.Basic
+import Mathlib.Algebra.EuclideanDomain.Field
 
 namespace TensorEngine.Rules.Actions
 

@@ -254,6 +254,9 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
                                                    "config sets; eps = 0 is outside it",
     ("per_token_step0_backward", "product scale coefficient"): "'assumed' is the coefficient and delocalisation read "
                                                                "on a certified whole-vector scale, outside this band",
+    **{(name, "moving-beta step bound"): "'not derived' is a corrected numerator with several terms, outside this "
+                                         "single-filter bound"
+       for name in ("step_bound", "adam_clock_bound")},
     ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
                                                "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
