@@ -313,4 +313,30 @@ lemma nogo_run_three {w : Fin 3} (hw : (w : ℕ) = c) (hc : c < 2) (W : Idx 3 n 
   simp only [nogo_X_two hw hc] at h
   exact h
 
+/-- A zero-pivot input leaves the new population coordinate at zero. -/
+lemma nogo_pop_three_last (hc : c < 2) (hgm : Measurable fun p : ℝ × ℝ × ℝ => g p.1 p.2.1 p.2.2)
+    (hg0 : ∀ u t₁, g u 0 t₁ = 0) : ∀ᵐ u ∂((nogo c g).pop 3).law, u 2 = 0 := by
+  have hs := nogo_standing hc hgm hg0
+  let μ := ((nogo c g).pop 2).law
+  let f := stepRow (nogo c g).mat (nogo c g).tr 1 (nogo c g).freeze 1 μ
+  have hf : Measurable f := by
+    rw [show f = stepRow (nogo c g).mat (nogo c g).tr 1 (clipFrozen (nogo c g) 3) 1 μ from
+      (stepRow_congr_prefix _ _ _ (fun a ha => if_pos (by omega))).symm]
+    exact Programs.Measurable.measurable_stepRow hs.measurable_clip μ
+  have he : ((nogo c g).pop 3).law = (μ.prod (gaussianReal 0 1)).map f := by
+    dsimp only [f, μ]
+    rw [pop_eq_frozen _ 3, pop_eq_frozen _ 2]
+    rfl
+  obtain ⟨h1, h2⟩ := nogo_retained_empty (c := c) (g := g) (b := 2) le_rfl rfl 1 (nogo c g).freeze μ
+  have hlast (p : Row 2 × ℝ) : f p 2 = 0 := by
+    have hq := (nogo_pivot hc hg0).2.2
+    simp only [Program.pivot] at hq
+    change Fin.snoc (α := fun _ => ℝ) p.1 (meanStar (nogo c g).mat (nogo c g).tr 1 (nogo c g).freeze 1 μ p.1 +
+      √(qStar (nogo c g).mat (nogo c g).tr 1 (nogo c g).freeze μ) * p.2) (Fin.last 2) = 0
+    rw [Fin.snoc_last, hq]
+    simp [meanStar, h1, h2]
+  rw [he]
+  exact (ae_map_iff hf.aemeasurable (measurableSet_eq_fun (measurable_pi_apply 2) measurable_const)).2
+    (ae_of_all _ hlast)
+
 end TensorEngine.BorelFeedback
