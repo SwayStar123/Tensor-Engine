@@ -479,6 +479,7 @@ formal/TensorEngine/Core/Queries.lean
 formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
+formal/TensorEngine/Core/ReadsDemand.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/ScaleCodec.lean
@@ -1511,6 +1512,7 @@ formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
 formal/TensorEngine/Proofs/Core/ReadsJoin.lean
+formal/TensorEngine/Proofs/Core/ReadsMask.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean

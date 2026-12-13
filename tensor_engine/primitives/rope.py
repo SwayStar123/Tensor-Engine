@@ -43,7 +43,7 @@ class Rope(Primitive):
         # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
         over, rotates = op.attrs["over"], op.attrs.get("position_scale", 1) != 0
         return IndexMap((Map(passes=True, features=(("rotate", over, over, Fraction(0), Fraction(1)),) if rotates
-                             else ()),), None)
+                             else ()),), None, origins=(0,))
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated

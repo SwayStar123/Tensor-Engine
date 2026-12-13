@@ -62,7 +62,9 @@ class Grouped(MatrixUse):
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
         # contracted dims are features (positions are not in `Tensor.dims`)
-        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", covers(op)), "top"),), None)
+        if "kernel" in op.attrs:
+            return IndexMap((Map(("window", covers(op)), "top"),), None)
+        return position_wise(op, origins=() if op.param.zero_init else (0,))
 
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
