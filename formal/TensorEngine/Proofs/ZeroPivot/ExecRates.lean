@@ -133,7 +133,7 @@ theorem failRate (h : Standing P K)
     fun v => by rw [← integral_combo_sq h]; exact hpd' v
   set M₄ : ℝ := (∫ u, normFour S u ∂(P.pop K).law) + 1 with hM₄
   have hM4 : 0 < M₄ := by
-    have := integral_nonneg (μ := (P.pop K).law) fun u => (sq_nonneg _ : 0 ≤ normFour S u)
+    have : 0 ≤ ∫ u, normFour S u ∂(P.pop K).law := integral_nonneg fun u => sq_nonneg _
     linarith
   set εf : ℝ := min (1 / 2) (lam ^ 2 / (4 * M₄)) with hεf
   have hεf0 : 0 < εf := lt_min (by norm_num) (by positivity)
