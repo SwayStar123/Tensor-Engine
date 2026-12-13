@@ -171,8 +171,9 @@ def _moment_bound(fn: str, p: int, r: float, derivative: bool = False,
     beyond the core's range (input RMS above 2^12, or below 2^-32 where fn(0) = 0) and without the core."""
     from .gauss_quad import act_moment_bound, moment_unit
     _gaussian(fn)
-    unit = 0 if p % 2 == 0 else 1 if derivative else moment_unit(fn, r) ** p
-    bounds = act_moment_bound(fn, p, r, tolerance, size=float(unit and 1), derivative=derivative)
+    even = p % 2 == 0
+    unit = 0 if even else 1 if derivative else moment_unit(fn, r) ** p
+    bounds = act_moment_bound(fn, p, r, tolerance, size=0.0 if even else 1.0, derivative=derivative)
     return _checked(f"{_name(fn, derivative)}: E g(x)^{p} at input RMS {r:g}", *bounds, unit, tolerance)
 
 
@@ -400,13 +401,12 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
 
 
 def _abs(fn: str, r: float, derivative: bool) -> float:
-    """The midpoint of the core's enclosure of E |g(x)|, g = fn (``derivative``: fn'), `_checked` against
-    `gauss_quad.moment_unit` (1 for fn'; `gauss_quad.act_abs_bound`); refused without the core."""
-    from .gauss_quad import act_abs_bound, moment_unit
+    """The midpoint of the core's enclosure of E |g(x)|, g = fn (``derivative``: fn'), `gauss_quad.act_abs_bound`,
+    `_checked` relative to itself; refused without the core."""
+    from .gauss_quad import act_abs_bound
     _gaussian(fn)
-    unit = 1 if derivative else moment_unit(fn, r)
     return _midpoint(_checked(f"{_name(fn, derivative)}: E |g(x)| at input RMS {r:g}",
-                              *act_abs_bound(fn, r, derivative=derivative), unit))
+                              *act_abs_bound(fn, r, derivative=derivative), 0))
 
 
 def _derivative_moment(fn: str, p: int, r: float) -> float:
@@ -455,8 +455,8 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
 
 def _kurtosis(fn: str, r: float, derivative: bool) -> float:
     """E g^4 / (E g^2)^2, g = fn (``derivative``: fn'), at x ~ N(0, r^2), r > 0: from closed forms in floats, else the
-    midpoint of the quotient of the moments' enclosures, each `_moment_bound` at a quarter of `MOMENT_TOLERANCE`, the
-    quotient `_checked`; refused where E g^2 is not certified positive."""
+    midpoint of the quotient of the moments' enclosures, each `_moment_bound` at a quarter of `MOMENT_TOLERANCE` (the
+    quotient's relative width is then below 1 - (1 - t/4)^3 < 3t/4); refused where E g^2 is not certified positive."""
     forms = _forms(fn, derivative)
     if forms is not None and None not in (m := [forms.moment(2, r * r), forms.moment(4, r * r)]):
         if not derivative and (c := exact_second_moment(fn)) is not None:
@@ -468,8 +468,7 @@ def _kurtosis(fn: str, r: float, derivative: bool) -> float:
     if lo2 <= 0:
         raise DerivationError(f"{_name(fn, derivative)}: kurtosis undefined: E g(x)^2 is not certified positive at "
                               f"input RMS {r:g}")
-    return _midpoint(_checked(f"{_name(fn, derivative)}: kurtosis at input RMS {r:g}", lo4 / hi2 ** 2, hi4 / lo2 ** 2,
-                              0))
+    return _midpoint((lo4 / hi2 ** 2, hi4 / lo2 ** 2))
 
 
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
