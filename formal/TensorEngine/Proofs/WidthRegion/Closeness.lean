@@ -30,8 +30,8 @@ lemma closeConst_nonneg (C : ℝ) (p : ℕ) (d : ℝ) {v₀ : ℝ} (hv₀ : 0 < 
   have := kap_nonneg (p * 2)
   positivity
 
-/-- Gaussian averages at the empirical mean and variance are close to those at the limit. -/
 set_option maxHeartbeats 800000 in
+/-- Gaussian averages at the empirical mean and variance are close to those at the limit. -/
 lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) {d v₀ : ℝ}
     (hv₀ : 0 < v₀) {γ θ D V : ℝ} (hγ : 0 ≤ γ) (hθ0 : 0 < θ) (hθ1 : θ ≤ 1) (hθv : θ ≤ v₀ / 2)
     (hγθ : γ * θ ≤ √v₀ / 2) (hD : |D - d| < θ) (hV : |V - v₀| < θ) :
