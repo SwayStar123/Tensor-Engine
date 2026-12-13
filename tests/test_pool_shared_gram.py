@@ -9,11 +9,9 @@ import math
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine import ADAM, SGD, derive_for
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.gram_softmax import moment, stein
-from tensor_engine.graph import DENSE
-from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives.gaussian_input import covariance_moments
 from tensor_engine.step_constants import Coupling, Stat, _total
@@ -23,41 +21,34 @@ from tests.step_constants_cases import assert_gains_within, hashed_seeds, predic
 
 SEED_BLOCK = 23                     # `hashed_seeds` block of this file
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
-# the budgets master applied to this shared pool graph (9c0bad2d9c^:tests/test_first_step_pool.py, `BUDGETS[opt, True]`;
-# findings 2026-11-12, 2026-11-14): Adam's Gamma root at one use's kurtosis times the sign step's Jensen gap; SGD's
-# W_v / W_in / W_out at 0.92-0.96 on every pool variant, zero logits included (the loss gradient's dependence on the
-# logits' scale, findings 2026-12-13); SGD's 480 seeds resolve its 0.09
-BUDGETS, SEEDS = {"adam": 0.12, "sgd": 0.09}, {"adam": 120, "sgd": 480}
+# Adam: the budget master applied to this shared pool graph (9c0bad2d9c^:tests/test_first_step_pool.py,
+# `BUDGETS[opt, True]`; findings 2026-11-12): the Gamma root at one use's kurtosis times the sign step's Jensen gap. SGD:
+# no model error is left at READOUT (each map within 1% at 1000-2000 seeds, findings 2026-12-13), so its band is the
+# sampling margin of its seeds at each chain (`assert_gains_within`'s k SE: at most 0.03 and 0.039)
+BUDGETS = {("adam", False): 0.12, ("adam", True): 0.12, ("sgd", False): 0.03, ("sgd", True): 0.04}   # (optimizer, chain)
+SEEDS = {"adam": 120, "sgd": 960}
 RMS = (0.5, 1.0, 2.0)
-CHAINS = {2: BASE, 3: dict(BASE, d1=16)}    # chain widths (16, 32) and (16, 16, 32)
-# a readout this small keeps the loss gradient independent of the forward draw (the statement's premise): at the default
-# readout the cross-entropy gradient grows with the logits' random scale, which the slots' Gram sets (findings
-# 2026-12-13), SGD 0.88-0.92 on this chain
+BASES = {False: BASE, True: dict(BASE, d1=16)}    # chain widths (16, 32) and, through W_a, (16, 16, 32)
+# a readout this small keeps the loss gradient's target mean negligible (`coupled_population`); at the default readout
+# the refusal holds (findings 2026-12-13)
 READOUT = 0.05
 
 
-def _graph(rms: float, chain: int = 2, **kw):
-    """`pool_graph`'s values and logits of h = W_in x (blocks of 4), the logits at RMS ``rms``; ``chain`` 3: of
-    h = W_in W_a x, read out at READOUT."""
-    if chain == 2:
-        g = pool_graph(shared=True, **kw)
-    else:
-        g = Graph()
-        d1, d = g.dim("d1", width=1), g.dim("d", width=1)
-        h = g.linear(g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d1, "W_a"), d, "W_in")
-        values, logits = g.linear(h, d, "W_v"), g.linear(h, d, "W_z")
-        g.loss(g.linear(g.pool(values, logits, g.dim("block"), "pooled", out=(d,), bias=False), g.dim("classes"),
-                        "W_out"), CROSS_ENTROPY)
-        g.tensors["W_out"].producer.attrs["base_factor"] = READOUT
+def _graph(rms: float, chain: bool = False, readout: float | None = READOUT, **kw):
+    """`pool_graph`'s values and logits of h (blocks of 4), the logits at RMS ``rms``, read out at ``readout`` (None:
+    the default readout)."""
+    g = pool_graph(shared=True, chain=chain, **kw)
     g.tensors["pooled"].producer.inputs[1].producer.attrs["base_factor"] = rms
+    if readout is not None:
+        g.tensors["W_out"].producer.attrs["base_factor"] = readout
     return g
 
 
 @functools.cache
-def _measured(optimizer: str, rms: float, chain: int = 2):
+def _measured(optimizer: str, rms: float, chain: bool = False):
     g = _graph(rms, chain)
     derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
-    return [measure_first_step(g, OPTIMIZERS[optimizer], CHAINS[chain], {}, batch=BATCH, seq=SEQ, seed=s,
+    return [measure_first_step(g, OPTIMIZERS[optimizer], BASES[chain], {}, batch=BATCH, seq=SEQ, seed=s,
                                derivation=derivation, groups={"all": list(g.params)})
             for s in hashed_seeds(SEEDS[optimizer], SEED_BLOCK)]
 
@@ -113,17 +104,44 @@ def test_the_certified_moments_at_vanishing_logits_hold_their_wishart_limits(m, 
 def test_maps_of_one_input_at_random_logits_match_the_executed_first_step(optimizer, rms):
     """Every parameter's gain within its budget: W_z from E tr(J C J C), W_v and W_out from E p^T C p, W_in from its
     map energy (`pool._shared_input`)."""
-    sc = predict(_graph(rms), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ)
+    sc = predict(_graph(rms), OPTIMIZERS[optimizer], BASES[False], {}, BATCH, SEQ)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
-    assert_gains_within(sc, _measured(optimizer, rms), lambda key: True, lambda key: BUDGETS[optimizer])
+    assert_gains_within(sc, _measured(optimizer, rms), lambda key: True, lambda key: BUDGETS[optimizer, False])
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 def test_a_three_width_chain_passes_each_map_its_energy(optimizer):
     """h = W_in W_a x: W_in and W_a read E_3 / w_3 and E_2 / w_2 through `Coupling.below` (h's two paths merged, then
-    W_in's one), every gain within its budget (SGD's within 1 % at 1000 seeds)."""
-    sc = predict(_graph(1.0, 3), OPTIMIZERS[optimizer], CHAINS[3], {}, BATCH, SEQ)
-    assert_gains_within(sc, _measured(optimizer, 1.0, 3), lambda key: True, lambda key: BUDGETS[optimizer])
+    W_in's one), every gain within its budget."""
+    sc = predict(_graph(1.0, chain=True), OPTIMIZERS[optimizer], BASES[True], {}, BATCH, SEQ)
+    assert_gains_within(sc, _measured(optimizer, 1.0, True), lambda key: True, lambda key: BUDGETS[optimizer, True])
+
+
+def test_the_gain_gate_catches_the_chain_maps_read_independent(monkeypatch):
+    """Mutant: every `Coupling.below` energy 1 (W_in 14 %, W_a 8 % low here): SGD's gains leave their band."""
+    shared_input = pool_module._shared_input
+
+    def independent(coupling):
+        return dataclasses.replace(coupling, below=tuple((t, 1.0, paths) for t, _, paths in coupling.below))
+
+    def mutant(*args):
+        shared = shared_input(*args)
+        return dataclasses.replace(shared, logits=independent(shared.logits), values=independent(shared.values))
+    monkeypatch.setattr(pool_module, "_shared_input", mutant)
+    with pytest.raises(AssertionError) as caught:
+        assert_gains_within(predict(_graph(1.0, chain=True), SGD, BASES[True], {}, BATCH, SEQ),
+                            _measured("sgd", 1.0, True), lambda key: key in {("W_in", 0), ("W_a", 0)},
+                            lambda key: BUDGETS["sgd", True])
+    assert "('W_in', 0), 'off'" in str(caught.value) and "('W_a', 0), 'off'" in str(caught.value)
+
+
+@pytest.mark.parametrize("chain", (False, True))
+def test_random_logits_at_the_default_readout_are_refused(chain):
+    """At the default readout (logit RMS 0.65-0.67) the loss gradient's target mean is 5 % of its energy and follows the
+    pooled input: over 64 uses its coherent part (measured 3.5-8 % of each map's gradient energy, findings
+    2026-12-13) is not derived (`coupled_population`)."""
+    with pytest.raises(FirstStepRefused, match="coupled to its input at a loss gradient whose target mean"):
+        predict(_graph(1.0, chain, readout=None), SGD, BASES[chain], {}, BATCH, SEQ)
 
 
 @pytest.mark.parametrize("rms", RMS)
@@ -159,8 +177,8 @@ def test_the_gain_gate_catches_the_logit_map_energy_factor_read_as_one(monkeypat
         return dataclasses.replace(shared, logits=dataclasses.replace(shared.logits, energy=1.0))
     monkeypatch.setattr(pool_module, "_shared_input", mutant)
     with pytest.raises(AssertionError, match=r"\('W_z', 0\), 'off'"):
-        assert_gains_within(predict(_graph(rms), SGD, BASE, {}, BATCH, SEQ), _measured("sgd", rms),
-                            lambda key: key == ("W_z", 0), lambda key: BUDGETS["sgd"])
+        assert_gains_within(predict(_graph(rms), SGD, BASES[False], {}, BATCH, SEQ), _measured("sgd", rms),
+                            lambda key: key == ("W_z", 0), lambda key: BUDGETS["sgd", False])
 
 
 @pytest.mark.parametrize("rms", (1.0, 2.0))
@@ -174,8 +192,8 @@ def test_the_gain_gate_catches_the_value_readings_at_independent_logits(monkeypa
         return dataclasses.replace(shared, values=dataclasses.replace(shared.values, energy=1.0), power=None, kurt=None)
     monkeypatch.setattr(pool_module, "_shared_input", mutant)
     with pytest.raises(AssertionError) as caught:
-        assert_gains_within(predict(_graph(rms), SGD, BASE, {}, BATCH, SEQ), _measured("sgd", rms),
-                            lambda key: key in {("W_v", 0), ("W_out", 0)}, lambda key: BUDGETS["sgd"])
+        assert_gains_within(predict(_graph(rms), SGD, BASES[False], {}, BATCH, SEQ), _measured("sgd", rms),
+                            lambda key: key in {("W_v", 0), ("W_out", 0)}, lambda key: BUDGETS["sgd", False])
     assert "('W_v', 0), 'off'" in str(caught.value) and "('W_out', 0), 'off'" in str(caught.value)
 
 

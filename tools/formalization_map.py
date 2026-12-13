@@ -471,6 +471,13 @@ ASSUMPTION_DISPOSITIONS = {
         "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
         "its coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
+    "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
+                                 "target mean follows each use's input, read independent where its coherent part is "
+                                 "not derived; a coupled gradient refuses above its Cauchy-Schwarz bound "
+                                 "(`step_constants.coupled_population`)"),
+    "target mean coherence": ("conditional modelling assumption, measured — Stein's lemma and Wick moments over "
+                              "Gaussian maps, the softmax Jacobian's mean at its init average "
+                              "(`step_constants.Population`)"),
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "

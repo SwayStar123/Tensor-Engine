@@ -3,14 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-13 — The pool's SGD gain gap is the cross-entropy gradient's dependence on the logits' scale
+## 2026-12-13 — At random logits the loss gradient's target mean sums coherently over the uses
 
-The shared pool's first step at random logits (P476's certified moments, `gram_softmax`): SGD's W_v / W_out / W_in
-read 0.92-0.95 at logit RMS 0.5-2 (2000 seeds), as at zero logits (0.93-0.95), and 0.88-0.92 on a three-width chain
-(0.905-0.92 at zero logits). At readout scale 0.05 every gain is within 1 % (widths (16, 32), RMS 2: 0.995-1.004;
-(16, 16, 32), RMS 1: 0.990-1.006; 1000 seeds): the cross-entropy gradient grows with the logits' random scale, which
-the slots' Gram sets, so the stated "output gradients independent of the forward draw" fails at O(1) readout. This is
-findings 2026-11-14's open "0.92-0.96 on every variant". Not derived (the loss composition's).
+Each map's measured SGD gradient energy at the default readout (300 seeds) splits into the target noise (e_y - 1/V:
+the engine's reading within 2 %) and the target mean p - 1/V, per use and across uses (the gradient with uniform soft
+targets, and two halves of the rows against each other). The cross-use part is missing from the engine, which reads
+the gradient independent of its input (assumption 2). It is 28 % (W_in) and 32 % (W_out) of a two-map linear chain's
+energy (16 -> 32 -> 8, logit RMS 1, 64 uses). On the pool (logit RMS 0.65-0.67) it is 0.9-5.9 % with widths
+(16, 32) at pool logit RMS 0.5-2 (without it the prediction is 0.996-1.025) and 5.4-8.3 % with (16, 16, 32). There the per-use part also reads 0.56-0.78
+of its measurement, because the logits share the pooled row scale (kurtosis 4.98; the engine reads 3). That leaves
+0.935-0.996 without the cross-use part. Stein's lemma (the softmax Jacobian's mean (1 - E|p|^2) / (V - 1) on the
+centred logits) with Wick moments over the Gaussian maps derives it where the input is Gaussian with derived
+covariance moments and no input moves the Jacobian to the logits (`step_constants.Population`): 0.477 and 0.389 of
+the rest, measured 0.481 and 0.390. Shipped: the chain's SGD 0.66 / 0.69 -> 0.996 / 0.986 (three maps 0.991-1.005),
+Adam 0.83 / 0.87 -> 1.03-1.06. Through activations and the pool it is not derived: `TARGET_MEAN_INDEPENDENCE` is
+stated, and a gradient coupled to its input (the pool's) refuses where Cauchy-Schwarz allows more than 5 %
+(`coupled_population`), which includes the pool at the default readout. At readout scale 0.05 every pool gain is
+within 1 % (1000-2000 seeds). This answers findings 2026-11-14's open "0.92-0.96 on every variant".
 
 ## 2026-12-12 — Attainment in derivation certificates
 

@@ -207,6 +207,12 @@ def _pooled(graph=None, optimizer=ADAM, seq: int = SEQ, data=None):
     return predict(pool_graph() if graph is None else graph, optimizer, POOL_BASE, {}, BATCH, seq, data=data)
 
 
+def _small_readout(graph):
+    """``graph`` read out at base factor 0.05: its loss gradient's target mean negligible (`coupled_population`)."""
+    graph.tensors["W_out"].producer.attrs["base_factor"] = 0.05
+    return graph
+
+
 @functools.cache
 def _pool_call() -> tuple:
     return calls(Pool, "first_step", _pooled)[0][0]
@@ -279,11 +285,12 @@ POOL = {
         lambda: _pool_step(g=lambda v: dataclasses.replace(v, loss_kernel=None)), _pooled,
         raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
-        lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD),
+        lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
     "tensor_engine.primitives.pool:_shared_input": Plant(
-        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD), lambda: _pooled(pool_graph(shared=True), SGD),
+        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
+        lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD),
         raises=UnsupportedFirstStepError),
     "tensor_engine.gram_softmax:scope_failure": tuple(
         Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))

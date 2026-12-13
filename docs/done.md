@@ -2703,5 +2703,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (refereed, F1; P471's Q one of its term lists) by P475's certificate: E tr(JCJC) (W_z), E pᵀCp (W_v, the output's
   power), E (pᵀCp)² (its kurtosis), each chain map's energy E_l / w_l (W_in, passed down by `Coupling.below`), each
   summed per chi law, its width checked where read. Refused: overlap halves (C4), widths outside 4..64, m > 16, > 3
-  widths, RMS > 4. SGD's W_v / W_out / W_in 0.85-0.87 → 0.92-0.95 (2000 seeds), their zero-logit gap, the
-  cross-entropy gradient's dependence on the logits' scale (findings 2026-12-13; within 1 % at a small readout).
+  widths, RMS > 4. SGD's gains are within 1 % at a small readout. At the default readout the remaining gap is the
+  loss gradient's target mean, coherent over the uses (findings 2026-12-13). It is derived on a linear chain
+  (`Population`: SGD 0.66 → 0.99), stated elsewhere, and refused on coupled gradients (`coupled_population`).

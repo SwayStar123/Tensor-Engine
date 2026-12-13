@@ -67,9 +67,10 @@ POOLED_SHARED_INPUT = Stated(
     "Given h from a dense Gaussian input through Gaussian maps, fresh value and logit maps are independent Gaussian; the "
     "output gradients are independent, of equal variance and independent of the forward draw. The map energy factors, "
     "the output's power and its kurtosis at random logits are certified midpoints (`gram_softmax`, one block per "
-    "output); at zero logits the logit map's factor is exact and the rest independent. Two outputs' correlation through "
-    "the shared weights, the raw logit and bias gradients and the slots' gradient kurtoses keep the independent "
-    "reading (no derived bound). A sign step reads each factor as a uniform variance scale, high by the Jensen gap.")
+    "output); at zero logits the logit map's factor is exact and the rest independent. A correlation between two "
+    "outputs is refused where non-zero (`_uncorrelated_outputs`); the raw logit and bias gradients and the slots' "
+    "gradient kurtoses keep the independent reading (no derived bound). A sign step reads each factor as a uniform "
+    "variance scale, high by the Jensen gap.")
 
 USE_ROUNDOFF = 8 * np.finfo(np.float64).eps  # float64 covariance normalisation and transport
 

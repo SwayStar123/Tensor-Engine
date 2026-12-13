@@ -785,6 +785,7 @@
   "tests/test_first_step_lerp_offset.py": [0.02, -0.0],
   "tests/test_first_step_mhc.py": [0.24, 0.08],
   "tests/test_first_step_norm_statistic.py": [0.4, 0.0],
+  "tests/test_first_step_population.py": [0.03, 0.01],
   "tests/test_first_step_reading.py": [0.06, 0.0],
   "tests/test_fixpoint.py": [0.0, -0.0],
   "tests/test_fixpoint_cells.py": [0.0, -0.0],

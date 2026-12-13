@@ -1002,6 +1002,8 @@ STEP = {
             ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(0.0, coupled=Coupling(None, 1.4, (), 2))],),
             ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(1.0, coupled=Coupling(None, 1.5, (), 2))],)],
         FirstStepRefused),
+    "tensor_engine.step_constants:coupled_population": guards(          # (K - 1) share against 5%
+        sc_module.coupled_population, ("W", 0.001, 50.0), [("W", 0.001, 52.0), ("W", 0.06, 2.0)], FirstStepRefused),
     "tensor_engine.step_constants:_total.<locals>.merged": guards(
         sc_module._total, ([Stat(1.0), Stat(1.0)],), [([Stat(1.0, loss_kernel=KERNEL), Stat(1.0)],)]),
     "tensor_engine.step_constants:_merged_along": guards(
