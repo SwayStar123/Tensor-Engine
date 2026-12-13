@@ -56,13 +56,18 @@ lemma patch_standing (h : SupportHyp P K E) : Standing (P.patch K E) K := by
       refine Finset.measurable_sum _ fun a ha => measurable_const.mul
         ((measurable_inputAt hs (((Programs.Measurable.mem_retained_iff.1 ha).1).trans hk)).comp
           (measurable_fst.prodMk ((measurable_visible P k).comp measurable_snd)))
-    · exact (hs.input k hk).congr fun x => (if_neg fun hc => hp hc.2.1).symm
+    · rw [show (fun x : Row k × ({j : Fin L // P.time j ≤ k} → ℝ) =>
+          if k < K ∧ P.pivot k = 0 ∧ P.visible k x.2 ∉ E k then
+            ∑ a ∈ P.same k, P.coef k a * P.inputAt a x.1 (P.visible k x.2) else P.φ k x) = P.φ k from
+        funext fun x => if_neg fun hc => hp hc.2.1]
+      exact hs.input k hk
   · rw [freeze_patch h.mem]
     exact hs.inputGrowth k hk
   · have hj := hs.scalar j
+    rw [pop_patch h.mem]
     revert hj
     dsimp only [Program.patch, Program.withInput]
-    rcases P.scalar j with Φ | ψ <;> dsimp only <;> intro hj <;> simpa [pop_patch h.mem] using hj
+    rcases P.scalar j with Φ | ψ <;> dsimp only <;> exact id
 
 /-- An earlier input read on a longer row keeps its parameter control. -/
 lemma h1_inputAt (h : SupportHyp P K E) {k a : ℕ} (hk : k ≤ K) (hak : a ≤ k) (haK : a < K) :
@@ -95,18 +100,26 @@ lemma patch_integrands (h : SupportHyp P K E) :
       have hg := h1_piecewise (h.measurable k hk) (h.mem k hk) hA hB hNm hN0 fun u hu => by
         have := hex u hu (P.pop k).θ (by simp [hr.le]) (h.mem k hk)
         exact this
-      convert hg using 2 with x
-      unfold Program.inputTest
-      rw [patch_input_eq (h.causal k hk)]
-      by_cases hx : x.2 ∈ E k <;> simp [hk, hp, hx]
-    · convert hA using 2 with x
-      unfold Program.inputTest
-      rw [patch_input_eq (h.causal k hk)]
-      simp [hp]
+      have he : (P.patch K E).inputTest k = fun x => if x.2 ∈ E k then P.inputTest k x else
+          ∑ a ∈ P.same k, P.coef k a * P.inputAt a x.1 x.2 := by
+        funext x
+        change (P.patch K E).input k x.1 x.2 = _
+        rw [patch_input_eq (h.causal k hk)]
+        by_cases hx : x.2 ∈ E k <;> simp [hk, hp, hx, Program.inputTest]
+      rw [he]
+      exact hg
+    · have he : (P.patch K E).inputTest k = P.inputTest k := by
+        funext x
+        change (P.patch K E).input k x.1 x.2 = _
+        rw [patch_input_eq (h.causal k hk)]
+        simp [hp, Program.inputTest]
+      rw [he]
+      exact hA
   · have hj := h.integrands.2 j
+    rw [pop_patch h.mem]
     revert hj
     dsimp only [Program.patch, Program.withInput]
-    rcases P.scalar j with Φ | ψ <;> dsimp only <;> intro hj <;> simpa [pop_patch h.mem] using hj
+    rcases P.scalar j with Φ | ψ <;> dsimp only <;> exact id
 
 lemma patch_constantHyp (h : SupportHyp P K E) : ConstantHyp (P.patch K E) K := by
   refine ⟨patch_standing h, patch_integrands h, fun k hk hz => ?_⟩
