@@ -178,10 +178,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
-  - **O37 Verification scales with the change.** Suite 17.6k -> 96.3k test-seconds in six weeks (+11% tests); ~720
-    master re-merges vs 174 landed in 3.5 days; whole-engine stamps (seed designs, quad table, derive cache) stale on
-    every merge; `Generated/` rewritten in 68 commits since 12-01. Change-based test selection, per-input stamps, a
-    serialised landing tool.
+  - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
+    files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
+    recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects
+    every test); `Generated/` stays committed (the verified core compiles three of its files; every commit since
+    12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
   - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
@@ -846,13 +847,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
   readers' rows now lack). Grouped-softmax conformance rows: master's times x the paired 1-thread ratio (0.46-0.48)
-  of a carried build's canonical graphs (`validate._Carrier`). Units above 1,200 s and what dominates each (cProfile,
-  loaded box): feature_softmax (#602's LP split); claims_positivity (rule evaluation; fixture `distinct_ops` resolves
-  default assumptions per op key, ~60 % of its fixtures); conformance_coverage (the SOAP planted-rank test, two full
-  width conformance runs, 47 %); routing (solve rule deltas; one 430 s router-exponent test); disk_cache (four
-  determinism tests rebuild the rulecheck corpus 2+ times and replay its 1.2M calls); replica refuted-premise
-  (`base._bases` re-walks the upstream graph per call, ~200k calls, 42 %); `test_damped[1/3]` (the null simulated:
-  a conformance run per damped family and seed set).
+  of a carried build's canonical graphs (`validate._Carrier`). Rows above 1,200 s measured again (serial, loaded
+  4-core box, 2026-12-13): feature_softmax 56 s, conformance_coverage 781 s, routing 859 s (no 430 s test): their
+  rows are interim estimates, refreshed by the next reference run. Fixed: claims_positivity (`resolve_assumptions`
+  re-read init provenance per check, 1,081 -> 917 s), replica refuted-premise (`_bases` memoised in the provenance
+  scope, DeepSeek 2,968 -> 1,099 s). `test_damped[1/3]` stays: it calibrates the finite-size allowance on engine
+  runs, which has no closed-form null.
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
