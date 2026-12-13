@@ -209,8 +209,8 @@ def _pooled(graph=None, optimizer=ADAM, seq: int = SEQ, data=None):
 
 
 def _small_readout(graph):
-    """``graph`` read out at base factor 0.05: its loss gradient's target mean negligible (`coupled_population`)."""
-    graph.tensors["W_out"].producer.attrs["base_factor"] = 0.05
+    """``graph`` read out at base factor 0.01: its loss gradient's target mean negligible (`coupled_population`)."""
+    graph.tensors["W_out"].producer.attrs["base_factor"] = 0.01
     return graph
 
 

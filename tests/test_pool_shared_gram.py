@@ -21,17 +21,18 @@ from tests.step_constants_cases import assert_gains_within, hashed_seeds, predic
 
 SEED_BLOCK = 23                     # `hashed_seeds` block of this file
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
-# Adam: the budget master applied to this shared pool graph (9c0bad2d9c^:tests/test_first_step_pool.py,
-# `BUDGETS[opt, True]`; findings 2026-11-12): the Gamma root at one use's kurtosis times the sign step's Jensen gap. SGD:
-# no model error is left at READOUT (each map within 1% at 1000-2000 seeds, findings 2026-12-13), so its band is the
-# sampling margin of its seeds at each chain (`assert_gains_within`'s k SE: at most 0.03 and 0.039)
+# allowances on top of the seeds' k SE (`assert_gains_within`). Adam: the budget master applied to this shared pool graph
+# (9c0bad2d9c^:tests/test_first_step_pool.py, `BUDGETS[opt, True]`), inherited, not computed: the sign step's
+# E ||G||_1 reads W_z's coupled gradient at one use's kurtosis, measured 6.0-6.7, over-reading it by 9.5-10.6 %
+# (findings 2026-12-13; its law needs the coupling's fourth moment). SGD: no model error is left at READOUT (each map
+# within 1 % at 1000-2000 seeds, findings 2026-12-13); its allowance must exceed its seeds' k SE (0.03, 0.039)
 BUDGETS = {("adam", False): 0.12, ("adam", True): 0.12, ("sgd", False): 0.03, ("sgd", True): 0.04}   # (optimizer, chain)
 SEEDS = {"adam": 120, "sgd": 960}
 RMS = (0.5, 1.0, 2.0)
 BASES = {False: BASE, True: dict(BASE, d1=16)}    # chain widths (16, 32) and, through W_a, (16, 16, 32)
-# a readout this small keeps the loss gradient's target mean negligible (`coupled_population`); at the default readout
-# the refusal holds (findings 2026-12-13)
-READOUT = 0.05
+# a readout this small keeps the bound on the target mean's coherent part under 5 % (`coupled_population`: 0.33-0.70
+# at 0.05); at the default readout the refusal holds (findings 2026-12-13)
+READOUT = 0.01
 
 
 def _graph(rms: float, chain: bool = False, readout: float | None = READOUT, **kw):
@@ -137,10 +138,10 @@ def test_the_gain_gate_catches_the_chain_maps_read_independent(monkeypatch):
 
 @pytest.mark.parametrize("chain", (False, True))
 def test_random_logits_at_the_default_readout_are_refused(chain):
-    """At the default readout (logit RMS 0.65-0.67) the loss gradient's target mean is 5 % of its energy and follows the
-    pooled input: over 64 uses its coherent part (measured 3.5-8 % of each map's gradient energy, findings
-    2026-12-13) is not derived (`coupled_population`)."""
-    with pytest.raises(FirstStepRefused, match="coupled to its input at a loss gradient whose target mean"):
+    """At the default readout (logit RMS 0.65-0.67) the loss gradient's target mean follows the pooled input: over 64
+    uses its coherent part (measured 3.5-8 % of each map's gradient energy, findings 2026-12-13) is not derived
+    (`coupled_population`)."""
+    with pytest.raises(FirstStepRefused, match="coupled to its input whose loss gradient's target mean"):
         predict(_graph(1.0, chain, readout=None), SGD, BASES[chain], {}, BATCH, SEQ)
 
 

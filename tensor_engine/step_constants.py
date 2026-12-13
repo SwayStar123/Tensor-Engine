@@ -145,7 +145,8 @@ class Coupling:
 @dataclass(frozen=True)
 class Population:
     """The loss gradient's target mean at ``tensor``, through a Jacobian J to the logits that no input moves: E dL/dt =
-    `StepContext.population_slope` J^T M J t / rows (M = I - 11^T / V for a cross-entropy, I for a squared error);
+    `StepContext.population_slope` J^T M J t loss_seed / loss_rows (M = I - 11^T / V for a cross-entropy, I for a
+    squared error);
     ``square`` and ``trace``: E (tr A)^2 and E tr A^2 of A = J^T M J over the init."""
     tensor: object
     square: float
@@ -697,6 +698,9 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
+    # mean_sd is the target mean's coherent sum over the uses (`Population`), a matrix of rank below the classes', not
+    # i.i.d. entries: read entrywise only (`coherent_mean`)
+    low_rank: bool = False
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
@@ -783,15 +787,29 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     return multiplier * sigma2 * energy_derivative / rows
 
 
-def coupled_population(name: str, share: float, uses: float) -> None:
+def coupled_population(name: str, ceiling: float, kurtosis: float, uses: float) -> None:
     """A gradient coupled to its input (`Stat.coupled`) derives that coupling for the loss gradient's target noise
-    only. Its target mean (p - 1/V at random logits, 2 y for a squared error: ``share`` of its energy) is coupled to
-    the same input through the logits and sums coherently over the ``uses``, which is not derived; by Cauchy-Schwarz
-    that part is at most (K - 1) ``share`` of the energy. Refused where that bound exceeds `ENCLOSURE_TOLERANCE`."""
-    if (uses - 1) * share > ENCLOSURE_TOLERANCE:
-        raise FirstStepRefused(f"{name}: a gradient coupled to its input at a loss gradient whose target mean is "
-                               f"{share:.3g} of its energy: its coherent sum over {uses:g} uses (up to "
-                               f"{(uses - 1) * share:.3g} times that energy) is not derived")
+    only. Its target mean m (p - 1/V at random logits, 2 y for a squared error) is coupled to the same input x through
+    the logits z and sums coherently over the ``uses``, which is not derived. By Cauchy-Schwarz over the pairs that
+    part is at most (K - 1) E|m|^2|x|^2 / (E|g|^2 E|x|^2) of the independent reading's energy, the Jacobian's energy
+    per unit loss gradient read as the engine reads it; with |m|^2 <= c |z|^2 (c = 1/4: the softmax is 1/2-Lipschitz;
+    4 for 2 y) and a row's E|.|^4 / (E|.|^2)^2 at most its entries' kurtosis (Cauchy-Schwarz), E|m|^2|x|^2 <= c E|z|^2
+    E|x|^2 sqrt(kurt_z kurt_x): ``ceiling`` is c E|z|^2 / E|g|^2, ``kurtosis`` kurt_z kurt_x. Refused where the bound
+    exceeds `ENCLOSURE_TOLERANCE`."""
+    bound = (uses - 1) * ceiling * math.sqrt(kurtosis)
+    if bound > ENCLOSURE_TOLERANCE:
+        raise FirstStepRefused(f"{name}: a gradient coupled to its input whose loss gradient's target mean, summed "
+                               f"coherently over {uses:g} uses, is not derived and may reach {bound:.3g} of its "
+                               "energy")
+
+
+def coherent_mean(name: str, spread: float, low_rank: bool, entrywise: bool) -> None:
+    """A spread of the target mean that is a low-rank coherent sum (`GradientLaw.low_rank`) is read per entry; a step
+    that is not entrywise (spectral maps, draws, row and column blocks) reads its draw's i.i.d. entries, so it is
+    refused there."""
+    if spread and low_rank and not entrywise:
+        raise FirstStepRefused(f"{name}: the loss gradient's target mean sums coherently over the uses into a matrix "
+                               "of rank below the classes', which a step that is not entrywise does not read")
 
 
 # the widest enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint of: its
@@ -834,7 +852,9 @@ def expected_l1(law: GradientLaw) -> float:
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input; a lookup's inputs are
-    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
+    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`). With a population
+    mean or spread every entry is read as a Gaussian of that mean and of the noise's and spread's variance (a folded
+    Gaussian; `TARGET_MEAN_COHERENCE`), not as the scale mixture."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
@@ -932,7 +952,8 @@ class StepContext:
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
-    population_share: float = 0.0                       # its target mean's share of it (`coupled_population`)
+    population_share: float = 0.0                       # its target mean's share of it
+    population_ceiling: float = 0.0                     # c E|z|^2 / E|g|^2 at the logits z (`coupled_population`)
     population_slope: float = 0.0                       # its target mean's slope in the logits (`Population`)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     loss_seed: float | None = None                      # its objective's seed at the shape (`objectives.at_shape`)
@@ -1763,6 +1784,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     mse = sc.law == "mse"
     follow = logit_stat.rms ** 2 if mse else max(classes * raw - 1 + 1 / classes, 0.0)
     sc.population_share = follow / (raw / 4 if mse else classes * raw) if raw else 0.0
+    sc.population_ceiling = logit_stat.rms ** 2 / (raw / 4 if mse else 4 * raw) if raw else 0.0
     sc.population_slope = 2.0 if mse else (1 - follow - 1 / classes) / (classes - 1) if classes > 1 else 0.0
     centred = classes - (0 if mse else 1)
     seed = replace(seed, population=Population(instances[logits][0].output, centred ** 2, centred))
@@ -1818,6 +1840,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")
             transform = group["transform"]
+            coherent_mean(op.param.name, law.mean_sd, law.low_rank, transform.entrywise)
             if sc.population_share > 0 and not (law.mean or law.mean_sd):
                 sc.state(TARGET_MEAN_INDEPENDENCE)
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
@@ -1826,7 +1849,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                     raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
                                            f"{transform.name}: its coherent part's spectrum is not derived, only its "
                                            "energy")
-                coupled_population(op.param.name, sc.population_share, law.uses)
+                coupled_population(op.param.name, sc.population_ceiling, logit_stat.kurt * law.x.kurt, law.uses)
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)

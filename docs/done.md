@@ -2713,7 +2713,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   summed per chi law, its width checked where read. Refused: overlap halves (C4), widths outside 4..64, m > 16, > 3
   widths, RMS > 4. SGD's gains are within 1 % at a small readout. At the default readout the remaining gap is the
   loss gradient's target mean, coherent over the uses (findings 2026-12-13). It is derived on a linear chain
-  (`Population`: SGD 0.66 → 0.99), stated elsewhere, and refused on coupled gradients (`coupled_population`).
+  (`Population`: SGD 0.66 → 0.99; a step that is not entrywise refuses it, `coherent_mean`), stated elsewhere
+  (`TARGET_MEAN_INDEPENDENCE`), and refused on coupled gradients past a |x|^2-weighted Cauchy-Schwarz bound
+  (`coupled_population`). The release replicas compute no first step (several losses, or an undeclared objective).
 - **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
 - **Sinkhorn first step from copied streams (2026-12-13, O17).** mHC's n identical streams leave the Sinkhorn logits only
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
