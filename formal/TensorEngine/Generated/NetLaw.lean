@@ -407,25 +407,25 @@ def netsor_relu_mlp_t_steps_network_law_identity : Prop :=
               (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.outIdx T t) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
           ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
 
-/-- The conclusions of `attention_adam_limit` and `attention_adam_avg_limit` under the iid NETWORK law: W_Q, W_K, W_V, W_O (n × n), the embedding U (n × d; tokens H_p = Σ_c x_pc u_c, `AsNet.attnTok`) and the readout v (n) independent with iid N(0, 1) entries (`GenX.attnLawD`) and zero Adam moments, trained by t ≤ T steps of the same μP Adam run (`AsNet.netRun`). Same hypothesis (`AsNet.Reg c`; no pivot condition). Then the outputs, scores and attention weights (t ≤ T) and attendBackP (t ≤ T) converge in probability to their limits, and every degree-1 pseudo-Lipschitz average of the fields (`AsNet.fldW`: Q, K, V, A, Y, v, and n times the backward signals, t ≤ T) converges to its expectation over the net's limit rows (`AsNet.fldLim`).
+/-- The conclusions of `attention_adam_limit` and `attention_adam_avg_limit` under the iid NETWORK law: W_Q, W_K, W_V, W_O (n × n), the embedding U (n × d; tokens H_p = Σ_c x_pc u_c, `AsNet.wTok`) and the readout v (n) independent with iid N(0, 1) entries (`GenX.attnLawD`) and zero Adam moments, trained by t ≤ T steps of the same μP Adam run (`AsNet.netRun`). Same hypothesis (`AsNet.Reg c`; no pivot condition). Then the outputs, scores and attention weights and attendBackP (t ≤ T) converge in probability to their limits, and every degree-1 pseudo-Lipschitz average of the fields (`AsNet.fldW`: Q, K, V, A, Y, v, and n times the backward signals, t ≤ T) converges to its expectation over the net's limit rows (`AsNet.fldLim`).
     Used by: the limits of `attention_adam_limit` and `attention_adam_avg_limit` for the network's own iid init. -/
 def attention_adam_network_law_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c →
     (∀ t ≤ T,
-      (∀ p, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nF (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.attnTok c.x θ) p
+      (∀ p, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nF (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.wTok c (Programs.AttentionAdam.AsNet.irg θ)) p
         - Programs.AttentionAdam.AsNet.momLim c T t (.f p)|}) Filter.atTop (nhds 0)) ∧
       (∀ p q, ∀ ε : ℝ, 0 < ε →
-        Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nSc (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.attnTok c.x θ) p q
+        Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nSc (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.wTok c (Programs.AttentionAdam.AsNet.irg θ)) p q
         - Programs.AttentionAdam.AsNet.momLim c T t (.s p q)|}) Filter.atTop (nhds 0)) ∧
-      (∀ p q, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nP (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.attnTok c.x θ) p q
+      (∀ p q, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nP (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.wTok c (Programs.AttentionAdam.AsNet.irg θ)) p q
         - Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.AsNet.momLim c T t (.s p k)) q|}) Filter.atTop (nhds 0)) ∧
       (∀ p q, ∀ ε : ℝ, 0 < ε →
-        Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.bPm c.dl (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.attnTok c.x θ) p q
+        Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.bPm c.dl (Programs.AttentionAdam.AsNet.netRun c θ t).weights (Programs.AttentionAdam.AsNet.wTok c (Programs.AttentionAdam.AsNet.irg θ)) p q
         - Programs.AttentionAdam.AsNet.momLim c T t (.dp p q)|}) Filter.atTop (nhds 0))) ∧
     ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.AsNet.Fld × ℕ × Fin S), (∀ k, (sel k).2.1 ≤ T) →
       ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |(∑ i, f fun k =>
-          Programs.AttentionAdam.AsNet.fldW c (Programs.AttentionAdam.AsNet.netRun c θ (sel k).2.1).weights (Programs.AttentionAdam.AsNet.attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n
+          Programs.AttentionAdam.AsNet.fldW c (Programs.AttentionAdam.AsNet.netRun c θ (sel k).2.1).weights (Programs.AttentionAdam.AsNet.wTok c (Programs.AttentionAdam.AsNet.irg θ)) (sel k).1 (sel k).2.2 i) / n
         - Programs.AttentionAdam.AsNet.fldLim c T sel f|}) Filter.atTop (nhds 0)
 
 end TensorEngine

@@ -1,5 +1,6 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
+import TensorEngine.Proofs.AttentionAdam.NetPivot
 
 namespace TensorEngine
 
@@ -40,7 +41,8 @@ theorem attention_adam_avg_limit_identity_holds : attention_adam_avg_limit_ident
   exact Programs.AttentionAdam.AsNet.avg_limit hc sel hsel hf
 
 theorem attention_adam_step1_output_sign_identity_holds : attention_adam_step1_output_sign_identity :=
-  Programs.AttentionAdam.AsNet.attention_adam_step1_output_sign
+  ⟨fun S _ => Programs.AttentionAdam.AsNet.out10_witness S,
+    fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.AsNet.out10_sign hc hx hβ0 hβ1 hT h⟩
 
 theorem attention_adam_step1_pivot_vanishes_identity_holds : attention_adam_step1_pivot_vanishes_identity := by
   intro S d c T hT hc p p' hpp

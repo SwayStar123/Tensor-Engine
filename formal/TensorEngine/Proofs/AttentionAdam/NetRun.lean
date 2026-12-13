@@ -187,15 +187,12 @@ def lrv (c : Cfg S d) (n : ℕ) : Fin 5 → ℝ := fun u => if u = 4 then c.adam
 /-- The μP epsilons. -/
 def epsv (c : Cfg S d) (n : ℕ) : Fin 5 → ℝ := fun u => if u = 4 then c.adam.ε / n else c.adam.ε / (n * Real.sqrt n)
 
-/-- The tokens of the embedding columns U. -/
-def tokU (c : Cfg S d) (U : Fin d → Fin n → ℝ) : Fin S → Fin n → ℝ := fun p i => ∑ a, c.x p a * U a i
-
-/-- The net's state of an executed state, with embedding columns U (frozen: zero moments). -/
-def toIR (U : Fin d → Fin n → ℝ) (M : AttentionAdam.State n) : AdamNet.State Mt (Vc d) n where
+/-- The net's state of an executed state, with embedding columns w (.inl a) (frozen: zero moments). -/
+def toIR (w : Vc d → Fin n → ℝ) (M : AttentionAdam.State n) : AdamNet.State Mt (Vc d) n where
   mat := ![M.WQ, M.WK, M.WV, M.WO]
-  vec := Sum.elim (fun a => matrixInit fun i _ => U a i) fun _ => M.v
+  vec := Sum.elim (fun a => matrixInit fun i _ => w (.inl a) i) fun _ => M.v
 
-variable (U : Fin d → Fin n → ℝ) (M : AttentionAdam.State n)
+variable (w : Vc d → Fin n → ℝ) (M : AttentionAdam.State n)
 
 lemma matrixStep_zero (a : AdamMlp.Cfg) (lr : ℝ) (s : ℕ) (W : Fin n → Fin 1 → ℝ) :
     matrixStep a lr s (fun _ _ => 0) (matrixInit W) = matrixInit W := by
@@ -204,75 +201,88 @@ lemma matrixStep_zero (a : AdamMlp.Cfg) (lr : ℝ) (s : ℕ) (W : Fin n → Fin 
 
 /-- **One executed attention Adam step is one step of the net.** -/
 theorem toIR_step (t : ℕ) :
-    toIR U (AttentionAdam.step c.adam (lrv c n) (epsv c n) c.dl (tokU c U) t M) = (net c).step t (toIR U M) := by
-  have hQ := fun i j => grad_Q (c := c) (toIR U M).W (toIR U M).w i j
-  have hK := fun i j => grad_K (c := c) (toIR U M).W (toIR U M).w i j
-  have hV := fun i j => grad_V (c := c) (toIR U M).W (toIR U M).w i j
-  have hO := fun i j => grad_O (c := c) (toIR U M).W (toIR U M).w i j
-  have hv := fun i => grad_v (c := c) (toIR U M).W (toIR U M).w i
+    toIR w (AttentionAdam.step c.adam (lrv c n) (epsv c n) c.dl (wTok c w) t M) = (net c).step t (toIR w M) := by
+  have hQ := fun i j => grad_Q (c := c) (toIR w M).W (toIR w M).w i j
+  have hK := fun i j => grad_K (c := c) (toIR w M).W (toIR w M).w i j
+  have hV := fun i j => grad_V (c := c) (toIR w M).W (toIR w M).w i j
+  have hO := fun i j => grad_O (c := c) (toIR w M).W (toIR w M).w i j
+  have hv := fun i => grad_v (c := c) (toIR w M).W (toIR w M).w i
   refine congrArg₂ AdamNet.State.mk (funext fun k => ?_) (funext fun v => ?_)
   · fin_cases k
-    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR U M).W (toIR U M).w 0 i j / (n * Real.sqrt n)) _
+    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR w M).W (toIR w M).w 0 i j / (n * Real.sqrt n)) _
       rw [funext fun i => funext fun j => hQ i j]
       simp only [AttentionAdam.step, lrv, epsv, net]
       rfl
-    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR U M).W (toIR U M).w 1 i j / (n * Real.sqrt n)) _
+    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR w M).W (toIR w M).w 1 i j / (n * Real.sqrt n)) _
       rw [funext fun i => funext fun j => hK i j]
       simp only [AttentionAdam.step, lrv, epsv, net]
       rfl
-    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR U M).W (toIR U M).w 2 i j / (n * Real.sqrt n)) _
+    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR w M).W (toIR w M).w 2 i j / (n * Real.sqrt n)) _
       rw [funext fun i => funext fun j => hV i j]
       simp only [AttentionAdam.step, lrv, epsv, net]
       rfl
-    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR U M).W (toIR U M).w 3 i j / (n * Real.sqrt n)) _
+    · show _ = matrixStep _ _ t (fun i j => (net c).mOuterW (toIR w M).W (toIR w M).w 3 i j / (n * Real.sqrt n)) _
       rw [funext fun i => funext fun j => hO i j]
       simp only [AttentionAdam.step, lrv, epsv, net]
       rfl
   · rcases v with a | u
-    · show _ = matrixStep _ _ t (fun (i : Fin n) (_ : Fin 1) => (net c).vOuterW (toIR U M).W (toIR U M).w (.inl a) i / n)
-        (matrixInit fun i _ => U a i)
+    · show _ = matrixStep _ _ t (fun (i : Fin n) (_ : Fin 1) =>
+        (net c).vOuterW (toIR w M).W (toIR w M).w (.inl a) i / n)
+        (matrixInit fun i _ => w (.inl a) i)
       simp only [grad_emb, zero_div]
       exact (matrixStep_zero _ _ _ _).symm
-    · show _ = matrixStep _ _ t (fun (i : Fin n) (_ : Fin 1) => (net c).vOuterW (toIR U M).W (toIR U M).w rdV i / n) M.v
+    · show _ = matrixStep _ _ t (fun (i : Fin n) (_ : Fin 1) => (net c).vOuterW (toIR w M).W (toIR w M).w rdV i / n) M.v
       rw [funext fun i => funext fun _ => hv i]
       simp only [AttentionAdam.step, lrv, epsv, net]
       rfl
 
 variable (c)
 
-/-- The tokens read from the net's arrays. -/
-def Htok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) : Fin S → Fin n → ℝ := wTok c ((net c).g0 T Ws)
-
-/-- The initial weights read from the net's arrays. -/
-def W0nw (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) : NW n := wNW ((net c).W0 T Ws) ((net c).g0 T Ws)
-
-/-- **The executed attention Adam run from the net's arrays.** -/
-def exec (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) : AttentionAdam.State n :=
-  AttentionAdam.run c.adam (lrv c n) (epsv c n) c.dl (Htok c T Ws) (W0nw c T Ws) t
+/-- The executed attention Adam run from the weights (W, w), with zero moments. -/
+def runW (W : Mt → Fin n → Fin n → ℝ) (w : Vc d → Fin n → ℝ) (t : ℕ) : AttentionAdam.State n :=
+  AttentionAdam.run c.adam (lrv c n) (epsv c n) c.dl (wTok c w) (wNW W w) t
 
 variable {c}
 
-/-- **The executed run is the net's executed run**, at every step and width. -/
-theorem toIR_run (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) :
-    ∀ t, toIR (fun a i => (net c).g0 T Ws (.inl a) i) (exec c T Ws t) = (net c).exRun T Ws t
+/-- **The executed run is the net's run** from any weights, at every step and width. -/
+theorem toIR_run (W : Mt → Fin n → Fin n → ℝ) (w : Vc d → Fin n → ℝ) :
+    ∀ t, toIR w (runW c W w t) = (net c).run W w t
   | 0 => by
       refine congrArg₂ AdamNet.State.mk (funext fun k => ?_) (funext fun v => ?_)
       · fin_cases k <;> rfl
       · rcases v with a | u <;> rfl
   | t + 1 => by
-      show toIR _ (AttentionAdam.step c.adam (lrv c n) (epsv c n) c.dl (Htok c T Ws) t (exec c T Ws t)) = _
-      rw [show Htok c T Ws = tokU c (fun a i => (net c).g0 T Ws (.inl a) i) from rfl, toIR_step,
-        toIR_run T Ws t]
+      show toIR _ (AttentionAdam.step c.adam (lrv c n) (epsv c n) c.dl (wTok c w) t (runW c W w t)) = _
+      rw [toIR_step, toIR_run W w t]
       rfl
 
-lemma exec_weights (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) :
-    (exec c T Ws t).weights = wNW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w := by
-  rw [← toIR_run T Ws t]
+lemma runW_weights (W : Mt → Fin n → Fin n → ℝ) (w : Vc d → Fin n → ℝ) (t : ℕ) :
+    (runW c W w t).weights = wNW ((net c).run W w t).W ((net c).run W w t).w := by
+  rw [← toIR_run W w t]
   rfl
 
-lemma exec_tok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) :
-    wTok c ((net c).exRun T Ws t).w = Htok c T Ws := by
-  rw [← toIR_run T Ws t]
+lemma runW_tok (W : Mt → Fin n → Fin n → ℝ) (w : Vc d → Fin n → ℝ) (t : ℕ) :
+    wTok c ((net c).run W w t).w = wTok c w := by
+  rw [← toIR_run W w t]
   rfl
+
+variable (c)
+
+/-- The tokens read from the net's arrays. -/
+def Htok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) : Fin S → Fin n → ℝ := wTok c ((net c).g0 T Ws)
+
+/-- **The executed attention Adam run from the net's arrays.** -/
+def exec (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) : AttentionAdam.State n :=
+  runW c ((net c).W0 T Ws) ((net c).g0 T Ws) t
+
+variable {c}
+
+lemma exec_weights (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) :
+    (exec c T Ws t).weights = wNW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w :=
+  runW_weights _ _ t
+
+lemma exec_tok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) :
+    wTok c ((net c).exRun T Ws t).w = Htok c T Ws :=
+  runW_tok _ _ t
 
 end TensorEngine.Programs.AttentionAdam.AsNet

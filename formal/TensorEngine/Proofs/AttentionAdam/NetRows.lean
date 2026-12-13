@@ -155,10 +155,12 @@ lemma kTok_perp (κ : Fin S → ℝ) (q : Fin S) : ∑ b, kTok c κ b * (c.x q b
     rw [h2, sub_eq_zero]
     exact sum_congr rfl fun _ _ => mul_comm _ _
 
-lemma plx_lin (v : Fin d → ℝ) : Plx fun ξ : Fin ((net c).K T) → ℝ => ∑ b, v b * ξ ⟨(net c).vslot (.inl b), Net.vslot_lt_K T _⟩ :=
+lemma plx_lin (v : Fin d → ℝ) : Plx fun ξ : Fin ((net c).K T) → ℝ => ∑ b, v b * ξ ⟨(net c).vslot (.inl b),
+    Net.vslot_lt_K T _⟩ :=
   LocPL.finset_sum (F := fun b _ ξ => v b * ξ ⟨_, Net.vslot_lt_K T _⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
 
-lemma emb_inj : Function.Injective fun b : Fin d => (⟨(net c).vslot (.inl b), Net.vslot_lt_K T _⟩ : Fin ((net c).K T)) :=
+lemma emb_inj : Function.Injective fun b : Fin d => (⟨(net c).vslot (.inl b),
+    Net.vslot_lt_K T _⟩ : Fin ((net c).K T)) :=
   fun b b' h => by
     have := Fin.mk.inj h
     exact Sum.inl_injective ((Fintype.equivFin (Fin d ⊕ Unit)).injective (Fin.ext this))
@@ -170,7 +172,8 @@ lemma Ostar_prop (hc : Reg c) (κ : Fin S → ℝ) (q : Fin S) (y : ℝ) :
   rw [Ostar_v1]
   simp only [Equiv.symm_apply_apply, sum_tokLim]
   obtain ⟨L, hL⟩ := AdamMlp.adS_plip hc.β₂pos hc.β₂lt hc.εpos 1
-  have := integral_proj_lin (emb_inj (c := c) (T := T)) ![kTok c κ] (fun v => AdamMlp.adS c.adam (fun _ : Fin 1 => y * v 0))
+  have := integral_proj_lin (emb_inj (c := c) (T := T)) ![kTok c κ] (fun v => AdamMlp.adS c.adam (fun _ : Fin 1 =>
+      y * v 0))
     (hL.continuous.comp (continuous_pi fun _ => continuous_const.mul (continuous_apply 0))).measurable
     (LocPL.comp_pl hL (F := fun _ _ ξ => y * ∑ b, kTok c κ b * ξ ⟨(net c).vslot (.inl b), Net.vslot_lt_K T _⟩)
       fun _ => (plx_const _).mul (plx_lin T _)) (lam c κ q) (v := kTok c κ) (w := c.x q) fun i => by
@@ -196,7 +199,8 @@ lemma rk_v_Y (r q : Fin S) : (net c).N.rk (.v r) < (net c).N.rk (.Y q) := by
 lemma inp_Y0 (q : Fin S) (hs : (net c).slot (.Y q) 0 ≤ u) :
     (net c).pInp T u ((net c).slot (.Y q) 0) ξ = ∑ r, causalSoftmaxRow q
       (fun k => (net c).pMom T u ((net c).slot (.s q k) 0)) r * (net c).pRow T u ξ ((net c).slot (.v r) 0) := by
-  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl, reR_A]
+  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
+      reR_A]
   refine sum_congr rfl fun r _ => ?_
   rw [Net.reR_row_fwd _ _ 0 (b := .v r) (k := 2) (e := Hs c r) rfl,
     Net.idealZ_use_zero net_wf _ _ (b := .v r) (k := 2) (e := Hs c r) (Or.inl rfl), mul_zero, sub_zero]
@@ -210,7 +214,8 @@ lemma inp_Y1 (hc : Reg c) (hφ : JointPL ((net c).idealPhi ((net c).Ostar T))) (
       (fun k => (net c).pMom T u ((net c).slot (.s q k) 1)) r *
         ((net c).pRow T u ξ ((net c).slot (.v r) 0) - c.adam.η * (lam c (kap c ((net c).pMom T u)) r *
           gStep c T (kap c ((net c).pMom T u)) ((net c).pRow T u ξ ((net c).slot .bO 0)))) := by
-  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl, reR_A]
+  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
+      reR_A]
   refine sum_congr rfl fun r _ => ?_
   have hv : (net c).slot (.v r) 1 < u := lt_of_lt_of_le (Net.slot_lt_slot_rk (rk_v_Y r q) 1) hs
   rw [Net.reR_row_fwd _ _ 1 (b := .v r) (k := 2) (e := Hs c r) rfl,
@@ -230,7 +235,8 @@ end Limit
 /-! ### Classes of the W_O uses -/
 
 lemma cls_Y (T : ℕ) (q q' : Fin S) (t t' : ℕ) :
-    cls ((net c).pMat T) (net c).pTr ((net c).slot (.Y q) t) = cls ((net c).pMat T) (net c).pTr ((net c).slot (.Y q') t') :=
+    cls ((net c).pMat T) (net c).pTr ((net c).slot (.Y q) t) = cls ((net c).pMat T)
+        (net c).pTr ((net c).slot (.Y q') t') :=
   (cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
       Net.pMat_fwd T (net := net c) (a := .Y q') (k := 3) (e := .row (.A q')) rfl],
     by rw [Net.pTr_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,

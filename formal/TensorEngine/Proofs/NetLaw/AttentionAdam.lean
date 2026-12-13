@@ -17,44 +17,22 @@ open GenX Limits InProb AttnNet Ops AdamNet
 
 variable {S d : ℕ}
 
-/-- The network weights of an attention weight tuple. -/
-def attnNet {n : ℕ} (θ : AttnW d n) : NW n := ⟨θ.1, θ.2.1, θ.2.2.1, θ.2.2.2.2.1, θ.2.2.2.2.2⟩
-
-/-- The tokens H_p = Σ_c x_pc u_c of the embedding U. -/
-def attnTok (x : Fin S → Fin d → ℝ) {n : ℕ} (θ : AttnW d n) : Fin S → Fin n → ℝ :=
-  fun p i => ∑ a, x p a * θ.2.2.2.1 i a
-
-/-- The μP Adam run from the weights θ with zero moments. -/
-def netRun (c : Cfg S d) {n : ℕ} (θ : AttnW d n) (t : ℕ) : AttentionAdam.State n :=
-  AttentionAdam.run c.adam (lrv c n) (epsv c n) c.dl (attnTok c.x θ) (attnNet θ) t
-
-/-- The IR's matrices and vector inits of the weights θ. -/
+/-- The IR's matrices of the weights θ. -/
 def irW {n : ℕ} (θ : AttnW d n) : Mt → Fin n → Fin n → ℝ := ![θ.1, θ.2.1, θ.2.2.1, θ.2.2.2.2.1]
 
 /-- The IR's vector inits of the weights θ. -/
 def irg {n : ℕ} (θ : AttnW d n) : Vc d → Fin n → ℝ := Sum.elim (fun a i => θ.2.2.2.1 i a) fun _ => θ.2.2.2.2.2
 
-/-- The run from the weights θ is the net's run (`toIR_run` for the free inits). -/
-theorem toIR_netRun (c : Cfg S d) {n : ℕ} (θ : AttnW d n) :
-    ∀ t, toIR (fun a i => θ.2.2.2.1 i a) (netRun c θ t) = (net c).run (irW θ) (irg θ) t
-  | 0 => by
-      refine congrArg₂ AdamNet.State.mk (funext fun k => ?_) (funext fun v => ?_)
-      · fin_cases k <;> rfl
-      · rcases v with a | u <;> rfl
-  | t + 1 => by
-      show toIR _ (AttentionAdam.step c.adam (lrv c n) (epsv c n) c.dl (attnTok c.x θ) t (netRun c θ t)) = _
-      rw [show attnTok c.x θ = tokU c (fun a i => θ.2.2.2.1 i a) from rfl, toIR_step, toIR_netRun c θ t]
-      rfl
+/-- The μP Adam run from the weights θ with zero moments, the net's run through `toIR_run`. -/
+def netRun (c : Cfg S d) {n : ℕ} (θ : AttnW d n) (t : ℕ) : AttentionAdam.State n := runW c (irW θ) (irg θ) t
 
 lemma netRun_weights (c : Cfg S d) {n : ℕ} (θ : AttnW d n) (t : ℕ) :
-    (netRun c θ t).weights = wNW ((net c).run (irW θ) (irg θ) t).W ((net c).run (irW θ) (irg θ) t).w := by
-  rw [← toIR_netRun c θ t]
-  rfl
+    (netRun c θ t).weights = wNW ((net c).run (irW θ) (irg θ) t).W ((net c).run (irW θ) (irg θ) t).w :=
+  runW_weights _ _ t
 
 lemma netRun_tok (c : Cfg S d) {n : ℕ} (θ : AttnW d n) (t : ℕ) :
-    attnTok c.x θ = wTok c ((net c).run (irW θ) (irg θ) t).w := by
-  rw [← toIR_netRun c θ t]
-  rfl
+    wTok c (irg θ) = wTok c ((net c).run (irW θ) (irg θ) t).w :=
+  (runW_tok _ _ t).symm
 
 /-! ### The program's arrays are the standard read-off -/
 
@@ -91,8 +69,6 @@ lemma measurable_attnOf (n : ℕ) : Measurable (attnOf (c := c) (T := T) (n := n
     ((measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun a =>
         (measurable_pi_apply i).comp (measurable_gaussianColumn _)).prodMk
       ((measurable_blk _).prodMk (measurable_gaussianColumn _)))))
-
-lemma exec_eq {n : ℕ} (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) : exec c T Ws t = netRun c (attnOf Ws) t := rfl
 
 lemma ι_mat (k : Fin 4) : ι c T ⟨k, by omega⟩ = (net c).matIdx T k := by
   simp [ι]
@@ -168,6 +144,13 @@ lemma measurable_runRow {e : RE (Tg S) (Vc d)} (he : e.Reg (net c).Bdd) (i : Fin
   have hM := Net.measurable_run (net_reg hc).pw (measurable_irW n) (measurable_irg n) t
   exact Net.measurable_reW (net_reg hc).pw.ins hM.W hM.w he.pw i
 
+/-- An observable of the run from θ that is a measurable function G of θ is measurable. -/
+lemma measurable_obs (F : NW n → (Fin S → Fin n → ℝ) → ℝ) {G : AttnW d n → ℝ} (hG : Measurable G)
+    (hF : ∀ θ, F (netRun c θ t).weights (wTok c (irg θ)) = G θ) :
+    Measurable fun θ : AttnW d n => F (netRun c θ t).weights (wTok c (irg θ)) := by
+  rw [funext hF]
+  exact hG
+
 end Meas
 
 /-! ### The limits under the iid network law -/
@@ -180,41 +163,49 @@ include hc
 /-- **iid network law: the attention Adam limit.** The outputs, scores, attention weights and attendBackP after
     t ≤ T steps of the run from iid N(0, 1) weights converge in probability to their limits. -/
 theorem limits_netLaw (t : ℕ) (ht : t ≤ T) :
-    (∀ p, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |nF (netRun c θ t).weights (attnTok c.x θ) p
+    (∀ p, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |nF (netRun c θ t).weights (wTok c (irg θ)) p
       - momLim c T t (.f p)|}) atTop (𝓝 0)) ∧
     (∀ p q, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |nSc (netRun c θ t).weights
-      (attnTok c.x θ) p q - momLim c T t (.s p q)|}) atTop (𝓝 0)) ∧
-    (∀ p q, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |nP (netRun c θ t).weights (attnTok c.x θ) p q
+      (wTok c (irg θ)) p q - momLim c T t (.s p q)|}) atTop (𝓝 0)) ∧
+    (∀ p q, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |nP (netRun c θ t).weights (wTok c (irg θ)) p q
       - causalSoftmaxRow p (fun k => momLim c T t (.s p k)) q|}) atTop (𝓝 0)) ∧
     (∀ p q, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |bPm c.dl (netRun c θ t).weights
-      (attnTok c.x θ) p q - momLim c T t (.dp p q)|}) atTop (𝓝 0)) := by
+      (wTok c (irg θ)) p q - momLim c T t (.dp p q)|}) atTop (𝓝 0)) := by
   obtain ⟨hF, hS, hP, hB⟩ := limits (T := T) hc ht
   have hm : ∀ (a : Tg S) n, Measurable fun θ : AttnW d n =>
       (net c).momW ((net c).run (irW θ) (irg θ) t).W ((net c).run (irW θ) (irg θ) t).w a :=
     fun a n => measurable_runMom hc n t a
-  refine ⟨fun p => netLaw_obs (Φ := fun n θ => nF (netRun c θ t).weights (attnTok c.x θ) p) (fun n => ?_) (hF p),
-    fun p q => netLaw_obs (Φ := fun n θ => nSc (netRun c θ t).weights (attnTok c.x θ) p q) (fun n => ?_) (hS p q),
-    fun p q => netLaw_obs (Φ := fun n θ => nP (netRun c θ t).weights (attnTok c.x θ) p q) (fun n => ?_) (hP p q),
-    fun p q => netLaw_obs (Φ := fun n θ => bPm c.dl (netRun c θ t).weights (attnTok c.x θ) p q) (fun n => ?_)
+  refine ⟨fun p => netLaw_obs (Φ := fun n θ => nF (netRun c θ t).weights (wTok c (irg θ)) p) (fun n => ?_) (hF p),
+    fun p q => netLaw_obs (Φ := fun n θ => nSc (netRun c θ t).weights (wTok c (irg θ)) p q) (fun n => ?_) (hS p q),
+    fun p q => netLaw_obs (Φ := fun n θ => nP (netRun c θ t).weights (wTok c (irg θ)) p q) (fun n => ?_) (hP p q),
+    fun p q => netLaw_obs (Φ := fun n θ => bPm c.dl (netRun c θ t).weights (wTok c (irg θ)) p q) (fun n => ?_)
       (hB p q)⟩
-  · simpa only [netRun_weights, ← netRun_tok c _ t, momW_f] using hm (.f p) n
-  · simpa only [netRun_weights, ← netRun_tok c _ t, momW_s] using hm (.s p q) n
-  · have hs : Measurable fun θ : AttnW d n => fun j => nSc (netRun c θ t).weights (attnTok c.x θ) p j :=
-      measurable_pi_iff.2 fun j => by simpa only [netRun_weights, ← netRun_tok c _ t, momW_s] using hm (.s p j) n
-    exact (softmaxRow_pl p q).continuous.measurable.comp hs
-  · simpa only [netRun_weights, ← netRun_tok c _ t, momW_dp] using hm (.dp p q) n
+  · exact measurable_obs hc n t (fun W H => nF W H p) (hm (.f p) n) fun θ => by
+      rw [netRun_weights, netRun_tok c θ t, momW_f]
+  · exact measurable_obs hc n t (fun W H => nSc W H p q) (hm (.s p q) n) fun θ => by
+      rw [netRun_weights, netRun_tok c θ t, momW_s]
+  · refine measurable_obs hc n t (fun W H => nP W H p q) ((softmaxRow_pl p q).continuous.measurable.comp
+      (measurable_pi_iff.2 fun j => hm (.s p j) n)) fun θ => ?_
+    rw [netRun_weights, netRun_tok c θ t]
+    simp only [momW_s]
+    rfl
+  · exact measurable_obs hc n t (fun W H => bPm c.dl W H p q) (hm (.dp p q) n) fun θ => by
+      rw [netRun_weights, netRun_tok c θ t, momW_dp]
 
 /-- **iid network law: field averages.** Every degree-1 pseudo-Lipschitz average of the fields after t ≤ T steps
     converges in probability to its expectation over the net's limit rows. -/
 theorem avg_netLaw {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : ∀ k, (sel k).2.1 ≤ T) {f : (Fin D → ℝ) → ℝ}
     {L : ℝ} (hf : PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => attnLawD d n {θ | ε ≤ |(∑ i, f fun k => fldW c (netRun c θ (sel k).2.1).weights
-      (attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n - fldLim c T sel f|}) atTop (𝓝 0) := by
+      (wTok c (irg θ)) (sel k).1 (sel k).2.2 i) / n - fldLim c T sel f|}) atTop (𝓝 0) := by
   refine netLaw_obs (Φ := fun n θ => (∑ i, f fun k => fldW c (netRun c θ (sel k).2.1).weights
-      (attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n) (fun n => ?_) (avg_limit hc sel hsel hf) ε hε
-  refine (Finset.measurable_sum _ fun i _ => (hf.continuous.measurable.comp (measurable_pi_iff.2 fun k => ?_))).div_const _
-  simp only [netRun_weights, netRun_tok c _ (sel k).2.1, fldW_eq]
-  exact measurable_runRow hc n (sel k).2.1 (fldRE_reg _ _) i
+      (wTok c (irg θ)) (sel k).1 (sel k).2.2 i) / n) (fun n => ?_) (avg_limit hc sel hsel hf) ε hε
+  refine (Finset.measurable_sum _ fun i _ => (hf.continuous.measurable.comp (measurable_pi_iff.2 fun k =>
+      ?_))).div_const _
+  refine measurable_obs hc n (sel k).2.1 (fun W H => fldW c W H (sel k).1 (sel k).2.2 i)
+    (measurable_runRow hc n (sel k).2.1 (fldRE_reg (sel k).1 (sel k).2.2) i) fun θ => ?_
+  rw [netRun_weights, netRun_tok c θ (sel k).2.1]
+  exact fldW_eq _ _ _ _ _
 
 end Limit
 

@@ -6,7 +6,7 @@
    tokens, the transposed use from its input v_0 = ξ_rd. -/
 import TensorEngine.Proofs.AdamNet.SupportTr
 import TensorEngine.Proofs.AttentionAdam.NetLimit
-import TensorEngine.Proofs.AttentionAdam.NetPivot
+import TensorEngine.Proofs.AttentionAdam.NetRows
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
@@ -44,11 +44,6 @@ lemma fwd2_tag {a : Tg S} {e : RE (Tg S) (Vc d)} (h : (net c).ins a = .fwd 2 e) 
 lemma fwd3_tag {a : Tg S} {e : RE (Tg S) (Vc d)} (h : (net c).ins a = .fwd 3 e) : ∃ q, a = .Y q := by
   cases a <;> simp [net, ins] at h
   exact ⟨_, rfl⟩
-
-lemma slot_le_slot (a : Tg S) {r t : ℕ} (h : r ≤ t) : (net c).slot a r ≤ (net c).slot a t := by
-  unfold Net.slot
-  have := Nat.mul_le_mul_right (Fintype.card (Tg S)) h
-  omega
 
 lemma slot_Y0_lt_bO (p : Fin S) : (net c).slot (.Y p) 0 < (net c).slot .bO 0 :=
   Net.slot_lt_slot_rk (rk_lt (by simp [Tg.rk])) 0
@@ -88,7 +83,7 @@ lemma cls_bO_first : ∀ s < (net c).slot .bO 0,
   rcases ha with ⟨-, h0⟩ | ⟨ha, -⟩
   · exact absurd htr (by simp [h0])
   · obtain ⟨rfl, -⟩ := bwd_tag ha
-    exact absurd hs (not_lt.2 (slot_le_slot .bO (Nat.zero_le t)))
+    exact absurd hs (not_lt.2 (Net.slot_le_slot (net := net c) .bO (Nat.zero_le t)))
 
 /-- The step-0 forward uses of W_V have no opposite-class use below them. -/
 lemma no_opp_v (q : Fin S) : ∀ t < (net c).slot (.v q) 0,
@@ -101,7 +96,7 @@ lemma no_opp_Y0 (p : Fin S) : ∀ t < (net c).slot (.Y p) 0,
     cls ((net c).pMat T) (net c).pTr t ≠ oppClass ((net c).pMat T) (net c).pTr ((net c).slot (.Y p) 0) := by
   intro t ht h
   obtain ⟨r, rfl⟩ := opp_Y T p 0 h
-  exact absurd ht (not_lt.2 ((slot_Y0_lt_bO p).le.trans (slot_le_slot .bO (Nat.zero_le r))))
+  exact absurd ht (not_lt.2 ((slot_Y0_lt_bO p).le.trans (Net.slot_le_slot (net := net c) .bO (Nat.zero_le r))))
 
 /-- The only opposite-class use below the step-1 forward use of W_O at p is the first transposed use. -/
 lemma opp_Y1 (p : Fin S) : ∀ t < (net c).slot (.Y p) 1,
@@ -111,7 +106,7 @@ lemma opp_Y1 (p : Fin S) : ∀ t < (net c).slot (.Y p) 1,
   obtain ⟨r, rfl⟩ := opp_Y T p 1 h
   rcases Nat.eq_zero_or_pos r with rfl | hr
   · rfl
-  · exact absurd ht (not_lt.2 (((slot_Y1_lt_bO p 1).le).trans (slot_le_slot .bO hr)))
+  · exact absurd ht (not_lt.2 (((slot_Y1_lt_bO p 1).le).trans (Net.slot_le_slot (net := net c) .bO hr)))
 
 lemma cls_bO_opp_Y1 (p : Fin S) : cls ((net c).pMat T) (net c).pTr ((net c).slot .bO 0) =
     oppClass ((net c).pMat T) (net c).pTr ((net c).slot (.Y p) 1) := by
@@ -549,7 +544,8 @@ lemma reR_Ainp {t : ℕ} (ht : t ≤ T) (p : Fin S) (ξ : Fin ((net c).K T) → 
 /-- **The step-1 W_O outer functions**: G_q(a) = E[ψ(Σ_p a_p A_0p) A_1q]. -/
 lemma Ostar_Y1 (hT : 1 ≤ T) (q : Fin S) (x : Fin (1 * (net c).oP 3) → ℝ) :
     (net c).Ostar T (.Y q) 3 1 x = ∫ ξ, AdamMlp.adS c.adam
-      (fun _ : Fin 1 => ∑ p : Fin S, x (finProdFinEquiv (0, p)) * (net c).pInp T ((net c).K T) ((net c).slot (.Y p) 0) ξ) *
+      (fun _ : Fin 1 => ∑ p : Fin S, x (finProdFinEquiv (0, p)) * (net c).pInp T ((net c).K T)
+          ((net c).slot (.Y p) 0) ξ) *
         (net c).pInp T ((net c).K T) ((net c).slot (.Y q) 1) ξ ∂(stdPi ((net c).K T)) := by
   rw [Net.consistent_star T net_wf (.Y q) 3 (.row (.A q)) false (Or.inl ⟨rfl, rfl⟩) 1 x]
   unfold Net.Form Outer.outerLim
@@ -628,7 +624,8 @@ lemma evO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 �
   refine (integral_congr_ae (Filter.Eventually.of_forall h1)).trans ?_
   rw [integral_sub (integrable_mul_plx hF hV) (integrable_mul_plx hF (hV.sub hA)),
     int_corr_zero hc hT hF.pl.choose_spec.choose_spec.continuous fun ξ => by
-      change AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T (flipA _ ξ)) = AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ)
+      change AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T (flipA _ ξ)) = AdamMlp.adS c.adam (fun _ : Fin 1 =>
+          y * uV c T ξ)
       simp only [uV, row_V_flip hc], sub_zero]
   have hlin : ∀ ξ, uV c T ξ = ∑ j : Fin ((net c).K T), cV c T (kap0 c T) j * ξ (id j) := row_V_comb hc (kap0 c T)
   have e1 : ∫ ξ, F ξ * V ξ ∂(stdPi ((net c).K T)) = ∫ ξ, AdamMlp.adS c.adam
@@ -691,7 +688,8 @@ lemma reR_rd1 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
     show (net c).reR u z 0 (.scl (fun u : Fin 1 → ℝ => c.dl p (u 0)) (fun _ => .f p) (.cst 1)) = _
     rw [Net.reR_scl, Net.reR_cst, mul_one, momR_zStar_t]
     rfl
-  have hr : ∀ p : Fin S, (net c).reR u z 0 (((net c).vgrad rdV).r p) = (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 0) :=
+  have hr : ∀ p : Fin S,
+      (net c).reR u z 0 (((net c).vgrad rdV).r p) = (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 0) :=
     fun p => reR_row_Y0 p ξ
   have hg : (net c).vOuterR u z rdV 0 = ∑ j : Fin ((net c).K T), cG c T j * ξ j := by
     have h1 : (net c).vOuterR u z rdV 0 = ∑ p : Fin S, dl0 c T p *
@@ -751,13 +749,11 @@ lemma momLim_f10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
     ((net c).slot (.f 0) 1) from rfl, h]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   dsimp only
-  rw [Net.psiR_mom (show (net c).ins (.f 0) = .mom (.vpar rdV) (.row (.Y 0)) from rfl), reR_rd1 hc, reR_Y10, row_Y1 hc hT, dir_bO0 hc]
+  rw [Net.psiR_mom (show (net c).ins (.f 0) = .mom (.vpar rdV) (.row (.Y 0)) from rfl), reR_rd1 hc, reR_Y10,
+      row_Y1 hc hT, dir_bO0 hc]
   ring
 
 /-! ### Signs -/
-
-lemma plx_linK (a : ℕ → ℝ) : Plx fun ξ : Fin ((net c).K T) → ℝ => ∑ j : Fin ((net c).K T), a j * ξ j :=
-  LocPL.finset_sum (F := fun (j : Fin ((net c).K T)) _ ξ => a j * ξ j) _ fun _ _ => (plx_const _).mul (plx_coord _)
 
 lemma cG_rd : cG c T ((net c).vslot rdV) = 0 :=
   sum_eq_zero fun p _ => by rw [pL_vslot (Or.inl (ins_Y p)), mul_zero]
@@ -802,14 +798,15 @@ theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ
   set v : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ξ rd
   set G : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ∑ j : Fin ((net c).K T), cG c T j * ξ j
   set A : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => G ξ)
-  set Lin : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y 0) 1) j * ξ j
+  set Lin : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ∑ j : Fin ((net c).K T),
+      (net c).pL T ((net c).slot (.Y 0) 1) j * ξ j
   set C := (net c).pCov T ((net c).slot (.Y 0) 1) ((net c).slot .bO 0) *
     GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0)
   set Φ : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => evO c T (v ξ)
   have hv : Plx v := plx_coord _
-  have hG : Plx G := plx_linK _
+  have hG : Plx G := Programs.plx_lin _
   have hA : Plx A := plx_adS1 hc hG
-  have hLin : Plx Lin := plx_linK _
+  have hLin : Plx Lin := Programs.plx_lin _
   have hΦ : Plx Φ := by
     obtain ⟨LΦ, hLΦ⟩ := (outer_consistent (T := T) hc).1 (.Y 0) 3 1
     exact LocPL.comp_pl hLΦ (F := fun k _ ξ => dl0 c T (finProdFinEquiv.symm k).2 * ξ rd) fun _ =>
@@ -924,17 +921,5 @@ theorem out10_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, (∀ p, c.dl p = G
   refine (sum_neg' (fun p _ => mul_nonpos_of_nonneg_of_nonpos (causalSoftmaxRow_nonneg _ _ _)
     (ylogistic_one_neg _).le) ⟨0, mem_univ _, mul_neg_of_pos_of_neg ?_ (ylogistic_one_neg _)⟩).ne
   exact softmax_diag_pos (0 : Fin S) _
-
-/-- **The step-1 output at position 0 has the sign of −η⟨x_0, k_0⟩**: the hypotheses are satisfiable at every S ≥ 1,
-    and under them the limit output f*_10 is nonzero of that sign. -/
-theorem attention_adam_step1_output_sign :
-    (∀ (S : ℕ) [NeZero S], ∃ c : Cfg S S, (∀ p, c.dl p = GenX.ylogistic 1) ∧ Reg c ∧
-      LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
-      ∀ T, c.adam.η * ∑ b, c.x 0 b * kTok c (kap0 c T) b ≠ 0) ∧
-    ∀ {S d : ℕ} [NeZero S] (c : Cfg S d) (T : ℕ), Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
-      c.adam.β₁ < 1 → 1 ≤ T →
-      c.adam.η * ∑ b, c.x 0 b * kTok c (kap0 c T) b ≠ 0 →
-      c.adam.η * (∑ b, c.x 0 b * kTok c (kap0 c T) b) * momLim c T 1 (.f 0) < 0 :=
-  ⟨fun S _ => out10_witness S, fun c T hc hx hβ0 hβ1 hT h => out10_sign hc hx hβ0 hβ1 hT h⟩
 
 end TensorEngine.Programs.AttentionAdam.AsNet

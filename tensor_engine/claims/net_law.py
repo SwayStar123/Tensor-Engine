@@ -605,7 +605,7 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
 )
 
 _AP = "Programs.AttentionAdam.AsNet"
-_ANET = f"({_AP}.netRun c θ t).weights ({_AP}.attnTok c.x θ)"
+_ANET = f"({_AP}.netRun c θ t).weights ({_AP}.wTok c ({_AP}.irg θ))"
 
 
 def _attn_tends(obs: str, lim: str) -> str:
@@ -619,10 +619,10 @@ ATTENTION_ADAM_NETWORK_LAW = Claim(
     used_by="the limits of `attention_adam_limit` and `attention_adam_avg_limit` for the network's own iid init",
     statement=("The conclusions of `attention_adam_limit` and `attention_adam_avg_limit` under the iid NETWORK "
                "law: W_Q, W_K, W_V, W_O (n × n), the embedding U (n × d; tokens H_p = Σ_c x_pc u_c, "
-               "`AsNet.attnTok`) and the readout v (n) independent with iid N(0, 1) entries "
+               "`AsNet.wTok`) and the readout v (n) independent with iid N(0, 1) entries "
                "(`GenX.attnLawD`) and zero Adam moments, trained by t ≤ T steps of the same μP Adam run "
                "(`AsNet.netRun`). Same hypothesis (`AsNet.Reg c`; no pivot condition). Then the outputs, "
-               "scores and attention weights (t ≤ T) and attendBackP (t ≤ T) converge in probability to their limits, "
+               "scores and attention weights and attendBackP (t ≤ T) converge in probability to their limits, "
                "and every degree-1 pseudo-Lipschitz average of the fields (`AsNet.fldW`: Q, K, V, A, Y, v, and n "
                "times the backward signals, t ≤ T) converges to its expectation over the net's limit rows "
                "(`AsNet.fldLim`)."),
@@ -640,7 +640,7 @@ ATTENTION_ADAM_NETWORK_LAW = Claim(
   ∀ {{D : ℕ}} (sel : Fin D → {_AP}.Fld × ℕ × Fin S), (∀ k, (sel k).2.1 ≤ T) →
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {{θ | ε ≤ |(∑ i, f fun k =>
-        {_AP}.fldW c ({_AP}.netRun c θ (sel k).2.1).weights ({_AP}.attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n
+        {_AP}.fldW c ({_AP}.netRun c θ (sel k).2.1).weights ({_AP}.wTok c ({_AP}.irg θ)) (sel k).1 (sel k).2.2 i) / n
       - {_AP}.fldLim c T sel f|}}) Filter.atTop (nhds 0)
 """,
 )

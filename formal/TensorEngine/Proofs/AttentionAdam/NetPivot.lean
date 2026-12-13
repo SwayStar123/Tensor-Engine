@@ -17,14 +17,6 @@ open AdamNet GenX AttnNet Ops
 
 variable {S d : ℕ} {c : Cfg S d}
 
-/-- A causal softmax row weights its own position. -/
-lemma softmax_diag_pos (p : Fin S) (sc : Fin S → ℝ) : 0 < causalSoftmaxRow p sc p := by
-  rw [causalSoftmaxRow_eq]
-  simp only [le_refl, ↓reduceIte]
-  refine div_pos (Real.exp_pos _) (lt_of_lt_of_le (by simpa using Real.exp_pos (sc p))
-    (Finset.single_le_sum (f := fun j => if j ≤ p then Real.exp (sc j) else 0)
-      (fun j _ => by split_ifs <;> positivity) (Finset.mem_univ p)))
-
 /-- A lower-triangular matrix with nonzero diagonal is invertible: every vector is a fixed combination of the
     images of its entries. -/
 lemma exists_inv_comb (P : Fin S → Fin S → ℝ) (hlow : ∀ q r, ¬ r ≤ q → P q r = 0) (hdiag : ∀ q, P q q ≠ 0) :
@@ -90,7 +82,8 @@ lemma pair_aux (hc : Reg c) (hT : 1 ≤ T) {p p' : Fin S} (hlt : (net c).slot (.
   have hφ := Net.jointPL_idealPhi (net_reg hc) (Net.outerPL_star T (net_reg hc).pw)
   set u := (net c).slot (.Y p') 1
   obtain ⟨B, μ, g, hB⟩ := Y1_form hc hφ p' (u := u) le_rfl (Net.slot_lt_K hT _).le
-  have h0 : ∀ q r, (net c).slot (.Y q) 0 < (net c).slot (.Y r) 1 := fun q r => Net.slot_lt_slot_step (net := net c) one_pos (Tg.Y r) (Tg.Y q)
+  have h0 : ∀ q r, (net c).slot (.Y q) 0 < (net c).slot (.Y r) 1 := fun q r => Net.slot_lt_slot_step (net :=
+      net c) one_pos (Tg.Y r) (Tg.Y q)
   by_cases hμ : c.adam.η * μ p = 0
   · refine Net.not_piv_of_comb hφ hlt.le (fun q => (net c).slot (.Y q) 0) (fun q => h0 q p)
       (fun q => cls_Y T q p 0 1) (B p) (fun ξ => ?_) hp
@@ -98,7 +91,8 @@ lemma pair_aux (hc : Reg c) (hT : 1 ≤ T) {p p' : Fin S} (hlt : (net c).slot (.
   · have hμp : μ p ≠ 0 := right_ne_zero_of_mul hμ
     obtain ⟨ν, hν⟩ : ∃ ν, ν * μ p = μ p' := ⟨μ p' / μ p, div_mul_cancel₀ _ hμp⟩
     refine Net.not_piv_of_comb hφ le_rfl (Fin.cons ((net c).slot (.Y p) 1) fun q => (net c).slot (.Y q) 0)
-      (fun i => Fin.cases hlt (fun q => h0 q p') i) (fun i => Fin.cases (cls_Y T p p' 1 1) (fun q => cls_Y T q p' 0 1) i)
+      (fun i => Fin.cases hlt (fun q => h0 q p') i) (fun i => Fin.cases (cls_Y T p p' 1 1) (fun q =>
+          cls_Y T q p' 0 1) i)
       (Fin.cons ν fun q => B p' q - ν * B p q) (fun ξ => ?_) hp'
     rw [Fin.sum_univ_succ]
     simp only [Fin.cons_zero, Fin.cons_succ, sub_mul, sum_sub_distrib]

@@ -1,4 +1,5 @@
-/- Pivots of an AdamNet's limit program at their own stage, and the collapse of a use whose input repeats an earlier one.
+/- Pivots of an AdamNet's limit program at their own stage, and the collapse of a use whose input repeats an earlier
+   one.
 
    GenX (any NETSOR⊤+ program): the limit G-var row Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t
    (`zG_row`; no coordinate at or after k correlates with x̃^k, `cxU_ge`). If the input of j is γ times the input of
@@ -33,7 +34,8 @@ lemma cxU_ge (hφ : JointPL φ) {K u k t : ℕ} (hk : k < u) (hkt : k ≤ t) (ht
   split_ifs with h
   · congr 3
     funext c
-    exact stG_update_lt mat tr σ φ _ ξ ⟨t, ht⟩ x (Fin.castLE h c) (show ((Fin.castLE h c : Fin u) : ℕ) < t from lt_of_lt_of_le c.isLt hkt) 0
+    exact stG_update_lt mat tr σ φ _ ξ ⟨t, ht⟩ x (Fin.castLE h c)
+        (show ((Fin.castLE h c : Fin u) : ℕ) < t from lt_of_lt_of_le c.isLt hkt) 0
   · rfl
 
 /-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
@@ -72,7 +74,8 @@ lemma zG_row (hφ : JointPL φ) {K u k : ℕ} (hu : u ≤ K) (hk : k < u) (ξ : 
 /-- **A use whose input is γ times the input of another use of its class has γ times its G-var.** -/
 theorem zG_prop (hφ : JointPL φ) {K u i j : ℕ} (hu : u ≤ K) (hi : i < u) (hj : j < u)
     (hcl : cls mat tr i = cls mat tr j) (γ : ℝ)
-    (hinp : ∀ ξ : Fin u → ℝ, inpM σ φ (thetaStarG mat tr σ φ ψ K u) u j (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ)
+    (hinp : ∀ ξ : Fin u → ℝ,
+        inpM σ φ (thetaStarG mat tr σ φ ψ K u) u j (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ)
       = γ * inpM σ φ (thetaStarG mat tr σ φ ψ K u) u i (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ))
     (ξ : Fin u → ℝ) :
     zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ ⟨j, hj⟩

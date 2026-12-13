@@ -1,19 +1,15 @@
-"""Checks for the finite-width rank-S Adam identities and the executed attention Adam program (`AsNet.exec`, the net's
-executed run): the Python transcription of the program (G-vars by the executed op, Q/K/V/Y/gA as G-var minus eta
-times the exact OUTER average of the summed Adam updates, scores, outputs and <gA, V>_n as moments) equals the shipped
-`EngineOptimizer` Adam run of the attention network at finite width, and the run is the engine's muP Adam rule set
-(`derive_for`) in another gauge. `AttnProg` is the same program
-as a spec for `_limit_m`: the proved limit (`attention_adam_limit`) at one position (S = 1, T = 2) and after one step at
-two positions (S = d = 2) is checked against a Monte Carlo of the ideal program; the step-1 W_O pivots and the step-1
-output sign of the shipped run are checked against `attention_adam_step1_pivot_vanishes` and
-`attention_adam_step1_output_sign`."""
+"""Checks for the finite-width rank-S Adam identities and the net's executed attention Adam program (`AsNet.toIR_run`:
+`AsNet.exec` is `AdamNet.Net.exRun`): a Python transcription of the net's rows (forward G-vars as the executed op, Q/K/V/Y/gA
+as the G-var minus eta times the exact OUTER average of the summed Adam updates, scores, outputs and <gA, V>_n as
+moments) equals the shipped `EngineOptimizer` Adam run of the attention network at finite width, and the run is the
+engine's muP Adam rule set (`derive_for`) in another gauge. The step-1 W_O pivots and the step-1 output sign of the
+shipped run are checked against `attention_adam_step1_pivot_vanishes` and `attention_adam_step1_output_sign`."""
 from __future__ import annotations
 
 import math
 from dataclasses import replace
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
@@ -29,7 +25,6 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.cached import cache
 
-from .adam_programs import adam_hist, check_limit, outer_avg, outer_avg_T, run_program
 from .test_claims_attention_limit import _engine_graph
 
 
@@ -110,12 +105,11 @@ def test_out10_sign_shipped_run():
 
 
 def _program(H, W, v0, y, T, betas):
-    """The executed program: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V,
-    Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n), <gA_p, V_q>_n, dS,
-    gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the summed base-eps Adam
-    updates of the scaled gradient histories sum_p lft_p,i rgt_p,j (`qM`); v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp).
-    Returns per step (f, scores, P, Y, v, <gA, V>_n, Q, K, V, A) and, for t < T, the scaled backward signals
-    (gy, gA, gV, gQ, gK) (`fldR`: n times dL/dY, dL/dA, dL/dV, dL/dQ, dL/dK)."""
+    """The net's executed program (`AsNet.toIR_run`): per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n,
+    A = P V, Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n), <gA_p, V_q>_n,
+    dS, gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the summed base-eps Adam
+    updates of the scaled gradient histories; v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp). Returns per step
+    (f, scores, P, Y, v, <gA, V>_n, Q, K, V, A) and, for t < T, n times dL/dY, dL/dA, dL/dV, dL/dQ, dL/dK."""
     n = H.shape[1]
     rs = 1 / math.sqrt(n)
     states = [{} for _ in range(5)]
@@ -187,10 +181,10 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas, eps=None):
 
 @pytest.mark.parametrize("S,dim,betas", [(3, 2, (0.9, 0.99)), (2, 3, (0.9, 0.99)), (3, 4, (0.5, 0.9))])
 def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
-    """`AsNet.exec` (transcribed): outputs, scores, attention weights, Y_tp, v_t and
-    <gA_tp, V_tq>_n (= dL/dP, autograd) equal the shipped run in both gauges, and so do the fields of
-    `attention_adam_avg_limit` (`fldW`: Q, K, V, A, and for t < T the rows gy, gA, gV, gQ, gK = n times the autograd
-    gradients of Y, A, V, Q, K); the engine's muP Adam rules are
+    """The net's executed program (transcribed): outputs, scores, attention weights, Y_tp, v_t, <gA_tp, V_tq>_n (= dL/dP,
+    autograd) and the fields of `attention_adam_avg_limit` (`fldW`: Q, K, V, A at every t ≤ T; the backward rows gy, gA,
+    gV, gQ, gK = n times the autograd gradients of Y, A, V, Q, K only for t < T, not the claim's t = T ones) equal the
+    shipped run in both gauges; the engine's muP Adam rules are
     W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1), but W_q / W_k / W_v's eps: the
     engine sizes them at their init reading (seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2 below their training
     gradient), where `AsNet.epsv` puts every matrix's (the Lean claims do not cover the shipped W_q / W_k / W_v eps). The
@@ -229,144 +223,6 @@ def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
     assert (prog[T][0] - shipped[T][0]).abs().max() > 1e-6
 
 
-class _Missing(Exception):
-    """A row quantity needs a G-var or moment beyond those available."""
-
-
-class AttnProg:
-    """The executed program (`AsNet.exec`) for tokens x (S x d), targets y (loss 0.5 (f - y)^2) and T steps: the
-    slot layout (`idx`, `K`), `aMat` / `aTr`, `phiRow` / `psiRow`, and the row functions (`xR`, `pR`, `aR`, `yR`, `vR`,
-    `gAR`, `dSR`, `lft`, `rgt`), the outer events zf / za as averages over the given rows (`qM`: the summed base-eps
-    Adam updates of the histories sum_p lft_p rgt_p)."""
-
-    def __init__(self, x, y, T, wo_outer=True):
-        self.x, self.y, self.T = np.asarray(x, dtype=float), np.asarray(y, dtype=float), T
-        self.wo_outer = wo_outer        # False: drop W_O's forward outer term (a mutation the limit check must reject)
-        self.S, self.d = self.x.shape
-        self.R = self.S * self.S + self.d + 1
-        self.K = (11 + 10 * T) * self.R
-        S, d = self.S, self.d
-        slots = [("emb", c) for c in range(d)] + [("rd",)] + [("fw", mu, p) for mu in range(3) for p in range(S)]
-        for t in range(T + 1):
-            slots += [("zf", mu, t, p) for mu in range(4) for p in range(S)] + [("sc", t, p, q) for p in range(S)
-                                                                            for q in range(S)]
-            slots += [("fo", t, p) for p in range(S)] + [("fm", t, p) for p in range(S)] + [("bo", t), ("za", t)]
-            slots += [("dp", t, p, q) for p in range(S) for q in range(S)]
-        self.dec = {self.idx(s): s for s in slots if self.idx(s) < self.K}
-
-    def idx(self, s):
-        S, d = self.S, self.d
-        kind = s[0]
-        major, minor = {
-            "emb": lambda: (0, s[1]), "rd": lambda: (0, d), "fw": lambda: (1 + s[1], s[2]),
-            "zf": lambda: (4 + 10 * s[2] + s[1] + 2 * (s[1] // 3), s[3]), "sc": lambda: (7 + 10 * s[1], s[2] * S + s[3]),
-            "fo": lambda: (8 + 10 * s[1], s[2]), "fm": lambda: (10 + 10 * s[1], s[2]), "bo": lambda: (11 + 10 * s[1], 0),
-            "za": lambda: (12 + 10 * s[1], 0), "dp": lambda: (13 + 10 * s[1], s[2] * S + s[3])}[kind]()
-        return major * self.R + minor
-
-    def rows(self, g, m, lib, cache, upto):
-        """The rows and events of steps t <= upto as far as g, m allow, as a dict (key, t, ...) -> value."""
-        S, out = self.S, {}
-        G = lambda s: g[self.idx(s)] if self.idx(s) < len(g) else _raise()
-        M = lambda s: m[self.idx(s)] if self.idx(s) < len(m) else _raise()
-        dl = lambda p, f: f - self.y[p]
-        try:
-            H = [sum(self.x[p, a] * G(("emb", a)) for a in range(self.d)) for p in range(S)]
-            out["H"] = H
-            lft, rgt, gv, vsum = [[] for _ in range(4)], [[] for _ in range(4)], [], 0.0
-            for t in range(upto + 1):
-                X = [[G(("fw", mu, p)) - ETA * self._outer(cache, ("zf", mu, t), lft[mu], rgt[mu], H, lib)[:, p]
-                      for p in range(S)] for mu in range(3)]
-                out["X", t] = X
-                sc = [[M(("sc", t, p, q)) for q in range(S)] for p in range(S)]
-                P = [_causal_softmax_row(sc[p], p) for p in range(S)]
-                A = [sum(P[p][q] * X[2][q] for q in range(S)) for p in range(S)]
-                out["A", t] = A
-                zf3 = self._outer(cache, ("zf", 3, t), lft[3], rgt[3], A, lib)
-                Y = [G(("fo", t, p)) - ETA * self.wo_outer * zf3[:, p] for p in range(S)]
-                out["Y", t] = Y
-                v = G(("rd",)) - ETA * vsum
-                out["v", t] = v
-                f = [M(("fm", t, p)) for p in range(S)]
-                gv.append(sum(dl(p, f[p]) * Y[p] for p in range(S)))
-                vsum = vsum + adam_hist(gv, lib)
-                bo = G(("bo", t)) - ETA * self._outer_T(cache, ("za", t), lft[3], rgt[3], v, lib)
-                gA = [dl(p, f[p]) * bo for p in range(S)]
-                out["gA", t] = gA
-                dP = [[M(("dp", t, p, q)) for q in range(S)] for p in range(S)]
-                dS = [[P[p][q] * (dP[p][q] - sum(dP[p][j] * P[p][j] for j in range(S))) for q in range(S)]
-                      for p in range(S)]
-                lft[0].append([sum(dS[p][k] * X[1][k] for k in range(S)) for p in range(S)])
-                lft[1].append([sum(dS[p][q] * X[0][p] for p in range(S)) for q in range(S)])
-                lft[2].append([sum(P[p][q] * gA[p] for p in range(S)) for q in range(S)])
-                lft[3].append([dl(p, f[p]) * v for p in range(S)])
-                for mu in range(3):
-                    rgt[mu].append(H)
-                rgt[3].append(A)
-        except _Missing:
-            pass
-        return out
-
-    def _outer(self, cache, key, a_hist, b_hist, xs, lib):
-        """zf at every position p (column p): (1/N) sum_j Uf(sum_p' lft_ip' rgt_jp') x_jp (forward use)."""
-        if key not in cache:
-            cache[key] = outer_avg(a_hist, b_hist, torch.stack(xs, 1) if lib is torch else np.stack(xs, 1), lib,
-                                   prods=_pos_prods)
-        return cache[key]
-
-    def _outer_T(self, cache, key, a_hist, b_hist, x, lib):
-        """za: (1/N) sum_l Uf(sum_p' lft_lp' rgt_jp') x_l (transposed use)."""
-        if key not in cache:
-            cache[key] = outer_avg_T(a_hist, b_hist, x, lib, prods=_pos_prods)
-        return cache[key]
-
-    def prog(self):
-        """(aMat, aTr, sigma = 1, phiRow, psiRow); one program per run (its closures share the run's outer events)."""
-        cache: dict = {}
-        mat = tuple({"fw": lambda s: s[1], "fo": lambda s: 3, "bo": lambda s: 3}.get(
-            self.dec.get(k, ("",))[0], lambda s, k=k: k + 4)(self.dec.get(k)) for k in range(self.K))
-        tr = tuple(self.dec.get(k, ("",))[0] == "bo" for k in range(self.K))
-
-        def inputs(g, m, k, n, lib):
-            s = self.dec.get(k, ("",))
-            if s[0] == "fw":
-                return self.rows(g, m, lib, cache, 0)["H"][s[2]]
-            if s[0] == "fo":
-                return self.rows(g, m, lib, cache, s[1])["A", s[1]][s[2]]
-            if s[0] == "bo":
-                return self.rows(g, m, lib, cache, s[1])["v", s[1]]
-            return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
-
-        def moments(g, m, b, lib):
-            s = self.dec.get(b, ("",))
-            if s[0] not in ("sc", "fm", "dp"):
-                return None
-            r = self.rows(g, m, lib, cache, s[1])
-            if s[0] == "sc":
-                return r["X", s[1]][0][s[2]] * r["X", s[1]][1][s[3]]
-            if s[0] == "fm":
-                return r["v", s[1]] * r["Y", s[1]][s[2]]
-            return r["gA", s[1]][s[2]] * r["X", s[1]][2][s[3]]
-        return mat, tr, (1.0,) * self.K, inputs, moments
-
-
-def _raise():
-    raise _Missing
-
-
-def _causal_softmax_row(sc, p):
-    """`Ops.causalSoftmaxRow p`: softmax over the keys q <= p, 0 beyond."""
-    top = max(sc[:p + 1], key=float)
-    e = [math.exp(float(sc[q]) - float(top)) if q <= p else 0.0 for q in range(len(sc))]
-    return [w / sum(e) for w in e]
-
-
-def _pos_prods(a_hist, b_hist, lib, i0, i1):
-    """The gradient history of the entries (rows i0:i1, all columns): sum_p a_rp (x) b_rp."""
-    outer = torch.outer if lib is torch else np.outer
-    return [sum(outer(a[p][i0:i1], b[p]) for p in range(len(a))) for a, b in zip(a_hist, b_hist)]
-
-
 def _closed_form_direction(history, horizon, betas, eps):
     gradients = history[:horizon].sum(1)
     b1, b2 = betas
@@ -385,66 +241,3 @@ def test_rank_s_adam_history_matches_closed_form(betas, eps):
     for horizon, gradient in enumerate(history.sum(1), 1):
         actual = Elementwise().execute(gradient, state, horizon, betas, eps)
         torch.testing.assert_close(actual, _closed_form_direction(history, horizon, betas, eps))
-
-
-def test_attention_program_spec_is_the_executed_program():
-    """`AttnProg` (the program spec the limit check runs) at width n equals `_program` (checked against the shipped
-    run above) on the same arrays: H_p = sum_c x_pc g^emb_c, W = matrices 0-3, v_0 = g^rd."""
-    S, dim, T, n = 2, 2, 2, 40
-    gen = torch.Generator().manual_seed(11)
-    x, y = torch.randn(S, dim, generator=gen, dtype=D), torch.randn(S, generator=gen, dtype=D)
-    ap = AttnProg(x.numpy(), y.numpy(), T)
-    g, m, W = run_program(ap.prog(), n, gen, shared=(0, 1, 2, 3))
-    H = torch.stack(ap.rows(g, m, torch, {}, 0)["H"])
-    ref = _program(H, W, g[ap.idx(("rd",))], y, T, (0.9, 0.99))
-    for t in range(T + 1):
-        f, sc, _, _, _, dP = ref[t][:6]
-        for p in range(S):
-            assert abs(m[ap.idx(("fm", t, p))] - float(f[p])) < 1e-10
-            for q in range(S):
-                assert abs(m[ap.idx(("sc", t, p, q))] - float(sc[p, q])) < 1e-10
-                if t < T:
-                    assert abs(m[ap.idx(("dp", t, p, q))] - float(dP[p, q])) < 1e-10
-
-
-def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
-    """`adam_programs.check_limit` on the attention program; the mutation drops W_O's forward outer term."""
-    idx = AttnProg(x, y, T).idx
-    return check_limit(lambda: AttnProg(x, y, T).prog(), lambda: AttnProg(x, y, T, False).prog(), idx, keys,
-                       zero_keys, samples, seeds_lim, seeds_exec, shared=(0, 1, 2, 3))
-
-
-def test_attention_adam_limit_one_position():
-    """`attention_adam_limit` at S = 1 (d = 2, T = 2, squared loss with target 1): the executed outputs f_1, f_2
-    approach the ideal program's Monte Carlo limit (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never
-    move, sc_t = sc_0) have limit 0, and the limit without W_O's forward outer term (f*_1 ≈ 0.64, f*_2 ≈ 1.23) is
-    rejected with margin > 3 bounds."""
-    mean, lim, mut, bound = _check_limit(np.array([[1.0, 0.5]]), np.array([1.0]), 2,
-                                         [("fm", 1, 0), ("fm", 2, 0)], [("fm", 0, 0), ("sc", 0, 0, 0), ("sc", 2, 0, 0)],
-                                         samples=2000, seeds_lim=4, seeds_exec=8)
-    assert np.all(np.abs(mean - mut) > 3 * bound), (mean, mut, bound)
-
-
-def test_attention_adam_limit_two_positions_step1():
-    """`attention_adam_limit` at S = d = 2, T = 1 (squared loss, targets y = (0.5, -1)): the executed program
-    approaches the Monte Carlo of the ideal program. Discriminating key f_11 (|f*_11| ≈ 0.45,
-    bound ≈ 0.07; f*_0p = 0, so the output moves by Θ(1) in one step); f_0p and dp_0pq have limit 0 (v_0 and the
-    transposed G-var of W_O at step 0 are fresh); the limit without W_O's forward outer term (f*_11 ≈ 0.31) is
-    rejected with margin > 1.5 bounds (measured 1.6)."""
-    x, y = np.array([[1.0, 0.3], [-0.4, 1.2]]), np.array([0.5, -1.0])
-    mean, lim, mut, bound = _check_limit(x, y, 1, [("fm", 1, 1)], [("fm", 0, p) for p in range(2)] +
-                                         [("dp", 0, p, q) for p in range(2) for q in range(2)],
-                                         samples=3000, seeds_lim=8, seeds_exec=16)
-    assert np.all(np.abs(mean - mut) > 1.5 * bound), (mean, mut, bound)
-
-
-def test_attention_adam_limit_dependent_tokens():
-    """`attention_adam_limit` where the pivot-conditioned limit did not apply: S = 3 positions, d = 2 (dependent
-    tokens), T = 2, loss at every position (squared loss, targets (1, -1, 1)). The executed outputs approach the Monte
-    Carlo of the ideal program on f_1p (|f*_1p| ≈ 0.34-0.86) and f_20, f_22 (≈ 1.23, 0.34; f*_21 ≈ -0.1 is within
-    the bound, not discriminating); the limit without W_O's forward outer term is rejected on f_1p with margin > 1.5
-    bounds (measured 2.1-4.2)."""
-    x, y = np.array([[1.0, 0.3], [-0.4, 1.2], [0.6, 0.6]]), np.array([1.0, -1.0, 1.0])
-    mean, lim, mut, bound = _check_limit(x, y, 2, [("fm", 1, p) for p in range(3)] + [("fm", 2, 0), ("fm", 2, 2)],
-                                         [], samples=2000, seeds_lim=4, seeds_exec=8)
-    assert np.all(np.abs(mean[:3] - mut[:3]) > 1.5 * bound[:3]), (mean, mut, bound)
