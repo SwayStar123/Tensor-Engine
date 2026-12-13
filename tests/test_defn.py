@@ -259,21 +259,12 @@ def test_stacking_entries_never_adds_a_depth_accumulation():
 @pytest.mark.parametrize("growing", [False, True])
 @pytest.mark.parametrize("traced", [False, True])
 def test_broadcast_gradient_charges_the_copies_in_the_backward_and_in_precision(growing, traced):
-    from tensor_engine import Graph, Mono, derive
-    from tensor_engine.graph import DENSE
-    from tensor_engine.objectives import MSE
+    from tensor_engine import Mono, derive
+    from tests.defn_corpus import copied_sum
 
     length = Mono.of(seq=1) if growing else Mono()
-    g = Graph(seq=length, positions=length)
-    d = g.dim("d", width=1)
-    data = g.input("data", g.dim("in"), encoding=DENSE)
-    if traced:
-        g.position_extents["data", 1] = (2, length)
-        data.layout = ("batch", ("input", "data", 1), *data.dims)
-    x = g.linear(data, d, "x")
-    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
-    y = g.add(x, g.act(first, "identity", "alias"), "sum")
-    g.loss(g.linear(y, g.dim("out"), "readout"), MSE)
+    g = copied_sum(length, traced)
+    y = g.tensors["sum"]
     reading = derive(g)
     p = of(y.producer)
     total, = p.accumulations(y.producer, reading)
