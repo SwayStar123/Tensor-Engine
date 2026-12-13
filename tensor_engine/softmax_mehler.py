@@ -19,7 +19,7 @@ from fractions import Fraction
 
 from .errors import DerivationError
 from .mehler_tail import correlation, square
-from .softmax_moments import integer_partitions, row_moments
+from .softmax_moments import homogeneous, integer_partitions, row_moments
 
 Interval = tuple[Fraction, Fraction]
 
@@ -89,19 +89,7 @@ def _expectation(poly: dict, moments) -> Interval:
     for exponents, c in poly.items():
         key = tuple(sorted((e for e in exponents if e), reverse=True))
         terms[key] = terms.get(key, 0) + c
-    degree = max(map(sum, terms), default=0)
-    for d in range(min(map(sum, terms), default=0), degree):
-        for parts in [p for p in terms if sum(p) == d]:
-            coefficient = terms.pop(parts)
-            if not coefficient:
-                continue
-            for i, power in enumerate(parts):
-                raised = tuple(sorted(parts[:i] + (power + 1,) + parts[i + 1:], reverse=True))
-                terms[raised] = terms.get(raised, 0) + coefficient
-            if len(parts) < moments.gaussian:
-                raised = parts + (1,)
-                terms[raised] = terms.get(raised, 0) + (moments.gaussian - len(parts)) * coefficient
-    return moments.bounds({(k, 0): c for k, c in terms.items()}, 1)
+    return moments.bounds(homogeneous(terms, moments.gaussian), 1)
 
 
 def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:

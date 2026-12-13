@@ -39,6 +39,24 @@ def _keys(degree: int):
             for parts in integer_partitions(total - e)]
 
 
+def homogeneous(powers, gaussian):
+    """Raise lower degrees by sum p = 1, grouping new and repeated keys. Only for full Gaussian rows."""
+    terms = dict(powers)
+    degree = max(map(sum, terms), default=0)
+    for d in range(min(map(sum, terms), default=0), degree):
+        for parts in [p for p in terms if sum(p) == d]:
+            coefficient = terms.pop(parts)
+            if not coefficient:
+                continue
+            for i, power in enumerate(parts):
+                raised = tuple(sorted(parts[:i] + (power + 1,) + parts[i + 1:], reverse=True))
+                terms[raised] = terms.get(raised, 0) + coefficient
+            if len(parts) < gaussian:
+                raised = parts + (1,)
+                terms[raised] = terms.get(raised, 0) + (gaussian - len(parts)) * coefficient
+    return {(k, 0): c for k, c in terms.items() if c}
+
+
 @dataclass(frozen=True)
 class Moments:
     """Lazy row table: (descending powers of distinct Gaussian keys, constant power) → rational endpoints."""
@@ -59,7 +77,16 @@ class Moments:
 
     def read(self, terms) -> float:
         from .gauss_quad import refined
-        return refined(f"{self}: {terms}", lambda level: self.bounds(terms, level))
+
+        def enclosure(level):
+            if level and not self.constant and self.sink is None:
+                # Use the simplex relation to cancel terms before paying for finer entries.
+                raised = homogeneous({p: c for (p, e), c in terms.items() if not e}, self.gaussian)
+                if raised.keys() <= terms.keys():
+                    return self.bounds(raised, level)
+            return self.bounds(terms, level)
+
+        return refined(f"{self}: {terms}", enclosure)
 
 
 @lru_cache(maxsize=4096)
