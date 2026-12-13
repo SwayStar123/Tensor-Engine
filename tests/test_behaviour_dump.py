@@ -146,6 +146,9 @@ def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch
     unit_gauge, gated = behaviour_dump.UNIT_GAUGE_OPTIMIZERS, ("deep_modern", "deep_normalized")
     runs = [(case, oname, oname in unit_gauge) for case in ("mlp", "attn_unit") for oname in optimizers]
     runs += [(case, "hyperp", case not in gated) for case in cases if case not in ("mlp", "attn_unit")]
+    # one graph per case: a derivation binds the declarations (opaque callables by identity) of the graph it read
+    graphs = {case: cases[case][0]() for case, _, _ in runs}
+    cases = {case: (lambda graph=graphs[case]: graph, *cases[case][1:]) for case in graphs}
     live = {f"{case}/{oname}/{gauge}": derived for case, oname, _ in runs
             for gauge, derived in behaviour_dump.derived_cases(cases[case][0], optimizers[oname]).items()}
     reads = {Derivation: set(), Rule: set(), Verification: set()}

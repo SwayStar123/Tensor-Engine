@@ -20,7 +20,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine import frontend
 from tensor_engine.frontend import trace
-from tensor_engine.graph import Dim
+from tensor_engine.graph import CALLABLE_DECLARATIONS, Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
 from tensor_engine.torch_model import Shape
 from tensor_engine.torch_ops import id_law, id_reads
@@ -333,7 +333,9 @@ def _growing_rules(ids, table, optimizer, rows=(16, 64)):
     traced = trace(lambda rows: _Growing(rows, ids, table), lambda m: (torch.randint(0, least, (2, m.rows)),), None,
                    {"tokens": "BT"}, axes={"rows": rows}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
-    return {name: replace(rule, shape=None) for name, rule in rules.items()}
+    # a computed id map keeps the user's callable: its immutability premise is the only reading the plain ids lack
+    return {name: replace(rule, shape=None, assumes=tuple(s for s in rule.assumes if s is not CALLABLE_DECLARATIONS))
+            for name, rule in rules.items()}
 
 
 PLAIN = lambda self, t: t  # noqa: E731
