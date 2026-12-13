@@ -404,21 +404,7 @@ class BetaEither:
         return " ∨ ".join(f"({a})" for a in self.alternatives)
 
 
-@dataclass(frozen=True)
-class BetaUniformStep:
-    """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
-
-    def holds(self, betas: tuple[float, float]) -> bool:
-        return Fraction(betas[0]) ** 2 < Fraction(betas[1]) or betas[1] == 0     # exact, as the core compares
-
-    def lean(self) -> str:
-        return "(b1 ^ 2 < b2 ∨ b2 = 0)"
-
-    def __str__(self) -> str:
-        return "(b1^2 < b2) ∨ (b2 = 0)"
-
-
-BetaHypothesis = BetaRange | BetaEither | BetaUniformStep
+BetaHypothesis = BetaRange | BetaEither
 
 
 def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
@@ -431,7 +417,6 @@ B2_RANGE = BetaRange(1, Fraction(0), False, Fraction(1), True)
 B2_UNLESS_B1_ZERO = BetaEither((BetaRange(1, Fraction(0), True, None, False), BetaRange(0, Fraction(0), False, Fraction(0), False)))
 ADAM_BOUND_BETAS = (B1_RANGE, B2_RANGE, B2_UNLESS_B1_ZERO)
 ADAM_BETAS = beta_hypotheses(ADAM_BOUND_BETAS)
-ADAM_UNIFORM_BETAS = (*ADAM_BOUND_BETAS, BetaUniformStep())
 
 
 @cached_hash         # its generated hash reads every field

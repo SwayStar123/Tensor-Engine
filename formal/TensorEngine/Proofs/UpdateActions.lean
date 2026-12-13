@@ -3,7 +3,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.UpdateActions
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.UpdateActions.AdamHorizon
 import TensorEngine.Proofs.UpdateActions.SignGaussian
 import TensorEngine.Proofs.UpdateActions.StepBound
 import TensorEngine.Proofs.UpdateActions.Witness
@@ -24,30 +23,6 @@ theorem muon_operator_norm_identity_holds : muon_operator_norm_identity := by
   intro m n steps eps heps g u
   exact Rules.Actions.orthogonalise_opBound steps eps heps g u
 
-/-- The step at β₁ = β₂ = 0 (the one point of the domain `0 < β₂ ∨ β₁ = 0` where β₂ is not positive). -/
-private theorem zero_zero {b1 b2 : ℝ} (hK : 0 < b2 ∨ b1 = 0) (h : b2 = 0) : b1 = 0 ∧ b2 = 0 :=
-  ⟨hK.resolve_left (by rw [h]; exact lt_irrefl 0), h⟩
-
-theorem adam_direction_bound_identity_holds : adam_direction_bound_identity :=
-  ⟨fun b1 b2 ε hb1 _ _ hb2 hK hsq hε g t => by
-      rcases hsq with h | h
-      · exact Rules.Actions.abs_adamDir_le hb1 h hb2 hε g t
-      · obtain ⟨rfl, rfl⟩ := zero_zero hK h
-        refine (Rules.Actions.abs_adamDir_zero_le_one hε g t).trans (le_of_eq ?_)
-        simp [Rules.Actions.adamBound],
-    fun b1 b2 ε hb1 hb1' hb2 hb2' hK hε g t ht => by
-      rcases hb2.eq_or_lt with h | h
-      · obtain ⟨rfl, rfl⟩ := zero_zero hK h.symm
-        rw [Rules.Actions.adamCS_zero_zero ht]
-        exact Rules.Actions.abs_adamDir_zero_le_one hε g t
-      · exact Rules.Actions.abs_adamDir_le_cs hb1 hb1' h hb2' hε g ht,
-    fun b ε hb hb' hε g t ht => by
-      rcases hb.eq_or_lt with h | h
-      · subst h
-        exact Rules.Actions.abs_adamDir_zero_le_one hε g t
-      · exact Rules.Actions.abs_adamDir_le_one_of_eq h hb' hε g ht,
-    fun b1 b2 g s => Rules.Actions.abs_lionDir_le b1 b2 g s, fun b g s => Rules.Actions.sgdBuf_eq b g s⟩
-
 theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
   ⟨Rules.Actions.adamDir_eq_adamUpdate, Rules.Actions.adamDirS_const, fun _ _ _ _ hC hε _ ht ha0 ha1 hb0 hb1 hC' g => Rules.Actions.abs_adamDirS_le hC hε ht ha0 ha1 hb0 hb1 hC' g,
     fun _ _ _ _ hb0 hb1 hlam _ ht => Rules.Actions.adamDir_extremal hb0 hb1 hlam ht,
@@ -61,23 +36,6 @@ theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
       Rules.Actions.abs_adamDirS_box_le hm0 hmp hh1 hph hst hε ht hhi hκi g,
     fun _ _ hκ0 hκ1 hε _ _ ht hh0 hh1 hκh g => Rules.Actions.abs_adamDirS_clock_le hκ0 hκ1 hε ht hh0 hh1 hκh g,
     Rules.Actions.c0_counterexample, Rules.Actions.monotone_warmup_counterexample⟩
-
-theorem adam_horizon_bound_identity_holds : adam_horizon_bound_identity := by
-  refine ⟨fun x c hx0 hx1 t ht htx k => ⟨Rules.Actions.adamW_le_horizon hx0 hx1 ht htx k,
-    Rules.Actions.adamW_ge_horizon hx0 hx1 ht htx k⟩, fun c1 c2 h ε hc1 hc2 hh h1 h2 hε g t ht hth => ?_,
-    fun h ε M hh hh1 hε hM => ?_⟩
-  · rw [← Rules.Actions.adamDir_eq_adamUpdate (1 - c1 * h) (1 - c2 * h) ε g t]
-    exact Rules.Actions.abs_adamDir_horizon_le hc1 hc2 hh h1 h2 hε g ht hth
-  · obtain ⟨t, g, hth, hgt⟩ := Rules.Actions.adamDir_past_horizon hh hh1 hε hM
-    exact ⟨t, g, hth, by rw [← Rules.Actions.adamDir_eq_adamUpdate (1 - 1 * h) (1 - 2 * h) ε g t]; exact hgt⟩
-
-theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
-  ⟨Rules.Actions.ademamixDir_eq,
-    fun _ _ _ hc0 hc1 hb0 hb1 hε _ ht => Rules.Actions.slowDir_exact hc0 hc1 hb0 hb1 hε ht,
-    fun _ _ _ hμ hκ hh hhμ hκh => Rules.Actions.slowDir_clock hμ hκ hh hhμ hκh,
-    fun _ _ _ _ _ hc0 hc1 hb0 hb1 hε ht hg => Rules.Actions.slowDir_latest_le hc0 hc1 hb0 hb1 hε ht hg,
-    fun _ _ _ _ _ ha0 hc0 hab hcb hb1 hα hε g _ ht => Rules.Actions.ademamixDir_bound ha0 hc0 hab hcb hb1 hα hε g ht,
-    Rules.Actions.ademamix_defaults_unbounded⟩
 
 theorem step_bound_identity_holds : step_bound_identity :=
   ⟨fun _ _ _ _ hb hs => Rules.Actions.stepSum_sq_le hb hs, fun _ _ _ hb => Rules.Actions.stepSum_sharp hb,

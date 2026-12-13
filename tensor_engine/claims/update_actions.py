@@ -21,9 +21,7 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 """
 from __future__ import annotations
 
-from fractions import Fraction as F
-
-from .core import ADAM_BETAS, ADAM_UNIFORM_BETAS, BetaRange, BetaUniformStep, Bounds, PROBABILITY, Claim, claim_exports
+from .core import Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -40,7 +38,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Actions.Witness.actions_of_adam_witness", "Rules.Actions.Witness.actions_of_muon_witness",
     "Rules.Actions.Witness.actions_of_muon_exact_witness",
     "Rules.Actions.actions_of_adam_cs", "Rules.Actions.actions_of_adam_const", "Rules.Actions.adamCS_self",
-    "Rules.Actions.abs_adamDir_le_one_of_eq", "Rules.Actions.sign_gaussian_row_action",
+    "Rules.Actions.sign_gaussian_row_action",
 )
 
 _LAYER = (
@@ -118,42 +116,6 @@ MUON_OPERATOR_NORM = Claim(
 """,
 )
 
-ADAM_DIRECTION_BOUND = Claim(
-    name="adam_direction_bound",
-    used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
-             "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
-             "the beta domain (a) of every step whose slots run Adam's moments (`Elementwise`, `Kronecker`, "
-             "`Rotated` also_reads): the engine reads its entry O(1) at every step of the run"),
-    statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
-               "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
-               "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1 (or b1 = b2 = 0, where the step is g / (|g| + eps) <= 1 = the bound), "
-               "eps >= 0: Adam's step (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) has |step| <= (1 - b1) / ((1 - "
-               "b1/sqrt(b2)) sqrt(1 - b2)) at EVERY step count t and for every gradient sequence (claims.ADAM_STEP_BOUND, "
-               "the t = n + 1 bound and its uniform form); (b) a sharper bound at a fixed count t >= 1 (0 <= b1 < 1, "
-               "0 <= b2 < 1, b2 > 0 unless b1 = 0, eps >= 0, no other relation between the betas): |step| <= S_t = sqrt(Sum_k w_k^2 / u_k) with w_k, "
-               "u_k the weights of the bias-corrected first and second moments (Cauchy-Schwarz: m^ = Sum w_k g_k, v^ = "
-               "Sum u_k g_k^2); (c) with b1 = b2 the step is at most 1 (S_t = 1: the weights coincide); (d) Lion's step "
-               "sign(b1 m + (1 - b1) g) has |step| <= 1 (claims.SIGN_STEP); (e) the SGD momentum buffer is Sum_{k<s} "
-               "b^(s-1-k) g_k (claims.SGD_MOMENTUM; not bounded without a bound on the gradients). Engine finding: the "
-               "explicit constant of (a) uses the l1 sum Sum (b1/sqrt b2)^k where Cauchy-Schwarz gives the l2 sum Sum "
-               "(b1^2/b2)^k, so when the duration rules move 1 - b1 and 1 - b2 together to 0 (1 - beta ~ B/D) it grows "
-               "like (1 - beta)^(-1/2) (2/sqrt(1 - beta) at b1 = b2). With b1 = b2 the supremum of the step is 1 "
-               "(c); for b1 != b2 S_t is exact and its t- and clock-uniform suprema are `adam_clock_bound`'s. The "
-               "exponent-0 reading of claims.ADAM_STEP_BOUND holds; its constant is not duration-independent. Lean "
-               "reads x/0 as 0 (torch: nan) so the bounds hold also at zero gradients."),
-    terms=(),
-    betas=ADAM_UNIFORM_BETAS,
-    lean_identity=f"""
-(∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → {BetaUniformStep().lean()} → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
-  |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamBound b1 b2) ∧
-(∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
-  |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
-(∀ (b ε : ℝ), 0 ≤ b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
-(∀ (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ), |Rules.Actions.lionDir b1 b2 g s| ≤ 1) ∧
-(∀ (b : ℝ) (g : ℕ → ℝ) (s : ℕ), Rules.Actions.sgdBuf b g s = ∑ k ∈ Finset.range s, b ^ (s - 1 - k) * g k)
-""",
-)
-
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
@@ -165,9 +127,9 @@ ADAM_CLOCK_BOUND = Claim(
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
                "1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and "
                "with per-step betas a mirror of `Elementwise.execute` checked only in Python "
-               "(tests/test_adam_clock_bound.py). (a) If every step has 0 <= a_i < 1, 0 < b_i < 1 and (1 - a_i)^2 <= "
-               "C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`adam_direction_bound` "
-               "(b)) is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/"
+               "(tests/test_moving_beta_bound.py). (a) If every step has 0 <= a_i < 1, 0 < b_i < 1 and (1 - a_i)^2 <= "
+               "C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`step_bound` (i)) "
+               "is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/"
                "((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j. (c) a^2 < b: |step| <= sqrt K, K = (1 - a)^2 b/((1 - b)(b "
                "- a^2)), sharp; b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/"
                "(kappa (2 - kappa - h)); the box kappa in [k-, k+], h in (0, h0], k+ h0 < 1, h0 < 2 - k+ keeps |step| "
@@ -213,84 +175,10 @@ ADAM_CLOCK_BOUND = Claim(
 """,
 )
 
-ADAM_HORIZON_BOUND = Claim(
-    name="adam_horizon_bound",
-    discharges=("moving-beta step bound",),
-    used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on the "
-             "run's own step clock (1 - beta ~ B/D) from base betas in [1/2, 1) and base eps > 0, where "
-             "`adam_clock_bound` (e) does not apply (b1 > b2), and b1^2 < b2: at b2 <= b1^2 the worst case itself "
-             "grows like e^((c2 - 2 c1)/2) and `check_betas` refuses the group"),
-    statement=("Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
-               "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
-               "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "
-               "that the P59 prompt takes as given (from P45, P47) and its answer uses as (24) in its upper bracket "
-               "(50), proved here, the first moment's weight bound sharpened from (11)'s e^(2 c1)/t. (a) The bias-corrected weights: the first "
-               "moment's are at most (1 + c1)/t, the second moment's at least e^(-2 c2)/t. (b) |step| <= (1 + c1) "
-               "e^(c2), with no relation between the betas (b1^2 >= b2 included). (c) The horizon is needed: at "
-               "c1 = 1, c2 = 2 and every h <= 1/4 the step exceeds every M >= 2 e^2 at every eps >= 0, only at "
-               "counts with t h > 1. The constant is fixed along the clock but exponential in c2 = (1 - b2) x steps, "
-               "and at b2 <= b1^2 the worst case itself grows like e^((c2 - 2 c1)/2) (numerically about 1e174 at betas 0.999, "
-               "0.99 over 1e5 steps): a size-uniform bound, possibly an astronomical one. Not covered: (50)'s expectation form E u^2 <= C_univ R (its martingale inputs P47 "
-               "(12), (13) are not formalised), betas below 1/2, betas changing within a run, a fixed b1."),
-    terms=(),
-    lean_identity="""
-(∀ (x c : ℝ), 0 < x → x ≤ 1 / 2 → ∀ t : ℕ, 1 ≤ t → (t : ℝ) * x ≤ c → ∀ k : ℕ,
-  Rules.Actions.adamW (1 - x) t k ≤ (1 + c) / t ∧ Real.exp (-(2 * c)) / t ≤ Rules.Actions.adamW (1 - x) t k) ∧
-(∀ (c1 c2 h ε : ℝ), 0 < c1 → 0 < c2 → 0 < h → c1 * h ≤ 1 / 2 → c2 * h ≤ 1 / 2 → 0 ≤ ε →
-  ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → (t : ℝ) * h ≤ 1 →
-  |Ops.adamUpdate (1 - c1 * h) (1 - c2 * h) ε (fun k => g (k - 1)) t| ≤ (1 + c1) * Real.exp c2) ∧
-(∀ (h ε M : ℝ), 0 < h → h ≤ 1 / 4 → 0 ≤ ε → 2 * Real.exp 2 ≤ M →
-  ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |Ops.adamUpdate (1 - 1 * h) (1 - 2 * h) ε (fun k => g (k - 1)) t|)
-""",
-)
-
-ADEMAMIX_SLOW_MOMENT = Claim(
-    name="ademamix_slow_moment",
-    used_by=("`ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix` at alpha > 0, its degree-0 entries): "
-             "(a)-(c) bound the unmultiplied slow term `slowDir`, (d) the step at a given alpha), and "
-             "`AdEMAMix.also_reads` (its beta2 domain)"),
-    statement=("AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow "
-               "EMA m_2 of beta3 = c, one entry normalised by its own second moment (the per-entry estimator, not the "
-               "factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
-               "reconciled). Lean `Rules.Actions.ademamixDir` and its slow term `slowDir` mirror `AdEMAMix.execute` for "
-               "eps > 0, checked only in Python (tests/test_adam_clock_bound.py); at eps = 0 the Lean division is "
-               "total (x / 0 = 0) and the executed step is 0 / 0 = nan at a zero state, so the eps = 0 statements "
-               "(the attained constants, the unbounded cases) are Lean's and the executed ones need eps > 0. (a) The step is Adam's plus alpha times the "
-               "slow term, (1 - c^t) times Adam's step at (c, b); its exact constant S3_t = (1 - c^t) S_t(c, b) is "
-               "attained at eps = 0. (b) On 1 - beta3 = h/mu, 1 - beta2 = kappa h (0 < h <= mu, kappa h < 1): mu "
-               "kappa < 2 with h < mu (2 - mu kappa) bounds the slow term by sqrt((1 - kappa h)/(kappa (mu (2 - mu "
-               "kappa) - h))); mu kappa >= 2 leaves it unbounded. (c) A history whose latest gradient is the largest "
-               "keeps it at most (1 - b)^(-1/2). (d) a^2 < b, c^2 < b: |step| <= sqrt K(a, b) + alpha sqrt K(c, b); at "
-               "the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. Not covered: the "
-               "alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic gradients."),
-    terms=(),
-    betas=(BetaRange(1, F(0), True, F(1), True, "b"),),
-    lean_identity="""
-(∀ (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.ademamixDir a c b α ε g t
-    = Rules.Actions.adamDir a b ε g t + α * Rules.Actions.slowDir c b ε g t) ∧
-(∀ (c b ε : ℝ), 0 ≤ c → c < 1 → 0 < b → b < 1 → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t →
-  ((1 - c ^ t) * Rules.Actions.adamCS c b t) ^ 2
-      = (1 - c) ^ 2 * (1 - b ^ t) / (1 - b) * ∑ j ∈ Finset.range t, (c ^ 2 / b) ^ j ∧
-  (∀ g, |Rules.Actions.slowDir c b ε g t| ≤ (1 - c ^ t) * Rules.Actions.adamCS c b t) ∧
-  Rules.Actions.slowDir c b 0 (fun k => 1 * (Rules.Actions.adamW c t k / Rules.Actions.adamW b t k)) t
-    = (1 - c ^ t) * Rules.Actions.adamCS c b t) ∧
-(∀ (μ κ h : ℝ), 0 < μ → 0 < κ → 0 < h → h ≤ μ → κ * h < 1 →
-  (μ * κ < 2 → h < μ * (2 - μ * κ) → ∀ ε g t, 0 ≤ ε → 1 ≤ t →
-    |Rules.Actions.slowDir (1 - h / μ) (1 - κ * h) ε g t| ≤ Real.sqrt ((1 - κ * h) / (κ * (μ * (2 - μ * κ) - h)))) ∧
-  (2 ≤ μ * κ → ∀ M, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.slowDir (1 - h / μ) (1 - κ * h) 0 g t|)) ∧
-(∀ (c b ε : ℝ) (g : ℕ → ℝ) (t : ℕ), 0 ≤ c → c < 1 → 0 < b → b < 1 → 0 ≤ ε → 1 ≤ t →
-  (∀ k < t, |g k| ≤ |g (t - 1)|) → |Rules.Actions.slowDir c b ε g t| ≤ (Real.sqrt (1 - b))⁻¹) ∧
-(∀ (a c b α ε : ℝ), 0 ≤ a → 0 ≤ c → a ^ 2 < b → c ^ 2 < b → b < 1 → 0 ≤ α → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
-  1 ≤ t → |Rules.Actions.ademamixDir a c b α ε g t|
-    ≤ Real.sqrt (Rules.Actions.adamK a b) + α * Real.sqrt (Rules.Actions.adamK c b)) ∧
-(∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.ademamixDir (9 / 10) (9999 / 10000) (999 / 1000) 5 0 g t|)
-""",
-)
-
 STEP_BOUND = Claim(
     name="step_bound",
     bounds=Bounds.UPPER,
-    used_by=("the executed step bounds (`adam_direction_bound`, `adam_clock_bound`, `ademamix_slow_moment`) and the "
+    used_by=("the executed step bounds (`adam_clock_bound`) and the "
              "refusals of unbounded steps: one Cauchy-Schwarz constant for any step dividing a linear filter of the "
              "gradient history by a power of a running second moment"),
     statement=("A step N / D with N = Sum_k a_k x_k (a linear filter of the gradient history x, weights a : N -> R) and "
@@ -433,14 +321,14 @@ ADAM_ACTIONS = Claim(
                "mu and gr (the learning rate times the O(1) entry bound); n^2 has the scale of the gains gs. Conclusion: "
                "the `actions` field holds with Gq = n^2, qmu = (ηm adamBound)^2, qG = T^2 qmu (T = max(1, t - 1) the "
                "number of past steps), Ka = 1, for ANY input and changes: the entries of the step are bounded by "
-               "ηm adamBound (`adam_direction_bound`, claims.ADAM_STEP_BOUND), so ms(kf dW u) <= kf^2 qmu n^2 ms(u) "
+               "ηm adamBound (the uniform majorant of `step_bound` (f), (i); claims.ADAM_STEP_BOUND), so ms(kf dW u) <= kf^2 qmu n^2 ms(u) "
                "(`bounded_matrix_action`). This is the engine's 'aligned' gain; the engine's 'sign' gain n^2/P + n is "
                "smaller for P > 1 positions and is NOT implied (it needs `sign_coherent_actions`' hypotheses). Several "
                "test graphs grow the positions (deep_modern_tied_pos of the behaviour dump, run with Adam; the *_pos "
                "models of tests/test_rulecheck_differential.py, test_param_geometry.py, test_claims_positivity.py; "
                "test_coherence.py, test_primitives.py): on those Adam's sign gain needs `sign_coherent_actions`' "
                "hypotheses, which are not derived for trained networks. "
-               "Also with the Cauchy-Schwarz constant (`adam_direction_bound` (b)): cB = Sum_{s <= t} S_s (a sum over the steps, not the sharp per-step constant) in place of adamBound "
+               "Also with the Cauchy-Schwarz constant (`step_bound` (a), (i)): cB = Sum_{s <= t} S_s (a sum over the steps, not the sharp per-step constant) in place of adamBound "
                "(any 0 <= b1 < 1, 0 < b2 < 1), the same conclusion; and Lion / sign descent (u_s = `lionDir`, entries <= 1): "
                "the same conclusion with qmu = ηm^2. Non-vacuity on a growing ray: `Rules.Actions.Witness.actions_of_adam_witness` "
                "instantiates every hypothesis (fan-in = fan-out = ceil(N) with `SizeTheta` along the axis width, the engine's "
@@ -512,8 +400,7 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
-          ADEMAMIX_SLOW_MOMENT, STEP_BOUND,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_CLOCK_BOUND, STEP_BOUND,
           SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
