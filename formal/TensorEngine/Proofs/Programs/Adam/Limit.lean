@@ -16,6 +16,8 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Adam.CloseInd
 import TensorEngine.Proofs.Programs.Adam.Exist
+import TensorEngine.Proofs.Programs.Adam.NetBridge
+import TensorEngine.Proofs.NetLaw.AdamBatch
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -93,59 +95,156 @@ lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 5) : CQ c T Fs Gs (trainQ 
 
 end PW
 
-variable {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
-  (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T))
-include hc hb he hde hk
+section Bridge
 
-/-- **The executed output after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_t)]. -/
-theorem adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun n Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+variable {e : NonSmooth.PExpr 1}
+
+/-- The batch run from the program array is the MLP's run from its reindexed array. -/
+lemma castW_run {n : ℕ} (Ws : Idx (AdamBatch.K 1 1 T + 1) n → ℝ) (t : ℕ) :
+    toBNet (run c (init c T (castW T Ws)) t) = AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t := by
+  rw [toBNet_run, toBNet_init]
+
+lemma netOut_castW {n : ℕ} (Ws : Idx (AdamBatch.K 1 1 T + 1) n → ℝ) (t : ℕ) :
+    netOut c.act (run c (init c T (castW T Ws)) t).W (run c (init c T (castW T Ws)) t).U
+        (run c (init c T (castW T Ws)) t).v x0 =
+      BatchLimit.netOut c.act (AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t).W
+        (AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t).U
+        (AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t).v ((toBatch c).xs 0) := by
+  have h := congrArg (fun S : AdamBatch.Net n 1 => BatchLimit.netOut c.act S.W S.U S.v (fun _ => 1)) (castW_run (c := c) Ws t)
+  simp only [toBNet] at h
+  rw [netOut_b] at h
+  exact h
+
+lemma netQ_castW {n : ℕ} (Ws : Idx (AdamBatch.K 1 1 T + 1) n → ℝ) (t : ℕ) (k : Fin 5) (i : Fin n) :
+    netQ c T (castW T Ws) k t i = AdamBatch.netQ (toBatch c) T Ws k t 0 i := by
+  unfold netQ AdamBatch.netQ AdamBatch.netQState
+  rw [← castW_run (c := c)]
+  fin_cases k
+  all_goals simp [toBNet, netH1_b, netH2_b, netDelta2_b, x0]
+
+variable (c T)
+
+/-- The trained row quantities of the MLP at its limit rows are the batch MLP's. -/
+lemma trainQ_b (ξ : Fin (AdamBatch.K 1 1 T) → ℝ) {t : ℕ} (ht : t ≤ T) (k : Fin 5) :
+    trainQ c k t (uStar c T (Fstar c T) (Gstar c T) (rs ξ)) (zStar c T (Fstar c T) (Gstar c T) (rs ξ)) =
+      AdamBatch.trainQ (toBatch c) k t 0 (AdamBatch.uStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T)
+        (AdamBatch.Gstar (toBatch c) T) ξ) (AdamBatch.zStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T)
+        (AdamBatch.Gstar (toBatch c) T) ξ) := by
+  obtain ⟨hu, hz⟩ := rows_b c ξ
+  fin_cases k
+  · refine (h1_congr _ _ _ _ t (fun i hi => hu i (by unfold fI at hi; omega))
+      (fun e he => hz e (by omega))
+    ).trans (h1_toBatch c _ _ t).symm
+  · refine (x1_congr _ _ _ _ t (fun i hi => hu i (by unfold fI at hi; omega))
+      (fun e he => hz e (by omega))
+    ).trans (x1_toBatch c _ _ t).symm
+  · refine (h2_congr _ _ _ _ t (fun i hi => hu i (by unfold oI at hi; omega))
+      (fun e he => hz e (by omega))
+    ).trans (h2_toBatch c _ _ t).symm
+  · refine (vv_congr _ _ _ _ t (fun i hi => hu i (by unfold fI at hi; omega))
+      (fun e he => hz e (by omega))
+    ).trans (vv_toBatch c _ _ t).symm
+  · refine (dd_congr _ _ _ _ t (fun i hi => hu i (by unfold oI at hi; omega))
+      (fun e he => hz e (by omega))
+    ).trans (dd_toBatch c _ _ t).symm
+
+/-- No atom of e along the MLP's limit pre-activations is none along the batch MLP's. -/
+lemma kinkFree_b (hk : KinkFree c T e (Fstar c T) (Gstar c T)) :
+    AdamBatch.KinkFree (toBatch c) T e (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) := by
+  intro b hb
+  obtain rfl : b = 0 := Nat.lt_one_iff.1 hb
+  refine ⟨fun r hr => ?_, fun t ht => ?_⟩
+  · have h := (noKinkAtom_restrict (K_batch T) (K_le_batch T) (fun ξ => ![h1 c (uStar c T (Fstar c T) (Gstar c T) ξ)
+      (zStar c T (Fstar c T) (Gstar c T) ξ) r]) e).2 (hk.1 r hr)
+    convert h using 1
+    exact funext fun ξ => congrArg (fun x => ![x]) (trainQ_b c T ξ hr.le 0).symm
+  · have h := (noKinkAtom_restrict (K_batch T) (K_le_batch T) (fun ξ => ![h2 c (uStar c T (Fstar c T) (Gstar c T) ξ)
+      (zStar c T (Fstar c T) (Gstar c T) ξ) t]) e).2 (hk.2 t ht)
+    convert h using 1
+    exact funext fun ξ => congrArg (fun x => ![x]) (trainQ_b c T ξ ht 2).symm
+
+end Bridge
+
+
+section Limits
+
+variable {e : NonSmooth.PExpr 1}
+
+lemma regA_b (hc : RegA c) : AdamBatch.RegA (toBatch c) := ⟨hc.act, fun _ _ => hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
+lemma measurable_dact (he : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x) : Measurable c.dact := by
+  rw [show c.dact = fun x => e.eval ![x] from funext fun x => (hde x).symm]
+  exact (NonSmooth.PExpr.measurable_eval e he.wf).comp (measurable_pi_iff.2 fun i => by fin_cases i; exact measurable_id)
+
+theorem adam_pw_out_limit (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
+    (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) {t : ℕ} (ht : t ≤ T) :
+    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
-  have H := pwHyp hc hb he hde hk
-  have h := ToConst.of_toZero (fI_lim H ht) (out_close H (consistent_star c T) ht)
-  refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
-  congr 1
-  ext Ws
-  simp only [Set.mem_ofPred_eq]
-  rw [(run_identity (c := c) (T := T) (Ws := Ws) ht).1]
-  rfl
-
-/-- **Every degree-1 pseudo-Lipschitz average of the executed trained quantities converges in probability** to its
-    expectation over the limit rows. -/
-theorem adam_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ}
-    {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i)) / n)
-      (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
-        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
-  have H := pwHyp hc hb he hde hk
-  (rowsLLN H).avg_transfer (fun d => genPW_trainQ H _ (hsel d))
-    (fun d => trained_close H (consistent_star c T) (hsel d) (sel d).1) hf
+  have h := AdamBatch.adam_pw_out_limit (c := toBatch c) (regA_b hc) hb he hde (kinkFree_b c T hk) (t := t) (b := 0) ht
+    one_pos
+  have hL : ∫ ξ : Fin (AdamBatch.K 1 1 T) → ℝ, AdamBatch.vv (toBatch c) (AdamBatch.uStar (toBatch c) T
+        (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ) (AdamBatch.zStar (toBatch c) T
+        (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ) t * (toBatch c).act (AdamBatch.h2 (toBatch c)
+        (AdamBatch.uStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ)
+        (AdamBatch.zStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ) t 0)
+        ∂(stdPi (AdamBatch.K 1 1 T)) = ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ) t * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ) t) ∂(stdPi (K T)) := by
+    rw [← integral_stdPi_restrict (K_batch T) (K_le_batch T)]
+    refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+    exact (congrArg₂ (· * c.act ·) (trainQ_b c T ξ ht 3) (trainQ_b c T ξ ht 2)).symm
+  rw [hL] at h
+  have ha : Measurable c.act := (Lip.continuous hc.act).measurable
+  refine toConst_reindex (ι := Fin.castLE (K_lt_batch T)) (fun x y h => by simpa using h)
+    (fun _ Ws => netOut_castW Ws t) (fun n => ?_) h
+  exact AdamBatch.measurable_init_obs (c := toBatch c) (T := T) (F := fun _ S => BatchLimit.netOut c.act
+    (AdamBatch.run (toBatch c) S t).W (AdamBatch.run (toBatch c) S t).U (AdamBatch.run (toBatch c) S t).v
+    ((toBatch c).xs 0)) (fun _ => AdamBatch.measurable_netOut ha (measurable_dact he hde)
+    (fun _ _ => (Lip.continuous hc.dl).measurable) t 0) n
 
 /-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of netH1, act(netH1), netH2,
     v, netDelta2 after t ≤ T executed Adam steps converges in probability to its expectation over the limit rows. -/
-theorem adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
-    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+theorem adam_pw_net_avg_limit (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
+    (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) {D : ℕ}
+    (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
+    (hf : PseudoLipschitz f L 1) :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
-  have h := adam_pw_avg_limit hc hb he hde hk sel hsel hf
-  refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
-  congr 1
-  ext Ws
-  simp only [Set.mem_ofPred_eq]
-  simp_rw [netQ_eq Ws (hsel _)]
+  let sel' : Fin D → Fin 5 × ℕ × ℕ := fun d => ((sel d).1, (sel d).2, 0)
+  have hB : ∀ d, (sel' d).2.2 < (toBatch c).B := fun _ => one_pos
+  have h := AdamBatch.adam_pw_net_avg_limit (c := toBatch c) (regA_b hc) hb he hde (kinkFree_b c T hk) sel' hsel hB hf
+  have hL : ∫ ξ, f (fun d => AdamBatch.trainQ (toBatch c) (sel' d).1 (sel' d).2.1 (sel' d).2.2
+        (AdamBatch.uStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ)
+        (AdamBatch.zStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ))
+        ∂(stdPi (AdamBatch.K 1 1 T)) = ∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2
+        (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T)) := by
+    rw [← integral_stdPi_restrict (K_batch T) (K_le_batch T)]
+    exact integral_congr_ae (Filter.Eventually.of_forall fun ξ =>
+      congrArg f (funext fun d => (trainQ_b c T ξ (hsel d) (sel d).1).symm))
+  rw [hL] at h
+  have ha : Measurable c.act := (Lip.continuous hc.act).measurable
+  refine toConst_reindex (ι := Fin.castLE (K_lt_batch T)) (fun x y h => by simpa using h)
+    (fun n Ws => ?_) (fun n => ?_) h
+  · exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => congrArg f (funext fun d => netQ_castW Ws _ _ i))
+  · exact AdamBatch.measurable_init_obs (c := toBatch c) (T := T) (F := fun n S => (∑ i, f fun d =>
+      AdamBatch.netQState (toBatch c) (AdamBatch.run (toBatch c) S (sel' d).2.1) (sel' d).1 (sel' d).2.2 i) / n)
+      (fun n => AdamBatch.measurable_netAvg ha (measurable_dact he hde) (fun _ _ => (Lip.continuous hc.dl).measurable)
+        sel' hB hf) n
 
-omit he hde hk
 
-variable (hd : Lip c.dact)
-include hd
+section Lip
+
+variable (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact)
+include hc hb hd
+
 
 /-- **A Lipschitz act'**: the executed output converges (act need not be bounded). -/
 theorem adam_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun n Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
@@ -164,7 +263,7 @@ omit hc hb hd
 
 /-- `adam_out_limit` under `Reg c`. -/
 theorem Reg.adam_out_limit (hc : Reg c) {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun n Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
@@ -178,5 +277,10 @@ theorem Reg.adam_net_avg_limit (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × 
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
   AdamMlp.adam_net_avg_limit hc.regA hc.dactB hc.dact sel hsel hf
+
+
+end Lip
+
+end Limits
 
 end TensorEngine.Programs.AdamMlp

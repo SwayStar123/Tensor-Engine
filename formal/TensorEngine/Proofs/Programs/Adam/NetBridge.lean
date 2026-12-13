@@ -241,6 +241,61 @@ lemma Gform_b {t : ℕ} (ht : t ≤ T) (a : Fin (t * 1) → ℝ) :
   beta_reduce
   rw [QG_b, embB_b, phiG_b c Fs Gs ξ ht]
 
+/-- The MLP's history as a flat batch history. -/
+def fl {t : ℕ} (a : Fin t → ℝ) : Fin (t * 1) → ℝ := fun r => a ⟨r, by omega⟩
+
+lemma ca_fl {t : ℕ} (a : Fin t → ℝ) : ca (fl a) = a := rfl
+
 end Forms
+
+/-- **The MLP's limit outer functions are the batch MLP's at B = 1** (for the steps t ≤ T that the program reads). -/
+theorem star_pair_b (c : Cfg) (T : ℕ) : ∀ t ≤ T,
+    Fstar c T t = ofB (AdamBatch.Fstar (toBatch c) T) t ∧ Gstar c T t = ofB (AdamBatch.Gstar (toBatch c) T) t := by
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+  intro ht
+  have hb := AdamBatch.AsNet.consistent_star (c := toBatch c) T
+  have hF : Fstar c T t = ofB (AdamBatch.Fstar (toBatch c) T) t := by
+    funext a
+    rw [(consistent_star c T).1 t a, Fform_causal c T t _ _ (ofB (AdamBatch.Fstar (toBatch c) T))
+      (ofB (AdamBatch.Gstar (toBatch c) T)) (fun t' h => (ih t' h (by omega)).1) fun t' h => (ih t' h (by omega)).2]
+    have := Fform_b c (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ht (fl a)
+    rw [ca_fl] at this
+    rw [← this]
+    exact (hb.1 t 0 one_pos (fl a)).symm
+  refine ⟨hF, ?_⟩
+  funext a
+  rw [(consistent_star c T).2 t a, Gform_causal c T t _ _ (ofB (AdamBatch.Fstar (toBatch c) T))
+    (ofB (AdamBatch.Gstar (toBatch c) T)) (fun t' h => by
+      rcases h.lt_or_eq with h | rfl
+      · exact (ih t' h (by omega)).1
+      · exact hF) fun t' h => (ih t' h (by omega)).2]
+  have := Gform_b c (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ht (fl a)
+  rw [ca_fl] at this
+  rw [← this]
+  exact (hb.2 t 0 one_pos (fl a)).symm
+
+section Rows
+
+variable {T} (c : Cfg)
+
+/-- **The MLP's limit rows are the batch MLP's at B = 1**: G-vars below 3T + 3 and events below 3T + 2, read on
+    the first K coordinates of the batch Gaussian row. -/
+lemma rows_b (ξ : Fin (AdamBatch.K 1 1 T) → ℝ) :
+    (∀ b < 3 * T + 3, uStar c T (Fstar c T) (Gstar c T) (rs ξ) b = AdamBatch.uStar (toBatch c) T
+      (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ b) ∧
+    ∀ e < 3 * T + 2, zStar c T (Fstar c T) (Gstar c T) (rs ξ) e = AdamBatch.zStar (toBatch c) T
+      (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ e := by
+  have hp : PairAgree (3 * T + 3) (Fstar c T) (Gstar c T) (ofB (AdamBatch.Fstar (toBatch c) T))
+      (ofB (AdamBatch.Gstar (toBatch c) T)) :=
+    ⟨fun t ht => (star_pair_b c T t (by omega)).1, fun t ht => (star_pair_b c T t (by omega)).2⟩
+  obtain ⟨hu, -, hz⟩ := star_agree hp T (rs ξ)
+  obtain ⟨hu', -⟩ := star_b c (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ
+  have hK : K T = 3 * T + 4 := rfl
+  refine ⟨fun b hb => (hu b (by omega)).trans (hu' b (by omega)), fun e he => (hz e (by omega)).trans ?_⟩
+  exact zStar_b c _ _ ξ he
+
+end Rows
 
 end TensorEngine.Programs.AdamMlp

@@ -285,6 +285,18 @@ lemma stdPi_restrict_preimage {K K' : ℕ} (hK : K' = K + 1) (hle : K ≤ K') (S
   rw [h.measure_preimage_equiv, Measure.prod_prod]
   simp [stdPi]
 
+/-- A kernel site has no atom along a row of the first K coordinates of N(0, I_K'), K' = K + 1. -/
+lemma noKinkAtom_restrict {K K' d : ℕ} (hK : K' = K + 1) (hle : K ≤ K') (u : (Fin K → ℝ) → Fin d → ℝ)
+    (p : NonSmooth.PExpr d) :
+    p.NoKinkAtom (stdPi K') (fun ξ => u fun i => ξ (Fin.castLE hle i)) ↔ p.NoKinkAtom (stdPi K) u := by
+  induction p with
+  | var j => exact Iff.rfl
+  | comp g args ih => exact forall_congr' fun i => ih i
+  | step κ ih =>
+      refine and_congr ih ?_
+      show (stdPi K') ((fun ξ i => ξ (Fin.castLE hle i)) ⁻¹' {ξ | κ.eval (u ξ) = 0}) = 0 ↔ _
+      rw [stdPi_restrict_preimage hK hle]
+
 end Limit
 
 end TensorEngine.Programs.GenX
