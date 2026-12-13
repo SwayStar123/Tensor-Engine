@@ -19,7 +19,7 @@ from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
 # Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
-CREDIT = frozenset({"credit propagation_split", "credit add_bound", "credit gain_delta"})
+CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -748,9 +748,8 @@ PLANTS = {
               silent=lambda r: _certified("mu[a]")(r) and all(
                   {"attained divisors at z", "unbuilt change independence"} <= set(ps) and
                   "attained divisors at b" not in ps for _, ps in r.reads.values()), core=True),
-        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained (a what-if,
-        # the strict clean case being credit-blocked)
-        Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
+        Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
