@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded)
-open TensorEngine.Rate (FastRate)
+open TensorEngine.Rate (FastRate rateClosed_fastRate)
 
 universe u
 
@@ -33,7 +33,7 @@ lemma run_patch (h : SupportHyp P K E) {n : ℕ} (W : Idx M n → ℝ)
 lemma runsAgreeFast_patch (h : SupportHyp P K E) : RunsAgreeFast P (P.patch K E) K := by
   let S := (range K).filter fun k => P.pivot k = 0
   refine FastRate.mono (b := fun n => ∑ k ∈ S, matsLaw M n (P.run n k ⁻¹' {G | P.evalScalars G ∉ E k}))
-    (fun n _ => ?_) (FastRate.finset_sum S fun k hk => ?_)
+    (fun n _ => ?_) (rateClosed_fastRate.finset_sum S fun k hk => ?_)
   · calc matsLaw M n {W | (P.patch K E).run n K W ≠ P.run n K W}
         ≤ matsLaw M n (⋃ k ∈ S, P.run n k ⁻¹' {G | P.evalScalars G ∉ E k}) := by
           refine measure_mono fun W hW => ?_
@@ -76,6 +76,6 @@ lemma supportHyp_of_constant (h : ConstantHyp P K) : SupportHyp P K fun _ => Set
   mem _ _ := Set.mem_univ _
   rate k _ _ := by
     simp only [Program.badRate, Set.mem_univ, not_true, Set.setOf_false, Set.preimage_empty, measure_empty]
-    exact FastRate.zero
+    exact rateClosed_fastRate.zero
 
 end TensorEngine.BorelFeedback

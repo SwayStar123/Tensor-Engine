@@ -9,7 +9,7 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
-open TensorEngine.Rate (FastRate)
+open TensorEngine.Rate (FastRate rateClosed_fastRate)
 
 universe u
 
@@ -22,7 +22,7 @@ def RunsAgreeFast (P Q : Program M L) (k : ℕ) : Prop :=
 lemma badRate_of_withInput {k : ℕ} (hd : RunsAgreeFast P (P.withInput φ') k) (B : ∀ n, Set (Fin n → Row k))
     (h : (P.withInput φ').badRate k B) : P.badRate k B := by
   unfold Program.badRate at h ⊢
-  refine FastRate.mono (fun n _ => ?_) (h.add hd)
+  refine FastRate.mono (fun n _ => ?_) (rateClosed_fastRate.add h hd)
   calc matsLaw M n (P.run n k ⁻¹' B n)
       ≤ matsLaw M n ((P.withInput φ').run n k ⁻¹' B n ∪ {W | (P.withInput φ').run n k W ≠ P.run n k W}) :=
         measure_mono fun W hW => by
