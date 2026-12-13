@@ -80,7 +80,8 @@ private lemma nogo_qStar (ν : Measure (Row 1)) [IsProbabilityMeasure ν] :
   obtain ⟨h1, -⟩ := nogo_retained_empty (c := c) (g := g) (b := 1) (by omega) rfl 1 (fun _ _ => 1) ν
   simp [qStar, Programs.Measurable.resStar, h1, Programs.inp]
 
-private lemma eg_snoc_last {k : ℕ} (u : Row k) (y : ℝ) : eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) k = y := by
+private lemma eg_snoc_last {k : ℕ} (u : Row k) (y : ℝ) :
+    eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) k = y := by
   unfold eg
   rw [dif_pos (Nat.lt_succ_self k)]
   exact Fin.snoc_last _ _
@@ -195,6 +196,21 @@ lemma nogo_integrands
         (code_borel.comp (measurable_eg 2 c)) ⟨1, 0, fun u => by
           have h := code_bounded (eg u c)
           simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩ _ _
+
+lemma nogo_integrands_of_bound (hc : c < 2) (hgm : Measurable fun p : ℝ × ℝ × ℝ => g p.1 p.2.1 p.2.2)
+    (hg0 : ∀ u t₁, g u 0 t₁ = 0) (hb : ∀ u t₀ t₁, |g u t₀ t₁| ≤ |t₀|) :
+    (nogo c g).integrands 3 fun k F => H1 ((nogo c g).pop k).law ((nogo c g).pop k).θ F := by
+  have hs := nogo_standing hc hgm hg0
+  have hν := (probability_moments_pop hs 2 (by omega)).1
+  refine nogo_integrands (h1_of_bound_coord _ _ (0 : Fin 2) (nogo_theta_zero hc) ?_ fun x => ?_)
+  · change Measurable fun x : Row 2 × Row 2 => (nogo c g).input 2 x.1 x.2
+    simp only [nogo_input le_rfl]
+    have h₀ : Measurable fun x : Row 2 × Row 2 => x.2 0 := (measurable_pi_apply _).comp measurable_snd
+    have h₁ : Measurable fun x : Row 2 × Row 2 => x.2 1 := (measurable_pi_apply _).comp measurable_snd
+    exact hgm.comp (((measurable_eg 2 0).comp measurable_fst).prodMk (h₀.prodMk h₁))
+  · change |(nogo c g).input 2 x.1 x.2| ≤ |x.2 0|
+    rw [nogo_input le_rfl]
+    exact hb _ _ _
 
 /-- The program whose third input is identically zero: the frozen comparison program. -/
 abbrev nogoZero : Program 3 2 := nogo 0 fun _ _ _ => 0

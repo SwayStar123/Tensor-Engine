@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.Master
 import TensorEngine.Proofs.ZeroPivot.NoGoColumns
 import TensorEngine.Proofs.ZeroPivot.NoGoProgram
-import TensorEngine.Proofs.ZeroPivot.NoGoTransfer
+import TensorEngine.Proofs.ZeroPivot.WithInput
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
@@ -44,18 +44,8 @@ lemma nogo_gate_standing {c : ℕ} (hc : c < 2) : Standing (nogo c nogoGate) 3 :
   nogo_standing hc measurable_nogoGate nogoGate_zero
 
 lemma nogo_gate_integrands {c : ℕ} (hc : c < 2) :
-    (nogo c nogoGate).integrands 3 fun k F => H1 ((nogo c nogoGate).pop k).law ((nogo c nogoGate).pop k).θ F := by
-  have hs := nogo_gate_standing hc
-  have hν := (probability_moments_pop hs 2 (by omega)).1
-  refine nogo_integrands (h1_of_bound_coord _ _ (0 : Fin 2) (nogo_theta_zero hc) ?_ fun x => ?_)
-  · change Measurable fun x : Row 2 × Row 2 => (nogo c nogoGate).input 2 x.1 x.2
-    simp only [nogo_input le_rfl]
-    have h₀ : Measurable fun x : Row 2 × Row 2 => x.2 0 := (measurable_pi_apply _).comp measurable_snd
-    have h₁ : Measurable fun x : Row 2 × Row 2 => x.2 1 := (measurable_pi_apply _).comp measurable_snd
-    exact measurable_nogoGate.comp (((measurable_eg 2 0).comp measurable_fst).prodMk (h₀.prodMk h₁))
-  · change |(nogo c nogoGate).input 2 x.1 x.2| ≤ |x.2 0|
-    rw [nogo_input le_rfl]
-    exact abs_nogoGate_le _ _ _
+    (nogo c nogoGate).integrands 3 fun k F => H1 ((nogo c nogoGate).pop k).law ((nogo c nogoGate).pop k).θ F :=
+  nogo_integrands_of_bound hc measurable_nogoGate nogoGate_zero abs_nogoGate_le
 
 /-! ### The frozen comparison program -/
 
@@ -78,7 +68,8 @@ lemma plus_gate_zero (n : ℕ) : ∀ᵐ W ∂matsLaw 3 n, ∀ i, nogoGate (gauss
     rw [decoded_sampleCode hn hW]
     exact ⟨i, rfl⟩
 
-lemma nogoPlus_run (n : ℕ) : ∀ᵐ W ∂matsLaw 3 n, (nogoPlus.withInput nogoZero.φ).run n 3 W = nogoPlus.run n 3 W := by
+lemma nogoPlus_run (n : ℕ) :
+    ∀ᵐ W ∂matsLaw 3 n, (nogoPlus.withInput nogoZero.φ).run n 3 W = nogoPlus.run n 3 W := by
   filter_upwards [plus_gate_zero n] with W hW
   refine run_withInput W fun j hj => funext fun i => ?_
   by_cases h2 : 2 ≤ j
@@ -97,15 +88,9 @@ lemma nogoPlus_success :
       TestRate nogoPlus (fun _ => Set.univ) (fun x => g x.1) ∧
         ScalarRate (k := 3) nogoPlus (fun _ => Set.univ) ∧ ASLimit.{u} nogoPlus (fun x => g x.1) := by
   have hc := borel_feedback_constant.{u} nogoZero_constantHyp
-  have key (F : Row 3 × Row 2 → ℝ) :
-      (TestRate nogoZero (fun _ => Set.univ) F ∧ ScalarRate (k := 3) nogoZero (fun _ => Set.univ) ∧
-        ASLimit.{u} nogoZero F) →
-      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate (k := 3) nogoPlus (fun _ => Set.univ) ∧
-        ASLimit.{u} nogoPlus F := fun h =>
-    ⟨(testRate_withInput nogoPlus_run nogoPlus_pop _ F).1 h.1,
-      (scalarRate_withInput nogoPlus_run nogoPlus_pop _).1 h.2.1,
-      (asLimit_withInput.{u} nogoPlus_run nogoPlus_pop F).1 h.2.2⟩
-  refine ⟨fun F hF => key F (hc.1 F ?_), fun g hg hp => key _ (hc.2 g hg hp)⟩
+  have hd : RunsAgreeFast nogoPlus (nogoPlus.withInput nogoZero.φ) 3 := runsAgreeFast_of_ae nogoPlus_run
+  refine ⟨fun F hF => transfer_withInput.{u} hd nogoPlus_pop _ F (hc.1 F ?_),
+    fun g hg hp => transfer_withInput.{u} hd nogoPlus_pop _ _ (hc.2 g hg hp)⟩
   rw [show nogoZero.pop 3 = nogoPlus.pop 3 from nogoPlus_pop]
   exact hF
 
@@ -147,7 +132,8 @@ lemma nogoMinus_exec {n : ℕ} (hn : 0 < n) : ∀ᵐ W ∂matsLaw 3 n, ∀ i, no
 lemma nogoMinus_center : nogoMinus.center nogoTest = 0 := by
   have h := nogo_pop_three_last (c := 1) (g := nogoGate) (by omega) measurable_nogoGate nogoGate_zero
   unfold Program.center
-  calc (∫ x, nogoTest (x, (nogoMinus.pop 3).θ) ∂(nogoMinus.pop 3).law) = ∫ _ : Row 3, (0 : ℝ) ∂(nogoMinus.pop 3).law :=
+  calc (∫ x, nogoTest (x, (nogoMinus.pop 3).θ) ∂(nogoMinus.pop 3).law)
+        = ∫ _ : Row 3, (0 : ℝ) ∂(nogoMinus.pop 3).law :=
         integral_congr_ae (by
           filter_upwards [h] with x hx
           simp [nogoTest, hx])
@@ -222,7 +208,8 @@ lemma nogo_scalar_laws (n : ℕ) :
 
 /-- No program-level criterion decides success: two programs with the same matrices, transposes, times
 and inputs and the same scalar laws at every width, both standing with `H1` integrands, where one
-satisfies every conclusion of the constant-coefficient theorem and the other fails a bounded Borel test. -/
+satisfies every conclusion of the constant-coefficient theorem and the other has a bounded Borel test of
+population mean 0 equal to 1 almost surely at every width. -/
 theorem zero_pivot_no_program_iff :
     ∃ Qp Qm : Program 3 2, Qp.mat = Qm.mat ∧ Qp.tr = Qm.tr ∧ Qp.time = Qm.time ∧ Qp.input = Qm.input ∧
       (∀ n, (matsLaw 3 n).map (fun W => Qp.evalScalars (Qp.run n 3 W)) =
@@ -237,10 +224,13 @@ theorem zero_pivot_no_program_iff :
         TestRate Qp (fun _ => Set.univ) (fun x => g x.1) ∧ ScalarRate (k := 3) Qp (fun _ => Set.univ) ∧
           ASLimit.{u} Qp (fun x => g x.1)) ∧
       ∃ F : Row 3 × Row 2 → ℝ, (∀ x, F x = if x.1 2 = 0 then 0 else 1) ∧
-        H1 (Qm.pop 3).law (Qm.pop 3).θ F ∧ ¬ TestRate Qm (fun _ => Set.univ) F := by
+        H1 (Qm.pop 3).law (Qm.pop 3).θ F ∧ Qm.center F = 0 ∧
+        (∀ n, 0 < n → ∀ᵐ W ∂matsLaw 3 n, Qm.stat F (Qm.run n 3 W) = 1) ∧
+        ¬ TestRate Qm (fun _ => Set.univ) F := by
   refine ⟨nogoPlus, nogoMinus, rfl, rfl, rfl, rfl, nogo_scalar_laws, nogo_gate_standing (by omega),
     nogo_gate_standing (by omega), nogo_gate_integrands (by omega), nogo_gate_integrands (by omega),
-    nogoPlus_success.{u}, nogoTest, fun _ => rfl, ?_, nogoMinus_not_testRate⟩
+    nogoPlus_success.{u}, nogoTest, fun _ => rfl, ?_, nogoMinus_center, fun n hn => nogoMinus_stat hn,
+    nogoMinus_not_testRate⟩
   exact h1_parameterFree (F := fun u : Row 3 => if u 2 = 0 then (0 : ℝ) else 1)
     (Measurable.ite (measurableSet_eq_fun (measurable_pi_apply 2) measurable_const)
       measurable_const measurable_const)
