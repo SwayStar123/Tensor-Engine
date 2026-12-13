@@ -505,7 +505,7 @@
   "tensor_engine/fixpoint.py": "4bd59bd731bf0f389b68528ffd7e4a5c8256cfb616c6992db533a0c951d5e972",
   "tensor_engine/fork_locks.py": "5332e4442c8f86692263b8455a525094f67d3ee404a09cbe9ea6a1e914d3afd0",
   "tensor_engine/forward_check.py": "ed70ac83d98c6afecb6e114f6db1c07c9e3f1dcd3202fda70110ccc3322977a9",
-  "tensor_engine/frontend.py": "80c4ccec6f8fa6a19b8abdbfc541857a641af5850a9d8929eb872bebfe00b5a4",
+  "tensor_engine/frontend.py": "1d67a2121cafc5e220711b1729eeebb420416b325ad0d01d526c036de4d7bd86",
   "tensor_engine/fused_reference.py": "e31ed1a9bed95f4d7e32f651b05987350b6743ad33b565a26ee6d38b820e218a",
   "tensor_engine/fx_ops.py": "080caaa77ac0fc9e7abc8d16dc052f66b4f6ac6dc80c4050e13c67f7e66c790e",
   "tensor_engine/fx_rewrites.py": "05bc3e5d54c2a84c430a02ae2fc1cd4968cf28d3984733f07b7e4f9df7377b13",
@@ -630,7 +630,7 @@
   "tensor_engine/uniform_value.py": "950c7a25e1e31242bd774f76029a78a59c9461c898eebb163b82c2f1f9f96f1d",
   "tensor_engine/unit_ball.py": "f97b5618aa008b088ba10d440cea41c99e96c165ff0bd1910e51641f1e5c95bd",
   "tensor_engine/update_norms.py": "646fe0b148f3278070c501e196054417bde5169a90e1649305acf03b3a42d3d2",
-  "tensor_engine/validate.py": "43c42556fc689ca63c4cd1880723024c90b949f49bde57e444e82c3a89c1b95c",
+  "tensor_engine/validate.py": "b37417f2cd76afbe0218a7970a746ba7da885340ca8ede6c0c42c5aa7f8ccfb0",
   "tensor_engine/vanish.py": "5a5c4832878c160d9c6be70421d2c185b4d66b44676a0d9019251321773e978d",
   "tensor_engine/verification.py": "617a1c6300b9219329dfebdd1ed62546ef1e021939cc1050e45dffe3b1195e3e",
   "tensor_engine/working_precision.py": "7ef04fb34265e0f688d9e79fc2fef6740329a3c6d290e2e9dbdf069507e549f3"
