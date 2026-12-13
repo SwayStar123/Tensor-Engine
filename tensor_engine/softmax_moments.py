@@ -88,6 +88,13 @@ class Moments:
         from .gauss_quad import refined
         return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
 
+    def enclose(self, terms) -> tuple[Fraction, Fraction]:
+        """The first enclosure `checked` within `MOMENT_TOLERANCE`, unread."""
+        from .constants import checked
+        from .gauss_quad import refined
+        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level),
+                       read=lambda what, bounds: checked(what, *bounds, 0))
+
 
 @lru_cache(maxsize=4096)
 def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: float | None = None) -> Moments:
@@ -351,8 +358,17 @@ def expect(poly: KeyPoly, gaussian: int, constant: int, sigma: float, sink: floa
     if not poly.terms:
         return 0.0
     terms = coefficients(poly, gaussian, constant, v)
-    degree = max((sum(parts) + e for parts, e in terms), default=0)
-    return row_moments(gaussian, constant, sigma, degree, sink).read(terms)
+    return _row(terms, gaussian, constant, sigma, sink).read(terms)
+
+
+def enclose(poly: KeyPoly, gaussian: int, constant: int, sigma: float) -> tuple[Fraction, Fraction]:
+    """`expect`'s certified enclosure, for callers that propagate it before their own read."""
+    terms = coefficients(poly, gaussian, constant)
+    return _row(terms, gaussian, constant, sigma, None).enclose(terms)
+
+
+def _row(terms, gaussian, constant, sigma, sink) -> Moments:
+    return row_moments(gaussian, constant, sigma, max((sum(parts) + e for parts, e in terms), default=0), sink)
 
 
 def coefficients(poly: KeyPoly, gaussian: int, constant: int, v=None) -> dict:

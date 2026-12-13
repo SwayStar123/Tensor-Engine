@@ -693,7 +693,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
     E tr(JCJC) / E tr(J^2), the value map's E p^T C p / E p^T p, the output's E p^T C p and 3 E (p^T C p)^2 / its
     square, each map l below (E_l / w_l) / (E p^T p + sigma^2 E tr(J^2))."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from ..softmax_moments import KEY, expect
+    from ..softmax_moments import KEY, enclose
     from ..step_constants import Coupling, enclosed_midpoint
 
     def refuse(why):
@@ -726,15 +726,11 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
     def moment(name):
         return tuple(map(Fraction, gram_softmax.moment(name, m, widths, logit_rms)))
 
-    def baseline(poly):
-        value, error = map(Fraction, expect(poly, m, 0, logit_rms))
-        return value - error, value + error
-
     def ratio(what, num, den):
         return enclosed_midpoint(f"the shared-Gram {what} of {m} slots over widths {widths} at logit RMS "
                                  f"{logit_rms:g}", num[0] / den[1], num[1] / den[0])
-    weights = baseline((KEY ** 2).sum())
-    scores = baseline(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY))
+    weights = enclose((KEY ** 2).sum(), m, 0, logit_rms)
+    scores = enclose(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), m, 0, logit_rms)
     s2 = Fraction(logit_rms) ** 2
     maps = tuple(w + s2 * u for w, u in zip(weights, scores))
     chain = [h]                                 # the chain's tensors, h first: map l reads chain[K - l + 1]
