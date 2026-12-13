@@ -79,10 +79,11 @@ lemma absMean_pos : 0 < absMean := by
   have : 0 < absMean ^ 2 := by
     rw [h2]
     exact div_pos two_pos Real.pi_pos
-  exact lt_of_le_of_ne h0 fun h => by rw [← h] at this; simp at this
+  refine lt_of_le_of_ne h0 fun h => ?_
+  rw [← h] at this
+  simp at this
 
-/-- The deterministic core of necessity: a macroscopic shift of the mean coefficient D moves the
-    d-th empirical moment of y by at least κ γ^(d-1)/√b. -/
+/-- A macroscopic shift of the mean coefficient D moves the d-th empirical moment of y by κ γ^(d-1)/√b. -/
 lemma nec_det {n a b : ℕ} (hb : 0 < b) (hba : b ≤ a) {z : Fin b → ℝ} {g : Fin a → ℝ} {t c : ℝ}
     (hc : 0 < c) (ht : 0 ≤ t) (hγ0 : 1 ≤ √((a : ℝ) / b))
     (hD : c / √(a : ℝ) ≤ |(∑ i, |g i|) / a - absMean|) (hD1 : |(∑ i, |g i|) / a - absMean| < 1)
@@ -174,7 +175,9 @@ lemma nec_core (n : ℕ) : ∃ (c₀ κ γ₀ : ℝ) (B : ℕ), 0 < c₀ ∧ 0 <
   set K' := ∑ m ∈ range (n + 2 + 1), ((n + 2).choose m : ℝ) * Kc (n + 2 - m) with hK'
   refine ⟨p / 4, c * absMean ^ (n + 1) / 2,
     max 1 (2 * (t * K' * (absMean + 2) ^ n) / (c * absMean ^ (n + 1))),
-    max ⌈t ^ 2⌉₊ ⌈32 / p⌉₊ + 1, by positivity, by have := absMean_pos; positivity, ?_⟩
+    max ⌈t ^ 2⌉₊ ⌈32 / p⌉₊ + 1, by positivity, ?_, ?_⟩
+  · have := absMean_pos
+    positivity
   intro a b hBb hba hγ
   have hb : 0 < b := by omega
   have ha : 0 < a := hb.trans_le hba

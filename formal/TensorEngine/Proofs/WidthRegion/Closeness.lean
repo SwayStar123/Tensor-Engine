@@ -10,7 +10,9 @@ namespace TensorEngine.WidthRegion
 lemma exp_sub_one_le {u : ℝ} (h0 : 0 ≤ u) (h1 : u ≤ 1 / 2) : Real.exp u - 1 ≤ 2 * u := by
   have h := Real.add_one_le_exp (-u)
   have hpos : 0 < Real.exp (-u) := Real.exp_pos _
-  have e : Real.exp u * Real.exp (-u) = 1 := by rw [← Real.exp_add]; simp
+  have e : Real.exp u * Real.exp (-u) = 1 := by
+    rw [← Real.exp_add]
+    simp
   have h2 : 1 - u ≤ Real.exp (-u) := by linarith
   have h3 : Real.exp u * (1 - u) ≤ 1 := by
     calc Real.exp u * (1 - u) ≤ Real.exp u * Real.exp (-u) :=
@@ -81,12 +83,15 @@ lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |
         pow_le_pow_left₀ (by positivity) hbase _
       calc (2 * C) ^ 2 * (1 + |γ * d| + (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ)) ^ (p * 2) * kap (p * 2)
           ≤ (2 * C) ^ 2 * ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) * kap (p * 2) := by gcongr
-        _ = _ := by rw [mul_pow (2 + |d| + v₀) (1 + γ) (p * 2), pow_mul (1 + γ) p 2]; ring
+        _ = _ := by
+          rw [mul_pow (2 + |d| + v₀) (1 + γ) (p * 2), pow_mul (1 + γ) p 2]
+          ring
     calc √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal))
         ≤ √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2) :=
           Real.sqrt_le_sqrt h2
       _ = _ := by
-          rw [Real.sqrt_mul (by have := kap_nonneg (p * 2); positivity), Real.sqrt_sq (by positivity)]
+          have hk := kap_nonneg (p * 2)
+          rw [Real.sqrt_mul (by positivity), Real.sqrt_sq (by positivity)]
   -- the mean-shift term
   have hu : (γ * D - γ * d) ^ 2 / V ≤ 1 / 2 := by
     have h1 : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by

@@ -23,7 +23,10 @@ lemma class_tail (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) 
       ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) *
         ((2 * C) ^ (2 * s) * 2 ^ (p * (2 * s)) * kap (p * (2 * s)))) / (ε ^ (2 * s) * (a : ℝ) ^ s)) := by
   have hC := nonneg_of_growth hv
-  have h := iid_fibre_tail hvm hv hC hs hε ha 0 1 2 zero_le_one (by simp; norm_num)
+  have hR : 1 + |(0 : ℝ)| + √(1 : ℝ) ≤ 2 := by
+    simp
+    norm_num
+  have h := iid_fibre_tail hvm hv hC hs hε ha 0 1 2 zero_le_one hR
   simpa [Psi] using h
 
 end

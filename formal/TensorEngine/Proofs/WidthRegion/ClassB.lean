@@ -114,7 +114,10 @@ lemma fibre_good (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
   intro z hz
   simp only [badFibre, Set.mem_setOf_eq] at hz ⊢
   rw [mixture_sum_eq, centre_eq_psi] at hz
-  have h3 := abs_sub_abs_le_abs_sub (Yavg v (n + 1) (√((a : ℝ) / ((n + 1 : ℕ) : ℝ)) * meanProd h g) (meanSq h g) z - Psi v (γ * d) v₀.toNNReal) (Psi v (γ * meanProd h g) (meanSq h g).toNNReal - Psi v (γ * d) v₀.toNNReal)
+  have h3 := abs_sub_abs_le_abs_sub
+    (Yavg v (n + 1) (√((a : ℝ) / ((n + 1 : ℕ) : ℝ)) * meanProd h g) (meanSq h g) z -
+      Psi v (γ * d) v₀.toNNReal)
+    (Psi v (γ * meanProd h g) (meanSq h g).toNNReal - Psi v (γ * d) v₀.toNNReal)
   have e : Yavg v (n + 1) (√((a : ℝ) / ((n + 1 : ℕ) : ℝ)) * meanProd h g) (meanSq h g) z - Psi v (γ * d) v₀.toNNReal -
       (Psi v (γ * meanProd h g) (meanSq h g).toNNReal - Psi v (γ * d) v₀.toNNReal) =
       Yavg v (n + 1) (γ * meanProd h g) (meanSq h g) z - Psi v (γ * meanProd h g) (meanSq h g).toNNReal := by
@@ -177,7 +180,10 @@ lemma missB_zero_var {a b : ℕ} (ha : 0 < a) (hb : 0 < b) (hhm : Measurable h) 
       simp [N]
     rw [this]
     exact measure_iUnion_null hNi
-  refine measure_mono_null (t := N ×ˢ Set.univ) ?_ (by rw [Measure.prod_prod]; simp [hN])
+  have hNnull : ((stdPi a).prod (stdPi b)) (N ×ˢ Set.univ) = 0 := by
+    rw [Measure.prod_prod]
+    simp [hN]
+  refine measure_mono_null (t := N ×ˢ Set.univ) ?_ hNnull
   rintro ⟨g, z⟩ hp
   by_contra hno
   have hg : ∀ i, h (g i) = 0 := by

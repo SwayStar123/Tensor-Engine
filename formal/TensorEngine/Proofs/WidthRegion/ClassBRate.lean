@@ -108,7 +108,10 @@ lemma classB_raw (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
       · exact Or.inl hg
       · exact Or.inr hg
     refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add ?_ ?_))
-    · exact class_tail (v := fun x => x * h x) (by have := hhm; fun_prop) (growth_mean hh) hs hθ ha
+    · have hxh : Measurable fun x : ℝ => x * h x := by
+        have := hhm
+        fun_prop
+      exact class_tail (v := fun x => x * h x) hxh (growth_mean hh) hs hθ ha
     · exact class_tail (v := fun x => h x ^ 2) (hhm.pow_const 2) (growth_sq_h hh) hs hθ ha
   exact add_le_add hGc le_rfl
 
@@ -122,7 +125,10 @@ lemma tail_real {K c ρ ν a : ℝ} (t pv : ℕ) (hK : 0 ≤ K) (hc : 0 < c) (h�
   have hν0 : 0 < ν := by linarith
   have h1 : (ρ ^ (pv + 1)) ^ (2 * (2 * t)) ≤ ν ^ t := by
     rw [← pow_mul]
-    calc ρ ^ ((pv + 1) * (2 * (2 * t))) = (ρ ^ (4 * (pv + 1))) ^ t := by rw [← pow_mul]; congr 1; ring
+    calc ρ ^ ((pv + 1) * (2 * (2 * t))) = (ρ ^ (4 * (pv + 1))) ^ t := by
+          rw [← pow_mul]
+          congr 1
+          ring
       _ ≤ ν ^ t := pow_le_pow_left₀ (by positivity) hρν t
   have h2 : ν ^ (2 * t) ≤ a ^ (2 * t) := pow_le_pow_left₀ hν0.le hνa _
   have e : K / ((c / ρ ^ (pv + 1)) ^ (2 * (2 * t)) * a ^ (2 * t)) =
@@ -133,8 +139,13 @@ lemma tail_real {K c ρ ν a : ℝ} (t pv : ℕ) (hK : 0 ≤ K) (hc : 0 < c) (h�
   have h3 : (ρ ^ (pv + 1)) ^ (2 * (2 * t)) / a ^ (2 * t) ≤ 1 / ν ^ t := by
     rw [div_le_div_iff₀ (by positivity) (by positivity)]
     calc (ρ ^ (pv + 1)) ^ (2 * (2 * t)) * ν ^ t ≤ ν ^ t * ν ^ t := mul_le_mul_of_nonneg_right h1 (by positivity)
-      _ = ν ^ (2 * t) := by rw [← pow_add]; congr 1; ring
-      _ ≤ 1 * a ^ (2 * t) := by rw [one_mul]; exact h2
+      _ = ν ^ (2 * t) := by
+          rw [← pow_add]
+          congr 1
+          ring
+      _ ≤ 1 * a ^ (2 * t) := by
+          rw [one_mul]
+          exact h2
   calc (K / c ^ (2 * (2 * t))) * ((ρ ^ (pv + 1)) ^ (2 * (2 * t)) / a ^ (2 * t))
       ≤ (K / c ^ (2 * (2 * t))) * (1 / ν ^ t) := mul_le_mul_of_nonneg_left h3 (by positivity)
     _ = _ := by ring
@@ -193,7 +204,9 @@ lemma classB_rate (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
   intro a b hN hρ
   have hN2 : 2 ≤ min a b := (le_max_left _ _).trans hN
   have hb2 : 2 ≤ b := hN2.trans (min_le_right _ _)
-  have ha0 : 0 < a := by have := min_le_left a b; omega
+  have ha0 : 0 < a := by
+    have := min_le_left a b
+    omega
   obtain ⟨n, rfl⟩ : ∃ n, b = n + 1 := ⟨b - 1, by omega⟩
   have hn0 : 0 < n := by omega
   set ν : ℝ := ((min a (n + 1) : ℕ) : ℝ) with hν
@@ -204,7 +217,9 @@ lemma classB_rate (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
   have hνa : ν ≤ (a : ℝ) := Nat.cast_le.2 (min_le_left _ _)
   have hνb : ν ≤ ((n : ℝ) + 1) :=
     calc ν ≤ ((n + 1 : ℕ) : ℝ) := Nat.cast_le.2 (min_le_right a (n + 1))
-      _ = (n : ℝ) + 1 := by push_cast; ring
+      _ = (n : ℝ) + 1 := by
+          push_cast
+          ring
   set γ : ℝ := √((a : ℝ) / ((n + 1 : ℕ) : ℝ)) with hγ
   have hγ0 : 0 ≤ γ := Real.sqrt_nonneg _
   set ρ : ℝ := 1 + γ with hρdef

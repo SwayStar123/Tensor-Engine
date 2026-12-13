@@ -71,8 +71,7 @@ private instance (a : ℕ) : IsProbabilityMeasure (volume : Measure (StdSpace a)
   change IsProbabilityMeasure (stdPi a)
   infer_instance
 
-/-- The empirical mean of |g_i| deviates from E|G| by a constant multiple of 1/√a with probability bounded
-    below, uniformly in a (Paley-Zygmund on the squared normalised deviation). -/
+/-- The empirical mean of |g_i| deviates from E|G| by order 1/√a with probability bounded below. -/
 lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a →
     p ≤ (stdPi a {g | c / √(a : ℝ) ≤ |(∑ i, |g i|) / a - absMean|}).toReal := by
   set σ2 := 1 - absMean ^ 2 with hσ

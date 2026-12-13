@@ -281,8 +281,7 @@ lemma stilt_sq_integral_le (m : ℝ) {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (h
         ring
 
 
-/-- Shrinking the variance moves the Gaussian average by at most √(3/2)(σ²/σ'² - 1) times the second moment
-    taken under the wider law. -/
+/-- Shrinking the variance moves the Gaussian average by √(3/2)(σ²/σ'² - 1) times the second moment. -/
 lemma psi_scale {v : ℝ → ℝ} {m : ℝ} {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (hle : σ2' ≤ σ2)
     (hv : MemLp v 2 (gaussianReal m σ2)) :
     |Psi v m σ2' - Psi v m σ2| ≤

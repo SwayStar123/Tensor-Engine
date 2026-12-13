@@ -99,7 +99,9 @@ theorem width_necessity {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0
         rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
         calc ν = ν ^ (1 : ℝ) := (Real.rpow_one ν).symm
           _ ≤ ν ^ (δ * ((n + 1 : ℕ) : ℝ)) :=
-            Real.rpow_le_rpow_of_exponent_le hν1.le (by push_cast; exact hnδ)
+            Real.rpow_le_rpow_of_exponent_le hν1.le (by
+              push_cast
+              exact hnδ)
       have h3 : ν / 2 ^ (n + 1) ≤ γ ^ (n + 1) := by
         refine le_trans ?_ h1
         rw [div_pow]

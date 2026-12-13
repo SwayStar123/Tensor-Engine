@@ -13,7 +13,7 @@ def gmom (l : ℕ) : ℝ := ∫ t, t ^ l ∂gaussianReal 0 1
 
 lemma integrable_pow_gauss (l : ℕ) : Integrable (fun t : ℝ => t ^ l) (gaussianReal 0 1) :=
   (Limits.integrable_abs_pow_gaussian l 1).mono' (by fun_prop)
-    (Filter.Eventually.of_forall fun t => by simp [abs_pow])
+    (Filter.Eventually.of_forall fun t => by simp)
 
 lemma gmom_odd {l : ℕ} (hl : Odd l) : gmom l = 0 := by
   have h : ∫ t, t ^ l ∂gaussianReal 0 1 = ∫ t, (-t) ^ l ∂gaussianReal 0 1 := by
@@ -46,8 +46,7 @@ lemma Qstar_eq (d : ℕ) (x : ℝ) :
   refine Finset.sum_congr rfl fun m _ => ?_
   rw [integral_mul_const, integral_const_mul]
 
-/-- The polynomial E (x + G)^d has nonnegative coefficients and leading coefficient 1, so it moves at least
-    as much as x^d on the nonnegative reals. -/
+/-- E (x + G)^d has nonnegative coefficients and leading coefficient 1, so it moves at least as much as x^d. -/
 lemma Qstar_sub_ge {d : ℕ} {x y : ℝ} (hy : 0 ≤ y) (hxy : y ≤ x) :
     x ^ d - y ^ d ≤ Qstar d x - Qstar d y := by
   rw [Qstar_eq, Qstar_eq, ← Finset.sum_sub_distrib]

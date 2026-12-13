@@ -59,7 +59,7 @@ private lemma headMat_lastMat (hn : 0 < n) (j : Fin n) (r : Fin 2) :
   have hlt (x : Fin n) : (x : ℕ) ≠ n := x.isLt.ne
   rw [Fin.sum_univ_castSucc]
   fin_cases r
-  · simp [Finset.sum_ite_eq, Fin.ext_iff, hlt, mul_sub, Finset.sum_sub_distrib, hn']
+  · simp [Fin.ext_iff]
     rw [← Finset.sum_mul, Finset.sum_sub_distrib]
     simp [Fin.val_inj, hn']
   · simp [Fin.ext_iff, hlt, j.isLt.ne']
@@ -75,7 +75,7 @@ private def tauHead (n : ℕ) (z : Fin (n + 1) → ℝ) : ℝ :=
 private lemma lastMat_zero (n : ℕ) (z : Fin (n + 1) → ℝ) : (lastMat n).mulVecLin z 0 = mHead n z := by
   simp only [lastMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, mHead]
   rw [Fin.sum_univ_castSucc]
-  simp [Finset.sum_div, div_eq_mul_inv, mul_comm]
+  simp [div_eq_mul_inv, mul_comm]
   rw [Finset.mul_sum]
   exact Finset.sum_congr rfl fun x _ => mul_comm _ _
 
@@ -138,8 +138,7 @@ private lemma tauHead_law (hn : 0 < n) :
   exact h
 
 
-/-- Dropping the last centred coordinate makes the centred Gaussian vector absolutely continuous:
-    its law is dominated by √(n+1) times the iid law. -/
+/-- Dropping the last centred coordinate dominates the law by √(n+1) times the iid law. -/
 lemma centredHead_dominated (hn : 0 < n) :
     (stdPi (n + 1)).map (centredHead n) ≤ ENNReal.ofReal (√((n : ℝ) + 1)) • stdPi n := by
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
@@ -182,7 +181,9 @@ lemma centredHead_dominated (hn : 0 < n) :
     ring
   have hdom := gaussianReal_le_smul (v₁ := (1 / (n : ℝ)).toNNReal)
     (v₂ := (1 / ((n : ℝ) * (n + 1))).toNNReal)
-    (by rw [Ne, Real.toNNReal_eq_zero, not_le]; positivity) (by
+    (by
+      rw [Ne, Real.toNNReal_eq_zero, not_le]
+      positivity) (by
       apply Real.toNNReal_le_toNNReal
       rw [div_le_div_iff₀ (by positivity) (by positivity)]
       nlinarith [Nat.cast_nonneg (α := ℝ) n])

@@ -71,6 +71,8 @@ lemma poly_moment_bound {v : ℝ → ℝ} (hvm : Measurable v) {C : ℝ} {p : �
         ≤ ∫ t, (2 * C) ^ q * (1 + |m| + σ) ^ (p * q) * (1 + |t|) ^ (p * q) ∂gaussianReal 0 1 :=
           integral_mono_of_nonneg (Filter.Eventually.of_forall fun t => by positivity) hint
             (Filter.Eventually.of_forall hpt)
-      _ = _ := by rw [integral_const_mul]; rfl
+      _ = _ := by
+          rw [integral_const_mul]
+          rfl
 
 end TensorEngine.WidthRegion

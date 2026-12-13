@@ -15,7 +15,7 @@ def cmom (b : ℕ) (z : Fin b → ℝ) (l : ℕ) : ℝ := (∑ j, (z j - (∑ k,
 /-- E_b (x + z_j - mean z)^d. -/
 def qemp (d b : ℕ) (x : ℝ) (z : Fin b → ℝ) : ℝ := (∑ j, (x + (z j - (∑ k, z k) / b)) ^ d) / b
 
-lemma cmom_eq (hb : 0 < b) (z : Fin b → ℝ) (l : ℕ) :
+lemma cmom_eq (z : Fin b → ℝ) (l : ℕ) :
     cmom b z l = ∑ m ∈ range (l + 1), (-emom b z 1) ^ (l - m) * emom b z m * l.choose m := by
   have h1 : (∑ k, z k) / b = emom b z 1 := by simp [emom]
   unfold cmom
@@ -55,7 +55,7 @@ lemma cmom_close (hb : 0 < b) (z : Fin b → ℝ) {τ : ℝ} (hτ0 : 0 ≤ τ) (
   have he1' : |emom b z 1| ≤ 1 := he1.trans hτ
   have hsum : cmom b z l - gmom l = (emom b z l - gmom l) +
       ∑ m ∈ range l, (-emom b z 1) ^ (l - m) * emom b z m * l.choose m := by
-    rw [cmom_eq hb, Finset.sum_range_succ]
+    rw [cmom_eq, Finset.sum_range_succ]
     simp
     ring
   rw [hsum]
@@ -84,7 +84,7 @@ lemma cmom_close (hb : 0 < b) (z : Fin b → ℝ) {τ : ℝ} (hτ0 : 0 ≤ τ) (
         ring
 
 /-- The expansion of E_b (x + z_j - mean z)^d in the centred moments. -/
-lemma qemp_eq (hb : 0 < b) (d : ℕ) (x : ℝ) (z : Fin b → ℝ) :
+lemma qemp_eq (d : ℕ) (x : ℝ) (z : Fin b → ℝ) :
     qemp d b x z = ∑ m ∈ range (d + 1), x ^ m * cmom b z (d - m) * d.choose m := by
   unfold qemp cmom
   simp_rw [add_pow]
@@ -97,7 +97,7 @@ lemma qemp_error (hb : 0 < b) {d : ℕ} (hd : 2 ≤ d) (z : Fin b → ℝ) {τ :
     (hclose : ∀ l ≤ d, |cmom b z l - gmom l| ≤ τ * Kc l) {x : ℝ} (hx : 0 ≤ x) :
     |qemp d b x z - Qstar d x| ≤
       τ * ((1 + x) ^ (d - 2) * ∑ m ∈ range (d + 1), d.choose m * Kc (d - m)) := by
-  rw [qemp_eq hb, Qstar_eq, ← Finset.sum_sub_distrib]
+  rw [qemp_eq, Qstar_eq, ← Finset.sum_sub_distrib]
   have hterm (m : ℕ) (hm : m ∈ range (d + 1)) :
       |x ^ m * cmom b z (d - m) * d.choose m - x ^ m * gmom (d - m) * d.choose m| ≤
         τ * ((1 + x) ^ (d - 2) * (d.choose m * Kc (d - m))) := by

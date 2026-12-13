@@ -47,7 +47,7 @@ private lemma rowSumMat_apply (ω : Fin a × Fin b → ℝ) :
   simp only [rowSumMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply,
     firstUse, Fintype.sum_prod_type]
   rw [Finset.sum_eq_single i]
-  · simp only [if_true, one_div, div_eq_mul_inv, Finset.sum_mul, mul_comm, ite_mul, one_mul, zero_mul]
+  · simp only [ite_true, div_eq_mul_inv, mul_comm, one_mul]
     rw [Finset.mul_sum]
     exact Finset.sum_congr rfl fun x _ => mul_comm _ _
   · intro k _ hk
@@ -62,7 +62,7 @@ private lemma rowPerpMat_apply (ω : Fin a × Fin b → ℝ) :
   rw [Finset.sum_ite_eq' Finset.univ q, if_pos (Finset.mem_univ _)]
   congr 1
   rw [Fintype.sum_prod_type, Finset.sum_eq_single q.1]
-  · simp [Finset.sum_div, div_eq_mul_inv, Finset.mul_sum, mul_comm]
+  · simp [div_eq_mul_inv, Finset.mul_sum, mul_comm]
   · intro k _ hk
     simp [hk]
   · simp
@@ -89,8 +89,8 @@ lemma firstUse_law (hb : 0 < b) : (stdG (Fin a × Fin b)).map (firstUse b) = std
     rw [Fintype.sum_prod_type]
     by_cases hij : i = j
     · subst hij
-      simp [Finset.sum_ite_eq, ← sq, hs, hb.ne']
-    · simp [hij, Finset.sum_ite_eq, ite_mul, mul_ite]
+      simp [← sq, hs, hb.ne']
+    · simp [hij, ite_mul, mul_ite]
       exact fun h => absurd h.symm hij
   rw [funext rowSumMat_apply] at h
   exact h
@@ -159,9 +159,9 @@ lemma perp_fiber_law (hb : 0 < b) (ha : 0 < a) (c : Fin a → ℝ) :
       rw [Fintype.sum_prod_type]
       by_cases hjk : j = k
       · subst hjk
-        simp [Finset.sum_ite_eq, ← sq]
+        simp [← sq]
         exact hn
-      · simp [ite_mul, mul_ite, hjk, Finset.sum_ite_eq]
+      · simp [ite_mul, mul_ite, hjk]
         exact fun h => absurd h.symm hjk
     have hfun : (fun (ω : Fin a × Fin b → ℝ) (j : Fin b) => (∑ i, c i * rowPerp b ω (i, j)) / √(a : ℝ)) =
         (fun (z : Fin b → ℝ) (j : Fin b) => √(s / a) * (z j - (∑ k, z k) / b)) ∘

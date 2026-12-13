@@ -13,8 +13,7 @@ namespace TensorEngine.WidthRegion
 section
 variable {v : ℝ → ℝ} {C : ℝ} {p : ℕ}
 
-/-- Averages of v along iid standard coordinates, shifted and scaled, concentrate polynomially around
-    the Gaussian average, with a constant polynomial in 1 + |M| + √V. -/
+/-- Averages of v along shifted and scaled iid coordinates concentrate around the Gaussian average. -/
 lemma iid_fibre_tail (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) (hC : 0 ≤ C)
     {s : ℕ} (hs : 0 < s) {ε : ℝ} (hε : 0 < ε) {n : ℕ} (hn : 0 < n) (M V R : ℝ) (hV : 0 ≤ V)
     (hR : 1 + |M| + √V ≤ R) :
@@ -29,7 +28,9 @@ lemma iid_fibre_tail (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ 
   obtain ⟨hI, hB⟩ := poly_moment_bound hvm hv hC (2 * s) M (√V) (Real.sqrt_nonneg _)
   have hfm : Measurable f := hvm.comp (measurable_const.add (measurable_const.mul measurable_id))
   have hL : MemLp f (2 * (s : ℝ≥0∞)) (gaussianReal 0 1) := by
-    have h2s : (2 * (s : ℝ≥0∞)) = ((2 * s : ℕ) : ℝ≥0∞) := by push_cast; ring
+    have h2s : (2 * (s : ℝ≥0∞)) = ((2 * s : ℕ) : ℝ≥0∞) := by
+      push_cast
+      ring
     rw [h2s]
     refine (integrable_norm_rpow_iff hfm.aestronglyMeasurable (by exact_mod_cast (by omega : 2 * s ≠ 0))
       (ENNReal.natCast_ne_top _)).1 ?_
@@ -120,9 +121,10 @@ lemma lastCoord_tail (n : ℕ) {K₀ : ℝ} (hK₀ : 0 ≤ K₀) (p k : ℕ) {T 
     rw [show G = fun x => K₀ ^ k * (1 + |x|) ^ (p * k) from funext hG]
     exact (Limits.integrable_one_add_abs_pow (p * k) _).const_mul _
   have hint : Integrable (fun z => G (lastCentred n z)) (stdPi (n + 1)) := by
-    have := (integrable_map_measure hGm.aestronglyMeasurable (measurable_lastCentred n).aemeasurable).1
-      (by rw [lastCentred_law]; exact hGint)
-    exact this
+    have hmap : Integrable G ((stdPi (n + 1)).map (lastCentred n)) := by
+      rw [lastCentred_law]
+      exact hGint
+    exact (integrable_map_measure hGm.aestronglyMeasurable (measurable_lastCentred n).aemeasurable).1 hmap
   have hnonneg : 0 ≤ᵐ[stdPi (n + 1)] fun z => G (lastCentred n z) :=
     Filter.Eventually.of_forall fun z => by
       simp only [Pi.zero_apply, G]
@@ -172,15 +174,16 @@ lemma abs_psi_le (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) 
     _ ≤ ∫ t, 2 * C * R ^ p * (1 + |t|) ^ p ∂gaussianReal 0 1 :=
         integral_mono_of_nonneg (Filter.Eventually.of_forall fun t => abs_nonneg _) hint
           (Filter.Eventually.of_forall hpt)
-    _ = _ := by rw [integral_const_mul]; rfl
+    _ = _ := by
+        rw [integral_const_mul]
+        rfl
 
 
 lemma measurable_centredHead (n : ℕ) : Measurable (centredHead n) := by
   unfold centredHead
   fun_prop
 
-/-- The class-b miss probability in a fibre: iid concentration through the √b domination, plus the last
-    coordinate by Markov. -/
+/-- The fibre miss bound: iid concentration through the √b domination plus Markov on the last coordinate. -/
 lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) (hC : 0 ≤ C)
     {s : ℕ} (hs : 0 < s) {ε : ℝ} (hε : 0 < ε) {n : ℕ} (hn : 0 < n) (M V R : ℝ) (hV : 0 ≤ V)
     (hR : 1 + |M| + √V ≤ R) (k : ℕ)
@@ -196,7 +199,9 @@ lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^
   set T : ℝ := ε * ((n : ℝ) + 1) / 4 with hT
   have hR1 : 1 ≤ R := by linarith [abs_nonneg M, Real.sqrt_nonneg V]
   have hR0 : 0 ≤ R := by linarith
-  have hT0 : 0 < T := by rw [hT]; positivity
+  have hT0 : 0 < T := by
+    rw [hT]
+    positivity
   set E' : Set (Fin n → ℝ) := {x | ε / 2 ≤ |(∑ j, v (M + √V * x j)) / n - Ψ|} with hE'
   set EL : Set (Fin (n + 1) → ℝ) := {z | T ≤ (2 * C * R ^ p) * (1 + |lastCentred n z|) ^ p} with hEL
   have hE'm : MeasurableSet E' := by
@@ -319,7 +324,6 @@ lemma fibre_bound (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
     positivity
   rw [← ENNReal.ofReal_mul (Real.sqrt_nonneg _), ← ENNReal.ofReal_add (mul_nonneg (Real.sqrt_nonneg _) hB1) hB2]
   refine ENNReal.ofReal_le_ofReal ?_
-  have hRp : R ^ (p * (2 * (s + 1))) = R ^ (p * (2 * (s + 1))) := rfl
   -- first term
   have hA : √((n : ℝ) + 1) * (((4 * ((s + 1 : ℕ) : ℝ)) ^ (2 * (s + 1)) *
       ((2 * C) ^ (2 * (s + 1)) * R ^ (p * (2 * (s + 1))) * kap (p * (2 * (s + 1))))) /

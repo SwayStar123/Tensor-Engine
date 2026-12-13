@@ -163,8 +163,7 @@ lemma polyBdd_pow (k : ℕ) : PolyBdd (fun x : ℝ => x ^ k) :=
 
 lemma polyBdd_zero : PolyBdd (fun _ : ℝ => (0 : ℝ)) := ⟨measurable_const, 0, 0, fun t => by simp⟩
 
-/-- The width region: tracking of every Borel polynomially bounded test holds at every polynomial rate iff
-    it holds in probability iff log(1 + γ) = o(log ν), where γ = √(a/b) and ν = min(a, b) → ∞. -/
+/-- The width region: polynomial-rate tracking, tracking in probability and log(1 + γ) = o(log ν) coincide. -/
 theorem width_region {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j)
     (hν : Tendsto (fun j => min (a j) (b j)) atTop atTop) :
     List.TFAE [TwoUseFast a b, TwoUseProb a b,
