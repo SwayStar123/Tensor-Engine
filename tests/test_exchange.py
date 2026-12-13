@@ -258,7 +258,7 @@ def test_a_far_clip_nested_in_a_wrapper_keeps_the_statement_by_its_declaration(o
     d = derive_for(pair("contract"), optimizer)
     assert not d.exchange_certificates
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
 
 
 def test_a_clip_two_levels_under_renormalising_wrappers_is_refused():

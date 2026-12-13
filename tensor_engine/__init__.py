@@ -12,7 +12,8 @@ from ._version import __version__
 
 # submodule -> the public names it defines
 _EXPORTS = {
-    "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure"),
+    "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure",
+                    "format_stated"),
     "graph": ("Graph",),
     "objectives": ("CROSS_ENTROPY", "MSE", "Objective"),
     "init_law": ("InitLaw",),

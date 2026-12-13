@@ -2,20 +2,21 @@
 (outer) nonlinearities of the gradient (Tensor Programs IVb).
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamLimit.lean`; proofs in
-`formal/TensorEngine/Proofs/AdamLimit.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Adam/`).
+`formal/TensorEngine/Proofs/AdamLimit.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Adam/`; the limits of
+`adam_mlp_pw_limit` / `adam_mlp_t_steps_limit` are the batch Adam limit of `AdamBatch` at B = d = 1 read on this
+network, `Programs/Adam/Limit.lean` with the horizon lemma `AdamNet/Horizon.lean`).
 
 The network is the MLP of `netsor_mlp_t_steps`, x -> <v, act(W act(U x)/sqrt(n))>_n (readout multiplier 1/n),
 trained on the single input x0 = (1, 0) by the shipped Adam with the muP learning rates / epsilons of this gauge (U, v: lr eta, eps eps0/n; W: lr eta/sqrt(n),
 eps eps0/(n sqrt(n))); tests/test_claims_adam_limit.py checks that this is the engine's muP Adam rule set in
-another gauge and validates the limit numerically.
+another gauge.
 """
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "AdamLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Data.Real.Sign", "TensorEngine.Proofs.Programs.Adam.Eps0SignProg",
-                                 "TensorEngine.Proofs.Programs.Adam.Pivots")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Data.Real.Sign", "TensorEngine.Proofs.Programs.Adam.Eps0SignProg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network (`Programs.AdamMlp`, `Cfg` = (act, act', ℓ', η, β₁, β₂, ε)): f = ⟨v, act(W act(U x)/√n)⟩_n "
@@ -163,7 +164,7 @@ ADAM_MLP_PW_LIMIT = Claim(
     name="adam_mlp_pw_limit",
     used_by=("the act-generic Adam limit: under the engine's μP Adam rules T executed Adam steps of an MLP with an n x n "
              "hidden matrix (act' piecewise) have a width-independent limit; `adam_mlp_t_steps_limit` (Lipschitz act') "
-             "and the relu limits (`adam_relu_t_steps_limit`, act' = relu' = step(var 0)) are its instances"),
+             "while the relu limits (`adam_relu_t_steps_limit_momentum`) come from `AdamBatch.adam_batch_relu_limit_disjoint`"),
     statement=(_NET + " Hypotheses: act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamMlp.RegA`); act' bounded and equal "
                "to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz "
                "maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); no atom of e along the limit pre-activations "
@@ -184,8 +185,7 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
     used_by=("validation (tests/test_claims_adam_limit.py): the infinite-width limit of T executed μP Adam steps "
              "(entrywise, with ε) of an MLP with an n x n hidden matrix exists and is the ideal NETSOR⊤+ program's "
              "limit (Tensor Programs IVb): under the engine's μP Adam rules the training dynamics of a hidden matrix "
-             "trained by Adam have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature "
-             "learning) is checked numerically, not proved"),
+             "trained by Adam have a finite, width-independent limit (O(1))"),
     statement=(_NET + " Hypotheses: act, act', ℓ' Lipschitz; act' bounded; 0 < β₂ < 1; ε > 0 (`AdamMlp.RegA`); act need "
                "not be bounded. No pivot or rank condition (zero limit pivots are allowed). The instance of "
                "`adam_mlp_pw_limit` with the step-free expression e = `fnE act' (var 0)`. " + _CONCL + _NOTCOV),

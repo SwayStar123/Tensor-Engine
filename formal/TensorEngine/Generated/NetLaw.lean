@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NetLaw.lean. -/
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.NetLaw.NormNet
-import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.AdamBatch.ReluLimit
 import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NetLaw.MuonBatch

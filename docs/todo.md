@@ -48,7 +48,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam and NormAdam done, `Programs/Adam` open). One rate
+    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam, NormAdam and `Programs/Adam` limits routed: the Adam MLP is
+    the batch net at B = d = 1 read on K T coordinates, `AdamNet/Horizon.lean`; residual `Programs/Adam` chain,
+    each piece read by a claim outside the limits: `Exist` / `Consistent` (`adam_outer_consistent`, OuterPL over
+    all t, past the horizon), `Pivots` (`adam_transposed_pivots`, `adam_mlp_tanh_logistic`), `Exec` / `Close*` /
+    `IdealPW` / `RowPW` (StableDegree, Eps0), `Eps0*`). One rate
     calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
     - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
       and Theorem B's growth is not polynomial.
@@ -65,7 +69,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
     `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
-    tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
+    tests, no `run_agrees`.
+  - Moment evaluator (stage 2): activation moments, |act|, fn' moments and kurtoses come from `Core/Gauss`
+    enclosures (`abs` / `sign`, growth bounds for exp(-u^2) and 1/sqrt(softplus)). Uncertified reads left: scalar
+    maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
+    premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
+    `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
+    `mehler_tail` is Python; credit as certificate facts.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
@@ -131,7 +141,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the 137 demoted read claims become targets.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
-    instances; kinds' limits derived from `master`. Research plan first.
+    instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
+    `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); not yet
+    called by the engine. Next: emit `law`/`square` op fields, the checker's step-0 forward discharge (relu-homogeneous
+    chains; readout n^-1/2 and `gs=training` backward reads stay out), proof cleanups the review left (`Std.Do`, one
+    forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
@@ -294,7 +308,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
-    `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
+    `Program.derivative` (certified; a jump in a derivative program refuses); `gamma_root` 7 % high (exact via the
     Laplace transform); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
     lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
@@ -441,8 +455,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
   spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
 - **Float decisions not yet certified (findings 2026-11-24 'Float edge cases decided coefficients, crossovers and LP
-  verdicts on master').** Enclose `constants.act_rms` / `act_moment` (unit constants by quadrature); certify
-  `calculus._lifted_crossings` and `precision.rounding.crossings`; build use structures exactly so
+  verdicts on master').** Certify `calculus._lifted_crossings` and `precision.rounding.crossings`; build use structures exactly so
   `USE_TRACE_ROUNDING` goes; round unit-gauge factors once; an exact simplex for the LP's undecided cases.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
@@ -789,17 +802,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,583 s, 6,881 s without the
-  memory budget (8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,337 s, 6,761 s without the
+  memory budget (9,583 s before the grouped-softmax carrier; 8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
   run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
   high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
   and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
   changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
   unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
-  readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`
-  lists the whole R2 prefix, ~200 s, in its setup), claims_positivity, conformance_coverage, routing, disk_cache;
-  grouped-softmax conformance ~1,050 s x 3 (per-seed fx interpretation and fold checks).
+  readers' rows now lack). Grouped-softmax conformance rows: master's times x the paired 1-thread ratio (0.46-0.48)
+  of a carried build's canonical graphs (`validate._Carrier`). Units above 1,200 s and what dominates each (cProfile,
+  loaded box): feature_softmax (#602's LP split); claims_positivity (rule evaluation; fixture `distinct_ops` resolves
+  default assumptions per op key, ~60 % of its fixtures); conformance_coverage (the SOAP planted-rank test, two full
+  width conformance runs, 47 %); routing (solve rule deltas; one 430 s router-exponent test); disk_cache (four
+  determinism tests rebuild the rulecheck corpus 2+ times and replay its 1.2M calls); replica refuted-premise
+  (`base._bases` re-walks the upstream graph per call, ~200k calls, 42 %); `test_damped[1/3]` (the null simulated:
+  a conformance run per damped family and seed set).
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.

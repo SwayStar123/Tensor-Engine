@@ -34,10 +34,10 @@ def _policy(change: str):
 
 
 def _checked(change: str = "none", target=None, forward: bool = True):
-    """``change``'s trace checked against ``target`` (its own model at width 128 by default); ``forward``: whether the
-    trace keeps its recorded forward."""
+    """``change``'s trace checked afresh (no verdict reused: `Traced.passed`) against ``target`` (its own model at width
+    128 by default); ``forward``: whether the trace keeps its recorded forward."""
     traced = _policy(change)
-    traced = traced if forward else replace(traced, forward=None)
+    traced = replace(traced, forward=traced.forward if forward else None)
     return traced.check_forward(Policy(128, change) if target is None else target, SCALE)
 
 

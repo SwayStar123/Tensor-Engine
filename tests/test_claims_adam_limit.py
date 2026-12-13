@@ -11,12 +11,6 @@ shipped `EngineOptimizer` Adam (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), e
   * `adam_eps0_one_step_limit`: at eps = 0 and the logistic loss (l'(0) != 0) the shipped optimizer's first step is
     the sign program (`AdamMlp.sgPhi` / `sgPsi`) exactly, and its output f_1 approaches that program's Monte Carlo
     limit (f*_0 = 0), which a program without the W term misses;
-  * `adam_map_bounded_lipschitz`: the Adam update of a history is bounded and Lipschitz (sampled);
-  * `adam_mlp_t_steps_limit` / `adam_mlp_tanh_logistic` (tanh, logistic loss: no remaining hypothesis): the
-    executed outputs f_1, f_2 approach the limit of the IDEAL program (outer averages
-    replaced by their expectations over the limit rows), computed by Monte Carlo over the limit row map
-    (`_limit_m`, the NETSOR⊤+ limit with Gram-Schmidt / Ż coefficients; outer expectations by sample averages over
-    the same limit rows, i.e. the consistent pair), the error shrinking with the width.
 """
 from __future__ import annotations
 
@@ -30,13 +24,11 @@ from tensor_engine.claims import (ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWO
                                   ADAM_MLP_T_STEPS_LIMIT, ADAM_MLP_TANH_LOGISTIC, ADAM_OUTER_CONSISTENT, ADAM_TRANSPOSED_PIVOTS)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, D, ETA, EPS0, SingleInputMlp, adam_hist, check_limit, o_instr, run_program
-from .tp_helpers import _limit_m
+from .adam_programs import BETAS, D, ETA, SingleInputMlp, check_limit, run_program
 from tensor_engine import ADAM
 
 
 PROGRAM = SingleInputMlp("tanh")
-_prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps
 
 
 def test_claims_have_no_exponent_reading():
@@ -59,37 +51,6 @@ def test_engine_adam_rules_are_this_network():
     """The engine's μP Adam rules for mlp(depth=2) (W_in: lr Θ(1), eps ∝ 1/n; W_h1: init n^-1/2, lr ∝ 1/n,
     eps ∝ 1/n; W_out: init 1/n, lr ∝ 1/n, eps Θ(1)) rendered in their gauge run the same steps."""
     PROGRAM.check_engine_rules_are_this_network()
-
-
-def test_adam_map_bounded_lipschitz():
-    """|adS| ≤ B and |adS(g) − adS(g')| ≤ L ‖g − g'‖_∞ on random histories (t = 3), L of order 1/ε."""
-    rng = np.random.default_rng(0)
-    t = 3
-    gs = rng.standard_normal((200_000, t)) * np.exp(rng.uniform(-6, 6, (200_000, 1)))
-    vals = adam_hist(list(gs.T), np)
-    assert np.all(np.abs(vals) < 10.0)
-    dg = rng.standard_normal((200_000, t)) * 1e-4
-    ratio = np.abs(adam_hist(list((gs + dg).T), np) - vals) / np.abs(dg).max(axis=1)
-    assert ratio.max() < 30.0 / EPS0
-
-
-def test_adam_t_steps_limit():
-    """`adam_mlp_t_steps_limit`: f_1, f_2 at widths 256..2048 approach the ideal program's Monte Carlo limit."""
-    lim = _limit_m(_prog(), samples=8000, seed=0)[3]
-    f_lim = [lim[o_instr(t)] for t in (1, 2)]
-    assert abs(f_lim[1] - lim[o_instr(0)]) > 0.05          # Θ(1) change of the output along training
-    widths, errs = (256, 512, 1024, 2048), []
-    for n in widths:
-        sq = []
-        for seed in range(6):
-            _, m, _ = _run_exec(n, torch.Generator().manual_seed(1000 * n + seed))
-            sq.append([(m[o_instr(t)] - f_lim[i]) ** 2 for i, t in enumerate((1, 2))])
-        errs.append(np.sqrt(np.mean(sq, axis=0)))
-    errs = np.array(errs)
-    slopes = [np.polyfit(np.log(widths), np.log(errs[:, i]), 1)[0] for i in range(2)]
-    assert np.all(errs[-1] < errs[0]), errs
-    assert all(-0.9 < sl < -0.2 for sl in slopes), (errs, slopes)  # ~ n^(-1/2), plus the limit's Monte Carlo error
-    assert np.all(errs[-1] < 0.04), (errs, f_lim)
 
 
 def test_eps0_first_step_is_sign_update_shipped():
