@@ -902,6 +902,7 @@ formal/TensorEngine/Proofs/AttnCond/Contract.lean
 formal/TensorEngine/Proofs/AttnCond/Gaussian.lean
 formal/TensorEngine/Proofs/AttnCond/Norm.lean
 formal/TensorEngine/Proofs/AttnCond/Rope.lean
+formal/TensorEngine/Proofs/Average.lean
 formal/TensorEngine/Proofs/BPLikePlus.lean
 formal/TensorEngine/Proofs/BatchLimit.lean
 formal/TensorEngine/Proofs/BatchLimit/Congr.lean

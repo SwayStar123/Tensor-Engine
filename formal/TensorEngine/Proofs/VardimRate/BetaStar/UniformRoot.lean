@@ -138,7 +138,7 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
     let z := P.gaussianRow n x c
     have hgap : 0 ≤ θ.gap ψ := le_trans (norm_nonneg _) (le_max_left _ _)
     have hs : |(∑ i, F θ (z i))/m-(∑ i, F ψ (z i))/m| ≤ H.lip*θ.gap ψ*M := by
-      refine (abs_avg_sub_avg_le _ _).trans ?_
+      refine (abs_avg_sub_le (fun _ => le_rfl)).trans ?_
       refine (div_le_div_of_nonneg_right (sum_le_sum fun i _ => H.difference θ ψ hθ hψ (z i)) hm.le).trans ?_
       rw [← mul_sum,mul_div_assoc]
       exact mul_le_mul_of_nonneg_left hx' (mul_nonneg H.lip_nonneg hgap)

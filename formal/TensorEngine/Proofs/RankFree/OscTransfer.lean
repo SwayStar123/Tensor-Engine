@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.RankFree.BadRows
-import TensorEngine.Proofs.StableDegree.Transfer
 
 open MeasureTheory Finset Filter Topology
 open scoped ENNReal Classical
@@ -240,7 +239,7 @@ lemma transfer_readout (mode : Mode) (S : Set ℕ) {k d : ℕ} (hk : k ≤ K)
   have hd : Conv mode.rate (fun n W => avg (X n W) - avg (Y n W)) 0 :=
     mode.cv_iff.mpr fun q =>
       Rate.CvI.zero_of_abs_le mode.rateIdeal (mode.cv_iff.mp hclose q) fun n W =>
-        StableDeg.abs_avg_sub_le (X n W) (Y n W) (fun i => |X n W i - Y n W i|) (fun _ => le_rfl)
+        abs_avg_sub_le fun _ => le_rfl
   exact ((mode.cv_add hd (hy.of_subset mode.of_fast)).congr
     (fun _ _ => sub_add_cancel _ _)).congr_lim (zero_add _)
 
