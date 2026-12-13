@@ -711,7 +711,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   on the weights (`claims/update_actions.py`): `ActionsField` = `LinLayer.Claims.actions`, concluded by
   `actions_of_adam` / `_adam_cs` / `_adam_const` / `_lion` / `_muon` / `_sgd` / `_sign_coherent`; the executed
   `Ops.orthogonalise` has operator norm ≤ 1.21 for every input (`muon_operator_norm`); Adam's direction bound
-  (`step_bound` (i), sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
+  (`step_bound` (h), sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
   (`sign_row_action`, `sign_gaussian_model`); `update_gains_cover`. Witnesses (one real Adam / Newton–Schulz step, sizes
   ⌈N⌉) on a growing ray. Not covered: weight decay, retraction, per-group lr rescaling, duration-scaled betas; SGD needs
   an a.s. gradient-scale bound; sign coherence for positions > 1 is a hypothesis (engine finding 6; round 6 meets it with equality in a Gaussian positions model, L2 update response)

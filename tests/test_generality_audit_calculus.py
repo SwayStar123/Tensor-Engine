@@ -37,8 +37,8 @@ def _state_tensors(state):
 
 def _executed_state(descriptor, transform, manifold=None, grad_scale=1.0):
     """The tensors in the EngineOptimizer state after one step on a fixed gradient times ``grad_scale``; ``descriptor``
-    executes ``transform`` (and ``manifold``)."""
-    group = {"optimizer": descriptor, "transform": transform, "betas": (0.9, 0.99), "eps": 1e-8, "lr": 1e-3}
+    executes ``transform`` (and ``manifold``), at betas every executed step accepts (AdEMAMix's: beta2 > beta3^2)."""
+    group = {"optimizer": descriptor, "transform": transform, "betas": (0.9, 0.9999), "eps": 1e-8, "lr": 1e-3}
     if manifold is not None:
         group |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
     generator = torch.Generator().manual_seed(0)

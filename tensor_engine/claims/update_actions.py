@@ -128,7 +128,7 @@ ADAM_CLOCK_BOUND = Claim(
                "1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and "
                "with per-step betas a mirror of `Elementwise.execute` checked only in Python "
                "(tests/test_moving_beta_bound.py). (a) If every step has 0 <= a_i < 1, 0 < b_i < 1 and (1 - a_i)^2 <= "
-               "C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`step_bound` (i)) "
+               "C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`step_bound` (h)) "
                "is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/"
                "((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j. (c) a^2 < b: |step| <= sqrt K, K = (1 - a)^2 b/((1 - b)(b "
                "- a^2)), sharp; b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/"
@@ -190,11 +190,8 @@ STEP_BOUND = Claim(
                "(e) a support failure (a_k != 0, b_k = 0, eps > 0) or a diverging S (b_k >= 0, eps >= 0) gives "
                "unbounded steps, the witnesses of the refusals; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias "
                "correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have "
-               "sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) one clock: "
-               "an EMA denominator gamma s (1 - gamma s)^k and a numerator with L head coefficients eta_k s and a tail "
-               "sum_j sigma_j s (1 - alpha_j s)^k (2 alpha_j - gamma - alpha_j^2 > 0) have S at most its value at "
-               "s = 1 plus m times the tail sums, uniformly over s in (0, 1]; (i) Adam's instance: `Rules.Actions.adamDir` "
-               "is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; (j) per-step "
+               "sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) Adam's instance: `Rules.Actions.adamDir` "
+               "is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; (i) per-step "
                "factors c_t, e_t in [m, M] (0 < m, 1 <= M; bias corrections) on the numerator and on sqrt V keep an "
                "unbounded step c_t N / (e_t sqrt V + eps) unbounded when N / (sqrt V + eps) is, so (e)'s refusals "
                "cover the corrected step. Not covered: "
@@ -230,12 +227,6 @@ STEP_BOUND = Claim(
 (∀ (t : ℕ) (a₁ a₂ b : ℕ → ℝ) (α : ℝ), (∀ k < t, 0 < b k) → 0 ≤ α →
   Real.sqrt (∑ k ∈ Finset.range t, (a₁ k + α * a₂ k) ^ 2 / b k)
     ≤ Real.sqrt (∑ k ∈ Finset.range t, a₁ k ^ 2 / b k) + α * Real.sqrt (∑ k ∈ Finset.range t, a₂ k ^ 2 / b k)) ∧
-(∀ (L m : ℕ) (η : ℕ → ℝ) (σ α : Fin m → ℝ) (γ s : ℝ), 1 ≤ L → 0 < γ → γ < 1 → 0 < s → s ≤ 1 →
-  (∀ j, 0 < 2 * α j - γ - α j ^ 2) → ∀ t : ℕ,
-  ∑ k ∈ Finset.range t,
-      (if k < L then η k * s else ∑ j, σ j * s * (1 - α j * s) ^ k) ^ 2 / (γ * s * (1 - γ * s) ^ k)
-    ≤ ∑ k ∈ Finset.range L, η k ^ 2 / (γ * (1 - γ) ^ k)
-      + (m : ℝ) * ∑ j, σ j ^ 2 / (γ * (1 - γ) ^ (L - 1) * (2 * α j - γ - α j ^ 2))) ∧
 (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
   Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
 (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
@@ -330,14 +321,14 @@ ADAM_ACTIONS = Claim(
                "mu and gr (the learning rate times the O(1) entry bound); n^2 has the scale of the gains gs. Conclusion: "
                "the `actions` field holds with Gq = n^2, qmu = (ηm adamBound)^2, qG = T^2 qmu (T = max(1, t - 1) the "
                "number of past steps), Ka = 1, for ANY input and changes: the entries of the step are bounded by "
-               "ηm adamBound (the uniform majorant of `step_bound` (f), (i); claims.ADAM_STEP_BOUND), so ms(kf dW u) <= kf^2 qmu n^2 ms(u) "
+               "ηm adamBound (the uniform majorant of `step_bound` (f), (h); claims.ADAM_STEP_BOUND), so ms(kf dW u) <= kf^2 qmu n^2 ms(u) "
                "(`bounded_matrix_action`). This is the engine's 'aligned' gain; the engine's 'sign' gain n^2/P + n is "
                "smaller for P > 1 positions and is NOT implied (it needs `sign_coherent_actions`' hypotheses). Several "
                "test graphs grow the positions (deep_modern_tied_pos of the behaviour dump, run with Adam; the *_pos "
                "models of tests/test_rulecheck_differential.py, test_param_geometry.py, test_claims_positivity.py; "
                "test_coherence.py, test_primitives.py): on those Adam's sign gain needs `sign_coherent_actions`' "
                "hypotheses, which are not derived for trained networks. "
-               "Also with the Cauchy-Schwarz constant (`step_bound` (a), (i)): cB = Sum_{s <= t} S_s (a sum over the steps, not the sharp per-step constant) in place of adamBound "
+               "Also with the Cauchy-Schwarz constant (`step_bound` (a), (h)): cB = Sum_{s <= t} S_s (a sum over the steps, not the sharp per-step constant) in place of adamBound "
                "(any 0 <= b1 < 1, 0 < b2 < 1), the same conclusion; and Lion / sign descent (u_s = `lionDir`, entries <= 1): "
                "the same conclusion with qmu = ηm^2. Non-vacuity on a growing ray: `Rules.Actions.Witness.actions_of_adam_witness` "
                "instantiates every hypothesis (fan-in = fan-out = ceil(N) with `SizeTheta` along the axis width, the engine's "

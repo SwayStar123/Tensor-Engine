@@ -3331,18 +3331,20 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
             if not r.holds(betas):
                 raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
                                  f"{r} (a step reading {transform.name} rests on holds only there)")
+    if not all(0 <= b < 1 for b in betas):
+        return      # the range is the beta-domain claims' (above); the core decides at betas in [0, 1)
     for numerator, denominator in transform.step_bounds(Gaps.betas()):
         bound = core.step_bound(tuple(betas), numerator, denominator)
-        if bound.verdict == "unsupported":      # undecided: the step's stated bound carries it
+        if bound.verdict == "unsupported":
             witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (one gradient there)"
         elif bound.verdict == "growing":
             r, rho = bound.ratios
             witness = (f"a numerator ratio {float(r):.6g} with r^2 >= the second moment's {float(rho):.6g} (the "  # boundary: float — witness message text
                        "gradient a_k / b_k at lag k)")
         else:
-            continue
+            continue        # bounded, or undecided: the step's stated bound carries it
         raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
-                         f"run (claim {STEP_BOUND.name} (e), carried to a bias-corrected step by (j)): {witness}")
+                         f"run (claim {STEP_BOUND.name} (e), carried to a bias-corrected step by (i)): {witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

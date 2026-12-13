@@ -773,8 +773,9 @@ BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
 
 
 def _unbounded_step(transform, betas):
-    """Whether the core proves one of the transform's step-bound pairs unbounded over the run at ``betas``."""
-    return any(core.step_bound(betas, *pair).verdict in ("growing", "unsupported")
+    """Whether the core proves one of the transform's step-bound pairs unbounded over the run at ``betas`` (it decides
+    in [0, 1))."""
+    return all(0 <= b < 1 for b in betas) and any(core.step_bound(betas, *pair).verdict in ("growing", "unsupported")
                for pair in transform.step_bounds(Gaps.betas()))
 
 

@@ -1,6 +1,6 @@
 /- Claim `step_bound` (claims.STEP_BOUND): a step dividing a linear filter of the gradients by a power of a running
    second moment is bounded by the Cauchy-Schwarz constant sqrt(Σ a_k²/b_k), sharply, and the eps placements, Hölder,
-   the refusal's witnesses, monotonicity, Minkowski and the one-clock uniformity follow. -/
+   the refusal's witnesses, monotonicity, Minkowski and the bias-corrected witnesses follow. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Algebra.Order.Field.GeomSum
 import Mathlib.Analysis.MeanInequalities
@@ -165,7 +165,7 @@ theorem step_unbounded_sum {a b : ℕ → ℝ} {ε : ℝ} (hb : ∀ k, 0 ≤ b k
     nlinarith
   exact lt_of_le_of_lt (by linarith [le_abs_self M]) (this.trans_le (le_abs_self _))
 
-/-- (j) per-step factors in [m, M] on the numerator and the root second moment keep an unbounded step unbounded. -/
+/-- (i) per-step factors in [m, M] on the numerator and the root second moment keep an unbounded step unbounded. -/
 theorem step_unbounded_scaled {a b c e : ℕ → ℝ} {m M ε : ℝ} (hm : 0 < m) (hM : 1 ≤ M) (hε : 0 ≤ ε)
     (hc : ∀ t, m ≤ c t ∧ c t ≤ M) (he : ∀ t, m ≤ e t ∧ e t ≤ M)
     (hS : ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
@@ -238,106 +238,5 @@ theorem sqrt_stepSum_add_le {t : ℕ} {a₁ a₂ b : ℕ → ℝ} {α : ℝ} (hb
     ring
   rw [sum_congr rfl h1, sum_congr rfl (key a₁), sum_congr rfl (key a₂)]
   exact sqrt_sum_sq_add_le _ (fun k => a₁ k / Real.sqrt (b k)) (fun k => a₂ k / Real.sqrt (b k)) hα
-
-/-- One geometric tail of the clock bound: the ratio `r = (1 - αs)²/(1 - γs)` is below 1 and the tail from `n + 1`
-    is at most its value at `s = 1`. -/
-theorem clock_tail {σ α γ s : ℝ} {n : ℕ} (t : ℕ) (hγ0 : 0 < γ) (hγ1 : γ < 1) (hs0 : 0 < s) (hs1 : s ≤ 1)
-    (hα : 0 < 2 * α - γ - α ^ 2) :
-    ∑ k ∈ Ico (n + 1) t, σ ^ 2 * s / γ * ((1 - α * s) ^ 2 / (1 - γ * s)) ^ k
-      ≤ σ ^ 2 / (γ * (1 - γ) ^ n * (2 * α - γ - α ^ 2)) := by
-  have hg : 0 < 1 - γ := by linarith
-  have hD : 0 < 1 - γ * s := by nlinarith
-  have hα0 : 0 < α := by nlinarith [sq_nonneg α]
-  have hα2 : α < 2 := by nlinarith
-  have hE : 2 * α - γ - α ^ 2 ≤ 2 * α - γ - α ^ 2 * s := by
-    nlinarith [mul_nonneg (sq_nonneg α) (sub_nonneg.2 hs1)]
-  have hE0 : 0 < 2 * α - γ - α ^ 2 * s := hα.trans_le hE
-  have hq : (1 - α * s) ^ 2 ≤ 1 := by
-    have h1 : 0 < α * s := mul_pos hα0 hs0
-    have h2 : α * s < 2 := lt_of_le_of_lt (mul_le_of_le_one_right hα0.le hs1) hα2
-    nlinarith [mul_pos h1 (sub_pos.2 h2)]
-  have hDne := hD.ne'
-  have h1r : 1 - (1 - α * s) ^ 2 / (1 - γ * s) = s * (2 * α - γ - α ^ 2 * s) / (1 - γ * s) := by
-    rw [eq_div_iff hDne, sub_mul, div_mul_cancel₀ _ hDne]
-    ring
-  have hr1 : (1 - α * s) ^ 2 / (1 - γ * s) < 1 := by
-    have : 0 < 1 - (1 - α * s) ^ 2 / (1 - γ * s) := by rw [h1r]; positivity
-    linarith
-  rw [← mul_sum]
-  refine (mul_le_mul_of_nonneg_left (geom_sum_Ico_le_of_lt_one (by positivity) hr1) (by positivity)).trans ?_
-  rw [h1r, div_pow]
-  have e : σ ^ 2 * s / γ * (((1 - α * s) ^ 2) ^ (n + 1) / (1 - γ * s) ^ (n + 1)
-        / (s * (2 * α - γ - α ^ 2 * s) / (1 - γ * s)))
-      = σ ^ 2 * ((1 - α * s) ^ 2) ^ (n + 1) / (γ * (1 - γ * s) ^ n * (2 * α - γ - α ^ 2 * s)) := by
-    have := hγ0.ne'
-    have := hs0.ne'
-    have := hE0.ne'
-    generalize 1 - α * s = u
-    generalize 2 * α - γ - α ^ 2 * s = E
-    generalize 1 - γ * s = D at hDne
-    field_simp
-    ring
-  rw [e]
-  refine div_le_div₀ (sq_nonneg σ) (mul_le_of_le_one_right (sq_nonneg σ) (pow_le_one₀ (sq_nonneg _) hq))
-    (by positivity) ?_
-  exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hg.le (by nlinarith) n) hγ0.le) hE hα.le
-    (mul_pos hγ0 (pow_pos hD n)).le
-
-/-- (h) one clock: the EMA denominator `γs(1-γs)^k` against numerators with `L` heads and a vanishing tail. -/
-theorem clock_bound {L m : ℕ} {η : ℕ → ℝ} {σ α : Fin m → ℝ} {γ s : ℝ} (hL : 1 ≤ L) (hγ0 : 0 < γ) (hγ1 : γ < 1)
-    (hs0 : 0 < s) (hs1 : s ≤ 1) (hα : ∀ j, 0 < 2 * α j - γ - α j ^ 2) (t : ℕ) :
-    ∑ k ∈ range t,
-        (if k < L then η k * s else ∑ j, σ j * s * (1 - α j * s) ^ k) ^ 2 / (γ * s * (1 - γ * s) ^ k)
-      ≤ ∑ k ∈ range L, η k ^ 2 / (γ * (1 - γ) ^ k)
-        + (m : ℝ) * ∑ j, σ j ^ 2 / (γ * (1 - γ) ^ (L - 1) * (2 * α j - γ - α j ^ 2)) := by
-  obtain ⟨n, rfl⟩ : ∃ n, L = n + 1 := ⟨L - 1, by omega⟩
-  have hg : 0 < 1 - γ := by linarith
-  have hD : 0 < 1 - γ * s := by nlinarith
-  have hpt : ∀ k, (if k < n + 1 then η k * s else ∑ j, σ j * s * (1 - α j * s) ^ k) ^ 2 / (γ * s * (1 - γ * s) ^ k)
-      ≤ (if k < n + 1 then η k ^ 2 / (γ * (1 - γ) ^ k) else 0)
-        + (if n + 1 ≤ k then (m : ℝ) * ∑ j, σ j ^ 2 * s / γ * ((1 - α j * s) ^ 2 / (1 - γ * s)) ^ k else 0) := by
-    intro k
-    have hden : 0 < γ * s * (1 - γ * s) ^ k := by positivity
-    by_cases hk : k < n + 1
-    · have hk' : ¬ n + 1 ≤ k := by omega
-      simp only [hk, hk', ↓reduceIte, add_zero]
-      calc (η k * s) ^ 2 / (γ * s * (1 - γ * s) ^ k) = η k ^ 2 * s / (γ * (1 - γ * s) ^ k) := by
-            field_simp
-        _ ≤ η k ^ 2 / (γ * (1 - γ) ^ k) :=
-            div_le_div₀ (sq_nonneg _) (by nlinarith [sq_nonneg (η k)]) (by positivity)
-              (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hg.le (by nlinarith) k) hγ0.le)
-    · have hk' : n + 1 ≤ k := by omega
-      simp only [hk, hk', ↓reduceIte, zero_add]
-      have hcs : (∑ j, σ j * s * (1 - α j * s) ^ k) ^ 2 ≤ m * ∑ j, (σ j * s * (1 - α j * s) ^ k) ^ 2 := by
-        simpa using sq_sum_le_card_mul_sum_sq (s := (univ : Finset (Fin m)))
-          (f := fun j => σ j * s * (1 - α j * s) ^ k)
-      calc (∑ j, σ j * s * (1 - α j * s) ^ k) ^ 2 / (γ * s * (1 - γ * s) ^ k)
-          ≤ m * ∑ j, (σ j * s * (1 - α j * s) ^ k) ^ 2 / (γ * s * (1 - γ * s) ^ k) :=
-            (div_le_div_of_nonneg_right hcs hden.le).trans_eq (by rw [mul_div_assoc, sum_div])
-        _ = _ := by
-            congr 1
-            refine sum_congr rfl fun j _ => ?_
-            have := hD.ne'
-            rw [div_pow]
-            generalize 1 - α j * s = u
-            field_simp
-            ring
-  have hA : ∑ k ∈ range t, (if k < n + 1 then η k ^ 2 / (γ * (1 - γ) ^ k) else 0)
-      ≤ ∑ k ∈ range (n + 1), η k ^ 2 / (γ * (1 - γ) ^ k) := by
-    rw [← sum_filter]
-    exact sum_le_sum_of_subset_of_nonneg (fun k hk => by simp_all) fun k _ _ => by positivity
-  have hB : ∑ k ∈ range t, (if n + 1 ≤ k then (m : ℝ) * ∑ j, σ j ^ 2 * s / γ * ((1 - α j * s) ^ 2 / (1 - γ * s)) ^ k
-      else 0) ≤ m * ∑ j, σ j ^ 2 / (γ * (1 - γ) ^ n * (2 * α j - γ - α j ^ 2)) := by
-    have hI : (range t).filter (fun k => n + 1 ≤ k) = Ico (n + 1) t := by
-      ext k
-      simp only [mem_filter, mem_range, mem_Ico]
-      omega
-    rw [← sum_filter, hI, ← mul_sum, sum_comm]
-    exact mul_le_mul_of_nonneg_left (sum_le_sum fun j _ => clock_tail t hγ0 hγ1 hs0 hs1 (hα j))
-      (Nat.cast_nonneg m)
-  rw [Nat.add_sub_cancel]
-  refine (sum_le_sum fun k _ => hpt k).trans ?_
-  rw [sum_add_distrib]
-  exact add_le_add hA hB
 
 end TensorEngine.Rules.Actions
