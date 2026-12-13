@@ -26,6 +26,7 @@ lemma matrix_rate_of_resampled {q : StagePolicy L} (h : Valid P p q K) (hk : k â
   refine (rateClosed_profile F).mono (fun n => ?_) hRare
   rw [â† Measure.map_apply (measurable_window_run (v := v) hB hk n) (hEm n),padded_resampled_law (v := v) h hk n,
     Measure.map_apply (measurable_window_resampled (v := v) hB hk n) (hEm n)]
+  exact le_rfl
 
 /-- A reference positive pivot makes the corresponding finite-width zero
     regression unlikely on the reference restricted event. -/

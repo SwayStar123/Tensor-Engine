@@ -39,7 +39,7 @@ lemma all_finset {ι : Type} (s : Finset ι) {P : ι → ∀ z, (Fin (A.N z) →
     (h : ∀ i ∈ s, Typical A H k (P i)) : Typical A H k (fun z e => ∀ i ∈ s, P i z e) := by
   apply (rateClosed_cheap A H).subset _ ((rateClosed_cheap A H).biUnion s
     (A := fun i z => {e | ¬ P i z e}) h)
-  exact fun _ _ he => Set.mem_iUnion₂.2 (by simpa only [not_forall,Classical.not_imp] using he)
+  exact fun _ _ he => Set.mem_iUnion₂.2 (by simpa only [Set.mem_ofPred_eq, not_forall, Classical.not_imp] using he)
 
 lemma measurable (hp : Typical A H k P) :
     ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ),

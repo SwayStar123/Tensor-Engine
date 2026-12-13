@@ -184,6 +184,7 @@ lemma rankfree_coupling_tails {c : C} {f : Row K × Row L → ℝ}
   have hav := coupled_average h hSc hl le_rfl (hRows K le_rfl) c (P.parameters v · K) hT h.2.2.2
   have hI := rateClosed_profile F
   intro ε hε
-  exact hI.subset (fun _ _ hw => hw.2) (hI.union (hav.congr_lim hMean ε hε) (hT ε hε))
+  apply hI.subset _ (hI.union (hav.congr_lim hMean ε hε) (hT ε hε))
+  exact fun _ _ hw => hw.2
 
 end TensorEngine.BorelFeedback.VarDim
