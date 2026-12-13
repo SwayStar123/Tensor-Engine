@@ -531,9 +531,10 @@ class Claim:
     terms. ``terms_kind``: required of such a claim (`TERMS_KINDS`): "identity" (the output's ``power``-th power is a
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
-    statement alone is weaker (a condition of an exact credit only). ``power``, ``term_constants``: how the terms add
-    (None: constants not derived); a template's ``{t<i>}`` is term i's constant, so a Lean statement that fixes them
-    reads them from here.
+    statement alone is weaker; it conditions an exact credit only, so a one-sided claim's Lean statement must prove
+    its side without it (anything that side needs is ``regime`` or ``conditional_on``). ``power``,
+    ``term_constants``: how the terms add (None: constants not derived); a template's ``{t<i>}`` is term i's constant,
+    so a Lean statement that fixes them reads them from here.
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is

@@ -163,7 +163,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
     carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
     names); retire `credit.BRIDGES` / `Rule.verification`'s separate "conditional" kind for the core's verdict. No
-    credit target is left (`tools/cert_whatif.py`).
+    credit target is left (`tools/cert_whatif.py`). `propagation_split`'s reading rests on two things no row checks:
+    its share (`provenance.derive_propagation`, uncertified) and E ms(z) where Lean bounds it on the operator-norm
+    event plus that event's tail.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on

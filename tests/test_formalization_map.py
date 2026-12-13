@@ -291,11 +291,11 @@ def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_
 
 def test_a_claim_resting_on_a_stated_is_conditional():
     """`stated_conditions` from the `Stated` calls: no evidence discharges; claims it ``references`` (not checked to
-    cover the use), ``irreducible`` or a ``check`` leave the claims they name (and a regime) conditional."""
+    cover the use), ``irreducible`` or a ``check`` leave the claims they name conditional; a regime does too
+    (`lean_credit.own_conditions`)."""
     import ast
     from dataclasses import replace
     from types import SimpleNamespace
-    from tensor_engine.assumptions import Stated
     from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
     visitor = fm._StatedCalls("m", {})
     visitor.visit(ast.parse('''
@@ -303,14 +303,9 @@ A = Stated("referenced", "s", consequence=("c_referenced",), references=("p",))
 B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible=supplied(source, x))
 D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
 '''))
-    fakes = [SimpleNamespace(name=n, regime=None, identity_under=None)
-             for n in ("c_referenced", "c_irreducible", "c_checked")]
-    fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s"), identity_under=None),
-              SimpleNamespace(name="r_referenced", regime=Stated("referenced regime", "s", references=("p",)),
-                              identity_under=None)]
+    fakes = [SimpleNamespace(name=n) for n in ("c_referenced", "c_irreducible", "c_checked")]
     assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
-        "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",),
-        "r_open": ("open regime",), "r_referenced": ("referenced regime",)}
+        "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",)}
     # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name

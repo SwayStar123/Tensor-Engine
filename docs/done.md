@@ -2765,5 +2765,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
-  (`claims/lean_credit.py`): a one-sided claim's Lean statement is the weaker one, and `propagation_split_identity_holds`
-  bounds above for any built part. Strict 11 → 15 (mlp 9 of 9, lookup_mlp 6 of 6); no credit target left.
+  (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
+  its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
+  of 9, lookup_mlp 6 of 6); no credit target left.
