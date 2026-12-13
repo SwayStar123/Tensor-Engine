@@ -127,7 +127,9 @@ lemma resGen_last_eq {k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
     · rw [Function.update_of_ne hs.ne']
       funext i
       simp [colOf, not_lt.2 (Nat.succ_le_of_lt hs), not_lt.2 hs.le]
-  rw [resGen_succ, Fin.snoc_last, newCoord_answer_split, hupd, answer_at mat tr X le_rfl, hcol]
+  rw [resGen_succ]
+  beta_reduce
+  rw [Fin.snoc_last, newCoord_answer_split, hupd, answer_at mat tr X le_rfl, hcol]
   split_ifs <;> simp
 
 end TensorEngine.BorelFeedback
