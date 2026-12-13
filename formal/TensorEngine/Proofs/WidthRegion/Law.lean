@@ -122,6 +122,7 @@ private lemma perp_sum (c : Fin a → ℝ) (ω : Fin a × Fin b → ℝ) (j : Fi
   rw [Finset.sum_comm, Finset.sum_div]
   refine Finset.sum_congr rfl fun k _ => ?_
   rw [Finset.sum_div]
+  trace_state
   sorry
 
 end TensorEngine.WidthRegion
