@@ -78,7 +78,7 @@ lemma badRate_withInput {k : ℕ}
   have h : (fun n => matsLaw M n ((P.withInput φ').run n k ⁻¹' B n)) =
       fun n => matsLaw M n (P.run n k ⁻¹' B n) := by
     funext n
-    refine measure_congr (Filter.eventuallyEq_set.2 ?_)
+    refine measure_congr (Filter.eventuallyEqSet_iff.2 ?_)
     filter_upwards [hrun n] with W hW
     simp only [Set.mem_preimage, hW]
   rw [h]
@@ -101,6 +101,12 @@ lemma scalarRate_withInput {k : ℕ}
   simp only [ScalarRate, hpop, evalScalars_withInput]
   exact forall₂_congr fun _ _ => badRate_withInput hrun _
 
+lemma ae_run_withInput {Ω : Type*} [MeasurableSpace Ω] {k : ℕ}
+    (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
+    (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ) (hW : Coupled μ W) :
+    ∀ᵐ w ∂μ, ∀ n, (P.withInput φ').run n k (W n w) = P.run n k (W n w) :=
+  ae_all_iff.2 fun n => ae_of_ae_map (hW.1 n).aemeasurable (by rw [hW.2 n]; exact hrun n)
+
 lemma asLimit_withInput {k : ℕ}
     (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
     (hpop : (P.withInput φ').pop k = P.pop k) (F : Row k × Row L → ℝ) :
@@ -108,16 +114,13 @@ lemma asLimit_withInput {k : ℕ}
   have hc : (P.withInput φ').center F = P.center F := by simp only [Program.center, hpop]
   have hs (n : ℕ) (G : Fin n → Row k) : (P.withInput φ').stat F G = P.stat F G := by
     simp only [Program.stat, evalScalars_withInput]
-  have key {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ)
-      (hW : Coupled μ W) : ∀ᵐ w ∂μ, ∀ n, (P.withInput φ').run n k (W n w) = P.run n k (W n w) :=
-    ae_all_iff.2 fun n => ae_of_ae_map (hW.1 n).aemeasurable (by rw [hW.2 n]; exact hrun n)
   simp only [ASLimit, hc, hs, hpop, evalScalars_withInput]
   constructor
   · intro h Ω _ μ W hW
-    filter_upwards [h μ W hW, key μ W hW] with w hw hk
+    filter_upwards [h μ W hW, ae_run_withInput hrun μ W hW] with w hw hk
     simpa only [hk] using hw
   · intro h Ω _ μ W hW
-    filter_upwards [h μ W hW, key μ W hW] with w hw hk
+    filter_upwards [h μ W hW, ae_run_withInput hrun μ W hW] with w hw hk
     simpa only [hk] using hw
 
 end TensorEngine.BorelFeedback
