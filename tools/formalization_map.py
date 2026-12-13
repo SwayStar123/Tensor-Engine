@@ -341,7 +341,13 @@ ASSUMPTION_DISPOSITIONS = {
     "crossover path mix": ("gate modelling assumption, not proved — a tied or cyclic row's RMS^2 is read as a series in "
                            "the dropped-term ratio within its radius, to the order the widths identify; the path Gram "
                            "matrix is not derived (gpt-6-pro P18, unverified)"),
-    "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
+    "unit crossover constant": ("modelling premise, not proved — a floored divisor's crossover with undetermined "
+                                "term constants is located with them at 1, and that location decides at which sizes "
+                                "the coefficients its rows feed are emitted"),
+    "diagnostic crossover constant": ("diagnostic convention, not proved — a crossover's terms with no fixed "
+                                      "constants are read equal where their exponent readings are (counts at base, "
+                                      "other arguments at 1); it locates where an exponent is measurable, not the "
+                                      "exponent"),
     "diluted reads do not saturate": ("conditional modelling assumption, not proved — a sum read CLT only because an "
                                       "operand reads the shared source through a fixed number of growing sums takes "
                                       "the functions between those sums and the product as neither saturating nor "
@@ -372,6 +378,8 @@ ASSUMPTION_DISPOSITIONS = {
     "decay box": "proved bound, stated reading — the box itself is `claims.DECAY_BOX`; stated is what it caps (a "
     "step share below 1 under the horizon reading) and that past the remnant the radius carries lr's exponent only for "
     "a stationary gradient above eps",
+    "decay edge at unit sizes": "modelling premise, not proved — ||W_0|| and U read equal in base units place the "
+    "edge between the horizon and fixed-point readings, which picks the decay exponent",
     "decay fixed point": "user-declared premise (`DecayRun.coherent`), not proved — the learned part is a coherent "
     "mean step over the decay's memory, so the fixed-point reading holds its box",
     "decay horizon": "default reading, not proved — a group whose step share is below 1 keeps one horizon c = lr wd at "
@@ -999,11 +1007,11 @@ ASSUMPTION_DISPOSITIONS = {
     "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
                                                   "not sufficient criterion (`provenance.copy_common`) reads a sum "
                                                   "over copies as coherent; the common part's size is not derived"),
-    "common part of depth copies at " + PREFIX_MARK: ("conditional modelling assumption, an upper bound — a depth-tied "
+    "common part of depth copies": ("conditional modelling assumption, an upper bound — a depth-tied "
                                                       "parameter's L gradient contributions read coherent once a draw "
                                                       "their mean zero rests on trains (`provenance.depth_copy_sums`); "
                                                       "the common part's size is not derived"),
-    "identical depth copies at " + PREFIX_MARK: ("conditional modelling assumption — a depth-tied parameter's L "
+    "identical depth copies": ("conditional modelling assumption — a depth-tied parameter's L "
                                                  "gradient contributions are identical (`roles.tied_gradient_means`) "
                                                  "given the stream's cotangent shares the identity path's part at "
                                                  "every write; not proved"),
@@ -1011,10 +1019,10 @@ ASSUMPTION_DISPOSITIONS = {
                                                                 "parameter a depth sum's copies are computed from "
                                                                 "steps at gradient degree <= 0 (`solve."
                                                                 "_tied_sources_stated`); a higher degree is refused"),
-    "independent depth copies at " + PREFIX_MARK: ("width-limit approximation — mean-zero depth copies "
+    "independent depth copies": ("width-limit approximation — mean-zero depth copies "
                                                    "(`roles.tied_gradient_means`) read as uncorrelated, a CLT sum; "
                                                    "finite width leaves correlations through the shared stream"),
-    "coherent copies at " + PREFIX_MARK: ("upper bound or user declaration — a sum over copies not derived identical "
+    "coherent copies": ("upper bound or user declaration — a sum over copies not derived identical "
                                           "read coherent: where neither identical nor mean-zero copies are "
                                           "derived, or given (`Assumptions.init_coherent`; "
                                           "`provenance.coherent_copies_stated`)"),
@@ -1102,8 +1110,9 @@ ASSUMPTION_DISPOSITIONS = {
     "input law override": "user input — overridden input moments for the first-step constants",
     "norm ball clips at most O(1)": ("derived from the exponents (the column norm is Theta(1) along some axis), so the "
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
-    "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
-                           "zero); whether it clips at the base sizes is not determined"),
+    "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis); whether it clips "
+                           "at the base sizes is not determined"),
+    "norm ball inactive on a zero table": "derived from the exponents (the table is identically zero: nothing clips)",
     "general hybrid limit": "conditional joint limit outside the positive-eps linear theorem",
     "declared response convergence": "conditional convergence on the stated response law",
     "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",

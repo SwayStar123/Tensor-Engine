@@ -207,10 +207,10 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     naming the premise)."""
     expected = rules(equal_depth(False, normed, tied), optimizer)
     assert rules(equal_depth(True, normed, tied), optimizer) == expected
-    selections = [s.statement for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
+    selections = [s for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
                   if s.name == ORDER_SELECTION]
     assert not expected[2] and len(selections) == normed
-    assert all(s.startswith("U, W: ") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s
+    assert all(s.at == ("U", "W") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s.statement
                for s in selections)
     init = {name: rule[1] for name, rule in expected[0].items()}
     assert init["W"].get("width") > init["U"].get("width")
@@ -259,8 +259,8 @@ def test_an_op_that_does_not_carry_a_scale_is_its_read(kind, regime):
 
 
 def named(graph, optimizer, name):
-    """The parameters each ``name`` statement of the derivation names (its text opens with them)."""
-    return [s.statement.split(":")[0] for s in derive_for(graph, optimizer).stated if s.name == name]
+    """The parameters each ``name`` statement of the derivation is stated at."""
+    return [", ".join(s.at) for s in derive_for(graph, optimizer).stated if s.name == name]
 
 
 def certified(graph, optimizer):
@@ -349,7 +349,7 @@ def test_a_probe_out_of_case_split_budget_concludes_nothing(monkeypatch):
     d = derive_for(pair("contract"), ADAM)
     assert not [s for s in d.stated if s.name in (EXCHANGE_MIDPOINT, SYMMETRIC_POINT, ORDER_SELECTION)]
     (unchecked,) = [s for s in d.stated if s.name == ORDER_UNCHECKED]
-    assert unchecked.statement.startswith("U, W: ") and "case split" in unchecked.statement
+    assert unchecked.at == ("U", "W") and any("case split" in why for why in unchecked.reasons)
     found = parameterize(d, ADAM)
     assert all(unchecked in found[name].assumes for name in ("U", "W"))
     assert {name: (r.init_std, r.lr) for name, r in found.items()} == walk
@@ -381,7 +381,7 @@ def test_an_automorphism_a_given_init_breaks_is_no_symmetry():
     """A given init on U alone (a derive input the graph does not carry) breaks the exchange too."""
     d = derive_for(pair("contract", coupled=True), ADAM, init={"U": Mono.of(width=-1)})
     assert not [s for s in d.stated if s.name == SYMMETRIC_POINT]
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == ORDER_SELECTION] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == ORDER_SELECTION] == ["U, W"]
 
 
 def test_a_feature_concat_reads_its_parts_alike():
@@ -392,8 +392,8 @@ def test_a_feature_concat_reads_its_parts_alike():
     assert rules(pair("contract", True, coupled="concat"), ADAM) == expected
     assert expected[0]["U"] == expected[0]["W"]
     (point,) = [s for s in derive_for(pair("contract", coupled="concat"), ADAM).stated if s.name == SYMMETRIC_POINT]
-    assert point.statement.startswith("U, W: ") and point.statement.endswith(
-        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1); "
+    assert point.at == ("U", "W") and point.reasons == (
+        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)",
         "W: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)")
 
 
@@ -481,7 +481,7 @@ def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds(other):
     for_ = derive_for(graph, mixed)
     direct = derive(graph, _for(graph, mixed, Assumptions()))
     for d in (for_, direct):
-        assert [s.statement.split(":")[0] for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
+        assert [", ".join(s.at) for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
     scales = [{n: (r.sigma, r.mu) for n, r in d.params.items()} for d in (for_, direct)]
     assert scales[0] == scales[1] and scales[0]["U"] == scales[0]["W"]
 
@@ -491,7 +491,7 @@ def test_a_restated_default_breaks_no_symmetry():
     solve reads: still the symmetric point."""
     restated = Assumptions(structures=(("U", Assumptions().update_alignment),))
     d = derive_for(pair("contract", coupled=True), ADAM, restated)
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
 
 
 def exchangeable(build):

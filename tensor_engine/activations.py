@@ -224,9 +224,9 @@ def _hardswish(x):
 
 
 # phi as straight-line programs (`gauss_quad.Program`) for the verified core's certified Gaussian expectations; each is
-# checked against the executed function (`tests/test_gauss_quad.py`). |x| = sqrt(x^2).
+# checked against the executed function (`tests/test_gauss_quad.py`).
 def _abs_program(b, x):
-    return b.sqrt(b.sq(x))
+    return b.abs(x)
 
 
 def _relu6_program(b, x):

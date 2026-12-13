@@ -61,8 +61,8 @@ def ask(text: str) -> str:
 
 def _run(cell: list) -> dict[str, str]:
     """The replies of every request a cell makes, from the core (the table unread, the caches cleared). A cell is
-    ["hermite", fn, r, degree, derivative], ["abs", fn, r, tolerance] or ["moment", fn, p, r, tolerance, size], r an
-    exact rational "n/d"."""
+    ["hermite", fn, r, degree, derivative], ["abs", fn, r, tolerance, derivative] or
+    ["moment", fn, p, r, tolerance, size, derivative], r an exact rational "n/d"."""
     global _recorded
     from . import gauss_quad
     kind, fn, *args = cell
@@ -75,11 +75,11 @@ def _run(cell: list) -> dict[str, str]:
             r, degree, derivative = args
             gauss_quad.hermite_coefficients(fn, Fraction(r), degree, derivative)
         elif kind == "abs":
-            r, tolerance = args
-            gauss_quad.act_abs_bound(fn, Fraction(r), tolerance)
+            r, tolerance, derivative = args
+            gauss_quad.act_abs_bound(fn, Fraction(r), tolerance, derivative)
         else:
-            p, r, tolerance, size = args
-            gauss_quad.act_moment_bound(fn, p, Fraction(r), tolerance, size)
+            p, r, tolerance, size, derivative = args
+            gauss_quad.act_moment_bound(fn, p, Fraction(r), tolerance, size, derivative)
         return _recorded
     finally:
         _recorded = None

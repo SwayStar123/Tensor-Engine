@@ -1496,11 +1496,11 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     weights leave no per-layer source."""
     def stated(**kw):
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
-        return {s.name: s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
+        return {s.name: s.at for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
     derived, tied = stated(), stated(tied_depth=True)
     assert not any(k.startswith("attained divisors at ") for k in derived)
     assert "init stream/branch orthogonality" in derived
-    assert "forward scale of W_down," in tied["attained divisors at W_down"]
+    assert tied["attained divisors at W_down"] == ("W_down",)
     assert "init stream/branch orthogonality" not in tied
 
 
@@ -1530,15 +1530,14 @@ def test_an_act_bound_credited_as_a_bound_has_no_upper_only_activation(claim):
 
 def test_change_claims_retire_the_lipschitz_upper_only_reading():
     """relu's, tanh's and sigmoid's changes read their change claims, attained in the table (relu under its stated
-    unmasked premise, tanh and sigmoid under their range premise), so no derivation states act_lipschitz as an
-    upper-only term read attained for them, and each states its premise; relu6's change still reads act_lipschitz
-    upper-only."""
+    unmasked premise, tanh and sigmoid under their range premise), so their act output's change is attained and each
+    states its premise; relu6's change still reads act_lipschitz upper-only, so its act output's is not."""
     def derived(act):
         return derive_for(M.mlp(act=act), ADAM)
     relu, tanh, sigmoid, relu6 = (derived(a) for a in ("relu", "tanh", "sigmoid", "relu6"))
-    upper = "upper-only terms read attained"
-    for d in (relu, tanh, sigmoid):
-        assert not any("act_lipschitz" in s.statement for s in d.stated if s.name == upper)
+    def attained(d):
+        return next(s.at for s in d.stated if s.name == "attained change not cancelled")
+    assert all("h1" in attained(d) for d in (relu, tanh, sigmoid)) and "h1" not in attained(relu6)
     assert attainment.attains_table()[("act", "delta", "act_lipschitz", 0, "relu6: dx0")][0] == "upper_only"
     assert any(op.kind == "act" for op in relu6.graph.ops)
     names = lambda d: {s.name for s in d.stated}

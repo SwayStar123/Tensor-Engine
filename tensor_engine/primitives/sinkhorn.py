@@ -326,6 +326,8 @@ class Sinkhorn(Primitive):
 
         def backward(g):
             s = _cotangent(op, g)
+            if _row_constant(s):
+                return (_column_defect(sc, g, z, iters, eps, sigma),)
             ms_g, g_along = of_second(moments.backward(iters, eps, sigma, s), 0.0)
             abs_mean, kurt = None, 3.0                  # unread (`StepContext.reads`)
             if sc.reads(op.inputs[0], g):
@@ -406,11 +408,19 @@ def _conformance_graph() -> Graph:
 
 SMALL_LOGITS = Stated(
     "small gaussian sinkhorn logits",
-    "first-step Sinkhorn (n = 4, iters >= 20, 0 <= eps <= 1e-6, logit RMS sigma <= 0.05): each position's 16 logits "
+    "First-step Sinkhorn (n = 4, iters >= 20, 0 <= eps <= 1e-6, logit RMS sigma <= 0.05): each position's 16 logits "
     "i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits Z' = c Z + sqrt(1 - c^2) Y with c their predicted "
     "correlation; the output's gradient independent of the logits and, where its law is read, Gaussian of zero mean "
     "given them. Every moment is a certified enclosure (`sinkhorn_moments`: exact sigma^(2k), k <= 5, by cubature, "
-    "P474's majorant and Gaussian-complement remainder) read at its midpoint")
+    "a refereed majorant and Gaussian-complement remainder) read at its midpoint.")
+
+
+COPIED_COTANGENT = Stated(
+    "sub-damping Sinkhorn column defect",
+    "a cotangent constant along the Sinkhorn output's rows (copied streams) reaches the logits only through the column "
+    "sums' defect, bounded in exact arithmetic (`sinkhorn_defect`, refereed) and read as a zero first step for an "
+    "optimizer of sub-damping degree >= 1 (`step_constants._sub_damping`); the executed rounding residue (~ the "
+    "dtype's resolution times the cotangent) is not modelled, as nowhere in the first step")
 
 
 def _logit_rms(op, x, sc) -> float:
@@ -422,7 +432,7 @@ def _logit_rms(op, x, sc) -> float:
     if n != moments.STREAMS or fixed_size(op.output.dims, sc.ctx) != moments.CELLS:
         raise UnsupportedFirstStepError(op.kind, op, f"{n} x {n} logits beside {fixed_size(op.output.dims, sc.ctx)} "
                                         "fixed entries: the certified moments are for one 4 x 4 matrix per position "
-                                        "(P474's cubature and constants)")
+                                        "(the certificate's cubature and constants)")
     if x.along is None or x.along.mean is None or abs(x.along.mean) > 0.0 or x.along.cov is not None:
         raise UnsupportedFirstStepError(op.kind, op, "logits whose entries are not derived independent of zero mean")
     moments.premises(op.attrs["iters"], float(sc.ctx.numeric(op, "eps")), x.rms)
@@ -437,6 +447,33 @@ def _cotangent(op, g):
         raise UnsupportedFirstStepError(op.kind, op, "an output gradient whose second moments over the entries are "
                                         "not derived")
     return g.along.second(CELLS)
+
+
+def _row_constant(s) -> bool:
+    """Whether the cotangent's second moments over the n x n entries (row-major) depend only on the entries' columns:
+    G_ij = c_j (copied source streams), which the logits see only through the column sums."""
+    import numpy as np
+    from ..sinkhorn_moments import STREAMS
+    cols = np.arange(STREAMS * STREAMS) % STREAMS
+    s = np.asarray(s, dtype=float)
+    return bool(np.all(s == s[np.ix_(cols, cols)]))
+
+
+def _column_defect(sc, g, z, iters: int, eps: float, sigma: float):
+    """The logits' gradient of a row-constant cotangent c: h = sum_j c_j dC_j/dZ, |h|^2 <= n |c|^2 G^2 (G = max_j
+    |dC_j/dZ|), so by Hoelder E h^2 <= n sqrt(E |c|^4 E G^4) <= n^2 sqrt(kurt) rms^2 sqrt(E G^4) whatever c's dependence
+    on Z (`sinkhorn_defect`); read as 0 with that bound (`Stat.below`), its uses fully coherent (the largest sum)."""
+    import numpy as np
+    from ..sinkhorn_defect import gradient_moment
+    from ..sinkhorn_moments import STREAMS
+    from ..step_constants import mapped_signal
+    from ..use_kernels import Uses
+    sc.state(COPIED_COTANGENT)
+    bound = STREAMS * g.kurt ** 0.25 * g.rms * gradient_moment(iters, eps, sigma, 4) ** 0.25
+    signal = mapped_signal(sc, g, z, lambda c: np.ones_like(np.asarray(c, dtype=float)), 1.0, None, 3.0)
+    coherent = Uses(np.ones_like(signal.uses.within), np.ones_like(signal.uses.across_matrix))
+    return replace(signal, rms=0.0, uses=coherent, rho=1.0, rho_across=1.0, along=None, radial=None, projected=True,
+                   oblique=False, below=bound)
 
 
 def _centred_cotangent(op, g) -> None:

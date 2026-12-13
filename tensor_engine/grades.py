@@ -2,7 +2,7 @@
 
 Rescale the gradient stream g -> c g (every state initialised consistently, as zero-initialised states are; each
 damping scaled by c to its quantity's grade) or the weight W -> c W: a quantity of `Grade` (a, b, w) then scales by
-c^(a + b) or c^w. Products add grades, quotients subtract, powers multiply (pro answer p15 §3.1, unverified; these
+c^(a + b) or c^w. Products add grades, quotients subtract, powers multiply (unverified; these
 three rules are the whole proof, by substitution and induction over steps). A transform records its step and the
 quantities its damping is added to as `Expression`s over its `State`s (`calculus.Transform.output`, ``damping``);
 `sde.schedule` reads them split by moment, tests/test_grades.py checks each against the executed step. Guards against
