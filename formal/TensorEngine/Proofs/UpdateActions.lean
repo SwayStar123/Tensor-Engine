@@ -42,8 +42,8 @@ theorem step_bound_identity_holds : step_bound_identity :=
     fun _ _ _ _ _ hb hs hε => Rules.Actions.abs_step_div_le hb hs hε,
     fun _ _ _ _ _ _ hb hs hε he hV => Rules.Actions.abs_step_rpow_le hb hs hε he hV,
     fun _ _ _ _ _ _ hpq hb hs => Rules.Actions.abs_stepSum_holder hpq hb hs,
-    fun _ _ _ _ _ _ _ _ _ hm hM hε₁ hε₂ hb ha hb' hpos hS B =>
-      Rules.Actions.step_unbounded hm hM hε₁ hε₂ hb ha hb' hpos hS B,
+    fun _ _ _ _ _ _ _ _ _ _ hm hM hε₁ hε₂ he hb ha hb' hpos hS B =>
+      Rules.Actions.step_unbounded hm hM hε₁ hε₂ he hb ha hb' hpos hS B,
     fun _ _ _ _ _ ha hb' hbb => Rules.Actions.stepSum_mono ha hb' hbb,
     fun _ _ _ _ _ hb hα => Rules.Actions.sqrt_stepSum_add_le hb hα,
     Rules.Actions.adamDir_eq_adamUpdate,

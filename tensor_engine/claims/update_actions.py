@@ -188,8 +188,8 @@ STEP_BOUND = Claim(
                "V^(1/2 - e): eps only lowers the step, and a total exponent e reads V^(1/2 - e); (d) for a statistic "
                "Sum_k b_k |x_k|^p (p, q Hoelder conjugate) |N| <= (Sum_k |a_k|^q b_k^(1-q))^(1/q) (Sum_k b_k |x_k|^p)^(1/p); "
                "(e) the refusals' witnesses, for per-weight numerators and denominators at step t (b >= 0): a'_tk a_k >= m a_k^2 "
-               "(0 < m) from lag K on, 0 <= b'_tk <= M b_k (0 < M), b'_tk > 0 where b_k > 0, step N' / (sqrt(V' + eps1) + eps2), "
-               "eps1, eps2 >= 0. A diverging S makes N'_t / (sqrt(V'_t + eps1) + eps2) unbounded, and so does a support "
+               "(0 < m) from lag K on, 0 <= b'_tk <= M b_k (0 < M), b'_tk > 0 where b_k > 0, step N' / ((V' + eps1)^e + eps2), "
+               "e > 0 (Adam's e = 1/2, Kronecker's e_left + e_right), eps1, eps2 >= 0. A diverging S makes N'_t / ((V'_t + eps1)^e + eps2) unbounded, and so does a support "
                "failure (a_k != 0 = b_k, K <= k, with some b_j > 0), at eps = 0 too (a mixed history: large at k, one at "
                "j). Plain weights are a' = a, b' = b; bias-corrected and partly corrected numerators (AdEMAMix's; MARS's "
                "Corrected past its first lags) are covered. The core's growing and unsupported verdicts imply these "
@@ -219,12 +219,12 @@ STEP_BOUND = Claim(
 (∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ), p.HolderConjugate q → (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
   |∑ k ∈ Finset.range t, a k * x k|
     ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
-(∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (m M ε₁ ε₂ : ℝ) (K : ℕ), 0 < m → 0 < M → 0 ≤ ε₁ → 0 ≤ ε₂ → (∀ k, 0 ≤ b k) →
+(∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (m M ε₁ ε₂ e : ℝ) (K : ℕ), 0 < m → 0 < M → 0 ≤ ε₁ → 0 ≤ ε₂ → 0 < e → (∀ k, 0 ≤ b k) →
   (∀ t k, K ≤ k → k < t → m * a k ^ 2 ≤ a' t k * a k) → (∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) →
   (∀ t k, k < t → 0 < b k → 0 < b' t k) →
   ((∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k j, K ≤ k ∧ a k ≠ 0 ∧ b k = 0 ∧ 0 < b j) →
   ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
-    B < |(∑ k ∈ Finset.range t, a' t k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b' t k * x k ^ 2 + ε₁) + ε₂)|) ∧
+    B < |(∑ k ∈ Finset.range t, a' t k * x k) / ((∑ k ∈ Finset.range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)|) ∧
 (∀ (t : ℕ) (a a' b b' : ℕ → ℝ), (∀ k < t, |a k| ≤ a' k) → (∀ k < t, 0 < b' k) → (∀ k < t, b' k ≤ b k) →
   ∑ k ∈ Finset.range t, a k ^ 2 / b k ≤ ∑ k ∈ Finset.range t, a' k ^ 2 / b' k) ∧
 (∀ (t : ℕ) (a₁ a₂ b : ℕ → ℝ) (α : ℝ), (∀ k < t, 0 < b k) → 0 ≤ α →

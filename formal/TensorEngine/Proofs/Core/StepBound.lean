@@ -651,26 +651,26 @@ theorem stepBound_growing_diverges {a b : RFilter} {r ρ : Rat} (h : stepBound a
 
 /-- A growing verdict makes the step unbounded for per-weight numerators and denominators (`step_unbounded`). -/
 theorem stepBound_growing_unbounded {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ)
-    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ : ℝ} {K : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂)
+    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} {K : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (he : 0 < e)
     (ha : ∀ t k, K ≤ k → k < t → m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
     (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
     (hpos : ∀ t k, k < t → 0 < (b.weight k : ℝ) → 0 < b' t k) (B : ℝ) :
     ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a' t k * x k) / (Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) + ε₂)| := by
+      B < |(∑ k ∈ range t, a' t k * x k) / ((∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)| := by
   obtain ⟨hb, hS⟩ := stepBound_growing_diverges h
-  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ hb ha hb' hpos (Or.inl hS) B
+  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ he hb ha hb' hpos (Or.inl hS) B
 
 /-- An unsupported verdict at a lag from `K` on, with a supported lag `j`, makes it unbounded (`step_unbounded`). -/
 theorem stepBound_unsupported_unbounded {a b : RFilter} {k : Nat} (h : stepBound a b = .unsupported k)
-    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ : ℝ} {K j : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂)
+    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} {K j : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (he : 0 < e)
     (hK : K ≤ k) (hj : 0 < (b.weight j : ℝ))
     (ha : ∀ t k, K ≤ k → k < t → m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
     (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
     (hpos : ∀ t k, k < t → 0 < (b.weight k : ℝ) → 0 < b' t k) (B : ℝ) :
     ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a' t k * x k) / (Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) + ε₂)| := by
+      B < |(∑ k ∈ range t, a' t k * x k) / ((∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)| := by
   obtain ⟨hb, hak, hbk⟩ := stepBound_unsupported h
-  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ hb ha hb' hpos
+  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ he hb ha hb' hpos
     (Or.inr ⟨k, j, hK, by exact_mod_cast hak, by exact_mod_cast hbk, hj⟩) B
 
 end TensorEngine.Core.Time
