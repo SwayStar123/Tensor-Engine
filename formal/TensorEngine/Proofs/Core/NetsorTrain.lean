@@ -457,4 +457,155 @@ theorem Prog.exprAt_below (hg : p.Good) :
     simp only [Term.Below]
     omega
 
+/-! ### The network at its iterates -/
+
+theorem Prog.lrExp_one {c : Cert} {p : Prog} (h : lrCheck c p = .ok ()) {q : ℕ} (hq : q ∈ p.lrScales) :
+    p.lrExp c q = 1 := by
+  simp [Prog.lrExp, lrCheck_rate h hq, Except.toOption]
+
+theorem Prog.vec_lt {a : ℕ} (ha : a < p.vecs.length + μ.dOut) : p.mats.length + a < p.matrices μ := by
+  simp only [Prog.matrices, Prog.tape]
+  omega
+
+/-- An initial vector's row: its matrix's row sum over √n. -/
+theorem Prog.exec_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (i : Fin n) :
+    coord (p.exec μ θ i) a = Ops.linear (1 / Real.sqrt n) (blk θ ⟨_, p.vec_lt μ ha⟩) (fun _ => 1) i :=
+  (p.tape μ.dOut).row_vec μ θ (p.stage_vec μ.dOut ha) _ i
+
+/-- The trained tape's initial vectors are the init tape's. -/
+theorem Prog.train_vec (hF : p.forward ≤ p.instrs.length) (W : Idx (p.matrices μ) n → ℝ) {a : ℕ}
+    (ha : a < p.vecs.length + μ.dOut) (i : Fin n) :
+    coord (((p.train μ.dOut T).denote μ).rows ((p.train μ.dOut T).denote μ).K n W i) a = coord (p.exec μ W i) a := by
+  have hl := p.tape_length μ.dOut hF
+  rw [p.exec_vec μ W ha]
+  refine (p.train μ.dOut T).row_vec μ W ?_ _ i
+  rw [p.train_pre μ.dOut T (by omega), p.stage_vec μ.dOut ha]
+
+theorem Prog.delta_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut) (i b : Fin n) :
+    p.delta c μ θ (⟨_, p.vec_lt μ ha⟩, i, b) =
+      if hj : a < p.vecs.length then
+        match p.vecGrad a with
+        | some (k, g) => p.stepAt c μ n k * p.ev μ θ g i
+        | none => 0
+      else p.stepAt c μ n p.scale * μ.loss (fun r => μ.κ p.scale * p.out μ θ r) ⟨a - p.vecs.length, by omega⟩ *
+        p.ev μ θ p.readout i := by
+  unfold Prog.delta
+  simp only [Nat.add_sub_cancel_left]
+  rw [dite_eq_right_of_eq_false (by simp)]
+  by_cases hj : a < p.vecs.length
+  · rw [dite_eq_left_of_eq_true (by simp [hj]), dite_eq_left_of_eq_true (eq_true hj)]
+  · rw [dite_eq_right_of_eq_false (by simp [hj]), dite_eq_left_of_eq_true (by simp; omega), dite_eq_right_of_eq_false (eq_false hj)]
+
+/-- An initial vector's row at the t-th iterate: its init row plus each step's change, √n times its draw rows'. -/
+theorem Prog.exec_sgd_vec (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut)
+    (i : Fin n) :
+    coord (p.exec μ (p.sgd c μ W t) i) a = coord (p.exec μ W i) a +
+      ∑ s ∈ Finset.range t, Real.sqrt n * p.delta c μ (p.sgd c μ W s) (⟨_, p.vec_lt μ ha⟩, i, i) := by
+  have hcol : ∀ s (b : Fin n), p.delta c μ (p.sgd c μ W s) (⟨_, p.vec_lt μ ha⟩, i, b) =
+      p.delta c μ (p.sgd c μ W s) (⟨_, p.vec_lt μ ha⟩, i, i) := fun s b => by
+    rw [p.delta_vec c μ _ ha, p.delta_vec c μ _ ha]
+  rw [p.exec_vec μ _ ha, p.exec_vec μ _ ha]
+  simp only [Ops.linear_apply, blk, mul_one, p.sgd_eq, hcol, Finset.sum_add_distrib, Finset.sum_const,
+    Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, add_mul, Finset.sum_mul, Finset.mul_sum]
+  congr 1
+  refine Finset.sum_congr rfl fun s _ => ?_
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · exact i.elim0
+  have hs : Real.sqrt n * Real.sqrt n = n := Real.mul_self_sqrt (Nat.cast_nonneg n)
+  have hs0 : Real.sqrt n ≠ 0 := by positivity
+  nth_rw 1 [← hs]
+  field_simp
+
+theorem Prog.linear_sgd (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) (m : Fin (p.matrices μ)) (f : ℝ) (x : Fin n → ℝ)
+    (j : Fin n) : Ops.linear f (blk (p.sgd c μ W t) m) x j =
+      Ops.linear f (blk W m) x j + ∑ s ∈ Finset.range t, Ops.linear f (blk (p.delta c μ (p.sgd c μ W s)) m) x j := by
+  simp only [Ops.linear_apply, blk, p.sgd_eq, add_mul, Finset.sum_add_distrib, Finset.sum_mul]
+  rw [Finset.sum_comm]
+
+theorem Prog.linearT_sgd (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) (m : Fin (p.matrices μ)) (f : ℝ) (x : Fin n → ℝ)
+    (j : Fin n) : Ops.linearT f (blk (p.sgd c μ W t) m) x j =
+      Ops.linearT f (blk W m) x j + ∑ s ∈ Finset.range t, Ops.linearT f (blk (p.delta c μ (p.sgd c μ W s)) m) x j := by
+  simp only [Ops.linearT_apply, blk, p.sgd_eq, mul_add, Finset.sum_add_distrib, Finset.mul_sum]
+  rw [Finset.sum_comm (s := Finset.univ), add_mul, Finset.sum_mul (s := Finset.range t)]
+
+theorem Prog.delta_mat (θ : Idx (p.matrices μ) n → ℝ) {m : Fin (p.matrices μ)} (hm : m.val < p.mats.length)
+    (a b : Fin n) : p.delta c μ θ (m, a, b) = match p.useOf m false, p.useOf m true with
+      | some f, some o => p.stepAt c μ n f.scale * p.ev μ θ o.input a * p.ev μ θ f.input b
+      | _, _ => 0 := by
+  unfold Prog.delta
+  rw [dite_eq_left_of_eq_true (eq_true hm)]
+
+theorem Prog.stepAt_eq {q : ℕ} (hq : p.lrExp c q = 1) (hn : 0 < n) :
+    p.stepAt c μ n q * (1 / Real.sqrt n) = -(μ.η q * μ.κ q) / n := by
+  have hs : Real.sqrt n * Real.sqrt n = n := Real.mul_self_sqrt (Nat.cast_nonneg n)
+  have hs0 : Real.sqrt n ≠ 0 := by positivity
+  have hn0 : (n : ℝ) ≠ 0 := by positivity
+  rw [Prog.stepAt, hq, Real.rpow_one]
+  field_simp
+  rw [Real.sq_sqrt (Nat.cast_nonneg n)]
+  ring
+
+theorem Prog.scale_mem {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) : i.scale ∈ p.lrScales := by
+  simp only [Prog.lrScales, List.cons_append, List.mem_cons, List.mem_append, List.mem_map]
+  exact Or.inr (Or.inl ⟨i, List.mem_of_getElem? hk, rfl⟩)
+
+/-- A G-var at the t-th iterate: its init matrix's, plus each step's rank-one change read through its input. -/
+theorem Prog.ev_g_sgd (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true)
+    (hr : ∀ q ∈ p.lrScales, p.lrExp c q = 1) (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) {k : ℕ} {i : Instr}
+    (hk : p.instrs[k]? = some i) (hm : i.mat < p.matrices μ) (j : Fin n) :
+    p.ev μ (p.sgd c μ W t) (.g k) j =
+      (if i.tr then Ops.linearT (μ.κ i.scale * (1 / Real.sqrt n)) (blk W ⟨i.mat, hm⟩)
+          (fun b => p.ev μ (p.sgd c μ W t) i.input b) j
+        else Ops.linear (μ.κ i.scale * (1 / Real.sqrt n)) (blk W ⟨i.mat, hm⟩)
+          (fun b => p.ev μ (p.sgd c μ W t) i.input b) j) +
+      match p.useOf i.mat (!i.tr) with
+      | some o => ∑ s ∈ Finset.range t, -(μ.η (if i.tr then o.scale else i.scale) *
+          μ.κ (if i.tr then o.scale else i.scale)) * μ.κ i.scale *
+          ((∑ b, p.ev μ (p.sgd c μ W s) i.input b * p.ev μ (p.sgd c μ W t) i.input b) / n) *
+          p.ev μ (p.sgd c μ W s) o.input j
+      | none => 0 := by
+  have hkl := (List.getElem?_eq_some_iff.1 hk).1
+  obtain ⟨m, sc, e, hie, hml, hbe⟩ := hg.instr k hkl
+  obtain rfl : i = Instr.mk m (decide (p.forward ≤ k)) sc e := Option.some.inj (hk.symm.trans hie)
+  have hself := Prog.useOf_self (hfu k hkl) hk
+  have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) j.2
+  have hsc := Prog.scale_mem hk
+  have hδ := fun θ : Idx (p.matrices μ) n → ℝ => p.delta_mat c μ θ (m := ⟨m, hm⟩) hml
+  rw [p.ev_g μ _ hg hk hm hbe j]
+  by_cases hF : p.forward ≤ k
+  · simp only [hF, decide_true, ite_true, Bool.not_true] at hself ⊢
+    rw [p.linearT_sgd]
+    congr 1
+    rcases ho : p.useOf m false with _ | o
+    · refine Finset.sum_eq_zero fun s _ => ?_
+      simp [Ops.linearT_apply, blk, hδ, ho]
+    · refine Finset.sum_congr rfl fun s _ => ?_
+      have h := p.stepAt_eq c μ (hr _ (Prog.scale_mem (Prog.useOf_mem ho).choose_spec)) hn
+      simp only [Ops.linearT_apply, blk, hδ, ho, hself]
+      have hsum : ∑ a, p.ev μ (p.sgd c μ W t) e a * (p.stepAt c μ n o.scale * p.ev μ (p.sgd c μ W s) e a *
+          p.ev μ (p.sgd c μ W s) o.input j) = p.stepAt c μ n o.scale * p.ev μ (p.sgd c μ W s) o.input j *
+          ∑ a, p.ev μ (p.sgd c μ W s) e a * p.ev μ (p.sgd c μ W t) e a := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun a _ => by ring
+      rw [hsum]
+      linear_combination (μ.κ sc * p.ev μ (p.sgd c μ W s) o.input j *
+        ∑ a, p.ev μ (p.sgd c μ W s) e a * p.ev μ (p.sgd c μ W t) e a) * h
+  · simp only [hF, decide_false, ite_false, Bool.not_false, Bool.false_eq_true] at hself ⊢
+    rw [p.linear_sgd]
+    congr 1
+    rcases ho : p.useOf m true with _ | o
+    · refine Finset.sum_eq_zero fun s _ => ?_
+      simp [Ops.linear_apply, blk, hδ, ho, hself]
+    · refine Finset.sum_congr rfl fun s _ => ?_
+      have h := p.stepAt_eq c μ (hr _ hsc) hn
+      simp only [Ops.linear_apply, blk, hδ, ho, hself]
+      have hsum : ∑ b, p.stepAt c μ n sc * p.ev μ (p.sgd c μ W s) o.input j * p.ev μ (p.sgd c μ W s) e b *
+          p.ev μ (p.sgd c μ W t) e b = p.stepAt c μ n sc * p.ev μ (p.sgd c μ W s) o.input j *
+          ∑ b, p.ev μ (p.sgd c μ W s) e b * p.ev μ (p.sgd c μ W t) e b := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun b _ => by ring
+      rw [hsum]
+      linear_combination (μ.κ sc * p.ev μ (p.sgd c μ W s) o.input j *
+        ∑ a, p.ev μ (p.sgd c μ W s) e a * p.ev μ (p.sgd c μ W t) e a) * h
+
 end TensorEngine.Core.Netsor
