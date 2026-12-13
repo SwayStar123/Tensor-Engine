@@ -16,7 +16,7 @@ from torch import nn
 
 from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
 from tensor_engine import sinkhorn_moments as moments
-from tensor_engine.sinkhorn_defect import gradient_moment
+from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
@@ -372,6 +372,8 @@ def _damped_check(transform, eps, sphere=False, eps_scale=1.0):
 SINKHORN_MOMENTS = {
     "tensor_engine.sinkhorn_defect:gradient_moment": guards(gradient_moment, (20, 1e-6, 0.05), [
         (19, 1e-6, 0.05), (20, 1e-2, 0.05)], FirstStepRefused),
+    "tensor_engine.sinkhorn_defect:_moment": guards(_moment.__wrapped__, (20, 1e-6, 0.05, 4), [(20, 1e-2, 0.05, 4)],
+                                                    FirstStepRefused),
     "tensor_engine.step_constants:_check_meeting": guards(_check_meeting, ("x", 1e-30, 1.0), [("x", 1e-10, 1.0)],
                                                           FirstStepRefused),
     "tensor_engine.step_constants:_check_sub_damping": guards(_damped_check, (ADAM.transform, 1e-12), [
