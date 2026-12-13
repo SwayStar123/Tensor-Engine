@@ -2559,6 +2559,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Undecided is not failed (2026-12-13).** `Decision.UNDECIDED` (product-scale budgets, Theorem 8's boundary
+  avoidance) emits no `decided` line, so the statement stands; a FAILED (refuted) record still overrides it (plant).
+  A lower replay's upper-only and op-unattained claims and its passthrough rows must be shown attained
+  (`Replayed.upperOn`; plants: a re-selecting route, a crop), which refuses attend's attained change (R0 todo); a
+  premise refuted at its op gets no `stated` line there. mlp strict 9 of 9.
+- **Certificate premise bugs (2026-12-11, assumption-calculus §6/§7 stage 0).** The core reads gain helpers' claims
+  (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
+  <op>`; a parameter's set to its uses). New links: `propagation_split` → `SPLIT_DRAW_LAW` (restated for
+  non-Gaussian laws), act backward lowers → `ACT_GRADIENT_INDEPENDENCE`, `reshape_backward_scatter` →
+  `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes, `propagation_split` → unbuilt change
+  independence. Dropped `_stated`'s seed of every op's declared premises (rows export their own). No exponent moved.
 - **Primitive calculus stage 1 (2026-12-11).** act, attend, delta_rule, linear, norm and route each define one
   label-typed term (`Primitive.defn`, `tensor_engine/defn/`) with the kernel `run` executes; the term interpreted
   matches it (`tests/test_defn.py`). `Core/Term.lean` reads `index_map`, `local_along` and `key_consumed` off the term
