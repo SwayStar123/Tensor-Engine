@@ -45,7 +45,7 @@ lemma tendsto_of_fastRate {ν : ℕ → ℕ} {m : ℕ → ℝ≥0∞} (hν : Ten
     have h1 : Tendsto (fun j => (ν j : ℝ≥0∞)) atTop (𝓝 ⊤) :=
       (ENNReal.tendsto_nat_nhds_top).comp hν
     have h2 : Tendsto (fun j => ((ν j : ℝ≥0∞))⁻¹) atTop (𝓝 0) := by
-      simpa using ENNReal.tendsto_inv_iff.2 h1
+      simpa using (ENNReal.continuous_inv.tendsto ⊤).comp h1
     have h3 := ENNReal.Tendsto.const_mul h2 (Or.inr hC)
     simpa [div_eq_mul_inv] using h3
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => bot_le) hb
