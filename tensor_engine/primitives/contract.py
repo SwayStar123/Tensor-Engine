@@ -7,7 +7,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import certified, measurable, provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL

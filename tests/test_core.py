@@ -43,10 +43,11 @@ def test_soundness_rests_on_the_standard_axioms_only():
         done = lake("env", "lean", str(module.relative_to(FORMAL)))
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
+        own |= dict.fromkeys(re.findall(r"'([^']+)' does not depend on any axioms", done.stdout), "")
         expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
         assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
         printed |= own
-    assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
+    assert all(set(axioms.split(", ")) - {""} <= STANDARD for axioms in printed.values()), printed
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
