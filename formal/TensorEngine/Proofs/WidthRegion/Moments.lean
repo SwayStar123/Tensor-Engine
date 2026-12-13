@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset
-open TensorEngine.Programs (stdG stdPi)
 
 noncomputable section
 

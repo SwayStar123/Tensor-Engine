@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.WidthRegion.Statement
 import TensorEngine.Proofs.WidthRegion.Closeness
 
 open MeasureTheory ProbabilityTheory Finset
