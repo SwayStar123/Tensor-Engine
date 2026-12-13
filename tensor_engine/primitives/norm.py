@@ -224,7 +224,8 @@ KINDS = get_args(Kind)
 
 def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple, tuple]:
     """The input labels in executed axis order (a run of position axes the reduction names is one label; without its
-    rank, one absorbing run of the rest), the labels the statistic reduces and one label per executed axis. The kernel
+    rank, or without a layout, where a trailing reduction's recorded rank is unused, one absorbing run of the rest),
+    the labels the statistic reduces and one label per executed axis. The kernel
     reduces exactly the reduction's executed axes (`Reduction.executed`): a named axis that does not hold its extent
     refuses."""
     features, layout = term.features(x.dims), x.physical_layout

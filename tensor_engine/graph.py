@@ -148,6 +148,8 @@ class Reduction:
 
     def __post_init__(self):
         if self.axes is None:
+            if self.rank is not None and self.rank < len(self.extents):
+                raise ValueError(f"a trailing reduction over {len(self.extents)} dims in a tensor of rank {self.rank}")
             return
         if self.rank is None:
             raise ValueError(f"reduction axes {self.axes} name the axes of a tensor of no recorded rank")

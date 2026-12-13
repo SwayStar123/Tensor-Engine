@@ -89,8 +89,9 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
           # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
           "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
-          # reduction axes of no recorded rank, out of its range or not one per extent name no executed axes
-          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1))]),
+          # reduction axes of no recorded rank, out of its range or not one per extent, or a trailing reduction wider than its
+          # rank, name no executed axes
+          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1)), (0, None)]),
           # a count scaling with the batch that is not the batch's expression is no position count
           "tensor_engine.graph:Count.__post_init__": guards(Count, (Mono.of(position=1),),
                                                             [(Mono.of(batch=1),)]),
