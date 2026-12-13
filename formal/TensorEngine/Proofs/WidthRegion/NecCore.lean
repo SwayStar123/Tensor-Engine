@@ -164,4 +164,83 @@ lemma nec_det {n a b : ℕ} (hb : 0 < b) (hba : b ≤ a) {z : Fin b → ℝ} {g 
     linarith
   linarith [hsub, hQ, herr2, hmain]
 
+
+/-- With probability bounded below, the class-b d-th moment misses its moving centre by κ γ^(d-1)/√b. -/
+lemma nec_core (n : ℕ) : ∃ (c₀ κ γ₀ : ℝ) (B : ℕ), 0 < c₀ ∧ 0 < κ ∧ ∀ a b : ℕ, B ≤ b → b ≤ a →
+    γ₀ ≤ √((a : ℝ) / b) →
+    c₀ ≤ (missB a b hSign (fun x => x ^ (n + 2)) (κ * √((a : ℝ) / b) ^ (n + 1) / √(b : ℝ))).toReal := by
+  obtain ⟨p, c, hp, hc, hanti⟩ := meanAbs_anticonc
+  obtain ⟨t, ht, hz⟩ := goodZ (n + 2)
+  set K' := ∑ m ∈ range (n + 2 + 1), ((n + 2).choose m : ℝ) * Kc (n + 2 - m) with hK'
+  refine ⟨p / 4, c * absMean ^ (n + 1) / 2,
+    max 1 (2 * (t * K' * (absMean + 2) ^ n) / (c * absMean ^ (n + 1))),
+    max ⌈t ^ 2⌉₊ ⌈32 / p⌉₊ + 1, by positivity, by have := absMean_pos; positivity, ?_⟩
+  intro a b hBb hba hγ
+  have hb : 0 < b := by omega
+  have ha : 0 < a := hb.trans_le hba
+  have hb' : (0 : ℝ) < b := Nat.cast_pos.2 hb
+  have ha' : (0 : ℝ) < a := Nat.cast_pos.2 ha
+  have hγ1 : 1 ≤ √((a : ℝ) / b) := (le_max_left _ _).trans hγ
+  have hγ2 := (le_max_right _ _).trans hγ
+  have htb : t ^ 2 ≤ b := by
+    have h1 : t ^ 2 ≤ (⌈t ^ 2⌉₊ : ℝ) := Nat.le_ceil _
+    have h2 : (⌈t ^ 2⌉₊ : ℝ) ≤ b := by
+      exact_mod_cast (le_max_left _ _).trans (by omega : max ⌈t ^ 2⌉₊ ⌈32 / p⌉₊ ≤ b)
+    linarith
+  have hpa : 32 / p ≤ (a : ℝ) := by
+    have h1 : 32 / p ≤ (⌈32 / p⌉₊ : ℝ) := Nat.le_ceil _
+    have h2 : (⌈32 / p⌉₊ : ℝ) ≤ b := by
+      exact_mod_cast (le_max_right _ _).trans (by omega : max ⌈t ^ 2⌉₊ ⌈32 / p⌉₊ ≤ b)
+    have h3 : (b : ℝ) ≤ a := Nat.cast_le.2 hba
+    linarith
+  have hτ1 : t / √(b : ℝ) ≤ 1 := by
+    rw [div_le_one (Real.sqrt_pos.2 hb')]
+    exact Real.le_sqrt_of_sq_le htb
+  -- the event on g
+  set A1 : Set (Fin a → ℝ) := {g | c / √(a : ℝ) ≤ |(∑ i, |g i|) / a - absMean|} with hA1
+  set A2 : Set (Fin a → ℝ) := {g | |(∑ i, |g i|) / a - absMean| < 1} with hA2
+  have hA2c : A2ᶜ = {g | 1 ≤ |(∑ i, |g i|) / a - absMean|} := by
+    ext g
+    simp [hA2]
+  have hmeasA2c : stdPi a A2ᶜ ≤ ENNReal.ofReal (16 / a) := by
+    rw [hA2c]
+    exact absAvg_upper_tail a ha
+  have hg_prob : p / 2 ≤ (stdPi a (A1 ∩ A2)).toReal := by
+    have h1 := hanti a ha
+    have h2 : stdPi a A1 ≤ stdPi a (A1 ∩ A2) + stdPi a A2ᶜ := by
+      refine (measure_mono (fun g hg => ?_)).trans (measure_union_le _ _)
+      by_cases h : g ∈ A2
+      · exact Or.inl ⟨hg, h⟩
+      · exact Or.inr h
+    have h3 := ENNReal.toReal_mono (ENNReal.add_ne_top.2 ⟨measure_ne_top _ _, measure_ne_top _ _⟩) h2
+    rw [ENNReal.toReal_add (measure_ne_top _ _) (measure_ne_top _ _)] at h3
+    have h4 := ENNReal.toReal_mono ENNReal.ofReal_ne_top hmeasA2c
+    rw [ENNReal.toReal_ofReal (by positivity)] at h4
+    have h5 : 16 / (a : ℝ) ≤ p / 2 := by
+      rw [div_le_div_iff₀ ha' two_pos]
+      have := (div_le_iff₀ hp).1 hpa
+      nlinarith
+    linarith
+  have hz_prob := hz b hb
+  have hprod : p / 4 ≤ (((stdPi a).prod (stdPi b)) ((A1 ∩ A2) ×ˢ
+      {z : Fin b → ℝ | ∀ m ∈ range (n + 2 + 1), |emom b z m - gmom m| < t / √(b : ℝ)})).toReal := by
+    rw [Measure.prod_prod, ENNReal.toReal_mul]
+    nlinarith
+  rw [missB_eq ha hb measurable_hSign (by fun_prop)]
+  refine hprod.trans (ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono ?_))
+  rintro ⟨g, z⟩ ⟨⟨hg1, hg2⟩, hzz⟩
+  simp only [Set.mem_setOf_eq] at hg1 hg2 hzz ⊢
+  have hclose : ∀ l ≤ n + 2, |cmom b z l - gmom l| ≤ t / √(b : ℝ) * Kc l := fun l hl =>
+    cmom_close hb z (by positivity) hτ1 fun m hm =>
+      (hzz m (mem_range.2 (by omega))).le
+  have hdet := nec_det hb hba (z := z) (g := g) hc ht.le hγ1 hg1 hg2 hclose hγ2
+  have hcen := centre_hSign (n + 2) (√((a : ℝ) / b))
+  have hsum : (∑ j, (mixture hSign g z j) ^ (n + 2)) / b =
+      qemp (n + 2) b (√((a : ℝ) / b) * ((∑ i, |g i|) / a)) z := by
+    unfold qemp
+    simp_rw [mixture_hSign ha]
+  rw [hsum, hcen]
+  refine le_trans (le_of_eq ?_) hdet
+  ring
+
 end TensorEngine.WidthRegion
