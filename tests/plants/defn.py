@@ -78,7 +78,10 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ef", "split", "f", None, None),
-                                                       ("ef", "split", "f", None, 4)]),
+                                                       ("ef", "split", "f", None, 4), ("ef", "split", "f", None, 6),
+                                                       # rank 1 below (batch, g.seq, e, f): g.seq, the one size-1 entry,
+                                                       # drops one axis at most
+                                                       ("ef", True, "f", None, 1, "f")]),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many
           # dims, place no features
           "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),

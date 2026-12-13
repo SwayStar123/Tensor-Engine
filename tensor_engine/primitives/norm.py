@@ -225,15 +225,22 @@ KINDS = get_args(Kind)
 def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple, tuple]:
     """The input labels in executed axis order (a run of position axes the reduction names is one label; without its
     rank, or without a layout, where a trailing reduction's recorded rank is unused, one absorbing run of the rest),
-    the labels the statistic reduces and one label per executed axis. The kernel
-    reduces exactly the reduction's executed axes (`Reduction.executed`): a named axis that does not hold its extent
-    refuses."""
+    the labels the statistic reduces and one label per executed axis. The kernel reduces exactly the reduction's
+    executed axes (`Reduction.executed`): a named axis that does not hold its extent refuses, as does a recorded rank
+    the layout does not fit."""
     features, layout = term.features(x.dims), x.physical_layout
-    rank = reduction.rank if reduction.axes is not None else None
-    if rank is None and layout is None:
-        rank = len(x.dims) + 2
-    elif rank is None:      # trailing dims of a laid-out tensor: the recorded rank where the layout fits it
-        rank = reduction.rank if reduction.rank is not None and _fits(layout, reduction.rank) else len(layout)
+    rank = reduction.rank
+    if reduction.axes is None:
+        if layout is None:
+            rank = len(x.dims) + 2
+        elif rank is None:
+            rank = len(layout)
+        elif not _fits(layout, rank):
+            # a layout recorded before a metadata-only unsqueeze: its one position run absorbs the extra axes
+            if rank <= len(layout) or sum(lab.sort == term.POSITION and lab.dim is None
+                                          for lab in term.laid_out(x, features)) != 1:
+                raise ValueError(f"{name}: the executed rank {rank} does not fit the layout {layout}")
+            rank = len(layout)
     axes = reduction.executed(rank)
     scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
@@ -258,9 +265,6 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         elif reduction.rank is None:
             raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "
                              "reduction (which of them the tensor keeps is unknown)")
-        elif reduction.rank != rank:
-            raise ValueError(f"{name}: the executed rank {reduction.rank} of the reduction does not fit the layout "
-                             f"{layout}")
     over = {}
     for e, a in zip(reduction.extents, axes):
         lab = entries[a]
