@@ -41,10 +41,6 @@ namespace AsNet
 
 variable {c : Cfg} {e : NonSmooth.PExpr 1} {T : ℕ} {n : ℕ}
 
-/-- Matrix w of the program is the net's matrix w. -/
-abbrev ι (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) : Fin (K T + 1) → Fin ((net c e).nMat T) :=
-  AdamNet.Net.embedMat (K_eq (c := c) (e := e) T)
-
 /-- The program's array read from the net's. -/
 abbrev res (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K T + 1) n → ℝ :=
   AdamNet.Net.embedArr (K_eq (c := c) (e := e) T) Ws
