@@ -119,7 +119,7 @@ lemma classA_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j
     (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hνa s) (by positivity))
 
 
-lemma varCoeff_nonneg (h : ℝ → ℝ) : 0 ≤ varCoeff h := integral_nonneg fun t => sq_nonneg _
+lemma varCoeff_nonneg (h : ℝ → ℝ) : 0 ≤ varCoeff h := integral_nonneg fun _ => sq_nonneg _
 
 /-- Class-b tracking is fast on the width region. -/
 lemma classB_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j)
