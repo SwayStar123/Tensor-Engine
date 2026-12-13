@@ -226,7 +226,9 @@ lemma integral_centred_poly (m : ℝ) (σ2 : ℝ≥0) :
     field_simp
     ring
   simp_rw [e]
-  rw [integral_add ((integrable_const 1).add (i2.const_mul _)) (i4.const_mul _),
+  have j1 : Integrable (fun y : ℝ => 1 + (2 / (σ2 : ℝ)) * y ^ 2) (gaussianReal 0 σ2) :=
+    (integrable_const 1).add (i2.const_mul _)
+  rw [integral_add j1 (i4.const_mul _),
     integral_add (integrable_const 1) (i2.const_mul _), integral_const_mul, integral_const_mul,
     TensorEngine.integral_sq_gaussianReal_zero, Limits.integral_pow_four_gaussianReal]
   simp
