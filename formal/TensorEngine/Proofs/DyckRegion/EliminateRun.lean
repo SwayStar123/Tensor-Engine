@@ -65,7 +65,7 @@ lemma gvarsT_pivot_col (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr 
     funext i' b
     have hau := (hB a ha).1
     rw [← congrFun (congrFun (GenX.gvarsT_restrict mat tr X Ws hau.le) i') b]
-    simp only [eg, dif_pos (b.isLt.trans hau)]
+    simp only [eg, b.isLt.trans hau, ↓reduceDIte]
     rfl
   have hx : GenX.xin X (GenX.gvarsT mat tr X n u Ws) u =
       fun j => ∑ a ∈ B, c a * GenX.xin X (GenX.gvarsT mat tr X n a Ws) a j := by
@@ -109,21 +109,24 @@ theorem gvarsT_eliminate (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = t
               eg (GenX.gvarsT mat tr X n k Ws i') a := fun a ha => by
             have hau := (hB a ha).1
             by_cases hak : a < k
-            · simp only [eg, dif_pos hak]
-              rw [ih i' ⟨a, hak⟩, if_neg (by simpa using hau.ne)]
+            · simp only [eg, hak, ↓reduceDIte]
+              rw [ih i' ⟨a, hak⟩]
+              simp [hau.ne]
             · simp [eg, hak]
-          simp only [Row.substitute, hj, if_true]
+          simp only [Row.substitute, hj, ↓reduceIte]
           rw [hj', gvarsT_pivot_col mat tr Ws X hB hXu hu i']
           exact sum_congr rfl fun a ha => by rw [hsum a ha]
-        · simp only [Row.substitute, hj, if_false]
-          rw [ih i' j, if_neg hj]
+        · simp only [Row.substitute, hj, ↓reduceIte]
+          rw [ih i' j]
+          simp [hj]
       have hx : X' k (GenX.gvarsT mat tr X' n k Ws) =
           if k = u then 0 else X k (GenX.gvarsT mat tr X n k Ws) := by
         rw [hX']
         simp only [funext hsub]
       rw [gvarsT_last, gvarsT_last, hx]
       by_cases hk : k = u
-      · rw [if_pos hk, if_pos (show (Fin.last k).val = u from hk)]
+      · subst hk
+        simp only [Fin.val_last, ↓reduceIte]
         exact stepOp_zero mat tr Ws k i
       · simp [hk]
     · rw [gvarsT_castSucc, gvarsT_castSucc, ih]
@@ -136,6 +139,7 @@ section Run
 variable {C : Type} {M : ℕ} [DecidableEq C] (P : Program C M 0) {u : ℕ} {B : Finset ℕ} {c : ℕ → ℝ}
 
 /-- The classes of the block-mates of `u` are its own. -/
+omit [DecidableEq C] in
 lemma Program.class_of_mate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u) {a : ℕ}
     (ha : a ∈ B) : P.inputClass a = P.inputClass u ∧ P.outputClass a = P.outputClass u := by
   simp only [inputClass_eq, outputClass_eq, (hB a ha).2.1, (hB a ha).2.2, and_self]
@@ -149,8 +153,8 @@ lemma Program.mask_substitute (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧
   · have hu : u < k := hj ▸ j.isLt
     have hterm : ∀ a ∈ B, eg (P.mask d r) a = if P.outputClass u = d then eg r a else 0 := fun a ha => by
       have hak : a < k := (hB a ha).1.trans hu
-      simp only [eg, dif_pos hak, Program.mask, (P.class_of_mate hB ha).2]
-    simp only [Program.mask, Row.substitute, hj, if_true]
+      simp only [eg, hak, ↓reduceDIte, Program.mask, (P.class_of_mate hB ha).2]
+    simp only [Program.mask, Row.substitute, hj, ↓reduceIte]
     rw [sum_congr rfl fun a ha => congrArg (c a * ·) (hterm a ha)]
     by_cases ho : P.outputClass u = d <;> simp [ho]
   · simp [Program.mask, Row.substitute, hj]
@@ -170,6 +174,7 @@ section Padded
 variable {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (P : Program C M 0) {u : ℕ}
   {B : Finset ℕ} {c : ℕ → ℝ}
 
+omit [Nonempty C] in
 lemma Program.paddedWith_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u)
     (v : Convention) (n : PosProfile C) (seed : Fin 0 → Option ℝ) {m : ℕ} (k : ℕ)
     (G : Fin m → Fin k → ℝ) :
@@ -183,6 +188,7 @@ lemma Program.paddedWith_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat 
       (P.scalarsWith n seed fun i => Row.substitute u B c (G i))]
     rfl
 
+omit [Nonempty C] in
 lemma Program.paddedWith_pivot (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u)
     (hgate : ∀ (r : Row u) (t : Row 0),
       P.gate u r t = ∑ a ∈ B, c a * P.gate a (fun j : Fin a => eg r j.val) t)
@@ -194,16 +200,18 @@ lemma Program.paddedWith_pivot (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u �
     split <;> simp [(P.class_of_mate hB ha).1, (hB a ha).2.1]
   funext i
   by_cases hi : i.val < n.1 (P.inputClass u)
-  · simp only [Program.paddedWith, hi, if_true]
+  · simp only [Program.paddedWith, hi, ↓reduceIte]
     rw [hgate, Finset.mul_sum]
     refine sum_congr rfl fun a ha => ?_
-    rw [if_pos (by rwa [(P.class_of_mate hB ha).1]), hnorm a ha,
-      Subsingleton.elim (P.scalarsWith n seed fun i' (b : Fin a) => eg (G i') b.val)
-        (P.scalarsWith n seed G)]
+    have hia : i.val < n.1 (P.inputClass a) := by rwa [(P.class_of_mate hB ha).1]
+    simp only [hia, ↓reduceIte, hnorm a ha]
+    rw [Subsingleton.elim (P.scalarsWith n seed fun i' (b : Fin a) => eg (G i') b.val)
+      (P.scalarsWith n seed G)]
     ring
-  · simp only [Program.paddedWith, hi, if_false]
+  · simp only [Program.paddedWith, hi, ↓reduceIte]
     refine (sum_eq_zero fun a ha => ?_).symm
-    rw [if_neg (by rwa [(P.class_of_mate hB ha).1]), mul_zero]
+    have hia : ¬ i.val < n.1 (P.inputClass a) := by rwa [(P.class_of_mate hB ha).1]
+    simp [hia]
 
 /-- Lemma Z, execution: eliminating a structural pivot (its gate the combination of the
 block-mates' gates) leaves every other G-var of the run unchanged, at every width and matrix draw,
