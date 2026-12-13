@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.DyckTracking.Projected",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.DyckTracking.Fluctuation",)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
                                "TensorEngine.DyckTracking")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -40,6 +40,43 @@ DYCK_PROJECTED_VARIANCE = Claim(
 """,
 )
 
-CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE)
+DYCK_PROJECTED_CUBE = Claim(
+    name="dyck_projected_cube",
+    used_by="No rule reads it: P479 Lemma 3 for variable-width Borel tests on projected rows",
+    statement=(
+        "P479 Lemma 3 on the full parameter cube. Family supplies Borel mixed partials with absolutely continuous "
+        "sections and a measurable common envelope D per row. With the row-average q-th envelope moment at most M, "
+        "truncation at L gives the displayed two-term bound for the supremum of the centred average. "
+        "The costs depend only on cube dimension and moment order. Any rank and real q >= 2 suffice."),
+    terms=(),
+    lean_identity="""
+∀ {n p : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ} {M L η q : ℝ},
+  Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) → 0 < n → (∀ i, Family (G i) (D i)) →
+  (∀ i, Measurable (D i)) → 2 ≤ q → (∀ i, MemLp (D i) (ENNReal.ofReal q) (gaussianReal 0 1)) →
+  (∑ i, ∫ y, D i y ^ q ∂gaussianReal 0 1) ≤ n * M → 0 < η → 0 < L → ∀ r : ℕ,
+  stdPi n {e | η ≤ ⨆ x : {x : Param p // inside x}, |fieldAvg P G e (base p) x|} ≤
+    ENNReal.ofReal (boundedCost p r * (L^2 / (n * η^2))^r + tailCost p * M / (n * η^2 * L^(q-2)))
+""",
+)
+
+DYCK_PROJECTED_FLOOR = Claim(
+    name="dyck_projected_floor",
+    used_by="No rule reads it: the every-order CLT-scale application of P479 Lemma 3",
+    statement=(
+        "For any positive minimum width m and class width n, the parameter-uniform fluctuation at threshold "
+        "eta sqrt(m/n) has probability O(m^(-s)) at every order s given an average envelope moment of order "
+        "4s+4. No relation between m and n is required."),
+    terms=(),
+    lean_identity="""
+∀ {n p m : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ} {M η : ℝ},
+  Pᵀ = P → P * P = P → (∀ i, P i i ≤ 1 / 2) → 0 < n → 0 < m → (∀ i, Family (G i) (D i)) →
+  (∀ i, Measurable (D i)) → ∀ s : ℕ, (∀ i, MemLp (D i) (4*s+4 : ℕ) (gaussianReal 0 1)) →
+  (∑ i, ∫ y, D i y ^ (4*s+4) ∂gaussianReal 0 1) ≤ n * M → 0 < η →
+  stdPi n {e | η * Real.sqrt ((m : ℝ) / n) ≤ ⨆ x : {x : Param p // inside x}, |fieldAvg P G e (base p) x|} ≤
+    ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) + tailCost p * M / η^2) / m^s)
+""",
+)
+
+CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR)
 
 __all__ = claim_exports(globals())

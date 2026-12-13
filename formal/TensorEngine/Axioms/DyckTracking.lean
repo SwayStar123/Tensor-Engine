@@ -8,5 +8,7 @@ namespace TensorEngine
 
 #print axioms dyck_projected_exponential_identity_holds
 #print axioms dyck_projected_variance_identity_holds
+#print axioms dyck_projected_cube_identity_holds
+#print axioms dyck_projected_floor_identity_holds
 
 end TensorEngine

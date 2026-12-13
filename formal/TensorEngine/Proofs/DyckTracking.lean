@@ -8,4 +8,10 @@ theorem dyck_projected_exponential_identity_holds : dyck_projected_exponential_i
 theorem dyck_projected_variance_identity_holds : dyck_projected_variance_identity :=
   fun hs hP hd _ hf hi => DyckTracking.projected_variance hs hP hd hf hi
 
+theorem dyck_projected_cube_identity_holds : dyck_projected_cube_identity :=
+  fun hs hP hd hn h hm hq hi hM hη hL r => DyckTracking.projected_cube hs hP hd hn h hm hq hi hM hη hL r
+
+theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
+  fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
+
 end TensorEngine
