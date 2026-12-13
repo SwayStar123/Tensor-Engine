@@ -140,7 +140,10 @@ lemma gram_from_box_of_null {α : Type*} [TopologicalSpace α] {G : Set α} {B :
     change w ∈ matrixKer (Pop x) ↔ w ∈ AEKer (μ a) Y
     rw [← hker]
     unfold Pop
-    rw [bounded_window_population_kernel (μ x) hZm hZB]
+    have hZ (i : Fin d) : MemLp (fun u => Z u i) 2 (μ x) :=
+      MemLp.of_bound ((measurable_pi_apply i).comp hZm).aestronglyMeasurable 1
+        (ae_of_all _ fun u => by simpa only [Real.norm_eq_abs] using hZB u i)
+    rw [window_population_kernel (Z := Z) hZ]
     exact ⟨fun hw => hnull.2.ae_le hw,fun hw => hnull.1.ae_le hw⟩
   let g (i j : Fin d) (u : Row K) := Z u i * Z u j
   have hg (i j : Fin d) : Measurable (g i j) :=

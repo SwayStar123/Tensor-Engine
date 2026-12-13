@@ -1,14 +1,4 @@
-/- The designs of the measurable induction (P76 §5 at unequal widths, any transposes; gaps G5a, G9, S2).
-
-   A design indexes the experiments z along a filter F: a width N_z, windows m_z ≤ r_z(o) ≤ N_z and per-class weights
-   ω_z(c), with inputs x_a(i) = ω_z(c_a) 1{i < r_z(o_a)} x̃_a(u_i) (`Design.weighted`). A class's window o_c is
-   its input side; the output window of instruction k is the window of its opposite class (`Design.oOut`). Along F,
-   κ_a = ω_a² r_a / N → 1 (`Design.gram`); when k has an earlier opposite use (class U), ω_k ω_U r_k / N → θ_k
-   (`Design.dscale`, the d-term factor of the limit law) and N ≤ K r_U (`Design.width`). Gates read only the
-   coordinates of their input window (`Design.reads`), so a test reading one window (`Design.Adm`) is averaged against
-   rows that follow μ. The induction proves window averages of admissible tests at rate m_z⁻ˢ for every s,
-   eventually along F (`Design.Rate`); the square design (F = ⊤, unit weights, one window, θ ≡ 1) is P76's setting
-   (`squareDesign`). -/
+/- Weighted input windows for the stopped measurable tail estimates. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
@@ -130,29 +120,6 @@ structure Design where
 
 variable {mat tr σ φ}
 
-/-- P76's design: one width n, unit weights, every window the full width, θ ≡ 1. -/
-def squareDesign (hφ : ∀ a, Measurable (φ a)) : Design mat tr σ φ 1 where
-  ι := {n : ℕ // 0 < n}
-  O := Unit
-  F := ⊤
-  N z := z
-  m z := z
-  r z _ := z
-  win _ := ()
-  ω _ _ := 1
-  X _ := rowX σ φ
-  meas _ := meas_rowX hφ
-  weighted z k G a i := by simp [xin_rowX]
-  reads _ u v h := congrArg _ (funext fun j => h j rfl)
-  gram _ := tendsto_const_nhds.congr fun z => by field_simp [z.2.ne']
-  dscale _ _ := by
-    rw [Pi.one_apply]
-    exact tendsto_const_nhds.congr fun z => by field_simp [z.2.ne']
-  width _ _ := ⟨1, Eventually.of_forall fun _ => by simp⟩
-  m_pos z := z.2
-  m_le _ _ := le_rfl
-  r_le _ _ := le_rfl
-
 variable {θ} (D : Design mat tr σ φ θ)
 
 /-- The input window of instruction a: its class's window. -/
@@ -171,9 +138,6 @@ def Design.wt (z : D.ι) (a i : ℕ) : ℝ := if i < D.r z (D.oIn a) then D.ω z
 def Design.Adm {k : ℕ} (o : D.O) (f : (Fin k → ℝ) → ℝ) : Prop :=
   ∀ u v : Fin k → ℝ, (∀ j : Fin k, D.oOut j = o → u j = v j) → f u = f v
 
-open Classical in
-/-- The coordinates of window o, the others set to 0. -/
-def Design.mask {k : ℕ} (o : D.O) (u : Fin k → ℝ) : Fin k → ℝ := fun j => if D.oOut j = o then u j else 0
 
 /-- Failure probabilities O(m_z⁻ˢ) for every s, eventually along F. -/
 def Design.Rate := Rate.FilterRate D.F D.m
@@ -236,32 +200,5 @@ lemma Design.adm_eg (k t : ℕ) : D.Adm (D.oOut t) fun u : Fin k → ℝ => eg u
 variable {D} in
 lemma Design.Adm.mul {k : ℕ} {o : D.O} {f g : (Fin k → ℝ) → ℝ} (hf : D.Adm o f) (hg : D.Adm o g) :
     D.Adm o fun u => f u * g u := fun u v h => by simp only [hf u v h, hg u v h]
-
-variable {D} in
-lemma Design.Adm.pow {k : ℕ} {o : D.O} {f : (Fin k → ℝ) → ℝ} (hf : D.Adm o f) (q : ℕ) :
-    D.Adm o fun u => f u ^ q := fun u v h => by simp only [hf u v h]
-
-variable {D} in
-lemma Design.Adm.sum {k : ℕ} {o : D.O} {ι : Type*} (S : Finset ι) {f : ι → (Fin k → ℝ) → ℝ}
-    (hf : ∀ j ∈ S, D.Adm o (f j)) : D.Adm o fun u => ∑ j ∈ S, f j u := fun u v h =>
-  sum_congr rfl fun j hj => hf j hj u v h
-
-lemma Design.adm_mask {k : ℕ} (o : D.O) (f : (Fin k → ℝ) → ℝ) : D.Adm o fun u => f (D.mask o u) :=
-  fun u v h => congrArg f (funext fun j => by
-    simp only [Design.mask]
-    split_ifs with hj
-    exacts [h j hj, rfl])
-
-lemma Design.norm_mask_le {k : ℕ} (o : D.O) (u : Fin k → ℝ) : ‖D.mask o u‖ ≤ ‖u‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun j => by
-    simp only [Design.mask]
-    split_ifs
-    exacts [norm_le_pi_norm u j, by simp]
-
-lemma Design.measurable_mask {k : ℕ} (o : D.O) : Measurable (D.mask (k := k) o) :=
-  measurable_pi_iff.2 fun j => by
-    simp only [Design.mask]
-    split_ifs
-    exacts [measurable_pi_apply j, measurable_const]
 
 end TensorEngine.Programs.Measurable

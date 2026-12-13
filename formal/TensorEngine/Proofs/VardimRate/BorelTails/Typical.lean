@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.ClipTail
-import TensorEngine.Proofs.Programs.Measurable.EventSucc
 
 open Filter MeasureTheory Finset
 open scoped ENNReal

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
@@ -217,8 +216,7 @@ lemma borel_tail_remove_clip (hall : A.F = ⊤) (hH : H.Valid) {k : ℕ}
     obtain ⟨_,_⟩ := abs_le.1 h₃
     constructor <;> linarith))
 
-/-- One stopped prefix induction serves both tail scales. Centre identification separately
-uses the measurable master's polynomial-rate induction `prefixInvariant_all`. -/
+/-- One stopped prefix induction serves both tail scales. -/
 theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
     (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)

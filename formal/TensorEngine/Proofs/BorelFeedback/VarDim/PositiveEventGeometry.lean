@@ -65,16 +65,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateC
     ⟨(mem_retained_iff.1 ha).1,(mem_retained_iff.1 ha).2.1⟩
   have hCenter (a b : ℕ) : (∫ u, f a b (u,(P.pop p k).θ) ∂(P.pop p k).law) = Γ₀ a b := by
     simp only [f,g,Γ₀,popGram,windowSeedGate_population]
-  obtain ⟨δ₁,hδ₁,H,hH,hTol⟩ := scaled_retained_basis_tol (mat := P.mat) (tr := P.tr) (hL k hk)
-  obtain ⟨δ₂,hδ₂,hLive⟩ : ∃ δ > (0 : ℝ), ∀ Γ : ℕ → ℕ → ℝ,
-      (∀ a b, (a ∈ X ∧ b ∈ X) ∨ (a ∈ U ∧ b ∈ U) → |Γ a b-Γ₀ a b| < δ) →
-      0 < P.pivot p k → 0 < qF J k Γ := by
-    by_cases hp : 0 < P.pivot p k
-    · obtain ⟨δ,hδ,_,h⟩ := scaled_positive_seed_tol (hL k hk) hp
-      exact ⟨δ,hδ,fun Γ hΓ _ => (h Γ hΓ).2.2.1⟩
-    · exact ⟨1,one_pos,fun _ _ hp' => (hp hp').elim⟩
-  let δ := min δ₁ δ₂
-  have hδ : 0 < δ := lt_min hδ₁ hδ₂
+  obtain ⟨δ,hδ,H,hH,hTol⟩ := scaled_retained_basis_tol (mat := P.mat) (tr := P.tr) (hL k hk)
   let δ₀ := min 1 (δ/4)
   have hδ₀ : 0 < δ₀ := lt_min one_pos (by positivity)
   obtain ⟨S₁,hS₁,rS₁,h₁⟩ := exists_family_seed_cutoff hD h.borel hk.le hb (X ×ˢ X)
@@ -194,7 +185,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateC
       have hm : |α| * |γ (P.inputClass a) a b - Γ₀ a b| ≤ 2*(δ/4) :=
         mul_le_mul ha₀ (hs.le.trans (min_le_right _ _)) (abs_nonneg _) (by norm_num)
       linarith
-    obtain ⟨hC,hD,_⟩ := hTol Γ (fun a b hab => (hAct a b hab).trans_le (min_le_left _ _))
+    obtain ⟨hC,hD,hLive,_⟩ := hTol Γ hAct
     have hLev (i : Fin (Width n)) : projU x U i i ≤ η := by
       by_cases hu : U.Nonempty
       · obtain ⟨j₀,hj₀⟩ := hu
@@ -229,7 +220,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateC
           · rw [show B a b = ip (y a) (y b) from if_pos h,hCrop]
             exact (hγ₂ a b h.1 h.2).trans_le ((min_le_right _ _).trans (by linarith))
           · simp [B,h,hδ]
-        obtain ⟨_,hDu,hI⟩ := hTol B (fun a b hab => (hClose a b hab).trans_le (min_le_left _ _))
+        obtain ⟨_,hDu,_,hI⟩ := hTol B hClose
         have hG : gramMat (fun a b => ip (y a) (y b)) U = gramMat B U :=
           Matrix.ext fun a b => (if_pos ⟨a.property,b.property⟩).symm
         have hDu' : IsUnit (gramMat (fun a b => ip (y a) (y b)) U).det := hG.symm ▸ hDu
@@ -256,7 +247,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateC
     have hs := gsNrm_sq_eq_qF (cls P.mat P.tr) x hJ hXSpan hC
     refine ⟨⟨hXSpan,hUSpan,hC,hD⟩,hLev,?_⟩
     intro hp hzero
-    have hq := hLive Γ (fun a b hab => (hAct a b hab).trans_le (min_le_right _ _)) hp
+    have hq := hLive hp
     rw [hzero,zero_pow two_ne_zero] at hs
     exact hq.ne' hs.symm
   exact ⟨⟨G,hG,fun n E hE => S.subset n hE.1,hRare,fun n E hn => (hStruct n E hn).1,

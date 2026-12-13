@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 open Programs Programs.Measurable
 
 variable {M k : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
-  {σ γ : ℕ → ℝ} {φ : (a : ℕ) → Row a → ℝ} {μ : Measure (Row k)}
+  {σ : ℕ → ℝ} {φ : (a : ℕ) → Row a → ℝ} {μ : Measure (Row k)}
 
 /-- The empirical regression reads only the two retained Gram blocks and their actual cross block. -/
 lemma coefF_selected_congr {Γ Γ' Ξ Ξ' : ℕ → ℕ → ℝ}
@@ -82,113 +82,19 @@ lemma scaled_coefficient_tol (hL : ∀ j, MemLp (inp σ φ k j) 2 μ)
     · simpa [D,hab] using hΞ a hab.1 b hab.2
     · simpa [D,hab] using hδ
 
-/-- Normalize only the cross seed by the directed Stein factor, not the retained Gram seeds. -/
-lemma scaled_coefF_population
-    (hi : ∀ a b, Integrable (fun u => eg u a * inp σ φ k b u) μ) :
-    coefF mat tr σ φ μ (popGram σ φ μ) (fun a b => γ k * crossGram σ φ μ a b) =
-      regCoef mat tr σ φ μ (cStar mat tr σ φ μ) (dStar mat tr σ φ γ μ) := by
-  let S := retained mat tr σ φ μ (cls mat tr k)
-  let U := retained mat tr σ φ μ (oppClass mat tr k)
-  let Γ := popGram σ φ μ
-  let Ξ := crossGram σ φ μ
-  let c := cStar mat tr σ φ μ
-  have he (a : ℕ) : Ξ a k - (∑ j ∈ Finset.range k, c j * Ξ a j) =
-      ∫ u, eg u a * resStar mat tr σ φ μ u ∂μ := by
-    have hS : S ⊆ Finset.range k := fun j hj => mem_range.2 (mem_retained_iff.1 hj).1
-    rw [← Finset.sum_subset hS (fun j _ hj => by
-      change solveMat Γ S (fun a => Γ a k) j * Ξ a j = 0
-      rw [solveMat_of_not_mem hj,zero_mul])]
-    dsimp only [Ξ,crossGram]
-    simp_rw [← integral_const_mul]
-    rw [← integral_finset_sum _ (fun j _ => (hi a j).const_mul _),
-      ← integral_sub (hi a k) (integrable_finset_sum _ fun j _ => (hi a j).const_mul _)]
-    apply integral_congr_ae
-    refine ae_of_all _ fun u => ?_
-    unfold resStar
-    dsimp only
-    rw [mul_sub,Finset.mul_sum]
-    exact congrArg _ (Finset.sum_congr rfl fun j _ => by ring)
-  change regCoef mat tr σ φ μ c (dF S U k Γ (fun a b => γ k * Ξ a b)) =
-    regCoef mat tr σ φ μ c (dStar mat tr σ φ γ μ)
-  congr 1
-  unfold dF dStar
-  apply congrArg (solveMat Γ U)
-  funext a
-  change γ k * Ξ a k - (∑ j ∈ Finset.range k, c j * (γ k * Ξ a j)) =
-    γ k * ∫ u, eg u a * resStar mat tr σ φ μ u ∂μ
-  rw [← he a, mul_sub, Finset.mul_sum]
-  congr 1
-  exact Finset.sum_congr rfl fun j _ => by ring
-
-/-- Invertibility and inverse-norm tolerances do not require a positive next pivot. -/
+/-- Only the retained blocks and the current input enter the frame tolerance. -/
 lemma scaled_retained_basis_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 μ) :
     let J := retained mat tr σ φ μ (cls mat tr k)
     let U := retained mat tr σ φ μ (oppClass mat tr k)
     ∃ δ > 0, ∃ H : ℝ, 0 ≤ H ∧ ∀ Γ : ℕ → ℕ → ℝ,
       (∀ a b, (a ∈ insert k J ∧ b ∈ insert k J) ∨ (a ∈ U ∧ b ∈ U) →
         |Γ a b - popGram σ φ μ a b| < δ) →
-      IsUnit (gramMat Γ J).det ∧ IsUnit (gramMat Γ U).det ∧ invNormF U Γ ≤ 2*H := by
-  classical
-  intro J U
-  let Γ₀ := popGram σ φ μ
-  have hunit (w : Fin (2*M)) : IsUnit (gramMat Γ₀ (retained mat tr σ φ μ w)).det :=
-    isUnit_det_gramMat_retained hL2 subset_rfl
-  have hk (w : Fin (2*M)) : retained mat tr σ φ μ w ⊆ range (k+1) :=
-    (retained_subset_range w).trans (range_subset_range.2 k.le_succ)
-  obtain ⟨δ₁,hδ₁,h₁⟩ := exists_delta_of_continuousAt
-    (readsBelow_gramMat J (hk _) (F := Matrix.det)) (continuous_detF J).continuousAt
-      (abs_pos.2 (hunit (cls mat tr k)).ne_zero)
-  obtain ⟨δ₂,hδ₂,h₂⟩ := exists_delta_of_continuousAt
-    (readsBelow_gramMat U (hk _) (F := Matrix.det)) (continuous_detF U).continuousAt
-      (abs_pos.2 (hunit (oppClass mat tr k)).ne_zero)
-  have hdet : detF U (gramExt (k+1) (gramRestr (k+1) Γ₀)) ≠ 0 := by
-    rw [detF,gramMat_ext_restr _ (hk _)]
-    exact (hunit (oppClass mat tr k)).ne_zero
-  obtain ⟨δ₃,hδ₃,h₃⟩ := exists_delta_of_continuousAt
-    (readsBelow_gramMat U (hk _) (F := fun A => ‖(Matrix.toEuclideanCLM (𝕜 := ℝ) A)⁻¹ʳ‖))
-    (continuousAt_invNormF U hdet) one_pos
-  let δ := min δ₁ (min δ₂ δ₃)
-  have hδ : 0 < δ := lt_min hδ₁ (lt_min hδ₂ hδ₃)
-  refine ⟨δ,hδ,(invNormF U Γ₀+1)/2,by unfold invNormF; positivity,?_⟩
-  intro Γ hΓ
-  let R (a b : ℕ) : Prop := (a ∈ insert k J ∧ b ∈ insert k J) ∨ (a ∈ U ∧ b ∈ U)
-  let B (a b : ℕ) := if R a b then Γ a b else Γ₀ a b
-  have he (a : ℕ) (_ : a < k+1) (b : ℕ) (_ : b < k+1) : |B a b-Γ₀ a b| < δ := by
-    by_cases hab : R a b
-    · simpa only [B,hab,ite_true] using hΓ a b hab
-    · simp [B,hab,hδ]
-  have hJ : gramMat B J = gramMat Γ J := Matrix.ext fun a b =>
-    if_pos (Or.inl ⟨mem_insert_of_mem a.property,mem_insert_of_mem b.property⟩)
-  have hU : gramMat B U = gramMat Γ U := Matrix.ext fun a b => if_pos (Or.inr ⟨a.property,b.property⟩)
-  have hu₁ := h₁ B (fun a ha b hb => (he a ha b hb).trans_le (min_le_left _ _))
-  have hu₂ := h₂ B (fun a ha b hb => (he a ha b hb).trans_le ((min_le_right _ _).trans (min_le_left _ _)))
-  have hu₃ := h₃ B (fun a ha b hb => (he a ha b hb).trans_le ((min_le_right _ _).trans (min_le_right _ _)))
-  refine ⟨isUnit_iff_ne_zero.2 (fun h => ?_),isUnit_iff_ne_zero.2 (fun h => ?_),?_⟩
-  · change |(gramMat B J).det - (gramMat Γ₀ J).det| < |(gramMat Γ₀ J).det| at hu₁
-    rw [hJ,h,zero_sub,abs_neg] at hu₁
-    exact (lt_irrefl _ hu₁)
-  · change |(gramMat B U).det - (gramMat Γ₀ U).det| < |(gramMat Γ₀ U).det| at hu₂
-    rw [hU,h,zero_sub,abs_neg] at hu₂
-    exact (lt_irrefl _ hu₂)
-  · have hEq : invNormF U B = invNormF U Γ := by simp only [invNormF,hU]
-    change |invNormF U B-invNormF U Γ₀| < 1 at hu₃
-    rw [hEq] at hu₃
-    linarith [le_abs_self (invNormF U Γ-invNormF U Γ₀)]
-
-/-- Positive-pivot structural tests depend only on the two retained Gram blocks. -/
-lemma scaled_positive_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 μ)
-    (hp : 0 < qStar mat tr σ φ μ) :
-    let J := retained mat tr σ φ μ (cls mat tr k)
-    let U := retained mat tr σ φ μ (oppClass mat tr k)
-    ∃ δ > 0, ∃ H : ℝ, ∀ Γ : ℕ → ℕ → ℝ,
-      (∀ a b, (a ∈ insert k J ∧ b ∈ insert k J) ∨ (a ∈ U ∧ b ∈ U) →
-        |Γ a b - popGram σ φ μ a b| < δ) →
       IsUnit (gramMat Γ J).det ∧ IsUnit (gramMat Γ U).det ∧
-        0 < qF J k Γ ∧ invNormF U Γ ≤ 2*H := by
+        (0 < qStar mat tr σ φ μ → 0 < qF J k Γ) ∧ invNormF U Γ ≤ 2*H := by
   classical
   intro J U
-  obtain ⟨δ,hδ,H,htol⟩ := exists_seed_tol hL2 hp
-  refine ⟨δ,hδ,H,fun Γ hΓ => ?_⟩
+  obtain ⟨δ,hδ,H,hH,htol⟩ := exists_seed_tol (mat := mat) (tr := tr) hL2
+  refine ⟨δ,hδ,H,hH,fun Γ hΓ => ?_⟩
   let R (a b : ℕ) : Prop := (a ∈ insert k J ∧ b ∈ insert k J) ∨ (a ∈ U ∧ b ∈ U)
   let B (a b : ℕ) := if R a b then Γ a b else popGram σ φ μ a b
   have hB (a : ℕ) (_ : a < k+1) (b : ℕ) (_ : b < k+1) :
@@ -205,14 +111,8 @@ lemma scaled_positive_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 μ)
     Matrix.ext fun a b => if_pos (Or.inr ⟨a.property,b.property⟩)
   have hXk (a : ℕ) (ha : a ∈ J) : B a k = Γ a k :=
     hBX a k (mem_insert_of_mem ha) (mem_insert_self _ _)
-  have hSolve : solveMat B J (fun a => B a k) = solveMat Γ J (fun a => Γ a k) := by
-    unfold solveMat
-    funext j
-    split_ifs
-    · rw [hX]
-      congr 1
-      exact funext fun a => hXk a a.property
-    · rfl
+  have hSolve : solveMat B J (fun a => B a k) = solveMat Γ J (fun a => Γ a k) :=
+    solveMat_congr (fun a ha b hb => hBX a b (mem_insert_of_mem ha) (mem_insert_of_mem hb)) hXk
   have hq : qF J k B = qF J k Γ := by
     unfold qF
     rw [hBX k k (mem_insert_self _ _) (mem_insert_self _ _),hSolve]
@@ -224,7 +124,7 @@ lemma scaled_positive_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 μ)
     · rw [solveMat_of_not_mem hi,zero_mul,zero_mul]
   change IsUnit (gramMat B J).det at h₁
   change IsUnit (gramMat B U).det at h₂
-  change 0 < qF J k B at h₃
+  change 0 < qStar mat tr σ φ μ → 0 < qF J k B at h₃
   change invNormF U B ≤ 2*H at h₄
   have hInv : invNormF U B = invNormF U Γ := by simp only [invNormF,hU]
   exact ⟨hX ▸ h₁,hU ▸ h₂,hq ▸ h₃,hInv ▸ h₄⟩

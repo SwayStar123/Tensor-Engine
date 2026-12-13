@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
 import TensorEngine.Proofs.VardimRate.BorelTails.SeedTracking
 
@@ -36,7 +37,7 @@ lemma prepare_positive_prefix (H : TailScale)
   let ν := limLaw mat tr σ φ θ k
   let S := retained mat tr σ φ ν (oppClass mat tr k)
   have hl₂ := hT.memLp_inp (k := k) hφ
-  obtain ⟨δ,hδ,L₀,htol⟩ := exists_seed_tol hl₂ hq
+  obtain ⟨δ,hδ,L₀,_,htol⟩ := exists_seed_tol (mat := mat) (tr := tr) hl₂
   let L := max 1 L₀
   have hL : 0 < L := zero_lt_one.trans_le (le_max_left _ _)
   let pairs := (range (k+1) ×ˢ range (k+1)).filter fun p => cls mat tr p.1 = cls mat tr p.2
@@ -104,7 +105,7 @@ lemma prepare_positive_prefix (H : TailScale)
     exact weighted_row_square u he (by linarith) hB hc i
       (((hrows z e hE).2 i).2 j hj'.le)
       (le_of_not_gt fun h => hx ⟨j,hj',he,i,h.le⟩)
-  refine ⟨goodPrefix_of_seeds (A.rowWeighted z) (fun s hs h₀ i => ?_) hC hD hq'
+  refine ⟨goodPrefix_of_seeds (A.rowWeighted z) (fun s hs h₀ i => ?_) hC hD (hq' hq)
     (fun i => (hlev i).trans_lt (by norm_num)), hlev⟩
   exact not_not.mp fun h => hN ⟨i,⟨s,mem_filter.2 ⟨mem_range.2 hs,h₀⟩⟩,h⟩
 

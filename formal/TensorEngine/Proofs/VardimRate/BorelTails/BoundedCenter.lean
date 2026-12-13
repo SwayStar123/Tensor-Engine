@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.Measurable.ParamEvent
+import TensorEngine.Proofs.Programs.Measurable.Invariant
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSmoothing
 import TensorEngine.Proofs.VardimRate.BorelTails.ParameterStops
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
@@ -211,7 +211,9 @@ lemma bounded_center (hφ : ∀ a, Measurable (φ a))
     (Real.sqrt_pos.2 hq) hη v (measurable_regVec hφ)
   have had : A.Adm (A.oOut k) g := fun u w h => hgc u w (regVec_congr A ν h)
   have ht' := hI.bounded_test hg hgL had hη
-  have he := (regCoef_star_eq_coefF hφ hT k).symm
+  have hi (t a : ℕ) : Integrable (fun u => eg u t * inp σ φ k a u) ν :=
+    hT.integrable ((measurable_eg k t).mul (measurable_inp hφ k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
+  have he := (regCoef_star_eq_coefF (mat := mat) (tr := tr) (θ := θ) hi).symm
   refine (ht'.and (hI.parameters hφ hT hB.gramTests hB.cross hd)).mono ?_
   intro z e h hp f hf hb hF
   let F := smoothStar mat tr σ φ θ ν f

@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowKernel
 import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReferenceWindowSmooth
+import TensorEngine.Proofs.Programs.Measurable.ParamSplit
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical Matrix

@@ -1,9 +1,6 @@
-/- TP3's zero and rank stability (`lemma:zerofunStability`, `thm:rankstabilitymain`) for Borel polynomially bounded
-   nonlinearities and any transposes (P446 Theorem 2.1; gap G5). On the prefix event Ω, whose failure is O(n⁻ˢ) for
-   every s (`PrefixEvent` of `prefixInvariant_all` on the square design), P76's restricted absolute continuity (5.2)
-   keeps every row out of a fixed μ_K-null Borel set, a.s., so the bound does not depend on the test. -/
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
+/- Uniform null-set avoidance and eventual exact relations for row-wise square programs. -/
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
+import TensorEngine.Proofs.Programs.Measurable.Square
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory
@@ -12,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Measurable
 
-open TensorEngine.Programs
+open TensorEngine.Programs BorelFeedback.VarDim
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
 
@@ -21,40 +18,27 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 theorem netsor_measurable_zero_stability (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) (K s : ℕ) :
     ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[limLaw mat tr σ φ 1 K] 0 →
       ∀ n : ℕ, 1 ≤ n → matsLaw M n {Ws | ∃ i, f (gvarsT mat tr σ φ n K Ws i) ≠ 0} ≤ C / (n : ENNReal) ^ s := by
-  obtain ⟨Ω, _, hrate, hac⟩ :=
-    (prefixInvariant_all (squareDesign (mat := mat) (tr := tr) (σ := σ) hφm) hφm (polyClass hφm hφ) K).event
-  obtain ⟨C, hC, h⟩ := hrate s
-  refine ⟨C, hC, fun f hf n hn => ?_⟩
-  set row : Fin n → (Fin n → Fin K → ℝ) → Fin K → ℝ := fun i E => resGen mat tr σ φ K E i
-  set A : Set (Fin n → Fin K → ℝ) := Ω ⟨n, hn⟩
-  have hacA : RestrictedAC (Limits.weightLaw n K) (limLaw mat tr σ φ 1 K) A row := hac ⟨n, hn⟩
-  have hAc : Limits.weightLaw n K Aᶜ ≤ C / (n : ENNReal) ^ s := Filter.eventually_top.1 h ⟨n, hn⟩
-  set B : Set (Fin K → ℝ) := toMeasurable (limLaw mat tr σ φ 1 K) {u | f u ≠ 0}
-  have hBm : MeasurableSet B := measurableSet_toMeasurable _ _
-  have hB0 : limLaw mat tr σ φ 1 K B = 0 := (measure_toMeasurable _).trans (ae_iff.1 hf)
-  set S : Set (Fin n → Fin K → ℝ) := ⋃ i : Fin n, (fun G : Fin n → Fin K → ℝ => G i) ⁻¹' B
-  have hSm : MeasurableSet S := MeasurableSet.iUnion fun i => (measurable_pi_apply i) hBm
-  have hsub : {Ws | ∃ i, f (gvarsT mat tr σ φ n K Ws i) ≠ 0} ⊆ gvarsT mat tr σ φ n K ⁻¹' S := fun Ws ⟨i, hi⟩ =>
-    Set.mem_iUnion.2 ⟨i, subset_toMeasurable (limLaw mat tr σ φ 1 K) {u | f u ≠ 0} hi⟩
-  have hzero : Limits.weightLaw n K (A ∩ resGen mat tr σ φ K ⁻¹' S) = 0 := by
-    have heq : A ∩ resGen mat tr σ φ K ⁻¹' S = ⋃ i : Fin n, A ∩ row i ⁻¹' B := by
-      ext E
-      simp only [S, row, Set.mem_inter_iff, Set.mem_preimage, Set.mem_iUnion]
-      exact ⟨fun ⟨h1, i, h2⟩ => ⟨i, h1, h2⟩, fun ⟨i, h1, h2⟩ => ⟨h1, i, h2⟩⟩
-    rw [heq, measure_iUnion_null_iff]
-    exact fun i => hacA B hBm hB0 i
-  calc matsLaw M n {Ws | ∃ i, f (gvarsT mat tr σ φ n K Ws i) ≠ 0}
-      ≤ matsLaw M n (gvarsT mat tr σ φ n K ⁻¹' S) := measure_mono hsub
-    _ = Limits.weightLaw n K (resGen mat tr σ φ K ⁻¹' S) := by
-        have hm : Measurable (resGen mat tr σ φ (n := n) K) :=
-          GenX.measurable_resGen mat tr _ (meas_rowX hφm) K
-        rw [← Measure.map_apply (measurable_gvarsT hφm K) hSm, resampleGen_law mat tr σ φ hφm K,
-          Measure.map_apply hm hSm]
-    _ ≤ Limits.weightLaw n K (A ∩ resGen mat tr σ φ K ⁻¹' S) + Limits.weightLaw n K Aᶜ :=
-        (measure_mono fun E hE => (em (E ∈ A)).imp (fun hEA => ⟨hEA, hE⟩) id).trans (measure_union_le _ _)
-    _ ≤ C / (n : ENNReal) ^ s := by
-        rw [hzero, zero_add]
-        exact hAc
+  have hc := rowProgram_constant (mat := mat) (tr := tr) (σ := σ) hφm hφ K
+  have hV := (square_constant _ hc.standing).2 hc
+  obtain ⟨C,hC,h⟩ := constant_local_zero hV (square_active_limits _) le_rfl () s
+  refine ⟨C,hC,fun f hf n hn => ?_⟩
+  let μ := limLaw mat tr σ φ 1 K
+  let B := toMeasurable μ {u | f u ≠ 0}
+  have hm : MeasurableSet B := measurableSet_toMeasurable _ _
+  have h0 : (squareInstance (rowProgram mat tr σ φ)).classLaw unitScales K () B = 0 := by
+    rw [Program.classLaw, square_population, rowProgram_law,
+      show (squareInstance (rowProgram mat tr σ φ)).mask (k := K) () = id from funext (square_mask _),
+      Measure.map_id]
+    exact (measure_toMeasurable _).trans (ae_iff.1 hf)
+  let b (m : ℕ) := matsLaw M m {W | ∃ i, gvarsT mat tr σ φ m K W i ∈ B}
+  have bound (z : VardimReal.Forward.PosProfile Unit) : b (Width z) ≤ C / (Width z : ENNReal) ^ s := by
+    simpa only [Program.observe, square_mask, square_run_same, rowProgram_run, square_active_width,
+      square_minDim, Fin.isLt, true_and] using Filter.eventually_top.1 h z B hm h0
+  have he := bound (squareProfile ⟨n,hn⟩)
+  rw [square_width] at he
+  refine (measure_mono ?_).trans he
+  rintro W ⟨i,hi⟩
+  exact ⟨i,subset_toMeasurable μ _ hi⟩
 
 /-- **Rank stability**: f vanishing μ_K-a.e. (e.g. y − Σ_j b_j f_j) vanishes at every row for all large n, a.s.
     under any coupling of the widths. -/

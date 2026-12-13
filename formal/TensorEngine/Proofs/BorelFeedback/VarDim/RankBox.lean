@@ -74,7 +74,7 @@ lemma feedback_tube_transfer {R : ℝ} (_hR : 1 ≤ R)
   let y₀ : Row K → ℝ := fun _ => 0
   have hbox := (feedback_box_bounded_tests P c h y₀ measurable_const
     ⟨0,fun _ => by simp [y₀]⟩).2
-  have hI := rateClosed_profile (Filter.principal (widthBox R))
+  have hI := rateClosed_profile (C := C) (Filter.principal (widthBox R))
   have hN' : Rate (Filter.principal (widthBox R)) fun n => matsLaw M (Width n)
       {W | ∃ i : Fin (Width n), i.val < n.1 c ∧ (Program.observe P .source c (k := K) n W i).1 ∈ N} :=
     fun s => (hz s).imp fun _ ⟨hA,ha⟩ => ⟨hA,ha.mono fun _ hn => hn N hN hnull⟩

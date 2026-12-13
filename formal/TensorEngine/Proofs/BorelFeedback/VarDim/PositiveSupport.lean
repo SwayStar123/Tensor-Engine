@@ -67,8 +67,9 @@ lemma family_positive_window_ac (h : WindowFacts P p q K) (hk : k < K) (hp : 0 <
         exact (congrArg (· ∈ B) (split.symm_apply_apply x)).to_iff
       rw [he]
       exact hz
-    apply measure_mono_null _ (resGen_projected_ac_succ hX (T.measurable n) hJ hU hGood
-      hmP (fun i : I => i.val) hAC hCm hC i)
+    apply measure_mono_null _ (resGen_restricted_ac_succ hX (T.measurable n) hJ hU hGood
+      hmP (fun i : I => i.val) hAC (measurable_const (a := (0 : ℝ))) (q := 1) one_ne_zero hCm
+      (by rwa [← Measure.prod_apply hCm]) i)
     rintro E ⟨hE,hMem⟩
     refine ⟨hE,?_⟩
     let u := familyResampled (P := P) (v := v) D n E i.val
