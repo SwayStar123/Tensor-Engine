@@ -2735,6 +2735,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **RuleCheck activations through the language proof (2026-12-13, O39).** `Reads`/`reads_sound` and `GenFwdHyp`
   (`RuleCheck/LangReads.lean`, `LangAct.lean`) cover the generated forward rules of the activations and stream;
   their per-op `FwdHypPrim` constructors, `forward_*_sound` and `_of_claim` copies are deleted.
+- **Credit follows certification (2026-12-13, O33).** A justified LP row counts only if each claim it reads is
+  Lean-credited for the row's side and its own conditions (`Core/Credit.lean`, `certified_credited`), from a generated
+  table (`Generated/Credit.lean`, 274 claims) that `#check_credits` in `TensorEngine.lean` checks against each claim's
+  `_holds` theorems (present, stating its generated statement, standard axioms only). Blocker family `credit <claim>`;
+  `tools/cert_whatif.py` ranks the credit targets. Strict 15 → 11: mlp's `mu[W_in]`, `sigma[W_out]` and
+  lookup_mlp's `mu[embed]`, `sigma[W_out]` wait on `propagation_split`, whose `identity_under` (`canonical built
+  part`) is stated but no row's premise (`Rests`).
+- **Shampoo and AdEMAMix beta domains (2026-12-13, todo B1 C4 analogues).** `check_betas` refuses Kronecker at
+  b1 >= b2^min(e, 1/2) for every total exponent e > 0 (`power_direction_bound`, `BetaPowerStep`; the e = 1/2 case
+  reading `adam_direction_bound` is folded in) and AdEMAMix at alpha > 0 at beta3^2 >= beta2 (`ademamix_slow_moment`
+  (e), (f), `BetaSlowStep`), the paper's defaults included. Hypotheses read their transform through `at`. Plants on
+  each; release rules unchanged.
 - **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
   claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
   trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,
@@ -2750,3 +2762,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+
+- **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
+  `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
+  copies are deleted, the row-update lemmas of the families kept as one-line instances.
+- **Certain reads at two levels** (2026-12-14, P470): the core no longer certifies a gradient that executes to zero
+  (cat then crop, roll, negative pad, regroups, unbind, stack slices, position folds, adaptive pools: 14 on the grid,
+  0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
+  a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
+  deleted. Release coefficients unchanged; three premises newly cited.

@@ -25,6 +25,7 @@ from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO
 
+CREDIT = ("credit propagation_split", True)
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 
@@ -44,7 +45,9 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict, = certificate.check([emitted])
-    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+    credit = {v for v in strict.verdicts if str(v) in ("mu[W_in]", "sigma[W_out]")}
+    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} == strict.verdicts.keys() - credit
+    assert {strict.blockers[v] for v in credit} == {CREDIT}
 
 
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
@@ -111,7 +114,8 @@ def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it()
     """The decay-gate mlp's steps read its gate's attained change (row 46, and the recipe rows rebuilt for every step):
     each rests on `plants.GATE` (the reading row's premise, no claim's) and says so."""
     report, = certificate.check([plants._gate_emitted()])
-    assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    assert all(verdict == "certified" or report.blockers[v] == CREDIT for v, verdict in report.verdicts.items()), \
+        report.verdicts
     assert all(plants.GATE in premises for _, premises in report.reads.values()), report.reads
     assert all(premise != plants.GATE for _, premise in rests.pairs())
 
@@ -192,7 +196,7 @@ def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_d
     row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check([emitted])[0], certificate.check([plants._emitted()])[0]
-    for name in ("mu[b_in]", "mu[b_out]", "sigma[W_out]"):
+    for name in ("mu[b_in]", "mu[b_out]", "mu[W_out]"):
         v = emitted.variables[plants._index(name)]
         assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
@@ -433,7 +437,7 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     g.loss(g.bias(g.linear(p, d, "b"), "out"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
     # The mean's forward rule reads init coherence. No case assumes an attained update.
-    accept = frozenset({"init coherence"}) if route == "mean" else frozenset()
+    accept = frozenset({"credit propagation_split"} | ({"init coherence"} if route == "mean" else set()))
     report, = certificate.check([e], accept)
     step = report.verdicts[Var("mu", "a")]
     if route in ("pad", "prod"):

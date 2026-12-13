@@ -7,7 +7,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAx
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, keys_of
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .reshape import _linked
@@ -63,7 +63,7 @@ class Unfold(Gather, Primitive):
         # each output position (window) reads its taps' input positions; a spatial unfold's windows may cover them all
         config, layout = op.attrs["unfold"], op.inputs[0].physical_layout
         spatial = config["kind"] == "spatial" and layout is not None and len(layout) == 4
-        return IndexMap((Map(("window", spatial and covers(config, layout[2:])), "top"),), None)
+        return IndexMap((Map(("window", spatial and covers(config, layout[2:])), keys_of(op), moves=True),), None)
 
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
