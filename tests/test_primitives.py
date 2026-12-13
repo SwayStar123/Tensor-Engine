@@ -347,6 +347,13 @@ def _carried(derivation, stated):
 EPS_EDGE = "eps edge: a step sized by eps alone reads its gradient's premises (a failure can only shrink the change)"
 CROSSED_ROW = "change-row crossing: a rule reads every premise on the change rows it crosses, no per-term logs"
 ROUTED_CLOSURE = "routed closure: an upper-side coherence failure reaches the router and readout through trained scales"
+ROW_LOG = ("b242e7f327's regime logged on a carrier's gradient row (todo O32): at training scale `solve.rests_on` "
+           "lets each gradient row read its consumers' input changes, so it reaches every parameter whose gradient or "
+           "change reads that carrier's step (parallel readouts too, via the loss gradient); whether they depend on it "
+           "at leading order is not derived: a sound, possibly imprecise carry")
+KINK_ROWS = ("the kink premise's rows: at training scale `solve.rests_on` lets gradient rows read their consumers' "
+             "input changes (not an eps edge: the same under Lion), reaching the parameters reading the relu's change, "
+             "parallel branches included; not derived at leading order: sound, possibly imprecise (todo O32)")
 BROAD = "broad export: an op premise no row logs sits on all its op's rows (`BROAD_PREMISE_EXPORT`)"
 OVER_CARRIES = {
     **{("attention", case, "contract"): ({"R", "W_v"}, EPS_EDGE)
@@ -370,6 +377,37 @@ OVER_CARRIES = {
     ("position table", "embed"): ({"random forward independence", "vanishing Z-dot"}, BROAD),
     ("carried relu", "u"): ({"R", "W", "n"}, EPS_EDGE),
     ("carried relu", "w"): ({"R", "U", "n"}, EPS_EDGE),
+    ("carried relu", "kink", "u"): ({"R", "W", "n"}, KINK_ROWS),
+    ("carried relu", "kink", "w"): ({"R", "U", "n"}, KINK_ROWS),
+    # regimes logged on a carrier's gradient row (ROW_LOG)
+    **{("readout chain", name): ({"R", "W"}, ROW_LOG)
+       for name in ("trained random backward independence", "summed backward noncancellation")},
+    ("readout chain", "derive", "trained random backward independence"): ({"R", "W"}, ROW_LOG),
+    ("frozen W chain", "random"): ({"R"}, ROW_LOG),
+    ("frozen W chain", "summed"): ({"R"}, ROW_LOG),
+    **{("grown part", opt, "wide"): ({"R"}, ROW_LOG) for opt in ("SGD", "ADAM", "MUON")},
+    **{("grown part", opt, "narrow"): ({"R", "W"}, ROW_LOG) for opt in ("SGD", "ADAM", "MUON")},
+    ("grown part", "independent"): ({"R"}, ROW_LOG),
+    ("replaced alignment", "SGD"): ({"R"}, ROW_LOG),
+    ("grouped broadcast",): ({"W_e"}, ROW_LOG),
+    ("repeated block",): ({"R"}, ROW_LOG),
+    **{("short convolution", "alignment", zero_init, 1): ({"R", "S"}, ROW_LOG) for zero_init in (False, True)},
+    ("short convolution", "tap", False, 1): ({"R", "S"}, ROW_LOG),
+    **{("scan", scale): ({"R"}, ROW_LOG) for scale in ("init", "training")},
+    ("mix values", True): ({"R", "Ww"}, ROW_LOG),
+    **{("mix coefficient", cut): ({"R", "Wx"}, ROW_LOG) for cut in (None, "frozen", "stop_gradient")},
+    ("mix coefficient", None, True): ({"R", "Wx"}, ROW_LOG),
+    ("route score", True): ({"R", "W_e"}, ROW_LOG),
+    ("hyper coefficient", True): ({"head", "ln_f"}, ROW_LOG),
+    **{("hyper stream", name, frozen): (extra, ROW_LOG) for name, extra in (
+        ("stream-gradient independence", {"S_head_pre", "W_head_pre", "head", "ln_f"}),
+        ("coefficient-gradient independence", {"head", "ln_f"})) for frozen in (False, True)},
+    ("routed experts", None): ({"C", "R", "expert", "router"}, ROW_LOG),
+    ("routed experts", "frozen"): ({"C", "R", "expert", "router"}, ROW_LOG),
+    ("routed experts", "stop_gradient"): ({"B", "C", "D", "R", "expert", "router"}, ROW_LOG),
+    **{("routed grown", kind, case): ({"R", "W", "router"}, ROW_LOG) for kind, case in (
+        ("aligned", (("top",), ("top",))), ("aligned", (("experts", "top"), ("top",))),
+        ("per block", (("experts", "top"), ("top",))), ("per block", (("experts", "top"), ())))},
 }
 
 
@@ -413,10 +451,9 @@ def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_re
 
     assumptions = Assumptions(gradient_scale=gradient_scale)
     d = derive_for(_readout_chain(), ADAM, assumptions)
-    assert _carried(d, _random_backward(assumptions)) == {"V"}
-    assert _carried(d, SUMMED_BACKWARD_NONCANCELLATION) == {"V"}
     other = TRAINED_RANDOM_BACKWARD_INDEPENDENCE if gradient_scale == "init" else RANDOM_BACKWARD_INDEPENDENCE
-    assert _carried(d, other) == {"V"}
+    for stated in (_random_backward(assumptions), SUMMED_BACKWARD_NONCANCELLATION, other):
+        assert_carriers(_carried(d, stated), {"V"}, ("readout chain", stated.name))
 
 
 def test_derive_reports_the_backward_regimes_without_an_optimizer():
@@ -424,7 +461,8 @@ def test_derive_reports_the_backward_regimes_without_an_optimizer():
     from tensor_engine import derive
     d = derive(_readout_chain())
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in d.stated
-    assert {name for name, found in d.param_stated.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
+    carried = {name for name, found in d.param_stated.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found}
+    assert_carriers(carried, {"V"}, ("readout chain", "derive", TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name))
 
 
 @pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
@@ -435,8 +473,9 @@ def test_random_backward_independence_is_not_stated_where_no_trained_gradient_pa
 
 def test_random_backward_independence_passes_a_frozen_parameter():
     """A frozen W still reads W^T g on V's gradient path; it carries nothing itself."""
-    assert _carriers(_readout_chain("frozen W")) == {"V"}
-    assert _carriers(_readout_chain("frozen W"), SUMMED_BACKWARD_NONCANCELLATION) == {"V"}
+    assert_carriers(_carriers(_readout_chain("frozen W")), {"V"}, ("frozen W chain", "random"))
+    assert_carriers(_carriers(_readout_chain("frozen W"), SUMMED_BACKWARD_NONCANCELLATION), {"V"},
+                    ("frozen W chain", "summed"))
 
 
 @pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
@@ -449,8 +488,10 @@ def test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part(opt
     import tensor_engine
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     opt = getattr(tensor_engine, optimizer)
-    assert _carriers(_readout_chain(out_width=1), BACKWARD_ALIGNMENT, opt) == {"V", "W"}
-    assert _carriers(_readout_chain(), BACKWARD_ALIGNMENT, opt) == {"V"}        # W's own grown part only
+    assert_carriers(_carriers(_readout_chain(out_width=1), BACKWARD_ALIGNMENT, opt), {"V", "W"},
+                    ("grown part", optimizer, "wide"))
+    assert_carriers(_carriers(_readout_chain(), BACKWARD_ALIGNMENT, opt), {"V"},        # W's own grown part only
+                    ("grown part", optimizer, "narrow"))
     for tested_use in (TESTED_USE_NONCANCELLATION, declared_positions(Mono())):
         assert _carriers(_readout_chain(), tested_use, opt) == ({"V", "W", "R"} if sign else set())
 
@@ -461,7 +502,8 @@ def test_backward_alignment_rests_on_the_parameters_upstream_with_independent_up
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     d = derive(_readout_chain(out_width=1), Assumptions(update_alignment="independent"))
     assert BACKWARD_ALIGNMENT in d.stated
-    assert {name for name, found in d.param_stated.items() if BACKWARD_ALIGNMENT in found} == {"V", "W"}
+    carried = {name for name, found in d.param_stated.items() if BACKWARD_ALIGNMENT in found}
+    assert_carriers(carried, {"V", "W"}, ("grown part", "independent"))
     assert TESTED_USE_NONCANCELLATION not in d.stated
 
 
@@ -475,7 +517,7 @@ def test_backward_regimes_are_read_from_the_claims(monkeypatch):
     from tests.patching import patch_claim
     other = Stated("other alignment", "a replaced regime")
     patch_claim(monkeypatch, claims, "LINEAR_BACKWARD_ALIGNED", replace(claims.LINEAR_BACKWARD_ALIGNED, regime=other))
-    assert _carriers(_readout_chain(out_width=1), other, SGD) == {"V", "W"}
+    assert_carriers(_carriers(_readout_chain(out_width=1), other, SGD), {"V", "W"}, ("replaced alignment", "SGD"))
     assert _carriers(_readout_chain(out_width=1), BACKWARD_ALIGNMENT, SGD) == set()
 
 
@@ -668,7 +710,7 @@ def test_random_backward_independence_follows_a_grouped_broadcast_backward():
     d_in, n, experts, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     g.loss(g.grouped(h, experts, out, "W_e"), CROSS_ENTROPY)
-    assert _carriers(g) == {"V"}
+    assert_carriers(_carriers(g), {"V"}, ("grouped broadcast",))
 
 
 def test_random_backward_independence_reaches_a_repeated_block_through_its_stream():
@@ -680,7 +722,7 @@ def test_random_backward_independence_reaches_a_repeated_block_through_its_strea
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     h = g.residual(h, g.linear(g.act(g.linear(h, d, "W1"), "relu", "a"), d, "W2"), "res")
     g.loss(g.linear(h, vocab, "R", zero_init=True))
-    assert _carriers(g) == {"embed", "W1", "W2"}
+    assert_carriers(_carriers(g), {"embed", "W1", "W2"}, ("repeated block",))
 
 
 def test_tied_transformer_states_random_backward_independence_at_init():
@@ -721,8 +763,10 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
     init = Assumptions(gradient_scale="init")
     reached = {"V"} if taps else set()
-    assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == (set() if zero_init else reached)
-    assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == reached
+    assert_carriers(_carriers(g, TAP_INDEPENDENCE, assumptions=init), set() if zero_init else reached,
+                    ("short convolution", "tap", zero_init, taps))
+    assert_carriers(_carriers(g, BACKWARD_ALIGNMENT, assumptions=init), reached,
+                    ("short convolution", "alignment", zero_init, taps))
 
 
 class _ShortConvContext:
@@ -879,7 +923,8 @@ def test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan
     from tensor_engine.primitives.delta_rule import DeltaRule, GRADIENT_INDEPENDENCE
     assert GRADIENT_INDEPENDENCE not in DeltaRule.assumes
     assumptions = Assumptions(gradient_scale=gradient_scale)
-    assert _carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions) == {"V", "Q", "Wv"}
+    assert_carriers(_carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions), {"V", "Q", "Wv"},
+                    ("scan", gradient_scale))
 
 
 def _mix_graph(cut=None, targets=False, grown=True):
@@ -908,7 +953,8 @@ def test_mix_values_gradient_rests_on_its_target_sum(gradient_scale, targets, ex
     plain stream read) states nothing."""
     from tensor_engine.assumptions import VALUES_GRADIENT_INDEPENDENCE
     assumptions = Assumptions(gradient_scale=gradient_scale)
-    assert _carriers(_mix_graph(targets=targets), VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
+    found = _carriers(_mix_graph(targets=targets), VALUES_GRADIENT_INDEPENDENCE, assumptions=assumptions)
+    assert_carriers(found, expected, ("mix values", targets))
 
 
 @pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww"}), ("frozen", {"V"}), ("stop_gradient", {"Ww"})])
@@ -918,7 +964,7 @@ def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_t
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
     from tensor_engine.primitives.mix import Mix
     assert COEFFICIENT_GRADIENT_INDEPENDENCE not in Mix.assumes
-    assert _carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+    assert_carriers(_carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE), expected, ("mix coefficient", cut))
 
 
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "Ww"}), (False, set())])
@@ -926,7 +972,8 @@ def test_coefficient_gradient_independence_is_stated_only_for_a_growing_sum(grow
     """The mix weights' gradient is a sum over the values' other coordinates: a statement about a growing sum, so a
     fixed count states nothing (as attend's, route's and the multi-stream residual's coefficient gradients)."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
-    assert _carriers(_mix_graph(grown=grown), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+    found = _carriers(_mix_graph(grown=grown), COEFFICIENT_GRADIENT_INDEPENDENCE)
+    assert_carriers(found, expected, ("mix coefficient", None, grown))
 
 
 def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_input():
@@ -956,7 +1003,7 @@ def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_sco
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
     g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
-    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+    assert_carriers(_carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE), expected, ("route score", grown))
 
 
 @pytest.fixture
@@ -1147,7 +1194,8 @@ def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feat
     """The mixing's and the write's gradients sum over the stream's feature coordinates (a coefficient's): a fixed
     feature width states nothing."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
-    assert _carriers(_hyper_graph(width=grown), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+    found = _carriers(_hyper_graph(width=grown), COEFFICIENT_GRADIENT_INDEPENDENCE)
+    assert_carriers(found, expected, ("hyper coefficient", grown))
 
 
 @pytest.mark.parametrize("streams", [0, 1], ids=["fixed_streams", "growing_streams"])
@@ -1186,12 +1234,13 @@ def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_br
     block = {"embed", "ln", "W_pre", "S_pre", "W_post", "S_post", "W_res", "S_res", "W_up", "W_down"}
     g = hyper_residual.conformance_graph()
     d = derive_for(g, ADAM)
-    assert _carried(d, STREAM_GRADIENT_INDEPENDENCE) == block
-    assert _carried(d, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
+    head = {STREAM_GRADIENT_INDEPENDENCE: set(), COEFFICIENT_GRADIENT_INDEPENDENCE: {"W_head_pre", "S_head_pre"}}
+    for stated, extra in head.items():
+        assert_carriers(_carried(d, stated), block | extra, ("hyper stream", stated.name, False))
     g.freeze("W_up", "W_down")
     d = derive_for(g, ADAM)
-    assert _carried(d, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
-    assert _carried(d, COEFFICIENT_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"} | {"W_head_pre", "S_head_pre"}
+    for stated, extra in head.items():
+        assert_carriers(_carried(d, stated), block - {"W_up", "W_down"} | extra, ("hyper stream", stated.name, True))
 
 
 def _routed_experts(cut=None):
@@ -1221,8 +1270,10 @@ def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut
     gradient scale only Adam's eps onset reading at the training scale (`solve.eps_readings`) reads the grown parts, so
     the same parameters rest on it."""
     from tensor_engine.assumptions import ALIGNED_MEMBERS
-    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected
-    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == expected
+    assert_carriers(_carriers(_routed_experts(cut), ALIGNED_MEMBERS), expected, ("routed experts", cut))
+    init = Assumptions(gradient_scale="init")
+    assert_carriers(_carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=init), expected,
+                    ("routed experts", cut))
 
 
 @pytest.mark.parametrize("experts_axes,top_axes,per_block,aligned", [
@@ -1247,8 +1298,9 @@ def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligne
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     from tensor_engine import derive_for
     d = derive_for(g, MUON, Assumptions())
-    assert _carried(d, PER_BLOCK_ACTION) == per_block
-    assert _carried(d, ALIGNED_MEMBERS) == aligned
+    case = (tuple(experts_axes), tuple(top_axes))
+    assert_carriers(_carried(d, PER_BLOCK_ACTION), per_block, ("routed grown", "per block", case))
+    assert_carriers(_carried(d, ALIGNED_MEMBERS), aligned, ("routed grown", "aligned", case))
 
 
 def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
@@ -1260,7 +1312,7 @@ def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
     from tests.patching import patch_claim
     other = Stated("other members", "a replaced regime")
     patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
-    assert _carriers(_routed_experts(), other) == {"A", "B"}
+    assert_carriers(_carriers(_routed_experts(), other), {"A", "B"}, ("routed experts", None))
     assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()
 
 
