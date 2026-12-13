@@ -16,7 +16,7 @@ lemma integral_abs_pow_sq (m : ℕ) : ∫ x, |x ^ m| ^ 2 ∂gaussianReal 0 1 = g
   unfold gmom
   refine integral_congr_ae (Filter.Eventually.of_forall fun x => ?_)
   simp only [sq_abs, ← pow_mul]
-  rw [← pow_mul, mul_comm]
+  rw [mul_comm]
 
 /-- Chebyshev for the empirical m-th moment at scale t / √b. -/
 lemma emom_tail (hb : 0 < b) (m : ℕ) {t : ℝ} (ht : 0 < t) :
@@ -27,7 +27,6 @@ lemma emom_tail (hb : 0 < b) (m : ℕ) {t : ℝ} (ht : 0 < t) :
     (s := 1) one_pos (by simpa using memLp_pow_gauss m) hτ hb
   refine h.trans (ENNReal.ofReal_le_ofReal (le_of_eq ?_))
   simp only [mul_one, pow_one, Nat.cast_one]
-  rw [show (2 * 1 : ℕ) = 2 from rfl]
   simp only [integral_abs_pow_sq]
   rw [div_pow, Real.sq_sqrt hb'.le]
   field_simp
