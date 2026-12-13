@@ -1414,7 +1414,7 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
     state(derivation, scales, a, forward, layers=False, attained=attained)
     corners = {t: core.box_corner(t in recur, x, attained[t][0] if t in attained else None) for t, x in kept.items()}
     rests = {t: RAISED_CORNER + (() if attained[t][1] else
-                                 (attained_change_uncancelled([f"{t} (a raised box corner)"]),))
+                                 (attained_change_uncancelled([(t, "a raised box corner")]),))
              for t, x in corners.items() if not x.le(kept[t])}
     return corners, rests
 
