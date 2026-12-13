@@ -83,6 +83,16 @@ def limLaw : (k : ℕ) → Measure (Fin k → ℝ)
 
 variable {mat tr σ φ θ}
 
+/-- The regression kernel depends only on the effective (scaled) input functions. -/
+lemma stepRow_congr_inp {k : ℕ} (ν : Measure (Fin k → ℝ)) {σ' : ℕ → ℝ}
+    {φ' : (j : ℕ) → (Fin j → ℝ) → ℝ} (hi : inp σ φ k = inp σ' φ' k) :
+    stepRow mat tr σ φ θ ν = stepRow mat tr σ' φ' θ ν := by
+  have hG : popGram σ φ ν = popGram σ' φ' ν := by
+    funext a b
+    rw [popGram, popGram, hi]
+  funext x
+  simp only [stepRow, meanStar, dStar, qStar, resStar, cStar, retained, hG, hi]
+
 lemma mem_retained_iff {k : ℕ} {ν : Measure (Fin k → ℝ)} {w : Fin (2 * M)} {j : ℕ} :
     j ∈ retained mat tr σ φ ν w ↔ j < k ∧ cls mat tr j = w ∧ cholRec (cls mat tr) (popGram σ φ ν) j j ≠ 0 := by
   simp [retained]

@@ -42,18 +42,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
-    (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses), and the two families with their own proof route:
-    - Consolidate `BorelFeedback.VarDim.active_prefix_of_steps` (the `FamilyInvariant` induction) with
-      `Programs.Measurable.PrefixInvariant`; derive `netsor_measurable_master_rate` and
-      `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
-      `vardim_rankfree_box` prove the same frozen coupling twice; share the prefix recursion for linear gates
-      and quadratic moments and tests.
-    - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
-      (`Rate.frozen_feedback_prefix`).
-    - Reuse `Rate.lln_envelope` and `Rate.rateIdeal_invPow` where a stronger copy remains: `BorelFeedback/Transfer`
-      (exceptional null sets), `RankFree/{RateAdapter, ModeRate, PivotRates, OscTransfer}` (weighted rates),
-      `BetaStar/{UniformAverage, UniformRoot}`.
+    (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
+    relu' `NoAtom` witnesses; AdamBatch and AttentionAdam done, `Programs/Adam` and `NormAdam` open). One rate
+    calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
+    - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
+      and Theorem B's growth is not polynomial.
+    - Non-Gaussian entries (`Univ`): necessary; a law comparison (Lindeberg, Haar) on top of the Gaussian theorem.
+    - Outer products (`Outer*`): necessary; inputs read row averages (1/n) Σ_j Q(R_i, R_j), outside the program class.
+    - Explicit constants (`RatesGeneral/ParamMain.thetaHat_cvr`): not necessary, not done; at a last-use zero pivot
+      `rDiag` bounds the row residual, not the root of a Gram estimate, so the shared recursion does not yield `rPar`.
+    - Rectangular forward programs (`VardimRate/Forward.sampleFactor_tendsto_of`): not necessary, not done; needs the
+      master theorem on rectangular designs.
+    - `NoRank.close_of_momBdd` stays on `frozen_close_upto`: the `RankFree.transfer_prefix` route adds lines.
+  - Adam pivots: migrate the `pTh` / `pPiv` forks in `AdamBatch`, `NormAdam` and `Programs/Adam` Pivots onto
+    `AdamNet/Piv.lean`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
@@ -75,10 +77,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
   → `research/derivation_certificates.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
-  with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp
-  joint-PL exponent does not resolve the tolerance dependence of the tail constant. The refereed targets do
-  not settle these general questions. For precise scope and paper-only counterexamples see
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
+  is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
+  the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
+  exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
+  the two-use slice; P479's converses, Theorem 4 and the refocusing combinatorics are in progress, Theorem 1 next.
+  Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
+  with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
@@ -683,7 +688,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
   - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
-    DeepSeek-V4.1 is outside the class (H2: 10 eps unsized, e.g. `wgate_c`, `c_norm`, `enc_collapse.fn`): size them.
+    DeepSeek-V4.1 is in the class; ten of its coefficients (four hyper-connection fn weights, both collapses) keep it.
     B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
     at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
   Next (P450
@@ -969,6 +974,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
+  - We size an unrotated key bias even though a common key shift has zero softmax or cross-entropy gradient.
+  - A score bias under an own-position window has no eps size yet; its table rows on visible pairs are computable.
   - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
     an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|

@@ -277,7 +277,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def defn(self, op):
         x = op.inputs[0]
         out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
-        return term.Defn(out, lambda xs, w, ctx: _run(op, xs[0]))
+        return term.Defn(out, lambda xs, w, ctx: _run(op, xs[0]), origins=(0,))
 
     @property
     def rule_set(self):

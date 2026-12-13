@@ -492,9 +492,7 @@ def plain_softmax_site(keys, *, window=None):
     return site
 
 
-def test_unmasked_singleton_does_not_satisfy_the_key_read_premise():
-    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
-
+def test_unmasked_singleton_is_detached():
     site = plain_softmax_site(1)
     inp = torch.ones_like(site.xs[0]).requires_grad_()
     out = site.run((inp,))
@@ -502,8 +500,8 @@ def test_unmasked_singleton_does_not_satisfy_the_key_read_premise():
     assert torch.equal(out, torch.ones_like(out))
     grad, = torch.autograd.grad(out.sum(), inp)
     assert torch.equal(grad, torch.zeros_like(inp))
-    assert of(site.op).index_map(site.op).inputs[0].key_support == (2, TWO_VISIBLE_KEYS)
-    assert pulled(site.model.graph, site.op, exactly(None))[0].some
+    assert of(site.op).index_map(site.op).inputs[0].detached
+    assert pulled(site.model.graph, site.op, exactly(None))[0].unread
     assert soundness.check_index_map(site) == []
 
 
@@ -1113,7 +1111,7 @@ def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypa
     from tensor_engine.primitives import keymask
     (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
     assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
-    monkeypatch.setattr(keymask, "shows_every_row", lambda op: op.attrs["mode"] == "window")
+    monkeypatch.setattr(keymask, "_support", lambda op: keymask.RowSupport(one=0))
     assert soundness.check_index_map(masked)
 
 

@@ -24,7 +24,7 @@ lemma invariantOfEmptySeedFamily {B : Set (Row L)} {x₀ : Row L} (hx₀ : x₀ 
     simp [WindowFamily.seeded, D]
   rw [he] at h
   have eval {a : D.Index → ℝ≥0∞} (ha : D.rate a) : Rate F (fun n => a (n,x₀)) :=
-    uniformSeedRate_reference (b := a) ha hx₀
+    uniformSeedRate_schedule (b := a) ha (Eventually.of_forall fun _ => hx₀) tendsto_const_nhds
   obtain ⟨⟨S,hS⟩,hr,hs⟩ := h
   let S' : WindowSupport P v p F q k :=
     ⟨fun n => S.good (n,x₀), fun n => S.measurable (n,x₀),

@@ -72,7 +72,7 @@ lemma newest_dead_energy {dead : Set ℕ} (hLast : Fin.last k ∈ P.deadAt p dea
 /-- At a zero population pivot the empirical dead-coordinate errors have every
     averaged even-power rate. Noise is compared using a projected Gaussian cutoff
     that is uniform even when the empirical innovation scale happens to vanish. -/
-lemma family_dead_last_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_dead_last_rate (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (hClose : WindowOrderClosure D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hz : P.pivot p k = 0)
     (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
@@ -104,10 +104,10 @@ lemma family_dead_last_rate (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift
   let A₂ z := initCol ⁻¹' (T.event z \ B₁ z)
   let A₃ z := initCol ⁻¹' T.event z ∩ {E | Hn ≤ winAvg ((D.profile z).1 c) (fun i =>
     |standardizedWindowNoise (D := D) (P := P) (p := p) (v := v) z E i|^m)}
-  have hRare := family_resRate_union hD (family_resRate_union hD
-    (family_resRate_union hD (family_resRate_init hD T.rare) (family_resRate_init hD hBr))
+  have hRare := hD.union (hD.union
+    (hD.union (family_resRate_init hD T.rare) (family_resRate_init hD hBr))
     (family_resRate_init hD hB₁r)) hNZ
-  apply family_resRate_mono hD _ hRare
+  apply hD.subset _ hRare
   rintro z E ⟨hER,hE⟩
   by_contra hnot
   let n := D.profile z

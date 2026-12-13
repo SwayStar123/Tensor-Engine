@@ -334,7 +334,7 @@ def _read_pairs(attr_keys):
     """`read_pairs` of a read reaching one contraction whose own keys grow with seq, its keys attribute
     ``attr_keys``."""
     op = _named(own_pairs=_pairs(SEQ), attrs={"keys": attr_keys, "queries": ONE})
-    with mock.patch.object(base, "_reached", return_value=[(op, _pairs(SEQ))]):
+    with mock.patch.object(base, "_reached", return_value=[(op, _pairs(SEQ), False)]):
         return base.read_pairs(SimpleNamespace(name="t"))
 
 

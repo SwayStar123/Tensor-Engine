@@ -27,7 +27,7 @@ lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
   let ν := limLaw mat tr σ φ θ k
   let S := retained mat tr σ φ ν (cls mat tr k)
   let c := cStar mat tr σ φ ν
-  refine hc.mono fun z => ?_
+  refine (rateClosed_cheap A H).mono (fun z => ?_) hc
   let μ := Limits.weightLaw (A.N z) (k+1)
   let V : Set (Fin (A.N z) → Fin (k+1) → ℝ) := initCol ⁻¹' Ω z
   let F := fun e : Fin (A.N z) → Fin (k+1) → ℝ => prefixRows A k z (initCol e)

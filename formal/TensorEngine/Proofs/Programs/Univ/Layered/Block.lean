@@ -20,7 +20,7 @@ variable {B n' : ℕ}
 /-- If |Y| ≤ Z and Z → 0 in probability then Y → 0 in probability. -/
 lemma CvP.of_abs_le {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
     {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP P Z 0) (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP P Y 0 :=
-  Rate.CvI.zero_of_abs_le Rate.rateIdeal_probRate hZ h
+  Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate hZ h
 
 /-- A partial second derivative is bounded by the norm of the second Fréchet derivative. -/
 lemma abs_hess_le {f : (Fin B → ℝ) → ℝ} (c a : Fin B) (x : Fin B → ℝ) :

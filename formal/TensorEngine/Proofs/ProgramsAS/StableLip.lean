@@ -3,6 +3,7 @@
    `avg_stableLip_le` for degree 1 (moments). Every probabilistic input is then an average of the frozen rows. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.ProgramsAS.StableDefs
 
@@ -176,9 +177,7 @@ theorem avg_stableLip_le {r L : ℝ} {p : ℕ} (hh : StableLipBnd 1 h m0 r L p) 
             add_div, mul_div_assoc]
       _ ≤ _ := by linarith [div_self_le_one (n : ℝ)]
   have hsum : |(∑ i, h m (A i)) / n - (∑ i, h m0 (B i)) / n| ≤ |L| * ((∑ i, a i * e i) / n) := by
-    rw [← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast, mul_div_assoc', mul_sum]
-    exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => hpt i))
-      (Nat.cast_nonneg n)
+    simpa only [← mul_sum, mul_div_assoc] using abs_avg_sub_le hpt
   have hcs := Stab.avg_mul_sq_le a e
   have hms : Stab.ms e ≤ 2 * ((∑ i, ‖A i - B i‖ ^ 2) / n + ‖m - m0‖ * ((∑ i, (1 + ‖B i‖) ^ (2 * p)) / n)
       + √((∑ i, (1 + ‖B i‖) ^ (4 * p)) / n) * √((∑ i, ‖A i - B i‖ ^ 2) / n)) := hE

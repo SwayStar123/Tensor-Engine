@@ -64,13 +64,7 @@ lemma add (hf : JointRate A β f) (hg : JointRate A β g) :
   refine ⟨K+L, by positivity, min a b, lt_min ha hb, ?_⟩
   filter_upwards [he,he'] with z hz hz' t ht hu
   have hp := twoScale_nonneg (β := β) (Nat.cast_nonneg (α := ℝ) (A.m z)) ht.le
-  refine (add_le_add (hz t ht hu) (hz' t ht hu)).trans ?_
-  rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_mul]
-  exact ENNReal.ofReal_le_ofReal (add_le_add
-    (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2
-      (neg_le_neg (mul_le_mul_of_nonneg_right (min_le_left _ _) hp))) hK.le)
-    (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2
-      (neg_le_neg (mul_le_mul_of_nonneg_right (min_le_right _ _) hp))) hL.le))
+  exact (add_le_add (hz t ht hu) (hz' t ht hu)).trans (exp_tail_add hK hL hp)
 
 lemma of_fixed {p : A.ι → ℝ≥0∞} (hβ : 0 ≤ β) (h : Cheap A (.power β) p) :
     JointRate A β fun z _ => p z := by

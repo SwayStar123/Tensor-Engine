@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
-import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal

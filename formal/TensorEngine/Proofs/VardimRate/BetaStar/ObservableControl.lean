@@ -80,6 +80,27 @@ def ObservableControl.masked {K : ℝ} {r : ℕ} {F : P.Params → (Fin P.T → 
     (add_le_add le_rfl (pow_le_pow_left₀ (norm_nonneg _) (P.norm_mask_le c z) _))
     (mul_nonneg H.lip_nonneg (le_trans (norm_nonneg _) (le_max_left _ _))))
 
+/-- The envelope average controls the parameter gap of the centered empirical mean. -/
+theorem observable_centered_lip {K : ℝ} {r : ℕ} {F : P.Params → (Fin P.T → ℝ) → ℝ}
+    (H : P.ObservableControl K r F) {n : C → ℕ} (x : P.Sample n) (c : C)
+    (θ ψ : P.Params) (hθ : θ.Bounded K) (hψ : ψ.Bounded K) :
+    let W := fun z : Fin P.T → ℝ => 1 + ‖z‖ ^ r
+    let I := ∫ z, W z ∂Programs.stdPi P.T
+    P.rowAverage n x c W ≤ I + 1 →
+      |(P.rowAverage n x c (F θ) - P.rowMean c (F θ)) -
+        (P.rowAverage n x c (F ψ) - P.rowMean c (F ψ))| ≤
+        (1 + H.lip * (2 * I + 1)) * θ.gap ψ := by
+  intro W I hx
+  have hgap : 0 ≤ θ.gap ψ := le_trans (norm_nonneg _) (le_max_left _ _)
+  have hs : |P.rowAverage n x c (F θ) - P.rowAverage n x c (F ψ)| ≤ H.lip * θ.gap ψ * (I + 1) := by
+    refine (abs_avg_sub_le fun i => H.difference θ ψ hθ hψ (P.gaussianRow n x c i)).trans ?_
+    rw [← mul_sum, mul_div_assoc]
+    exact mul_le_mul_of_nonneg_left hx (mul_nonneg H.lip_nonneg hgap)
+  have hm : |P.rowMean c (F θ) - P.rowMean c (F ψ)| ≤ H.lip * I * θ.gap ψ :=
+    P.observable_mean_lip (H.masked P c) θ ψ hθ hψ
+  rw [sub_sub_sub_comm]
+  exact ((abs_sub _ _).trans (add_le_add hs hm)).trans (by nlinarith only [hgap])
+
 /-- Two real polynomial envelopes multiply, and their parameter gaps are first order. -/
 def ObservableControl.mul {K : ℝ} {r s : ℕ}
     {F G : P.Params → (Fin P.T → ℝ) → ℝ}

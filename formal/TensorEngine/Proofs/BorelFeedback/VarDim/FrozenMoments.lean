@@ -12,6 +12,12 @@ open Programs Programs.Measurable
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {p : Scales}
 
+lemma empty_dead_eq (P : Program C M L) (p : Scales) (k : ℕ)
+    (u : Row (Fintype.card ↑(P.deadAt p ∅ k))) : u = 0 := by
+  funext i
+  have hi := ((Fintype.equivFin ↑(P.deadAt p ∅ k)).symm i).property
+  simp [Program.deadAt, zeroSlots] at hi
+
 /-- With all zero pivots kept as free coordinates, the partition reassembles any row. -/
 lemma embed_all_picks (b : Coefficients L) (t : Row L) (u : Row k) :
     P.embed p Set.univ b k t (pick (P.pos p k) u) (pick (P.deadAt p Set.univ k) u) = u := by
