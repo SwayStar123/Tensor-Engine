@@ -915,7 +915,8 @@ def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core(
     position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys',
     growing keys and values of a dense input each leave a read: across overlap, the premise, and (a lookup-free input
     has the upper side only, `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on. Growing value
-    coordinates keep the decision (no init coherence read) but read the premise; growing keys lose both."""
+    coordinates still read the premise (`Overlap.freeCounts`); that the decision reads the keys alone is
+    `averageAt_sound`'s."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
