@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded)
-open TensorEngine.Rate (FastRate)
+open TensorEngine.Rate (FastRate rateClosed_fastRate)
 
 variable {M L K : ℕ} {P : Program M L}
 
@@ -52,7 +52,7 @@ theorem testRate_of_exec_exact (h : Standing P K) (hex : P.badRate K fun _ => {G
   intro ε hε
   have key := h1_rate_transfer (fun n => matsLaw M n) (fun n W i => pick (P.pos K) (P.run n K W i))
     (fun n W => P.evalScalars (P.run n K W)) hy ht hF' hε
-  refine FastRate.mono (fun n _ => ?_) (hex.add key)
+  refine FastRate.mono (fun n _ => ?_) (rateClosed_fastRate.add hex key)
   refine (measure_mono ?_).trans (measure_union_le _ _)
   intro W hW
   by_cases hx : P.execExact (P.run n K W)
