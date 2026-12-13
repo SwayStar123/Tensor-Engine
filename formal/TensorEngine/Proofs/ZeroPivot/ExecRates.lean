@@ -41,6 +41,15 @@ lemma center_violation (h : Standing P K) {k : ℕ} (hk : k < K) (hz : P.pivot k
 lemma avg_eq_inv_sum {n : ℕ} (f : Fin n → ℝ) : avg f = (n : ℝ)⁻¹ * ∑ i, f i :=
   Programs.Measurable.winAvg_self f
 
+lemma avg_violation_eq (P : Program M L) (k : ℕ) {n K : ℕ} (G : Fin n → Row K) :
+    avg (fun i => violation P k (G i)) =
+      ((univ.filter fun i : Fin n => eg (G i) k ≠ P.regressed k (G i)).card : ℝ) / n := by
+  classical
+  rw [avg_eq_inv_sum, div_eq_inv_mul]
+  congr 1
+  simp only [violation]
+  rw [Finset.sum_boole]
+
 /-- The fourth power of the earlier-coordinate norm. -/
 def normFour (S : Finset ℕ) {K : ℕ} (u : Row K) : ℝ := (∑ a ∈ S, eg u a ^ 2) ^ 2
 
@@ -172,9 +181,12 @@ theorem failRate (h : Standing P K)
           obtain ⟨⟨⟨hZ', hE1⟩, hE2⟩, hE3⟩ := hnot
           refine hW.1 (exactAt_of_good h hk W hn hlam hM4 (min_le_left _ _) (min_le_right _ _) hεG' hpd
             hW.2 hZ' ?_ ?_ ?_)
-          · rw [hint0, sub_zero, abs_of_nonneg (by positivity)] at hE1
+          · rw [← avg_violation_eq]
+            have := (abs_lt.1 hE1).2
+            rwa [hint0, sub_zero] at this
+          · intro a ha b hb
+            have := (abs_lt.1 (hE2 (a, b) (mem_product.2 ⟨ha, hb⟩))).2
             sorry
-          · sorry
           · sorry
       _ ≤ _ := sorry
   · rw [if_pos (not_le.1 hn)]
