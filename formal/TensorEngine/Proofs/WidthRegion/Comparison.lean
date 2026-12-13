@@ -204,6 +204,7 @@ lemma centredHead_dominated (hn : 0 < n) :
     _ = ENNReal.ofReal (√((n : ℝ) + 1)) •
           (((stdPi (n + 1)).map W).prod ((stdPi (n + 1)).map (mHead n))).map Θ := by
         rw [Measure.prod_smul_right, Measure.map_smul]
+        exact hΘ.aemeasurable
     _ = ENNReal.ofReal (√((n : ℝ) + 1)) • stdPi n := by
         rw [← hprodm, Measure.map_map hΘ (hWm.prodMk hmm), ← h2]
         congr 1
