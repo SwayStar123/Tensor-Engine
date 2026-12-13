@@ -172,6 +172,7 @@ lemma centredHead_dominated (hn : 0 < n) :
   have h1 : centredHead n = Θ ∘ (fun z => (W z, tauHead n z)) := by
     funext z j
     simp only [Function.comp, Θ, centredHead, W, headMat_apply, tauHead, hsum]
+    push_cast
     field_simp
     ring
   have h2 : (fun (z : Fin (n + 1) → ℝ) (j : Fin n) => z j.castSucc) =
@@ -180,7 +181,8 @@ lemma centredHead_dominated (hn : 0 < n) :
     simp only [Function.comp, Θ, W, headMat_apply]
     ring
   have hdom := gaussianReal_le_smul (v₁ := (1 / (n : ℝ)).toNNReal)
-    (v₂ := (1 / ((n : ℝ) * (n + 1))).toNNReal) (by simp [hn.ne'; positivity]) (by
+    (v₂ := (1 / ((n : ℝ) * (n + 1))).toNNReal)
+    (by rw [Ne, Real.toNNReal_eq_zero, not_le]; positivity) (by
       apply Real.toNNReal_le_toNNReal
       rw [div_le_div_iff₀ (by positivity) (by positivity)]
       nlinarith [Nat.cast_nonneg (α := ℝ) n])
