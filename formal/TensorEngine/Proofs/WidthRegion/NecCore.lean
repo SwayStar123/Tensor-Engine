@@ -138,11 +138,29 @@ lemma nec_det {n a b : ℕ} (hb : 0 < b) (hba : b ≤ a) {z : Fin b → ℝ} {g 
     herr.trans (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hpow hK'0) (by positivity))
   have hsub : |Qstar (n + 2) X - Qstar (n + 2) X'| - |qemp (n + 2) b X z - Qstar (n + 2) X| ≤
       |qemp (n + 2) b X z - Qstar (n + 2) X'| := by
-    have := abs_sub_abs_le_abs_sub (Qstar (n + 2) X - Qstar (n + 2) X')
-      (qemp (n + 2) b X z - Qstar (n + 2) X)
-    have e : Qstar (n + 2) X - Qstar (n + 2) X' - (qemp (n + 2) b X z - Qstar (n + 2) X) = 0 := by
-      sorry
-    sorry
-  sorry
+    have e : Qstar (n + 2) X - Qstar (n + 2) X' =
+        (qemp (n + 2) b X z - Qstar (n + 2) X') - (qemp (n + 2) b X z - Qstar (n + 2) X) := by ring
+    have := abs_sub (qemp (n + 2) b X z - Qstar (n + 2) X') (qemp (n + 2) b X z - Qstar (n + 2) X)
+    rw [← e] at this
+    linarith
+  set A := t * K' * (d₀ + 2) ^ n with hA
+  have hA2 : 2 * A ≤ c * d₀ ^ (n + 1) * γ := by
+    have hpos : 0 < c * d₀ ^ (n + 1) := by positivity
+    have := (div_le_iff₀ hpos).1 hγ
+    rw [hA]
+    nlinarith
+  have hmain : c * d₀ ^ (n + 1) / 2 * γ ^ (n + 1) / √(b : ℝ) ≤
+      c / √(b : ℝ) * (γ * d₀) ^ (n + 1) - t / √(b : ℝ) * ((γ * (d₀ + 2)) ^ n * K') := by
+    have hnn : 0 ≤ γ ^ n * (c * d₀ ^ (n + 1) * γ - 2 * A) :=
+      mul_nonneg (pow_nonneg hγpos.le n) (by linarith)
+    have : c / √(b : ℝ) * (γ * d₀) ^ (n + 1) - t / √(b : ℝ) * ((γ * (d₀ + 2)) ^ n * K') -
+        c * d₀ ^ (n + 1) / 2 * γ ^ (n + 1) / √(b : ℝ) =
+        (γ ^ n * (c * d₀ ^ (n + 1) * γ - 2 * A) / 2) / √(b : ℝ) := by
+      rw [hA]
+      field_simp
+      ring
+    have h0 : 0 ≤ (γ ^ n * (c * d₀ ^ (n + 1) * γ - 2 * A) / 2) / √(b : ℝ) := by positivity
+    linarith
+  linarith [hsub, hQ, herr2, hmain]
 
 end TensorEngine.WidthRegion
