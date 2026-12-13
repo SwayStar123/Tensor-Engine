@@ -332,6 +332,13 @@ class CountContext(Editable):
     """The graph's extent leaves, shared by its ops without keeping the whole graph alive."""
     seq: Mono
     position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)
+    multiples: dict[str, int] = field(default_factory=dict)
+
+    def check_multiple(self, dim: Dim, n: int) -> None:
+        """A traced proportional split must still have integral boundaries at execution."""
+        unit = self.multiples.get(dim.name, 1)
+        if n % unit:
+            raise ValueError(f"{dim.name}: extent {n} is not a multiple of {unit} required by its traced cuts")
 
 
 @dataclass(eq=False)

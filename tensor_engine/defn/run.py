@@ -8,7 +8,7 @@ import string
 from dataclasses import replace
 from functools import reduce
 
-from ..graph import Dim, count_value
+from ..graph import Dim, Op, count_value
 from .diff import Differential, Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
                    Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
@@ -217,7 +217,10 @@ class _Interpreter:
                 import torch
                 return torch.broadcast_shapes(*[(self._count(a),) for a in e[1:]])[0]
             if e[0] == "round":
-                return round(self._count(e[1]) * e[2])
+                n = self._count(e[1])
+                if isinstance(e[1], Label) and e[1].dim is not None and isinstance(self.op, Op) and self.op.counts is not None:
+                    self.op.counts.check_multiple(e[1].dim, n)
+                return round(n * e[2])
             return (e[0], *map(resolve, e[1:]))
         return count_value(resolve(expr), leaf)
 

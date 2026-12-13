@@ -299,8 +299,9 @@ def recorded_index(t: Tensor) -> int | None:
     bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
     else (a channels-first layout) its one entry besides the batch and its features (`physical_layout.holds_features`);
     None where it states none."""
+    from .counts import _example_axis
     layout = t.physical_layout
-    if layout is None or len(layout) < 2 or layout[0] != "batch":
+    if layout is None or len(layout) < 2 or not _example_axis(layout[0]):
         return None
     rest = [i for i in range(1, len(layout)) if not holds_features(layout[i])]
     if len(rest) != 1 and rest[:1] != [1]:

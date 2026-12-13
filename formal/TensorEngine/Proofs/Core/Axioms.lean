@@ -335,6 +335,7 @@ namespace TensorEngine.Core.Term
 #print axioms analyse_upper
 #print axioms readings_sound
 #print axioms tiled_sound
+#print axioms wholeCut_sound
 #print axioms aligned_sound
 #print axioms analyse_certain
 #print axioms analyse_position
