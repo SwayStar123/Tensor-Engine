@@ -364,7 +364,7 @@ def test_derivative_programs_match_the_declared_derivatives(fn):
     activation's declared numpy derivative (`Activation.derivative`) to float rounding."""
     b, out = _program(fn)
     slope = b.derivative(out, 0)
-    declared = constants._derivative(fn)
+    declared = constants.REGISTRY[fn].derivative
     xs = np.linspace(-6.0137, 5.9871, 241)
     computed = np.array([_run(b.instructions, float(x), FLOAT)[slope] for x in xs])
     np.testing.assert_allclose(computed, declared(xs), rtol=1e-9, atol=1e-9)

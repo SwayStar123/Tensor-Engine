@@ -118,14 +118,6 @@ def _forms(fn: str, derivative: bool = False):
     return None if forms is None else forms.derivative() if derivative else forms
 
 
-def _derivative(fn: str):
-    """fn' on numpy arrays (`Activation.derivative`)."""
-    derivative = _gaussian(fn).derivative
-    if derivative is None:
-        raise DerivationError(f"{fn}: no derivative declared (`Activation.derivative`)")
-    return derivative
-
-
 def exact_second_moment(fn: str) -> Fraction | None:
     """c with E[fn(x)^2] = c v for x ~ N(0, v), exactly: the verified core's decision of the activation's half-line
     term squared (`Activation.term`; a family member's at its slope, the float64 slope taken as a rational), None
