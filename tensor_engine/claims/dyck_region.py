@@ -9,7 +9,7 @@ from .core import Claim, claim_exports
 AREA = "DyckRegion"
 LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckRegion.PrimitiveBlock",
-    "TensorEngine.Proofs.DyckRegion.EliminateRun",
+    "TensorEngine.Proofs.DyckRegion.Eliminate",
 )
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.BorelFeedback.VarDim", "TensorEngine.Programs", "TensorEngine.VardimReal",
                                "TensorEngine.VardimReal.Forward", "Finset")
