@@ -4,7 +4,7 @@
    composition with `PolySmooth` functions; each closure peels one derivative (`TameUpTo.succ_of`) and applies the
    product / chain rule of `Deriv.lean`. -/
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.Univ.Apriori.Deriv
 
 open MeasureTheory

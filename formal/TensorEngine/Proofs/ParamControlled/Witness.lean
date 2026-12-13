@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ParamControlled.ParameterRates
 import TensorEngine.Proofs.ParamControlled.WitnessFixed
 
 open Filter MeasureTheory ProbabilityTheory Topology

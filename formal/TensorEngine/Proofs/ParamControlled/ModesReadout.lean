@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
-import TensorEngine.Proofs.ParamControlled.External
+import TensorEngine.Proofs.ParamControlled.ModesDefs
+import TensorEngine.Proofs.Programs.Resampling.OffRank
+import TensorEngine.Proofs.Programs.Resampling.Readouts
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open Filter MeasureTheory ProbabilityTheory Topology
@@ -25,46 +27,6 @@ omit [IsProbabilityMeasure P] in
 lemma as_of_complete (h : LocalConclusion p SummableRate) : LocalConclusionAS p W :=
   ⟨fun b hb => ae_tendsto_of_summable (h.1 b hb) P W.weights W.measurable W.marginal,
     fun f hf => ae_tendsto_of_summable (h.2 f hf) P W.weights W.measurable W.marginal⟩
-
-/-- The original program ignoring an external parameter used only in the final readout. -/
-def Spec.withReadoutParam (θ₀ : Fin l → ℝ) : ExtSpec M l :=
-  ⟨p.mat, p.tr, p.σ, fun a x => p.φ a x.1, fun a x => p.ψ a x.1, p.K, θ₀⟩
-
-lemma classA_measurable_maps (hA : ClassALoc p) :
-    (∀ k, Measurable (Function.uncurry (p.φ k))) ∧
-    (∀ k, Measurable (Function.uncurry (p.ψ k))) := by
-  constructor
-  · intro k
-    by_cases hk : k < p.K
-    · exact (hA.input k hk).measurable
-    · exact measurable_of_stacked_joint (hA.measurablePhiTail k (le_of_not_gt hk))
-  · intro k
-    by_cases hk : k ≤ p.K
-    · exact (hA.moment k hk).measurable
-    · exact measurable_of_stacked_joint (hA.measurablePsiTail k (lt_of_not_ge hk))
-
-lemma localRegAt_prod_ignore {a k : ℕ}
-    {f : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {c : Fin a → ℝ} {z : (Fin k → ℝ) → Fin k → ℝ}
-    (θ₀ : Fin l → ℝ) (hf : LocalRegAt f c z) :
-    LocalRegAt (fun (x : (Fin a → ℝ) × (Fin l → ℝ)) => f x.1) (c, θ₀) z := by
-  have hm : Measurable (fun x : ((Fin a → ℝ) × (Fin l → ℝ)) × (Fin k → ℝ) => (x.1.1, x.2)) :=
-    (measurable_fst.comp measurable_fst).prodMk measurable_snd
-  have hc : Continuous (fun x : ((Fin a → ℝ) × (Fin l → ℝ)) × (Fin k → ℝ) => (x.1.1, x.2)) :=
-    (continuous_fst.comp continuous_fst).prodMk continuous_snd
-  obtain ⟨δ, hδ, B, d, hB, hg⟩ := hf.growth
-  refine ⟨hf.measurable.comp hm, ?_, δ, hδ, B, d, hB, ?_⟩
-  · filter_upwards [hf.continuous] with ξ hξ
-    exact hξ.comp (x := ((c, θ₀), z ξ)) hc.continuousAt
-  · intro m u hm
-    exact hg m.1 u ((norm_fst_le _).trans hm)
-
-lemma extLocal_of_readoutOnly (θ₀ : Fin l → ℝ) (hA : ClassALoc p) :
-    ExtLocal (p.withReadoutParam θ₀) := by
-  obtain ⟨hφ, hψ⟩ := classA_measurable_maps p hA
-  exact ⟨fun k => (hφ k).comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd),
-    fun k => (hψ k).comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd),
-    fun k hk => localRegAt_prod_ignore θ₀ (hA.input k hk),
-    fun k hk => localRegAt_prod_ignore θ₀ (hA.moment k hk)⟩
 
 lemma independent_tests_as (he : ExtLocal e) (hm : ∀ n, Measurable (Θ n))
     (hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (hΘ : ConvergesAS P Θ e.center)
@@ -105,7 +67,7 @@ lemma moments_as_of_ext_tests (he : ExtLocal e)
   let f : e.Test := fun m _ => m.1 j
   have heq : e.expect f = e.limit.mstar b := by
     simp [ExtSpec.expect, Spec.expect, f, j]
-  have hh := h f (moment_projection_local e he j)
+  have hh := h f (localRegAt_prod_ignore e.center (projection_local _ _ j))
   rw [heq] at hh
   filter_upwards [hh] with ω hω
   apply hω.congr'
@@ -192,55 +154,16 @@ lemma output_envelopes_as (θ₀ : Fin l → ℝ) (hA : ClassALoc p) (hΘ : Conv
   rw [hread, hlim] at h
   exact h
 
-lemma no_ext_as_from_off_rank (hA : ClassALoc p)
-    (hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0))
-    (hb : ∀ (f : (p.withReadoutParam (0 : Fin 0 → ℝ)).Test),
-      (p.withReadoutParam (0 : Fin 0 → ℝ)).LocalTest f → ∀ ε > 0,
-      InvSqRate (fun n => matsLaw M n
-        ({X | ε ≤ |(p.withReadoutParam (0 : Fin 0 → ℝ)).average f 0 n X -
-          (p.withReadoutParam (0 : Fin 0 → ℝ)).expect f|} \
-          (p.withReadoutParam (0 : Fin 0 → ℝ)).badRank 0 p.K n))) :
-    LocalConclusionAS p W := by
-  let q := p.withReadoutParam (0 : Fin 0 → ℝ)
-  let Z : ℕ → Ω → Fin 0 → ℝ := fun _ _ => 0
-  have he := extLocal_of_readoutOnly p (0 : Fin 0 → ℝ) hA
-  have hZ : ConvergesAS P Z q.center := ae_of_all _ fun _ => tendsto_const_nhds
-  have htests (f : q.Test) (hf : q.LocalTest f) :
-      ConvergesAS P (fun n ω => q.average f 0 n (W.weights n ω)) (q.expect f) := by
-    refine independent_tests_as q W Z he (fun _ => measurable_const)
-      (fun n => indepFun_const_left _ (W.weights n)) hZ hR f hf ?_
-    intro ε hε
-    obtain ⟨C, hC, hC'⟩ := hb f hf ε hε
-    refine ⟨1, one_pos, C, hC, fun n hn => ?_⟩
-    let A := {X | ε ≤ |q.average f 0 n X - q.expect f|} \ q.badRank 0 p.K n
-    have hm := Measure.le_map_apply (μ := P) (W.measurable n).aemeasurable A
-    rw [W.marginal n] at hm
-    have hsub : ({ω | ε ≤ |q.average f (Z n ω) n (W.weights n ω) - q.expect f|} \
-        ({ω | W.weights n ω ∈ q.badRank (Z n ω) q.K n} ∪ {ω | 1 ≤ ‖Z n ω - q.center‖})) ⊆
-        W.weights n ⁻¹' A := fun ω hω => ⟨hω.1, fun hb => hω.2 (Or.inl hb)⟩
-    exact (measure_mono hsub).trans (hm.trans (hC' n hn))
-  have hfull := moments_as_of_ext_tests q W Z he htests
-  exact ⟨hfull.1, fun f hf => htests (fun m => f m.1) (localRegAt_prod_ignore 0 hf)⟩
-
-/-- Off-rank estimates with no parameter neighbourhood to track. -/
-lemma no_ext_off_rank (hA : ClassALoc p)
-    (f : (p.withReadoutParam (0 : Fin 0 → ℝ)).Test)
-    (hf : (p.withReadoutParam (0 : Fin 0 → ℝ)).LocalTest f) (ε : ℝ) (hε : 0 < ε) :
-    InvSqRate (fun n => matsLaw M n
-      ({X | ε ≤ |(p.withReadoutParam (0 : Fin 0 → ℝ)).average f 0 n X -
-        (p.withReadoutParam (0 : Fin 0 → ℝ)).expect f|} \
-        (p.withReadoutParam (0 : Fin 0 → ℝ)).badRank 0 p.K n)) := by
-  obtain ⟨δ, hδ, C, hC, hb⟩ := uniform_off_rank _ (extLocal_of_readoutOnly p 0 hA) f hf ε hε
-  refine ⟨C, hC, hb 0 ?_⟩
-  change ‖(0 : Fin 0 → ℝ) - 0‖ < δ
-  simpa only [sub_self, norm_zero] using hδ
-
 /-- Almost-sure convergence with a dependent parameter appearing only in the readout. -/
 theorem external_readout_as (θ₀ : Fin l → ℝ) (hA : ClassALoc p) (hΘ : ConvergesAS P Θ θ₀)
     (hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)) :
     ExtConclusionAS (p.withReadoutParam θ₀) W Θ :=
+  let Z : ℕ → Ω → Fin 0 → ℝ := fun _ _ => 0
+  let h := internal_independent_as _ W Z (extLocal_of_readoutOnly p 0 hA)
+    (fun _ => measurable_const) (fun n => indepFun_const_left _ (W.weights n))
+    (ae_of_all _ fun _ => tendsto_const_nhds) hR
   output_envelopes_as p W Θ θ₀ hA hΘ
-    (no_ext_as_from_off_rank p W hA hR (no_ext_off_rank p hA))
+    ⟨h.1, fun f hf => h.2 (fun m => f m.1) (localRegAt_prod_ignore 0 hf)⟩
 
 #print axioms internal_independent_as
 #print axioms external_readout_as

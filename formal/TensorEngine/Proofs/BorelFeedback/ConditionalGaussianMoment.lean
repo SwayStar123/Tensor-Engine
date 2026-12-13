@@ -7,7 +7,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback
 
-open TensorEngine.Programs.Measurable (PolyBounded memLp_of_le norm_snoc_le measurable_snoc)
+open TensorEngine.Programs.Measurable (PolyBounded memLp_of_le measurable_snoc)
 
 /-- Deterministic row scale in the polynomial Gaussian conditional-moment estimate. -/
 def conditionalMagnitude {d : ℕ} (u : Row d) (a σ : ℝ) : ℝ :=
@@ -20,7 +20,7 @@ lemma conditionalMagnitude_nonneg {d : ℕ} (u : Row d) (a σ : ℝ) :
 lemma one_add_norm_affine_snoc_le {d : ℕ} (u : Row d) (a σ z : ℝ) :
     1 + ‖Fin.snoc (α := fun _ => ℝ) u (a+σ*z)‖ ≤
       conditionalMagnitude u a σ * (1+|z|) := by
-  have h := norm_snoc_le u (a+σ*z)
+  have h := Limits.norm_snoc_le u (a+σ*z)
   have h' := abs_add_le a (σ*z)
   rw [abs_mul] at h'
   unfold conditionalMagnitude

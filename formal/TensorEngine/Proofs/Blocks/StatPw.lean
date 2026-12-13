@@ -12,6 +12,8 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.PwBlock
 import TensorEngine.Proofs.Blocks.Stat
+import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -44,7 +46,7 @@ lemma dense_rows_law (hX : Meas (xM (eσ S) (eφ S) (eψ S))) {m K : ℕ}
   have h1 : matsLaw S.Mp m {Ws | ε ≤ |H (asmArr (emb S m Ws K) K) - c|}
       = (matsLaw S.Mp m).map (gvarsT (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) m (K * (D * D)))
           {G | ε ≤ |H (asmArr G K) - c|} :=
-    (Measure.map_apply (measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX _) hS).symm
+    (Measure.map_apply (measurable_gvarsX (eMat S) (eTr S) hX _) hS).symm
   rw [h1, resampleGen_law (eMat S) (eTr S) _ hX, Measure.map_apply (measurable_resGen (eMat S) (eTr S) _ hX _) hS]
   congr 1
   ext E
@@ -143,7 +145,7 @@ theorem block_master_stat_pw (P : BlockPW S) (K N : ℕ)
   -- the parameter converges in probability
   have hnorm : ∀ δ > 0, Tendsto (fun m => Limits.weightLaw m K' {E | δ ≤ ‖θn m E - θs‖}) atTop (𝓝 0) := by
     intro δ hδ
-    have h1 := cvp_norm_parGM hθ δ hδ
+    have h1 := Rate.cvI_norm_parGM Rate.rateIdeal_probRate hθ δ hδ
     have h2 : ∀ i, Tendsto (fun m => Limits.weightLaw m K' {E | δ ≤ |Mm m (asmArr (rowsE S K E) K) i - μs i|})
         atTop (𝓝 0) := by
       intro i

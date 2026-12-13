@@ -44,7 +44,7 @@ lemma abs_snoc_ctrl_le {k : ℕ} {f : (Fin (k + 1) → ℝ) → ℝ} {A B β : �
     |f (Fin.snoc (α := fun _ => ℝ) u y)| ≤ A * exp (B * (‖u‖ + |y|) ^ β) :=
   (h _).trans (by
     gcongr
-    exact norm_snoc_le u y)
+    exact Limits.norm_snoc_le u y)
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
   (h1 : OneOrientation mat tr)

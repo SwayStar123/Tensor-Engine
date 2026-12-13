@@ -224,7 +224,7 @@ lemma direct_stein_divergence {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.read
         exact measurable_const.mul ((hGate a).comp (measurable_pi_apply i))
       · exact measurable_const
     have hrun : Measurable (Q.run .input (n j) (k+1)) :=
-      ClipMom.measurable_gvarsT (mat := Q.mat) (tr := Q.tr) hX _
+      GenX.measurable_gvarsX (mat := Q.mat) (tr := Q.tr) hX _
     change Measurable (fun W => winAvg ((n j).1 (Q.outputClass k))
       fun i => Q.mask (Q.outputClass k) (Q.run .input (n j) (k+1) W i) (Fin.last k))
     have hc : Q.outputClass (Fin.last k) = Q.outputClass k := rfl
