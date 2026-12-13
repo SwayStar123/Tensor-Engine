@@ -23,12 +23,6 @@ structure CtrlData (P : Program C M L) (b : Coefficients L) (K : ℕ) : Prop whe
   tests : P.integrands (fun _ => CtrlTest P b) K
   one : OneOrientation P K
 
-lemma empty_dead_eq (P : Program C M L) (p : Scales) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.deadAt p ∅ k))) : u = 0 := by
-  funext i
-  have hi := ((Fintype.equivFin ↑(P.deadAt p ∅ k)).symm i).property
-  simp [Program.deadAt, zeroSlots] at hi
-
 namespace CtrlData
 
 variable (h : CtrlData P b K)
