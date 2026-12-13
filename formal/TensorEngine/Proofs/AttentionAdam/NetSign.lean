@@ -537,4 +537,115 @@ lemma inner_cG [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 
         rw [hc3]
         exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
 
+/-! ### The step-1 W_O outer function -/
+
+/-- The limit input of the W_O use at p at step t is the executed row A_tp at the limit rows. -/
+lemma reR_Ainp {t : ℕ} (ht : t ≤ T) (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T ((net c).Ostar T) ξ) ((net c).zStar T ((net c).Ostar T) ξ) t (.row (.A p)) =
+      (net c).pInp T ((net c).K T) ((net c).slot (.Y p) t) ξ := by
+  rw [Net.pInp, Net.inpM_stage net_wf (Net.slot_lt_K ht _).le, Net.phiR_fwd (ins_Y p), Net.zStar_eq]
+  rfl
+
+/-- **The step-1 W_O outer functions**: G_q(a) = E[ψ(Σ_p a_p A_0p) A_1q]. -/
+lemma Ostar_Y1 (hT : 1 ≤ T) (q : Fin S) (x : Fin (1 * (net c).oP 3) → ℝ) :
+    (net c).Ostar T (.Y q) 3 1 x = ∫ ξ, AdamMlp.adS c.adam
+      (fun _ : Fin 1 => ∑ p : Fin S, x (finProdFinEquiv (0, p)) * (net c).pInp T ((net c).K T) ((net c).slot (.Y p) 0) ξ) *
+        (net c).pInp T ((net c).K T) ((net c).slot (.Y q) 1) ξ ∂(stdPi ((net c).K T)) := by
+  rw [Net.consistent_star T net_wf (.Y q) 3 (.row (.A q)) false (Or.inl ⟨rfl, rfl⟩) 1 x]
+  unfold Net.Form Outer.outerLim
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  simp only [Net.oQ, accUpd, Fin.sum_univ_one, Net.oRow_iC, Net.oRow_iB, Net.iA, Net.pad_own]
+  rw [reR_Ainp hT q]
+  refine congrArg (· * (net c).pInp T ((net c).K T) ((net c).slot (.Y q) 1) ξ) (congrArg (AdamMlp.adS c.adam)
+    (funext fun r => ?_))
+  have hr : (r : ℕ) = 0 := by
+    have := r.2
+    omega
+  simp only [hr, Nat.zero_lt_one, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte]
+  exact sum_congr rfl fun (p : Fin S) _ => congrArg _ (reR_Ainp (Nat.zero_le T) p ξ)
+
+variable (c T) in
+/-- U = Σ_q κ_q V_0q on the limit row. -/
+abbrev uV (ξ : Fin ((net c).K T) → ℝ) : ℝ := ∑ q, kap0 c T q * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0)
+
+variable (c T) in
+/-- g_V(y) = E[ψ(y U) U]. -/
+def gV (y : ℝ) : ℝ :=
+  ∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ) * uV c T ξ ∂(stdPi ((net c).K T))
+
+lemma plx_uV (hc : Reg c) : Plx (uV c T) :=
+  LocPL.finset_sum (F := fun q _ ξ => kap0 c T q * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0)) _
+    fun _ _ => (plx_const _).mul (plx_pRow hc _ _)
+
+lemma plx_adS1 (hc : Reg c) {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) :
+    Plx fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => F ξ) := by
+  obtain ⟨L, hL⟩ := AdamMlp.adS_plip hc.β₂pos hc.β₂lt hc.εpos 1
+  exact LocPL.comp_pl hL (F := fun _ _ ξ => F ξ) fun _ => hF
+
+lemma continuous_adS1 (hc : Reg c) : Continuous fun x : ℝ => AdamMlp.adS c.adam (fun _ : Fin 1 => x) := by
+  obtain ⟨L, hL⟩ := AdamMlp.adS_plip hc.β₂pos hc.β₂lt hc.εpos 1
+  exact hL.continuous.comp (continuous_pi fun _ => continuous_id)
+
+lemma gV_neg (y : ℝ) : gV c T (-y) = -gV c T y := by
+  unfold gV
+  rw [← integral_neg]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  simp only [neg_mul]
+  rw [AdamMlp.adS_neg c.adam (fun _ : Fin 1 => y * uV c T ξ), neg_mul]
+
+/-- Σ_p ℓ_p'(f_0p) A_0p = Σ_q κ_q V_0q. -/
+lemma sum_inp_Y0 (ξ : Fin ((net c).K T) → ℝ) :
+    ∑ p, dl0 c T p * (net c).pInp T ((net c).K T) ((net c).slot (.Y p) 0) ξ = uV c T ξ := by
+  simp_rw [inp_Y0_P0, mul_sum]
+  rw [sum_comm]
+  refine sum_congr rfl fun q _ => ?_
+  rw [show kap0 c T q = ∑ p, P0 c T p q * dl0 c T p from rfl, sum_mul]
+  exact sum_congr rfl fun _ _ => by ring
+
+variable (c T) in
+/-- The step-1 W_O event at position 0 as a function of the readout coordinate. -/
+abbrev evO [NeZero S] (y : ℝ) : ℝ := (net c).Ostar T (.Y 0) 3 1 (fun cc => dl0 c T (finProdFinEquiv.symm cc).2 * y)
+
+/-- **The step-1 W_O event at position 0 reads the readout coordinate through g_V**:
+    G_0((ℓ_p'(f_0p) y)_p) = λ_0 g_V(y). -/
+lemma evO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 ≤ T) (y : ℝ) :
+    evO c T y = lam c (kap0 c T) 0 * gV c T y := by
+  set A : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => (net c).pInp T ((net c).K T) ((net c).slot (.Y 0) 1) ξ
+  set V : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => (net c).pRow T ((net c).K T) ξ ((net c).slot (.v 0) 0)
+  set F : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ)
+  have hF : Plx F := plx_adS1 hc ((plx_const y).mul (plx_uV hc))
+  have hA : Plx A := plx_pInp hc _
+  have hV : Plx V := plx_pRow hc _ _
+  have h1 : ∀ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => ∑ p, dl0 c T p * y *
+      (net c).pInp T ((net c).K T) ((net c).slot (.Y p) 0) ξ) * A ξ = F ξ * V ξ - F ξ * (V ξ - A ξ) := fun ξ => by
+    have hU : ∑ p, dl0 c T p * y * (net c).pInp T ((net c).K T) ((net c).slot (.Y p) 0) ξ = y * uV c T ξ := by
+      rw [← sum_inp_Y0, mul_sum]
+      exact sum_congr rfl fun _ _ => by ring
+    rw [hU]
+    ring
+  rw [evO, Ostar_Y1 hT]
+  simp only [Equiv.symm_apply_apply]
+  refine (integral_congr_ae (Filter.Eventually.of_forall h1)).trans ?_
+  rw [integral_sub (integrable_mul_plx hF hV) (integrable_mul_plx hF (hV.sub hA)),
+    int_corr_zero hc hT hF.pl.choose_spec.choose_spec.continuous fun ξ => by
+      change AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T (flipA _ ξ)) = AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ)
+      simp only [uV, row_V_flip hc], sub_zero]
+  have hlin : ∀ ξ, uV c T ξ = ∑ j : Fin ((net c).K T), cV c T (kap0 c T) j * ξ (id j) := row_V_comb hc (kap0 c T)
+  have e1 : ∫ ξ, F ξ * V ξ ∂(stdPi ((net c).K T)) = ∫ ξ, AdamMlp.adS c.adam
+      (fun _ : Fin 1 => y * ∑ j : Fin ((net c).K T), cV c T (kap0 c T) j * ξ (id j)) *
+        ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.v 0) 0) j * ξ (id j) ∂(stdPi ((net c).K T)) :=
+    integral_congr_ae (Filter.Eventually.of_forall fun ξ => by
+      show AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ) * V ξ = _
+      rw [hlin ξ, show V ξ = _ from row_V hc 0 ξ]
+      rfl)
+  rw [e1, gV]
+  simp_rw [hlin]
+  refine integral_proj_lin Function.injective_id ![fun j => cV c T (kap0 c T) j]
+    (fun v => AdamMlp.adS c.adam (fun _ : Fin 1 => y * v 0))
+    ((continuous_adS1 hc).comp (continuous_const.mul (continuous_apply 0))).measurable
+    (by simpa only [Matrix.cons_val_zero, ← hlin] using hF) _ fun i => ?_
+  rw [Subsingleton.elim i 0, Matrix.cons_val_zero, sum_mul_sub_smul, inner_cV_V hc hx, inner_cV hc hx,
+    ← sum_mul_sub_smul]
+  exact kTok_perp (kap0 c T) 0
+
 end TensorEngine.Programs.AttentionAdam.AsNet

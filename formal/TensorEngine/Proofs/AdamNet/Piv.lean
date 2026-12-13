@@ -152,6 +152,14 @@ lemma cholRec_inner_gram {K u a b : ℕ} (ha : a < u) (hb : b < u) (hcl : cls ma
   · rw [min_eq_right h.le] at hp
     exact cholRec_inner_offdiag (cls mat tr) Γ h ha hcl.symm hp
 
+/-- A nonnegative pseudo-Lipschitz function nonzero at one point has a positive Gaussian mean. -/
+lemma integral_plx_pos {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) (hnn : ∀ ξ, 0 ≤ F ξ) {ξ₀ : Fin N → ℝ}
+    (hne : F ξ₀ ≠ 0) : 0 < ∫ ξ, F ξ ∂(stdPi N) := by
+  have := isOpenPosMeasure_stdPi N
+  obtain ⟨_, _, hpl⟩ := hF.pl
+  exact integral_pos_of_integrable_nonneg_nonzero hpl.continuous (by simpa using integrable_mul_plx hF (plx_const 1))
+    hnn hne
+
 end TensorEngine.Programs.GenX
 
 namespace TensorEngine.Programs.AdamNet
