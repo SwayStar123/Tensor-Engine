@@ -4463,6 +4463,7 @@ tensor_engine/seeded.py
 tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
+tensor_engine/sinkhorn_moments.py
 tensor_engine/softmax_mehler.py
 tensor_engine/softmax_moments.py
 tensor_engine/solve.py
