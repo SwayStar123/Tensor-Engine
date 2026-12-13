@@ -175,4 +175,18 @@ lemma perp_fiber_law (hb : 0 < b) (ha : 0 < a) (c : Fin a → ℝ) :
     rw [hfun, ← Measure.map_map hmeas2 hmeas1, hL]
     rfl
 
+
+/-- y splits into the constant-direction part γ D and the orthogonal part of the matrix. -/
+lemma secondUse_eq (ha : 0 < a) (hb : 0 < b) (h : ℝ → ℝ) (ω : Fin a × Fin b → ℝ) (j : Fin b) :
+    secondUse h ω j = √((a : ℝ) / b) * meanProd h (firstUse b ω) +
+      (∑ i, h (firstUse b ω i) * rowPerp b ω (i, j)) / √(a : ℝ) := by
+  have hsb : (0 : ℝ) < √(b : ℝ) := Real.sqrt_pos.2 (Nat.cast_pos.2 hb)
+  have hsa : (0 : ℝ) < √(a : ℝ) := Real.sqrt_pos.2 (Nat.cast_pos.2 ha)
+  have hrow (i : Fin a) : (∑ k, ω (i, k)) / b = firstUse b ω i / √(b : ℝ) := by
+    unfold firstUse
+    have : (b : ℝ) = √(b : ℝ) * √(b : ℝ) := (Real.mul_self_sqrt (Nat.cast_nonneg b)).symm
+    field_simp
+    sorry
+  sorry
+
 end TensorEngine.WidthRegion
