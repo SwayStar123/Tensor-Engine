@@ -83,7 +83,7 @@ lemma emp_continuousOn {r : ℕ} {G : Row r → Jet p} (hG : POsc A q w G) (x : 
   · exact continuousOn_const
 
 /-- The fitted prediction of a parametrised test is continuous in the parameter. -/
-lemma predict_continuousOn (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (x : Sample U K R k)
+lemma predict_continuousOn (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (x : Sample U K R k)
     (t : ℕ) : ContinuousOn (fun y => predict x t fun u => F u (base p) y) {y | inside y} := by
   have hA := hF.nonneg
   refine continuousOn_const.mul (continuousOn_finsetSum _ fun j _ => ?_)
@@ -97,7 +97,7 @@ lemma predict_continuousOn (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u
 
 /-- For a fixed earlier sample the local bad event of a parametrised test, uniform over the cube, is measurable. -/
 theorem measurableSet_local_bad (h : Admissible U K) (hk : k < K) (hF : POsc A q w F)
-    (hr : ∀ a y, Reads U outC fun u => F u a y) (x : Sample U K R k) (t : ℕ) (thr : ℝ) :
+    (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (x : Sample U K R k) (t : ℕ) (thr : ℝ) :
     MeasurableSet {z | thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push x z) outC (fun u => F u (base p) y) - predict x t (fun u => F u (base p) y)|} := by
   refine measurableSet_cubeSup_le (g := fun z y =>
@@ -114,9 +114,11 @@ section Joint
 variable (h : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R)
 include h hk ht
 
+omit ht in
 lemma measurable_rows (j : Fin (Width i.val)) : Measurable fun e : StageSeed i k => rows (⟨i, e⟩ : Sample U K R k) j :=
   (measurable_pi_apply j).comp (rows_meas h hk.le i)
 
+omit [Fintype C] [Nonempty C] in
 lemma measurable_feature : Measurable (feature U k t) := by
   obtain ⟨V, d, _, ho⟩ := ht.feature_osc h hk
   exact ho.meas
@@ -129,6 +131,7 @@ lemma measurable_slopeHat : Measurable fun e : StageSeed i k => slopeHat (⟨i, 
   have h2 := emp_meas h hk.le i (U.skeleton.outputClass k) (f := fun u => feature U k t u ^ 2) (hf.pow_const 2)
   exact (h1.const_mul (U.edgeRatio k i.val)).div h2
 
+omit ht in
 lemma measurable_scaleHat : Measurable fun e : StageSeed i k => scaleHat (⟨i, e⟩ : Sample U K R k) := by
   obtain ⟨A, p, _, hg⟩ := h.gate_osc hk
   unfold scaleHat
@@ -138,7 +141,7 @@ lemma measurable_projDiag (j : Fin (width i outC)) :
     Measurable fun e : StageSeed i k => proj (⟨i, e⟩ : Sample U K R k) t j j := by
   have hf := measurable_feature h hk ht
   have hg (a : Fin (Width i.val)) : Measurable fun e : StageSeed i k =>
-      feature U k t (rows (⟨i, e⟩ : Sample U K R k) a) := hf.comp (measurable_rows h hk ht i a)
+      feature U k t (rows (⟨i, e⟩ : Sample U K R k) a) := hf.comp (measurable_rows h hk i a)
   unfold proj project trim
   simp only [Matrix.of_apply]
   have hj := hg (Fin.castLE (le_outerWidth _ _) j)
@@ -146,11 +149,12 @@ lemma measurable_projDiag (j : Fin (width i outC)) :
 
 lemma measurable_rowScale (j : Fin (width i outC)) :
     Measurable fun e : StageSeed i k => rowScale (⟨i, e⟩ : Sample U K R k) t j :=
-  (measurable_scaleHat h hk ht i).mul ((measurable_const.sub (measurable_projDiag h hk ht i j)).sqrt)
+  (measurable_scaleHat h hk i).mul ((measurable_const.sub (measurable_projDiag h hk ht i j)).sqrt)
 
+omit ht in
 lemma measurable_focus (j : Fin (width i outC)) :
     Measurable fun e : StageSeed i k => focus (⟨i, e⟩ : Sample U K R k) j :=
-  (measurable_mask (P := U.skeleton) outC).comp (measurable_rows h hk ht i (Fin.castLE (le_outerWidth _ _) j))
+  (measurable_mask (P := U.skeleton) outC).comp (measurable_rows h hk i (Fin.castLE (le_outerWidth _ _) j))
 
 /-- For a measurable test the fitted prediction is measurable in the earlier sample. -/
 lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
@@ -160,7 +164,7 @@ lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
     refine (StronglyMeasurable.integral_prod_right' (f := fun ey : StageSeed i k × ℝ =>
       conditional (⟨i, ey.1⟩ : Sample U K R k) t f j ey.2) ?_).measurable
     have hfs : Measurable (Prod.fst : StageSeed i k × ℝ → StageSeed i k) := measurable_fst
-    have hfo := (measurable_focus h hk ht i j).comp hfs
+    have hfo := (measurable_focus h hk i j).comp hfs
     have h1 := ((measurable_slopeHat h hk ht i).comp hfs).mul ((measurable_feature h hk ht).comp hfo)
     have h2 := ((measurable_rowScale h hk ht i j).comp hfs).mul
       (measurable_snd (α := StageSeed i k) (β := ℝ))
@@ -170,7 +174,7 @@ lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
   exact (Finset.measurable_sum Finset.univ fun j _ => hj j).const_mul ((width i outC : ℝ)⁻¹)
 
 /-- The cube event of `local_floor` is jointly measurable in the earlier seeds and the new column. -/
-theorem measurableSet_local_bad_joint (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (thr : ℝ) :
+theorem measurableSet_local_bad_joint (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (thr : ℝ) :
     MeasurableSet {ez : StageSeed i k × Row (Width i.val) | thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC (fun u => F u (base p) y) -
         predict (⟨i, ez.1⟩ : Sample U K R k) t (fun u => F u (base p) y)|} := by
