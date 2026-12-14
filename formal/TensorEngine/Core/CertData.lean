@@ -446,14 +446,11 @@ def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (S
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
 def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Rejection :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
-  let backed := ((c.ops[op]?).map fun g => Protocol.str g.fields "back" "0" == "1").getD false
-  -- the engine's `back` field is its statement of the init draws at an op whose init the master theorem may read
-  let stated := fun premise => c.statedFor out premise || (premise == limitPremise && backed)
-  let missing := rests.find? fun (_, premise) => !stated premise || (c.decided.lookup premise).isSome
+  let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
     | some how =>
-      let also := if stated premise then ", and listed stated" else ""
+      let also := if c.statedFor out premise then ", and listed stated" else ""
       let why := if independentPremises.contains premise || premise == productPremise || premise == positionPremise then
           "not shown by the core at this use"
         else "no core fact checker"
