@@ -9,6 +9,7 @@ import sys
 
 import pytest
 
+from tests import read_stamp
 from tools.affected import ALWAYS, RECORD, ROOT, blob, selected
 
 DYNAMIC_INIT = "import importlib\n\ndef load(name):\n    return importlib.import_module(name)\n"
@@ -302,10 +303,16 @@ def test_a_run_charges_children_by_ancestry_and_a_child_nothing_answers_the_whol
 
 def test_a_run_started_by_its_own_option_inside_another_recording_is_its_own_controller(tmp_path):
     outer = tmp_path / "outer" / RECORD
-    root = recorded(tmp_path / "inner",
-                    {"pkg/__init__.py": "", "pkg/mod.py": "X = 1\n", **OTHER,
-                     "tests/test_imports.py": "import pkg.mod\n\ndef test():\n    assert pkg.mod.X == 1\n"},
-                    env={"TE_RECORD_READS": str(outer), "TE_RECORD_ANCESTOR": "1"})
+    site = outer.with_name(outer.name + ".parts") / "site"      # the enclosing run's, on the inherited path
+    site.mkdir(parents=True)
+    (site / "sitecustomize.py").write_text(read_stamp.SITECUSTOMIZE.format(
+        option=read_stamp.OPTION, path=read_stamp.__file__, root=str(outer.parent)))
+    grandchild = ("import subprocess, sys\nimport pkg.mod\n\ndef test():\n"
+                  "    run = subprocess.run([sys.executable, '-c', 'import pkg.mod'], capture_output=True, text=True)\n"
+                  "    assert pkg.mod.X == 1 and run.returncode == 0 and not run.stderr, run.stderr\n")
+    root = recorded(tmp_path / "inner", {"pkg/__init__.py": "", "pkg/mod.py": "X = 1\n", **OTHER,
+                                         "tests/test_imports.py": grandchild},
+                    env={"TE_RECORD_READS": str(outer), "TE_RECORD_ANCESTOR": "1", "PYTHONPATH": str(site)})
     change(root, "pkg/mod.py", "X = 2\n")
     assert selected("HEAD", None, root) == only("tests/test_imports.py") and not outer.exists()
 
