@@ -548,10 +548,10 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
-    # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; its update, read off W_h1's other calls,
-    # still needs them
+    # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; its update's lower replay drops the terms
+    # those premises attain and keeps the rest (on `change terms not anticorrelated`), so it certifies without them
     without = _unstated(e, forward, "W_h1")
-    assert _verdict(without, "sigma[W_h1]") == "certified" and _verdict(without, "mu[W_h1]") != "certified"
+    assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     assert _verdict(_unstated(e, {law}, "W_h1"), "sigma[W_h1]") != "certified"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])

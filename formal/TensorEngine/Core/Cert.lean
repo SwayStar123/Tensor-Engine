@@ -239,7 +239,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower change replay may leave out the parts of roles no attained row covers (`Expr.dropRoles`), reading the
     -- change terms as not anticorrelated (so the change is at least each kept term), where the kept terms carry
     -- every channel's scale at x* (`carries`) and no unknown role is left
-    let lowered := if lower && call.fn == "delta" && !blocked then
+    -- only where the full replay is not attained itself: one that is keeps all its terms (and no dropped flag)
+    let lowered := if lower && call.fn == "delta" && !blocked &&
+        (witnesses c rt call.fn taken read Option.none []).isNone then
         lowerReplay c g rt channel kept read terms eff else Option.none
     let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
       | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
@@ -409,10 +411,8 @@ def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Na
       (exact.map (·.2)).getD ((inputs.map (·.2)).getD [])
     pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns, exactPremises }
 
-/-- No own change and no dropped, inherited or potentially carried change. -/
+/-- No own change and no inherited or potentially carried change. -/
 def noChange (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (l : Lazy) : Checked Unit := do
-  if l.reruns.any (·.dropped) then
-    throw (Rejection.mk "desideratum coverage" s!"the non-lazy desideratum covers {g.out} only through dropped terms")
   let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
   if !inherited.isEmpty || c.ops.any (·.stream.isSome) then
     throw (Rejection.mk "desideratum coverage"
@@ -424,7 +424,8 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
   if failedHere c g then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
   let ls ← lazyData c rs ex j g
   for l in ls do
-    if l.own.isEmpty then noChange c rs j g l
+    -- an empty change with a dropped part is a lower bound, not no change: `uncovered` leaves the op a gap
+    if l.own.isEmpty && !l.reruns.any (·.dropped) then noChange c rs j g l
   pure ls
 
 /-- The op outputs shown covered by the non-laziness desideratum, where the derivation enables it. -/
