@@ -409,4 +409,52 @@ theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i :
 
 end Dead
 
+/-- Failure probabilities `q` of the good event and `δ` of its dead checks, with `q k` at most `k` local failures plus the
+earlier dead failures and `δ k` at most the earlier failures times `2^(k+1)`, are all at most a constant times `β`. -/
+lemma rec_bound (K : ℕ) : ∃ N : ℕ, ∀ (β : ℝ≥0∞) (q δ : ℕ → ℝ≥0∞),
+    (∀ k ≤ K, q k ≤ k * β + ∑ j ∈ range k, δ j) → (∀ k < K, δ k ≤ 2 * 2 ^ k * ∑ j ∈ range k, (q j + δ j)) →
+      (∀ k ≤ K, q k ≤ N * β) ∧ ∀ k < K, δ k ≤ N * β := by
+  induction K with
+  | zero =>
+    refine ⟨0, fun β q δ hq _ => ⟨fun k hk => ?_, fun k hk => absurd hk (Nat.not_lt_zero k)⟩⟩
+    obtain rfl := Nat.le_zero.mp hk
+    have := hq 0 le_rfl
+    simp only [Nat.cast_zero, zero_mul, range_zero, sum_empty, add_zero] at this ⊢
+    exact this
+  | succ K ih =>
+    obtain ⟨N, hN⟩ := ih
+    refine ⟨N + 4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N, fun β q δ hq hδ => ?_⟩
+    obtain ⟨hq', hδ'⟩ := hN β q δ (fun k hk => hq k (hk.trans (Nat.le_succ K)))
+      (fun k hk => hδ k (hk.trans (Nat.lt_succ_self K)))
+    have hc : ((N + 4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N : ℕ) : ℝ≥0∞) =
+        N + 4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N := by push_cast; ring
+    have hs : ∑ j ∈ range K, (q j + δ j) ≤ K * ((N : ℝ≥0∞) * β + N * β) := by
+      refine (sum_le_sum fun j hj => add_le_add (hq' j (mem_range.mp hj).le) (hδ' j (mem_range.mp hj))).trans_eq ?_
+      rw [sum_const, card_range, nsmul_eq_mul]
+    have hδK : δ K ≤ (4 * 2 ^ K * K * N : ℝ≥0∞) * β :=
+      (hδ K (Nat.lt_succ_self K)).trans ((mul_le_mul' le_rfl hs).trans_eq (by ring))
+    have hsδ : ∑ j ∈ range K, δ j ≤ K * ((N : ℝ≥0∞) * β) :=
+      (sum_le_sum fun j hj => hδ' j (mem_range.mp hj)).trans_eq (by rw [sum_const, card_range, nsmul_eq_mul])
+    have hqK : q (K + 1) ≤ ((K + 1 : ℝ≥0∞) + K * N + 4 * 2 ^ K * K * N) * β := by
+      refine (hq (K + 1) le_rfl).trans ?_
+      rw [sum_range_succ, Nat.cast_succ]
+      calc _ ≤ ((K : ℝ≥0∞) + 1) * β + (K * ((N : ℝ≥0∞) * β) + (4 * 2 ^ K * K * N : ℝ≥0∞) * β) :=
+            by rw [← add_assoc]; exact add_le_add le_rfl (add_le_add hsδ hδK) |>.trans_eq' (by ring)
+        _ = _ := by ring
+    rw [hc]
+    refine ⟨fun k hk => ?_, fun k hk => ?_⟩
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp (Nat.lt_succ_of_le hk) with hk' | rfl
+      · refine (hq' k (Nat.le_of_lt_succ hk')).trans (mul_le_mul' ?_ le_rfl)
+        calc (N : ℝ≥0∞) ≤ N + (4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N) := le_self_add
+          _ = _ := by ring
+      · refine hqK.trans (mul_le_mul' ?_ le_rfl)
+        calc ((K + 1 : ℝ≥0∞) + K * N + 4 * 2 ^ K * K * N) ≤
+            (N + 4 * 2 ^ K * K * N) + ((K + 1 : ℝ≥0∞) + K * N + 4 * 2 ^ K * K * N) := le_add_self
+          _ = _ := by ring
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hk' | rfl
+      · refine (hδ' k hk').trans (mul_le_mul' ?_ le_rfl)
+        calc (N : ℝ≥0∞) ≤ N + (4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N) := le_self_add
+          _ = _ := by ring
+      · exact hδK.trans (mul_le_mul' le_add_self le_rfl)
+
 end TensorEngine.DyckTracking
