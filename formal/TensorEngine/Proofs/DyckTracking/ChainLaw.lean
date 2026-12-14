@@ -37,35 +37,35 @@ lemma polyMoments_next {μ : Measure (Row k)} (hμ : PolyMoments μ) {m : Row k 
 section Chain
 
 variable {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p} {x : Param p}
-  (hm : ∀ k i, Measurable fun u => Mn k i u (base p) x)
 
-include hm in
-lemma isProbability_chainLaw (i : ι) : ∀ k, IsProbabilityMeasure (chainLaw Mn Sd k i x)
-  | 0 => by
+lemma isProbability_chainLaw (i : ι) : ∀ k, (∀ j < k, Measurable fun u => Mn j i u (base p) x) →
+    IsProbabilityMeasure (chainLaw Mn Sd k i x)
+  | 0, _ => by
     rw [chainLaw]
     infer_instance
-  | k+1 => by
-    have := isProbability_chainLaw i k
+  | k+1, hm => by
+    have := isProbability_chainLaw i k fun j hj => hm j (hj.trans (Nat.lt_succ_self k))
     rw [chainLaw]
     have : IsProbabilityMeasure ((chainLaw Mn Sd k i x).prod γ) := inferInstance
     exact (Measure.isProbabilityMeasure_map_iff ((measurable_snoc _).comp
-      (measurable_fst.prodMk (((hm k i).comp measurable_fst).add
+      (measurable_fst.prodMk (((hm k (Nat.lt_succ_self k)).comp measurable_fst).add
         (measurable_const.mul measurable_snd)))).aemeasurable).mpr this
 
-include hm in
 /-- Polynomially bounded means and nonnegative stds give a chain with all polynomial moments. -/
-lemma polyMoments_chainLaw (hb : ∀ k i, ∃ A d, 0 ≤ A ∧ ∀ u, |Mn k i u (base p) x| ≤ A * (1 + ‖u‖) ^ d)
-    (hs : ∀ k i, 0 ≤ Sd k i (base p) x) (i : ι) : ∀ k, PolyMoments (chainLaw Mn Sd k i x)
-  | 0 => fun q => by
+lemma polyMoments_chainLaw (i : ι) : ∀ k, (∀ j < k, Measurable fun u => Mn j i u (base p) x) →
+    (∀ j < k, ∃ A d, 0 ≤ A ∧ ∀ u, |Mn j i u (base p) x| ≤ A * (1 + ‖u‖) ^ d) →
+    (∀ j < k, 0 ≤ Sd j i (base p) x) → PolyMoments (chainLaw Mn Sd k i x)
+  | 0, _, _, _ => fun q => by
     have h : (fun u : Row 0 => (1 + ‖u‖) ^ q) = fun _ => 1 :=
       funext fun u => by rw [Subsingleton.elim u 0, norm_zero, add_zero, one_pow]
     rw [h, chainLaw]
     exact integrable_const 1
-  | k+1 => by
-    have := isProbability_chainLaw (Sd := Sd) hm i k
-    obtain ⟨A, d, hA, hbk⟩ := hb k i
+  | k+1, hm, hb, hs => by
+    have hlt (j : ℕ) (hj : j < k) : j < k + 1 := hj.trans (Nat.lt_succ_self k)
+    obtain ⟨A, d, hA, hbk⟩ := hb k (Nat.lt_succ_self k)
     rw [chainLaw]
-    exact polyMoments_next (polyMoments_chainLaw hb hs i k) (hm k i) hA (hs k i) hbk
+    exact polyMoments_next (polyMoments_chainLaw i k (fun j hj => hm j (hlt j hj)) (fun j hj => hb j (hlt j hj))
+      fun j hj => hs j (hlt j hj)) (hm k (Nat.lt_succ_self k)) hA (hs k (Nat.lt_succ_self k)) hbk
 
 /-- A live step of the chain with an affine mean and an affine std is a parametrised transition. -/
 theorem PTransition.affine {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p} {d : ℕ} {V l S : ι → ℝ}
