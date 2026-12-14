@@ -807,11 +807,11 @@ def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():
     dx, x, sigma = (attainment.sym(name) for name in ("dx0", "x0", "sigma"))
     plain = -dx + x + sigma
     envelope = Envelope(((plain,), (x - dx,)))
-    found = attainment.Attributed("", "role", plain, envelope, (), frozenset())
+    found = attainment.Attributed("", "role", plain, envelope, (), frozenset(), True)
     resigned = nd._resigned(found, {})
     assert resigned.term == dx + x + sigma
     assert resigned.returned == Envelope(((dx + x + sigma,), (x + dx,)))
-    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset()), {})
+    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset(), True), {})
     assert term_only.returned is term_only.term
 
 
@@ -823,7 +823,7 @@ def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
     dx, x = attainment.sym("dx0"), attainment.sym("x0")
     envelope = Envelope(((x - dx,), (-dx,)))
     key = {name: attainment.Key("linear", "delta", name, 0, "role") for name in ("lower", "upper")}
-    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}))
+    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}), True)
               for name, term in (("lower", x - dx), ("upper", -dx))]
     merged = nd._merged([pieces[0]], pieces)
     flipped = merged[1:]

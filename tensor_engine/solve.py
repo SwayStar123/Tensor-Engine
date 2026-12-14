@@ -1862,10 +1862,13 @@ def _role_gaps(readings: dict) -> bool:
 def _attained_roles(op: Op, terms: dict, readings: dict, xs_read: list[list], inputs: dict, params: dict, ctx) -> dict:
     """``terms`` (a delta run's, per channel) without each term that no reading of a role outside the gaps gives
     (`_delta_readings` at each operand scale list of ``xs_read``): the core's lower replay (`Expr.dropRoles`). A term
-    no reading gives is dropped (conservative)."""
+    no reading gives is dropped (conservative), and so is every term of a run with gaps and an unrouted term: the
+    core's replay then keeps a route it cannot name (`Expr.avoids`) and attains no part of that run."""
     prefix = role_prefix(op)
     kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of a role not gone
     for c, (found, gone) in readings.items():
+        if gone and not all(f.routed for f in found or ()):
+            continue
         values = {f"dx{n}": inputs[t][c] for n, t in zip(operand_names(op), rules.operands(op))
                   if inputs[t][c] is not None}
         values |= {k: getattr(params[c], k) for k in _KINDS

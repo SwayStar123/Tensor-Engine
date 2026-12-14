@@ -439,13 +439,15 @@ class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
-    come from (a passthrough term: its own, per slot and role)."""
+    come from (a passthrough term: its own, per slot and role), ``routed`` whether no claim reading sits at its root
+    (one inside a gain helper is the gain's): a term the core's routes name (`Rules.directRoutes`)."""
     slot: str
     role: str
     term: Mono
     returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
     instances: frozenset[str]
+    routed: bool
 
 
 class _Log:
@@ -457,6 +459,8 @@ class _Log:
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
+        self.readings = set()      # tag axes of the claim outputs read outside a helper
+        self.in_gains = set()      # those of them a gain helper's value carries
         self.depth = 0
 
 
@@ -511,6 +515,7 @@ class Symbolic:
         for i, v in read:
             axis = self._axis("claim")
             rec.claims[axis] = ((((claim.name, i),),), reading)
+            rec.readings.add(axis)
             out.append(v + Mono.of(**{axis: 1}))
         return out
 
@@ -568,6 +573,8 @@ class Symbolic:
             if gain:
                 raise DerivationError(f"helper gain {v} is built from no claim term")
             return v
+        if gain:
+            rec.in_gains.update(a for m in members for a in m.axes if a in rec.readings)
         axis = self._axis("gain" if gain else "claim")
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
@@ -624,7 +631,8 @@ class Symbolic:
                 instances = instances or frozenset({f"passthrough {role}"})
                 if order is not None:
                     role = prefix + ("in0: " if order else slot) + self._role(term, signs, dict(order))
-                found.append(Attributed(slot, role, term, t, factors, instances))
+                routed = not any(a in self.log.readings - self.log.in_gains for a in term.axes)
+                found.append(Attributed(slot, role, term, t, factors, instances, routed))
         return found
 
     @staticmethod
