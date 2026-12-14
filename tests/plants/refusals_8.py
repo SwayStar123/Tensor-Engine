@@ -920,7 +920,7 @@ PRIMITIVE = {
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),
     "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
-        MehlerSeries, (2, 1.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
+        MehlerSeries, (2, 0.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),

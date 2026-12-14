@@ -94,8 +94,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 11 of 355 (`tools/cert_whatif.py --strict`; 15 before rows
-  required their claims' Lean credit, O33).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
+  claim a certified row reads Lean-credited (O33).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -162,21 +162,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
     Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
     carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
-    names); link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (the 4
-    coefficients lost), blocked while the gradient path reads `linear_backward_random` under a `random backward
-    independence` the engine decides failed (every update then unattained, strict 0); retire `credit.BRIDGES` /
-    `Rule.verification`'s separate "conditional" kind for the core's verdict; prove the credit targets
-    (`tools/cert_whatif.py`) in their order.
+    names); retire `credit.BRIDGES` / `Rule.verification`'s separate "conditional" kind for the core's verdict. No
+    credit target is left (`tools/cert_whatif.py`). `propagation_split`'s reading rests on two things no row checks:
+    its share (`provenance.derive_propagation`, uncertified) and E ms(z) where Lean bounds it on the operator-norm
+    event plus that event's tail.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
     `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); the
     checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
-    "Gaussian init draws", forward calls only). Next:
-    the same for the step-0 backward and the readout (n^-1/2 and `gs=training` reads stay out), proof cleanups the
+    "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
+    `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
+    momentum- and decay-free SGD); pivots of the trained tape; relu `NoKink` at steps >= 1; the engine call site
+    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
-    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
+    chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
+    chi^2 log-coordinate identities uncredited, mehler_tail, sinkhorn, key_share, lag_enclosure.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
   - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
@@ -186,8 +190,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
-  - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
-    derivation; 55 numbered RuleCheck batch files (8.1k) by one rulelang soundness proof.
+  - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
+    TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
+    `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through
+    `GenFwdHyp` (`LangReads`/`LangAct`); the rest of the 55 batches needs, in the language proof: `Reads` for the
+    remaining Expr forms, an emit-aware delta lifting, `GenBwdHyp`, `GenParamHyp`, lower/two-sided readings, the grown
+    part (frees `FwdHypPrim.linearInit`) and a canonical reading. Links and Concrete networks are not sweeps.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
@@ -354,6 +362,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
     (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
     degree 20 is the core's limit).
+    (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
+    negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
+    (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments: 1.32x high at V = 64, K = 8
+    (findings 2026-12-13 'A row-count reading of the readout's sign gain waits on Linear's population part'). The
+    row-count reading is on branch `cl-onehot-rows`; it moves norm_stack_vocab4's pinned head miss 0.665 -> 0.396, so it
+    waits on a Linear population part beyond Gaussian chains (`Population`).
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.

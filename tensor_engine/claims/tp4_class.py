@@ -24,7 +24,7 @@ LEAN_OPENS = (
 EXTRA_THEOREMS = ()
 
 _NO_RULE = "No rule consumes this claim"
-CERTIFICATE = "Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD))"
+CERTIFICATE = "Proofs/TP4Class/MlpSgdSolve (width LP certificate for derive_for(mlp(), SGD), claims.tp4_fixture)"
 _PAPER = ("For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the "
           "executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every "
           "sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input "

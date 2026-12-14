@@ -80,11 +80,12 @@ def seed(graph, t) -> Mono:
 def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
     """Loss input ``t``'s seed per entry in absolute counts at a concrete shape (a finite prediction compared with
     measurement): over its ``features`` entries under a feature mean, times its ``positions`` under a position sum and
-    its ``batch`` under a batch sum. Every reduction it has entries for must be declared."""
+    its ``batch`` under a batch sum. A reduction over more than one entry must be declared (over one, sum = mean)."""
     objective = graph.objectives[t]
-    for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):
-        if getattr(objective, axis) is None:
-            raise ValueError(f"{t.name}: its objective's {axis} reduction is undeclared: a count at a shape reads it")
+    for axis, count in (("features", features if t.dims else 1), ("positions", positions), ("batch", batch)):
+        if getattr(objective, axis) is None and count != 1:
+            raise ValueError(f"{t.name}: its objective's {axis} reduction over {count} entries is undeclared: a count "
+                             "at a shape reads it")
     return ((1 / features if objective.features == "mean" else 1.0) * (positions if objective.positions == "sum" else 1)
             * (batch if objective.batch == "sum" else 1))
 

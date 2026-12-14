@@ -11,7 +11,7 @@ Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
 toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either stamps the library with the digest of
-the `quad` op's sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
+the quadrature ops' sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
 from __future__ import annotations
 
 import hashlib
@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
-QUAD_API = "TensorEngine.Core.GaussApi"     # the `quad` op, whose replies `tensor_engine/quad_table.json` holds
+QUAD_API = "TensorEngine.Core.NestApi"     # the quadrature ops, whose replies `tensor_engine/quad_table.json` holds
 ROOT_MODULE = "TensorEngine.Core.Api"     # the entry point (`te_core_call`); the core is its import closure
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
@@ -172,7 +172,7 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
 
 
 def sources_digest(formal: Path = FORMAL) -> str:
-    """SHA-256 of the toolchain pin and the `quad` op's Lean sources (`QUAD_API`'s import closure; the dispatch in
+    """SHA-256 of the toolchain pin and the quadrature ops' Lean sources (`QUAD_API`'s import closure; the dispatch in
     `Api.lean` and the C shim pass its reply through unchanged)."""
     seen: dict[str, str] = {}
     todo = [QUAD_API]

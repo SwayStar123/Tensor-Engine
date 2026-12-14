@@ -934,7 +934,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return 0.0
         rows = sc.ctx.numel(op.param.out_dims)
         trace_s = x.covariance[1] * (fan_in * x.rms ** 2) ** 2
-        slope = scale * sc.population_slope * sc.loss_seed / sc.loss_rows
+        slope = scale * pop.slope
         energy = uses * (uses - 1) * slope ** 2 * pop.trace * trace_s
         if energy:
             sc.state(TARGET_MEAN_COHERENCE)

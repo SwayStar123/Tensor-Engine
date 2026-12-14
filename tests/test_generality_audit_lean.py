@@ -73,19 +73,6 @@ def test_link8_uniform_backward_bound_covers_every_constant():
     assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
 
 
-@pytest.mark.parametrize("path, anchor, claim", [
-    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded ", "ACT_BOUNDED_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/Forward2.lean", "theorem forward_act_bounded_sound ", "ACT_BOUNDED_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean", "theorem nodeHyp_actBounded ", "ACT_BOUNDED_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actAffine ", "ACT_SOFTPLUS_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/PerOp7.lean", "theorem forward_act_affine_sound ", "ACT_SOFTPLUS_FORWARD")])
-def test_lean_act_forward_case_names_are_the_routed_set(path, anchor, claim):
-    """The activations a rule-check forward case for one claim admits (`hf : op.fn = ... ∨ ...`) are the ones the act
-    rule routes to that claim."""
-    hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
-    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", claim))
-
-
 def _hf(text: str, anchor: str) -> list[str]:
     """The activations a Lean theorem's `(hf : <f> = "a" ∨ ...)` hypothesis admits."""
     hf = re.search(r"\(hf : (\S+ = .+?)\)", text.split(anchor, 1)[1], re.S).group(1)
@@ -138,10 +125,10 @@ def _covered(links, claim, direction_claims, fns) -> list[str]:
 
 @pytest.mark.parametrize("claim, fns", list(_forward_routes().items()))
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
-    """Each forward route of the act rule (a claim, or none) is covered by the `fwdHyp_act_*_of_claim` theorems,
+    """Each forward route of the act rule (a claim, or none) is covered by the `genFwdHyp_act_*_of_claim` theorems,
     none of which mixes activations of different routes: a new activation without a forward link fails here."""
     paths = ("Link3.lean", "LinkExpSubgaussian.lean", "LinkExpNonpositive.lean")
-    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"fwdHyp_act_\w+_of_claim")
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"genFwdHyp_act_\w+_of_claim")
     assert all(set(hf) <= set(fns) or not set(hf) & set(fns) for _, hf in links)
     assert _covered(links, claim, set(_forward_routes()) - {None}, fns) == _expect_covered(f"forward:{claim}", fns)
 

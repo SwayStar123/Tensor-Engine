@@ -63,7 +63,7 @@ def _two_losses(seq: int):
     x = g.input("x", g.dim("in", base_size=4))
     for name in ("a", "b"):
         g.loss(g.linear(x, g.dim(f"c{name}", base_size=5), f"W{name}"), CROSS_ENTROPY)
-    return V._mean(g, [torch.ones(2, 3, 5), torch.ones(2, seq, 5)], 2, lambda t, y: y.sum(), None)
+    return V._mean(g, [torch.ones(2, 3, 5), torch.ones(2, seq, 5)], 2, lambda t, y: y.sum(), lambda t, y: 1.0)
 
 
 def _held(law=CROSS_ENTROPY, data=None) -> V._HeldObjective:
@@ -73,7 +73,7 @@ def _held(law=CROSS_ENTROPY, data=None) -> V._HeldObjective:
 
 def _targets(law=CROSS_ENTROPY, data=None):
     g, _ = _boundary(law)
-    return V.draw_targets(g, data, LOGITS, 2, 3)
+    return V.draw_targets(g, data, [LOGITS], 2, 3)
 
 
 TARGETS = DataLaw(gaussian_target_rms=1.0)

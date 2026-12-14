@@ -65,7 +65,8 @@ def proved : List (String × List String) :=
    ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing",
      "stepBound_growing_unbounded", "stepBound_unsupported_unbounded"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
-   ("parity", interval ["parity_sound", "parity_odd_expectation"])]
+   ("parity", interval ["parity_sound", "parity_odd_expectation"]),
+   ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]
 
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
