@@ -130,6 +130,21 @@ lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε
       S.gap m hm a n (Nat.lt_of_succ_le hn) (initCol e) hc.2.1.1 hr.step⟩,
     localGood_of_chk S hm a n (Nat.le_of_succ_le hn) (initCol e) hc.1 hr.prev hl.2⟩
 
+/-- A good sample with a record, leverage conditions and dead steps has the record of its next step and its leverage. -/
+lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
+    {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En)
+    {k : ℕ} (hkK : k < K) {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k))
+    (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) (hr : Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k))
+    (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
+    StepRecord (E.B k) (E.c k) ε (E.ρ i.val) (E.tt k) (⟨i, e⟩ : Sample U K R k) ∧
+      ∀ j, proj (⟨i, e⟩ : Sample U K R k) (E.tt k) j j ≤ 1 / 2 := by
+  have hs := (S.sums k hkK)
+  have hstep := (ch.claims k hkK) (⟨i, e⟩ : Sample U K R k) (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr
+    (Chk.deadFit _ hc) (fun a => localGood_of_chk S hkK a k le_rfl e hc hr hl)
+    (fun a j => S.nonneg k a j) hs.1 hs.2 hd.1 hd.2
+  exact ⟨hstep, fun j => (StepRecord.proj_le (y := (⟨i, e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1
+    hstep hd.2 (S.lev k hkK).1 j).trans (S.lev k hkK).2⟩
+
 /-- A good sample at a profile satisfying the numerical facts has a record and leverage at most one half. -/
 theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
     {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) :
@@ -137,15 +152,8 @@ theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k) ∧ LevOk E.tt (⟨i, e⟩ : Sample U K R k)
   | 0, _, _, _ => ⟨trivial, trivial⟩
   | k+1, hk, e, hc => by
-    have hkK : k < K := hk
     obtain ⟨hr, hl⟩ := chk_record h htt S k (Nat.le_of_succ_le hk) (initCol e) hc.1
-    have hs := (S.sums k hkK)
-    have hstep := (ch.claims k hkK) (⟨i, initCol e⟩ : Sample U K R k) (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr
-      (Chk.deadFit _ hc.1) (fun a => localGood_of_chk S hkK a k le_rfl (initCol e) hc.1 hr hl)
-      (fun a j => S.nonneg k a j) hs.1 hs.2 hc.2.1.2.1 hc.2.1.2.2
-    have hlv : ∀ j, proj (⟨i, initCol e⟩ : Sample U K R k) (E.tt k) j j ≤ 1 / 2 := fun j =>
-      (StepRecord.proj_le (y := (⟨i, initCol e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1 hstep hc.2.1.2.2 (S.lev k hkK).1 j).trans
-        (S.lev k hkK).2
+    obtain ⟨hstep, hlv⟩ := chk_step h htt S hk hc.1 hc.2.1.2 hr hl
     exact ⟨⟨hstep, hr⟩, hlv, hl⟩
 
 section Measurable
@@ -343,5 +351,62 @@ theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (E
     stopped_markov h htt i hd hs hV hs hv hk _ pr.1 (hT k pr hpr)))
 
 end Energy
+
+section Dead
+
+/-- At a dead feature the empirical Gram is exactly zero, off the bad steps of the earlier prefixes. -/
+theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+    (hk : k < K) (hopp : U.Opp (tt k) k) (hz : pivot U i.val (tt k) = 0) (hpoly : PolyMoments (laws U K R k i)) :
+    seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (tt k) = 0} ≤
+      2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
+  obtain ⟨V, d, -, ho⟩ := (htt k hk).feature_osc h hk
+  have hm := ho.meas
+  have hae : feature U k (tt k) =ᵐ[laws U K R k i] 0 := by
+    have H' := (opp_gram hopp h hk i).trans hz
+    simp only [pop, sq] at H'
+    have h' := (integral_eq_zero_iff_of_nonneg (fun _ => mul_self_nonneg _)
+      (hpoly.integrable (hm.mul hm).aestronglyMeasurable (PolyBounded.mul ⟨V, d, ho.growth⟩ ⟨V, d, ho.growth⟩))).mp H'
+    exact h'.mono fun u hu => mul_self_eq_zero.mp hu
+  refine le_trans (measure_mono fun e he => ?_)
+    (avoid_prob h htt i k hk.le (U.skeleton.outputClass k) (feature U k (tt k)) hm (htt k hk).read hae)
+  by_contra hc
+  refine he ?_
+  unfold empiricalD emp
+  rw [winAvg_congr _ (h := fun _ => 0) fun j hj => ?_]
+  · simp [winAvg]
+  · have := by_contra fun hx => hc ⟨j, hj, hx⟩
+    simp [this]
+
+/-- The dead-step checks of a prefix fail with probability at most twice the earlier bad steps. -/
+theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i : Region U K R) (hk : k < K)
+    (hpoly : PolyMoments (laws U K R k i)) :
+    seedLaw i k {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)} ≤
+      2 * (2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)}) := by
+  set Q := 2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)}
+  have hG := fun hz => dead_zero (tt := E.tt) h htt i hk hz (E.tt k)
+  have hF := fun (hz : U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0) =>
+    dead_feature_prob h htt i hk hz.1 hz.2 hpoly
+  have h2 : Q ≤ 2 * Q := le_mul_of_one_le_left' (by norm_num)
+  by_cases h1 : pivot U i.val k = 0 <;> by_cases h3 : U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0
+  · calc _ ≤ seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧
+          slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0)} + seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0} := by
+          refine le_trans (measure_mono fun e he => ?_) (measure_union_le _ _)
+          by_contra hn
+          simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_not] at hn he
+          exact he ⟨fun _ => hn.1, fun ho hz => hn.2⟩
+      _ ≤ Q + Q := add_le_add (hG h1) (hF h3)
+      _ = 2 * Q := (two_mul Q).symm
+  · refine le_trans (measure_mono fun e he => ?_) (le_trans (hG h1) h2)
+    by_contra hn
+    simp only [Set.mem_setOf_eq, not_not] at hn he
+    exact he ⟨fun _ => hn, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
+  · refine le_trans (measure_mono fun e he => ?_) (le_trans (hF h3) h2)
+    by_contra hn
+    simp only [Set.mem_setOf_eq, not_not] at hn he
+    exact he ⟨fun hz => (h1 hz).elim, fun ho hz => hn⟩
+  · refine le_trans (measure_mono (t := ∅) fun e he => ?_) (by simp)
+    exact he ⟨fun hz => (h1 hz).elim, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
+
+end Dead
 
 end TensorEngine.DyckTracking
