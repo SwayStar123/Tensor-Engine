@@ -80,9 +80,8 @@ def dropParts (rt : Routing) (gone : List String) (lets : List (String × List S
     .cons (if allGone gone (routeTo (partTarget init grown toInit toGrown i) (directRoutes rt lets e)) then .none else e)
       (dropParts rt gone lets init grown toInit toGrown (i + 1) rest)
 
-/-- A claim read with arguments, its terms dropped whose roles, times each of `mult` (the roles of what it is
-    multiplied by), are all in `gone`: the claim restricted to its kept terms, which are the rest of its value's
-    summands (trusted, unproved, as `dropOver`'s). Through a `sum`, each side multiplied by the other's roles. -/
+/-- A claim read with arguments without the terms whose roles, times `mult` (what it is multiplied by), are all in
+    `gone`; through a `sum`, each side times the other's roles (trusted, unproved, as `dropOver`'s). -/
 def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List String)
     (lets : List (String × List String)) (mult : List String) : Expr → Expr
   | .claim c args present =>
@@ -97,8 +96,8 @@ def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List String)
 
 /-- `e` with each part whose routes are all in `gone` (`Routing.gains`: the roles the attainment table names) dropped,
     through the positions where the rule's result is the sum of its terms (the result, a `let` body, a `cat`, an
-    acting rule's parts, an emission ahead of it; a claim's terms in a `sum`, `Expr.dropSlots`): a lower replay of a change reads what is left, where the
-    dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
+    acting rule's parts, an emission ahead of it; a claim's terms in a `sum`, `Expr.dropSlots`): a lower replay of a
+    change reads what is left, where the dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
 def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String) :
     List (String × List String) → Expr → Expr
   | lets, .letE n a b => .letE n a (b.dropRoles rt gone ((n, directRoutes rt lets a) :: lets))
@@ -158,7 +157,9 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
   guard (!gone.isEmpty)
   let rg := { rt with gains := true }
   let es := kept.map fun (env, e) => (env, e.dropRoles rg gone [])
-  guard (es.all fun (_, e) => Expr.avoids rg gone e)
+  let table ← read.eraseDups.mapM fun cl => do
+    pure (cl, ((← attainment c g "delta" cl Option.none rt.unchanged).1.map (·.role)))
+  guard (es.all fun (_, e) => Expr.avoids { rg with attained := some table } gone e)
   let [(env, e)] := es | Option.none
   let (ts', eff') ← ((pairedTerms env e).run {}).toOption
   let tag := fun (ts : List (Exp × Exp)) (eff : Effects) =>

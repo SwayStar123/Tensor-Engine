@@ -915,16 +915,27 @@ def test_a_coherent_average_rests_on_its_stated_premise():
     assert refused([line for line in lines if line != "stated coherent%20averages"], True)
 
 
+def _attend_calls(text):
+    """The `call k` labels of the calls of ops reading a second operand (attend's scores)."""
+    lines = text.split("\n")
+    ops = {line.split()[1] for line in plants._of(lines, "op ") if "reads=-" not in line}
+    return {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in ops}
+
+
 @needs_core
 def test_a_choice_between_agreeing_branches_reads_nothing():
     """`branchesAgree`: an attend over a fixed number of positions with values of their own (no score-value overlap)
-    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached. Attention_block's count grows with its positions, its branches disagree,
-    and the decided read is charged. Not `transformer()`: its attend has a core-decided overlap, so its arms differ."""
+    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached.
+    Attention_block's count grows with its positions, its branches disagree, and the decided read is charged. Not
+    `transformer()`: its attend has a core-decided overlap, so its arms differ."""
     _, emitted = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
     reports = certificate.check(emitted)
     whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
-    # the replay is reached: its lowered change reads `mul_delta`, refused only for the claim's upper-only credit
-    assert any(why.startswith("mul_delta: proved upper only") for r in reports for why in r.rejected.values())
+    calls = _attend_calls(emitted[0].text)
+    rejected = [why for r in reports for why in r.rejected.values()]
+    assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
+    # its lowered change reads `mul_delta` and is refused only for the claim's upper-only credit
+    assert any("mul_delta: proved upper only" in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
@@ -1079,6 +1090,8 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     assert noncancelling in report.stated and set(drop).isdisjoint(report.stated)
     assert not report.reads and not any(re.search(unattained, why) for why in report.rejected.values()), \
         _rejections(report)
+    calls = _attend_calls(e.text)
+    assert calls and not any(why.split(":")[0] in calls for why in report.rejected.values()), _rejections(report)
     assert any("mul_delta: proved upper only" in why for why in report.rejected.values()), _rejections(report)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated

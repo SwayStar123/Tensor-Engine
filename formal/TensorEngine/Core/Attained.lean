@@ -181,19 +181,29 @@ structure Routing where
   unchanged : List Nat := []
   /-- Roles as the attainment table names them (`directRoutes`): a gain helper is the factor `gain`, a claim none. -/
   gains : Bool := false
+  /-- With `some`, a claim read with arguments has only roles that are part of one of its listed roles (the attained
+      rows', which add the factors it is multiplied by): any other is `?`. -/
+  attained : Option (List (String × List String)) := Option.none
 
 /-- A product's role: the factors of both, sorted, without the unit. -/
 def joinRoles (x y : String) : String :=
   let atoms := ((x.splitOn "+") ++ (y.splitOn "+")).filter (· != "1")
   if atoms.isEmpty then "1" else "+".intercalate (atoms.mergeSort fun a b => !(b < a))
 
+/-- The atoms of role `r` are among those of `whole`, each as often (a product role is a sorted `+` of atoms). -/
+def roleWithin (r whole : String) : Bool :=
+  let atoms := fun x : String => (x.splitOn "+").filter (· != "1")
+  (atoms r).all fun a => ((atoms r).count a) ≤ ((atoms whole).count a)
+
 /-- The present terms of a claim read with arguments whose roles are `args` (an argument with none is left out, as
     `Rules.combinations` leaves out one without terms), each with its index and roles: the product of its inputs'
-    arguments' roles. A term of an absent argument is not there; one read without `present` is unknown (`?`). -/
+    arguments' roles. A term of an absent argument is not there; one read without `present`, or with a coefficient
+    other than 1, is unknown (`?`). -/
 def claimSlots (c : Claim) (args : List (String × List String)) (present : Bool) : List (Nat × List String) :=
   c.terms.zipIdx.filterMap fun (term, i) =>
     let rs := term.map fun (n, _) => (args.find? (·.1 == n)).bind fun (_, r) => if r.isEmpty then none else some r
-    if rs.any Option.isNone then (if present then none else some (i, ["?"]))
+    if term.any (·.2 != 1) then some (i, ["?"])
+    else if rs.any Option.isNone then (if present then none else some (i, ["?"]))
     else some (i, rs.filterMap id |>.foldl (fun acc r => acc.flatMap fun x => r.map (joinRoles x)) ["1"])
 
 /-- The channel `actOn` sends part `i` of an acting rule to. -/
@@ -231,8 +241,12 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
   | .claim c args present => if !rt.gains then [] else match args with
-    | .nil => ["1"]
-    | _ => (claimSlots c (argRoutes rt lets args) present).flatMap (·.2)
+    | .nil => ["1"]  -- a claim without arguments is the factor 1, whatever its terms
+    | _ =>
+      let rs := (claimSlots c (argRoutes rt lets args) present).flatMap (·.2)
+      match rt.attained with
+      | Option.none => rs
+      | some t => rs.map fun r => if ((t.lookup c.name).getD []).any (roleWithin r) then r else "?"
   | .effectiveCount .. | .updateGains .. | .sumGains .. | .propagationGain .. => if rt.gains then ["gain"] else []
   | .actingClaim .. => if rt.gains then ["?"] else []
   | _ => ["?"]
