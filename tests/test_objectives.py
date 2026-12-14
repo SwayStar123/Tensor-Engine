@@ -11,6 +11,7 @@ from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph
                            format_table, parameterize, trace, validate)
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
+from tensor_engine import objectives
 from tensor_engine.objectives import seed_attained
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
@@ -187,6 +188,20 @@ def test_an_undeclared_batch_reduction_is_refused_by_batch_rules():
         parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
 
 
+def test_an_undeclared_reduction_over_one_entry_is_read_as_one():
+    """A traced squared error's positions reduction is undeclared, and at seq 1 it reduces one entry (sum = mean): the
+    executor's absolute seed (`objectives.at_shape`) reads it as 1, where a count of more than one refuses."""
+    traced, derivation, _ = _derived(_SquaredError, _SquaredError)
+    (t,) = traced.graph.loss_inputs
+    assert traced.graph.objectives[t].positions is None
+    base = {dim.name: dim.base_size for dim in traced.graph.dims.values()}
+    signals = validate.measure_signals(traced.graph, SGD, base, {}, batch=2, seq=1, data=TARGETS,
+                                       derivation=derivation)
+    assert any(map(len, signals.values()))
+    with pytest.raises(ValueError, match="positions reduction over 2 entries is undeclared"):
+        objectives.at_shape(traced.graph, t, 8, 2, 2)
+
+
 def test_a_boundary_without_feature_entries_takes_no_feature_mean():
     """A dimless boundary (a per-example loss, or a scalar prediction) has no feature entries to mean over; only a
     reduction over the batch tells a traced loss (law "value") from a prediction, so a dimless return's law is the
@@ -304,7 +319,8 @@ def test_finite_execution_binds_the_law_and_seed():
 
 
 def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
-    """`measure_signals_batched` and `finite_trace` (MSE) run on the mean boundary as the sum's over n / n0 = 4."""
+    """`measure_signals_batched` (MSE) runs the mean boundary in absolute counts, as the sum's over n = 32
+    (`validate._shape_seed`, torch's MSELoss); `finite_trace` relative to the base, as the sum's over n / n0 = 4."""
     signals, traces = {}, {}
     targets = torch.randn(2, 1, 32, generator=torch.Generator().manual_seed(1))
     for features in ("mean", "sum"):
@@ -317,7 +333,7 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
     assert signals["sum"].keys() == signals["mean"].keys() and any(map(len, signals["sum"].values()))
     for name, layers in signals["sum"].items():
         for mean, total in zip(signals["mean"][name], layers, strict=True):
-            np.testing.assert_allclose(mean, total / 4, rtol=1e-9, atol=0, err_msg=name)
+            np.testing.assert_allclose(mean, total / 32, rtol=1e-9, atol=0, err_msg=name)
     assert traces["sum"]["grads"][0]
     for key, total in traces["sum"]["grads"][0].items():
         torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 4)
@@ -333,7 +349,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
                                    data=TARGETS) for f in ("mean", "sum")}
     spaces = {f: c.function_space() for f, c in constants.items()}
     v, v0, ratio = 32, BASE_SIZES["hidden"], 4
-    assert constants["mean"].loss_gradient_ms == pytest.approx(constants["sum"].loss_gradient_ms / v ** 2, rel=1e-12)
+    assert constants["mean"].loss().ms == pytest.approx(constants["sum"].loss().ms / v ** 2, rel=1e-12)
     assert spaces["mean"]["gain"] == pytest.approx(spaces["sum"]["gain"] * ratio / v ** 2, rel=1e-12)
     assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
     assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
@@ -342,8 +358,8 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     (t,) = model.graph.loss_inputs
     predicted = constants["mean"].forward[t.name][0].rms ** 2
     law = 4 / (rows * v) ** 2
-    assert constants["mean"].loss_gradient_ms == pytest.approx(law * (predicted + TARGETS.gaussian_target_rms ** 2),
-                                                               rel=1e-12)
+    assert constants["mean"].loss().ms == pytest.approx(law * (predicted + TARGETS.gaussian_target_rms ** 2),
+                                                         rel=1e-12)
     misses = []         # per seed: the executed gradient's ms minus the law at the executed ms(y)
     for seed in range(200):
         torch.manual_seed(seed)
@@ -354,12 +370,12 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
         misses.append(y.grad.double().square().mean().item() - law * (ms_y + TARGETS.gaussian_target_rms ** 2))
     assert abs(np.mean(misses)) <= bands.mean(misses)
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
-    assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
+    assert ce.loss().law == "cross_entropy" and ce.loss().ms != pytest.approx(constants["sum"].loss().ms)
     fixed = _hand_built(Objective("mse", None, "mean", "mean"), lambda g: g.dim("out"))     # derives undeclared
     derivation = derive_for(fixed, SGD)
     model = GraphModel(fixed, derivation, parameterize(derivation, SGD),
                        Shape({**BASE_SIZES, "out": 4}, AxisRatios({"width": 4.0}), {}))
-    with pytest.raises(ValueError, match="features reduction is undeclared: a count at a shape reads it"):
+    with pytest.raises(ValueError, match="features reduction over 4 entries is undeclared: a count at a shape"):
         step_constants(model, SGD, betas=(0.9, 0.99), data=TARGETS)
 
 

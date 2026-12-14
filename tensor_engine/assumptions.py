@@ -2028,6 +2028,13 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "not proved, not exact at a fixed number of uses.",
     consequence=("step_function_space_coherent", "readout_coherence"))
 
+# the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
+# population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
+SUMMED_LOSS_COTANGENTS = Stated(
+    "summed loss cotangents",
+    "Two loss inputs' cotangents meeting at a tensor add in mean square: targets are drawn independently across the "
+    "losses and the overlap of their population parts is negligible (exact only as the logits vanish).")
+
 
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
