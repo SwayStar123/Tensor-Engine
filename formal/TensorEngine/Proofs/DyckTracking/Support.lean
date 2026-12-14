@@ -32,7 +32,7 @@ lemma nullProbe_reads {f : Row (k+1) → ℝ} (hf : Reads U outC f) : Reads U ou
     | cast j => simpa [append] using huv j
   simp only [nullProbe,he]
 
-private lemma volume_null {u : Row k} {a s : ℝ} {f : Row (k+1) → ℝ} (hf : Measurable f) (hs : 0 < s)
+lemma volume_null {u : Row k} {a s : ℝ} {f : Row (k+1) → ℝ} (hf : Measurable f) (hs : 0 < s)
     (hz : ∀ᵐ z ∂γ, f (append u (a+s*z)) = 0) : volume {y | f (append u y) ≠ 0} = 0 := by
   have hm : Measurable fun y => f (append u y) :=
     hf.comp ((measurable_snoc _).comp (measurable_const.prodMk measurable_id))
@@ -41,14 +41,17 @@ private lemma volume_null {u : Row k} {a s : ℝ} {f : Row (k+1) → ℝ} (hf : 
     hm (MeasurableSet.singleton 0).compl)]
   exact ae_iff.mp hz
 
-private lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ}
-    (H : Step U K R k t) (b : Band U K R k t) (hx : Ready x t (min (1/2) b.l))
-    (hr : Reads U outC f) (j : Fin (width x.i outC))
-    (hz : nullProbe f (focus x j) = 0) :
+lemma rowScale_pos {x : Sample U K R k} (hs : 0 < scaleHat x) (hh : ∀ j, proj x t j j ≤ 1/2) (j) :
+    0 < rowScale x t j :=
+  mul_pos hs (sqrt_pos.mpr (by linarith [hh j]))
+
+/-- On a good prefix, a null section at a row of the input remains null for the next fresh Gaussian column. -/
+lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ} (ht : Link U k t) (ha : Admissible U K)
+    (hk : k < K) (hh : ∀ j, proj x t j j ≤ 1/2) (hs : 0 < scaleHat x) (hr : Reads U outC f)
+    (j : Fin (width x.i outC)) (hz : nullProbe f (focus x j) = 0) :
     ∀ᵐ z ∂stdPi (Width x.i.val), f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) = 0 := by
-  have hh := hx.half (min_le_left _ _)
   have he := (innovation_law (P := proj x t) (project_symm _) (project_idem _) hh).2 j
-  have hl : 0 < rowScale x t j := b.low.trans_le (hx.row b le_rfl j).1
+  have hl := rowScale_pos hs hh j
   have hz' := gaussianReal_absolutelyContinuous' 0 one_ne_zero
     (((ENNReal.toReal_eq_zero_iff _).mp hz).resolve_right (measure_ne_top _ _))
   have h0 : ∀ᵐ y ∂γ, conditional x t f j y = 0 :=
@@ -58,12 +61,12 @@ private lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ}
   have h2 := ae_of_ae_map (measurable_innovation _).aemeasurable h1
   rw [← stdPi_map_castLE _ _ (le_outerWidth x.i.val.val outC)] at h2
   filter_upwards [ae_of_ae_map (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable h2] with z h
-  exact (on_fiber H.link H.adm H.bound hh hr z j).trans h
+  exact (on_fiber ht ha hk hh hr z j).trans h
 
 lemma live_avoid (H : Step U K R k t) (b : Band U K R k t) : Avoids U K R (k+1) outC := by
   intro F hm hr hz
   have hn (i) : nullProbe (F i) =ᵐ[laws U K R k i] 0 := by
-    filter_upwards [H.null_fiber i (hz i)] with u h
+    filter_upwards [null_fiber H.adm H.bound i (hz i)] with u h
     have hs : 0 < scale i k := (mul_pos (by norm_num) b.low).trans_le (b.range i).1
     have h' := volume_null (u := u) (a := meanAt U i.val k u) (hm i) hs h
     unfold nullProbe
@@ -94,7 +97,8 @@ lemma live_avoid (H : Step U K R k t) (b : Band U K R k t) : Avoids U K R (k+1) 
   · let i : Fin (width x.i outC) := ⟨j,hj⟩
     have hu : nullProbe (F x.i) (focus x i) = 0 :=
       ((nullProbe_reads (hr x.i)).mask _).trans (hy j hj)
-    exact (conditional_null H b hx (hr x.i) i hu).mono fun _ he _ => he
+    exact (conditional_null H.link H.adm H.bound (hx.half (min_le_left _ _))
+      (lt_of_lt_of_le (by linarith [b.low]) (hx.band b le_rfl).2.1) (hr x.i) i hu).mono fun _ he _ => he
   · exact ae_of_all _ fun _ h => (hj h).elim
 
 end TensorEngine.DyckTracking

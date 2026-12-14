@@ -114,15 +114,19 @@ lemma high_cond {p : Sample U K R (k+1) → Prop}
   exact ⟨_,high_iff.mp h,B,hB,fun i => seedLaw_cond i (hm i)
     {e | stdPi (Width i.val) {z | ¬p ⟨i,snocCol (e,z)⟩} ≤ B / (least i : ℝ≥0∞)^s} fun e he => he⟩
 
+omit [Nonempty C] in
+/-- The seed law of a prefix event pulled back to a longer seed does not grow. -/
+lemma seedLaw_initCol_le (i : Region U K R) (T : Set (StageSeed i k)) :
+    seedLaw i (k+1) (initCol ⁻¹' T) ≤ seedLaw i k T := by
+  refine (measure_mono (Set.preimage_mono (subset_toMeasurable (seedLaw i k) T))).trans ?_
+  rw [← Measure.map_apply (measurable_initCol _ _) (measurableSet_toMeasurable _ _), seedLaw,
+    weightLaw_map_initCol, measure_toMeasurable]
+
 lemma high_prev : Tendsto (fun x => Sample.prev x) (high U K R (k+1)) (high U K R k) := by
   intro A hA
   apply high_iff.mpr
   refine (Rate.rateClosed_filterRate ⊤ least).mono ?_ (high_iff.mp (show ∀ᶠ x in high U K R k, x ∈ A from hA))
   intro i
-  let T := {e | Sample.mk i e ∉ A}
-  refine (measure_mono (show _ ⊆ initCol ⁻¹' toMeasurable (seedLaw i k) T from
-    fun e he => subset_toMeasurable _ _ he)).trans_eq ?_
-  rw [← Measure.map_apply (measurable_initCol _ _) (measurableSet_toMeasurable _ _), seedLaw,
-    weightLaw_map_initCol, measure_toMeasurable]
+  exact seedLaw_initCol_le i {e | Sample.mk i e ∉ A}
 
 end TensorEngine.DyckTracking
