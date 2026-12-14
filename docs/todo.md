@@ -442,8 +442,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     execution without `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on
     #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
-    own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
-    placing locations from them (findings 2026-12-01).
+    own and a unit gauge the CLT gain: make the base values read the one recorded init per parameter `GraphModel` now
+    executes (a non-zero constant since 2026-12-14; it had run V4.1's 0.01 gate gains at 1) before placing locations
+    from them (findings 2026-12-01).
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the

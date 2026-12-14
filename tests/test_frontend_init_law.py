@@ -194,3 +194,31 @@ def test_a_dependent_zero_mean_draw_is_read_by_its_own_law():
     assert set(kinds) == {"rescaled", "normal"}
     kept = kinds.count("rescaled") / trials
     assert abs(kept - expected) < bands.proportion(trials, expected), (kept, expected)
+
+
+class Gated(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.lin = nn.Linear(width, width)
+        self.alpha = nn.Parameter(torch.full((1,), 0.01))
+
+    def forward(self, x):
+        return torch.sigmoid(self.lin(x) * self.alpha)
+
+
+def test_a_constant_init_reaches_the_engine_executor_as_the_module_keeps_it():
+    """A constant 0.01 (DeepSeek-V4.1's mHC gate gains) starts at 0.01 in the engine's executor and its first-step
+    reading, as `Traced.init_` keeps it in the user's module, not at a unit gain."""
+    from tensor_engine.primitives.base import init_gain
+    traced = trace(Gated, lambda m: (torch.randn(4, m.lin.in_features),), (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
+    assert traced.base_init["alpha"] == ("const", pytest.approx(0.01))
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    module = Gated(16)
+    traced.init_(module, rules, {"width": 16})
+    engine = traced.engine_model({"width": 16}, rules, derivation)
+    executed = engine.params["alpha__0"]
+    assert torch.equal(executed.detach(), module.alpha.detach().double()), (executed, module.alpha)
+    gain = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "alpha")
+    assert init_gain(gain, engine.ctx) == pytest.approx(float(module.alpha))
