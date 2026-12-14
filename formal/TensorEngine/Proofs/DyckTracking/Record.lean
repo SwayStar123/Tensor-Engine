@@ -70,4 +70,12 @@ lemma Record.mono {B : ℕ → ℝ} {c : ℕ → ℕ} {dm : ℕ} {ε ρ B' : ℝ
   | k+1, x, hk, h => ⟨h.1.mono (hB k hk).1 hε hρ (hB k hk).2 (hc k hk),
       Record.mono hB hc hε hρ x.prev (Nat.le_of_succ_le hk) h.2⟩
 
+/-- The record only reads the constants of the steps the sample covers. -/
+lemma Record.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {dm : ℕ} {ε ρ : ℝ} {tt : ℕ → ℕ} :
+    ∀ {k} (x : Sample U K R k), (∀ j < k, B j = B' j ∧ c j = c' j) → Record B c dm ε ρ tt x → Record B' c' dm ε ρ tt x
+  | 0, _, _, _ => trivial
+  | k+1, x, hj, hr => by
+    obtain ⟨hB, hc⟩ := hj k (Nat.lt_succ_self k)
+    exact ⟨by rw [← hB, ← hc]; exact hr.1, Record.congr x.prev (fun j hj' => hj j (hj'.trans (Nat.lt_succ_self k))) hr.2⟩
+
 end TensorEngine.DyckTracking
