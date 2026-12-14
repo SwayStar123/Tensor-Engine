@@ -1,9 +1,6 @@
 /- The master theorem at an op's init backward-call row (`Core/NetsorBackward.lean`'s `bwdLimitOps`). -/
-import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorReadout
-import TensorEngine.Proofs.Core.NetsorGate
-import TensorEngine.Proofs.Core.NetsorLimit
-import TensorEngine.Core.NetsorBackward
+import TensorEngine.Proofs.Core.NetsorTrainGauge
 
 open MeasureTheory
 open scoped ENNReal
@@ -274,6 +271,7 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
       ((∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
   unfold Prog.bwdMarked at h
   rcases hins : g.ins with _ | ⟨t, _ | ⟨t', ts⟩⟩ <;> rcases hpar : g.param with _ | q <;> simp [hins, hpar] at h
+  replace h := h.2
   rcases hfind : p.rows.find? (fun r => r.tensor == t && r.backward) with _ | r
   · simp [hfind] at h
   rw [hfind] at h
@@ -287,21 +285,22 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
   refine ⟨t, ⟨tn, bw, .mul (.c q) .seed⟩, rfl, hfind, Or.inr ⟨q, rfl, ?_⟩⟩
   exact h.1
 
-/-- The compiled op `g`'s input tensor and its backward-call row, if `bwdLimitOps` marks the op. -/
-theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (bwdLimitOps c)[i]? = some true) :
+/-- The compiled op `g`'s input tensor and its backward-call row, if the backward pass marks the op. -/
+theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .backward)[i]? = some true) :
     p.unshared = true ∧ p.kinkFree = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
-  have hrow : (bwdLimitOps c)[i]? = some true := hi
-  simp only [bwdLimitOps, bwdLimitStatus, hc] at hrow
+  have hrow : (limitOps c .backward)[i]? = some true := hi
+  simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
   · simp only [Bool.and_eq_true] at hup
     refine ⟨hup.1, hup.2, ?_⟩
-    simp only [Except.toOption, Option.getD_some, List.getElem?_map, Option.map_eq_some_iff] at hrow
+    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
     obtain ⟨g, hg, hm⟩ := hrow
     obtain ⟨t, r, hins, hfind, hr⟩ := Prog.bwdMarked_row hm
     exact ⟨g, t, r, hg, hins, hfind, hr⟩
-  · simp [Except.toOption, List.getElem?_replicate] at hrow
+  · simp [List.getElem?_replicate] at hrow
 
 /-- The compiled value of a tensor's gradient is its row's map, at the first gradient row for it. -/
 theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : String) (x : Fin n) {r : Row}
@@ -314,12 +313,13 @@ theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Str
   rw [e, h]
   rfl
 
-/-- **A backward-call row at a marked op**: if `bwdLimitOps` marks op `i` of a certificate that compiles to `p`, then for
-    nonzero base constants, a continuous loss gradient and a loss gradient that is nonzero at the zero readout
-    (`UNIT_LOSS_GRADIENT`), the compiled gradient the op returns to its input has a mean square converging, at any rate
+/-- **A backward-call row at a marked op**: if the backward pass marks op `i` of a certificate that compiles to `p`,
+    then for nonzero base constants, a continuous loss gradient and a loss gradient with a nonzero entry at the zero
+    readout (`hℓ0`; `Model.CrossEntropy.hℓ0` and `Model.TracedValue.hℓ0` give it for the laws the engine shows attained),
+    the compiled gradient the op returns to its input has a mean square converging, at any rate
     ideal, to a positive limit (the master theorem's, `Prog.rows_converge`). -/
 theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (bwdLimitOps c)[i]? = some true) (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q)
+    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
@@ -373,43 +373,72 @@ theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : �
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
       simp only [Prog.rowMap, Prog.lower, Term.eval]
 
-/-- **The gauge lift of a marked op's backward call**: scaling matrix `m`'s draw entrywise by `t m` scales the
-    transposed G-var by `t m`, given the cotangent it reads, at every width, draw and coordinate (`linearT_blk_scale`).
-    This is the bilinearity the claim `linear_backward_random`'s σ-additivity reads (the output's scale is the draw's times
-    the cotangent's); the cotangent's own scaling is the lift of the ops behind it, and the iterates follow by
-    `Prog.sgd_val` at step zero (`Proofs/Core/NetsorTrainGauge.lean`) for the compensated directions. A marked readout row
-    is `κ · seed`, with no lift stated. -/
-theorem bwdLimitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (bwdLimitOps c)[i]? = some true) (μ : Model) (t : ℕ → ℝ) :
-    ∃ g tn, c.ops[i]? = some g ∧ g.ins = [tn] ∧
-      ((∃ (j m sc : ℕ) (e : Expr), ∃ hm : m < p.matrices μ, p.instrs[j]? = some (Instr.mk m true sc e) ∧
-        ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n), p.val μ (scaleDraw t W) tn true x =
-          t m * Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun y => p.ev μ (scaleDraw t W) e y) x) ∨
-      ∃ k, ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-        p.val μ W tn true x = μ.κ k * p.seedAt μ (p.moments μ W) (p.exec μ W x)) := by
-  obtain ⟨hU, -, g, tn, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
-  refine ⟨g, tn, hg, hins, ?_⟩
-  have hG := compile_good c p hc
-  rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, -⟩
-  · have hjl : j < p.instrs.length := by
-      have := hG.rows r (List.mem_of_find?_eq_some hfind)
-      rw [hj] at this
-      exact this
-    have hfw : p.forward ≤ j := by
-      unfold Prog.bwdOk at hok
-      rcases hi' : p.instrs[j]? with _ | i'
-      · simp [hi'] at hok
-      · simp only [hi', Bool.and_eq_true, decide_eq_true_eq] at hok
-        exact hok.1.1
-    obtain ⟨m, sc, e, hi0, hm, hb⟩ := hG.instr j hjl
-    have hm' : m < p.matrices μ := hm.trans Prog.matrices_gt
-    refine Or.inl ⟨j, m, sc, e, hm', by simpa [decide_eq_true hfw] using hi0, fun n W x => ?_⟩
-    rw [Prog.val_backward _ tn x hfind, hj, Prog.ev_g p μ _ hG hi0 hm' hb, if_pos hfw]
-    exact linearT_blk_scale t W ⟨m, hm'⟩ _ _ x
-  · refine Or.inr ⟨k, fun n W x => ?_⟩
-    rw [Prog.val_backward W tn x hfind, hk]
-    have := p.rowMap_seed (μ := μ) (p.moments μ W) (p.exec μ W x)
-    simp only [Prog.rowMap] at this
-    simp only [Prog.ev, Prog.rowMap, Prog.lower, Term.eval, ← this]
+/-- **The abc orbit of a marked op's backward call**: at the rescaled model (base constants `κ' n q = κ q / τ n q`,
+    learning rates `η' n q = τ n q ^ 2 η q`) and the draw scaled by each matrix's factor, SGD at step zero leaves the
+    compiled gradient unchanged (`Prog.sgd_val`), so its mean square converges to the same positive limit as at `μ`. -/
+theorem bwdLimitOps_abc {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
+    {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) (κ' η' τ : ℕ → ℕ → ℝ)
+    (hκ' : ∀ n q, κ' n q * τ n q = μ.κ q) (hη : ∀ n q, η' n q = τ n q ^ 2 * μ.η q) :
+    ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
+      CvI I (matsLaw (p.matrices μ)) (fun n W =>
+        (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) / n) L := by
+  obtain ⟨g, t, hg, hins, L, hL, cv⟩ := bwdLimitOps_sound hc hi μ hℓ hκ hℓ0 hI
+  refine ⟨g, t, hg, hins, L, hL, ?_⟩
+  have key : (fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) =>
+      (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) / n) =
+        fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) => (∑ x, p.val μ W t true x ^ 2) / n := by
+    funext n W
+    have h : ∀ x : Fin n, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x =
+        p.val μ W t true x := fun x => Prog.sgd_val hc (τ n) (hκ' n) (hη n) W 0 t true x
+    simp only [h]
+  rw [key]
+  exact cv
+
+/-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
+def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
+  ∀ q r, μ.loss q r = Real.exp (q r) / ∑ s, Real.exp (q s) - if r = y then 1 else 0
+
+/-- A traced value: the loss gradient is one at every entry. -/
+def Model.TracedValue (μ : Model) : Prop := ∀ q r, μ.loss q r = 1
+
+theorem Model.CrossEntropy.continuous {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) :
+    Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
+  have : (fun q : Fin μ.dOut → ℝ => μ.loss q) =
+      fun q r => Real.exp (q r) / ∑ s, Real.exp (q s) - if r = y then 1 else 0 := by
+    funext q r
+    exact h q r
+  rw [this]
+  refine continuous_pi fun r => Continuous.sub (Continuous.div ?_ ?_ fun q => ?_) continuous_const
+  · exact Real.continuous_exp.comp (continuous_apply r)
+  · exact continuous_finsetSum _ fun s _ => Real.continuous_exp.comp (continuous_apply s)
+  · exact (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩).ne'
+
+/-- Over at least two classes the cross-entropy gradient at the zero readout is `1 / C - e_y`: nonzero at any class
+    other than the target. -/
+theorem Model.CrossEntropy.hℓ0 {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) (hC : 2 ≤ μ.dOut) :
+    ∃ r, μ.loss (fun _ => 0) r ≠ 0 := by
+  obtain ⟨r, hr⟩ : ∃ r : Fin μ.dOut, r ≠ y := by
+    by_contra hne
+    push Not at hne
+    have : Fintype.card (Fin μ.dOut) ≤ 1 := Fintype.card_le_one_iff.2 fun a b => (hne a).trans (hne b).symm
+    simp at this
+    omega
+  refine ⟨r, ?_⟩
+  rw [h, if_neg hr]
+  simp only [Real.exp_zero, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, sub_zero]
+  have : (0 : ℝ) < μ.dOut := by exact_mod_cast (by omega : 0 < μ.dOut)
+  positivity
+
+theorem Model.TracedValue.continuous {μ : Model} (h : μ.TracedValue) : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
+  have : (fun q : Fin μ.dOut → ℝ => μ.loss q) = fun _ _ => 1 := by
+    funext q r
+    exact h q r
+  rw [this]
+  exact continuous_const
+
+theorem Model.TracedValue.hℓ0 {μ : Model} (h : μ.TracedValue) (hd : 0 < μ.dOut) : ∃ r, μ.loss (fun _ => 0) r ≠ 0 :=
+  ⟨⟨0, hd⟩, by rw [h]; exact one_ne_zero⟩
 
 end TensorEngine.Core.Netsor

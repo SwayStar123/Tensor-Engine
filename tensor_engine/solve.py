@@ -91,8 +91,8 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attain
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
-                          EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          EXACT_CANCELLATION, GAUSSIAN_INIT_DRAWS, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
+                          GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
@@ -129,7 +129,7 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
-                         across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
+                         across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
@@ -4170,6 +4170,14 @@ def seed_read_params(graph: Graph) -> set[str]:
                             if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t)])
 
 
+def backward_read_params(graph: Graph) -> set[str]:
+    """The parameters of the ops whose init backward call the checker may read through the master theorem, under
+    `GAUSSIAN_INIT_DRAWS` (`linear.limit_backward`, the op's `back` field), and `UNIT_LOSS_GRADIENT` where
+    `seed_read_params` has it."""
+    from .primitives.linear import limit_backward
+    return {op.param.name for op in graph.ops if limit_backward(graph, op)}
+
+
 def unattained_readings(d: Derivation, other: Derivation | DerivationError | None) -> set[str]:
     """The parameters some gradient reading of which is only an upper bound: no attained path at init
     (`unattained_gradients`), or one below an unattained path's order at either evaluated scale
@@ -4440,9 +4448,11 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    for name in seed_read_params(graph):
-        if name in by_param:
-            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
+    for names, statement in ((seed_read_params(graph), UNIT_LOSS_GRADIENT),
+                             (backward_read_params(graph), GAUSSIAN_INIT_DRAWS)):
+        for name in names:
+            if name in by_param:
+                by_param[name] = tuple(dict.fromkeys(by_param[name] + (statement,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),
@@ -6136,6 +6146,17 @@ def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
+    decided = core_overlaps(graph) if None in (assumptions.mean_collisions, assumptions.hidden_diagonals) else {}
+    if not core_available() and (readers := score_readers(graph)) and None in (
+            assumptions.mean_collisions, assumptions.across_overlaps):
+        raise DerivationError(f"{UNAVAILABLE.name}: the score-value overlap of {list(readers)} and its lookup's "
+                              "collision floor are decided in the core; supply across_overlaps and mean_collisions")
+    if assumptions.mean_collisions is None:
+        assumptions = replace(assumptions, mean_collisions=tuple(
+            sorted((name, floor) for name, (_, floor) in decided.items() if floor is not None)))
+    if assumptions.hidden_diagonals is None:
+        from .primitives.keymask import derived_diagonals
+        assumptions = replace(assumptions, hidden_diagonals=derived_diagonals(graph, decided))
     if assumptions.across_overlaps is None:
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
         assumptions = replace(assumptions, across_overlaps=derived)
@@ -6322,6 +6343,10 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+                   mean_collisions=None if assumptions.mean_collisions is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.mean_collisions),
+                   hidden_diagonals=None if assumptions.hidden_diagonals is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.hidden_diagonals),
                    broadcast_means=means)
 
 

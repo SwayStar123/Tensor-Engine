@@ -199,16 +199,16 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
   rfl
 
 /-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward G-var of a homogeneous chain. -/
-theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true) :
+theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr = .g j ∧ j < p.forward ∧
       p.homog j = true := by
-  have hrow : (limitOps c)[i]? = some true := hi
-  simp only [limitOps, limitStatus, hc] at hrow
+  have hrow : (limitOps c .forward)[i]? = some true := hi
+  simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
   · simp only [Bool.and_eq_true] at hup
     refine ⟨hup.1, hup.2, ?_⟩
-    simp only [Except.toOption, Option.getD_some, List.getElem?_map, Option.map_eq_some_iff] at hrow
+    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
     obtain ⟨g, hg, hf⟩ := hrow
     rcases hfind : p.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r
     · simp [hfind] at hf
@@ -217,12 +217,12 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
       cases ex <;> simp at hf
       rename_i j
       exact ⟨g, ⟨tn, bw, .g j⟩, j, hg, hfind, rfl, hf.1, hf.2⟩
-  · simp [Except.toOption, List.getElem?_replicate] at hrow
+  · simp [List.getElem?_replicate] at hrow
 
 /-- **A forward row at a limit op**: if `limitOps` marks op `i` of a certificate that compiles to `p`, then for nonzero
     base constants and a continuous loss gradient, the compiled value of its output has a mean square converging, at
     any rate ideal, to a positive limit (the master theorem's, `Prog.rows_converge`). -/
-theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
+theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
     (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g, c.ops[i]? = some g ∧ ∃ L : ℝ, 0 < L ∧
@@ -257,7 +257,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     factor `t`, the compiled value of a marked op's output is its gain (the product of the factors along its chain:
     `Prog.gain`) times the unscaled one, at every width, draw and coordinate. The chain is one path: `Expr.homog`
     admits no sum, so each G-var reads one earlier G-var or one column. -/
-theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
+theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
     (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
     ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
       p.val μ (scaleDraw t W) g.out false x = p.gain t j * p.val μ W g.out false x := by

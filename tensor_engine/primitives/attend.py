@@ -100,7 +100,9 @@ class Attend(Primitive):
         return None
 
     def overlap_carry(self, op, i):
-        return Carry((Role.WEIGHTS, Role.VALUES)[i])
+        # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
+        counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
+        return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
 
     @staticmethod
     def _score_sizes(op):

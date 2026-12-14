@@ -12,7 +12,7 @@ from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, COMMON_PART_POSITIONS,
                            GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE,
                            SPAN_RANK_POSITIONS, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS,
-                           UNDRAWN_INIT_READING, UNIT_LOSS_GRADIENT, VANISHING_Z_DOT)
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -309,11 +309,10 @@ class MatrixUse(Primitive):
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if limit_backward(op.param) else ()), ()) if drawn(op.param) else (
+        law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if limit_square(op.param) else ()), ()) if drawn(op.param) else (
             (), (UNDRAWN_INIT_READING,))
-        loss = (UNIT_LOSS_GRADIENT,) * (limit_backward(op.param) and drawn(op.param))
         forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
-        return self.assumes + forward + loss + undrawn + update + rows
+        return self.assumes + forward + undrawn + update + rows
 
     def certificates(self, op):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
@@ -962,10 +961,13 @@ def limit_square(p) -> bool:
     return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
-def limit_backward(p) -> bool:
-    """Whether the checker may read the init backward call of ``p``'s op through the master theorem: ``limit_square``, or
-    a readout (one ungrouped fan-in dim, an output that does not grow)."""
-    return limit_square(p) or len(p.in_dims) == 1 and not p.group_dims and not any(d.size.powers for d in p.out_dims)
+def limit_backward(graph, op) -> bool:
+    """Whether the checker may read ``op``'s init backward call through the master theorem (`Core/NetsorLimit.lean`'s
+    `back` field): a drawn square matrix, or a drawn readout (one ungrouped fan-in dim, an output that does not grow)
+    whose output is a loss input."""
+    p = op.param
+    return p is not None and drawn(p) and (limit_square(p) or len(p.in_dims) == 1 and not p.group_dims and not any(
+        d.size.powers for d in p.out_dims) and any(t is op.output for t in graph.loss_inputs))
 
 
 def _gain(op) -> float | None:

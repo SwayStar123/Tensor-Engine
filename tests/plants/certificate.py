@@ -9,12 +9,12 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, UNIT_LOSS_GRADIENT, GradientScale
+from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import MSE
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
@@ -30,9 +30,11 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check([emitted], accept)[0]
 
 
-OK = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\nbwdlimit - planted\ncovered -\n0 0 certified 0 fragment - - -"
+OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\nlimit forward - planted\nlimit backward - planted\ncovered -\n"
+      "0 0 certified 0 fragment - - -")
 UNEMITTED = frozenset({"unemitted"})
-BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\nbwdlimit - planted\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
+BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\nlimit forward - planted\nlimit backward - planted\ncovered -\n"
+           "0 0 uncertified: planted\nblocker 0 unemitted open")
 
 
 def _head(accept: frozenset) -> str:
@@ -334,35 +336,28 @@ def _forward_dropped(of):
     return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
 
 
-BACKWARD = RANDOM_BACKWARD_INDEPENDENCE.name      # the backward route replaces it, at marked ops, by the init draws and `LOSS`
-LOSS = UNIT_LOSS_GRADIENT.name
+LOSS = UNIT_LOSS_GRADIENT.name      # the backward route adds it at a marked op whose seed is read
 
 
 @cache
 def _backward_emitted() -> certificate.Emitted:
-    return certificate.emit(lambda: derive_for(M.mlp(2), ADAM))[1][0]
+    """mlp's certificate, its op lines reading the seed (`seedread=1`) as the engine does for a law not attained."""
+    e = certificate.emit(lambda: derive_for(M.mlp(2), ADAM))[1][0]
+    lines = [line.replace("seedread=0", "seedread=1") if line.startswith("op ") else line
+             for line in e.text.split("\n")]
+    return replace(e, text="\n".join(lines))
 
 
-@cache
-def _unitbias_emitted() -> certificate.Emitted:
-    """A drawn readout bias is outside the compiled program: no op's backward call takes the route."""
-    return certificate.emit(lambda: derive_for(M.mlp(2, zero_bias=False), ADAM))[1][0]
+def _reads_loss(report) -> bool:
+    return any(LOSS in premises for _, premises in report.reads.values())
 
 
 def _loss_dropped(stated: bool):
-    """The backward route's certificate, strictly checked, without `LOSS` stated (when ``not stated``)."""
-    e, token = _backward_emitted(), f"stated {quote(LOSS, safe='')}"
-    lines = [line for line in e.text.split("\n") if stated or not line.startswith(token)]
+    """The backward route's certificate, strictly checked, with `LOSS` stated (when ``stated``)."""
+    e = _backward_emitted()
+    lines = e.text.split("\n") + [f"stated {quote(LOSS, safe='')}"] * stated
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
-
-
-def _reads_backward(of):
-    return lambda: certificate.check([of()])[0]
-
-
-def _backward_read(report) -> bool:
-    return any(BACKWARD in premises for _, premises in report.reads.values())
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -810,15 +805,12 @@ PLANTS = {
         # at tanh's
         Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
-              silent=lambda r: "W_h1" in r.limit and FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
-        # the backward route rests on the loss gradient premise: unstated, the replaced reads are refused
+              silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
+              core=True),
+        # the backward route rests on the loss gradient premise at an op whose seed is read: unstated, the core keeps
+        # the unreplaced route (read under `LOSS` nowhere), stated it takes the limit route and reads `LOSS`
         Plant(lambda: _loss_dropped(False), lambda: _loss_dropped(True),
-              fired=_uncertified("sigma[W_in]", "update as attained, decided by the engine"),
-              silent=_certified("sigma[W_in]"), core=True),
-        # the backward route drops `BACKWARD` only where its theorem's hypotheses hold: not in a program with a drawn
-        # readout bias
-        Plant(_reads_backward(_unitbias_emitted), _reads_backward(_backward_emitted), fired=_backward_read,
-              silent=lambda r: bool(r.bwd_limit) and not _backward_read(r), core=True),
+              fired=lambda r: not _reads_loss(r), silent=_reads_loss, core=True),
         # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
         Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
               silent=lambda r: not _route_flip_refused(r), core=True),

@@ -219,8 +219,8 @@ _GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the li
 _VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
                    "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
 
-_OVERLAP_CARRY = ("the overlap walk behind the `mean_collision` field: the protocol carries the field, not the walk "
-                  "(test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it); tests/test_sequence.py::"
+_OVERLAP_CARRY = ("the overlap carries the core decides from: the protocol carries the `mean_collision` field, not the "
+                  "carries (test_mean_collision_is_decided_by_the_core_and_the_lean_rule_uses_it); tests/test_sequence.py::"
                   "test_overlap_carries_refuse_outside_their_exact_cases asserts each arm")
 
 _COHERENT_ENTRY = ("`rules.coherent_entry` serves the protocol's `ic` field for every entry (a linear use's, with a "

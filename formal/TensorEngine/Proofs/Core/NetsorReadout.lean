@@ -1,8 +1,8 @@
 /- The limit readout moments of a compiled program are zero: a readout row is an initial vector, free of the forward
    chain, so E[u_r x̃] = 0 (`Prog.mstar_y`); and with them the loss gradient the backward pass is seeded with is ℓ'(0)
    (`Prog.seed_row`), a linear form of the readout rows. The positivity of a backward G-var reads this. -/
+import TensorEngine.Proofs.Core.NetsorCompile
 import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.NetsorRowGrowth
 
 open MeasureTheory
@@ -24,13 +24,6 @@ theorem Prog.phiPB (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) 
   refine ⟨h.measurable.comp (measurable_const.prodMk measurable_id), ?_⟩
   obtain ⟨δ, hδ, C, q, hC, hb⟩ := h.growth
   exact ⟨C, q, hC, fun u => hb _ u (by simp [hδ.le])⟩
-
-/-- A vector or forward stage's coordinate of a limit row is its pivot times its own coordinate. -/
-theorem Prog.coord_zG_fresh (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vectors μ + p.forward) (hia : i < a)
-    (θ : ParG a) (ξ : Fin a → ℝ) :
-    coord (zG (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ a θ ξ) i = pg θ 0 i i * ξ ⟨i, hia⟩ := by
-  simp only [coord, hia, dite_true]
-  exact zG_first_use _ _ _ _ (fun s hs => Prog.fresh hU hi s hs) a hia θ ξ
 
 /-- An initial vector's coordinate of the limit row at any later horizon is its own Gaussian coordinate. -/
 theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vectors μ) (hia : i < a) (ξ : Fin a → ℝ) :
@@ -111,7 +104,7 @@ theorem Prog.mstar_y (hU : p.unshared = true) (hro : p.readout.Below p.forward p
   have hco : ∀ i (h : i < p.vecs.length ∨ ∃ j' < p.forward, p.gStage μ.dOut j' = i) (ξ : Fin b → ℝ),
       coord (zG (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ b θ ξ) i =
         pg θ 0 i i * ξ ⟨i, (hread i h).2.1⟩ := fun i h ξ =>
-    Prog.coord_zG_fresh hU (hread i h).1 (hread i h).2.1 θ ξ
+    by rw [Spec.coord_zG _ (Prog.fresh hU (hread i h).1) b θ ξ]; simp only [coord, (hread i h).2.1, dite_true]
   obtain ⟨hpb, hind⟩ := Prog.eval_rd p μ
     (fun ξ => coord (zG (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ b θ ξ))
     (coord fun c : Fin b => pg θ 4 c c) j p.forward p.vecs.length

@@ -2710,6 +2710,26 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **Init coherence on slices and agreeing branches (2026-12-13, R0).** The core reads a sum CLT where an input is
+  sliced along each summed coordinate by a draw no other input reads (`Core/Slices.lean`: attention scores); a decided
+  choice between branches with the same terms reads nothing (attend over a count its axis does not grow); a coherent
+  average rests on `coherent averages` stated. Init coherence first-blocks 61 rows (llama's rope scores), was 208.
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
+  `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
+  to r < T.
+- **Slices in classes and through a head split (2026-12-13, R0).** A slice flips a fixed-size class of coordinates
+  (rope's pairs: 2), so a sum over pairs reads CLT from above only (a pair may cancel inside: no lower witness); a head
+  split carries one-coordinate slices (`Primitive.regroups`). Init coherence first-blocks no row (was 70, llama's
+  scores); those rows now stop at desideratum coverage.
+- **Exact scales through uncorrelated sums (2026-12-13, R0).** An add or bias whose addends all but one flip alone has
+  its terms' largest as exact scale; non-lazy rows are imposed at every choice of the inputs' forms, a nondegenerate
+  read takes the form largest at x*. gpt's `ln1_0` is covered (its rows now stop at `ln2_0`, past attention); a
+  cancelling sum (x - x) no longer gets an exact scale.
+- **A lookup's delta replay is attained (2026-12-13, R0).** A sign update on a lookup's one-hot input is one term
+  (`sign_update_onehot`), so its `sign_update_coherence` roles are exact there (`oneHotUpdate`); a role reading the
+  change of an operand with none is absent; an acting rule's parts and emissions are classified by their route
+  (`directRoutes`). gpt's wte / wpe calls are attained; they now stop at `ownPaths` (their update's gradient path is
+  not shown attained), and the first blocker is `ln2_0`'s non-lazy row.
 - **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
   are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
   separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
@@ -2800,3 +2820,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
   worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
   read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).
+- **Damped sign action** (2026-12-14, O35): the first damped Adam step's moments E[Z F], E[F²], E[(Z F)²],
+  F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
+  quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
+  replies unchanged (stamp only).

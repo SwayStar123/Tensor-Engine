@@ -166,7 +166,6 @@ def test_attention_builtin_operation_matches_the_collision_capped_python_read(gr
     from types import SimpleNamespace
 
     from tensor_engine import rules
-    from tensor_engine.overlap import mean_collision
     from tensor_engine.rulelang.vocabulary import VARS
     from .lean_runner import build_exe, run_exe
     from .rulecheck_differential_shared import _call, _parse_opt
@@ -182,7 +181,7 @@ def test_attention_builtin_operation_matches_the_collision_capped_python_read(gr
     tensors = [*(t for t in d.graph.tensors.values() if t.producer is None), *(o.output for o in d.graph.ops)]
     assert [int(i) for i in fields["in"].split(".")] == [tensors.index(t) for t in operands]
     assert [_parse_opt(v) for v in fields["xs"].split(";")] == xs
-    assert _parse_opt(fields["mean_collision"]) == mean_collision(op) == Mono()
+    assert _parse_opt(fields["mean_collision"]) == dict(d.assumptions.mean_collisions)["attn"] == Mono()
     env = SimpleNamespace(op=op, a=d.assumptions)
     assert _parse_opt(fields["effective_count"]) == VARS["across_effective_count"](env) == Mono()
     _, expected = _call({"forward": rules.forward}, "forward", op, xs, [], None, None, None, None,
