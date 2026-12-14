@@ -144,16 +144,20 @@ def test_a_fold_whose_step_is_no_write_on_its_stream_is_a_stream_horizon(monkeyp
 
 
 def test_a_fold_of_a_write_reads_as_the_residual(monkeypatch):
-    """`rules.read` builds the write's residual op (its branch the fold's second operand, the same depth)."""
+    """`rules.read` and `Graph.define` build the write's residual op (its branch the fold's second operand, the same
+    depth)."""
     from tensor_engine.defn import fold, rules
     from tensor_engine.exponents import ONE
     from tensor_engine.primitives import PRIMITIVES, of
     from tests.defn_corpus import write_fold
     g, op = _deep_residual()
     monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
-    out = of(op).defn(op).out
+    term = of(op).defn(op)
+    out = term.out
     assert fold.write(out) == (out.step.args[1].args[0], None)
     reading = rules.read(out)
     assert [x.node.index for x in reading.operands] == [0, 1]
     built = reading.build(g, "refolded", ONE, *op.inputs).producer
     assert (built.kind, built.attrs["depth"], built.inputs) == ("residual", op.attrs["depth"], op.inputs)
+    defined = g.define(term, op.inputs, "bound").producer      # binds under residual's hand rule
+    assert (defined.kind, defined.attrs["depth"], defined.inputs) == ("residual", op.attrs["depth"], op.inputs)
