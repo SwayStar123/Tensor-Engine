@@ -91,8 +91,8 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attain
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
-                          EXACT_CANCELLATION, GAUSSIAN_INIT_DRAWS, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
@@ -4174,14 +4174,6 @@ def seed_read_params(graph: Graph) -> set[str]:
                             if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t)])
 
 
-def backward_read_params(graph: Graph) -> set[str]:
-    """The parameters of the ops whose init backward call the checker may read through the master theorem, under
-    `GAUSSIAN_INIT_DRAWS` (`linear.limit_backward`, the op's `back` field), and `UNIT_LOSS_GRADIENT` where
-    `seed_read_params` has it."""
-    from .primitives.linear import limit_backward
-    return {op.param.name for op in graph.ops if limit_backward(graph, op)}
-
-
 def unattained_readings(d: Derivation, other: Derivation | DerivationError | None) -> set[str]:
     """The parameters some gradient reading of which is only an upper bound: no attained path at init
     (`unattained_gradients`), or one below an unattained path's order at either evaluated scale
@@ -4452,11 +4444,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    for names, statement in ((seed_read_params(graph), UNIT_LOSS_GRADIENT),
-                             (backward_read_params(graph), GAUSSIAN_INIT_DRAWS)):
-        for name in names:
-            if name in by_param:
-                by_param[name] = tuple(dict.fromkeys(by_param[name] + (statement,)))
+    for name in seed_read_params(graph):
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),

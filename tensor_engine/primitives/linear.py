@@ -962,13 +962,20 @@ def limit_square(p) -> bool:
     return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
+def _reaches_loss(graph, t) -> bool:
+    """Whether ``t`` is a loss input or only a zero-init bias away from one (a bias adding zero at init)."""
+    return any(u is t for u in graph.loss_inputs) or any(
+        b.kind == "bias" and b.inputs[0] is t and any(u is b.output for u in graph.loss_inputs)
+        and provenance.zero_at_init(b.param) for b in graph.ops)
+
+
 def limit_backward(graph, op) -> bool:
     """Whether the checker may read ``op``'s init backward call through the master theorem (`Core/NetsorLimit.lean`'s
-    `back` field): a drawn square matrix, or a drawn readout (one ungrouped fan-in dim, an output that does not grow)
-    whose output is a loss input."""
+    `back` field, which also states its init draws there): a drawn square matrix, or a drawn readout (one ungrouped
+    fan-in dim, an output that does not grow) whose output reaches the loss through no more than a zero-init bias."""
     p = op.param
     return p is not None and drawn(p) and (limit_square(p) or len(p.in_dims) == 1 and not p.group_dims and not any(
-        d.size.powers for d in p.out_dims) and any(t is op.output for t in graph.loss_inputs))
+        d.size.powers for d in p.out_dims) and _reaches_loss(graph, op.output))
 
 
 def _gain(op) -> float | None:

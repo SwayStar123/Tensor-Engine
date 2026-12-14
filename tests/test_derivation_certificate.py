@@ -22,7 +22,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives import of
-from tensor_engine.primitives.linear import limit_backward
+from tensor_engine.primitives.linear import limit_backward, limit_square
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
@@ -554,8 +554,8 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
-    # W_h1 is no forward limit op in mu[W_out]'s read: it reaches the init draws through W_h1's backward call
-    assert "W_h1" in report.limit["backward"][0] and law in reads["mu[W_out]"]
+    # W_out is no forward limit op: its mu reads the init draws only through its backward call
+    assert "W_out" in report.limit["backward"][0] and law in reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
     # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; its update's lower replay drops the terms
     # those premises attain and keeps the rest (on `change terms not anticorrelated`), so it certifies without them
@@ -573,10 +573,10 @@ def test_the_backward_route_replaces_random_backward_independence_at_init_backwa
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), optimizer))
     report, = certificate.check([e])
-    assert report.limit["backward"] == (("W_h1",), "")
+    assert report.limit["backward"] == (("W_h1", "W_out"), "")
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
-    # W_out's bias is the loss input, so W_out's own backward call is not marked and `backward` stays where it is read
-    assert any(backward in premises for premises in reads.values())
+    # W_out's zero-init bias adds nothing at init: both backward calls are marked, so every read sheds `backward`
+    assert reads and all(backward not in premises for premises in reads.values())
     # cross-entropy's seed is attained: the core adds no loss premise at the marked call
     assert not any(assumptions.UNIT_LOSS_GRADIENT.name in premises for premises in reads.values())
     assert any(assumptions.GAUSSIAN_INIT_DRAWS.name in premises for premises in reads.values())
@@ -593,16 +593,18 @@ def _backward_ops(graph) -> set[str]:
 @needs_core
 @pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias", "mlp2_unitbias"])
 def test_the_core_marks_backward_calls_only_where_the_engine_states_the_init_draws_and_reads_never_derive_them(name):
-    """The `back` field and `GAUSSIAN_INIT_DRAWS`'s statement come from `limit_backward`: the core's backward mask is
-    inside its ops (equal where the program compiles), and the replacement premises are stated there, never derived."""
+    """The `back` field is `limit_backward`'s: the core's backward mask is inside its ops (equal where the program
+    compiles), and the engine states the init draws only at square ops (the core takes `back` as the statement at a
+    readout), never derives them."""
     graph = GRAPHS[name]()
     _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM))
     report, = certificate.check([e])
     marked, why = report.limit["backward"]
     back = _backward_ops(graph)
+    assert set(marked) <= back and (set(marked) == back or why)
     stating = {certificate.untoken(line.split()[2]) for line in e.text.split("\n")
                if line.startswith(f"stated {quote(assumptions.GAUSSIAN_INIT_DRAWS.name, safe='')} ")}
-    assert set(marked) <= back <= stating and (set(marked) == back or why)
+    assert stating <= {op.output.name for op in graph.ops if op.param is not None and limit_square(op.param)}
     for op in graph.ops:
         if op.output.name in back:
             assert not {assumptions.GAUSSIAN_INIT_DRAWS, assumptions.UNIT_LOSS_GRADIENT} & set(of(op).certificates(op))

@@ -225,6 +225,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.bwd_pivot
 #print axioms bwdLimitOps_sound
 #print axioms bwdLimitOps_abc
+#print axioms forwardBias_readout_zero
 #print axioms Model.CrossEntropy.continuous
 #print axioms Model.CrossEntropy.hℓ0
 #print axioms Model.TracedValue.continuous

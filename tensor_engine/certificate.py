@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import core, measurable, overlap, primitives, rules, solve
-from .assumptions import GAUSSIAN_INIT_DRAWS, Assumptions, Decision, ExactRank, non_lazy_tensor
+from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .desiderata import lazy_along
 from .exponents import Mono
@@ -270,8 +270,6 @@ def _premise_lines(d) -> list[str]:
         for s in measurable.stated(op, facts, d.assumptions):
             if (op.output.name, s.name) not in d.refuted_premises:      # refuted at its op: never stated there
                 scopes.setdefault(s, []).append(op.output.name)
-        if limit_backward(d.graph, op):     # the op's `back` field: the init draws are stated where the core marks it
-            scopes.setdefault(GAUSSIAN_INIT_DRAWS, []).append(op.output.name)
     for name, held in d.param_stated.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:

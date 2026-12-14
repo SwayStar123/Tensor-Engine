@@ -313,6 +313,13 @@ theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Str
   rw [e, h]
   rfl
 
+/-- A readout's zero-law bias leaves the compiled program's state unchanged (`forwardBias`): the readout's seed is the
+    loss's own gradient at the bias output, so `bwdLimitOps_sound` covers a readout with such a bias. -/
+theorem forwardBias_readout_zero (c : Cert) (g : GOp) (q t : String) (fout : Rat) (s : State) {r : ℕ} {x : String}
+    (hr : s.readout = some (r, x)) (ho : (c.ops[r]?).any (·.out == t) = true)
+    (hl : TensorEngine.Rules.Protocol.str g.fields "law" "-" = "zero") : forwardBias c g q t fout s = .ok ((), s) := by
+  simp [forwardBias, hr, ho, hl, StateT.bind, StateT.get, StateT.pure, bind, pure, get, getThe, MonadStateOf.get, Except.pure, Except.bind]
+
 /-- **A backward-call row at a marked op**: if the backward pass marks op `i` of a certificate that compiles to `p`,
     then for nonzero base constants, a continuous loss gradient and a loss gradient with a nonzero entry at the zero
     readout (`hℓ0`; `Model.CrossEntropy.hℓ0` and `Model.TracedValue.hℓ0` give it for the laws the engine shows attained),

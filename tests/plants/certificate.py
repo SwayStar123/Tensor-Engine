@@ -348,10 +348,6 @@ def _backward_emitted() -> certificate.Emitted:
     return replace(e, text="\n".join(lines))
 
 
-def _reads_loss(report) -> bool:
-    return any(LOSS in premises for _, premises in report.reads.values())
-
-
 def _loss_dropped(stated: bool):
     """The backward route's certificate, strictly checked, with `LOSS` stated (when ``stated``)."""
     e = _backward_emitted()
@@ -810,10 +806,11 @@ PLANTS = {
         # ... and rests on the stated noncancellation of the change terms
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
-        # the backward route rests on the loss gradient premise at an op whose seed is read: unstated, the core keeps
-        # the unreplaced route (read under `LOSS` nowhere), stated it takes the limit route and reads `LOSS`
+        # the backward route rests on the loss gradient premise at an op whose seed is read: unstated, the edge into the
+        # marked call is not attained (the core refuses the premise there, the update is read as unattained)
         Plant(lambda: _loss_dropped(False), lambda: _loss_dropped(True),
-              fired=lambda r: not _reads_loss(r), silent=_reads_loss, core=True),
+              fired=_uncertified("sigma[W_in]", "update as attained, decided by the engine"),
+              silent=_certified("sigma[W_in]"), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
