@@ -34,15 +34,15 @@ private lemma one_usage_admissible : Admissible oneUsage 1 := by
     obtain rfl : k = 0 := by omega
     change 1 * rowGate oneTranspose 1 0 _ = 1
     simp [rowGate, Spec.rowInput, transposeSpec, stepGate]
-  refine ⟨?_,⟨fun k hk => ?_,fun k hk => ?_⟩,fun k hk u v _ => (he k hk u).trans (he k hk v).symm⟩
-  · intro j hj k hk _
-    change j < 1 at hj
-    change k < 1 at hk
-    omega
+  refine ⟨⟨⟨fun k hk => ?_,fun k hk => ?_⟩,fun k hk u v _ => (he k hk u).trans (he k hk v).symm⟩, ?_⟩
   · simp_rw [he k hk]
     exact measurable_const
   · simp_rw [he k hk]
     exact PolyBounded.const _
+  · intro j hj k hk _
+    change j < 1 at hj
+    change k < 1 at hk
+    omega
 
 private lemma gate_zero (u : Row 0) (t : Row 0) : oneUsage.skeleton.gate 0 u t = 1 := by
   change 1 * rowGate oneTranspose 1 0 _ = 1
