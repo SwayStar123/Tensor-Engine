@@ -66,15 +66,15 @@ section Local
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
-  {A : ℝ} {q : ℕ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
+  {A : ℝ} {q : ℕ} {F : Row (k+1) → Jet p}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1
 
-lemma POsc.continuousOn_row {r : ℕ} {G : Row r → Jet p} (hG : POsc A q w G) (u : Row r) :
+lemma PFam.continuousOn_row {r : ℕ} {G : Row r → Jet p} (hG : PFam A q G) (u : Row r) :
     ContinuousOn (G u (base p)) {y | inside y} :=
   (hG.reg u).continuousOn fun a y hy => hG.growth u a y hy
 
-lemma emp_continuousOn {r : ℕ} {G : Row r → Jet p} (hG : POsc A q w G) (x : Sample U K R r) (c : C) :
+lemma emp_continuousOn {r : ℕ} {G : Row r → Jet p} (hG : PFam A q G) (x : Sample U K R r) (c : C) :
     ContinuousOn (fun y => emp x c fun u => G u (base p) y) {y | inside y} := by
   simp only [emp, winAvg]
   refine continuousOn_const.mul (continuousOn_finsetSum _ fun j _ => ?_)
@@ -83,20 +83,20 @@ lemma emp_continuousOn {r : ℕ} {G : Row r → Jet p} (hG : POsc A q w G) (x : 
   · exact continuousOn_const
 
 /-- The fitted prediction of a parametrised test is continuous in the parameter. -/
-lemma predict_continuousOn (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (x : Sample U K R k)
+lemma predict_continuousOn (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (x : Sample U K R k)
     (t : ℕ) : ContinuousOn (fun y => predict x t fun u => F u (base p) y) {y | inside y} := by
   have hA := hF.nonneg
   refine continuousOn_const.mul (continuousOn_finsetSum _ fun j _ => ?_)
   have fam := family_branch (t := t) x hF hr j
   refine continuousOn_of_dominated (bound := conditional x t (dom U outC A q) j) (fun y hy => ?_)
     (fun y hy => Filter.Eventually.of_forall fun v => ?_) ?_ (Filter.Eventually.of_forall fun v => ?_)
-  · exact (conditional_meas (hF.at (base p) hy).meas x t j).aestronglyMeasurable
+  · exact (conditional_meas (hF.at (base p) hy).1 x t j).aestronglyMeasurable
   · exact (Real.norm_eq_abs _).trans_le (fam.bound v (base p) y hy)
   · exact memLp_one_iff_integrable.mp (by simpa using conditional_lp (dom_test (q := q) hA) x t j 1)
   · exact hF.continuousOn_row _
 
 /-- For a fixed earlier sample the local bad event of a parametrised test, uniform over the cube, is measurable. -/
-theorem measurableSet_local_bad (h : Admissible U K) (hk : k < K) (hF : POsc A q w F)
+theorem measurableSet_local_bad (h : Admissible U K) (hk : k < K) (hF : PFam A q F)
     (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (x : Sample U K R k) (t : ℕ) (thr : ℝ) :
     MeasurableSet {z | thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push x z) outC (fun u => F u (base p) y) - predict x t (fun u => F u (base p) y)|} := by
@@ -174,7 +174,7 @@ lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
   exact (Finset.measurable_sum Finset.univ fun j _ => hj j).const_mul ((width i outC : ℝ)⁻¹)
 
 /-- The cube event of `local_floor` is jointly measurable in the earlier seeds and the new column. -/
-theorem measurableSet_local_bad_joint (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (thr : ℝ) :
+theorem measurableSet_local_bad_joint (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (thr : ℝ) :
     MeasurableSet {ez : StageSeed i k × Row (Width i.val) | thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC (fun u => F u (base p) y) -
         predict (⟨i, ez.1⟩ : Sample U K R k) t (fun u => F u (base p) y)|} := by

@@ -14,11 +14,11 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
-  {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
+  {p q : ℕ} {A : ℝ} {F : Row (k+1) → Jet p}
 
 /-- The local floor event of a step, with the seeds before it conditioned to satisfy the hypotheses of the floor. -/
 theorem local_bad_prob (h : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R)
-    (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
+    (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
     {s m d : ℕ} (hm : 0 < m) {η V a S E : ℝ} (hη : 0 < η) (hd : 1 ≤ d) (hV : 0 ≤ V)
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (G : Set (StageSeed i k))
     (hG : ∀ e ∈ G, (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧ |slopeHat (⟨i, e⟩ : Sample U K R k) t| ≤ a ∧

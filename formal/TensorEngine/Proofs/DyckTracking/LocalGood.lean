@@ -26,8 +26,8 @@ def LocalGood (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (thr ε : 
 
 /-- Good local conditions at every prefix bound every local error by the floor plus the leverage gap. -/
 theorem Bounded.of_good {a : C} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} {thr ε : ℕ → ℝ} {Ac : ℝ} {r : ℕ → ℕ}
-    {v : ℕ → Mask p → ℕ → ℝ} {n : ℕ} (hnK : n ≤ K) (ha : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
-    (hG : ∀ j ≤ n, POsc Ac (r j) (v j) (G j)) (hr : ∀ j ≤ n, ∀ a' y, inside y → Reads U a fun u => G j u a' y)
+    {n : ℕ} (hnK : n ≤ K) (ha : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
+    (hG : ∀ j ≤ n, PFam Ac (r j) (G j)) (hr : ∀ j ≤ n, ∀ a' y, inside y → Reads U a fun u => G j u a' y)
     (hη : ∀ j, 0 ≤ thr j + ε j) :
     ∀ {k} (x : Sample U K R k), k ≤ n → LocalGood a tt G thr ε x → Bounded a tt G (fun j => thr j + ε j) x
   | 0, _, _, _ => trivial

@@ -95,9 +95,9 @@ lemma prev_push (x : Sample U K R k) (z) : (push x z).prev = x := by
   simp [push, Sample.prev, initCol_snocCol]
 
 /-- Off the bad event of `local_floor`, the local error of every parameter is the CLT floor plus the leverage gap. -/
-theorem local_ok {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
+theorem local_ok {p q : ℕ} {A : ℝ} {F : Row (k+1) → Jet p}
     (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
-    (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
+    (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
     (hlev : ∀ j, proj x t j j ≤ 1/2) {z : Row (Width x.i.val)} {thr ε : ℝ}
     (hz : ¬ thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
@@ -131,8 +131,8 @@ theorem local_ok {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+
   exact (abs_add_le _ _).trans (add_le_add h1 (hc y hy))
 
 /-- The leverage gap of a parametrised test, uniformly on the cube, from raw bounds on the fit and the empirical energy. -/
-lemma leverage_gap_cube {p q d : ℕ} {A V α S l ς D : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
-    (ht : Link U k t) {x : Sample U K R k} (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
+lemma leverage_gap_cube {p q d : ℕ} {A V α S l ς D : ℝ} {F : Row (k+1) → Jet p}
+    (ht : Link U k t) {x : Sample U K R k} (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
     (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2) (hp : ∀ j, proj x t j j ≤ ς)
     (hD : emp x (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d*(q+1))) ≤ D)

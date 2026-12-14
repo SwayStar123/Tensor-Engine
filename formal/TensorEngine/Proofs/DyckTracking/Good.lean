@@ -83,19 +83,19 @@ variable {E : FitData U p}
 
 /-- No local sampling failure at step `k` for any chain of a later step reading the class of step `k`: the
 floor `thr` of the step error is not reached, uniformly on the cube. -/
-def NoBad (ch : Chains E K R) (thr : ℕ → Fin 4 → ℕ → ℝ) {k : ℕ} (x : Sample U K R (k+1)) : Prop :=
-  ∀ m (hm : m < K) (i : Fin 4), k < m → testClass U m i = U.skeleton.outputClass k →
+def NoBad (ch : Chains E K R) (thr : ℕ → Fin 5 → ℕ → ℝ) {k : ℕ} (x : Sample U K R (k+1)) : Prop :=
+  ∀ m (hm : m < K) (i : Fin 5), k < m → testClass U m i = U.skeleton.outputClass k →
     ¬ thr m i k ≤ ⨆ y : {y : Param p // inside y}, |emp x (U.skeleton.outputClass k)
         (fun u => (ch.pkg m hm).G i x.i.val (k+1) u (base p) y) -
       predict x.prev (E.tt k) (fun u => (ch.pkg m hm).G i x.i.val (k+1) u (base p) y)|
 
 /-- The good event of a sample: at every prefix the checks `En`, the dead steps and the local sampling events. -/
-def Chk (ch : Chains E K R) (thr : ℕ → Fin 4 → ℕ → ℝ) (En : ∀ k, Sample U K R k → Prop) :
+def Chk (ch : Chains E K R) (thr : ℕ → Fin 5 → ℕ → ℝ) (En : ∀ k, Sample U K R k → Prop) :
     ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
   | k+1, x => Chk ch thr En x.prev ∧ (En k x.prev ∧ Dead E.tt x.prev) ∧ NoBad ch thr x
 
-lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} :
+lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} :
     ∀ {k} (x : Sample U K R k), Chk ch thr En x → DeadFit E.tt x
   | 0, _, _ => trivial
   | k+1, x, h => ⟨h.2.1.2.1, Chk.deadFit x.prev h.1⟩
@@ -103,7 +103,7 @@ lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En 
 /-- The numerical facts at one profile under which a good sample has a record: smallness, nonnegative local errors
 summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width bound, and the leverage
 gap of every chain at a sample with the checks `En` and a step record. -/
-structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : ℕ → Fin 4 → ℕ → ℝ)
+structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : ℕ → Fin 5 → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) : Prop where
   eps_nonneg : 0 ≤ ε
   small : ∀ k (hk : k < K), ε * ((ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm) ≤ 1
@@ -120,8 +120,8 @@ structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : 
         ε' m a n'
 
 /-- A good sample with a record and leverage conditions has the good local events of every chain of a later step. -/
-lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) {m : ℕ} (hm : m < K) (a : Fin 4) :
+lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ}
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) {m : ℕ} (hm : m < K) (a : Fin 5) :
     ∀ n, n ≤ m → ∀ e : StageSeed i n, Chk ch thr En (⟨i, e⟩ : Sample U K R n) →
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R n) → LevOk E.tt (⟨i, e⟩ : Sample U K R n) →
       LocalGood (testClass U m a) E.tt ((ch.pkg m hm).G a i.val) (thr m a) (ε' m a) (⟨i, e⟩ : Sample U K R n)
@@ -132,7 +132,7 @@ lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε
 
 /-- A good sample with a record, leverage conditions and dead steps has the record of its next step and its leverage. -/
 lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
-    {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En)
+    {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En)
     {k : ℕ} (hkK : k < K) {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k))
     (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) (hr : Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k))
     (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
@@ -140,14 +140,14 @@ lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : C
       ∀ j, proj (⟨i, e⟩ : Sample U K R k) (E.tt k) j j ≤ 1 / 2 := by
   have hs := (S.sums k hkK)
   have hstep := (ch.claims k hkK) (⟨i, e⟩ : Sample U K R k) (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr
-    (Chk.deadFit _ hc) (fun a => localGood_of_chk S hkK a k le_rfl e hc hr hl)
-    (fun a j => S.nonneg k a j) hs.1 hs.2 hd.1 hd.2
+    (Chk.deadFit _ hc) (fun a => localGood_of_chk S hkK a.castSucc k le_rfl e hc hr hl)
+    (fun a j => S.nonneg k a.castSucc j) (fun a ha => hs.1 a.castSucc (by simpa [Fin.ext_iff] using ha)) hs.2 hd.1 hd.2
   exact ⟨hstep, fun j => (StepRecord.proj_le (y := (⟨i, e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1
     hstep hd.2 (S.lev k hkK).1 j).trans (S.lev k hkK).2⟩
 
 /-- A good sample at a profile satisfying the numerical facts has a record and leverage at most one half. -/
 theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
-    {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) :
+    {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) :
     ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch thr En (⟨i, e⟩ : Sample U K R k) →
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k) ∧ LevOk E.tt (⟨i, e⟩ : Sample U K R k)
   | 0, _, _, _ => ⟨trivial, trivial⟩
@@ -164,7 +164,7 @@ lemma measurableSet_imp {α : Type*} [MeasurableSpace α] {P : Prop} {S : Set α
   · simpa [hP] using hS
   · simp [hP]
 
-variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} (i : Region U K R)
+variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} (i : Region U K R)
 include h
 
 /-- The dead-step checks of a prefix are a measurable set of seeds. -/
@@ -193,13 +193,13 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     MeasurableSet {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} := by
   have hlast : Measurable (lastCol (n := Width i.val) (k := k)) :=
     measurable_pi_iff.2 fun j => (measurable_pi_apply _).comp (measurable_pi_apply j)
-  have hA (m : ℕ) (hm : m < K) (a : Fin 4) (hkm : k < m) (hcl : testClass U m a = U.skeleton.outputClass k) :
+  have hA (m : ℕ) (hm : m < K) (a : Fin 5) (hkm : k < m) (hcl : testClass U m a = U.skeleton.outputClass k) :
       MeasurableSet {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
         |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
           (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y) -
         predict (⟨i, e⟩ : Sample U K R (k+1)).prev (E.tt k)
           (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y)|} := by
-    have hF := (ch.pkg m hm).posc a i.val (k+1) hkm
+    have hF := (ch.pkg m hm).fam a i.val (k+1) hkm
     have hr : ∀ a' y, inside y → Reads U (U.skeleton.outputClass k)
         fun u => (ch.pkg m hm).G a i.val (k+1) u a' y := fun a' y hy =>
       hcl ▸ (ch.pkg m hm).reads a i.val (k+1) hkm a' y hy
@@ -210,7 +210,7 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     simp only [Set.preimage_ofPred_eq, e1] at hJ
     exact hJ
   have e : {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} =
-      ⋂ m, ⋂ (hm : m < K), ⋂ a : Fin 4, ⋂ (hkm : k < m), ⋂ (hcl : testClass U m a = U.skeleton.outputClass k),
+      ⋂ m, ⋂ (hm : m < K), ⋂ a : Fin 5, ⋂ (hkm : k < m), ⋂ (hcl : testClass U m a = U.skeleton.outputClass k),
         {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
           |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
             (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y) -
@@ -226,10 +226,10 @@ end Measurable
 
 section Recursion
 
-variable {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
+variable {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
 
 /-- The good seeds of the first `k` steps. -/
-def ChkSet (ch : Chains E K R) (thr : ℕ → Fin 4 → ℕ → ℝ) (En : ∀ k, Sample U K R k → Prop) (k : ℕ) :
+def ChkSet (ch : Chains E K R) (thr : ℕ → Fin 5 → ℕ → ℝ) (En : ∀ k, Sample U K R k → Prop) (k : ℕ) :
     Set (StageSeed i k) := {e | Chk ch thr En (⟨i, e⟩ : Sample U K R k)}
 
 /-- The checks of the prefix of a step and its dead steps. -/
@@ -268,7 +268,7 @@ lemma seedLaw_step (i : Region U K R) {Gd Pre : Set (StageSeed i k)} {New : Set 
 
 section Probability
 
-variable {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
+variable {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
 
 lemma measurableSet_chkSet (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     (hEn : ∀ k < K, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) :
@@ -309,7 +309,7 @@ end Probability
 
 section Energy
 
-variable {ch : Chains E K R} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {ε : ℝ} (i : Region U K R)
+variable {ch : Chains E K R} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {ε : ℝ} (i : Region U K R)
 
 /-- The average energies of the output class of step `k` stay below their thresholds, as a finite list of
 `(degree, threshold)` pairs. -/

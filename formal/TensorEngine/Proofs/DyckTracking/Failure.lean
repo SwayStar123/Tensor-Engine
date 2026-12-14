@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : ℝ} {U : Usage C M}
-  {E : FitData U p} {ch : Chains E K R} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {ε : ℝ}
+  {E : FitData U p} {ch : Chains E K R} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {ε : ℝ}
 
 /-- The constant of the failure recursion of `K` steps. -/
 def recConst (K : ℕ) : ℕ := (rec_bound K).choose
@@ -87,9 +87,9 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K)
     {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
     {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) u| ≤ V * (1 + ‖u‖)^dk)
-    (s : ℕ → Fin 4 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → Fin 4 → ℝ) (hη : ∀ m a, 0 < η m a)
+    (s : ℕ → Fin 5 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → Fin 5 → ℝ) (hη : ∀ m a, 0 < η m a)
     (hthr : ∀ m a, k < m → testClass U m a = U.skeleton.outputClass k →
-      thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 4 → ℝ)
+      thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 5 → ℝ)
     (hE : ∀ m : Fin K, ∀ a, k < m.val → testClass U m a = U.skeleton.outputClass k →
       emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
         (energy U (U.skeleton.outputClass k) ((4 * s m a + 4) * dk * (ch.pkg m m.2).r a (k+1))) ≤ Eg m a)
@@ -97,11 +97,11 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
     stdPi (Width i.val) {z | snocCol (e, z) ∈
         {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
-      ∑ m : Fin K, ∑ a : Fin 4, if k < m.val ∧ testClass U m a = U.skeleton.outputClass k then
+      ∑ m : Fin K, ∑ a : Fin 5, if k < m.val ∧ testClass U m a = U.skeleton.outputClass k then
         floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a)
           (E.B k * E.ρ i.val ^ E.c k) V (E.B k * E.ρ i.val ^ E.c k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
   obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr hl
-  set T : Fin K → Fin 4 → Set (Row (Width i.val)) := fun m a =>
+  set T : Fin K → Fin 5 → Set (Row (Width i.val)) := fun m a =>
     if k < m.val ∧ testClass U m a = U.skeleton.outputClass k then
       {z | thr m a k ≤ ⨆ y : {y : Param p // inside y}, |emp (push (⟨i, e⟩ : Sample U K R k) z)
           (U.skeleton.outputClass k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y) -
@@ -123,7 +123,7 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
   refine (measure_iUnion_fintype_le _ _).trans (sum_le_sum fun a _ => ?_)
   by_cases hcond : k < m.val ∧ testClass U m a = U.skeleton.outputClass k
   · simp only [hT, hcond, and_self, ite_true]
-    have hF := (ch.pkg m m.2).posc a i.val (k+1) hcond.1
+    have hF := (ch.pkg m m.2).fam a i.val (k+1) hcond.1
     have hR : ∀ a' y, inside y → Reads U (U.skeleton.outputClass k) fun u => (ch.pkg m m.2).G a i.val (k+1) u a' y :=
       fun a' y hy => hcond.2 ▸ (ch.pkg m m.2).reads a i.val (k+1) hcond.1 a' y hy
     have H := local_floor_energy (htt k hk) h hk (x := (⟨i, e⟩ : Sample U K R k)) hF hR hlev hmL (hη m a) hdk hV hv

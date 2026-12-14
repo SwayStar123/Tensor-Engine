@@ -1,5 +1,6 @@
 /- P484 (66): the expectation of a test over the new column is its prediction, bounded by the earlier energy. -/
 import TensorEngine.Proofs.DyckTracking.Noise
+import TensorEngine.Proofs.DyckTracking.Smoothing
 import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.LocalEvent
 import TensorEngine.Proofs.DyckTracking.Advance
@@ -131,13 +132,6 @@ lemma drop_energy_le {c : C} (hc : outC ≠ c) (h : ℕ) (u : Row k) :
       · simpa [VarDim.Program.mask, append, hj] using norm_le_pi_norm (U.skeleton.mask c u) j
       · simpa [VarDim.Program.mask, append, hj] using norm_nonneg _
   exact pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hn) h
-
-lemma energy_nonneg (c : C) (h : ℕ) {r : ℕ} (u : Row r) : 0 ≤ energy (k := r) U c h u := by
-  unfold DyckTracking.energy
-  positivity
-
-lemma emp_energy_nonneg (y : Sample U K R k) (c : C) (h : ℕ) : 0 ≤ emp y c (energy (k := k) U c h) :=
-  winAvg_nonneg _ fun _ => energy_nonneg c h _
 
 lemma rowScale_bounds' {S : ℝ} (hS : scaleHat x ≤ S) (j) :
     0 ≤ rowScale x t j ∧ rowScale x t j ≤ S := by

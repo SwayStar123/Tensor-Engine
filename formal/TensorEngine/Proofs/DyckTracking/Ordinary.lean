@@ -1,6 +1,7 @@
 /- Ordinary averages: a fixed population kernel plus an unweighted smoothing error. -/
 import TensorEngine.Proofs.DyckTracking.Advance
 import TensorEngine.Proofs.DyckTracking.Skip
+import TensorEngine.Proofs.DyckTracking.Smoothing
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -16,33 +17,14 @@ local notation "outC" => U.skeleton.outputClass k
 
 variable {I : Type} [Countable I] {v : I → ℕ} {p : ℕ} {A : ℝ} {w : ℕ → ℝ} {f : Row (k+1) → ℝ}
 
-def Q (i : Region U K R) (f : Row (k+1) → ℝ) :=
-  kernel (meanAt U i.val k) (scale i k) f
-
-lemma emp_mul (x : Sample U K R k) (a : C) (c : ℝ) (g : Row k → ℝ) :
-    emp x a (fun u => c*g u) = c * emp x a g := winAvg_const_mul_window _ _ _
-
-lemma emp_sub (x : Sample U K R k) (a : C) (g h : Row k → ℝ) :
-    emp x a (fun u => g u - h u) = emp x a g - emp x a h := winAvg_sub _ _ _
-
-lemma emp_le (x : Sample U K R k) (a : C) {g : Row k → ℝ} {D : ℝ} {p : ℕ} (hr : Reads U a g)
-    (hg : ∀ u, |g u| ≤ D * (1+‖u‖)^p) :
-    |emp x a g| ≤ D * emp x a (energy U a p) := by
-  rw [← emp_mul]
-  refine (abs_winAvg_le _ _).trans (winAvg_mono _ fun j _ => ?_)
-  rw [← hr.mask]
-  exact hg _
-
 variable (H : Step U K R k t) (b : Band U K R k t)
 include H
 
-lemma Step.Q_reads (i : Region U K R) (hf : Reads U outC f) : Reads U outC (Q i f) := by
-  unfold Q
-  rw [H.link.mean H.adm H.bound]
-  exact hf.kernel (fun u v h => congrArg (_ * ·) (H.link.read u v h)) _
+lemma Step.Q_reads (i : Region U K R) (hf : Reads U outC f) : Reads U outC (Q i f) :=
+  H.link.Q_reads H.adm H.bound i hf
 
 lemma Step.smooth_reads (hf : Reads U outC f) (a s : ℝ) : Reads U outC (smoothed U t a s f) :=
-  hf.kernel (fun u v h => congrArg (a * ·) (H.link.read u v h)) _
+  H.link.smooth_reads hf a s
 
 omit H in
 lemma Step.mean_bound (b : Band U K R k t) (i : Region U K R) :
@@ -60,31 +42,22 @@ private lemma ordinary_error (hA : 0 ≤ A) (p : ℕ) {ε : ℝ} (he : 0 < ε) :
     (lipCost b A p * (b.B+1) * D)
   filter_upwards [hb,H.ready hd] with x hx h g hg
   have hh := h.band b hs
-  have hn := lip_nonneg b hA p
-  have hB := b.big
-  let c := lipCost b A p * (b.B+1) * δ
-  have bound (u : Row k) : |smoothed U t (slopeHat x t) (scaleHat x) g u - Q x.i g u| ≤
-      c * (1 + ‖u‖)^(b.d*(p+1)) := by
-    have H' := smooth_gap b hA hg.meas hg.growth hh.1 (Step.mean_bound b x.i)
-      (show b.l ≤ scaleHat x by linarith [hh.2.1,b.low])
-      (show b.l ≤ scale x.i k by linarith [(b.range x.i).1,b.low]) hh.2.2 (by linarith [(b.range x.i).2]) u
-    unfold Q
-    rw [H.link.mean H.adm H.bound]
-    refine H'.trans ((mul_le_mul_of_nonneg_left (add_le_add
-      (h.1.trans (mul_le_mul_of_nonneg_left (b.mass x.i) hd.le)) h.2.1) (by positivity)).trans_eq ?_)
-    unfold c
-    ring
-  unfold common
-  rw [← emp_sub]
-  have hr : Reads U outC (fun u => smoothed U t (slopeHat x t) (scaleHat x) g u - Q x.i g u) :=
-    fun u v h => congrArg₂ (· - ·) (H.smooth_reads hg.reads _ _ u v h) (H.Q_reads x.i hg.reads u v h)
-  refine (emp_le x _ hr bound).trans ((mul_le_mul_of_nonneg_left hx ?_).trans ?_)
-  · unfold c
-    have := zero_le_one.trans hB
-    positivity
-  · exact le_trans (le_of_eq (by
-      unfold c
-      ring)) hc
+  have hr := b.range x.i
+  have hpos : 0 < pivot U x.i.val k := by
+    refine lt_of_le_of_ne (H.adm.pivot_nonneg H.bound _) fun hp => ?_
+    have : scale x.i k = 0 := by
+      unfold scale
+      rw [← hp, sqrt_zero]
+    linarith [hr.1, b.low]
+  have key := common_sub_Q H.adm H.bound H.link x hA hg b.degree b.osc.nonneg (fun u => b.osc.growth u) hh.1
+    (Step.mean_bound b x.i) b.low (zero_le_one.trans b.high)
+    (fun _ => ⟨by linarith [hh.2.1, b.low], by linarith [hr.1, b.low], hh.2.2, by linarith [hr.2]⟩)
+    (fun hp => absurd hp hpos.ne') hx
+  refine key.trans (le_trans ?_ hc)
+  have hs1 := h.1.trans (mul_le_mul_of_nonneg_left (b.mass x.i) hd.le)
+  calc _ ≤ lipCost b A p * D * (δ * b.B + δ) :=
+        mul_le_mul_of_nonneg_left (add_le_add hs1 h.2.1) (mul_nonneg (lip_nonneg b hA p) ((emp_energy_nonneg x _ _).trans hx))
+    _ = _ := by ring
 
 include b in
 lemma ordinary_common (hv : Tariff I v) (hA : 0 ≤ A)

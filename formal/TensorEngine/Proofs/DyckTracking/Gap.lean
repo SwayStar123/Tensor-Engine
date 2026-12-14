@@ -20,17 +20,16 @@ lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ} (hr : 
   refine sum_congr rfl fun j _ => ?_
   simp [conditional, smoothed, kernel, rowScale, h0, h1]
 
-/-- A chain at a sample with a step record has a leverage gap at most the energy bound times the record's constants. -/
-theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
+/-- A test at a sample with a step record has a leverage gap at most the energy bound times the record's constants. -/
+theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
     (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
     (hdg : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0)
     (hdf : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
     (hς : 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) ≤ 1 / 2)
-    {G : Row (k+1) → Jet p} {A : ℝ} {w : Mask p → ℕ → ℝ} (hG : POsc A q w G) {z : Param p} (hz : inside z)
-    (hrd : Reads U (U.skeleton.outputClass k) fun u => G u (base p) z) {d : ℕ} {V : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
+    {g : Row (k+1) → ℝ} {A : ℝ} (hA : 0 ≤ A) (hg : Test U (U.skeleton.outputClass k) A q g) {d : ℕ} {V : ℝ}
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
     (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
-    |predict y t (fun u => G u (base p) z) - common y t (fun u => G u (base p) z)| ≤
+    |predict y t g - common y t g| ≤
       lipRaw A (B * ρ ^ c) V (B * ρ ^ c) ((B * ρ ^ c)⁻¹ / 2) q * (B * ρ ^ c) * D *
         (2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k))) := by
   have hρ0 : 0 < ρ := zero_lt_one.trans_le hρ
@@ -38,23 +37,36 @@ theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : S
   have hl : 0 < (B * ρ ^ c)⁻¹ / 2 := by positivity
   have hw := width_pos y.i (U.skeleton.outputClass k)
   have hς0 : 0 ≤ 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) := by positivity
-  have hA := hG.nonneg
   have hD0 : 0 ≤ D := (emp_energy_nonneg y _ _).trans hD
   have hRHS : 0 ≤ lipRaw A (B * ρ ^ c) V (B * ρ ^ c) ((B * ρ ^ c)⁻¹ / 2) q * (B * ρ ^ c) * D *
       (2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k))) :=
     mul_nonneg (mul_nonneg (mul_nonneg (lipRaw_nonneg hA hV hBρ.le hBρ.le hl q) hBρ.le) hD0) hς0
   rcases (h.pivot_nonneg hk y.i.val).lt_or_eq with hP | hP
-  · have hf : Test U (U.skeleton.outputClass k) A q (fun u => G u (base p) z) :=
-      ⟨hrd, ((hG.at (base p) hz).meas), (hG.at (base p) hz).growth⟩
-    refine leverage_gap ht hA hf hd hV hv hr.slope_ctl hl ?_ hr.scale_ctl hς
+  · refine leverage_gap ht hA hg hd hV hv hr.slope_ctl hl ?_ hr.scale_ctl hς
       (fun j => StepRecord.proj_le h hk ht hsz hρ hr hdf hε j) hD
     have := hr.scale_inv (hr.pos.mpr hP)
     linarith
   · have hs := hdg hP.symm
-    have hf : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) fun u => G u (base p) z) :=
-      hrd.kernel (fun u v huv => congrArg (slopeHat y t * ·) (ht.read u v huv)) _
+    have hf : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) g) :=
+      hg.reads.kernel (fun u v huv => congrArg (slopeHat y t * ·) (ht.read u v huv)) _
     rw [predict_eq_common_dead hf hs.1 hs.2, sub_self, abs_zero]
     exact hRHS
+
+/-- A chain at a sample with a step record has a leverage gap at most the energy bound times the record's constants. -/
+theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
+    (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
+    (hdg : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0)
+    (hdf : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
+    (hς : 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) ≤ 1 / 2)
+    {G : Row (k+1) → Jet p} {A : ℝ} (hG : PFam A q G) {z : Param p} (hz : inside z)
+    (hrd : Reads U (U.skeleton.outputClass k) fun u => G u (base p) z) {d : ℕ} {V : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
+    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
+    (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
+    |predict y t (fun u => G u (base p) z) - common y t (fun u => G u (base p) z)| ≤
+      lipRaw A (B * ρ ^ c) V (B * ρ ^ c) ((B * ρ ^ c)⁻¹ / 2) q * (B * ρ ^ c) * D *
+        (2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k))) :=
+  gap_of_test h hk ht hB hsz hρ hr hdg hdf hε hς hG.nonneg
+    ⟨hrd, (hG.at (base p) hz).1, (hG.at (base p) hz).2⟩ hd hV hv hD
 
 variable {E : FitData U p} {ch : Chains E K R}
 
@@ -66,7 +78,7 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}
     (hε : ∀ j < K, E.B j * E.ρ i.val ^ E.c j * ε ≤ 1 / (2 * E.ρ i.val))
     (hς : ∀ j < K, 2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
-    (Dg : ℕ → Fin 4 → ℕ → ℝ) {m : ℕ} (hm : m < K) (a : Fin 4) {n' : ℕ} (hn' : n' < m)
+    (Dg : ℕ → Fin 5 → ℕ → ℝ) {m : ℕ} (hm : m < K) (a : Fin 5) {n' : ℕ} (hn' : n' < m)
     (hcl : testClass U m a = U.skeleton.outputClass n')
     {e : StageSeed i n'}
     (hD : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
@@ -85,6 +97,6 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     have := (ch.pkg m hm).reads a i.val (n'+1) hn' (base p) z hz
     rwa [hcl] at this
   exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K) (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
-    ((ch.pkg m hm).posc a i.val (n'+1) hn') hz hrd (hd n') (hV n') (hv n' hn'K) hD
+    ((ch.pkg m hm).fam a i.val (n'+1) hn') hz hrd (hd n') (hV n') (hv n' hn'K) hD
 
 end TensorEngine.DyckTracking

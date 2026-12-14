@@ -24,6 +24,22 @@ structure POsc (A : ℝ) (q : ℕ) (w : Mask p → ℕ → ℝ) (F : Row k → J
   osc : ∀ j < k, ∀ u v, apart j u v → ∀ a x, inside x →
     |F u a x - F v a x| ≤ A * w a j * (1 + ‖(u,v)‖)^q
 
+/-- The regularity of a parametrised test that the local sampling event reads: measurable, absolutely continuous jets and
+polynomial growth, without oscillation. -/
+structure PFam (A : ℝ) (q : ℕ) (F : Row k → Jet p) : Prop where
+  nonneg : 0 ≤ A
+  meas : JM F
+  reg : ∀ u, JReg (F u)
+  growth : ∀ u a x, inside x → |F u a x| ≤ A * (1 + ‖u‖)^q
+
+lemma POsc.toPFam (h : POsc A q w F) : PFam A q F :=
+  ⟨h.nonneg, h.meas, h.reg, h.growth⟩
+
+/-- One mask and one parameter of a parametrised family is a measurable test of polynomial growth. -/
+lemma PFam.at (h : PFam A q F) (a : Mask p) {x : Param p} (hx : inside x) :
+    Measurable (fun u => F u a x) ∧ ∀ u, |F u a x| ≤ A * (1 + ‖u‖)^q :=
+  ⟨(h.meas a).comp (measurable_id.prodMk measurable_const), fun u => h.growth u a x hx⟩
+
 lemma POsc.relax {A' : ℝ} (h : POsc A q w F) (hA : A ≤ A') : POsc A' q w F where
   nonneg := h.nonneg.trans hA
   weights := h.weights

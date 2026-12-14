@@ -43,6 +43,15 @@ lemma ctl_inv_sqrt_pivotFloor {k : ℕ} (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
 variable (h : Admissible U K)
 include h
 
+/-- A dead gate has zero conditional mean. -/
+lemma Admissible.meanAt_zero (hk : k < K) (n : PosProfile C) (hn : pivot U n k = 0) : meanAt U n k = 0 := by
+  rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t,ht⟩
+  · exact h.first_mean n hk he
+  · have ht' := U.mem_partners.mp ht
+    funext u
+    rw [h.return_mean n hk ht', zero_stein h hk ht' n hn, zero_mul]
+    rfl
+
 private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U (k+1) (N i) ≤ ρ i)
     (hq : PivotBounds U N ρ k) (hd : ∀ t, U.Opp t k → SteinBound U N ρ k t) :
     BoundedStep U N ρ k := by
@@ -61,13 +70,6 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
   have hp0 (i) : 0 ≤ pivot U (N i) k := by
     rw [h.pivot_eq (N i) hk]
     exact integral_nonneg fun _ => sq_nonneg _
-  have hzero (i) (hi : pivot U (N i) k = 0) : meanAt U (N i) k = 0 := by
-    rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t,ht⟩
-    · exact h.first_mean (N i) hk he
-    · have ht' := U.mem_partners.mp ht
-      funext u
-      rw [h.return_mean (N i) hk ht', zero_stein h hk ht' (N i) hi, zero_mul]
-      rfl
   have hS := Ctl.sqrt h1 hpc fun i => hp0 i
   have hl := ctl_inv_sqrt_pivotFloor (U := U) (k := k+1) h1 hρ
   refine ⟨d, V, fun i => √(pivotFloor U (k+1) (N i)), fun i => √(pivot U (N i) k), hV, hS, hl,
@@ -77,7 +79,7 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
       fun i x _ => polynomial_population h.borel (h.growth (N i)) hk⟩⟩
   exact hz.symm.imp (fun hp i => ⟨sqrt_pos.mpr pivotFloor_pos, fun _ _ _ => (abs_of_nonneg (sqrt_nonneg _)).le,
       fun _ _ => sqrt_le_sqrt (pivotFloor_le_pivot (Nat.lt_succ_self k) (hp i)), trivial, fun _ => measurable_const⟩)
-    fun hp => ⟨fun i u a x => by simp [popMean, hzero i (hp i)], fun i a x => by simp [popStd, hp i]⟩
+    fun hp => ⟨fun i u a x => by simp [popMean, h.meanAt_zero hk (N i) (hp i)], fun i a x => by simp [popStd, hp i]⟩
 
 /-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. -/
 theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : Population U N ρ k := by
