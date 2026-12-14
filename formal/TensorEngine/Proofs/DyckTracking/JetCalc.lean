@@ -194,6 +194,10 @@ lemma JReg.mulJ {f g : Jet p} (hf : JReg f) (hg : JReg g) : JReg (mulJ f g) := b
       · rw [slice_mulJ_true]
         exact (ih (hf.2 true t ht) (hg.2 false t ht)).add (ih (hf.2 false t ht) (hg.2 true t ht))
 
+lemma JM.comp {Ω Ω' : Type} [MeasurableSpace Ω] [MeasurableSpace Ω'] {J : Ω → Jet p} (h : JM J) {φ : Ω' → Ω}
+    (hφ : Measurable φ) : JM fun w => J (φ w) :=
+  fun a => (h a).comp (hφ.comp measurable_fst |>.prodMk measurable_snd)
+
 lemma JM.toSlice {Ω : Type} [MeasurableSpace Ω] {J : Ω → Jet (p+1)} (h : JM J) (b : Bool) :
     JM fun w : Ω × ℝ => slice (J w.1) b w.2 :=
   fun a => (h (front b a)).comp (measurable_fst.comp measurable_fst |>.prodMk

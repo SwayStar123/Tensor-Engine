@@ -52,21 +52,23 @@ lemma kerJ_base (n : ℕ) (G : ℝ → Jet p) (M S : Jet p) (x : Param p) :
 
 /-- Value and derivative sections at the base mask. -/
 lemma kerJ_val_false (n : ℕ) (G : ℝ → Jet (p+1)) (M S : Jet (p+1)) (t : ℝ) (x : Param p) :
-    slice (kerJ n G M S) false t (base p) x = ∫ y, G y (base (p+1)) (front t x) *
-      hn n (M (base (p+1)) (front t x)) (S (base (p+1)) (front t x)) y := by
+    slice (kerJ n G M S) false t (base p) x = ∫ y, G y (front false (base p)) (front t x) *
+      hn n (M (front false (base p)) (front t x)) (S (front false (base p)) (front t x)) y := by
   rw [slice_kerJ_false, kerJ_base]
-  simp [slice, front_base]
+  rfl
 
 lemma kerJ_val_true (n : ℕ) (G : ℝ → Jet (p+1)) (M S : Jet (p+1)) (t : ℝ) (x : Param p) :
     slice (kerJ n G M S) true t (base p) x =
-      (∫ y, G y (front true (base p)) (front t x) * hn n (M (base (p+1)) (front t x)) (S (base (p+1)) (front t x)) y) +
-      M (front true (base p)) (front t x) * (∫ y, G y (base (p+1)) (front t x) *
-        hn (n+1) (M (base (p+1)) (front t x)) (S (base (p+1)) (front t x)) y) +
-      S (front true (base p)) (front t x) * (S (base (p+1)) (front t x) * (∫ y, G y (base (p+1)) (front t x) *
-        hn (n+2) (M (base (p+1)) (front t x)) (S (base (p+1)) (front t x)) y)) := by
+      (∫ y, G y (front true (base p)) (front t x) *
+        hn n (M (front false (base p)) (front t x)) (S (front false (base p)) (front t x)) y) +
+      M (front true (base p)) (front t x) * (∫ y, G y (front false (base p)) (front t x) *
+        hn (n+1) (M (front false (base p)) (front t x)) (S (front false (base p)) (front t x)) y) +
+      S (front true (base p)) (front t x) * (S (front false (base p)) (front t x) *
+        (∫ y, G y (front false (base p)) (front t x) *
+          hn (n+2) (M (front false (base p)) (front t x)) (S (front false (base p)) (front t x)) y)) := by
   rw [slice_kerJ_true]
   simp only [Pi.add_apply, mulJ_base, kerJ_base]
-  simp [slice, front_base]
+  rfl
 
 /-- Test families: measurable, regular in the parameters, polynomially bounded in the integration variable. -/
 structure Tst (φ : Mask p → ℝ) (R : ℝ) (q : ℕ) (G : ℝ → Jet p) : Prop where
