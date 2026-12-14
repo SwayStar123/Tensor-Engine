@@ -871,10 +871,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if not (gaussian or fixed):
             self._concentrates(op, x, dims, eps, ms, n, kind)
 
-        def expected(f):
+        def expected(*coefficients):
             if gaussian:
-                return chi2_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, eps)
-            return f(r) / (ms + eps)
+                return chi2_mean(coefficients, ms, dof, eps)
+            return sum(c * r ** j for j, c in enumerate(coefficients)) / (ms + eps)
 
         def backward(g):
             if not (gaussian or fixed):
@@ -886,7 +886,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 done = already_removed(g, op.output.name, dims)
                 radial_part = 0.0 if "radial" in done else self._radial_share(op, g, whole)
                 centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
-                kept = expected(lambda t: 1 - centre - radial_part * t * (2 - t) / n)
+                kept = expected(1 - centre, -2 * radial_part / n, radial_part / n)
                 directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
                 out = replace(scaled(g, abs(gain) * math.sqrt(kept)),
                               removed=(op.inputs[0].name, dims, directions) if settled else None)
@@ -954,9 +954,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if over.groups != 1 or set(over.extents) != set(op.output.dims):
             raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) through a normalisation "
                                                            "over other than all of its features")
-        a, b = ((lambda t: (2 + 2 * t) / n, lambda t: (1 + t * t) / n) if kind == "layer"
-                else (lambda t: 2 * t / n, lambda t: t * t / n))
-        return g.profile * expected(lambda t: 1 - a(t)) + expected(b)
+        centre = 1 / n if kind == "layer" else 0
+        return g.profile * expected(1 - 2 * centre, -2 / n) + expected(centre, 0, 1 / n)
 
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing

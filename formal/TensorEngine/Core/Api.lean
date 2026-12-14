@@ -1,10 +1,11 @@
 /- The verified core's one entry point (`te_core_call`, exported to C for `tensor_engine/core.py`).
 
-   Single-line queries: `Core/Queries.lean`. A `cert` request checks a derivation's solves (`Core/Chain.lean`), a `solver` request runs
-   the solver checkers on them (`Core/SolverData.lean`).
-   `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
+    Single-line queries: `Core/Queries.lean`. Nested quadrature: `Core/NestApi.lean`. A `cert` request checks a
+    derivation's solves (`Core/Chain.lean`), a `solver` request runs the solver checkers on them (`Core/SolverData.lean`).
+    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
 import TensorEngine.Core.Chain
 import TensorEngine.Core.Queries
+import TensorEngine.Core.NestApi
 import TensorEngine.Core.SolverData
 
 namespace TensorEngine.Core.Api
@@ -12,6 +13,8 @@ namespace TensorEngine.Core.Api
 @[export te_core_call]
 def call (request : String) : String :=
   let reply := match request.splitOn "\n" with
+    | "nest" :: lines => NestApi.answer false lines
+    | "nest-shift" :: lines => NestApi.answer true lines
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)
     | first :: certificate => match first.dropPrefix? "cert-whatif " with

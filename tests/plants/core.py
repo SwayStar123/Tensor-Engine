@@ -130,7 +130,7 @@ PLANTS = {
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:request": Plant(lambda: _requested(False), lambda: _requested(True), raises=core.CoreError),
-    "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
+    "tensor_engine.core:decode_reply": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
     "tensor_engine.core:unit_shift": (
         Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),

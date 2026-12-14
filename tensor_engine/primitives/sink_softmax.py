@@ -326,9 +326,16 @@ def sink_moments(law: RowLaw, values: np.ndarray) -> tuple[np.ndarray, np.ndarra
     rows t != u independent) and M_x the same over two sequences' independently drawn rows at V = I: the sink logit's
     per-use signals u_t = -p_sink,t <p_t, dP_t> have covariance Lambda_tu M_tu for dP_ts = dO_t . v_s at row
     correlation Lambda (claim `sink_softmax_backward_second_moment`, part 2, on its diagonal)."""
-    within = _with_sink(lambda l, r: law.pairs(l, r, [(values, "kl")], "tu"), "k", "l")
+    def same(level):
+        def pair(l, r):
+            ops = [(values, "kl")]
+            return law.across(l, r, ops, "tu", level) + law.within(l, r, ops, "tu", level)
+        return _with_sink(pair, "k", "l")
+
+    within = softmax._read_rows(same)
     eye = np.eye(law.visible.shape[1])
-    across = _with_sink(lambda l, r: law.expect((("t", l), ("u", r)), [(eye, "kl")], "tu"), "k", "l")
+    across = softmax._read_rows(lambda level: _with_sink(
+        lambda l, r: law.contract((("t", l), ("u", r)), [(eye, "kl")], "tu", level), "k", "l"))
     return within, across
 
 
@@ -337,7 +344,8 @@ def sink_shrink(law: RowLaw, values: np.ndarray) -> np.ndarray:
     at the values' variances, the energy derivative `step_constants.population_gradient` reads (derived, not proved:
     no claim covers it; stated in `SINK_ROWS`)."""
     diagonal = np.diag(np.diag(values))
-    return sum(sign * law.within(left, "l", [(diagonal, "kl")], "t") for sign, left in ((1, "k"), (-1, "ak")))
+    return softmax._read_rows(lambda level: sum(sign * law.within(left, "l", [(diagonal, "kl")], "t", level)
+                                               for sign, left in ((1, "k"), (-1, "ak"))))
 
 
 def _values(g, law: RowLaw) -> np.ndarray:

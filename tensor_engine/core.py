@@ -113,7 +113,12 @@ def request(text: str) -> str:
 
 def ask(text: str) -> str:
     """The core's answer to ``text``; its refusal raises, named by the request's op."""
-    status, _, answer = request(text).partition(" ")
+    return decode_reply(text, request(text))
+
+
+def decode_reply(text: str, reply: str) -> str:
+    """Decode a raw core reply, live or tabled."""
+    status, _, answer = reply.partition(" ")
     if status != "ok":
         raise CoreError(f"{text.split(maxsplit=1)[0]}: {answer}")
     return answer
