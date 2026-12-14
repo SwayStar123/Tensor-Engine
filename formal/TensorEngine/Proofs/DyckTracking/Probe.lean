@@ -30,9 +30,9 @@ def edgeTest (i : Region U K R) (t : ℕ) (δ : ℝ) (f : Row (k+1) → ℝ) (e 
   (probe i t δ f (upper e) u - probe i t δ f (lower e) u) / (δ * mesh e.1)
 
 lemma probe_zero (H : Step U K R k t) : probe i t δ f 0 = Q i f := by
-  unfold Q
+  unfold Q Qn
   rw [H.link.mean H.adm H.bound]
-  simp [probe,shiftAt,sdAt,smoothed]
+  simp [probe,shiftAt,sdAt,smoothed,scale]
 
 lemma ready_point {x : Sample U K R k} (h : Ready x t δ) (hd : 0 < δ) :
     ∃ z, InBox z ∧ shiftAt x.i k t δ z = slopeHat x t ∧ sdAt x.i k δ z = scaleHat x := by

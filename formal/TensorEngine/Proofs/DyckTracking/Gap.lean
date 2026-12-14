@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p q : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p q : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- At a dead step the fitted scale and shift vanish, so the fitted law and the common law agree. -/
 lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ} (hr : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) f))

@@ -14,7 +14,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- The floor of a class at a profile: `floorScale` as a function of the profile. -/
 def profFloor (n : PosProfile C) (c : C) : ℝ := √((minDim n.val : ℝ) / n.val c)

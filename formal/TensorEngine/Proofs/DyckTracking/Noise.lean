@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 
 open Matrix
@@ -206,5 +206,10 @@ lemma leverage_error (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
   have := leverage_gap H.link hA hf b.degree b.osc.nonneg (fun u => b.osc.growth u) ha b.low hs hu hς hx.2.2 hD
   rw [← mul_assoc] at this
   exact this
+
+lemma emp_meas (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C)
+    {f : Row k → ℝ} (hf : Measurable f) :
+    Measurable fun e : StageSeed i k => emp ⟨i,e⟩ a f :=
+  measurable_winAvg (width i a) fun j => hf.comp ((measurable_pi_apply j).comp (rows_meas h hk i))
 
 end TensorEngine.DyckTracking

@@ -11,18 +11,22 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} (U : Usage C M)
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} (U : Usage C M)
 
-abbrev Region (K : ℕ) (R : ℝ) := ↥(DyckRegion U K R)
+abbrev Region (K : ℕ) (R : WithTop ℝ) := ↥(DyckRegion U K R)
 
-abbrev laws (K : ℕ) (R : ℝ) (k : ℕ) := lawsAt U (fun i : Region U K R => i.val) k
+abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U K R => i.val) k
 
 variable {U}
+
+section Finite
+
+variable {R : ℝ}
 
 omit [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma refocus_upper (n : Region U K R) (hk : k < K) (t : ℕ) :
     U.refocusSum n.val k t ≤ Fintype.card (Refocusing U k t) * max R 0 :=
-  (sum_le_sum fun T _ => (n.property k hk t T).trans (le_max_left R 0)).trans_eq (by simp)
+  (sum_le_sum fun T _ => (WithTop.coe_le_coe.mp (n.property k hk t T)).trans (le_max_left R 0)).trans_eq (by simp)
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 /-- The refocusing mass is bounded on the region. -/
@@ -31,8 +35,10 @@ lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
   add_le_add le_rfl (sum_le_sum fun _ hj => sum_le_sum fun t _ =>
     refocus_upper n ((mem_range.mp hj).trans_le hk) t)
 
+end Finite
+
 /-- The population invariants on the region, with uniform constants. -/
-structure RegionPopulation (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) : Prop where
+structure RegionPopulation (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) : Prop where
   poly : ∀ i : Region U K R, PolyMoments (laws U K R k i)
   moments : ∀ p : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ i : Region U K R, ∫ u, (1 + ‖u‖)^p ∂laws U K R k i ≤ B
   cancel : ∀ p : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ (i : Region U K R) t, t < k → U.partners t = ∅ →
@@ -45,6 +51,14 @@ structure RegionPopulation (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) : Prop 
   steps : ∀ j < k, ∃ (V : ℝ) (d : ℕ) (l S : ℝ), Transition (laws U K R j) (laws U K R (j+1)) d
     (fun _ => V) (fun _ => l) (fun _ => S) (fun i => transfer U i.val j) (fun i => meanAt U i.val j)
     (fun i => √(pivot U i.val j))
+
+/-- The population step from prefix `k` to `k+1` is a transition of the region laws. -/
+theorem region_step (h : Admissible U K) (hk : k < K) :
+    ∃ (d : ℕ) (V l S : Region U K R → ℝ), Transition (laws U K R k) (laws U K R (k+1)) d V l S
+      (fun i => transfer U i.val k) (fun i => meanAt U i.val k) (fun i => √(pivot U i.val k)) := by
+  obtain ⟨d,V,l,S,-,-,-,-,H⟩ := (dyck_population (N := fun i : Region U K R => i.val)
+    (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl).steps k (Nat.lt_succ_self _)
+  exact ⟨d,V,l,S,H.at inside_zero⟩
 
 section Uniform
 
@@ -110,6 +124,10 @@ omit [Fintype C] [Nonempty C] in
 private lemma size_zero (n : PosProfile C) : size U 0 n = 1 := by
   simp [size, refocusMass, pivotFloor]
 
+section Finite
+
+variable {R : ℝ}
+
 /-- Sizes are bounded on the region, and positive pivots stay uniformly separated from zero. -/
 theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     (∃ r : ℝ, ∀ i : Region U K R, size U k i.val ≤ r) ∧ Lower (laws U K R k) := by
@@ -163,5 +181,7 @@ theorem region_population (h : Admissible U K) (hk : k ≤ K) : RegionPopulation
     fun j hj => step_uniform h1 hs (H.steps j hj)⟩
   obtain ⟨B,hB,hb⟩ := (H.regular.moments p).bdd hs h1
   exact ⟨B,hB,fun i => (le_abs_self _).trans (hb i)⟩
+
+end Finite
 
 end TensorEngine.DyckTracking

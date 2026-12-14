@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- The product of two oscillations is an oscillation with the summed weights. -/
 lemma Osc.mul {V₁ V₂ : ℝ} {d₁ d₂ : ℕ} {b₁ b₂ : ℕ → ℝ} {f g : Row k → ℝ} (hf : Osc V₁ d₁ b₁ f) (hg : Osc V₂ d₂ b₂ g) :

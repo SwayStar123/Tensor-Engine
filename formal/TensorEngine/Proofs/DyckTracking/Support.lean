@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 
 local notation "γ" => gaussianReal 0 1
@@ -63,7 +63,7 @@ lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ} (ht : Link U
   filter_upwards [ae_of_ae_map (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable h2] with z h
   exact (on_fiber ht ha hk hh hr z j).trans h
 
-lemma live_avoid (H : Step U K R k t) (b : Band U K R k t) : Avoids U K R (k+1) outC := by
+lemma live_avoid {R : ℝ} (H : Step U K R k t) (b : Band U K R k t) : Avoids U K R (k+1) outC := by
   intro F hm hr hz
   have hn (i) : nullProbe (F i) =ᵐ[laws U K R k i] 0 := by
     filter_upwards [null_fiber H.adm H.bound i (hz i)] with u h

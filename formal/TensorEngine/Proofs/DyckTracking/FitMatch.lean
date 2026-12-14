@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- The cube parameter `z` gives every step the empirical slope and scale of the sample's prefix. -/
 def Matches (tt : ℕ → ℕ) (Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p) (Sd : ℕ → PosProfile C → Jet p)

@@ -15,9 +15,9 @@ variable {C : Type} {M k K : ℕ} (U : Usage C M)
 /-- Simplicity on the executed prefix, not on the unused padding. -/
 def simplePrefix (K : ℕ) := Set.InjOn (cls U.skeleton.mat U.skeleton.tr) (Set.Iio K)
 
-/-- The region tests every refocusing tree ending before the horizon. -/
-def DyckRegion (K : ℕ) (R : ℝ) : Set (PosProfile C) :=
-  {n | ∀ k < K, ∀ t, ∀ T : Refocusing U k t, T.monomial U n ≤ R}
+/-- The region tests every refocusing tree ending before the horizon; at `R = ⊤` it is every profile. -/
+def DyckRegion (K : ℕ) (R : WithTop ℝ) : Set (PosProfile C) :=
+  {n | ∀ k < K, ∀ t, ∀ T : Refocusing U k t, ((T.monomial U n : ℝ) : WithTop ℝ) ≤ R}
 
 /-- Weight `s k r` passed to every read of the partner `r` of coordinate `k`. -/
 def transferWith (s : ℕ → ℕ → ℝ) (k j : ℕ) : ℝ :=

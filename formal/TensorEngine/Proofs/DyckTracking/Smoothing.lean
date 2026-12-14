@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 
 /-- The population kernel of the step from prefix `k` at a profile, applied to a test of the longer prefix. -/
@@ -46,7 +46,7 @@ variable {f : Row (k+1) → ℝ}
 /-- The population law of the longer prefix integrates a Borel test as its population kernel does. -/
 lemma pop_Q (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Measurable f) (hg : PolyBounded f) :
     pop i f = pop i (Q i f) := by
-  obtain ⟨_,_,_,_,hs⟩ := (region_population h hk : RegionPopulation U K R (k+1)).steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,_,_,hs⟩ := region_step (R := R) h hk
   have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
     fun i => population_probability h.borel hk.le
   exact hs.integral i hf hg

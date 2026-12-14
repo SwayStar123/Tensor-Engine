@@ -49,7 +49,7 @@ lemma integral_deviation (hs : Pᵀ = P) (hP : P * P = P) (hd : ∀ i, P i i ≤
     simp [integral_sub (hint _) (integrable_const _), hm]
   rw [integral_const_mul, hs', mul_zero]
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
   {x : Sample U K R k} {g : Row (k+1) → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 

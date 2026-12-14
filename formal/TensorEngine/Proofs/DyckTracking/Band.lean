@@ -9,17 +9,17 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 
-structure Step (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) : Prop where
+structure Step (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k t : ℕ) : Prop where
   adm : Admissible U K
   link : Link U k t
   bound : k < K
   prev : Tracks U K R k
 
 /-- Uniform deterministic bounds for a positive innovation. -/
-structure Band (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) where
+structure Band (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k t : ℕ) where
   V : ℝ
   d : ℕ
   l : ℝ
@@ -34,7 +34,14 @@ structure Band (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) where
   mass : ∀ i : Region U K R, span i k t ≤ B
   coef : ∀ i : Region U K R, |slope U k t i.val| ≤ B * U.refocusSum i.val k t
 
-variable (H : Step U K R k t)
+def Ready (x : Sample U K R k) (t : ℕ) (δ : ℝ) : Prop :=
+  |slopeHat x t - slope U k t x.i.val| ≤ δ * span x.i k t ∧
+  |scaleHat x - scale x.i k| ≤ δ ∧
+  ∀ j, proj x t j j ≤ δ * floorScale x.i outC
+
+section Finite
+
+variable {R : ℝ}
 
 lemma Step.old (h : Step U K R k t) : RegionPopulation U K R k :=
   region_population h.adm h.bound.le
@@ -42,10 +49,11 @@ lemma Step.old (h : Step U K R k t) : RegionPopulation U K R k :=
 lemma Step.next (h : Step U K R k t) : RegionPopulation U K R (k+1) :=
   region_population h.adm h.bound
 
-def Ready (x : Sample U K R k) (t : ℕ) (δ : ℝ) : Prop :=
-  |slopeHat x t - slope U k t x.i.val| ≤ δ * span x.i k t ∧
-  |scaleHat x - scale x.i k| ≤ δ ∧
-  ∀ j, proj x t j j ≤ δ * floorScale x.i outC
+end Finite
+
+section Finite
+
+variable {R : ℝ} (H : Step U K R k t)
 
 include H
 
@@ -68,6 +76,8 @@ lemma Step.cases : Nonempty (Band U K R k t) ∨ ∀ i : Region U K R, pivot U i
   exact ⟨by linarith [show √l ≤ scale i k from sqrt_le_sqrt (hq i)], add_le_add (sqrt_le_sqrt (hs i)) le_rfl⟩
 
 omit H
+
+end Finite
 
 def rowScale (x : Sample U K R k) (t : ℕ) (j : Fin (width x.i outC)) :=
   scaleHat x * √(1 - proj x t j j)

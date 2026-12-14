@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j m p : ℕ} {U : Usage C M} {ρ : PosProfile C → ℝ}
-  {a : C} {R : ℝ}
+  {a : C} {R : WithTop ℝ}
 
 /-- The population kernel of a step is measurable in the mean and bounded by the controlled channel constants. -/
 lemma Population.growth_Qn (H : Population U id ρ K) (hj : j < K) :

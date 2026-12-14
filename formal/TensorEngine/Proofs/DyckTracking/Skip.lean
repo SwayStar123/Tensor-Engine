@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
@@ -56,7 +56,7 @@ lemma drop_tag {j} (hj : j < k) : drop (tag j f) = tag j (drop f) := by
   funext u
   exact congrArg (· * f (append u 0)) ((eg_snoc_lt u 0 ⟨j,hj⟩).trans (eg_of_lt u ⟨j,hj⟩).symm)
 
-structure Skip (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) (a : C) : Prop where
+structure Skip (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) (a : C) : Prop where
   pop : ∀ i : Region U K R, ∀ f : Row (k+1) → ℝ, Reads U a f → ∀ u z,
     f (extend (meanAt U i.val k) (scale i k) (u,z)) = drop f u
   obs : ∀ᶠ x in high U K R (k+1), ∀ j : Fin (Width x.i.val), j.val < width x.i a →
@@ -81,7 +81,7 @@ lemma skip_other (hne : a ≠ outC) : Skip U K R k a := by
 /-- A population step with zero pivot appends the zero coordinate. -/
 lemma dead_extend (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k) (z : ℝ) :
     extend (meanAt U i.val k) (scale i k) (u, z) = append u 0 := by
-  obtain ⟨_,_,_,_,hs⟩ := (region_population h hk : RegionPopulation U K R (k+1)).steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,_,_,hs⟩ := region_step (R := R) h hk
   have hc := (hs.channel i).branch
   rw [hz, sqrt_zero] at hc
   have hm := (hc.resolve_left (not_le_of_gt (hs.channel i).low)).2
@@ -124,7 +124,7 @@ lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U
 lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) {f : Row (k+1) → ℝ}
     (hz : f =ᵐ[laws U K R (k+1) i] 0) :
     ∀ᵐ u ∂laws U K R k i, ∀ᵐ z ∂γ, f (extend (meanAt U i.val k) (scale i k) (u,z)) = 0 := by
-  obtain ⟨_,_,_,_,hs⟩ := (region_population h hk : RegionPopulation U K R (k+1)).steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,_,_,hs⟩ := region_step (R := R) h hk
   rw [hs.next i] at hz
   have hm : Measurable (extend (meanAt U i.val k) (scale i k)) :=
     measurable_population_step (p := moving U i.val) h.borel hk
@@ -146,7 +146,7 @@ lemma Step.skip_zero (hz : ∀ i : Region U K R, pivot U i.val k = 0) : Skip U K
 
 lemma Step.pop_kernel (i : Region U K R) (hf : Measurable f) (hg : PolyBounded f) :
     pop i f = pop i (kernel (meanAt U i.val k) (scale i k) f) := by
-  obtain ⟨_,_,_,_,hs⟩ := H.next.steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,_,_,hs⟩ := region_step (R := R) H.adm H.bound
   have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
     fun i => population_probability H.adm.borel H.bound.le
   exact hs.integral i hf hg

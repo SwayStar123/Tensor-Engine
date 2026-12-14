@@ -27,11 +27,6 @@ lemma choose_tol {l ε : ℝ} (hl : 0 < l) (he : 0 < ε) (D : ℝ) :
 omit [Countable I] in
 lemma Tariff.one (hv : Tariff I v) (j) : (1:ℝ) ≤ v j := by exact_mod_cast hv.pos j
 
-lemma emp_meas (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C)
-    {f : Row k → ℝ} (hf : Measurable f) :
-    Measurable fun e : StageSeed i k => emp ⟨i,e⟩ a f :=
-  measurable_winAvg (width i a) fun j => hf.comp ((measurable_pi_apply j).comp (rows_meas h hk i))
-
 include H b
 
 private lemma leverage_cut (hA : 0 ≤ A) (p) (he : 0 < ε) :

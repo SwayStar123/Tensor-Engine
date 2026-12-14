@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
@@ -535,7 +535,7 @@ structure ChainPkg (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C)
 
 /-- Under a smallness bound, the record of the prefix and the good events of the four chains give the record of the
 step with constants `Bk`, `ck`. -/
-def ChainPkg.Claims (D : FitData U p) (P : ChainPkg U p D.ρ D.cls k) (K : ℕ) (R : ℝ) (Bk : ℝ) (ck : ℕ) : Prop :=
+def ChainPkg.Claims (D : FitData U p) (P : ChainPkg U p D.ρ D.cls k) (K : ℕ) (R : WithTop ℝ) (Bk : ℝ) (ck : ℕ) : Prop :=
   ∀ (y : Sample U K R k) (thr ε' : Fin 5 → ℕ → ℝ) (ε : ℝ), 0 ≤ ε → ε * (P.Bsm * D.ρ y.i.val ^ P.csm) ≤ 1 →
     Record D.B D.c ε (D.ρ y.i.val) D.tt y → DeadFit D.tt y →
     (∀ i : Fin 4, LocalGood (testClass U D.cls k i.castSucc) D.tt (P.G i.castSucc y.i.val) (thr i.castSucc)
@@ -607,7 +607,7 @@ def ChainPkg.ofSlot {ρ : PosProfile C → ℝ} {c : C} (S : Slot U p ρ c k) : 
 
 /-- The statement of one step of the induction: chains, with the given fifth one, whose good events give the step
 record. -/
-def StepClaim (K : ℕ) (R : ℝ) (k : ℕ) (S : Slot U p D.ρ D.cls k) (Bk : ℝ) (ck : ℕ) : Prop :=
+def StepClaim (K : ℕ) (R : WithTop ℝ) (k : ℕ) (S : Slot U p D.ρ D.cls k) (Bk : ℝ) (ck : ℕ) : Prop :=
   ∃ P : ChainPkg U p D.ρ D.cls k, P.G (Fin.last 4) = S.G ∧ P.Claims D K R Bk ck
 
 /-- The step claim only reads the slope-cube constants of the earlier steps. -/

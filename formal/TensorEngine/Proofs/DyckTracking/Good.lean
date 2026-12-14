@@ -13,7 +13,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- Every prefix step of a sample has leverage at most one half. -/
 def LevOk (tt : ℕ → ℕ) : ∀ {k}, Sample U K R k → Prop
@@ -62,7 +62,7 @@ variable {p : ℕ}
 
 /-- The chains of every step up to the end `K`, the four tests of each step below `K` with the claim they prove for the
 step record. -/
-structure Chains (E : FitData U p) (K : ℕ) (R : ℝ) where
+structure Chains (E : FitData U p) (K : ℕ) (R : WithTop ℝ) where
   pkg : ∀ k, k < K + 1 → FitData.ChainPkg U p E.ρ E.cls k
   claims : ∀ k (hk : k < K), (pkg k (Nat.lt_succ_of_lt hk)).Claims E K R (E.B k) (E.c k)
 

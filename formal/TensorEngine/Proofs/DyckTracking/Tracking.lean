@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 variable {I : Type} {v : I → ℕ} {a : C} {p : ℕ} {A : ℝ} {w : ℕ → ℝ} {f : Row k → ℝ}
 
@@ -80,24 +80,24 @@ def follows (x : Sample U K R k) (a : C) (f : Row k → ℝ) := emp x a f - pop 
 def Accurate (v : I → ℕ) (r : Region U K R → I → ℝ) (Y : Sample U K R k → I → ℝ) :=
   ∀ ε : ℝ, 0 < ε → ∀ᶠ x in high U K R k, ∀ j, |Y x j| ≤ ε * (v j : ℝ) * r x.i j
 
-def Plain (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) (a : C) : Prop :=
+def Plain (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) (a : C) : Prop :=
   ∀ {I : Type} [Countable I] (v : I → ℕ), Tariff I v → ∀ A : ℝ, 0 ≤ A → ∀ p : ℕ,
     ∀ F : Region U K R → I → Row k → ℝ, (∀ i j, Test U a A p (F i j)) →
     Accurate v (fun _ _ => 1) (fun x j => follows x a (F x.i j))
 
-def Signed (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) (a : C) (t : ℕ) : Prop :=
+def Signed (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) (a : C) (t : ℕ) : Prop :=
   ∀ {I : Type} [Countable I] (v : I → ℕ), Tariff I v → ∀ A : ℝ, 0 ≤ A → ∀ p : ℕ,
     ∀ (F : Region U K R → I → Row k → ℝ) (w : Region U K R → I → ℕ → ℝ),
     (∀ i j, Reads U a (F i j)) → (∀ i j, Osc A p (w i j) (F i j)) →
     (∃ W : ℝ, ∀ i j l, w i j l ≤ W) →
     Accurate v (fun i j => gain i k t a (w i j)) (fun x j => follows x a (tag t (F x.i j)))
 
-def Avoids (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) (a : C) : Prop :=
+def Avoids (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) (a : C) : Prop :=
   ∀ F : Region U K R → Row k → ℝ, (∀ i, Measurable (F i)) → (∀ i, Reads U a (F i)) →
     (∀ i, F i =ᵐ[laws U K R k i] 0) →
       ∀ᶠ x in high U K R k, ∀ j : Fin (Width x.i.val), j.val < width x.i a → F x.i (rows x j) = 0
 
-structure Tracks (U : Usage C M) (K : ℕ) (R : ℝ) (k : ℕ) : Prop where
+structure Tracks (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) : Prop where
   plain : ∀ a, Plain U K R k a
   signed : ∀ a t, t < k → U.skeleton.outputClass t = a → U.partners t = ∅ → Signed U K R k a t
   avoids : ∀ a, Avoids U K R k a
