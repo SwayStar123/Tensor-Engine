@@ -13,9 +13,12 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 
-/-- The population kernel of the step from prefix `k` applied to a test of the longer prefix. -/
-def Q (i : Region U K R) (f : Row (k+1) → ℝ) :=
-  kernel (meanAt U i.val k) (scale i k) f
+/-- The population kernel of the step from prefix `k` at a profile, applied to a test of the longer prefix. -/
+def Qn (U : Usage C M) (n : PosProfile C) (k : ℕ) (f : Row (k+1) → ℝ) : Row k → ℝ :=
+  kernel (meanAt U n k) (√(pivot U n k)) f
+
+/-- The population kernel of the step from prefix `k` at a region. -/
+def Q (i : Region U K R) (f : Row (k+1) → ℝ) := Qn U i.val k f
 
 lemma emp_mul (x : Sample U K R k) (a : C) (c : ℝ) (g : Row k → ℝ) :
     emp x a (fun u => c*g u) = c * emp x a g := winAvg_const_mul_window _ _ _
@@ -55,11 +58,24 @@ lemma pop_zero (i : Region U K R) (f : Row 0 → ℝ) : pop i f = f 0 := by
 lemma Link.smooth_reads (ht : Link U k t) (hf : Reads U outC f) (a s : ℝ) : Reads U outC (smoothed U t a s f) :=
   hf.kernel (fun u v h => congrArg (a * ·) (ht.read u v h)) _
 
+/-- The population kernel of a step keeps a test reading any class reading it. -/
+lemma Link.Qn_reads {a : C} (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) (hf : Reads U a f) :
+    Reads U a (Qn U n k f) := by
+  by_cases hc : U.skeleton.outputClass k = a
+  · subst hc
+    unfold Qn
+    rw [ht.mean h hk]
+    exact ht.smooth_reads hf _ _
+  · intro u v huv
+    unfold Qn kernel
+    refine integral_congr_ae (Eventually.of_forall fun z => hf _ _ fun j hj => ?_)
+    cases j using Fin.lastCases with
+    | last => exact absurd hj hc
+    | cast i => simpa [append] using huv i hj
+
 lemma Link.Q_reads (ht : Link U k t) (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Reads U outC f) :
-    Reads U outC (Q i f) := by
-  unfold Q
-  rw [ht.mean h hk]
-  exact ht.smooth_reads hf _ _
+    Reads U outC (Q i f) :=
+  ht.Qn_reads h hk i.val hf
 
 /-- The fitted kernel against the population kernel of a test, from the slope and scale bounds of a live step and
 exact zeros at a dead one. -/
@@ -76,7 +92,7 @@ lemma common_sub_Q (h : Admissible U K) (hk : k < K) (ht : Link U k t) (y : Samp
   have hα0 : 0 ≤ α := (abs_nonneg _).trans hα
   have hL := lipRaw_nonneg (S := S) hA hV hα0 hS hl q
   have hQ : Q y.i f = smoothed U t (slope U k t y.i.val) (scale y.i k) f := by
-    unfold Q smoothed
+    unfold Q Qn scale smoothed
     rw [ht.mean h hk]
   have hr : Reads U outC (fun u => smoothed U t (slopeHat y t) (scaleHat y) f u -
       smoothed U t (slope U k t y.i.val) (scale y.i k) f u) := fun u v huv =>
@@ -98,14 +114,11 @@ lemma common_sub_Q (h : Admissible U K) (hk : k < K) (ht : Link U k t) (y : Samp
     calc _ ≤ _ := mul_le_mul_of_nonneg_left hD h0
       _ = _ := by ring
   · obtain ⟨hs0, hl0⟩ := hdead hP.symm
-    have hsc : scale y.i k = 0 := by
-      unfold scale
-      rw [← hP, sqrt_zero]
     have hm : meanAt U y.i.val k = 0 := h.meanAt_zero hk _ hP.symm
     have he : smoothed U t (slopeHat y t) (scaleHat y) f = smoothed U t (slope U k t y.i.val) (scale y.i k) f := by
       rw [← hQ]
-      unfold Q smoothed
-      rw [hm, hs0, hl0, hsc]
+      unfold Q Qn smoothed
+      rw [hm, hs0, hl0, show √(pivot U y.i.val k) = 0 by rw [← hP, sqrt_zero]]
       simp only [zero_mul]
       rfl
     rw [he, emp_sub, sub_self, abs_zero]
