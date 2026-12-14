@@ -418,7 +418,7 @@ class Context:
     init_scale: Callable[[Op], float | None]      # its parameter's init scale from the rules (None: zero init)
     multiplier: Callable[[Op], float]             # its parameter's forward multiplier
     base_residuals: Callable[[Op], int]           # residual ops of the op's stream at the base shape
-    base_std: Mapping[str, float]                 # per-parameter base init std overrides
+    base_std: Mapping[str, float]                 # per-parameter base init overrides: a draw's std, a constant's value
     unit: bool = False                            # unit scaling: stored weights start at unit entries
     seq_len: int | None = None                    # positions (init-RMS prediction)
     batch: int | None = None                      # sequences (init-RMS prediction of a batch reduction)

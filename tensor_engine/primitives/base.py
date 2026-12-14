@@ -1537,7 +1537,10 @@ class Primitive:
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale."""
+        scaling, else the op's base gain) x scale; a traced constant (`Param.init_law` "const") starts as that constant
+        (`constant_start`)."""
+        if op.param.init_law == "const":
+            return constant_start(op, shape, scale, ctx)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
