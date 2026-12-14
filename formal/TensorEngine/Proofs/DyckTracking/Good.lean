@@ -183,7 +183,7 @@ lemma measurableSet_dead (hk : k < K) (ht : Link U k (E.tt k)) :
       {e | (U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0) →
         e ∈ {e : StageSeed i k | empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0}} := by
     ext e
-    simp only [Dead, Set.mem_setOf_eq, Set.mem_inter_iff, and_imp]
+    simp only [Dead, Set.mem_ofPred_eq, Set.mem_inter_iff, and_imp]
   rw [e]
   exact (measurableSet_imp (S := {e : StageSeed i k | scaleHat (⟨i, e⟩ : Sample U K R k) = 0} ∩
       {e | slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0}) h1).inter (measurableSet_imp h2)
@@ -217,7 +217,7 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
           predict (⟨i, e⟩ : Sample U K R (k+1)).prev (E.tt k)
             (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y)|}ᶜ := by
     ext e
-    simp only [NoBad, Set.mem_setOf_eq, Set.mem_iInter, Set.mem_compl_iff]
+    simp only [NoBad, Set.mem_ofPred_eq, Set.mem_iInter, Set.mem_compl_iff]
   rw [e]
   exact MeasurableSet.iInter fun m => MeasurableSet.iInter fun hm => MeasurableSet.iInter fun a =>
     MeasurableSet.iInter fun hkm => MeasurableSet.iInter fun hcl => (hA m hm a hkm hcl).compl
@@ -256,7 +256,7 @@ lemma seedLaw_step (i : Region U K R) {Gd Pre : Set (StageSeed i k)} {New : Set 
     (((measurable_initCol _ _) (hGd.inter hPre)).inter hNew).compl
   have h1 := seedLaw_cond i hD (Gd ∩ Pre) (b := b) fun e he => by
     refine le_trans (measure_mono fun z hz => ?_) (hb e he)
-    simp only [Set.mem_setOf_eq, Set.mem_compl_iff, Set.mem_inter_iff, Set.mem_preimage, initCol_snocCol] at hz ⊢
+    simp only [Set.mem_ofPred_eq, Set.mem_compl_iff, Set.mem_inter_iff, Set.mem_preimage, initCol_snocCol] at hz ⊢
     exact fun hn => hz ⟨he, hn⟩
   have h2 : seedLaw i k (Gd ∩ Pre)ᶜ ≤ seedLaw i k Gdᶜ + c := by
     refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans (add_le_add le_rfl hc))
@@ -271,18 +271,18 @@ section Probability
 variable {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
 
 lemma measurableSet_chkSet (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
-    (hEn : ∀ k, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) :
+    (hEn : ∀ k < K, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) :
     ∀ k ≤ K, MeasurableSet (ChkSet i ch thr En k)
   | 0, _ => by simp [ChkSet, Chk]
   | k+1, hk => by
     rw [chkSet_succ]
     exact (measurable_initCol _ _ ((measurableSet_chkSet h htt hEn k (Nat.le_of_succ_le hk)).inter
-      ((hEn k).inter (measurableSet_dead h i hk (htt k hk))))).inter (measurableSet_noBad h i hk (htt k hk))
+      ((hEn k hk).inter (measurableSet_dead h i hk (htt k hk))))).inter (measurableSet_noBad h i hk (htt k hk))
 
 /-- The failure probability of the good event is the sum over steps of the failures of the checks `En`, of the dead
 steps, and of the local sampling events given the earlier good seeds. -/
 theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
-    (hEn : ∀ k, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) {cE cD bN : ℕ → ℝ≥0∞}
+    (hEn : ∀ k < K, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) {cE cD bN : ℕ → ℝ≥0∞}
     (hE : ∀ k < K, seedLaw i k (ChkSet i ch thr En k ∩ {e | ¬ En k (⟨i, e⟩ : Sample U K R k)}) ≤ cE k)
     (hD : ∀ k < K, seedLaw i k (ChkSet i ch thr En k ∩ {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)}) ≤ cD k)
     (hN : ∀ k < K, ∀ e ∈ ChkSet i ch thr En k ∩ PreSet i En E k, stdPi (Width i.val) {z | snocCol (e, z) ∈
@@ -292,7 +292,7 @@ theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
   | k+1, hk => by
     have hkK : k < K := hk
     have hG := measurableSet_chkSet (ch := ch) (thr := thr) i h htt hEn k hkK.le
-    have hP := (hEn k).inter (measurableSet_dead h i hkK (htt k hkK))
+    have hP := (hEn k hkK).inter (measurableSet_dead h i hkK (htt k hkK))
     have hstep := seedLaw_step i hG hP (measurableSet_noBad h i hkK (htt k hkK)) (hN k hkK)
       (c := cE k + cD k) (by
         refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans (add_le_add (hE k hkK) (hD k hkK)))
@@ -392,17 +392,17 @@ theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i :
           slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0)} + seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0} := by
           refine le_trans (measure_mono fun e he => ?_) (measure_union_le _ _)
           by_contra hn
-          simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_not] at hn he
+          simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_not] at hn he
           exact he ⟨fun _ => hn.1, fun ho hz => hn.2⟩
       _ ≤ Q + Q := add_le_add (hG h1) (hF h3)
       _ = 2 * Q := (two_mul Q).symm
   · refine le_trans (measure_mono fun e he => ?_) (le_trans (hG h1) h2)
     by_contra hn
-    simp only [Set.mem_setOf_eq, not_not] at hn he
+    simp only [Set.mem_ofPred_eq, not_not] at hn he
     exact he ⟨fun _ => hn, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
   · refine le_trans (measure_mono fun e he => ?_) (le_trans (hF h3) h2)
     by_contra hn
-    simp only [Set.mem_setOf_eq, not_not] at hn he
+    simp only [Set.mem_ofPred_eq, not_not] at hn he
     exact he ⟨fun hz => (h1 hz).elim, fun ho hz => hn⟩
   · refine le_trans (measure_mono (t := ∅) fun e he => ?_) (by simp)
     exact he ⟨fun hz => (h1 hz).elim, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
