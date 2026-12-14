@@ -16,10 +16,13 @@ from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, co
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
+from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
+from tensor_engine.primitives import of
+from tensor_engine.primitives.linear import limit_backward
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
@@ -482,12 +485,56 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     # sigma[W_h1] reads the layer only through its init forward row; the updates also read its non-forward calls
     assert law in reads["sigma[W_h1]"] and not forward & reads["sigma[W_h1]"]
     for variable in ("mu[W_h1]", "mu[W_out]"):
-        assert forward <= reads[variable] and law not in reads[variable], variable
+        assert forward <= reads[variable], variable
     verdicts = {str(v): verdict for v, verdict in report.verdicts.items()}
     assert "sigma[W_h1]" in verdicts and verdicts["sigma[W_h1]"] == "certified"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit == () and report.limit_why == "b_out: a drawn readout bias"
+
+
+def test_the_cores_backward_route_names_are_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    names = {key: re.search(rf'def {key} : String := "([^"]+)"', source).group(1)
+             for key in ("bwdClaim", "bwdPremise", "lossPremise")}
+    assert names == {"bwdClaim": LINEAR_BACKWARD_RANDOM.name,
+                     "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name,
+                     "lossPremise": assumptions.UNIT_LOSS_GRADIENT.name}
+
+
+@needs_core
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_the_backward_route_replaces_random_backward_independence_at_init_backward_calls(optimizer):
+    backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
+    replacements = {assumptions.GAUSSIAN_INIT_DRAWS.name, assumptions.UNIT_LOSS_GRADIENT.name}
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), optimizer))
+    report, = certificate.check([e])
+    assert report.bwd_limit == ("W_h1", "W_out") and not report.bwd_limit_why
+    reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
+    # every update path crosses the two marked backward calls, and the layer's own backward is the only read left
+    assert reads and all(backward not in premises and replacements <= premises for premises in reads.values())
+    verdicts = {str(v): verdict for v, verdict in report.verdicts.items()}
+    uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
+    assert uncertified == ({"mu[W_in]"} if optimizer is SGD else set())
+    if optimizer is SGD:
+        assert "aligned_update_action rests on update-input alignment, not stated for W_in" in verdicts["mu[W_in]"]
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), optimizer))
+    report, = certificate.check([e])
+    assert report.bwd_limit == () and report.bwd_limit_why == "b_out: a drawn readout bias"
+    assert all(backward in premises for _, premises in report.reads.values())
+
+
+def test_the_backward_route_premises_are_stated_where_the_core_reads_and_never_derived():
+    stated = {assumptions.GAUSSIAN_INIT_DRAWS, assumptions.UNIT_LOSS_GRADIENT}
+    graph = GRAPHS["mlp2_relu"]()
+    reads = {op.param.name: limit_backward(op.param) for op in graph.ops if op.kind == "linear"}
+    assert reads == {"W_in": False, "W_h1": True, "W_out": True}
+    for op in graph.ops:
+        if op.kind == "linear":
+            rule = of(op)
+            assert not stated & set(rule.certificates(op))
+            own = set(rule.own_stated(op))
+            assert (stated <= own) if reads[op.param.name] else not stated & own
 
 
 def test_the_cores_lookup_encodings_are_the_engines():
