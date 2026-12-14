@@ -1161,8 +1161,8 @@ class Traced:
                             branch_reference=tuned, stock=spec.stock)
 
     def kept_init(self) -> dict[str, str]:
-        """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
-        constants are the graph's `zero_init`) or a rescaled module init."""
+        """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (a zero
+        one starts at zero on every gauge, `start_value`) or a rescaled module init."""
         return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
                        "its module init is kept, rescaled (not a zero-mean draw)")
                 for name, (kind, value) in self.base_init.items()
@@ -5310,7 +5310,7 @@ class _Builder:
         self.traced.base_init[name] = law
         self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
         if law[0] == "const":
-            self.g.init_constants[name] = law[1]       # a stream map's gain (`roles.maps_stream`)
+            self.g.init_constants[name] = law[1]       # its start (`Param.init_constant`)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer

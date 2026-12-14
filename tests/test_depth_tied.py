@@ -666,6 +666,8 @@ def test_a_traced_init_law_decides_whether_a_gain_differs_across_blocks(law, dif
     g = Graph()
     if law is not None:
         g.init_laws["gate"] = law
+    if law == "const":
+        g.init_constants["gate"] = 0.5
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     assert differs_at_init(g.gain(x, "gated", dims=(), param_name="gate").producer) == differs
 

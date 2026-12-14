@@ -243,3 +243,37 @@ def test_constant_inits_execute_and_are_read_as_the_module_keeps_them(width):
                 assert init_gain(op, engine.ctx) == pytest.approx(float(kept["alpha"]))
     with pytest.raises(LimitRefusal, match="out.weight: a growing matrix of a traced constant init"):
         LimitModel(traced.graph, derivation, rules, ADAM, base, None, {"width": 4.0})
+
+
+class Mixed(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.b = nn.Linear(width, width, bias=False)
+        self.w = nn.Parameter(torch.full((1,), 0.0))
+
+    def forward(self, x):
+        return torch.lerp(self.a(x), self.b(x), self.w)
+
+
+@pytest.mark.parametrize("gauge", ["mup", "unit"])
+def test_a_zero_constant_mix_weight_executes_at_zero_in_either_gauge(gauge):
+    """A lerp weight's constant 0 (not a `zero_init` op) starts at 0 in the engine's executor as in the module that
+    `Traced.init_` sets up, unit scaling included, and its predicted RMS reads 0."""
+    from tensor_engine.parameterization import UnitInit, factor_branches
+    from tensor_engine.primitives.base import stored_std
+    traced = trace(Mixed, lambda m: (torch.randn(4, m.a.in_features),), (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM, *([UnitInit()] if gauge == "unit" else []))
+    module = Mixed(64)
+    seq_len = 4 if gauge == "unit" else None
+    if gauge == "unit":
+        traced.apply_multipliers(module, rules, {"width": 64}, derivation.factors, branches=factor_branches(derivation),
+                                 derivation=derivation, seq_len=seq_len)
+    traced.init_(module, rules, {"width": 64})
+    engine = traced.engine_model({"width": 64}, rules, derivation, seq_len=seq_len)
+    assert float(module.w) == 0.0
+    assert float(engine.params["w__0"]) == 0.0
+    op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "w")
+    assert stored_std(op, engine.ctx) == 0.0

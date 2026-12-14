@@ -5517,6 +5517,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     n = g.dim("hidden", width=1)
     if law is not None:
         g.init_laws["W"] = law
+    if law == "const":
+        g.init_constants["W"] = 0.0 if zero_init else 0.5
     expected = None if tail is None else Tail(tail, frozenset({n}))
     assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
 

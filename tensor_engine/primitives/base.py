@@ -2507,12 +2507,12 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def start_value(op: Op, ctx) -> float:
-    """A constant-param op's entries per unit init scale: unit scaling's 1, a traced constant (`Param.init_constant`,
-    as `Traced.init_plan` keeps it), a traced draw's std (`base_std`'s override), else 1."""
+    """A constant-param op's entries per unit init scale: a traced constant (`Param.init_constant`, as `Traced.init_plan`
+    keeps it: unit scaling keeps only whether it is zero), a traced draw's std (`base_std`'s override), else 1."""
     p = op.param
-    if ctx.unit:
-        return 1.0
-    return p.init_constant if p.init_law == "const" else ctx.base_std.get(p.name, 1.0)
+    if p.init_law == "const" and (p.init_constant == 0 or not ctx.unit):
+        return p.init_constant
+    return 1.0 if ctx.unit else ctx.base_std.get(p.name, 1.0)
 
 
 def constant_start(op: Op, shape, scale, ctx):
