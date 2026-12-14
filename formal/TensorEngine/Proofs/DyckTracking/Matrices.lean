@@ -10,11 +10,11 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 abbrev Observable (K : ℕ) := Row K × Row 0 → ℝ
 
-def observe (U : Usage C M) (c : C) (f : Observable K) (u : Row K) := f (U.skeleton.mask c u,0)
+def observe (U : Usage C M 0) (c : C) (f : Observable K) (u : Row K) := f (U.skeleton.mask c u,0)
 
 variable (h : Admissible U K) (c : C)
 

@@ -15,7 +15,7 @@ namespace TensorEngine
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_borel_tower_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
     (W : Witness U k r) {R δ : ℝ}, 0 ≤ R → 0 < δ →
     ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
       bounded n R W.tree.derive →
@@ -43,7 +43,7 @@ def vardim_borel_slice_identity : Prop :=
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_tower_window_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
     (W : Witness U k r) {R t : ℝ}, 0 ≤ R → 1 < t →
     ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
       bounded n R W.tree.derive → 2 < W.tree.monomial U n →

@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 /-- The fitted shift and scale of the step from prefix `k`, at relative accuracy `ε` of the size-controlled constant. -/
 structure StepRecord (B : ℝ) (c : ℕ) (ε ρ : ℝ) (t : ℕ) (y : Sample U K R k) : Prop where
