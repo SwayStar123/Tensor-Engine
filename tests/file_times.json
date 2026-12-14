@@ -2412,7 +2412,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:path_change]": [0.7, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:reading_attained]": [6.8, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:require_ray_domain]": [0.1, 1],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:resolve_assumptions]": [0.1, 1],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_fill_derived]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:state]": [17.5, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:state_reads]": [0.7, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:structure_mismatch]": [0.1, 1],
