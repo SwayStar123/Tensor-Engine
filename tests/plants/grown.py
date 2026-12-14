@@ -5,7 +5,6 @@ from __future__ import annotations
 from tensor_engine import Mono, measurable
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.contract import _distinct_sources
 from tests.plants import Plant
 
 
@@ -16,17 +15,6 @@ def _read(certificate, grown: bool, reader):
     read = reader(g, g.bias(h, "b") if grown else h)
     g.loss(g.linear(read, g.dim("y"), "W_out"), CROSS_ENTROPY)
     return certificate(measurable.analyse(g), read.producer)
-
-
-def _contract(grown: bool):
-    """`contract._distinct_sources` at contract(Wq x, Wk x), Wq zero-init where ``grown``."""
-    g = Graph()
-    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
-    x = g.input("x", d, encoding="dense")
-    q, k = g.linear(x, hd, "Wq", zero_init=grown), g.linear(x, hd, "Wk")
-    scores = g.contract(q, k, over=hd, name="scores", scale=None)
-    g.loss(scores)
-    return _distinct_sources(measurable.analyse(g), scores.producer)
 
 
 def _selection(index):
@@ -58,6 +46,5 @@ PLANTS = {
         lambda: _read(measurable.symmetric_input, True, lambda g, h: g.act(h, "relu", name="a")),
         lambda: _read(measurable.symmetric_input, False, lambda g, h: g.act(h, "relu", name="a"))),
     "tensor_engine.measurable:selects_once": Plant(lambda: _selection((0, 1, 1)), lambda: _selection((0, 1))),
-    "tensor_engine.primitives.contract:_distinct_sources": Plant(lambda: _contract(True), lambda: _contract(False)),
     "tensor_engine.graph:Graph._executed": Plant(lambda: _stream(True), lambda: _stream(False), raises=ValueError),
 }

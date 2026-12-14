@@ -484,9 +484,12 @@ formal/TensorEngine/Core/Nest.lean
 formal/TensorEngine/Core/NestApi.lean
 formal/TensorEngine/Core/Netsor.lean
 formal/TensorEngine/Core/NetsorLimit.lean
+formal/TensorEngine/Core/NetsorTrain.lean
+formal/TensorEngine/Core/Overlap.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Pins.lean
+formal/TensorEngine/Core/Product.lean
 formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Queries.lean
@@ -504,11 +507,13 @@ formal/TensorEngine/Core/Sha256.lean
 formal/TensorEngine/Core/Shift.lean
 formal/TensorEngine/Core/SignLog.lean
 formal/TensorEngine/Core/SignLogApi.lean
+formal/TensorEngine/Core/Slices.lean
 formal/TensorEngine/Core/Solver.lean
 formal/TensorEngine/Core/SolverData.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
+formal/TensorEngine/Core/Tape.lean
 formal/TensorEngine/Core/Term.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
@@ -1524,9 +1529,15 @@ formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
+formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
+formal/TensorEngine/Proofs/Core/NetsorTrain.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
+formal/TensorEngine/Proofs/Core/Orthogonal.lean
+formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Pins.lean
+formal/TensorEngine/Proofs/Core/Product.lean
 formal/TensorEngine/Proofs/Core/Program.lean
 formal/TensorEngine/Proofs/Core/ProgramMeasurable.lean
 formal/TensorEngine/Proofs/Core/Protocol.lean
@@ -1547,6 +1558,7 @@ formal/TensorEngine/Proofs/Core/Series.lean
 formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Shift.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
+formal/TensorEngine/Proofs/Core/Slices.lean
 formal/TensorEngine/Proofs/Core/Solver.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
@@ -1571,6 +1583,7 @@ formal/TensorEngine/Proofs/Core/TimeRound.lean
 formal/TensorEngine/Proofs/Core/TimeStep.lean
 formal/TensorEngine/Proofs/Core/TimeTails.lean
 formal/TensorEngine/Proofs/Core/TimeUnits.lean
+formal/TensorEngine/Proofs/Core/Undecided.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/Core/Verdict.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
@@ -3040,6 +3053,8 @@ formal/TensorEngine/Proofs/RuleCheck/GenRulesDelta.lean
 formal/TensorEngine/Proofs/RuleCheck/Graph.lean
 formal/TensorEngine/Proofs/RuleCheck/GrownBridge.lean
 formal/TensorEngine/Proofs/RuleCheck/Homogeneity.lean
+formal/TensorEngine/Proofs/RuleCheck/LangAct.lean
+formal/TensorEngine/Proofs/RuleCheck/LangReads.lean
 formal/TensorEngine/Proofs/RuleCheck/LangSound.lean
 formal/TensorEngine/Proofs/RuleCheck/Link.lean
 formal/TensorEngine/Proofs/RuleCheck/Link2.lean

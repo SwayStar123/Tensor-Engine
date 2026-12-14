@@ -8,6 +8,7 @@ from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
+from ..overlap import Carry, Role
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
@@ -49,6 +50,11 @@ class Add(BaseValue, InitRows, Primitive):
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
+
+    def overlap_carry(self, op, i):
+        # a plain sum: no multiplier, every input of the output's dims
+        plain = not op.has_factor and all(t.dims == op.output.dims for t in op.inputs)
+        return Carry(Role.SUM) if plain else None
 
     builders = ("add",)
 

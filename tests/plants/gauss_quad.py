@@ -47,6 +47,8 @@ def _fresh_grid(scale):
 
 
 def _parities(slot: int):
+    """`parities` of tanh(var), computed afresh."""
+    gauss_quad.parities.__wrapped__.cache_clear()
     return gauss_quad.parities(tuple(_tanh_program(slot).instructions), (1,))
 
 
