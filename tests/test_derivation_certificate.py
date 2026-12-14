@@ -22,7 +22,6 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives import of
-from tensor_engine.primitives.linear import drawn, limit_backward, limit_square
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
@@ -525,10 +524,9 @@ def test_a_known_value_side_parameter_is_no_draw_to_be_independent_of():
 def test_the_cores_limit_route_names_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     names = {key: re.search(rf'def {key} : String := "([^"]+)"', source).group(1)
-             for key in ("limitPremise", "bwdClaim", "bwdPremise", "lossPremise")}
+             for key in ("limitPremise", "bwdClaim", "bwdPremise")}
     assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name, "bwdClaim": LINEAR_BACKWARD_RANDOM.name,
-                     "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name,
-                     "lossPremise": assumptions.UNIT_LOSS_GRADIENT.name}
+                     "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name}
 
 
 def _verdict(report, name: str) -> str:
@@ -577,8 +575,6 @@ def test_the_backward_route_replaces_random_backward_independence_at_init_backwa
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     # W_out's zero-init bias adds nothing at init: both backward calls are marked, so every read sheds `backward`
     assert reads and all(backward not in premises for premises in reads.values())
-    # cross-entropy's seed is attained: the core adds no loss premise at the marked call
-    assert not any(assumptions.UNIT_LOSS_GRADIENT.name in premises for premises in reads.values())
     assert any(assumptions.GAUSSIAN_INIT_DRAWS.name in premises for premises in reads.values())
     uncertified = {str(v) for v, verdict in report.verdicts.items() if verdict != "certified"}
     assert uncertified == ({"mu[W_in]"} if optimizer is SGD else set())
@@ -586,28 +582,32 @@ def test_the_backward_route_replaces_random_backward_independence_at_init_backwa
         assert "update-input alignment, not stated for W_in" in _verdict(report, "mu[W_in]")
 
 
-def _backward_ops(graph) -> set[str]:
-    return {op.output.name for op in graph.ops if limit_backward(graph, op)}
+def _stated_draws(e) -> set[str]:
+    return {certificate.untoken(line.split()[2]) for line in e.text.split("\n")
+            if line.startswith(f"stated {quote(assumptions.GAUSSIAN_INIT_DRAWS.name, safe='')} ")}
 
 
 @needs_core
-@pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias", "mlp2_unitbias"])
-def test_the_core_marks_backward_calls_only_where_the_engine_states_the_init_draws_and_reads_never_derive_them(name):
-    """The `back` field is `limit_backward`'s: the core's backward mask is inside its ops (equal where the program
-    compiles), and the engine states the init draws exactly at the square and `back` ops, never derives them."""
-    graph = GRAPHS[name]()
-    _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM))
+@pytest.mark.parametrize("name, marked, stated", [
+    ("mlp2_relu", {"W_h1", "W_out"}, {"W_h1", "W_out"}),
+    ("mlp3_tanh_nobias", {"W_h1", "W_h2", "W_out"}, {"W_h1", "W_h2", "W_out"}),
+    ("mlp2_unitbias", set(), {"W_h1"})])
+def test_the_core_marks_the_square_layers_and_the_readout_whose_init_draws_the_engine_states(name, marked, stated):
+    """mlp's backward mask is every square layer and the readout; a drawn readout bias refuses the program (and the
+    engine then states the draws at the square layer only)."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
     report, = certificate.check([e])
-    marked, why = report.limit["backward"]
-    back = _backward_ops(graph)
-    assert set(marked) <= back and (set(marked) == back or why)
-    stating = {certificate.untoken(line.split()[2]) for line in e.text.split("\n")
-               if line.startswith(f"stated {quote(assumptions.GAUSSIAN_INIT_DRAWS.name, safe='')} ")}
-    square = {op.output.name for op in graph.ops if op.param is not None and drawn(op.param) and limit_square(op.param)}
-    assert stating == square | back and set(marked) <= stating
-    for op in graph.ops:
-        if op.output.name in back:
-            assert not {assumptions.GAUSSIAN_INIT_DRAWS, assumptions.UNIT_LOSS_GRADIENT} & set(of(op).certificates(op))
+    assert set(report.limit["backward"][0]) == marked
+    assert _stated_draws(e) == stated
+    assert bool(marked) or "a drawn readout bias" in report.limit["backward"][1]
+
+
+@needs_core
+def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_random_backward_independence():
+    report = plants._callable_loss(False)
+    assert report.limit["forward"][0] == report.limit["backward"][0] == ()
+    assert all("loss law callable" in report.limit[p][1] for p in ("forward", "backward"))
+    assert any(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
 def test_the_cores_lookup_encodings_are_the_engines():

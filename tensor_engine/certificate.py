@@ -17,6 +17,7 @@ premise is the core's own table (`Generated/Rests.lean`, per-op premises by fami
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -31,7 +32,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .primitives.linear import drawn, limit_backward, limit_square
+from .primitives.linear import drawn, limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
@@ -108,6 +109,18 @@ def _law(op, zero_params: frozenset[str]) -> str:
     return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
 
 
+def _loss_law(graph, op) -> tuple[str, str]:
+    """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
+    (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
+    class count as more than one class; 0 for a growing one), the core's trusted `lossLaw` / `lossDim` fields."""
+    if not any(t is op.output for t in graph.loss_inputs):
+        return "-", "0"
+    law = graph.objectives[op.output].law
+    width = 0 if any(d.size.powers for d in op.output.dims) else math.prod(
+        2 if d.base_size is None else d.base_size for d in op.output.dims)
+    return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
+
+
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
@@ -149,7 +162,6 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     gradients, live_uses = gradient_reach(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
-    seed_reads = solve.seed_read_params(graph)
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
@@ -169,8 +181,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "osum": "1" if op.output.name in own else "0",
                 "live": "1" if op.output.name in live_uses else "0",
                 "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
-                "back": "1" if limit_backward(graph, op) else "0",
-                "seedread": "1" if op.param is not None and op.param.name in seed_reads else "0"}
+                **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)

@@ -404,10 +404,6 @@ def bwdClaim : String := "linear_backward_random"
 
 def bwdPremise : String := "random backward independence"
 
-/-- The premise a backward call of a master-theorem op also rests on where the loss law is not shown attained: its
-    gradient is nonzero at the zero readout (`Netsor.bwdLimitOps_sound`'s `hℓ0`). -/
-def lossPremise : String := "unit loss gradient per entry"
-
 /-- Whether a pass's master-theorem route replaces (claim, premise): a forward call, the two forward premises; a backward
     call, `bwdPremise` of `bwdClaim`. -/
 def Pass.replaces : Pass → String → String → Bool
@@ -415,11 +411,9 @@ def Pass.replaces : Pass → String → String → Bool
   | .backward, claim, premise => claim == bwdClaim && premise == bwdPremise
   | .change, _, _ => false
 
-/-- What a pass's route puts in its place, once per claim that had a replaced premise: `limitPremise`, and at a backward
-    call of an op the engine says reads a seed not attained by its law (`seedread`), `lossPremise`. -/
-def Pass.adds (g : GOp) : Pass → List String
-  | .forward => [limitPremise]
-  | .backward => limitPremise :: (if Protocol.str g.fields "seedread" "0" == "1" then [lossPremise] else [])
+/-- What a pass's route puts in its place, once per claim that had a replaced premise. -/
+def Pass.adds : Pass → List String
+  | .forward | .backward => [limitPremise]
   | .change => []
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
@@ -437,10 +431,9 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
   let limit := (c.limit pass).mask.getD op false
-  let adds := ((c.ops[op]?).map (Pass.adds · pass)).getD []
   let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && pass.replaces k q
   rests.filter (fun (cl, premise) => !(c.discharged op premise || limit && pass.replaces cl premise)) ++
-    (if limit then swapped.flatMap fun cl => adds.map (cl, ·) else [])
+    (if limit then swapped.flatMap fun cl => pass.adds.map (cl, ·) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/

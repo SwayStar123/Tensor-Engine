@@ -3,8 +3,7 @@
    linear chain of initial columns. Backward: the transposed G-var of a matrix whose backward instruction reads the
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
    result), and the readout's own row `κ · seed`. The checker replaces what the pass replaces there (`restsOn`) by the
-   stated Gaussian init draws (and, backward, the loss gradient where the loss law is not shown attained). Soundness and
-   the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
+   stated Gaussian init draws. Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
 import TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Netsor
@@ -44,15 +43,14 @@ termination_by j
 decreasing_by omega
 
 /-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
-    readout's `κ · seed`, and the engine allows the op there (`back`). -/
+    readout's `κ · seed`. -/
 def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
   match g.ins, g.param with
   | [t], some q =>
-    Protocol.str g.fields "back" "0" == "1" &&
-      match p.rows.find? fun r => r.tensor == t && r.backward with
-      | some ⟨_, _, .g j⟩ => p.bwdOk j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
-      | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
-      | _ => false
+    match p.rows.find? fun r => r.tensor == t && r.backward with
+    | some ⟨_, _, .g j⟩ => p.bwdOk j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
+    | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
+    | _ => false
   | _, _ => false
 
 /-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the

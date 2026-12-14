@@ -170,7 +170,6 @@ namespace TensorEngine.Core.Cert
 #print axioms discharged_iff
 #print axioms withLimit_limit
 #print axioms restsOn_route
-#print axioms restsOn_loss
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -225,7 +224,9 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.bwd_pivot
 #print axioms bwdLimitOps_sound
 #print axioms bwdLimitOps_abc
-#print axioms forwardBias_readout_zero
+#print axioms lossLaw_proved
+#print axioms compile_lossLaw
+#print axioms Model.Proved.loss
 #print axioms Model.CrossEntropy.continuous
 #print axioms Model.CrossEntropy.hℓ0
 #print axioms Model.TracedValue.continuous

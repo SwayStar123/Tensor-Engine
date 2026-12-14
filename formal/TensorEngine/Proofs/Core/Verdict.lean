@@ -29,14 +29,15 @@ theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (
         ¬(c.discharged op premise = true ∨ (c.limit pass).mask.getD op false = true ∧ pass.replaces claim premise = true)) ∨
       ((c.limit pass).mask.getD op false = true ∧ claim ∈ claims ∧
         (∃ q, (claim, q) ∈ claimRests c op claims ∧ pass.replaces claim q = true) ∧
-        ∃ g, c.ops[op]? = some g ∧ premise ∈ pass.adds g) := by
+        premise ∈ pass.adds) := by
   simp only [restsOn, List.mem_append, List.mem_filter]
   generalize c.discharged op premise = d
   generalize (c.limit pass).mask.getD op false = l
-  cases d <;> cases l <;> simp [List.mem_flatMap, List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff]
-  all_goals (cases hg : c.ops[op]? <;> simp [and_assoc])
+  cases d <;> cases l <;> simp [List.mem_flatMap, List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff,
+    and_assoc]
 
-/-- A pass's limit mask is `limitOps`, and empty for a change call. -/
+/-- An op in a pass's mask of the answered certificate is marked by `limitOps` (the mask also drops, forward, the ops
+    the core shows independent). -/
 theorem withLimit_limit {c : Cert} {op : Nat} {pass : Pass}
     (h : ((Netsor.withLimit c).limit pass).mask.getD op false = true) : (Netsor.limitOps c pass)[op]? = some true := by
   simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
@@ -61,26 +62,10 @@ theorem restsOn_route {c : Cert} {op : Nat} {pass : Pass} {claims : List String}
     (hn : (claim, premise) ∉ claimRests (ready c) op claims) :
     (Netsor.limitOps c pass)[op]? = some true ∧ claim ∈ claims ∧
       (∃ q, (claim, q) ∈ claimRests c op claims ∧ pass.replaces claim q = true) ∧
-      ∃ g, c.ops[op]? = some g ∧ premise ∈ pass.adds g := by
-  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hl, hcl, hq, g, hg, hp⟩
+      premise ∈ pass.adds := by
+  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hl, hcl, hq, hp⟩
   · exact absurd h1 hn
-  · exact ⟨withLimit_limit hl, hcl, hq, g, hg, hp⟩
-
-/-- A `lossPremise` the answered certificate's `restsOn` adds is at a backward call of a backward master-theorem op the
-    engine says reads a seed not attained by its law, where `bwdPremise` was read. -/
-theorem restsOn_loss {c : Cert} {op : Nat} {pass : Pass} {claims : List String} {claim : String}
-    (h : (claim, lossPremise) ∈ restsOn (ready c) op pass claims)
-    (hn : (claim, lossPremise) ∉ claimRests (ready c) op claims) :
-    pass = .backward ∧ claim = bwdClaim ∧ (Netsor.limitOps c .backward)[op]? = some true ∧
-      (bwdClaim, bwdPremise) ∈ claimRests c op claims ∧ ∃ g, c.ops[op]? = some g ∧
-        Protocol.str g.fields "seedread" "0" = "1" := by
-  obtain ⟨hl, hcl, ⟨q, hq, hr⟩, g, hg, hp⟩ := restsOn_route h hn
-  cases pass <;> simp [Pass.adds, limitPremise, lossPremise] at hp hr
-  · simp only [Pass.replaces, Bool.and_eq_true, beq_iff_eq] at hr
-    refine ⟨rfl, hr.1 ▸ rfl, hl, ?_, g, hg, ?_⟩
-    · exact hr.1 ▸ hr.2 ▸ hq
-    · simpa using hp
-
+  · exact ⟨withLimit_limit hl, hcl, hq, hp⟩
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)

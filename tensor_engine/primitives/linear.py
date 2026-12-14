@@ -315,6 +315,13 @@ class MatrixUse(Primitive):
         forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
         return self.assumes + forward + undrawn + update + rows
 
+    def graph_stated(self, op, graph):
+        """The init draws of a readout feeding the loss through zero-law biases only, where it is not square."""
+        p = op.param
+        readout = len(p.in_dims) == 1 and not p.group_dims and not any(d.size.powers for d in p.out_dims)
+        return (GAUSSIAN_INIT_DRAWS,) if drawn(p) and not limit_square(p) and readout and not provenance.zero_at_init(
+            p) and _loss_through_zero_biases(graph, op.output) else ()
+
     def certificates(self, op):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
 
@@ -962,20 +969,11 @@ def limit_square(p) -> bool:
     return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
-def _reaches_loss(graph, t) -> bool:
-    """Whether ``t`` is a loss input or only a zero-init bias away from one (a bias adding zero at init)."""
+def _loss_through_zero_biases(graph, t) -> bool:
+    """Whether ``t`` is a loss input or reaches one through biases that are zero at init."""
     return any(u is t for u in graph.loss_inputs) or any(
-        b.kind == "bias" and b.inputs[0] is t and any(u is b.output for u in graph.loss_inputs)
-        and provenance.zero_at_init(b.param) for b in graph.ops)
-
-
-def limit_backward(graph, op) -> bool:
-    """Whether the checker may read ``op``'s init backward call through the master theorem (`Core/NetsorLimit.lean`'s
-    `back` field, which also states its init draws there): a drawn square matrix, or a drawn readout (one ungrouped
-    fan-in dim, an output that does not grow) whose output reaches the loss through no more than a zero-init bias."""
-    p = op.param
-    return p is not None and drawn(p) and (limit_square(p) or len(p.in_dims) == 1 and not p.group_dims and not any(
-        d.size.powers for d in p.out_dims) and _reaches_loss(graph, op.output))
+        b.kind == "bias" and b.inputs[0] is t and provenance.zero_at_init(b.param)
+        and _loss_through_zero_biases(graph, b.output) for b in graph.ops)
 
 
 def _gain(op) -> float | None:

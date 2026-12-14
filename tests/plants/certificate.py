@@ -9,12 +9,12 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
-from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, GradientScale
+from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import CROSS_ENTROPY, MSE
+from tensor_engine.objectives import MSE, Objective
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
@@ -336,24 +336,33 @@ def _forward_dropped(of):
     return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
 
 
-LOSS = UNIT_LOSS_GRADIENT.name      # the backward route adds it at a marked op whose seed is read
-
-
 @cache
-def _backward_emitted() -> certificate.Emitted:
-    """mlp's certificate, its op lines reading the seed (`seedread=1`) as the engine does for a law not attained."""
-    e = certificate.emit(lambda: derive_for(M.mlp(2), ADAM))[1][0]
-    lines = [line.replace("seedread=0", "seedread=1") if line.startswith("op ") else line
-             for line in e.text.split("\n")]
-    return replace(e, text="\n".join(lines))
+def _callable_emitted() -> certificate.Emitted:
+    """mlp(2) under a supplied (L2) loss law: no proved continuity or nonzero gradient at the zero readout."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.input("x", g.dim("in"))
+    for i in range(2):
+        h = g.act(g.bias(g.linear(h, n, "W_in" if i == 0 else f"W_h{i}"), f"b{i}", zero_init=True), "relu", f"h{i}")
+    y = g.bias(g.linear(h, g.dim("out"), "W_out"), "b_out", zero_init=True)
+    g.loss(y, Objective(lambda y, targets: y, "sum", "mean", "mean"))
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
 
 
-def _loss_dropped(stated: bool):
-    """The backward route's certificate, strictly checked, with `LOSS` stated (when ``stated``)."""
-    e = _backward_emitted()
-    lines = e.text.split("\n") + [f"stated {quote(LOSS, safe='')}"] * stated
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
+def _callable_loss(forged: bool) -> certificate.Report:
+    """The certificate checked as emitted (the law refused), or with the law's name forged to cross-entropy (the core's
+    law check bypassed)."""
+    e = _callable_emitted()
+    text = e.text.replace("lossLaw=callable", "lossLaw=cross_entropy") if forged else e.text
+    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
+    return certificate.check([replace(e, text=text, bound_digest=bound)])[0]
+
+
+RANDOM_BACKWARD = RANDOM_BACKWARD_INDEPENDENCE.name
+
+
+def _drops_random_backward(report) -> bool:
+    return any(RANDOM_BACKWARD not in premises for _, premises in report.reads.values())
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -806,11 +815,10 @@ PLANTS = {
         # ... and rests on the stated noncancellation of the change terms
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
-        # the backward route rests on the loss gradient premise at an op whose seed is read: unstated, the edge into the
-        # marked call is not attained (the core refuses the premise there, the update is read as unattained)
-        Plant(lambda: _loss_dropped(False), lambda: _loss_dropped(True),
-              fired=_uncertified("sigma[W_in]", "update as attained, decided by the engine"),
-              silent=_certified("sigma[W_in]"), core=True),
+        # the master-theorem routes rest on a loss law with proved continuity and a nonzero gradient at zero: a supplied
+        # law is refused (the reads keep their premises), forged to cross-entropy it drops them
+        Plant(lambda: _callable_loss(True), lambda: _callable_loss(False), fired=_drops_random_backward,
+              silent=lambda r: not _drops_random_backward(r), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
