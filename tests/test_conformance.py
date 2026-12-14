@@ -944,7 +944,8 @@ def test_transformer_width_head_change_is_seen():
         runs.append(_transformer_width(opt, "gaussian"))
         if not stale(runs, HEAD, TRANSFORMER_SIZES):
             break
-    assert stale(runs, HEAD, TRANSFORMER_SIZES) == []
+    else:
+        pytest.fail(f"unseen in every run: {stale(runs, HEAD, TRANSFORMER_SIZES)}")
 
 
 @pytest.mark.parametrize("batch", [4, 16])
