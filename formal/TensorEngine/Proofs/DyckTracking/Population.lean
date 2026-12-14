@@ -27,6 +27,19 @@ structure Population (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ)
   steins : ∀ j < k, ∀ t, U.Opp t j → SteinBound U N ρ j t
   steps : ∀ j < k, BoundedStep U N ρ j
 
+/-- The square root of a nonnegative controlled constant is controlled. -/
+lemma Ctl.sqrt (h1 : ∀ i, 1 ≤ ρ i) {q : ι → ℝ} (hq : Ctl ρ q) (hn : ∀ i, 0 ≤ q i) : Ctl ρ fun i => √(q i) :=
+  ((Ctl.const ρ 1).add h1 hq).mono fun i => by
+    rw [abs_of_nonneg (sqrt_nonneg _), abs_of_nonneg (by have := hn i; positivity)]
+    nlinarith [sq_sqrt (hn i), sq_nonneg (√(q i) - 1)]
+
+/-- The inverse square root of the pivot floor is controlled by the size. -/
+lemma ctl_inv_sqrt_pivotFloor {k : ℕ} (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+    Ctl ρ fun i => (√(pivotFloor U k (N i)))⁻¹ :=
+  (Ctl.size ρ fun i => zero_le_one.trans (h1 i)).mono fun i => by
+    rw [abs_of_nonneg (inv_nonneg.mpr (sqrt_nonneg _)), abs_of_nonneg (zero_le_one.trans (h1 i))]
+    exact inv_sqrt_pivotFloor_le_size.trans (hρ i)
+
 variable (h : Admissible U K)
 include h
 
@@ -55,14 +68,8 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
       funext u
       rw [h.return_mean (N i) hk ht', zero_stein h hk ht' (N i) hi, zero_mul]
       rfl
-  have hS : Ctl ρ fun i => √(pivot U (N i) k) := ((Ctl.const ρ 1).add h1 hpc).mono fun i => by
-    have := hp0 i
-    rw [abs_of_nonneg (sqrt_nonneg _), abs_of_nonneg (by positivity)]
-    nlinarith [sq_sqrt this, sq_nonneg (√(pivot U (N i) k) - 1)]
-  have hl : Ctl ρ fun i => (√(pivotFloor U (k+1) (N i)))⁻¹ := (Ctl.size ρ fun i => zero_le_one.trans (h1 i)).mono
-    fun i => by
-      rw [abs_of_nonneg (inv_nonneg.mpr (sqrt_nonneg _)), abs_of_nonneg (zero_le_one.trans (h1 i))]
-      exact inv_sqrt_pivotFloor_le_size.trans (hρ i)
+  have hS := Ctl.sqrt h1 hpc fun i => hp0 i
+  have hl := ctl_inv_sqrt_pivotFloor (U := U) (k := k+1) h1 hρ
   refine ⟨d, V, fun i => √(pivotFloor U (k+1) (N i)), fun i => √(pivot U (N i) k), hV, hS, hl,
     fun he i u a x => by simp [popMean, congrFun (h.first_mean (N i) hk he) u],
     ⟨fun i => (ho i).toPOsc fun _ => rfl, hd1, fun i => sqrt_pos.mpr pivotFloor_pos, fun i => sqrt_nonneg _,
