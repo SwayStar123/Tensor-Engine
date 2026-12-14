@@ -80,9 +80,24 @@ def dropParts (rt : Routing) (gone : List String) (lets : List (String × List S
     .cons (if allGone gone (routeTo (partTarget init grown toInit toGrown i) (directRoutes rt lets e)) then .none else e)
       (dropParts rt gone lets init grown toInit toGrown (i + 1) rest)
 
+/-- A claim read with arguments, its terms dropped whose roles, times each of `mult` (the roles of what it is
+    multiplied by), are all in `gone`: the claim restricted to its kept terms, which are the rest of its value's
+    summands (trusted, unproved, as `dropOver`'s). Through a `sum`, each side multiplied by the other's roles. -/
+def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List String)
+    (lets : List (String × List String)) (mult : List String) : Expr → Expr
+  | .claim c args present =>
+    let slots := claimSlots c (argRoutes rt lets args) present
+    let gone? := fun i => (slots.filter (·.1 == i)).any fun (_, rs) =>
+      allGone gone (rs.flatMap fun x => mult.map (joinRoles x))
+    .claim { c with terms := (c.terms.zipIdx.filter fun (_, i) => !gone? i).map (·.1) } args present
+  | .sum a b =>
+    let cross := fun (e : Expr) => (directRoutes rt lets e).flatMap fun x => mult.map (joinRoles x)
+    .sum (a.dropSlots rt gone lets (cross b)) (b.dropSlots rt gone lets (cross a))
+  | e => e
+
 /-- `e` with each part whose routes are all in `gone` (`Routing.gains`: the roles the attainment table names) dropped,
     through the positions where the rule's result is the sum of its terms (the result, a `let` body, a `cat`, an
-    acting rule's parts, an emission ahead of it): a lower replay of a change reads what is left, where the
+    acting rule's parts, an emission ahead of it; a claim's terms in a `sum`, `Expr.dropSlots`): a lower replay of a change reads what is left, where the
     dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
 def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String) :
     List (String × List String) → Expr → Expr
@@ -96,6 +111,8 @@ def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String)
   | lets, .acting parts init grown dec =>
     let (toInit, toGrown) := actingRoutes rt.channel dec
     .acting (dropParts rt gone lets init grown toInit toGrown 0 parts) init grown dec
+  | lets, e@(.sum ..) => e.dropSlots rt gone lets ["1"]
+  | lets, e@(.claim ..) => e.dropSlots rt gone lets ["1"]
   | _, e => e
 
 /-- Every route of `e` is known and none is in `gone`. -/

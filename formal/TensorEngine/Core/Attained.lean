@@ -187,6 +187,15 @@ def joinRoles (x y : String) : String :=
   let atoms := ((x.splitOn "+") ++ (y.splitOn "+")).filter (· != "1")
   if atoms.isEmpty then "1" else "+".intercalate (atoms.mergeSort fun a b => !(b < a))
 
+/-- The present terms of a claim read with arguments whose roles are `args` (an argument with none is left out, as
+    `Rules.combinations` leaves out one without terms), each with its index and roles: the product of its inputs'
+    arguments' roles. A term of an absent argument is not there; one read without `present` is unknown (`?`). -/
+def claimSlots (c : Claim) (args : List (String × List String)) (present : Bool) : List (Nat × List String) :=
+  c.terms.zipIdx.filterMap fun (term, i) =>
+    let rs := term.map fun (n, _) => (args.find? (·.1 == n)).bind fun (_, r) => if r.isEmpty then none else some r
+    if rs.any Option.isNone then (if present then none else some (i, ["?"]))
+    else some (i, rs.filterMap id |>.foldl (fun acc r => acc.flatMap fun x => r.map (joinRoles x)) ["1"])
+
 /-- The channel `actOn` sends part `i` of an acting rule to. -/
 def partTarget (init grown : List Nat) (toInit toGrown : Option String) (i : Nat) : Option String :=
   if init.contains i then toInit else if grown.contains i then toGrown else Option.none
@@ -196,8 +205,9 @@ def routeTo (to : Option String) (rs : List String) : List String := rs.map ((to
 
 mutual
 /-- Possible claim-free returns, an emission's or acting part's with the channel it reaches. Only a claim or gain at the
-    root of a term covers that term: a claim buried in an unrecognised expression cannot rule out a direct route. The
-    change of an operand with none is absent (no route). -/
+    root of a term covers that term: a claim buried in an unrecognised expression cannot rule out a direct route. A
+    claim read with arguments is the sum of its present terms (`claimSlots`). The change of an operand with none is
+    absent (no route). -/
 def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr → List String
   | .input i => ["x" ++ (operandNames rt.g).getD i (toString i)]
   | .change i => if rt.unchanged.contains i then [] else ["dx" ++ (operandNames rt.g).getD i (toString i)]
@@ -220,12 +230,17 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .sum a b => (directRoutes rt lets a).flatMap fun x => (directRoutes rt lets b).map (joinRoles x)
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
-  | .claim _ args _ => if !rt.gains then [] else match args with
+  | .claim c args present => if !rt.gains then [] else match args with
     | .nil => ["1"]
-    | _ => ["?"]
+    | _ => (claimSlots c (argRoutes rt lets args) present).flatMap (·.2)
   | .effectiveCount .. | .updateGains .. | .sumGains .. | .propagationGain .. => if rt.gains then ["gain"] else []
   | .actingClaim .. => if rt.gains then ["?"] else []
   | _ => ["?"]
+
+/-- Each argument's routes. -/
+def argRoutes (rt : Routing) (lets : List (String × List String)) : Args → List (String × List String)
+  | .nil => []
+  | .cons n e rest => (n, directRoutes rt lets e) :: argRoutes rt lets rest
 
 /-- The routes of an acting rule's parts, from index `i`: each part's in the channel `actOn` sends it to. -/
 def directParts (rt : Routing) (lets : List (String × List String)) (init grown : List Nat)
