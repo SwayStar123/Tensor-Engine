@@ -68,3 +68,67 @@ theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : 
           mul_le_mul' le_rfl (mul_le_mul' le_rfl (sum_le_sum fun j hj => hstepOk j ((mem_range.mp hj).trans hk)))
       _ = _ := by rw [mul_assoc]
   exact ((rec_bound K).choose_spec β q δ hq1 hδ1).1 K le_rfl
+
+/-- The probability bound of `local_floor_energy` for a test of growth `A`, degree `q`, fitted shift and scale bounds
+`a`, `S`, feature growth `V` and empirical energy bound `Eg`, at floor `η √(mL / width)` and moment order `s`. -/
+def floorBound (p s mL : ℕ) (η A a V S Eg : ℝ) (q : ℕ) : ℝ≥0∞ :=
+  ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) + tailCost p * (rawMoment A a V S q (4*s+4) * Eg) / η^2) / mL^s)
+
+/-- The row scales of a step are at most its fitted scale. -/
+lemma rowScale_le {x : Sample U K R k} {t : ℕ} {S : ℝ} (hS : scaleHat x ≤ S)
+    (j : Fin (width x.i (U.skeleton.outputClass k))) : 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S := by
+  have h0 := proj_nonneg x t j
+  have hy : √(1 - proj x t j j) ≤ 1 := sqrt_le_one.mpr (by linarith)
+  refine ⟨mul_nonneg (sqrt_nonneg _) (sqrt_nonneg _), (mul_le_of_le_one_right (sqrt_nonneg _) hy).trans hS⟩
+
+/-- The local sampling events of the later chains reading the class of step `k` fail, given a good prefix with its
+checks, with probability at most the sum of their floor bounds. -/
+theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K)
+    {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
+    {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) u| ≤ V * (1 + ‖u‖)^dk)
+    (s : ℕ → Fin 4 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → Fin 4 → ℝ) (hη : ∀ m a, 0 < η m a)
+    (hthr : ∀ m a, thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 4 → ℝ)
+    (hE : ∀ m : Fin K, ∀ a, k < m.val → testClass U m a = U.skeleton.outputClass k →
+      emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
+        (energy U (U.skeleton.outputClass k) ((4 * s m a + 4) * dk * (ch.pkg m m.2).r a (k+1))) ≤ Eg m a)
+    (hr : Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k))
+    (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
+    stdPi (Width i.val) {z | snocCol (e, z) ∈
+        {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
+      ∑ m : Fin K, ∑ a : Fin 4, if k < m.val ∧ testClass U m a = U.skeleton.outputClass k then
+        floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a)
+          (E.B k * E.ρ i.val ^ E.c k) V (E.B k * E.ρ i.val ^ E.c k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
+  obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr hl
+  set T : Fin K → Fin 4 → Set (Row (Width i.val)) := fun m a =>
+    if k < m.val ∧ testClass U m a = U.skeleton.outputClass k then
+      {z | thr m a k ≤ ⨆ y : {y : Param p // inside y}, |emp (push (⟨i, e⟩ : Sample U K R k) z)
+          (U.skeleton.outputClass k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y) -
+        predict (⟨i, e⟩ : Sample U K R k) (E.tt k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y)|} else ∅ with hT
+  have hsub : {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ⊆
+      ⋃ m, ⋃ a, T m a := by
+    intro z hz
+    simp only [Set.mem_ofPred_eq, Set.mem_compl_iff, NoBad, not_forall, not_not] at hz
+    obtain ⟨m, hm, a, hkm, hcl, hge⟩ := hz
+    simp only [Set.mem_iUnion]
+    refine ⟨⟨m, hm⟩, a, ?_⟩
+    have hcond : k < m ∧ testClass U m a = U.skeleton.outputClass k := ⟨hkm, hcl⟩
+    have e1 : (⟨i, snocCol (e, z)⟩ : Sample U K R (k+1)).prev = ⟨i, e⟩ := by
+      simp only [Sample.prev, initCol_snocCol]
+    rw [e1] at hge
+    simp only [hT, hcond, and_self, ite_true, Set.mem_ofPred_eq]
+    exact hge
+  refine (measure_mono hsub).trans ((measure_iUnion_fintype_le _ _).trans (sum_le_sum fun m _ => ?_))
+  refine (measure_iUnion_fintype_le _ _).trans (sum_le_sum fun a _ => ?_)
+  by_cases hcond : k < m.val ∧ testClass U m a = U.skeleton.outputClass k
+  · simp only [hT, hcond, and_self, ite_true]
+    have hF := (ch.pkg m m.2).posc a i.val (k+1) hcond.1
+    have hR : ∀ a' y, inside y → Reads U (U.skeleton.outputClass k) fun u => (ch.pkg m m.2).G a i.val (k+1) u a' y :=
+      fun a' y hy => hcond.2 ▸ (ch.pkg m m.2).reads a i.val (k+1) hcond.1 a' y hy
+    have H := local_floor_energy (htt k hk) h hk (x := (⟨i, e⟩ : Sample U K R k)) hF hR hlev hmL (hη m a) hdk hV hv
+      hstep.slope_ctl (rowScale_le hstep.scale_ctl) (hE m a hcond.1 hcond.2)
+    rw [hthr m a]
+    exact H
+  · simp [hT, hcond]
+
+end TensorEngine.DyckTracking
