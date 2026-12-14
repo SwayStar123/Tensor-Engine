@@ -47,6 +47,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
+      - Tied A·(B·Bᵀ)·Aᵀ with a +1 offset (`tests/test_tp_transpose_reuse.py`, red since c7b12f13): A ships init
+        n^-1, correct n^-1/2 (width-flat Monte Carlo). `linear` has no `own_gains`, so A's own row through Bt
+        falls back to the coherent upper bound n·σ; its true size is n·σ² (c7b12f13's Z-dot mean f·s²·h).
+        Without the offset, B ships n^-3/4 (correct n^-1/2, unconfirmed).
+      - sigmoid / silu / tanh kernel at input RMS 1e-4, and sigmoid at RMS 0.51, rho 0.9996 (`tests/test_min_width.py`,
+        red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
+        `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
+        constants; the certified moment must resolve them, or the test restates its accuracy claim.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -497,11 +505,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
     `claims.core.regimes_read`). Extra premises are sound, a missing one a bug. Known over-carries (sound, imprecise;
     `tests/test_primitives.py` `OVER_CARRIES`, which fails when one goes):
+    - kink flag: no init law crosses a zero-init summand (position table), so `onset._singular_kinks` states
+      `INIT_KINK_DENSITY` on every param.
     - eps edge: a step sized by eps alone reads its gradient's premises; only a shrinking change, a Θ claim's lower
       side. The attention and contraction gradient regimes reach the value path and the parameters after attention.
     - change-row crossing: a rule reads every premise on a change row it crosses, its own term's or not (V reads R's
       tested-use premise). Next: change rules log their regimes per operand term.
     - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
+    - gradient-row logs (b242e7f327): at training scale `rests_on` lets each gradient row read its consumers' input
+      changes, so a regime logged on a carrier's gradient row reaches every parameter whose gradient or change reads
+      that carrier's step (readouts, parallel branches). Whether those reads depend on it at leading order is not
+      derived: sound, possibly imprecise.
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
       contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
       norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.

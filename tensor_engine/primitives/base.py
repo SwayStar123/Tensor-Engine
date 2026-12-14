@@ -2966,10 +2966,26 @@ def key_axis(t) -> bool | None:
     return found[t]
 
 
+_PAIRWISE: contextvars.ContextVar = contextvars.ContextVar("laid_out_pairwise", default=None)
+
+
 def laid_out_pairwise(t) -> bool:
     """Whether ``t`` is laid out (batch, queries, keys, ...): a contraction's output through ops keeping its key axis
     where so laid out (`Primitive.pairwise_key_inputs`), each reading it at its own positions or a selection or part
     of them, however it reads the keys (`index_map`; an integer pick or a permute changes which axis is which)."""
+    memo = _PAIRWISE.get()
+    if memo is None:        # the walk's `index_map`s ask again of tensors upstream: once each per outer call
+        token = _PAIRWISE.set(memo := {})
+        try:
+            return laid_out_pairwise(t)
+        finally:
+            _PAIRWISE.reset(token)
+    if id(t) not in memo:
+        memo[id(t)] = (t, _laid_out_pairwise(t))      # ``t`` kept alive with its id
+    return memo[id(t)][1]
+
+
+def _laid_out_pairwise(t) -> bool:
     from . import of
     seen, stack = set(), [t]
     while stack:
