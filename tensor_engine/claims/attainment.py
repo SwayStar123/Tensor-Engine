@@ -210,6 +210,7 @@ class Unattained:
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
         self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading, False)
+        self._gaps: dict[tuple, frozenset[str]] = {}       # `gaps`, per (op, direction, claims, absent changes)
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
@@ -251,6 +252,30 @@ class Unattained:
         if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph):
             return frozenset(claim.term_indices or range(len(claim.terms)))
         return frozenset(key.index for key in self.upper(claim, op, direction))
+
+    def gaps(self, op: Op, direction: str, claims: frozenset[str], absent: frozenset[str]) -> frozenset[str]:
+        """The roles (slot included, variant left out) of ``claims``' readings at op that no attained entry covers in
+        some variant of op's function, as the core's `unattainedRoles`; a role reading an ``absent`` operand's change
+        names no term."""
+        key = (id(op), direction, claims, absent)
+        if key not in self._gaps:
+            head = role_prefix(op).partition(" (")[0].removesuffix(": ")
+            gone = {f"dx{n}" for n in absent}
+            listed, reached = set(), set()
+            for (kind, d, claim, _), rows in self.rows.items():
+                if (kind, d) != (op.kind, direction) or claim not in claims:
+                    continue
+                for entry, value in rows:
+                    variant, role = entry.role.split(": ", 1) if head else ("", entry.role)
+                    symbols = {m[0].rpartition("*")[2]
+                               for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])) if m}
+                    if variant.partition(" (")[0] != head or not _names_operands(op, role) or symbols & gone:
+                        continue
+                    listed.add((claim, variant, role))
+                    if gated(entry, value, lambda: self.structure().met(op))[0] != "upper_only":
+                        reached.add((claim, variant, role))
+            self._gaps[key] = frozenset(role for _, _, role in listed - reached)
+        return self._gaps[key]
 
 
 class InitStructure:

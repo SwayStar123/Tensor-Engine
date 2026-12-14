@@ -621,6 +621,29 @@ def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
 
 
 @needs_core
+def test_an_attained_change_rereads_no_role_without_an_attained_row():
+    """An identity mlp's hidden changes are attained, so Adam's next layers act on attained changes: the engine's
+    attained re-run drops the grown part's and the init weight's action on them (roles no attained row covers, as the
+    core's lower replay does), so every row it emits has a replayed term, and keeps their own updates' action."""
+    d, (e,) = certificate.emit(lambda: derive_for(M.mlp(act="identity"), ADAM))
+    report, = certificate.check([e], certificate.DECIDED)
+    assert not plants._w_h1_unreplayed(report, lambda: e, ("W_h1", "W_out")), report.rejected
+    assert set(report.verdicts.values()) == {"certified"}
+    # the own updates' actions stay attained
+    outputs = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name in ("W_h1", "W_out")]
+    assert len(outputs) == 2 and all(d.attained_delta[t] is not None for t in outputs), d.attained_delta
+
+
+def test_an_emitted_change_term_is_read_by_its_own_role():
+    """An expert layer's own update reaches its local channel through an emission whose role, slot included, is
+    attained (`emit local: ...`, sign_update_coherence), while the same term's slot-free role is a gap
+    (routed_effective_positions bounds it from above only): the attained re-run keeps the emitted term."""
+    d = derive_for(GRAPHS["moe"](), ADAM)
+    down, = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == "W_down"]
+    assert d.attained_delta[down] is not None
+
+
+@needs_core
 @pytest.mark.parametrize("encoding", [ONE_HOT, DENSE])
 def test_a_sign_update_on_an_unchanged_or_a_changed_input_is_attained(encoding):
     """The own update dW x is attained under the stated conditional Gaussian coherence (one-hot or dense input), so the
