@@ -91,7 +91,7 @@ def test_inconsistent_reductions_are_rejected():
     layout = _layout(graph, x)
     for axes, executed, message in (((2,), (3,), "of rank 3"), ((2,), (-1,), "of rank 3"),
                                     ((0, 1), (1, 1), "do not match"), ((0, 1), (0,), "do not match")):
-        with pytest.raises(ValueError, match=f"norm: executed axes.*{message}"):
+        with pytest.raises(ValueError, match=f"reduction axes.*{message}"):
             _reduce(graph, layout, axes, executed)
     with pytest.raises(ValueError, match="norm: reduction extents.*neither feature dims nor counts"):
         Reduction.of(graph, (3,), "norm", ((1,), 3))
@@ -109,6 +109,7 @@ def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", Count(Mono.of(tokens=1), ("input", "x", 1)), Count(Mono.of(width=1), ("input", "x", 2)), feature)
+    x.layout = layout
     ys = [graph.norm(x, f"axis{axis}", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (axis,)))
           for axis in (1, 2)]
     engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
@@ -167,6 +168,7 @@ def test_l2_executed_axes_follow_the_execution_layout():
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", graph.seq, Count(Mono(), 5), feature)
+    x.layout = ("batch", Count(Mono(), 5), feature, graph.seq)       # as stored
     y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (1,), executed=(3,)))
     assert y.producer.attrs["over"].size == Mono.of(height=1)
     assert y.producer.attrs["over"].axes == (3,)
@@ -273,6 +275,7 @@ def test_grouped_reduction_executes_group_norm(gain, channels_first):
     channels = graph.dim("channels", width=1)
     x = graph.input("x", channels, encoding="dense")
     axes = (1, 2) if channels_first else (2, 1)         # the channels, then the positions
+    x.layout = ("batch", channels, graph.seq) if channels_first else ("batch", graph.seq, channels)
     over = Reduction.of(graph, (channels, Count(graph.seq)), "norm", (axes, 3), groups=2)
     y = graph.norm(x, "norm", gain=gain, kind="layer", eps=1e-5, over=over)
     if channels_first:

@@ -793,7 +793,9 @@ def _own_forward(kind: str, attribute: bool):
 def _norm_over(**options):
     g = Graph()
     d = g.dim("d", width=1)
-    y = g.norm(g.input("x", (d,), encoding="dense"), "ln", over=Reduction.of(g, (d,), "ln", **options))
+    x = g.input("x", (d,), encoding="dense")
+    x.layout = None
+    y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", **options))
     g.loss(y)
     return _not_feature_statistics(y.producer)
 
@@ -801,7 +803,9 @@ def _norm_over(**options):
 def _executed_axes():
     g = Graph()
     d = g.dim("d", width=1)
-    y = g.norm(g.input("x", (d,), encoding="dense"), "ln", over=Reduction.of(g, (d,), "ln", executed=((0,), 1)))
+    x = g.input("x", (d,), encoding="dense")
+    x.layout = None
+    y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", executed=((2,), 3)))
     g.loss(y)
     return _not_feature_statistics(y.producer)
 
