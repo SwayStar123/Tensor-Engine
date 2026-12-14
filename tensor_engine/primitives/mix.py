@@ -616,7 +616,7 @@ class Mix(BaseValue, Primitive):
         pairs = [k for k in range(lead) if w_shape[k] == 1 and v_shape[k] > 1]
         if any(values.axes[k].role == "feat" for k in pairs):
             raise FrontendError(f"{node.name}: mix weights broadcast over a feature axis of the values")
-        keys = builder.g.seq if pairs else None
+        keys = builder.g.counts.seq if pairs else None
         if pairs:
             kept = [k for k in range(len(weights.axes)) if k not in pairs]
             tensor = builder.g.reshape(weights.tensor, builder.feat_dims([weights.axes[k] for k in kept]),

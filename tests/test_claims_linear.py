@@ -245,7 +245,7 @@ def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
     y = graph.linear(x, one, "reread", shared=w.producer.param.name, parameter_transpose=True)
     graph.loss(y)
     for tensor in (w, total, copied, x, y):
-        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+        assert tensor.physical_layout == ("batch", graph.counts.seq, *tensor.dims)
     reading = next(c for c in provenance.init_coherence(graph) if c.op == y.name)
     assert not reading.coherent
     with claims_used() as used:

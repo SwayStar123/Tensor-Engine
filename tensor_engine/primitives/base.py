@@ -63,7 +63,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
-from .. import lineage, measurable, provenance, rules
+from .. import core, lineage, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
@@ -80,7 +80,7 @@ from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
-from ..defn.scalar import divisor, jet, lower, require_scalar, scalar, uniform
+from ..defn.scalar import divisor, jet, lower, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -144,6 +144,10 @@ class KeyRestriction:
     why: str = ""
     empty: bool = False
     diagonal: bool = False      # each query sees its own key on matching axes
+
+    def __post_init__(self):
+        if self.pairs is None and not self.why:
+            raise ValueError("a key restriction without derived pairs states why")
 
     @property
     def keys(self) -> Mono | None:
@@ -387,14 +391,8 @@ class ForwardSum:
     fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
-class StreamHorizon(NamedTuple):
-    """Repetitions whose changes can accumulate without a sum in this forward operation."""
-    length: Mono
-    what: str = "depth"
-
-
 def growth_sources(x: Tensor):
-    """Upstream sums and stream horizons, with None for an op that has not declared its sums."""
+    """Upstream sums, with None for an op that has not declared its sums."""
     from ..graph import Graph
     from . import of
     for op in Graph.upstream_ops((x,)):
@@ -404,10 +402,6 @@ def growth_sources(x: Tensor):
         except UndeclaredSums:
             yield op, None
         else:
-            defn = term_for(primitive, op)
-            out = None if defn is None else defn.out
-            if isinstance(out, term.Fold) and contractions.stream_horizon(out):
-                yield op, StreamHorizon(out.count)
             for s in sums:
                 if not s.bounded:
                     yield op, s
@@ -730,8 +724,8 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             return None
-        require_scalar()
-        return scalar(op, defn, None, None, (), precision).floor
+        floor = scalar(op, defn, None, None, (), precision).floor
+        return False if floor is core.UNKNOWN else floor      # without the core no floor is proven
 
     def renormalises_output(self, op: Op) -> bool:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
@@ -991,7 +985,7 @@ class Primitive:
         map per index). Only ops with a parameter define it."""
         from ..defn.structure import roles
         defn = term_for(self, op)
-        if defn is None:
+        if defn is None or op.param is None:
             raise NotImplementedError(f"{self.kind} has no parameter")
         return roles(defn.out)
 
@@ -1260,10 +1254,6 @@ class Primitive:
         if defn is None:
             averaged = self.dependence(op).averaged
             return () if averaged is None else (Dim(AVERAGED, averaged),)
-        if isinstance(defn.out, term.Fold):
-            fold = defn.out
-            if contractions.fold_sum(fold):
-                return (Dim(SUMMED, fold.count),)
         if (axis := contractions.mixture_axis(defn.out)) is not None:
             return (Dim(AVERAGED, axis.terms),)
         if isinstance(defn.out, term.Rec):
@@ -1378,7 +1368,6 @@ class Primitive:
             pairs = PairCounts(read.count, read.queries, op.attrs.get("given", (False, False)))
             return KeyRestriction(pairs, MASKED, empty=read.empty)
         if view.kind == "unknown" and any(l.sort == term.KEY for l in defn.out.labels):
-            from .. import core
             why = "key projection unavailable" if core.available() else core.UNAVAILABLE.name
             return KeyRestriction(None, MASKED, why, empty=True)
         return None
@@ -1434,7 +1423,7 @@ class Primitive:
             if view.kind == "weights":
                 return KeyRestriction(PairCounts(view.count, view.queries), ZERO, empty=view.empty)
         found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        if defn is not None:
+        if defn is not None and core.available():
             return propagate_keys(op, found)
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
@@ -1652,7 +1641,8 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
-        require_scalar()
+        if not core.available():
+            return any(z)       # a zero input may leave an epsilon-set normaliser, unless the core proves none
         return scalar(op, defn, None, None, z, "exact").dominated
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------

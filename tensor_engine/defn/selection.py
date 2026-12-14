@@ -1,8 +1,6 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
-from .. import rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_MARGIN, ROUTER_MAXIMALITY,
-                           ROUTER_OWN_DESCENT)
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+from ..errors import DerivationError
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
@@ -44,8 +42,13 @@ def matches(normalize, parts_):
             and (normalize is None or normalize == parts_[3]))
 
 
+RECORDED = ("normalize", "top", "exposure_scale", "selects_all", "selection_bias", "eps", "base_scale")
+
+
 def applies(op, parts_):
     from ..primitives.route import selection_count
+    if missing := [a for a in RECORDED if a not in op.attrs]:
+        raise DerivationError(f"{op.kind} {op.output.name}: a selected sum records no {', '.join(missing)}")
     scores, _, sel, normalized, floor, scale = parts_
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
             and sel.along.dim == op.inputs[0].dims[0]
@@ -103,32 +106,8 @@ D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
-def _stated(self, op, assumptions=None):
-    from ..primitives.route import (weights_split, selection_flips, spreads, product_read, trained_router,
-                                    update_stated,
-                                    UNCORRELATED_OWN_CHANGES, ALIGNED_ROUTED_PRODUCT, SELECTION_BIAS,
-                                    SELECTED_MEAN_CENTERING, NORMALIZER_EPS)
-    # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
-    split = weights_split(op, assumptions)
-    flips = selection_flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
-    return (spreads(op) + self.assumes
-            + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-            + ((ALIGNED_ROUTED_PRODUCT,) if product_read(op) else ())
-            + ((ROUTE_MARGIN,) if flips else ())
-            + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
-            + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-            + ((ROUTER_MAXIMALITY,) if trained_router(op) else ())
-            + ((ROUTER_OWN_DESCENT,) if split else ())
-            + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
-            + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
-            + (() if assumptions is None else update_stated(op, assumptions, split)))
-
-
 def selected(s, v):
-    from ..primitives.route import UNCORRELATED_MEMBERS
-
     def pull(g):
         yield from s.pull(D_SCORES)
         yield from v.pull(D_VALUES)
-    return Transfer(FORWARD, DELTA, pull, (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS),
-                   stated=_stated, ranks=s.value.index)
+    return Transfer(FORWARD, DELTA, pull, ranks=s.value.index)

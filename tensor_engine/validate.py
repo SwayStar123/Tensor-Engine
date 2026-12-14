@@ -1041,14 +1041,14 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     def size_of(axis) -> int | None:
         if isinstance(axis, str) and axis == "batch":
             return batch
-        if is_mono(axis) and axis == graph.seq:
+        if is_mono(axis) and axis == graph.counts.seq:
             return seq
         if isinstance(axis, Dim):
             return axis.base_size
         if isinstance(axis, int) and not isinstance(axis, bool):
             return axis
-        if isinstance(axis, tuple) and axis[0] == "input" and axis[1:] in graph.position_extents:
-            return graph.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
+        if isinstance(axis, tuple) and axis[0] == "input" and axis[1:] in graph.counts.position_extents:
+            return graph.counts.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
         return None
 
     def leaf(atom) -> int:

@@ -632,7 +632,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             channels = group + read[:-1]
             spatial_attrs = op.attrs.get("spatial")
-            space = term.positions(len(spatial_attrs["kernel_size"])) if spatial_attrs else (term.UNPLACED,)
+            space = term.positions(len(spatial_attrs["kernel_size"])) if spatial_attrs else (term.P,)
             labels = (term.B, *channels, *space)
             if group:
                 packed = term.Label("channels_in", term.FEATURE, extent=("mul", *x.dims), packed=channels)

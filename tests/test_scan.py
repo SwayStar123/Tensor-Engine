@@ -121,7 +121,7 @@ def test_prefix_sum_map_is_well_conditioned():
     graph = Graph()
     d, a = graph.dim("repeated", base_size=3), graph.dim("unique", base_size=2)
     x = graph.input("x", (d, d, a), encoding="dense")
-    x.layout = ("batch", graph.seq, d, a, d)
+    x.layout = ("batch", graph.counts.seq, d, a, d)
     y = graph.scan(x, "repeated_prefix", "sum", 2)
     got = _run(y.producer, torch.ones(1, 1, 3, 2, 3))
     torch.testing.assert_close(got[0, 0, :, 0, 0], torch.tensor([1., 2., 3.]))

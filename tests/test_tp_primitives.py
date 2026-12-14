@@ -756,7 +756,7 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
     elif kind in ("reshape", "physical_reshape"):
         output = graph.reshape(source, source.dims, "mapped")
         if kind == "physical_reshape":
-            output.producer.attrs.update(physical_shape=("batch", graph.seq, source_dim), source_batch_axis=0)
+            output.producer.attrs.update(physical_shape=("batch", graph.counts.seq, source_dim), source_batch_axis=0)
     else:
         output = graph.rope(source, "mapped", over=source_dim)
     graph.loss(output)

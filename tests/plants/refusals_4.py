@@ -38,7 +38,7 @@ from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param
 from tensor_engine.precision.quantity import Open, Quantity
 from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions, loss_scale
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import MASKED, ZERO
+from tensor_engine.primitives.base import MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
@@ -189,6 +189,9 @@ CALCULUS = {
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
                                                            lambda: Manifold(per="row"), raises=ValueError),
+    "tensor_engine.primitives.base:KeyRestriction.__post_init__": Plant(
+        lambda: KeyRestriction(None, MASKED), lambda: KeyRestriction(None, MASKED, "an underived restriction"),
+        raises=ValueError),
     "tensor_engine.calculus:Manifold.step_entry": Plant(
         lambda: Manifold().step_entry(replace(hidden()[2], sigma=None), ONE, lambda: ONE),
         lambda: Manifold().step_entry(hidden()[2], ONE, lambda: ONE), raises=DerivationError),
@@ -365,7 +368,7 @@ def _mix_query_count(mask: bool, explicit: bool):
     from tests.test_soundness import keyed_mix_with_unresolved_queries
 
     g, mixed = keyed_mix_with_unresolved_queries()
-    queries = g.seq if explicit else None
+    queries = g.counts.seq if explicit else None
     if mask:
         return g.keymask(mixed, "masked", "window", count=2, queries=queries)
     return pairs_of(g, mixed, None, queries, MASKED)

@@ -10,7 +10,6 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..errors import DerivationError
 from ..activations import ACTIVATIONS
 from . import contractions, term
 from .memo import dependent
@@ -195,12 +194,6 @@ def _reply(request):
                  None if bounds == ["_"] else tuple(map(int, bounds)))
 
 
-def require_scalar():
-    """A missing decision cannot certify a live path or an eps-free normalisation."""
-    if not core.available():
-        raise DerivationError(f"{core.UNAVAILABLE.name}: structural zeros and norm floors require scalar analysis")
-
-
 def _top(*args):
     return Facts(floor=core.UNKNOWN)
 
@@ -371,8 +364,6 @@ def _measure(request, nodes, step):
 
 
 def divisor(op, defn, z, step):
-    if step is None:
-        require_scalar()
     if not core.available():
         return False
     precision = str(getattr(step.ctx, "dtype", "exact")).split(".")[-1] if step else "exact"
@@ -409,7 +400,6 @@ def _jet(request):
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards."""
-    require_scalar()
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 

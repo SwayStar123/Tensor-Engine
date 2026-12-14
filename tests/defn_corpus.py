@@ -61,13 +61,24 @@ class Strided(nn.Module):
         return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
 
 
+class Grouped(nn.Module):
+    """A padded convolution in three groups, so its input and output channels are packed per group."""
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, 3 * width, 3, padding=1, groups=3, bias=False)
+        self.fc = nn.Linear(3 * width, 4, bias=False)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", g.seq, group, d)
+    x.layout = ("batch", g.counts.seq, group, d)
     g.loss(g.linear(g.act(g.norm(x, "h"), "relu", "a"), g.dim("out"), "W"), MSE)
     return g
 
@@ -101,7 +112,8 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                        "BTF", MSE),
             **{f"traced_{name}": traced(*STATISTICS[name][:2], (16, 32), STATISTICS[name][2], CROSS_ENTROPY)
                for name in ("batch_norm_1d", "batch_norm_2d", "l2_over_batch", "layer_norm", "group_norm")},
-            "traced_strided_conv": traced(Strided, _images(2), (16, 32), "BCHW", CROSS_ENTROPY)}
+            "traced_strided_conv": traced(Strided, _images(2), (16, 32), "BCHW", CROSS_ENTROPY),
+            "traced_grouped_conv": traced(Grouped, _images(2), (16, 32), "BCHW", CROSS_ENTROPY)}
 """name -> (graph, base sizes (None: the graph's own), its inputs for the model)."""
 
 
@@ -131,7 +143,7 @@ def _norm_over_one_position_axis():
     g = Graph()
     d = g.dim("d", base_size=1)
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", g.seq, g.seq, d)
+    x.layout = ("batch", g.counts.seq, g.counts.seq, d)
     over = Reduction.of(g, (Count(ONE, 2),), "row", ((2,), 4))
     rows = torch.tensor([[[[0.0], [0.0]], [[3.0], [4.0]]]], dtype=torch.float64)
     return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [rows], None
@@ -145,7 +157,7 @@ def _norm_over_positions(shape: tuple, axes: tuple, counts: int, gain: bool = Fa
     channel = len(axes) > counts
     c = g.dim("c", base_size=shape[axes[0]] if channel else shape[-1])
     x = g.input("x", c, encoding=DENSE)
-    x.layout = None if channel else ("batch", *[g.seq] * (len(shape) - 2), c)
+    x.layout = None if channel else ("batch", *[g.counts.seq] * (len(shape) - 2), c)
     over = Reduction.of(g, (*([c] if channel else []), *[Count(ONE, 2)] * counts), "n", (axes, len(shape)))
     op = g.norm(x, "n", gain=gain, over=over, eps=0.0, **({"gain_dims": (c,)} if gain else {})).producer
     return op, [_draw(*shape)], _draw(c.base_size) if gain else None
@@ -157,7 +169,7 @@ def _norm_with_a_trailing_position_axis():
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", g.seq, d, g.seq)
+    x.layout = ("batch", g.counts.seq, d, g.counts.seq)
     return g.norm(x, "n", gain=False, over=Reduction.of(g, (d,), "n", ((2,), 4))).producer, [_draw(1, 2, 3, 2)], None
 
 
@@ -166,7 +178,7 @@ def _norm_between_position_axes():
     g = Graph()
     c, d = g.dim("c", base_size=3), g.dim("d", base_size=4)
     x = g.input("x", (c, d), encoding=DENSE)
-    x.layout = ("batch", g.seq, c, g.seq, d)
+    x.layout = ("batch", g.counts.seq, c, g.counts.seq, d)
     return g.norm(x, "n", gain=False, over=Reduction.of(g, (d,), "n", ((4,), 5)), eps=0.0).producer, [_draw(1, 2, 3, 2, 4)], None
 
 
@@ -175,7 +187,7 @@ def _norm_of_a_tensor_without_its_size_one_axes():
     g = Graph()
     d = g.dim("d", base_size=4)
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", g.seq, d)
+    x.layout = ("batch", g.counts.seq, d)
     over = Reduction.of(g, (d,), "n", ((1,), 2))
     return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [_draw(3, 4)], None
 
@@ -221,7 +233,7 @@ def _linear_over_repeated_dim():
     g = Graph()
     d, e = g.dim("d", base_size=2), g.dim("e", base_size=3)
     x = g.input("x", (d, d), encoding=DENSE)
-    x.layout = ("batch", g.seq, g.seq, d, d)
+    x.layout = ("batch", g.counts.seq, g.counts.seq, d, d)
     return g.linear(x, e, "W").producer, [_draw(1, 2, 2, 2, 2)], _draw(3, 2, 2)
 
 
@@ -230,7 +242,7 @@ def _act_over_repeated_dim():
     g = Graph()
     d = g.dim("d", base_size=2)
     x = g.input("x", (d, d), encoding=DENSE)
-    x.layout = ("batch", g.seq, g.seq, d, d)
+    x.layout = ("batch", g.counts.seq, g.counts.seq, d, d)
     return g.act(x, "tanh", "a").producer, [_draw(1, 2, 2, 2, 2)], None
 
 

@@ -12,7 +12,6 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
-from tensor_engine.defn.scalar import require_scalar
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Dim
@@ -52,11 +51,6 @@ def _asked(reply: str):
     """`ask` on a stand-in reply."""
     with mock.patch.object(core, "request", return_value=reply):
         return core.ask("le 1 0 1 0")
-
-
-def _scalar(available):
-    with mock.patch.object(core, "available", return_value=available):
-        require_scalar()
 
 
 def _sign(reply: str | None):
@@ -144,8 +138,6 @@ PLANTS = {
                                          raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
-    "tensor_engine.defn.scalar:require_scalar": Plant(lambda: _scalar(False), lambda: _scalar(True),
-                                                     raises=DerivationError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (

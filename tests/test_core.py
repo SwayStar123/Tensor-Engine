@@ -215,7 +215,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
-    attention = transformer()
     monkeypatch.setattr(core, "_LIB", None)
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
@@ -253,7 +252,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
-    assert separable.separable(attention, "W_up1") is False
+    assert separable.separable(transformer(), "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
@@ -263,8 +262,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
-    with pytest.raises(DerivationError, match="does not keep masked logits"):
-        transformer()
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
@@ -451,26 +448,65 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
                 _assert_read_overstates(got[key], read, start)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON])
-def test_without_the_core_coefficients_cannot_assume_a_nonzero_path(monkeypatch, optimizer):
-    """The rank and order fallbacks are still available, but not a full derivation with missing zero facts."""
+def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
+    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
+    states the rest of what an aligned-update derivation does (the structure fallback reads every update aligned)."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
-        warnings.simplefilter("error", CoreUnavailableWarning)
-        derive_for(graph, optimizer)
+        warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
+        verified = derive_for(graph, ADAM)
+    with monkeypatch.context() as m, rule_memo.scope(fresh=True):
+        m.setattr(core, "structure", lambda _: Structure.ALIGNED)
+        aligned = derive_for(graph, ADAM)
     core.clear_cache()
     index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with warnings.catch_warnings(record=True) as caught, rule_memo.scope(fresh=True):
-        for _ in range(3):
-            with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-                derive_for(graph, optimizer)
-    assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3
+        fallback = derive_for(graph, ADAM)
+        for _ in range(2):      # a repeated call site warns again
+            derive_for(graph, ADAM)
+    assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3      # one per call
     with warnings.catch_warnings(record=True) as linted, rule_memo.scope(fresh=True):
-        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-            lint(graph, optimizer)
+        lint(graph, ADAM)       # a public function deriving inside the engine warns at its own caller
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
+    assert fallback.stated.count(core.UNAVAILABLE) == 1
+    names = lambda d: {s.name for s in d.stated}
+    assert names(aligned) - names(fallback) == {"random backward independence"}      # a regime the recurrence reads
+    assert {"eps-damped onset", "attainment unknown: recurrence refused"} <= names(fallback) - names(aligned)
+    assert fallback.factors == verified.factors
+    assert fallback.params.keys() == verified.params.keys()
+    lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
+        assert f.proven_grad is None and f.eps_gradient is None and p.eps_gradient is not None, name
+        assert (f.unproven, p.unproven) == (name in lost, False), name
+
+
+def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
+    """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
+    down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
+    derivation states the aligned reading."""
+    graph = GRAPHS["mlp2_relu"]()
+    with rule_memo.scope(fresh=True):
+        verified = derive_for(graph, MUON)
+    core.clear_cache()
+    index_maps.ask.cache_clear()
+    monkeypatch.setattr(core, "_LIB", None)
+    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
+        warnings.simplefilter("ignore", CoreUnavailableWarning)
+        fallback = derive_for(graph, MUON)
+    assert core.UNAVAILABLE in fallback.stated and "every update structure as aligned" in core.UNAVAILABLE.statement
+    flat = {name for name, how in verified.assumptions.structures if how == Structure.FLAT}
+    moved = {name for name, p in verified.params.items() if p.mu != fallback.params[name].mu}
+    assert moved and moved <= flat
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.grad) == (p.sigma, p.grad), name
+    for name in moved:
+        assert fallback.params[name].mu.get("width") < verified.params[name].mu.get("width"), name
 
 
 def _c2(prog, a, b) -> str:

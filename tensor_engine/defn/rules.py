@@ -222,10 +222,6 @@ def zero():
     return Transfer(r.X, r.NOTHING, lambda g: ())
 
 
-def identity():
-    return _port(0)
-
-
 def _softmax(t):
     """The numerator and denominator share the *same* exponentials of centred logits."""
     match t:
@@ -278,24 +274,6 @@ def _contraction(t, product, visit):
         return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
                                                            scale=k if scaled else ONE))
     require(False, t, "a Gram law for this contraction and its two adjoint sums")
-
-
-def _fold(t, visit):
-    from . import fold
-    x = visit(t.stream)
-    if t.step is t.stream:
-        return Reading(t, (x,), lambda g, n, k, a: g.stream(a, n, t.count), identity())
-    write = fold.write(t)
-    if write is not None:
-        b, weight = write
-        return Reading(t, (x, visit(b)),
-                       lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       summary(fold.writes, 2), weight, domain=lambda op: (
-                           bool(op.attrs.get("normalized")) == (weight is not None)))
-    require(t.step.labels == t.stream.labels, t,
-            "a transport bound for repeated non-additive writes")
-    return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
-                   summary(fold.through, 2))
 
 
 def _coordinate(t, visit):
@@ -365,8 +343,6 @@ def _instruction(t, visit):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
         case term.Const(value=0, like=term.Input() as x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n), zero())
-        case term.Fold():
-            return _fold(t, visit)
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum", arg=term.Co(fn="mul", args=(a, b)), groups=1) if (
@@ -456,6 +432,5 @@ def instantiate(op, out, declared, *, requested=None):
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
     result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
     require(result is declared, out, "the registered instruction's claim and premises")
-    require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
-            and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")
+    require(cell.domain is None or cell.domain(op), out, "the theorem's actual labelled arguments")
     return result

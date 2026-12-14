@@ -9,24 +9,6 @@ def contracts(t: term.Term) -> bool:
     return isinstance(t, (term.Red, term.Rec)) or isinstance(t, term.Ein) and bool(summed(t))
 
 
-def fold_sum(fold: term.Fold) -> bool:
-    """A repeated write adds to the incoming state or its transport, possibly before normalising."""
-    from .structure import projection
-    step = fold.step
-    if step is fold.stream:
-        return False
-    if square := projection(step):
-        step = square.arg.args[0]
-    return (isinstance(step, term.Co) and step.fn in ("add", "sub")
-            and any(fold.stream in term.walk(a) for a in step.args))
-
-
-def stream_horizon(fold: term.Fold) -> bool:
-    """A stream input denotes the state at a typical layer, even at its start or after a separate map."""
-    return isinstance(fold.stream, term.Input) and (
-        fold.step is fold.stream or fold.stream not in term.walk(fold.step))
-
-
 def tap_counts(defn: term.Defn):
     """A window contracted with a tap parameter supplies the taps claim's count."""
     from ..crossover import BaseCount

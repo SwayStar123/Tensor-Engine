@@ -1270,12 +1270,19 @@ def test_values_reaching_two_routes_are_rejected(read):
         g.route(g.act(g.linear(x, experts, "router_b"), "sigmoid", "b"), read(g, values, "vb"), experts, top, "second")
 
 
-def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
-    """Undetermined locality on a routed path must not be read as dense."""
-    from tensor_engine.primitives.act import Act
-    monkeypatch.setattr(Act, "local_along", lambda self, op, dim, index: None)
-    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
-        _minimal_routed_positions()
+def test_an_undeclared_op_on_a_routed_path_is_rejected():
+    """An op with neither a term nor an elementwise declaration (`mix`) leaves its locality undetermined: it must not
+    read as dense."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    router_x = g.input("router_x", d, encoding="dense")
+    mixing = g.sinkhorn(g.linear(router_x, (experts, experts), "mixing"), experts, experts, "sk", eps=0)
+    scores = g.mix(mixing, g.linear(router_x, experts, "router"), experts, "mixed")
+    values = g.grouped(g.input("value_x", d, encoding="dense"), experts, d, "expert")
+    with pytest.raises(DerivationError, match="does not determine whether its input 1 keeps route routed.s selection"):
+        g.route(scores, values, experts, top, "routed")
 
 
 def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():

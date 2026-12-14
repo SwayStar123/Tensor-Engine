@@ -554,8 +554,8 @@ def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
 
 def patches(x: Term, tap: Label, attrs: dict | None) -> Move:
     """Convolution on the trailing position axes, with one flattened tap label."""
-    if attrs is None:
-        return move((*x.labels, tap), Aff(UNPLACED, UNPLACED, tap, kernel=tap.dim), x)
+    if attrs is None:       # a graph-API convolution records no geometry: one position axis, its window unknown
+        return move((*x.labels, tap), Aff(P, P, tap, None, None, None, None, tap.dim), x)
     kernel = attrs["kernel_size"]
     mode = attrs.get("padding_mode", "zeros")
     lo = hi = attrs.get("padding", 0)
@@ -566,9 +566,11 @@ def patches(x: Term, tap: Label, attrs: dict | None) -> Move:
     elif lo == "valid":
         lo = hi = 0
     elif lo == "same":
-        ds = (dilation,) * len(kernel) if isinstance(dilation, int) else dilation
-        total = tuple(d * (k - 1) for d, k in zip(ds, kernel))
-        lo, hi = tuple(p // 2 for p in total), tuple((p + 1) // 2 for p in total)
+        ds = (dilation,) * len(kernel) if isinstance(dilation, (int, Dim)) else dilation
+        total = tuple(d * (k - 1) if isinstance(d, int) and isinstance(k, int) else ("mul", d, ("add", k, -1))
+                      for d, k in zip(ds, kernel))
+        lo = tuple(p // 2 if isinstance(p, int) else ("floordiv", p, 2) for p in total)
+        hi = tuple((p + 1) // 2 if isinstance(p, int) else ("floordiv", ("add", p, 1), 2) for p in total)
     ix = Aff(P, P, tap, lo, hi, attrs.get("stride", 1), dilation, kernel, mode=mode)
     frames = ix.frames()
     axes = x.labels[-len(frames):]

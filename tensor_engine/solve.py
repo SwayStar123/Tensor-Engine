@@ -80,7 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, refresh_use_attrs, term_for
+from .primitives.base import ForwardSum, UndeclaredSums, refresh_use_attrs, term_for
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -6187,7 +6187,7 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 
 
 def _sum_ray_limits(x: Tensor, length: Mono, out: str, what: str, kind: str, *,
-                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | StreamHorizon | None]]:
+                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | None]]:
     """The limit for each upstream sum; construction also checks along shrinking count axes."""
     if length.le(ONE):
         return

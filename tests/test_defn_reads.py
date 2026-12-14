@@ -1,17 +1,34 @@
-"""The read encoder at the boundary between term labels and core witnesses."""
+"""What the terms (`Primitive.defn`) derive that no proof covers: the sums a term names are its `accumulations`', and
+the read encoder at the boundary between term labels and core witnesses."""
 import pytest
 
 from tensor_engine import derive
+from tensor_engine.defn import accumulate, pointwise
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import gradient_formed
 from tests.derivation_grid import GRAPHS
 
+# Its accumulations refuse it: P_eff exceeds the graph's declared uses (`weight_gradient`).
+UNDECLARED_USES = {"deep_modern_tied_pos"}
 
-def test_a_gradient_cannot_accumulate_more_uses_than_declared():
-    d = derive(GRAPHS["deep_modern_tied_pos"]())
-    with pytest.raises(ValueError, match="declare the graph's uses"):
-        for op in d.graph.ops:
-            of(op).accumulations(op, d)
+
+@pytest.mark.parametrize("graph", sorted(GRAPHS))
+def test_term_names_the_sum_rule_sums(graph):
+    """A hand-written `sum_rule` declares as many sums as its term names: forward sums, gradients on live paths and
+    the gradients of broadcast operands."""
+    d = derive(GRAPHS[graph]())
+    ops = [op for op in d.graph.ops if of(op).defn(op) is not None]
+    if graph in UNDECLARED_USES:
+        with pytest.raises(ValueError, match="declare the graph's uses"):
+            [of(op).accumulations(op, d) for op in ops]
+        return
+    for op in ops:
+        p, defn = of(op), of(op).defn(op)
+        forward, backward = accumulate.sites(p, op, d, defn, gradient_formed)
+        broadcast = [i for i in pointwise.broadcasts(defn) if len(op.inputs) > 1 and gradient_formed(op, d, i)]
+        named = len(forward) + len(list(backward)) + len(broadcast)
+        assert len(p.accumulations(op, d)) == named, f"{graph} {op.output.name}"
 
 
 def _probe(out, *inputs):

@@ -94,7 +94,7 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
         if isinstance(expr, Dim):
             size = expr.extent if expr.extent is not None or expr.size.powers else undeclared
         elif isinstance(expr, tuple) and graph is not None:
-            base, scale = graph.position_extents.get(expr[1:], (None, None))
+            base, scale = graph.counts.position_extents.get(expr[1:], (None, None))
             size = base if scale == ONE else None
         else:
             size = None
@@ -278,14 +278,14 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
 
 
 def _fits(layout: tuple, rank: int) -> bool:
-    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default ``g.seq``
-    among them, which a module's tensor drops)."""
+    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default sequence
+    count among them, which a module's tensor drops)."""
     return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
 
 
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
-    """One label per executed axis: the recorded layout's (without its size-1 entries, the default ``g.seq`` among
-    them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
+    """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
+    among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
     the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where the
     named axes leave the batch or the features' placement undetermined."""
     layout = x.physical_layout

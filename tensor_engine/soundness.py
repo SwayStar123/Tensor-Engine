@@ -81,7 +81,7 @@ def sites(model, tape) -> list[Site]:
     """A `Site` per execution recorded on a `GraphModel` ``tape``: every op at every layer it runs at (the sequence
     read off an input executed with its (batch, sequence) lead, not one executed without its positions)."""
     seq = next((x.shape[1] for op, _, xs, _ in tape for t, x in zip(op.inputs, xs) if t.producer is None
-                and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.seq)
+                and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.counts.seq)
                 and len(t.physical_layout) == x.dim()), None)
     return [Site(model, op, layer, tuple(x.detach() for x in xs),
                  None if op.param is None else model.used_parameter(op, layer).detach(), seq)
@@ -527,7 +527,7 @@ def _evaluable(expr, graph, ctx) -> bool:
     if isinstance(expr, (int, Dim)):
         return True
     if is_mono(expr):
-        return expr == graph.seq and ctx.seq_len is not None
+        return expr == graph.counts.seq and ctx.seq_len is not None
     if isinstance(expr, tuple) and expr[0] == "input":
         return expr[1:] in ctx.position_extents
     return isinstance(expr, tuple) and all(arg is None or _evaluable(arg, graph, ctx) for arg in expr[1:])

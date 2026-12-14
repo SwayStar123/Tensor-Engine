@@ -173,10 +173,10 @@ class Reduction:
             raise ValueError(f"{name}: {groups} groups split one reduced feature dim, not those of {extents}")
 
         def base(expr):
-            if isinstance(expr, tuple) and expr[1:] not in graph.position_extents:
+            if isinstance(expr, tuple) and expr[1:] not in graph.counts.position_extents:
                 raise ValueError(f"{name}: position count requires concrete extent for input {expr[1]!r} axis "
                                  f"{expr[2]}")
-            return graph.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1     # evaluability only
+            return graph.counts.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1     # evaluability only
         for extent in extents:
             if isinstance(extent, Count):
                 count_value(extent.expr, base)
@@ -489,23 +489,6 @@ class Graph:
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
 
-    @property
-    def seq(self):
-        return self.counts.seq
-
-    @seq.setter
-    def seq(self, seq):
-        self.counts.seq = seq
-
-    @property
-    def position_extents(self):
-        """Per input axis, the traced base extent and how it scales."""
-        return self.counts.position_extents
-
-    @position_extents.setter
-    def position_extents(self, extents):
-        self.counts.position_extents = extents
-
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:
         """A feature dimension; ``dim("hidden", width=1)`` grows with width, ``dim("vocab")`` is fixed."""
@@ -533,7 +516,7 @@ class Graph:
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
-        t.layout = ("batch", self.seq, *t.dims)
+        t.layout = ("batch", self.counts.seq, *t.dims)
         return t
 
     # ----- streams ------------------------------------------------------------------
@@ -785,11 +768,12 @@ class Graph:
             return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
 
         g = copy.deepcopy(self)
-        g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
+        g.counts.seq = mapped(g.counts.seq)
+        g.positions, g.uses, g.batch = mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - set(rates))
-        g.position_extents = {key: (base, None if scale is None else mapped(scale))
-                              for key, (base, scale) in g.position_extents.items()}
+        g.counts.position_extents = {key: (base, None if scale is None else mapped(scale))
+                                     for key, (base, scale) in g.counts.position_extents.items()}
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
@@ -882,10 +866,10 @@ class Graph:
     def scaling_axes(self) -> set[str]:
         """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
         extents) grows with."""
-        scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
+        scales = [self.counts.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
                   *(v for op in self.ops for v in op.attrs.values() if is_mono(v)),
                   *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
-                  *(scale for _, scale in self.position_extents.values() if scale is not None)]
+                  *(scale for _, scale in self.counts.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}
 
     @property

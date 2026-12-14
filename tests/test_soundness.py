@@ -297,9 +297,9 @@ def _keyed_mix_graph(single_query=False, key_extent=None, weight_query_extent=No
         q.layout = ("batch", 1, *q.dims)
     if key_extent is not None:
         k.layout = ("batch", key_extent, *k.dims)
-    keys = ONE if key_extent is not None else g.seq
-    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.seq,
-                        key_count=key_extent if key_extent is not None else g.seq if single_query else None)
+    keys = ONE if key_extent is not None else g.counts.seq
+    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.counts.seq,
+                        key_count=key_extent if key_extent is not None else g.counts.seq if single_query else None)
     g.mix(w, values, heads, "mixed", keys=keys)
     return g
 
@@ -344,8 +344,8 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
 
     g = _keyed_mix_graph(single_query, key_extent)
     values, mixed = (g.tensors[n] for n in ("values", "mixed"))
-    keys = g.seq if key_extent is None else ONE
-    mixed.layout = ("batch", g.seq, key_extent or g.seq, *mixed.dims)
+    keys = g.counts.seq if key_extent is None else ONE
+    mixed.layout = ("batch", g.counts.seq, key_extent or g.counts.seq, *mixed.dims)
     seq = 4
     window = g.dim("window_size", base_size=seq, seq=1) if key_extent == 2 else 1
     masked = g.keymask(mixed, "window", "window", count=window)
@@ -366,9 +366,9 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
     support = visible.any(dim=0, keepdim=True) if single_query else visible
     assert torch.equal(dv != 0, support[None, :, :, None, None].expand_as(dv))
     assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (keys if single_query else ONE, ONE)
-    assert contracted_pairs(mixed) == PairCounts(keys, g.seq)
-    assert position_counts(g)["mixed"].scale == g.seq
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq if key_extent == 2 else ONE)
+    assert contracted_pairs(mixed) == PairCounts(keys, g.counts.seq)
+    assert position_counts(g)["mixed"].scale == g.counts.seq
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.counts.seq if key_extent == 2 else ONE)
 
 
 def keyed_mix_with_unresolved_queries():
@@ -389,12 +389,12 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
         g.softmax(mixed, "probs")
 
     # The stated query scale lets the window execute without discarding the known fixed key count.
-    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.seq)
+    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.counts.seq)
     joined = g.concat([mixed, masked], mixed.dims, "joined", along="positions", physical_axis=2)
     assert visible_counts(joined, MASKED) == PairCounts(ONE, None)
     with pytest.raises(DerivationError, match="query scale is unresolved"):
         g.softmax(joined, "p", mask="none")
-    probs = g.softmax(joined, "p", mask="none", queries=g.seq)
+    probs = g.softmax(joined, "p", mask="none", queries=g.counts.seq)
     g.loss(masked)
     g.loss(probs)
     for seq in (4, 8):
@@ -406,8 +406,8 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
         assert out.isfinite().all()
         assert p.shape[1:3] == (seq // 2, 2)
         torch.testing.assert_close(p.sum(dim=2), torch.ones_like(p[:, :, 0]))
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq)
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.seq)
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.counts.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.counts.seq)
     values = g.tensors["values"]
     assert values.producer.attrs["queries"] == ONE
 
@@ -415,9 +415,9 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("dot", base_size=2)
     q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
-    key_extent = ("mul", g.seq, g.seq)
+    key_extent = ("mul", g.counts.seq, g.counts.seq)
     k.layout = ("batch", key_extent, d)
-    scores = g.contract(q, k, d, "scores", keys=g.seq + g.seq, key_count=key_extent)
+    scores = g.contract(q, k, d, "scores", keys=g.counts.seq + g.counts.seq, key_count=key_extent)
     probs = g.softmax(scores, "probs", mask="causal")
     g.loss(probs)
     for seq in (3, 5):
@@ -427,7 +427,7 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
         (out,), _ = model(None, inputs=xs)
         assert out.shape[1:3] == (seq, seq * seq)
         assert (out != 0).sum(dim=2).tolist() == [list(range(1, seq + 1))] * 2
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.seq, g.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.counts.seq, g.counts.seq)
 
 
 @pytest.mark.parametrize("queries,keys,extent_from", [
@@ -714,7 +714,7 @@ PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
-    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
     ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
     ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
@@ -916,7 +916,8 @@ def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     for hook, fact in probed.items():
         base = getattr(Primitive, hook)
         assert fact in soundness.CHECKS, hook
-        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
+        # a default derived from the term has no value to plant: its control plants the wrong constant on a kind
+        assert any(f == fact and (attribute == hook or getattr(type(PRIMITIVES[kind]), hook) is base)
                    for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
 
 
@@ -967,9 +968,7 @@ NONVANISHING = {
     "rope": "constant frequencies",
     "scale": "a fixed factor, a table refused where it holds a zero, or rsqrt(a variance + eps), eps > 0",
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
-    "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
-    "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
 

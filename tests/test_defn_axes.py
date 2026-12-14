@@ -29,7 +29,7 @@ def test_one_position_row_cannot_certify_another(other):
     g = Graph()
     d = g.dim("d", base_size=1)
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", g.seq, g.seq, d)
+    x.layout = ("batch", g.counts.seq, g.counts.seq, d)
     over = Reduction.of(g, (Count(Mono(), 2),), "row", ((2,), 4))
     op = g.norm(x, "row", gain=False, over=over, eps=0.).producer
     data = torch.tensor([0., 0., *other], dtype=torch.float64).reshape(1, 2, 2, 1)

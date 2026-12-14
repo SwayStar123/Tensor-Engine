@@ -302,7 +302,7 @@ def _source(graph: Graph, t: Tensor, analysis) -> Extent:
     from .exponents import ONE
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
-    sequence = layout is None or tuple(layout[:2]) == ("batch", graph.seq) and len(layout) == 2 + len(t.dims)
+    sequence = layout is None or tuple(layout[:2]) == ("batch", graph.counts.seq) and len(layout) == 2 + len(t.dims)
     return Extent(FREE if count == POSITION_FREE else _shared(graph, _input_axis(graph, t)), count, sequence)
 
 
@@ -314,7 +314,7 @@ def _input_axis(graph: Graph, t: Tensor):
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.position_extents else layout[1]
+    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.counts.position_extents else layout[1]
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
@@ -345,10 +345,10 @@ def _shared(graph: Graph, expr):
     if not isinstance(expr, tuple):
         return expr
     if expr[0] == "input":
-        recorded = graph.position_extents.get(expr[1:])
+        recorded = graph.counts.position_extents.get(expr[1:])
         if recorded is None or recorded[1] is None:
             return expr
-        return ("input", *next(key for key, extent in graph.position_extents.items() if extent == recorded))
+        return ("input", *next(key for key, extent in graph.counts.position_extents.items() if extent == recorded))
     return (expr[0], *(_shared(graph, arg) for arg in expr[1:]))
 
 
@@ -870,11 +870,10 @@ def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list[Reads]:
     """One local pull at every length. A masked row needs an explicit whole-key cotangent."""
-    from .defn.reads import with_siblings
     from .primitives import of
     spans = _spans(graph)
     decl = of(op).index_map(op)
-    maps = list(with_siblings(op, spans, decl.inputs))
+    maps = list(decl.inputs)
     if decl.mask is not None and whole_row and core.available():
         # Local VJP with respect to the scores themselves, not either operand.
         maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
@@ -1042,9 +1041,8 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         return found
 
     def pull(op, out):
-        from .defn.reads import with_siblings
         y = op.output
-        maps = list(with_siblings(op, spans, declarations[y].inputs))
+        maps = list(declarations[y].inputs)
         managed = set()      # the inputs whose row analysis (`_demand`) governs them: reading a mask's rows
         if track and not out.unread:
             full = out.some and out.must is None and not out.missing and not out.blocks

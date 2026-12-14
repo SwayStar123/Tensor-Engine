@@ -4922,7 +4922,7 @@ class _Builder:
 
     def record_extent(self, key: tuple[str, int], sizes: tuple[int, ...]):
         """Record a graph input axis's position extent (`extent`) and its least built size."""
-        self.g.position_extents[key] = self.extent(sizes)
+        self.g.counts.position_extents[key] = self.extent(sizes)
         self.built(("input", *key), sizes)
 
     def built(self, leaf, sizes: tuple[int, ...]):
@@ -4941,8 +4941,9 @@ class _Builder:
     def extent_entry(self, name: str, k: int) -> tuple:
         """Graph input ``name``'s axis ``k`` as a layout entry naming its recorded extent: the first input axis
         recording the same power law (`Graph.position_extents`), so inputs of one extent share their layouts."""
-        recorded = self.g.position_extents[(name, k)]
-        same = (key for key, extent in self.g.position_extents.items() if extent == recorded and extent[1] is not None)
+        recorded = self.g.counts.position_extents[(name, k)]
+        extents = self.g.counts.position_extents
+        same = (key for key, extent in extents.items() if extent == recorded and extent[1] is not None)
         return ("input", *next(same, (name, k)))
 
     def input_layout(self, t: Tensor, axes) -> tuple:

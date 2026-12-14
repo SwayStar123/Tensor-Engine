@@ -216,7 +216,7 @@ class GraphModel(torch.nn.Module):
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
-                           ratios=self.shape.ratios, position_extents=self.graph.position_extents,
+                           ratios=self.shape.ratios, position_extents=self.graph.counts.position_extents,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,

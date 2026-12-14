@@ -268,7 +268,7 @@ def _ambiguous_norm_coherence(dims: tuple[str, ...]):
     g = Graph()
     d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
     x = g.input("x", (d, d, a, n), encoding="dense")
-    x.layout = ("batch", g.seq, d, a, d, n)
+    x.layout = ("batch", g.counts.seq, d, a, d, n)
     over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
     y = g.norm(x, "norm", gain=False, over=over, eps=0.)
     z = g.feature_softmax(y, n, "softmax")

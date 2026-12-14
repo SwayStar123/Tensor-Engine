@@ -53,7 +53,7 @@ def _unplaced(defn):
 
 
 @dependent
-def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
+def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -143,8 +143,6 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
             return f"draw {own}"
         if isinstance(t, term.Stop):
             return f"stop {own} {ids[id(t.arg)]}"
-        if isinstance(t, term.Fold):
-            return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
         if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
                 and math.isinf(t.value) and t.value < 0):
             return "masked"
@@ -209,10 +207,6 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
             unit = op.counts.multiples.get(extent.name, 1)
             if unit > 1:
                 extent = ("mul", unit, ("floordiv", extent, unit))
-        if tiles and lab == tiles[0]:
-            cells = sorted(tiles[1])
-            data = " ".join(core._fraction(q) for cell in cells for q in cell)
-            return f"tiles {base} {scale} {size(extent)} {len(cells)} {data}"
         if lab.sort == term.KEY and lab in bands:
             from ..primitives.base import own_pairs, visible_keys
             sources = [x for x in leaves.values() if lab in x.labels]
@@ -317,62 +311,15 @@ def covers_members(op, defn, i, dim):
     return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
 
 
-def _crop(op):
-    """One feature window replacing one axis, keeping every other coordinate."""
-    from ..primitives import of
-    from ..primitives.base import term_for
-    defn = None if op is None or len(op.inputs) != 1 else term_for(of(op), op)
-    if defn is None:
-        return None
-    out = defn.out
-    if not isinstance(out, term.Move) or not isinstance(out.ix, term.Aff):
-        return None
-    ix, x = out.ix, out.args[0]
-    src, dst = ix.axis, ix.window
-    if (not isinstance(x, term.Input) or ix.tap is not None or ix.kernel != 1 or ix.stride != 1
-            or src.sort != term.FEATURE or dst.sort != term.FEATURE or dst.dim is None
-            or out.labels != tuple(dst if l == src else l for l in x.labels)):
-        return None
-    match ix.lo, ix.hi:
-        case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)):
-            if (src == i == j == k and isinstance(a, (int, Fraction)) and isinstance(b, (int, Fraction))):
-                return (op.inputs[0], x.labels.index(src), dst.dim), src, (Fraction(a), Fraction(b))
-    return None
-
-
-def _tiles(tensors):
-    parts = {}
-    for t in tensors:
-        if crop := _crop(t.producer):
-            key, _, part = crop
-            parts.setdefault(key, set()).add(part)
-    return parts
-
-
-def with_siblings(op, tensors, maps):
-    """Crops of one executed axis with the same output dim have equal lengths. The core checks coverage."""
-    from ..primitives import of
-    from ..primitives.base import term_for
-    from ..rule_memo import once
-    if len(maps) != 1 or not maps[0].unsure or not core.available() or not (crop := _crop(op)):
-        return maps
-    key, src, _ = crop
-    parts = once(("feature tiles", id(tensors)), tensors, lambda: _tiles(tensors))[key]
-    if len(parts) < 2:
-        return maps
-    definition = term_for(of(op), op)
-    return _read(op, definition, (src, parts)).index_map.inputs
-
-
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
-    return _read(op, defn, None)
+    return _read(op, defn)
 
 
-def _read(op, defn, tiles):
+def _read(op, defn):
     if _unplaced(defn):
         return _top(op, defn)
-    wire = _encode(op, defn) if tiles is None else _encode(op, defn, tiles=tiles)
+    wire = _encode(op, defn)
     tokens = iter(ask(wire).split())
     dims = {core._name(d.name): d for x in (*op.inputs, op.output) for d in x.dims}
     maps, local, consumed = [], [], []

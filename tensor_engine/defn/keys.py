@@ -121,8 +121,6 @@ def propagate(op, held):
     from ..primitives.base import HELD, MASKED, KeyRestriction
     if not held:
         return None
-    if not core.available():
-        return KeyRestriction(None, MASKED, "key projection unavailable", empty=True)
     records = _list(f"{i} {int(r.hidden == MASKED)} {int(r.empty)} {action or '_'}"
                     for i, (r, action) in enumerate(held))
     result, *args = _resolve(records)

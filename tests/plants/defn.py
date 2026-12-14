@@ -1,13 +1,16 @@
 """Plants of the term IR's refusals (`tensor_engine.defn`)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import torch
 
-from tensor_engine.defn import counts, pointwise, reads, term
+from tensor_engine.defn import counts, pointwise, reads, selection, term
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import term_for
 from tests.plants import guards
 
 
@@ -17,7 +20,7 @@ def _laid_out(order: str):
     g = Graph()
     dims = {"g": g.dim("group"), "d": g.dim("d")}
     x = g.input("x", (dims["g"], dims["d"]), encoding=DENSE)
-    x.layout = ("batch", g.seq, *(dims[c] for c in order))
+    x.layout = ("batch", g.counts.seq, *(dims[c] for c in order))
     return term.laid_out(x, term.features(x.dims))
 
 
@@ -25,7 +28,7 @@ def _duplicate_axis(repeated):
     g = Graph()
     d = g.dim("d")
     x = g.input("x", (d, d), encoding=DENSE)
-    x.layout = ("batch", d, g.seq, d)
+    x.layout = ("batch", d, g.counts.seq, d)
     labels = term.features(x.dims)
     return term.laid_out(x, labels[:1] * 2 if repeated else labels)
 
@@ -36,7 +39,7 @@ def _axis_layout(case: str):
     g = Graph()
     d, e = g.dim("d"), g.dim("e")
     x = g.input("x", (d, e), encoding=DENSE)
-    x.layout = ("batch", g.seq, *{"ok": (e, d), "extra": (e, d, d), "missing": (d,)}[case])
+    x.layout = ("batch", g.counts.seq, *{"ok": (e, d), "extra": (e, d, d), "missing": (d,)}[case])
     return term.laid_out(x, term.features(x.dims), axis=lambda k: term.Label(f"axis{k}", term.POSITION))
 
 
@@ -56,7 +59,7 @@ def _broadcast(channel):
     g = Graph()
     d = g.dim("d")
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", d, g.seq)
+    x.layout = ("batch", d, g.counts.seq)
     return pointwise.parameter_labels(x, (d,), channel, name="gain")
 
 
@@ -110,8 +113,8 @@ def _norm(dims: str = "ee", layout: bool | str = True, over: str = "e", axes: tu
     g = Graph()
     named = {c: g.dim(name) for c, name in zip("efo", ("e", "f", "other"))}
     x = g.input("x", tuple(named[c] for c in dims), encoding=DENSE)
-    x.layout = (("batch", g.seq, x.dims[0], g.seq, *x.dims[1:]) if layout == "split" else
-                ("batch", g.seq, *x.dims) if layout else None)
+    x.layout = (("batch", g.counts.seq, x.dims[0], g.counts.seq, *x.dims[1:]) if layout == "split" else
+                ("batch", g.counts.seq, *x.dims) if layout else None)
     extents = tuple(named[c] for c in over)
     executed, trailing_rank = (None, rank) if axes is None else ((axes, rank), None)
     reduction = Reduction.of(g, extents, "n", executed, rank=trailing_rank)
@@ -157,8 +160,23 @@ NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
               "An unresolved extent returns an unknown base count, not a refusal."}
 
 
+def _selected(record: bool):
+    """`selection.applies` of a routed op, with its recorded ``eps`` kept or dropped."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    x = g.input("x", d, encoding=DENSE)
+    g.route(g.act(g.linear(x, experts, "router"), "sigmoid", "a"), g.grouped(x, experts, d, "expert"), experts, top, "r")
+    op = next(op for op in g.ops if op.kind == "route")
+    parts = selection.parts(term_for(of(op), op).out)
+    op = op if record else replace(op, attrs={k: v for k, v in op.attrs.items() if k != "eps"})
+    return selection.applies(op, parts)
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
+PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
+          "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
           "tensor_engine.defn.reads:_encode.<locals>.node": guards(
@@ -183,7 +201,7 @@ PLANTS = {"tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (
           # kernel reduces exactly the named axes), has no labelling
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ef", "split", "f", None, None),
                                                        ("ef", "split", "f", None, 4), ("ef", "split", "f", None, 6),
-                                                       # rank 1 below (batch, g.seq, e, f): g.seq, the one size-1 entry,
+                                                       # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry,
                                                        # drops one axis at most
                                                        ("ef", True, "f", None, 1, "f")]),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many

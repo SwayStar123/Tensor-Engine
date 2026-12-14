@@ -821,7 +821,7 @@ def _rope(fault=None):
     hd = g.dim("hd", base_size=4)
     x = g.input("x", hd, encoding="dense")
     if fault == "positions":       # a 2-d position layout (height and width), as a traced BHWF input
-        x.layout = ("batch", g.seq, g.seq, hd)
+        x.layout = ("batch", g.counts.seq, g.counts.seq, hd)
     return g.rope(x, "r", hd, buffer="b" if fault == "both" else None,
                   frequencies=(1.0, 0.5) if fault == "both" else None)
 

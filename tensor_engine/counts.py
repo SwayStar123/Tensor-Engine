@@ -67,7 +67,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     if analysis is None:
         return CountAnalysis(graph).raw(count)
     if count is None:
-        count = graph.seq
+        count = graph.counts.seq
     if isinstance(count, Dim):
         return tuple(dict.fromkeys((ONE, count.size)))
     if is_mono(count):
@@ -81,7 +81,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     if not isinstance(count, tuple):
         raise ValueError(f"unknown count {count!r}")
     if count[0] == "input":
-        scale = graph.position_extents.get(count[1:], (None, None))[1]
+        scale = graph.counts.position_extents.get(count[1:], (None, None))[1]
         return None if scale is None else tuple(dict.fromkeys((ONE, scale)))
     kind, *args = count
     if kind == "pool":
@@ -277,7 +277,7 @@ def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     count = absolute(found.count)
     if count is None or count.source is not None:
         return graph.positions, False
-    if count.scale == ONE or graph.positions == graph.seq != ONE:      # a fixed count, or independent positions
+    if count.scale == ONE or graph.positions == graph.counts.seq != ONE:      # a fixed count, or independent positions
         return count.scale, True
     return (count.scale if _dominates(graph.positions, count.scale) else graph.positions), False
 

@@ -45,8 +45,8 @@ from types import MappingProxyType
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, ROUTE_CROSSING,
-                           ROUTED_SELECTION, SUMMED_ROUTER_UPDATE,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
+                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NotDerived, Stated, Structure)
@@ -110,7 +110,6 @@ def selection_constant(op: Op) -> bool:
     return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
 
 
-
 def top_base(op: Op) -> Fraction:
     """A route's k at the base build: its exposure constant k / N times N's base size."""
     return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
@@ -122,12 +121,12 @@ def _trained_upstream(op: Op, index: int) -> bool:
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[index]]))
 
 
-def trained_router(op: Op) -> bool:
+def _trained_router(op: Op) -> bool:
     """Whether a trained parameter is upstream of the route's scores."""
     return _trained_upstream(op, 0)
 
 
-def product_read(op: Op) -> bool:
+def _product_read(op: Op) -> bool:
     """Whether the rules read the weights' and values' changes' product (`PRODUCT`) on unnormalised weights: both
     inputs are trained, and the weights are the scores themselves (normalised ones carry the sum-to-one constraint,
     which the measured counts do not cover)."""
@@ -164,7 +163,7 @@ def router_use_splits(route: Op, use: Op, structure: Structure | str) -> bool:
     return use.attrs.get("support_over") == over and over in rows
 
 
-def weights_split(op: Op, assumptions) -> bool:
+def _weights_split(op: Op, assumptions) -> bool:
     """Whether the route reads its weights' change split on member-private values at the init reading (`WEIGHTS`)."""
     return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
 
@@ -218,7 +217,7 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     return p if kept else None
 
 
-def update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
+def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """State the members' aligned sum and the router's split or fixed-count reading where supported."""
     refused = _rescaled_members(op, assumptions)
     members = {how for use, how in _trained_uses(op, 1, assumptions, True) if use.param.name not in refused}
@@ -342,7 +341,8 @@ SELECTION_BIAS = Stated(
     "the graph",
     consequence=("route_flip",))
 
-def selection_flips(op, assumptions) -> bool:
+
+def _flips(op, assumptions) -> bool:
     """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
@@ -373,7 +373,6 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
 
-
     def dead_entries(self, op):
         return not op.attrs["selects_all"]      # an unselected member passes no gradient
 
@@ -391,8 +390,25 @@ class Route(Primitive):
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(selection.selected, 2))
+    rule_set, _, _ = exponents.declare(kind, exponents.summary(selection.selected, 2))
+    assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
     claims = rule_set.claims()
+
+    def own_stated(self, op, assumptions=None):
+        # the weights' change splits on member-private values at the init reading (`selection.WEIGHTS`)
+        split = _weights_split(op, assumptions)
+        flips = _flips(op, assumptions)         # the flip term (`selection.FLIP`): its upper side rests on these
+        return (spreads(op) + self.assumes
+                + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+                + ((ROUTE_MARGIN,) if flips else ())
+                + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
+                + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
+                + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
+                + ((ROUTER_OWN_DESCENT,) if split else ())
+                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
+                + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
+                + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
     sums = Sums.DECLARED
 
@@ -421,7 +437,6 @@ class Route(Primitive):
 
     builders = ("route",)
 
-
     def decided(self, op, assumptions=None):
         spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
                           "selected without a bias"),) if spread_decided(op) else ()
@@ -429,7 +444,7 @@ class Route(Primitive):
             spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
         if rescaled := _rescaled_members(op, assumptions):       # refused (`_rescaled_refused`)
             spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, _rescaled_reason(op, rescaled)),)
-        if not selection_flips(op, assumptions):
+        if not _flips(op, assumptions):
             return spread
         # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
         unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
@@ -478,7 +493,6 @@ class Route(Primitive):
         return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
                            f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
                            "s / eps, which no rule reads", names),)
-
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
@@ -691,7 +705,6 @@ class Route(Primitive):
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
                                optimizers=("adam", "muon"), kwargs=kwargs,
                                deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
-
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")

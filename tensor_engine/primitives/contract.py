@@ -131,8 +131,8 @@ class Contract(Primitive):
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
+                         factor=scale, free_axes=free_axes, keys=graph.counts.seq if keys is None else keys,
+                         queries=graph.counts.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

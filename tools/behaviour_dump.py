@@ -460,7 +460,7 @@ def graph_lines(graph) -> list[str]:
     import torch
 
     from tensor_engine.torch_bridge import stream_sides
-    out = [f"  axes seq={graph.seq} positions={graph.positions}"]
+    out = [f"  axes seq={graph.counts.seq} positions={graph.positions}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]

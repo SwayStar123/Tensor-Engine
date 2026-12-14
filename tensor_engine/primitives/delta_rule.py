@@ -526,7 +526,7 @@ class DeltaRule(Primitive):
             inputs.append(decay)
             slots.append("decay")
             per = {"per": "channel" if decay.dims == q.dims else "head"}
-        derived = effective_memory(graph.seq, q.dims[-1].size, decay is not None, erase)
+        derived = effective_memory(graph.counts.seq, q.dims[-1].size, decay is not None, erase)
         if memory is None:
             memory = derived
         elif decay is None and memory != derived:
@@ -537,10 +537,10 @@ class DeltaRule(Primitive):
         if is_envelope(memory):
             raise DerivationError(f"delta_rule {name}: the memory {memory} is an envelope, but the rules read one "
                                   "monomial memory (with the envelope as the memory derive_for fails certification)")
-        if not memory.le(graph.seq):
-            raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
-                             "state cannot hold more positions than exist")
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.seq,
+        if not memory.le(graph.counts.seq):
+            raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.counts.seq} on some ray: "
+                             "a state cannot hold more positions than exist")
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.counts.seq,
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------

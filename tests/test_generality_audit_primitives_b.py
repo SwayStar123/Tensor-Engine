@@ -110,7 +110,7 @@ def _mixed(batch_statistics: bool, doubled: bool) -> Graph:
     m = g.mix(g.linear(x, n, "W_w"), g.expand(g.linear(x, d, "W_v"), (n, d), "copies", new=(0,)), n, "mixed")
     if doubled:
         m = g.scale(m, Mono(), "doubled")
-    over = (Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
+    over = (Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.counts.seq)), "nrm", ((0, 1), 3))
             if batch_statistics else None)
     g.loss(g.linear(g.norm(m, "nrm", kind="layer", over=over), g.dim("out"), "W_out"))
     return g
@@ -153,5 +153,5 @@ def test_along_maps_the_scales_inside_a_layouts_count_expressions():
     v = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h"), "W_v")
     g.loss(g.concat([v, v], v.dims, "joined", along="positions"))
     t = g.along({"seq": Fraction(1)})
-    assert t.tensors["joined"].layout[1] == ("add", t.seq, t.seq)
-    assert position_counts(t)["joined"].scale == t.seq == Mono.of(t=1)
+    assert t.tensors["joined"].layout[1] == ("add", t.counts.seq, t.counts.seq)
+    assert position_counts(t)["joined"].scale == t.counts.seq == Mono.of(t=1)

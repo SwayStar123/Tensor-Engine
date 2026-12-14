@@ -757,7 +757,7 @@ def test_along_copies_are_shared_per_graph_and_rates_within_a_scope():
 
     def described(g):
         return ([(name, str(dim.size)) for name, dim in g.dims.items()]
-                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.seq), str(g.positions)])
+                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.counts.seq), str(g.positions)])
     assert described(copy) == described(graph.along(rates))
 
 
