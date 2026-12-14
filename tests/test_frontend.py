@@ -1537,9 +1537,9 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"},
                    objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
-    effective = torch.tensor(3.0, requires_grad=True)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
@@ -1547,7 +1547,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                          coherence=lambda op, x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
-    # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
+    # The map sees the effective value 2 * 3 (the module's constant times the multiplier), while its stored parameter
+    # still contributes through the multiplier.
     assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
 
 
@@ -1567,7 +1568,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
@@ -1602,16 +1603,16 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(36 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
-    effective = torch.tensor(3.0, requires_grad=True)
+        law = Norm().first_step(op, [Stat(1e-5)], (36 * expected, 0.0), sc).gradient(Stat(1.0))
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
 
