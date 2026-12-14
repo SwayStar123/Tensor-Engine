@@ -288,22 +288,22 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
 theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C) (hρ : 1 ≤ D.ρ n)
     (hsz : size U K n ≤ D.ρ n) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
-    {dm : ℕ} {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2)
-    (hd2 : ∀ j < K, D.B j * D.ρ n ^ D.c j * ε * D.ρ n ≤ d) :
-    ∀ {k} (x : Sample U K R k), x.i.val = n → k ≤ K → Record D.B D.c dm ε (D.ρ n) D.tt x → DeadFit D.tt x →
+    {dm : ℕ} {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) :
+    ∀ {k} (x : Sample U K R k), x.i.val = n → k ≤ K → (∀ j < k, D.B j * D.ρ n ^ D.c j * ε * D.ρ n ≤ d) →
+      Record D.B D.c dm ε (D.ρ n) D.tt x → DeadFit D.tt x →
       ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧ Matches D.tt D.Mn D.Sd z x
-  | 0, _, _, _, _, _ => ⟨fun _ => 1 / 2, fun _ => ⟨by norm_num, by norm_num⟩,
+  | 0, _, _, _, _, _, _ => ⟨fun _ => 1 / 2, fun _ => ⟨by norm_num, by norm_num⟩,
       fun _ => by simpa using hd1.trans' (by positivity), trivial⟩
-  | k+1, x, hn, hk, hr, hdf => by
+  | k+1, x, hn, hk, hd2, hr, hdf => by
     have hkK : k < K := hk
     have hn' : x.prev.i.val = n := hn
-    obtain ⟨z0, hin, hcl, hm⟩ := exists_param h hB n hρ hsz hκ hκ' hκκ' hε hd1 hd hd2 x.prev hn'
-      (Nat.le_of_succ_le hk) hr.prev hdf.2
+    obtain ⟨z0, hin, hcl, hm⟩ := exists_param h hB n hρ hsz hκ hκ' hκκ' hε hd1 hd x.prev hn'
+      (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2
     have hsr : StepRecord (D.B k) (D.c k) dm ε (D.ρ x.prev.i.val) (D.tt k) x.prev := by
       rw [hn']
       exact hr.step
     obtain ⟨a, b, ha, hb, hmn, hsd⟩ := D.step_coords h hkK (hB k) hε (by rw [hn']; exact hρ)
-      (by rw [hn']; exact hsz) hsr hdf.1 hd1 (by rw [hn']; exact hd2 k hkK)
+      (by rw [hn']; exact hsz) hsr hdf.1 hd1 (by rw [hn']; exact hd2 k (Nat.lt_succ_self k))
     have hmem {v : ℝ} (hv : |v - 1 / 2| ≤ d) : v ∈ Set.Icc (0 : ℝ) 1 := by
       obtain ⟨h1, h2⟩ := abs_le.mp hv
       exact ⟨by linarith, by linarith⟩
