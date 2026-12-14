@@ -479,6 +479,13 @@ ASSUMPTION_DISPOSITIONS = {
         "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
         "its coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
+    "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
+                                 "target mean follows each use's input, read independent where its coherent part is "
+                                 "not derived; a coupled gradient refuses above its Cauchy-Schwarz bound "
+                                 "(`step_constants.coupled_population`)"),
+    "target mean coherence": ("conditional modelling assumption, measured — Stein's lemma and Wick moments over "
+                              "Gaussian maps, the softmax Jacobian's mean at its init average "
+                              "(`step_constants.Population`)"),
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
@@ -1196,9 +1203,8 @@ ASSUMPTION_DISPOSITIONS = {
         "arb enclosure (`sinkhorn_defect`, n = 4, iters >= 20) under exact arithmetic, read as a zero step for "
         "sub-damping degree >= 1; rounding residue not modelled"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
-        "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
-        "output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits"),
+    "pooled values and logits of one input": ("conditional modelling assumption, the moments certified (P476, P475; "
+        "`gram_softmax`) — see the statement"),
     "auxiliary selector objective": ("conditional modelling assumption — the unit seed is checked under the "
         "cross-entropy reading. Singleton and growing counts fail that check, as do unknown counts or layouts"),
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
@@ -1233,6 +1239,7 @@ RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "DyckRegion": "combinatorics of the Dyck region on refocusing trees (P479 Lemma 1, A15 fix, Lemma Z); no rule reads it",
+    "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
@@ -1326,6 +1333,7 @@ RESEARCH_AREA_REASONS = {
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
     "DyckConverse": "VarDim transpose reuse: tracking limits under Gaussian init; research, not a shipped rule",
+    "DyckTracking": "Borel variable-width tracking on the Dyck region, not a shipped rule",
 }
 
 

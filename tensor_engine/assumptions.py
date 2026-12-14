@@ -728,6 +728,14 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+GAUSSIAN_INIT_DRAWS = Stated(
+    "Gaussian init draws",
+    "At a square ungrouped drawn matrix, every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. "
+    "Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero "
+    "base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as identically "
+    "zero. The certificate checker then reads that op's init forward row through the master theorem, and no other call.",
+)
+
 SPLIT_DRAW_LAW = Stated(
     "propagation split's draw law",
     "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
@@ -833,6 +841,21 @@ BACKWARD_CLT_CONSTANT = Stated(
     "not merely within a constant (`Linear.first_step`). Measured, not proved (docs/findings_log.md 2026-11-10): "
     "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
     "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
+)
+
+TARGET_MEAN_INDEPENDENCE = Stated(
+    "target mean independence",
+    "Where the coherent sum over the uses of the loss gradient's target mean is not derived, a first-step gain drops "
+    "it, which reads 0.65-1.09 of the measured SGD gain on the relu MLP preset and 0.47 on a small GPT's final norm "
+    "gain, and a gradient coupled to its input refuses where a bound on it, conditional on the engine's predicted "
+    "kurtoses and its Jacobian-independence reading, exceeds 5%.",
+)
+
+TARGET_MEAN_COHERENCE = Stated(
+    "target mean coherence",
+    "The loss gradient's target mean summed over a map's uses is linear in the logits through a Jacobian no input "
+    "moves, with a Gaussian input, the softmax Jacobian's mean at its init average and Gaussian maps' second moments, "
+    "and a sign step reads each entry as a Gaussian of the noise's and that sum's variance.",
 )
 
 GAUSSIAN_BACKWARD_LAW = Stated(

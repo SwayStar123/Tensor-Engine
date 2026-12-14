@@ -47,19 +47,6 @@ def scope():
         _current.reset(token)
 
 
-def bases(t):
-    """The graph-independent upstream sweep, not its stream readings at a particular graph and init."""
-    state = _current.get()
-    if state is None:
-        return {}, {}
-    if id(t) not in state.objects:
-        state.objects.add(id(t))
-        state.alive.append(t)
-        if t.producer is not None:
-            state.observe(t.producer)
-    return state.facts.setdefault("base values", ({}, {}))
-
-
 def table(name):
     state = _current.get()
     if state is None:
