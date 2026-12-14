@@ -1,16 +1,18 @@
 /- Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
    `error <message>`. Scales (`le`, `witness`, `max`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
-   `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`):
-   `Core/VanishApi.lean`; the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`):
-   `Core/TiesApi.lean`; the product comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`):
-   `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
+   (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
+   the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
+   comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
+   recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    `time.clock` and `time.filter`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and `time.clip`:
    `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
 import TensorEngine.Core.Box
+import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Rank
@@ -47,6 +49,7 @@ def proved : List (String × List String) :=
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("mehler", ["TensorEngine.Core.Mehler.sound"]),
    ("time.dominant", time ["Program.dominant_sound"]),
    ("time.schedule", time ["Program.schedule_class", "Program.schedule_guards", "Program.schedule_certified",
      "Program.schedule_weights", "Program.schedule_follows", "Program.schedule_units", "Program.schedule_lr",
@@ -80,6 +83,7 @@ def query (request : String) : Except String String :=
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
+    | some "mehler" => MehlerApi.run.run' tokens
     | some "proved" => if tokens.length == 1
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
       else .error "trailing input"

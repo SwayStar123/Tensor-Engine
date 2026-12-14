@@ -1,10 +1,15 @@
 """Land a branch on origin/master: squash it onto the current master in a temporary worktree, build the core, run the
-change-based tests (`tools/affected.py`) on the combined tree and push only when they pass and master has not moved
-(never force). Retries on a moved master. Exits non-zero on a conflict, red tests or exhausted retries, pushing nothing.
+change-based tests (`tools/affected.py`) on the combined tree and push only when no node fails there that passes on
+master, and master has not moved (never force). Master's own failures are excepted and reported: the files holding a
+failure also run on master, their result cached per master commit (under the git directory). A new node that fails is
+red; a node failing on master for another reason, or flakily, is excepted. Outcomes come from a reporting plugin, not
+pytest's text; a run that leaves a collected node unreported (crashed workers) stops the landing. Retries on a moved
+master. Exits non-zero on a conflict, red tests or exhausted retries, pushing nothing.
 Heavy: run it in a sandbox or cloud session, never on the Windows PC."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -14,6 +19,29 @@ from pathlib import Path
 
 REMOTE = "origin"
 TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
+# loaded into the pytest run (`-p`): on the controller, every collected node and every node's outcome, as JSON
+REPORTER = """import json, os, pytest
+collected, done, failed = set(), set(), set()
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(node, ids):
+    collected.update(ids)
+
+def pytest_collectreport(report):
+    if report.failed:
+        failed.add(report.nodeid)
+
+def pytest_runtest_logreport(report):
+    if report.failed:
+        failed.add(report.nodeid)
+    if report.when == "call" or report.outcome != "passed":
+        done.add(report.nodeid)
+
+def pytest_sessionfinish(session):
+    if not hasattr(session.config, "workerinput"):
+        with open(os.environ["LAND_REPORT"], "w") as out:
+            json.dump({"unreported": sorted(collected - done), "failed": sorted(failed)}, out)
+"""
 
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -40,23 +68,80 @@ def commit_message(caller: Path, base: str, tip: str, branch: str) -> str:
     return f"{title}\n\n" + "\n".join(f"- {s}" for s in subjects) + "\n\n" + "\n".join(trailers.values()) + "\n"
 
 
-def run_tests(worktree: Path, base: str, workers: int, log: Path, scratch: Path) -> bool:
+def environment(worktree: Path) -> dict:
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(worktree), os.environ.get("PYTHONPATH")]))}
     built = run([sys.executable, "tools/build_core.py"], worktree, env)
     if built.returncode:
-        sys.exit(f"land: build_core failed:\n{built.stdout}{built.stderr}")
+        sys.exit(f"land: build_core failed in {worktree}:\n{built.stdout}{built.stderr}")
+    return env
+
+
+def pytest(worktree: Path, env: dict, selected: list[str], workers: int, log: Path, scratch: Path) -> set[str]:
+    """The nodes that fail (or error, collection included) running ``selected``. A run that did not finish (another
+    exit code, a failure without its node, a collected node never reported) stops the landing."""
+    plugin, report = scratch / "plugin", log.with_suffix(".json")
+    plugin.mkdir(exist_ok=True)
+    (plugin / "land_report.py").write_text(REPORTER, encoding="utf-8")
+    report.unlink(missing_ok=True)
+    env = {**env, "LAND_REPORT": str(report), "PYTHONPATH": os.pathsep.join([str(plugin), env["PYTHONPATH"]])}
+    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "land_report", "-n", str(workers),
+               "--dist", "loadfile", f"--basetemp={scratch / ('basetemp-' + log.stem)}", *selected]
+    with log.open("w", encoding="utf-8") as out:
+        code = subprocess.run(command, cwd=worktree, env=env, stdout=out, stderr=subprocess.STDOUT).returncode
+    lines = log.read_text(encoding="utf-8").strip().splitlines()
+    stage(f"pytest log {log}: {lines[-1] if lines else '(empty)'}")
+    outcome = json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
+    if code not in (0, 1) or outcome is None or code == 1 and not outcome["failed"] or outcome["unreported"]:
+        unreported = f"{len(outcome['unreported'])} nodes unreported, e.g. {outcome['unreported'][:3]}" if outcome \
+            else "no report"
+        sys.exit(f"land: the run in {worktree} did not finish (exit {code}; {unreported}): see {log}")
+    return set(outcome["failed"])
+
+
+def base_failures(caller: Path, base: str, files: set[str], workers: int, log: Path, scratch: Path) -> set[str]:
+    """The nodes of ``files`` that fail on master ``base``, run once per (commit, file) and cached."""
+    cache = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=caller)) / "land" / f"{base}.json"
+    try:
+        known = json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        known = {}      # (none yet, or another landing's write cut short)
+    if missing := sorted(files - known.keys()):
+        worktree = scratch / "base"
+        git("worktree", "add", "--detach", str(worktree), base, cwd=caller)
+        try:
+            present = [file for file in missing if (worktree / file).exists()]
+            stage(f"running {len(present)} file(s) with a failure on master {base[:10]}")
+            failed = pytest(worktree, environment(worktree), present, workers,
+                            log.with_name(log.stem + "-base.log"), scratch) if present else set()
+        finally:
+            if run(["git", "worktree", "remove", "--force", str(worktree)], caller).returncode:
+                run(["git", "worktree", "prune"], caller)
+        for file in missing:
+            known[file] = sorted(node for node in failed if node.split("::")[0] == file)
+        cache.parent.mkdir(exist_ok=True)
+        written = cache.with_name(f"{cache.name}.{os.getpid()}")
+        written.write_text(json.dumps(known, indent=0, sort_keys=True), encoding="utf-8")
+        os.replace(written, cache)
+    else:
+        stage(f"master {base[:10]}'s result for these files is cached")
+    return {node for file in files for node in known[file]}
+
+
+def run_tests(caller: Path, worktree: Path, base: str, workers: int, log: Path, scratch: Path) -> set[str]:
+    """The nodes that fail on the combined tree and not on master."""
+    env = environment(worktree)
     affected = run([sys.executable, "tools/affected.py", base, "HEAD"], worktree, env)
     selected = affected.stdout.splitlines()
     if affected.returncode or not selected:
         sys.exit(f"land: tools/affected.py selected nothing or failed ({affected.returncode}): {affected.stderr}")
     stage(f"selected {'the whole suite' if selected == ['tests'] else f'{len(selected)} test files'}")
-    pytest = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-n", str(workers), "--dist", "loadfile",
-              f"--basetemp={scratch / 'basetemp'}", *selected]
-    with log.open("w", encoding="utf-8") as out:
-        code = subprocess.run(pytest, cwd=worktree, env=env, stdout=out, stderr=subprocess.STDOUT).returncode
-    lines = log.read_text(encoding="utf-8").strip().splitlines()
-    stage(f"pytest log {log}: {lines[-1] if lines else '(empty)'}")
-    return code == 0
+    failed = pytest(worktree, env, selected, workers, log, scratch)
+    if not failed:
+        return set()
+    excepted = failed & base_failures(caller, base, {node.split("::")[0] for node in failed}, workers, log, scratch)
+    for node in sorted(excepted):
+        stage(f"excepted (fails on master {base[:10]} too): {node}")
+    return failed - excepted
 
 
 def attempt(args: argparse.Namespace, caller: Path, log: Path) -> str:
@@ -83,10 +168,10 @@ def attempt(args: argparse.Namespace, caller: Path, log: Path) -> str:
             git("commit", "-F", str(message), cwd=worktree)
             sha = git("rev-parse", "HEAD", cwd=worktree)
             stage(f"squashed {args.branch} ({tip[:10]}) onto master {base[:10]} as {sha[:10]}")
-            if not run_tests(worktree, base, args.workers, log, scratch):
-                return "red: nothing pushed"
+            if red := run_tests(caller, worktree, base, args.workers, log, scratch):
+                return "red, nothing pushed; failing here and not on master: " + ", ".join(sorted(red))
             if args.dry_run:
-                return "dry run: green, nothing pushed"
+                return "dry run: no new failure, nothing pushed"
             pushed = run(["git", "push", REMOTE, f"{sha}:refs/heads/master"], worktree)
             if pushed.returncode:
                 git("fetch", REMOTE, "master", cwd=caller)

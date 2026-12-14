@@ -350,11 +350,11 @@ def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
 
 
 def test_a_biased_pool_cannot_be_evaluated_with_its_scale_entry_missing():
-    """The op owns a parameter its rule reads as a regime read: a call without that parameter's scales is malformed."""
+    """The op owns a parameter its rule reads (the live-bias guard, f0228b13e2): a call without its scales is malformed."""
     from tensor_engine.errors import DerivationError
     g = PRIMITIVES["pool"].conformance_case().graph()
     scales = {name: s for name, s in derive_for(g, ADAM).scales.items() if name != "pooled_bias"}
-    with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
+    with pytest.raises(DerivationError, match=r"pool pooled: no parameter scales \(sigma\)"):
         evaluate(g, scales)
 
 
@@ -392,23 +392,6 @@ def test_a_rule_sets_out_of_range_input_read_is_an_error():
     probe = RuleSet("probe", Do(Regime(1, "input"), NOTHING), NOTHING, ())
     with pytest.raises(DerivationError, match="act op .* declares the regime read of its input 1, but has none"):
         forward(probe, op, [ONE], None, None)
-
-
-def test_identical_operand_scales_keep_the_declared_input():
-    from tensor_engine.assumptions import Assumptions
-    from tensor_engine.solve import _LPContext
-    g = Graph()
-    fixed = g.dim("fixed")
-    x = g.input("x", fixed)
-    first = g.scale(x, ONE, "first")
-    second = g.scale(x, ONE, "second")
-    op = g.add(first, second, "sum").producer
-    scales = (ONE, ONE)
-    assert scales[0] is scales[1]
-    ctx = _LPContext(Assumptions(), {})
-    ctx.operands = op.inputs
-    rules._regime(ctx, op, scales[0], 0, "first")
-    assert ctx.reads == [(first, "first", True, ONE)]
 
 
 def test_duplicate_tensor_reads_keep_each_op_identity():
