@@ -81,6 +81,27 @@ lemma high_least : Tendsto (fun x : Sample U K R k => (least x.i : ℝ)) (high U
   intro i hi
   simp [hi]
 
+omit [Nonempty C] in
+/-- A bad set of a longer seed is bounded by the bad prefixes plus the conditional probability of the new column. -/
+lemma seedLaw_cond (i : Region U K R) {D : Set (StageSeed i (k+1))} (hD : MeasurableSet D) (G : Set (StageSeed i k))
+    {b : ℝ≥0∞} (hG : ∀ e ∈ G, stdPi (Width i.val) {z | snocCol (e,z) ∈ D} ≤ b) :
+    seedLaw i (k+1) D ≤ seedLaw i k Gᶜ + b := by
+  let T := toMeasurable (seedLaw i k) Gᶜ
+  have ht := measurableSet_toMeasurable (seedLaw i k) Gᶜ
+  have hh : seedLaw i (k+1) (initCol ⁻¹' T) = seedLaw i k Gᶜ := by
+    rw [← Measure.map_apply (measurable_initCol _ _) ht, weightLaw_map_initCol]
+    exact measure_toMeasurable _
+  refine (measure_mono (show D ⊆ (initCol ⁻¹' T) ∪ (D \ initCol ⁻¹' T) from
+    fun e he => or_iff_not_imp_left.mpr fun hn => ⟨he,hn⟩)).trans
+    ((measure_union_le _ _).trans (add_le_add hh.le ?_))
+  have hd := hD.diff ((measurable_initCol _ _) ht)
+  rw [seedLaw, weightLaw_eq_snocCol, Measure.map_apply (measurable_snocCol _ _) hd,
+    Measure.prod_apply ((measurable_snocCol _ _) hd)]
+  refine (lintegral_mono fun e => ?_).trans_eq (by rw [lintegral_const, measure_univ, mul_one])
+  by_cases he : e ∈ T
+  · exact (measure_mono_null (fun z hz => hz.2 (by simpa using he)) measure_empty).le.trans bot_le
+  · exact (measure_mono fun z hz => hz.1).trans (hG e (by_contra fun hn => he (subset_toMeasurable _ _ hn)))
+
 lemma high_cond {p : Sample U K R (k+1) → Prop}
     (hm : ∀ i, MeasurableSet {e | ¬ p ⟨i,e⟩})
     (hb : ∀ s : ℕ, ∃ B : ℝ≥0∞, B ≠ ⊤ ∧ ∀ᶠ x in high U K R k,
@@ -90,25 +111,8 @@ lemma high_cond {p : Sample U K R (k+1) → Prop}
   apply Rate.FilterRate.of_le_add_div_pow
   intro s
   obtain ⟨B,hB,h⟩ := hb s
-  refine ⟨_,high_iff.mp h,B,hB,fun i => ?_⟩
-  let A := {e : StageSeed i k | ¬ stdPi (Width i.val) {z | ¬p ⟨i,snocCol (e,z)⟩} ≤ B / (least i : ℝ≥0∞)^s}
-  let T := toMeasurable (seedLaw i k) A
-  have ht := measurableSet_toMeasurable (seedLaw i k) A
-  let D := {e | ¬ p ⟨i,e⟩}
-  have hh : seedLaw i (k+1) (initCol ⁻¹' T) = seedLaw i k A := by
-    rw [← Measure.map_apply (measurable_initCol _ _) ht, weightLaw_map_initCol]
-    exact measure_toMeasurable _
-  refine (measure_mono (show D ⊆ (initCol ⁻¹' T) ∪ (D \ initCol ⁻¹' T) from
-    fun e he => or_iff_not_imp_left.mpr fun hn => ⟨he,hn⟩)).trans
-    ((measure_union_le _ _).trans (add_le_add hh.le ?_))
-  have hd := (hm i).diff ((measurable_initCol _ _) ht)
-  rw [seedLaw, weightLaw_eq_snocCol, Measure.map_apply (measurable_snocCol _ _) hd,
-    Measure.prod_apply ((measurable_snocCol _ _) hd)]
-  refine (lintegral_mono fun e => ?_).trans_eq (by rw [lintegral_const, measure_univ, mul_one])
-  by_cases he : e ∈ T
-  · exact (measure_mono_null (fun z hz => hz.2 (by simpa using he)) measure_empty).le.trans bot_le
-  · have hh' := not_not.mp (mt (show e ∈ A → e ∈ T from fun ha => subset_toMeasurable _ _ ha) he)
-    exact (measure_mono fun z hz => hz.1).trans hh'
+  exact ⟨_,high_iff.mp h,B,hB,fun i => seedLaw_cond i (hm i)
+    {e | stdPi (Width i.val) {z | ¬p ⟨i,snocCol (e,z)⟩} ≤ B / (least i : ℝ≥0∞)^s} fun e he => he⟩
 
 lemma high_prev : Tendsto (fun x => Sample.prev x) (high U K R (k+1)) (high U K R k) := by
   intro A hA
