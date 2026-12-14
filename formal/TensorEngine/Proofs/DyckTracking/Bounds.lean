@@ -191,4 +191,5 @@ lemma return_osc (h1 : ∀ i, 1 ≤ ρ i) (hr : ∀ i, U.refocusSum (N i) k t �
         B * ρ i ^ c * U.refocusSum (N i) k t * (A * touched U t j * (1 + ‖(u,v)‖)^d) * (ρ i - 1) := by
       ring
     linarith
+
 end TensorEngine.DyckTracking

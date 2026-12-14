@@ -132,6 +132,7 @@ lemma PTransition.regular (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ 
   refine (le_abs_self _).trans ((hc.growth_kernel H.degree (H.scale_bounds hx i).1 (H.scale_bounds hx i).2
     zero_le_one hu u).trans ?_)
   rw [one_mul]
+
 end At
 
 lemma ctl_kc (h1 : ∀ i, 1 ≤ ρ i) (hl : Ctl ρ fun i => (l i)⁻¹) (q p n : ℕ) : Ctl ρ fun i => kc q (l i) p n := by
@@ -194,4 +195,5 @@ theorem PTransition.step (H : PTransition μ ν d V l S b M Sj) (h1 : ∀ i, 1 �
       fun a j => le_add_of_nonneg_right (mul_nonneg ((H.mean i).weights (base p) j) (hF.weights a k)), ?_⟩⟩
     intro x hx u
     simp [kernel, hm, hz]
+
 end TensorEngine.DyckTracking

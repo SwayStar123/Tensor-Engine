@@ -111,4 +111,5 @@ theorem stepErr_le (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Samp
   refine hS.trans ?_
   have hL := lipRaw_nonneg (S := B * ρ ^ c + 1) hA hV hS0 hS0 hl q
   exact mul_le_mul_of_nonneg_left (add_le_add hsl hsc) (mul_nonneg hL hD0)
+
 end TensorEngine.DyckTracking

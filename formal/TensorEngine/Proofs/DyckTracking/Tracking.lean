@@ -53,4 +53,5 @@ def tag (t : ℕ) (f : Row k → ℝ) := fun u => eg u t * f u
 def follows (x : Sample U K R k) (a : C) (f : Row k → ℝ) := emp x a f - pop x.i f
 
 def energy (U : Usage C M) (a : C) (p : ℕ) (u : Row k) := (1 + ‖U.skeleton.mask a u‖)^p
+
 end TensorEngine.DyckTracking

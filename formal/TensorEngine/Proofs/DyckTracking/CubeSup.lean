@@ -181,7 +181,9 @@ theorem measurableSet_local_bad_joint (hF : PFam A q F) (hr : ∀ a y, inside y 
       ((emp_continuousOn hF (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC).sub
         (predict_continuousOn hF hr (⟨i, ez.1⟩ : Sample U K R k) t))
   exact measurableSet_cubeSup_le (Z := StageSeed i k × Row (Width i.val)) (fun y => ((h1 y).sub (h2 y)).abs) hc thr
+
 end Joint
 
 end Local
+
 end TensorEngine.DyckTracking

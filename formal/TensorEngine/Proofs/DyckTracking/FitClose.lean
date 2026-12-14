@@ -35,6 +35,7 @@ theorem fits_of_chain {tt : ℕ → ℕ} {Mn : ∀ k : ℕ, PosProfile C → Row
     beta_reduce
     rw [hrel k (Nat.lt_succ_self k) u]
     simp only [smoothed, kernel, ← hm.1, ← hm.2.1]
+
 end Match
 
 section Close
@@ -70,6 +71,7 @@ theorem fit_core (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn S
     rw [h, Subsingleton.elim (0 : Row 0) Fin.elim0]
   rw [hGk, h0] at htel
   exact htel
+
 end Close
 
 end TensorEngine.DyckTracking

@@ -22,6 +22,16 @@ lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ}
   refine sum_congr rfl fun j _ => ?_
   simp [conditional, smoothed, kernel, rowScale, h0, h1]
 
+/-- The leverage-gap coefficient of a chain test with constant `A`, degree `q` and feature bound `V`, at slope-cube
+coefficient `c` and size `ρ`. -/
+def gapCoef (A : ℝ) (q : ℕ) (V c ρ : ℝ) : ℝ := lipRaw A c V c (c⁻¹ / 2) q * c * (2 * ρ * √c)
+
+lemma gapCoef_nonneg {A V c ρ : ℝ} (q : ℕ) (hA : 0 ≤ A) (hV : 0 ≤ V) (hc : 0 < c) (hρ : 0 ≤ ρ) :
+    0 ≤ gapCoef A q V c ρ := by
+  have := lipRaw_nonneg hA hV hc.le hc.le (by positivity : 0 < c⁻¹ / 2) q
+  unfold gapCoef
+  positivity
+
 /-- A test at a sample with a step record has a leverage gap at most the energy bound times the record's constants. -/
 theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
     (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
@@ -32,22 +42,21 @@ theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sam
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
     (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
     |predict y t g - common y t g| ≤
-      lipRaw A (B * ρ ^ c) V (B * ρ ^ c) ((B * ρ ^ c)⁻¹ / 2) q * (B * ρ ^ c) * D *
-        (2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k))) := by
+      gapCoef A q V (B * ρ ^ c) ρ * D / √(width y.i (U.skeleton.outputClass k)) := by
   have hρ0 : 0 < ρ := zero_lt_one.trans_le hρ
   have hBρ : 0 < B * ρ ^ c := by positivity
   have hl : 0 < (B * ρ ^ c)⁻¹ / 2 := by positivity
   have hw := width_pos y.i (U.skeleton.outputClass k)
-  have hς0 : 0 ≤ 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) := by positivity
   have hD0 : 0 ≤ D := (emp_energy_nonneg y _ _).trans hD
-  have hRHS : 0 ≤ lipRaw A (B * ρ ^ c) V (B * ρ ^ c) ((B * ρ ^ c)⁻¹ / 2) q * (B * ρ ^ c) * D *
-      (2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k))) :=
-    mul_nonneg (mul_nonneg (mul_nonneg (lipRaw_nonneg hA hV hBρ.le hBρ.le hl q) hBρ.le) hD0) hς0
+  have hRHS : 0 ≤ gapCoef A q V (B * ρ ^ c) ρ * D / √(width y.i (U.skeleton.outputClass k)) :=
+    div_nonneg (mul_nonneg (gapCoef_nonneg q hA hV hBρ hρ0.le) hD0) (sqrt_nonneg _)
   rcases (h.pivot_nonneg hk y.i.val).lt_or_eq with hP | hP
-  · refine leverage_gap ht hA hg hd hV hv hr.slope_ctl hl ?_ hr.scale_ctl hς
-      (fun j => StepRecord.proj_le h hk ht hsz hρ hr hdf hε j) hD
-    have := hr.scale_inv (hr.pos.mpr hP)
-    linarith
+  · refine (leverage_gap ht hA hg hd hV hv hr.slope_ctl hl ?_ hr.scale_ctl hς
+      (fun j => StepRecord.proj_le h hk ht hsz hρ hr hdf hε j) hD).trans_eq ?_
+    · have := hr.scale_inv (hr.pos.mpr hP)
+      linarith
+    · unfold gapCoef
+      ring
   · have hs := hdg hP.symm
     have hf : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) g) :=
       hg.reads.kernel (fun u v huv => congrArg (slopeHat y t * ·) (ht.read u v huv)) _
@@ -65,8 +74,7 @@ theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : S
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
     (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
     |predict y t (fun u => G u (base p) z) - common y t (fun u => G u (base p) z)| ≤
-      lipRaw A (B * ρ ^ c) V (B * ρ ^ c) ((B * ρ ^ c)⁻¹ / 2) q * (B * ρ ^ c) * D *
-        (2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k))) :=
+      gapCoef A q V (B * ρ ^ c) ρ * D / √(width y.i (U.skeleton.outputClass k)) :=
   gap_of_test h hk ht hB hsz hρ hr hdg hdf hε hς hG.nonneg
     ⟨hrd, (hG.at (base p) hz).1, (hG.at (base p) hz).2⟩ hd hV hv hD
 
@@ -90,10 +98,8 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hz : inside z) :
     |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
       common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z)| ≤
-      lipRaw ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) (E.B n' * E.ρ i.val ^ E.c n') (V n')
-        (E.B n' * E.ρ i.val ^ E.c n') ((E.B n' * E.ρ i.val ^ E.c n')⁻¹ / 2) ((ch.pkg m hm).r a (n'+1)) *
-        (E.B n' * E.ρ i.val ^ E.c n') * Dg m a n' *
-        (2 * E.ρ i.val * √(E.B n' * E.ρ i.val ^ E.c n') / √(width i (U.skeleton.outputClass n'))) := by
+      gapCoef ((ch.pkg m hm).gcoef a (E.ρ i.val)) ((ch.pkg m hm).r a (n'+1)) (V n')
+        (E.coef i.val n') (E.ρ i.val) * Dg m a n' / √(width i (U.skeleton.outputClass n')) := by
   have hn'K : n' < K := hn'.trans_le (Nat.lt_succ_iff.mp hm)
   have hrd : Reads U (U.skeleton.outputClass n') fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z := by
     have := (ch.pkg m hm).reads a i.val (n'+1) hn' (base p) z hz
@@ -101,4 +107,5 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K)
     (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
     ((ch.pkg m hm).fam a i.val (n'+1) hn') hz hrd (hd n') (hV n') (hv n' hn'K) hD
+
 end TensorEngine.DyckTracking

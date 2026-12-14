@@ -203,4 +203,5 @@ theorem kerJ_reg {C R V S l : ℝ} {q : ℕ} {G : ℝ → Jet p} {M Sj : Jet p} 
       exact ((ih n (hG.slice true ht) hF).add (JReg.mulJ (hc.regM.2 true t ht)
         (ih (n+1) (hG.slice false ht) hF))).add (JReg.mulJ (hc.regS.2 true t ht)
           (JReg.mulJ (hc.regS.2 false t ht) (ih (n+2) (hG.slice false ht) hF)))
+
 end TensorEngine.DyckTracking

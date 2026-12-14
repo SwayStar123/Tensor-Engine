@@ -61,4 +61,5 @@ theorem chain_reads {bw : ℕ → ℕ → ℝ} {Ac : ℝ} {r : ℕ → ℕ} {v :
   intro j hj a' y hy
   refine (hG j hj).reads a' (fun t ht hta => le_antisymm ?_ ((hG j hj).weights a' t)) hy
   refine (hv j hj a' t ht).trans (wbudget_off_class hn hs (hw a') hta).le
+
 end TensorEngine.DyckTracking

@@ -22,10 +22,9 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hρ : size U K i.val ≤ E.ρ i.val) (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {s₁ mL : ℕ} (hs : 1 ≤ s₁)
     (hν : 1 ≤ (least i : ℝ)) (hP : polyBound E ch.bounds V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
     (hmL : 0 < mL) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) (hm2 : (least i : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * mL)
-    {α : ℝ} {c δ rm : ℕ}
-    (hα : 0 ≤ α) (hδ : 1 ≤ δ)
+    {α : ℝ} {c δ rm : ℕ} (hα : 0 ≤ α) (hδ : 1 ≤ δ)
     (hu : ∀ j < K, E.coef i.val j ≤ α * E.ρ i.val ^ c ∧ V j ≤ α * E.ρ i.val ^ c ∧ d j ≤ δ)
-    (hg : ∀ m : Fin (K + 1), ∀ a, (ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a ≤ α * E.ρ i.val ^ c)
+    (hg : ∀ m : Fin (K + 1), ∀ a, (ch.pkg m m.2).gcoef a (E.ρ i.val) ≤ α * E.ρ i.val ^ c)
     (hr : ∀ m : Fin (K + 1), ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm)
     (hsl₁ : E.ρ i.val ^ (2 * c * δ ^ K * K * ((64 * s₁ + 4) * (δ * (rm + 1)))) ≤ (least i : ℝ) ^ s₁)
     (hsl₂ : E.ρ i.val ^ (2 * c * ((4 * (16 * s₁) + 4) * (rm + 1))) ≤ (least i : ℝ) ^ s₁) :
@@ -43,8 +42,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   have hrc := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
   have hmc := momCap_nonneg hα δ K ((64 * s₁ + 4) * (δ * (rm + 1)))
   have hcE : ∀ k < K, ∀ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
-      ENNReal.ofReal (momConst (E.coef i.val) V (E.coef i.val) d k pr.1 /
-        pr.2) ≤ ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) := by
+      ENNReal.ofReal (momConst (E.coef i.val) V (E.coef i.val) d k pr.1 / pr.2) ≤
+        ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) := by
     intro k hk pr hpr
     have hdk : d k ≤ δ := (hu k hk).2.2
     obtain ⟨h2, hle⟩ : pr.2 = ν ^ (2 * s₁) ∧ pr.1 ≤ (64 * s₁ + 4) * (δ * (rm + 1)) := by
@@ -63,19 +62,18 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
           _ = _ := by ring
     rw [h2]
     refine ENNReal.ofReal_le_ofReal (markov_arith hν hmc ?_ hsl₁)
-    exact momConst_rate hρ1 hα hδ (fun j hj => ⟨⟨mul_nonneg (hB j).le (pow_nonneg hρ0.le _), (hu j hj).1⟩,
-      ⟨hV j, (hu j hj).2.1⟩, ⟨mul_nonneg (hB j).le (pow_nonneg hρ0.le _), (hu j hj).1⟩, hd j, (hu j hj).2.2⟩)
-      hk.le hle
+    exact momConst_rate hρ1 hα hδ (fun j hj => ⟨⟨E.coef_nonneg hB hρ0.le j, (hu j hj).1⟩,
+      ⟨hV j, (hu j hj).2.1⟩, ⟨E.coef_nonneg hB hρ0.le j, (hu j hj).1⟩, hd j, (hu j hj).2.2⟩) hk.le hle
   have hcB : ∀ k < K, ∀ (m : Fin (K + 1)) (a : Fin 5), floorBound p (16 * s₁) mL (1 / (2 * K + 2))
-      ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a) (E.coef i.val k) (V k)
+      ((ch.pkg m m.2).gcoef a (E.ρ i.val)) (E.coef i.val k) (V k)
       (E.coef i.val k) (ν ^ (2 * s₁)) ((ch.pkg m m.2).r a (k + 1)) ≤
       ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁) := by
     intro k hk m a
     unfold floorBound
     refine ENNReal.ofReal_le_ofReal ?_
-    have hak : 0 ≤ E.coef i.val k := mul_nonneg (hB k).le (pow_nonneg hρ0.le _)
+    have hak := E.coef_nonneg hB hρ0.le (n := i.val) k
     have hraw := rawMoment_rate (c := c) (R := 4 * (16 * s₁) + 4) hρ1 hα
-      ⟨mul_nonneg ((ch.pkg m m.2).g_nonneg a) (pow_nonneg hρ0.le _), hg m a⟩ ⟨hak, (hu k hk).1⟩
+      ⟨(ch.pkg m m.2).gcoef_nonneg a hρ0.le, hg m a⟩ ⟨hak, (hu k hk).1⟩
       ⟨hV k, (hu k hk).2.1⟩ ⟨hak, (hu k hk).1⟩ (hr m a (k + 1) hk)
     set y := E.ρ i.val ^ (2 * c * ((4 * (16 * s₁) + 4) * (rm + 1))) with hy
     have hy0 : 0 ≤ y := by positivity
@@ -83,7 +81,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     have hη2 : 0 < (1 / (2 * (K : ℝ) + 2)) ^ 2 := by positivity
     have hD1 : 0 ≤ boundedCost p (2 * (16 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ (4 * (16 * s₁)) := by positivity
     have hD2 : 0 ≤ tailCost p * rawCap α (4 * (16 * s₁) + 4) rm / (1 / (2 * (K : ℝ) + 2)) ^ 2 := by positivity
-    have hnum : tailCost p * (rawMoment ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a)
+    have hnum : tailCost p * (rawMoment ((ch.pkg m m.2).gcoef a (E.ρ i.val))
         (E.coef i.val k) (V k) (E.coef i.val k) ((ch.pkg m m.2).r a (k + 1)) (4 * (16 * s₁) + 4) *
         ν ^ (2 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ 2 ≤
         tailCost p * rawCap α (4 * (16 * s₁) + 4) rm / (1 / (2 * (K : ℝ) + 2)) ^ 2 * y * ν ^ (2 * s₁) := by
@@ -122,8 +120,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
           simp only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
           push_cast
           ring
-  have hβ : ∀ k < K, ∑ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k, ENNReal.ofReal (momConst
-      (E.coef i.val) V (E.coef i.val) d k pr.1 / pr.2) +
+  have hβ : ∀ k < K, ∑ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
+      ENNReal.ofReal (momConst (E.coef i.val) V (E.coef i.val) d k pr.1 / pr.2) +
       ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) ≤
       (((K + 1) * 10 : ℕ) : ℝ≥0∞) * ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) +
         ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
@@ -131,8 +129,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     refine add_le_add ?_ le_rfl
     have hcard : (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k).card ≤ (K + 1) * 10 := by
       refine (card_union_le _ _).trans ?_
-      have h4 : ∀ f : Fin (K + 1) × Fin 5 → ℕ × ℝ, ((univ : Finset (Fin (K + 1) × Fin 5)).image f).card ≤ (K + 1) *
-        5 := fun f =>
+      have h4 (f : Fin (K + 1) × Fin 5 → ℕ × ℝ) :
+          ((univ : Finset (Fin (K + 1) × Fin 5)).image f).card ≤ (K + 1) * 5 :=
         card_image_le.trans (by simp)
       have := add_le_add (h4 fun ma : Fin (K + 1) × Fin 5 => ((4 * (16 * s₁) + 4) * d k *
         (ch.pkg ma.1 ma.1.2).r ma.2 (k + 1), ν ^ (2 * s₁)))
@@ -169,33 +167,32 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
     {d : ℕ → ℕ} (σ : Fin (K + 1) → FitData.PkgBounds) :
     ∃ (α : ℝ) (c δ rm : ℕ), 0 ≤ α ∧ 1 ≤ δ ∧
       (∀ n, (∀ j < K, E.coef n j ≤ α * E.ρ n ^ c ∧ V j ≤ α * E.ρ n ^ c) ∧
-        ∀ m : Fin (K + 1), ∀ a, (σ m).Bg a * E.ρ n ^ (σ m).cg a ≤ α * E.ρ n ^ c) ∧
+        ∀ m : Fin (K + 1), ∀ a, (σ m).gcoef a (E.ρ n) ≤ α * E.ρ n ^ c) ∧
       (∀ j < K, d j ≤ δ) ∧ ∀ m : Fin (K + 1), ∀ a, ∀ j ≤ K, (σ m).r a j ≤ rm := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
   have hc (j : ℕ) : Ctl E.ρ fun n => E.coef n j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
   have hQ : Ctl E.ρ fun n => ∑ j ∈ range K, (E.coef n j + V j) +
-      ∑ m : Fin (K + 1), ∑ a : Fin 5, (σ m).Bg a * E.ρ n ^ (σ m).cg a :=
+      ∑ m : Fin (K + 1), ∑ a : Fin 5, (σ m).gcoef a (E.ρ n) :=
     (Ctl.sum h1 _ fun j _ => (hc j).add h1 (Ctl.const E.ρ (V j))).add h1
       (Ctl.sum h1 _ fun m _ => Ctl.sum h1 _ fun a _ =>
-      (Ctl.const E.ρ _).mul h1 (hρ.pow h1 _))
+        (Ctl.const E.ρ _).mul h1 (hρ.pow h1 _))
   obtain ⟨α, c, hα, hb⟩ := hQ
-  have hg (m : Fin (K + 1)) (a : Fin 5) (n : PosProfile C) : 0 ≤ (σ m).Bg a * E.ρ n ^ (σ m).cg a :=
-    mul_nonneg ((σ m).g_nonneg a) (pow_nonneg (zero_le_one.trans (h1 n)) _)
+  have hg (m : Fin (K + 1)) (a : Fin 5) (n : PosProfile C) : 0 ≤ (σ m).gcoef a (E.ρ n) :=
+    (σ m).gcoef_nonneg a (zero_le_one.trans (h1 n))
   have hj (j : ℕ) (n : PosProfile C) : 0 ≤ E.coef n j + V j :=
-    add_nonneg (mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) _)) (hV j)
+    add_nonneg (E.coef_nonneg hB (zero_le_one.trans (h1 n)) j) (hV j)
   have hS1 (n : PosProfile C) : 0 ≤ ∑ j ∈ range K, (E.coef n j + V j) := sum_nonneg fun j _ => hj j n
-  have hS2 (n : PosProfile C) :
-      0 ≤ ∑ m : Fin (K + 1), ∑ a : Fin 5, (σ m).Bg a * E.ρ n ^ (σ m).cg a :=
+  have hS2 (n : PosProfile C) : 0 ≤ ∑ m : Fin (K + 1), ∑ a : Fin 5, (σ m).gcoef a (E.ρ n) :=
     sum_nonneg fun m _ => sum_nonneg fun a _ => hg m a n
   refine ⟨α, c, 1 + ∑ j ∈ range K, d j, ∑ m : Fin (K + 1), ∑ a : Fin 5, ∑ j ∈ range (K + 1), (σ m).r a j, hα,
     le_add_of_nonneg_right (Nat.zero_le _), fun n => ⟨fun j hjK => ?_, fun m a => ?_⟩, fun j hjK => ?_,
       fun m a j hjK => ?_⟩
   · have := single_le_sum (f := fun j => E.coef n j + V j) (fun j _ => hj j n) (mem_range.mpr hjK)
     have h2 := (this.trans (le_add_of_nonneg_right (hS2 n))).trans ((le_abs_self _).trans (hb n))
-    exact ⟨by linarith [hV j], by linarith [mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) (E.c j))]⟩
-  · have h3 := single_le_sum (f := fun a : Fin 5 => (σ m).Bg a * E.ρ n ^ (σ m).cg a)
+    exact ⟨by linarith [hV j], by linarith [E.coef_nonneg hB (zero_le_one.trans (h1 n)) j]⟩
+  · have h3 := single_le_sum (f := fun a : Fin 5 => (σ m).gcoef a (E.ρ n))
       (fun a _ => hg m a n) (mem_univ a)
-    have h4 := single_le_sum (f := fun m : Fin (K + 1) => ∑ a : Fin 5, (σ m).Bg a * E.ρ n ^ (σ m).cg a)
+    have h4 := single_le_sum (f := fun m : Fin (K + 1) => ∑ a : Fin 5, (σ m).gcoef a (E.ρ n))
       (fun m _ => sum_nonneg fun a _ => hg m a n) (mem_univ m)
     exact (h3.trans h4).trans ((le_add_of_nonneg_left (hS1 n)).trans ((le_abs_self _).trans (hb n)))
   · exact le_add_left (single_le_sum (f := d) (fun j _ => Nat.zero_le _) (mem_range.mpr hjK))
@@ -227,8 +224,7 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
   set E₃ : ℕ := 2 * c * (rm + 1) with hE₃
   have hc0 : 0 < 512 * (E₂ + E₃ + Ze + 1) := Nat.mul_pos (by norm_num) (Nat.succ_pos _)
   refine ⟨512 * (E₂ + E₃ + Ze + 1), max 1 (Zc ^ 32), V, d, hc0, le_max_left _ _, hV, hd, hv, fun s =>
-    ⟨failConst p K (s + 1) α δ rm,
-    fun ch hch i hν2 hsize => ?_⟩⟩
+    ⟨failConst p K (s + 1) α δ rm, fun ch hch i hν2 hsize => ?_⟩⟩
   subst hch
   have hν : 1 ≤ (least i : ℝ) := by linarith
   have hν0 : 0 < (least i : ℝ) := by linarith
@@ -257,4 +253,5 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
     (ENNReal.ofReal_le_ofReal ?_)
   exact div_le_div_of_nonneg_left (failConst_nonneg hα p K (s + 1) δ rm) (pow_pos hν0 s)
     (pow_le_pow_right₀ hν (Nat.le_succ s))
+
 end TensorEngine.DyckTracking

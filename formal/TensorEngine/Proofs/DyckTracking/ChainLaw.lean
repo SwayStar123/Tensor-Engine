@@ -76,6 +76,7 @@ theorem PTransition.affine {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ 
     exact Std.affine κ' (hl i) (h0 i) (h1 i) (hS i)
   next _ _ _ := rfl
   poly := hpoly
+
 end Chain
 
 section Centre
@@ -103,6 +104,7 @@ theorem chainLaw_centre {z : Param p} (hpop : ∀ j < k, BoundedStep U N ρ j)
       (fun j hj => hstd j (hlt j hj)), e]
     have hm : (fun u => Mn k i u (base p) z) = fun u => meanAt U (N i) k u := funext (hmean k (Nat.lt_succ_self k) i)
     rw [hm, hstd k (Nat.lt_succ_self k) i]
+
 end Centre
 
 end TensorEngine.DyckTracking

@@ -154,4 +154,5 @@ theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep
   refine ⟨G m, v m, hG m hm, fun a t ht => hv m hm a t ht, fun x hx ψ hψ hb => ?_⟩
   rw [← hGk]
   exact chain_pair hx hs (fun j hj i' => hp j hj i' x hx) hG (hrel x hx) hψ hb k hm le_rfl
+
 end TensorEngine.DyckTracking

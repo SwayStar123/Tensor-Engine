@@ -19,6 +19,11 @@ abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U 
 
 variable {U}
 
+/-- The population invariants of the regions at the size of their first `k` instructions. -/
+theorem region_population (h : Admissible U K) (hk : k ≤ K) :
+    Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
+  dyck_population h hk fun _ => le_rfl
+
 section Uniform
 
 variable {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} {s : ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ i, ρ i ≤ s)
@@ -39,6 +44,7 @@ private lemma step_uniform {k : ℕ} (hb : BoundedStep U N ρ k) :
   have hx : (l i)⁻¹ ≤ Bl + 1 := ((le_abs_self _).trans (hbl i)).trans (by linarith)
   calc 1 / (Bl + 1) ≤ 1 / (l i)⁻¹ := one_div_le_one_div_of_le (inv_pos.mpr hli) hx
     _ = l i := by rw [one_div, inv_inv]
+
 end Uniform
 
 omit [Fintype C] [Nonempty C] in
@@ -95,14 +101,14 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
       div_le_div₀ (zero_le_one.trans (one_le_refocusMass.trans (refocusMass_region i hk)))
         (refocusMass_region i hk) hm0 (hfl' i)
     refine ⟨⟨_, hbd⟩, ?_⟩
-    have H := dyck_population (N := fun i : Region U K R => i.val)
-      (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl
+    have H := region_population (R := R) h hk
     obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ :=
       step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
     have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
     exact Hu.lower inside_zero hV hl0 hl hS
       (fun i => polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)) hlow
+
 end Finite
 
 end TensorEngine.DyckTracking

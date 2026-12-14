@@ -35,6 +35,7 @@ lemma slice_kerJ_true (t : ℝ) : slice (kerJ n G M S) true t =
       mulJ (slice S true t) (mulJ (slice S false t)
         (kerJ (n+2) (fun y => slice (G y) false t) (slice M false t) (slice S false t))) := by
   simp only [kerJ, slice_glue]
+
 end Slices
 
 lemma kerJ_base (n : ℕ) (G : ℝ → Jet p) (M S : Jet p) (x : Param p) :
@@ -130,4 +131,5 @@ lemma Chan.slice_false {V S l : ℝ} {M Sj : Jet (p+1)} (h : Chan V S l M Sj) {t
   regS := h.regS.2 false t ht
   measM _ := (h.measM _).comp (measurable_front measurable_const measurable_id)
   measS _ := (h.measS _).comp (measurable_front measurable_const measurable_id)
+
 end TensorEngine.DyckTracking

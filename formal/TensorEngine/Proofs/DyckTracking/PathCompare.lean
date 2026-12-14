@@ -121,6 +121,7 @@ theorem wbudget_perturb (htn : t ≤ n) {w : ℕ → ℝ} {W : ℝ} (hw : ∀ j,
         rw [sum_add_distrib, sum_const, card_range, nsmul_eq_mul]
         unfold wbudget
         ring
+
 end Generic
 
 section Instance
@@ -221,7 +222,9 @@ theorem floorSpan_return {k t : ℕ} (ht : U.Opp t k) (hk : k ≤ N)
         rw [← hb]
         ring
     _ = _ := by rw [hγ]
+
 end Floor
 
 end Instance
+
 end TensorEngine.DyckTracking

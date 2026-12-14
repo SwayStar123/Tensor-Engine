@@ -98,7 +98,7 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     stdPi (Width i.val) {z | snocCol (e, z) ∈
         {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
       ∑ m : Fin (K + 1), ∑ a : Fin 5, if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
-        floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a)
+        floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).gcoef a (E.ρ i.val))
           (E.coef i.val k) V (E.coef i.val k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
   obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr hl
   set T : Fin (K + 1) → Fin 5 → Set (Row (Width i.val)) := fun m a =>
@@ -132,4 +132,5 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     rw [hthr m a hcond.1 hcond.2]
     exact H
   · simp [hT, hcond]
+
 end TensorEngine.DyckTracking

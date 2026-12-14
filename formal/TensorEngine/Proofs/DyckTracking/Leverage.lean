@@ -43,4 +43,5 @@ lemma proj_diag_le (hl : 0 < l) (hD : l ≤ empiricalD x t)
         ring
     _ ≤ √E * (nW * empiricalD x t) :=
         mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hD hn.le) (sqrt_nonneg _)
+
 end TensorEngine.DyckTracking

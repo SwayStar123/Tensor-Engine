@@ -81,4 +81,5 @@ private lemma dyck_tails (f : Observable K) (hm : Measurable fun u => f (u,0)) (
 theorem dyck_schedule_as (f : Observable K) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M) :=
   box_as_of_tails _ _ c f (dyck_tails h c f hm hg)
+
 end TensorEngine.DyckTracking

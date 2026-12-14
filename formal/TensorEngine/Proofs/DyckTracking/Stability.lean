@@ -99,6 +99,7 @@ theorem stability_cross (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw 
   obtain ⟨G, hG, hv, hb⟩ := hc t ht i hu A w F hF
   rw [hv x hx, hv x' hx']
   exact hG.lipschitz hb hx hx' hd
+
 end Stability
 
 end TensorEngine.DyckTracking

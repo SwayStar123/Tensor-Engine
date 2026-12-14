@@ -1,4 +1,5 @@
-/- P479 Lemma 2: one backward Gaussian transition propagates coordinate oscillations, not Lipschitz constants. -/
+/- P479 Lemma 2: one backward Gaussian transition propagates coordinate oscillations, not Lipschitz constants; the
+regular laws and the cost of the kernel. -/
 import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.DyckTracking.Control
@@ -42,15 +43,15 @@ def kernel (m : Row k → ℝ) (s : ℝ) (f : Row (k+1) → ℝ) (u : Row k) : �
 
 variable {f : Row (k+1) → ℝ}
 
-lemma kernel_meas (hm : Measurable m) (s : ℝ) (hf : Measurable f) : Measurable (kernel m s f) :=
-  by
-    have H := measurable_smoothK (f := fun u y => f (append u y)) (hf.comp (measurable_snoc _)) hm 1 s
-    unfold smoothK at H
-    unfold kernel
-    simpa only [inner_apply, one_mul] using H
+lemma kernel_meas (hm : Measurable m) (s : ℝ) (hf : Measurable f) : Measurable (kernel m s f) := by
+  have H := measurable_smoothK (f := fun u y => f (append u y)) (hf.comp (measurable_snoc _)) hm 1 s
+  unfold smoothK at H
+  unfold kernel
+  simpa only [inner_apply, one_mul] using H
 
 def kernelCost (V S : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * gaussAbsMoment p
 
+/-- The map `(u, z) ↦ (u, m u + s z)` from the row and a standard normal coordinate to the longer row. -/
 def extend (m : Row k → ℝ) (s : ℝ) (z : Row k × ℝ) := append z.1 (m z.1 + s*z.2)
 
 lemma ctl_kernelCost {ι : Type} {ρ V S : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ S) (p : ℕ) :
@@ -124,4 +125,5 @@ lemma Osc.pair_bound {j : ℕ} (hj : j < k) (x : Row k × Row k) (y : ℝ) :
       exact add_le_add le_rfl (snoc_pair _ _ le_rfl)
     · rw [abs_zero]
       positivity
+
 end TensorEngine.DyckTracking

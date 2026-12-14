@@ -97,8 +97,8 @@ DYCK_POPULATION = Claim(
         "expectation in that coordinate are controlled by the read-path budget times a polynomial in rho. The "
         "conditional expectation is specified by pairing with all bounded Borel tests. The size of a profile is one "
         "plus the summed refocusing-tree monomials of the first k instructions, over the smallest positive "
-        "population pivot among them capped at one. Constants may depend on the gates and on the family; taking "
-        "every profile with rho = size makes them uniform over all profiles."),
+        "population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
+        "taking every profile with rho = size makes them uniform over all profiles."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
@@ -132,13 +132,14 @@ DYCK_RATE_UNIFORM = Claim(
     used_by="No rule reads it: P483 Theorem 1', the quantitative rate at every positive profile",
     statement=(
         "Convention II on an admissible simple finite prefix: polynomially bounded, moment-free Borel gates "
-        "respecting the declared reads. Fix a class a and an envelope A (1 + ||u||)^q, with ||u|| = max_i |u_i|. "
-        "There are exponents cc, c0 and C0 > 0 (depending on the program, a and the envelope) such that for every "
-        "order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa "
-        "in (0, 1/8), every family of Borel observables under the envelope and every positive profile with minimum "
-        "width nu >= 2 and size^c0 <= sqrt(nu)/C0 (size as in dyck_population), the class average deviates from "
-        "its population centre by nu^(-kappa) size^cc or more with probability at most K'/nu^s. The bound is "
-        "informative only where size^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
+        "respecting the declared reads. Fix a class a and an envelope A (1 + ||u||)^q with A >= 0, where "
+        "||u|| = max_i |u_i|. There are exponents cc, c0 and C0 > 0 (depending on the program, a and the "
+        "envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the "
+        "observables) such that for every kappa in (0, 1/8), every family of Borel observables under the "
+        "envelope and every positive profile with minimum width nu >= 2 and size^c0 <= sqrt(nu)/C0 (size of the "
+        "first K instructions, as in dyck_population), the class average deviates from its population centre by "
+        "nu^(-kappa) size^cc or more with probability at most K'/nu^s. The bound is informative only where "
+        "size^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
@@ -158,12 +159,12 @@ DYCK_RATE_SUBPOLY = Claim(
     used_by="No rule reads it: P483 section 16.2, every-order tracking when the size is subpolynomial in the width",
     statement=(
         "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, class a, "
-        "per-profile Borel observables under one envelope A (1 + ||u||)^q with ||u|| = max_i |u_i|). For every "
-        "order s there is a K', independent of the profile family, the filter, the tolerance and the observables, "
-        "such that along any filter of positive profiles whose minimum width nu tends to infinity and whose size "
-        "is nu^o(1) (at most nu^delta eventually for every delta > 0), for every tolerance eventually every such "
-        "observable family deviates from its population centre by that tolerance with probability at most "
-        "K'/nu^s."),
+        "per-profile Borel observables under one envelope A (1 + ||u||)^q with A >= 0 and ||u|| = max_i |u_i|). "
+        "For every order s there is a K', independent of the profile family, the filter, the tolerance and the "
+        "observables, such that along any filter of positive profiles whose minimum width nu tends to infinity "
+        "and whose size (of the first K instructions) is nu^o(1) (at most nu^delta eventually for every "
+        "delta > 0), for every tolerance eventually every such observable family deviates from its population "
+        "centre by that tolerance with probability at most K'/nu^s."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},

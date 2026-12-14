@@ -42,4 +42,5 @@ theorem Bounded.of_good {a : C} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} 
       rwa [push_prev] at h
     · rw [localErr_inactive (hr (k+1) hk _ _ hz) hc]
       simpa using hη k
+
 end TensorEngine.DyckTracking

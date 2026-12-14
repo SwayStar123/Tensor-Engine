@@ -46,8 +46,7 @@ variable {f : Row (k+1) → ℝ}
 /-- The population law of the longer prefix integrates a Borel test as its population kernel does. -/
 lemma pop_Q (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Measurable f) (hg : PolyBounded f) :
     pop i f = pop i (Q i f) := by
-  obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (dyck_population (N := fun i : Region U K R => i.val)
-    (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl).steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)
   have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
     fun i => population_probability h.borel hk.le
   exact hs.integral inside_zero i hf hg
@@ -120,4 +119,5 @@ lemma common_sub_Q (h : Admissible U K) (hk : k < K) (ht : Link U k t) (y : Samp
       rfl
     rw [he, emp_sub, sub_self, abs_zero]
     exact mul_nonneg (mul_nonneg hL hD0) (by positivity)
+
 end TensorEngine.DyckTracking

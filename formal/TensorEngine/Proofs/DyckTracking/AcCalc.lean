@@ -124,4 +124,5 @@ lemma acPair.integral {H H' : ℝ → ℝ → ℝ} {E : ℝ → ℝ} (hm : Measu
     rw [← this]
     refine integral_congr_ae (Eventually.of_forall fun y => ?_)
     exact (ha y).primitive.2 t ht
+
 end TensorEngine.DyckTracking

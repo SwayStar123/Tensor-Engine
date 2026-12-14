@@ -142,9 +142,8 @@ lemma markov_arith {ν x Cm y : ℝ} {s₁ : ℕ} (hν : 1 ≤ ν) (hCm : 0 ≤ 
     x / ν ^ (2 * s₁) ≤ Cm / ν ^ s₁ := by
   have hp : 0 < ν ^ s₁ := by positivity
   rw [div_le_div_iff₀ (by positivity) hp]
-  have h2 : x * ν ^ s₁ ≤ Cm * ν ^ s₁ * ν ^ s₁ :=
-    mul_le_mul_of_nonneg_right (hx.trans (mul_le_mul_of_nonneg_left hy hCm)) hp.le
-  calc x * ν ^ s₁ ≤ Cm * ν ^ s₁ * ν ^ s₁ := h2
+  calc x * ν ^ s₁ ≤ Cm * ν ^ s₁ * ν ^ s₁ :=
+        mul_le_mul_of_nonneg_right (hx.trans (mul_le_mul_of_nonneg_left hy hCm)) hp.le
     _ = Cm * ν ^ (2 * s₁) := by
       rw [two_mul, pow_add]
       ring
@@ -178,4 +177,5 @@ lemma floor_arith {ν D₁ D₂ y : ℝ} {s₁ mL : ℕ} (hν : 1 ≤ ν) (hmL :
     _ = (D₁ + D₂) * ν ^ (4 * s₁) := by ring
     _ ≤ (D₁ + D₂) * (2 ^ (16 * s₁) * (mL : ℝ) ^ (16 * s₁)) := mul_le_mul_of_nonneg_left hm4 (by linarith)
     _ = _ := by ring
+
 end TensorEngine.DyckTracking

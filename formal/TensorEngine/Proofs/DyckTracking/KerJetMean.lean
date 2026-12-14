@@ -236,4 +236,5 @@ theorem kerJ_mean {φ ψ : Mask p → ℝ} {R V S l : ℝ} {q : ℕ} {G : ℝ �
       unfold ampD at T1 T3 T4
       unfold ampC at T2
       linarith
+
 end TensorEngine.DyckTracking

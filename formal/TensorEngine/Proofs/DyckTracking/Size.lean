@@ -105,4 +105,5 @@ lemma pivotFloor_succ {δ : ℝ} (hδ : 0 < pivot U n k → δ ≤ pivot U n k) 
     rcases Nat.lt_succ_iff_lt_or_eq.mp (mem_range.mp hj) with hj | rfl
     · exact (min_le_left _ _).trans (pivotFloor_le_pivot hj hp)
     · exact (min_le_right _ _).trans (hδ hp)
+
 end TensorEngine.DyckTracking

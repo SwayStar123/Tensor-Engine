@@ -140,4 +140,5 @@ theorem local_ok {p q : ℕ} {A : ℝ} {F : Row (k+1) → Jet p}
     ring
   rw [e]
   exact (abs_add_le _ _).trans (add_le_add h1 (hc y hy))
+
 end TensorEngine.DyckTracking

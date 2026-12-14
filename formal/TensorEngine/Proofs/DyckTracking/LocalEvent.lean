@@ -126,4 +126,5 @@ theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K) (hk : k < K) 
     positivity
   show conditional x t (dom U outC A q) j y ^ (4*s+4) = _
   rw [abs_of_nonneg h0]
+
 end TensorEngine.DyckTracking

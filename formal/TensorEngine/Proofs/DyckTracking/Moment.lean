@@ -372,4 +372,5 @@ theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
   rw [ENNReal.ofReal_div_of_pos hT, ENNReal.le_div_iff_mul_le (Or.inl (ENNReal.ofReal_pos.mpr hT).ne')
     (Or.inl ENNReal.ofReal_ne_top), mul_comm]
   exact h
+
 end TensorEngine.DyckTracking

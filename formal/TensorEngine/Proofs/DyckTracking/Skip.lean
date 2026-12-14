@@ -43,8 +43,7 @@ lemma reads_append_eq (hne : a ≠ outC) (hf : Reads U a f) (u : Row k) (y : ℝ
 /-- A population step with zero pivot appends the zero coordinate. -/
 lemma dead_extend (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k) (z : ℝ) :
     extend (meanAt U i.val k) (scale i k) (u, z) = append u 0 := by
-  obtain ⟨_,_,l,_,-,-,-,-,hs⟩ := (dyck_population (N := fun i : Region U K R => i.val)
-    (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl).steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,l,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)
   have hc : l i ≤ √(pivot U i.val k) ∨ (√(pivot U i.val k) = 0 ∧ meanAt U i.val k = 0) :=
     hs.branch_at inside_zero i
   rw [hz, sqrt_zero] at hc
@@ -88,12 +87,12 @@ lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U
 lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) {f : Row (k+1) → ℝ}
     (hz : f =ᵐ[laws U K R (k+1) i] 0) :
     ∀ᵐ u ∂laws U K R k i, ∀ᵐ z ∂γ, f (extend (meanAt U i.val k) (scale i k) (u,z)) = 0 := by
-  obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (dyck_population (N := fun i : Region U K R => i.val)
-    (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl).steps k (Nat.lt_succ_self _)
+  obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)
   have hn : laws U K R (k+1) i = ((laws U K R k i).prod γ).map (extend (meanAt U i.val k) (scale i k)) :=
     hs.next i 0 inside_zero
   rw [hn] at hz
   have hm : Measurable (extend (meanAt U i.val k) (scale i k)) :=
     measurable_population_step (p := moving U i.val) h.borel hk
   exact Measure.ae_ae_of_ae_prod (ae_of_ae_map hm.aemeasurable hz)
+
 end TensorEngine.DyckTracking

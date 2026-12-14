@@ -54,6 +54,12 @@ structure PkgBounds where
   sm_nonneg : 0 ≤ Bsm
   g_nonneg : ∀ i, 0 ≤ Bg i
 
+/-- The bound `Bg a * ρ ^ cg a` on the constant of test `a` at size `ρ`. -/
+abbrev PkgBounds.gcoef (b : PkgBounds) (a : Fin 5) (ρ : ℝ) : ℝ := b.Bg a * ρ ^ b.cg a
+
+lemma PkgBounds.gcoef_nonneg (b : PkgBounds) (a : Fin 5) {ρ : ℝ} (hρ : 0 ≤ ρ) : 0 ≤ b.gcoef a ρ :=
+  mul_nonneg (b.g_nonneg a) (pow_nonneg hρ _)
+
 /-- The constants of four tests with the given constants of the fifth. -/
 def PkgBounds.snoc (Bsm : ℝ) (csm : ℕ) (hsm : 0 ≤ Bsm) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ) (r : Fin 4 → ℕ → ℕ)
     (hg : ∀ i, 0 ≤ Bg i) (b : SlotBounds) : PkgBounds where
@@ -173,7 +179,7 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
       (by linarith) (by linarith) (by omega)) hε
     nlinarith
   have hdl : ε / 2 ≤ ε * (Dd * D.ρ y.i.val ^ cd) := by nlinarith
-  have hd2' : ∀ j < k, D.B j * D.ρ y.i.val ^ D.c j * ε * D.ρ y.i.val ≤ ε * (Dd * D.ρ y.i.val ^ cd) := by
+  have hd2' : ∀ j < k, D.coef y.i.val j * ε * D.ρ y.i.val ≤ ε * (Dd * D.ρ y.i.val ^ cd) := by
     intro j hj
     have hBj : D.B j ≤ Dd := by
       have := single_le_sum (f := D.B) (fun i _ => (hB i).le) (mem_range.mpr hj)
@@ -181,7 +187,9 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
     have hcj : D.c j + 1 ≤ cd := by
       have := single_le_sum (f := D.c) (fun i _ => Nat.zero_le _) (mem_range.mpr hj)
       omega
-    calc D.B j * D.ρ y.i.val ^ D.c j * ε * D.ρ y.i.val = ε * (D.B j * D.ρ y.i.val ^ (D.c j + 1)) := by ring
+    calc D.coef y.i.val j * ε * D.ρ y.i.val = ε * (D.B j * D.ρ y.i.val ^ (D.c j + 1)) := by
+          unfold FitData.coef
+          ring
       _ ≤ ε * (Dd * D.ρ y.i.val ^ cd) := mul_le_mul_of_nonneg_left (mono_pow hρ1 (hB j).le hBj hcj) hε
   obtain ⟨z, hin, hz, hm⟩ := D.exists_param h hB y.i.val hρ1 (hρ _) hκ hκ' hκκ' hε hdl hdle y rfl hk.le hd2' hrec hdf
   have TC := T y (fun i => thr i.castSucc) (fun i => ε' i.castSucc) ε _ z hε hd0 le_rfl hin hz hm
@@ -222,6 +230,7 @@ theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) 
         exact StepClaim.congr D (fun j hj => hold j (hj.trans hk)) (hS k hk)
       · simp only [Function.update_self]
         exact StepClaim.congr D (fun j hj => hold j hj) hC
+
 end FitData
 
 end TensorEngine.DyckTracking

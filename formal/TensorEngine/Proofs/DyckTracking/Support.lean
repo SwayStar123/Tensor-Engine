@@ -61,4 +61,5 @@ lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ} (ht : Link U
   rw [← stdPi_map_castLE _ _ (le_outerWidth x.i.val.val outC)] at h2
   filter_upwards [ae_of_ae_map (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable h2] with z h
   exact (on_fiber ht ha hk hh hr z j).trans h
+
 end TensorEngine.DyckTracking

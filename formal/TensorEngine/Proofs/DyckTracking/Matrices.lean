@@ -61,4 +61,5 @@ lemma on_matrices (i : Region U K R) (f : Observable K) (hm : Measurable fun u =
   change matsLaw M (Width i.val) {W | ε ≤ |P.average .input i.val c f W - P.realLimit (moving U i.val) c f|} = _
   simp only [heq,VarDim.Program.average,hθ]
   exact H
+
 end TensorEngine.DyckTracking

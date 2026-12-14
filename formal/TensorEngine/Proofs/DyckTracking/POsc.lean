@@ -97,4 +97,5 @@ lemma POsc.dead {F : Row (k+1) → Jet p} (h : POsc A q w F) : POsc A q w fun u 
     have := snoc_pair u v (y := 0) (z := 0) le_rfl
     simp only [abs_zero, add_zero] at this
     linarith
+
 end TensorEngine.DyckTracking
