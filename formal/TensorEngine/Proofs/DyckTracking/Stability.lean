@@ -22,8 +22,8 @@ lemma primitive.lipschitz {f g : ℝ → ℝ} (h : primitive f g) {Φ : ℝ} (hg
         (hsub t' t ht'.1 ht.2)]
     ring
   rw [e, ← Real.norm_eq_abs]
-  have := norm_setIntegral_le_of_norm_le_const (C := Φ) (s := Ioc t' t) (f := g) (μ := volume)
-    measure_Ioc_lt_top fun s hs =>
+  have := norm_setIntegral_le_of_norm_le_const (C := Φ) (s := Ioc t' t) (f := g) (μ := volume) measure_Ioc_lt_top
+    fun s hs =>
     (Real.norm_eq_abs _ ▸ hg s ⟨ht'.1.trans hs.1.le, hs.2.trans ht.2⟩)
   rw [Real.volume_real_Ioc_of_le hle] at this
   linarith

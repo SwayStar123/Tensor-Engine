@@ -49,7 +49,7 @@ lemma pop_Q (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Measurabl
   obtain ⟨_,_,_,_,hs⟩ := region_step (R := R) h hk
   have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
     fun i => population_probability h.borel hk.le
-  exact hs.integral i hf hg
+  exact hs.integral inside_zero i hf hg
 
 lemma pop_zero (i : Region U K R) (f : Row 0 → ℝ) : pop i f = f 0 := by
   have he : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl

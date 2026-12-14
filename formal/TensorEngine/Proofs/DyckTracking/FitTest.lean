@@ -38,8 +38,8 @@ theorem test_core (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt 
   have hR := chain_reads (U := U) (fun k' hk' j => steps_nonneg hs i k' hk' j) (fun k' hk' j hj => hcls i k' j hj)
     hG hv hw
   exact ⟨G, v, hGk, hG, hR, fun x hxi thr ε z hz hm hgood hη =>
-    hX x hxi a tt (fun j => thr j + ε j) z hz hm (Bounded.of_good hkK ha htt (fun j hj => (hG j hj).toPFam)
-      hR hη x le_rfl hgood)⟩
+    hX x hxi a tt (fun j => thr j + ε j) z hz hm
+      (Bounded.of_good hkK ha htt (fun j hj => (hG j hj).toPFam) hR hη x le_rfl hgood)⟩
 
 /-- The test of class `a` with weights zero off the class, at a parameter near the matching one. -/
 theorem test_close (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))

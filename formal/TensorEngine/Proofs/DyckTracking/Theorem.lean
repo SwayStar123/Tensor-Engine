@@ -41,8 +41,8 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
       exact hg n hn u
     · rw [hG0 n hn]
       exact abs_zero.trans_le (mul_nonneg hA (by positivity))
-  have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ)) (comap (fun i : Region U K R => (minDim i.val.val
-    : ℝ)) atTop) atTop :=
+  have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ))
+    (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop :=
     tendsto_comap
   obtain ⟨K', hK'⟩ := dyck_rate_subpoly h c hA p s
   have hev := hK' (fun i : Region U K R => i.val) hlim

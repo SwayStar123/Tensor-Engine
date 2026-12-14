@@ -1,5 +1,5 @@
-/- The supremum of a cube family that is continuous in the parameter reduces to a countable dense subset,
-so its events are measurable. -/
+/- The supremum of a cube family that is continuous in the parameter reduces to a countable dense subset, so its events
+are measurable. -/
 import TensorEngine.Proofs.DyckTracking.Stability
 import TensorEngine.Proofs.DyckTracking.LocalEvent
 
@@ -131,8 +131,8 @@ lemma measurable_projDiag (j : Fin (width i outC)) :
   unfold proj project trim
   simp only [Matrix.of_apply]
   have hj := hg (Fin.castLE (le_outerWidth _ _) j)
-  exact (hj.mul hj).div (Finset.measurable_sum Finset.univ fun a _ => (hg (Fin.castLE (le_outerWidth _ _)
-    a)).pow_const 2)
+  exact (hj.mul hj).div
+    (Finset.measurable_sum Finset.univ fun a _ => (hg (Fin.castLE (le_outerWidth _ _) a)).pow_const 2)
 
 lemma measurable_rowScale (j : Fin (width i outC)) :
     Measurable fun e : StageSeed i k => rowScale (⟨i, e⟩ : Sample U K R k) t j :=
@@ -161,8 +161,8 @@ lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
   exact (Finset.measurable_sum Finset.univ fun j _ => hj j).const_mul ((width i outC : ℝ)⁻¹)
 
 /-- The cube event of `local_floor` is jointly measurable in the earlier seeds and the new column. -/
-theorem measurableSet_local_bad_joint (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (thr : ℝ)
-    :
+theorem measurableSet_local_bad_joint (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y)
+    (thr : ℝ) :
     MeasurableSet {ez : StageSeed i k × Row (Width i.val) | thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC (fun u => F u (base p) y) -
         predict (⟨i, ez.1⟩ : Sample U K R k) t (fun u => F u (base p) y)|} := by

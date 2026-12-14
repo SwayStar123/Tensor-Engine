@@ -165,7 +165,7 @@ theorem pcancel_at (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn
         ∫ u, kernel (fun v => Mn t i v (base p) x) (Sd t i (base p) x) (fun z => eg z t * G₁ z (base p) x) u
           ∂Λ t i x := by
     have : ∀ i, IsProbabilityMeasure (Λ t i x) := fun i => hpt t le_rfl i x hx
-    exact (H.at hx).integral i ((measurable_eg _ t).mul ((hG₁.meas _).comp (measurable_id.prodMk measurable_const)))
+    exact H.integral hx i ((measurable_eg _ t).mul ((hG₁.meas _).comp (measurable_id.prodMk measurable_const)))
       ((polyBounded_eg t).mul ⟨_, _, fun u => hG₁.growth u _ x hx⟩)
   rcases H.branch with hstd | ⟨hm0, hs0⟩
   · obtain ⟨B₂, c₂, r₂, hB₂, hq₂⟩ := pbackward h1 (m := 0) (k := t) (Nat.zero_le t) hst hpt (r₁ + 2*p)

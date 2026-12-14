@@ -144,8 +144,8 @@ lemma markov_arith {ν x Cm y : ℝ} {s₁ : ℕ} (hν : 1 ≤ ν) (hCm : 0 ≤ 
     x / ν ^ (2 * s₁) ≤ Cm / ν ^ s₁ := by
   have hp : 0 < ν ^ s₁ := by positivity
   rw [div_le_div_iff₀ (by positivity) hp]
-  calc x * ν ^ s₁ ≤ Cm * ν ^ s₁ * ν ^ s₁ := mul_le_mul_of_nonneg_right (hx.trans (mul_le_mul_of_nonneg_left hy hCm))
-        hp.le
+  calc x * ν ^ s₁ ≤ Cm * ν ^ s₁ * ν ^ s₁ :=
+    mul_le_mul_of_nonneg_right (hx.trans (mul_le_mul_of_nonneg_left hy hCm)) hp.le
     _ = Cm * ν ^ (2 * s₁) := by
         rw [two_mul, pow_add]
         ring

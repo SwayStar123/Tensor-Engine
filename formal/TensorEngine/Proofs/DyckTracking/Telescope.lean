@@ -39,8 +39,8 @@ def localErr (a : C) (t : ℕ) (y : Sample U K R (k+1)) (g : Row (k+1) → ℝ) 
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 /-- A kernel of a step of another class leaves a test reading class `a` unchanged, whatever its mean and scale. -/
-lemma kernel_inactive {f : Row (k+1) → ℝ} (hr : Reads U a f) (hc : U.skeleton.outputClass k ≠ a) (m : Row k → ℝ) (s : ℝ)
-    :
+lemma kernel_inactive {f : Row (k+1) → ℝ} (hr : Reads U a f) (hc : U.skeleton.outputClass k ≠ a)
+    (m : Row k → ℝ) (s : ℝ) :
     kernel m s f = fun u => f (append u 0) := by
   funext u
   have hg (v : ℝ) : f (append u v) = f (append u 0) := by

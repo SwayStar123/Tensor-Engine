@@ -106,7 +106,7 @@ theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : 
     obtain ⟨d,V,l,S,hV,hS,hl,-,ht⟩ := id hs
     have hp' : ∀ i, IsProbabilityMeasure (lawsAt U N k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
-    refine ⟨(ht.at inside_zero).regular h1 hV hS H.regular, pcancellation h1 hsteps hp (fun _ _ => rfl),
+    refine ⟨ht.regular inside_zero h1 hV hS H.regular, pcancellation h1 hsteps hp (fun _ _ => rfl),
       fun j hj => ?_, fun j hj => ?_, hsteps⟩
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.pivots j hj, hq]

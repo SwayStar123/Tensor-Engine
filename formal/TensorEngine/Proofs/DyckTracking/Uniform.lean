@@ -21,11 +21,12 @@ variable {U}
 
 /-- The population step from prefix `k` to `k+1` is a transition of the region laws. -/
 theorem region_step (h : Admissible U K) (hk : k < K) :
-    ∃ (d : ℕ) (V l S : Region U K R → ℝ), Transition (laws U K R k) (laws U K R (k+1)) d V l S
-      (fun i => transfer U i.val k) (fun i => meanAt U i.val k) (fun i => √(pivot U i.val k)) := by
+    ∃ (d : ℕ) (V l S : Region U K R → ℝ), PTransition (popLaws U (fun i : Region U K R => i.val) k)
+      (popLaws U (fun i : Region U K R => i.val) (k+1)) d V l S (fun i => transfer U i.val k)
+      (popMean U (fun i : Region U K R => i.val) k) (popStd U (fun i : Region U K R => i.val) k) := by
   obtain ⟨d,V,l,S,-,-,-,-,H⟩ := (dyck_population (N := fun i : Region U K R => i.val)
     (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl).steps k (Nat.lt_succ_self _)
-  exact ⟨d,V,l,S,H.at inside_zero⟩
+  exact ⟨d,V,l,S,H⟩
 
 section Uniform
 
@@ -34,15 +35,15 @@ include h1 hs
 
 omit [Fintype C] [Nonempty C] in
 private lemma step_uniform {k : ℕ} (hb : BoundedStep U N ρ k) :
-    ∃ (V : ℝ) (d : ℕ) (l S : ℝ), Transition (lawsAt U N k) (lawsAt U N (k+1)) d
-      (fun _ => V) (fun _ => l) (fun _ => S) (fun i => transfer U (N i) k) (fun i => meanAt U (N i) k)
-      (fun i => √(pivot U (N i) k)) := by
+    ∃ (d : ℕ) (V l S : ℝ) (Vi li Si : ι → ℝ), 0 < l ∧ (∀ i, Vi i ≤ V) ∧ (∀ i, l ≤ li i) ∧ (∀ i, Si i ≤ S) ∧
+      PTransition (popLaws U N k) (popLaws U N (k+1)) d Vi li Si (fun i => popW U N i k) (popMean U N k)
+        (popStd U N k) := by
   obtain ⟨d,V,l,S,hV,hS,hl,-,H⟩ := hb
   obtain ⟨BV,_,hBV⟩ := hV.bdd hs h1
   obtain ⟨BS,_,hBS⟩ := hS.bdd hs h1
   obtain ⟨Bl,hBl,hbl⟩ := hl.bdd hs h1
-  refine ⟨BV, d, 1 / (Bl + 1), BS, (H.at inside_zero).relax (fun i => (le_abs_self _).trans (hBV i)) (by positivity)
-    (fun i => ?_) (fun i => (le_abs_self _).trans (hBS i))⟩
+  refine ⟨d, BV, 1 / (Bl + 1), BS, V, l, S, by positivity, fun i => (le_abs_self _).trans (hBV i), fun i => ?_,
+    fun i => (le_abs_self _).trans (hBS i), H⟩
   have hli := H.low_pos i
   have hx : (l i)⁻¹ ≤ Bl + 1 := ((le_abs_self _).trans (hbl i)).trans (by linarith)
   calc 1 / (Bl + 1) ≤ 1 / (l i)⁻¹ := one_div_le_one_div_of_le (inv_pos.mpr hli) hx
@@ -107,10 +108,11 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     refine ⟨⟨_, hbd⟩, ?_⟩
     have H := dyck_population (N := fun i : Region U K R => i.val)
       (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl
-    obtain ⟨V,d,l,S,Hu⟩ := step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
+    obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ := step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
     have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
-    exact Hu.lower (fun i => polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)) hlow
+    exact Hu.lower inside_zero hV hl0 hl hS
+      (fun i => polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)) hlow
 
 end Finite
 

@@ -68,8 +68,8 @@ lemma ClassOsc.mul {a : C} {f g : Row k → ℝ} (hf : ClassOsc U a f) (hg : Cla
     ClassOsc U a fun u => f u * g u := by
   obtain ⟨A, q, w, hA, hw⟩ := hf
   obtain ⟨A', q', w', hA', hw'⟩ := hg
-  exact ⟨A * A', q + q', fun j => w j + w' j, hA.mul hA', fun j hj hc => by simp only [hw j hj hc, hw' j hj hc,
-    add_zero]⟩
+  exact ⟨A * A', q + q', fun j => w j + w' j, hA.mul hA', fun j hj hc =>
+    by simp only [hw j hj hc, hw' j hj hc, add_zero]⟩
 
 lemma ClassOsc.sq {a : C} {f : Row k → ℝ} (hf : ClassOsc U a f) : ClassOsc U a fun u => f u ^ 2 := by
   obtain ⟨A, q, w, hA, hw⟩ := hf.mul hf
@@ -145,8 +145,8 @@ theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
           (∀ j, 0 ≤ thr j + ε j) →
           |emp x a f - pop x.i f| ≤ ∑ j ∈ range k, (thr j + ε j) + p * (A * B * D.ρ n ^ c) * d := by
   have hs := D.psteps h htt h1 hρ hB H K le_rfl
-  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := test_close (R := R) (Λ := chainLaw D.Mn D.Sd) (bw :=
-    fitWeights U id profFloor)
+  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ :=
+    test_close (R := R) (Λ := chainLaw D.Mn D.Sd) (bw := fitWeights U id profFloor)
     h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
     (fun j hj n x hx => D.isProbability h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
       rw [chainLaw, Subsingleton.elim (0 : Row 0) Fin.elim0])

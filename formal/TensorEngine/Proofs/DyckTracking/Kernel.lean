@@ -34,14 +34,6 @@ lemma Osc.relax {A' : ℝ} (h : Osc A p w f) (hA : A ≤ A') : Osc A' p w f wher
   osc j hj u v huv := (h.osc j hj u v huv).trans
     (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hA (h.weights j)) (by positivity))
 
-/-- A positive noise scale separated from zero, or a deleted coordinate. -/
-structure Channel (V : ℝ) (d : ℕ) (l S : ℝ) (b : ℕ → ℝ) (m : Row k → ℝ) (s : ℝ) : Prop
-    extends Osc V d b m where
-  degree : 1 ≤ d
-  low : 0 < l
-  high : s ≤ S
-  branch : l ≤ s ∨ (s = 0 ∧ m = 0)
-
 def append (u : Row k) (y : ℝ) : Row (k+1) := Fin.snoc (α := fun _ => ℝ) u y
 
 def kernel (m : Row k → ℝ) (s : ℝ) (f : Row (k+1) → ℝ) (u : Row k) : ℝ :=
@@ -56,17 +48,6 @@ lemma kernel_meas (hm : Measurable m) (s : ℝ) (hf : Measurable f) : Measurable
     unfold kernel
     simpa only [inner_apply, one_mul] using H
 
-lemma Channel.scale (h : Channel V d l S b m s) : 0 ≤ s :=
-  h.branch.elim (fun h' => h.low.le.trans h') (fun h' => h'.1.ge)
-
-lemma Channel.relax {V' l' S' : ℝ} (h : Channel V d l S b m s) (hV : V ≤ V') (hl0 : 0 < l') (hl : l' ≤ l)
-    (hS : S ≤ S') : Channel V' d l' S' b m s where
-  toOsc := h.toOsc.relax hV
-  degree := h.degree
-  low := hl0
-  high := h.high.trans hS
-  branch := h.branch.imp hl.trans id
-
 def kernelCost (V S : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * gaussAbsMoment p
 
 lemma growth_append (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (u : Row k) (y : ℝ) :
@@ -75,12 +56,13 @@ lemma growth_append (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (
   rw [add_assoc]
   exact add_le_add le_rfl (Limits.norm_snoc_le _ _)
 
-lemma Channel.growth_kernel (h : Channel V d l S b m s) (hA : 0 ≤ A)
-    (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (u : Row k) :
+/-- A kernel step with a nonnegative scale at most `S` keeps polynomial growth, with constants controlled by `V`, `S`. -/
+lemma Osc.growth_kernel (h : Osc V d b m) (hd : 1 ≤ d)
+    (hs : 0 ≤ s) (hS : s ≤ S) (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (u : Row k) :
     |kernel m s f u| ≤ A * kernelCost V S p * (1 + ‖u‖)^(d*p) := by
   have H := abs_smoothK_le (f := fun u y => f (append u y)) (v := m) (growth_append hA hf)
-    h.degree h.nonneg (fun x => (norm_eq_abs _).trans_le (h.growth x))
-    (a := 1) (B := 1) (by simp) h.scale h.high u
+    hd h.nonneg (fun x => (norm_eq_abs _).trans_le (h.growth x))
+    (a := 1) (B := 1) (by simp) hs hS u
   simpa only [smoothK, inner_apply, kernel, one_mul, kernelCost, mul_assoc] using H
 
 lemma fiber_integrable (hf : Measurable f) (hg : PolyBounded f) (u : Row k) (a s : ℝ) :
@@ -106,14 +88,13 @@ lemma snoc_pair (u v : Row k) {y z : ℝ} (hz : |z| ≤ |y|) :
   exact max_le ((Limits.norm_snoc_le _ _).trans (add_le_add (le_max_left _ _) le_rfl))
     ((Limits.norm_snoc_le _ _).trans (add_le_add (le_max_right _ _) hz))
 
-variable (h : Channel V d l S b m s) (hf : Osc A p w f)
-include h hf
+variable (hf : Osc A p w f)
+include hf
 
-omit h hf in
+omit hf in
 def pairDiff (f : Row (k+1) → ℝ) (j : ℕ) (x : Row k × Row k) (y : ℝ) :=
   if apart j x.1 x.2 then f (append x.1 y) - f (append x.2 y) else 0
 
-omit h in
 lemma Osc.pair_bound {j : ℕ} (hj : j < k) (x : Row k × Row k) (y : ℝ) :
     |pairDiff f j x y| ≤ A * w j * (1 + ‖x‖ + |y|)^p := by
     have hn := mul_nonneg hf.nonneg (hf.weights j)

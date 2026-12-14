@@ -16,19 +16,20 @@ variable {ι C : Type} {M k m : ℕ} {p : ℕ} {U : Usage C M} {ρ : ι → ℝ}
 lemma norm_restrRow_le {n : ℕ} (h : n ≤ k) (u : Row k) : ‖GenX.restrRow h u‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => norm_le_pi_norm u (Fin.castLE h j)
 
-lemma pull_prefix {d : ℕ} {V l S : ι → ℝ} {b : ι → ℕ → ℝ} {mu : ι → Row k → ℝ} {s : ι → ℝ}
-    {μ : ι → Measure (Row k)} {ν : ι → Measure (Row (k+1))}
-    (H : Transition μ ν d V l S b mu s) [∀ i, IsProbabilityMeasure (μ i)] (i : ι) (hm : m ≤ k)
+lemma pull_prefix {d : ℕ} {V l S : ι → ℝ} {b : ι → ℕ → ℝ} {Mj : ι → Row k → Jet p} {Sj : ι → Jet p}
+    {μ : ι → Param p → Measure (Row k)} {ν : ι → Param p → Measure (Row (k+1))}
+    (H : PTransition μ ν d V l S b Mj Sj) {x : Param p} (hx : inside x) [∀ i, IsProbabilityMeasure (μ i x)]
+    (i : ι) (hm : m ≤ k)
     {f : Row (k+1) → ℝ} (hf : Measurable f) (hg : PolyBounded f)
     {ψ : Row m → ℝ} (hψ : Measurable ψ) (hb : PolyBounded ψ) :
-    ∫ u, ψ (GenX.restrRow (Nat.le_succ_of_le hm) u) * f u ∂ν i =
-      ∫ u, ψ (GenX.restrRow hm u) * kernel (mu i) (s i) f u ∂μ i := by
+    ∫ u, ψ (GenX.restrRow (Nat.le_succ_of_le hm) u) * f u ∂ν i x =
+      ∫ u, ψ (GenX.restrRow hm u) * kernel (meanAtP Mj x i) (scaleAtP Sj x i) f u ∂μ i x := by
   let G := fun u => ψ (GenX.restrRow (Nat.le_succ_of_le hm) u)
   have hG : PolyBounded G := hb.comp _ (norm_restrRow_le _)
   have he (u : Row k) (y) : G (append u y) = ψ (GenX.restrRow hm u) := by
     refine congrArg ψ (funext fun j => ?_)
     exact Fin.snoc_castSucc (α := fun _ => ℝ) y u (Fin.castLE hm j)
-  rw [H.integral i (f := fun u => G u * f u) ((hψ.comp (GenX.measurable_restrRow _)).mul hf) (hG.mul hg)]
+  rw [H.integral hx i (f := fun u => G u * f u) ((hψ.comp (GenX.measurable_restrRow _)).mul hf) (hG.mul hg)]
   simp only [kernel, he, integral_const_mul]
 
 variable (U ρ bw) in
@@ -56,8 +57,8 @@ def PBackward (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k m : ℕ)
         ∫ u, ψ (GenX.restrRow hm u) * F u (base p) x ∂Λ k i x = ∫ u, ψ u * G u (base p) x ∂Λ m i x
 
 variable (ρ bw Mn Sd) in
-/-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised oscillations.
--/
+/-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised
+oscillations. -/
 def PChain (k : ℕ) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : Mask p → ℕ → ℝ) (F : Row k → Jet p),
     POsc A q w F → ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ), G k = F ∧
@@ -140,7 +141,7 @@ theorem chain_pair {A : ℝ} {r : ℕ → ℕ} {v : ℕ → Mask p → ℕ → �
     have : ∀ i, IsProbabilityMeasure (Λ j i x) := hp j (Nat.le_of_succ_le hjk)
     have hf : Measurable fun z => G (j+1) z (base p) x :=
       ((hG (j+1) hjk).meas _).comp (measurable_id.prodMk measurable_const)
-    rw [pull_prefix (H.at hx) i hmj hf ⟨_, _, fun u => (hG (j+1) hjk).growth u _ x hx⟩ hψ hb]
+    rw [pull_prefix H hx i hmj hf ⟨_, _, fun u => (hG (j+1) hjk).growth u _ x hx⟩ hψ hb]
     simp only [← hrel j hjk]
     exact ih (Nat.le_of_succ_le hjk)
 

@@ -20,8 +20,9 @@ lemma Population.growth_Qn (H : Population U id ρ K) (hj : j < K) :
         ∀ u, |Qn U n j f u| ≤ A * kernelCost (V n) (S n) q * (1 + ‖u‖) ^ (d * q) := by
   obtain ⟨d, V, l, S, hV, hS, -, -, PT⟩ := H.steps j hj
   refine ⟨d, V, S, hV, hS, fun n => ?_⟩
-  have hc := (PT.at (inside_zero (p := 0))).channel n
-  exact ⟨hc.meas, fun hA hf u => hc.growth_kernel hA hf u⟩
+  have hx := inside_zero (p := 0)
+  exact ⟨(PT.osc_at hx n).meas, fun hA hf u => (PT.osc_at hx n).growth_kernel PT.degree
+    (PT.scale_bounds hx n).1 (PT.scale_bounds hx n).2 hA hf u⟩
 
 /-- A test of the prefix `m` extended below `m` by a chain of levels and equal to it at `m`. -/
 def lift (m : ℕ) (f : Row m → ℝ) (g : ∀ j, Row j → ℝ) : ∀ j, Row j → ℝ :=
@@ -87,9 +88,9 @@ theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, 
         refine ⟨h1', h2', fun u => (h3' u).trans (mul_le_mul_of_nonneg_right ?_ (by positivity))⟩
         exact mono_pow (h1 n) hBg' (by linarith) (by omega)
 
-/-- The population kernels of Borel tests of the prefix `m`, one per profile with a common growth bound, are the levels
-of a fifth chain of the step `m`, parameter free, whose top level is the test; its constants depend on the bound alone.
--/
+/-- The population kernels of Borel tests of the prefix `m`, one per profile with a common growth bound, are the
+levels of a fifth chain of the step `m`, parameter free, whose top level is the test; its constants depend on the
+bound alone. -/
 theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
     (H : Population U id ρ K) (hm : m ≤ K) {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
     ∃ b : FitData.SlotBounds, ∀ {f : PosProfile C → Row m → ℝ}, (∀ n, Measurable (f n)) → (∀ n, Reads U a (f n)) →
@@ -100,8 +101,8 @@ theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Li
   have hρ0 (n) : 0 ≤ ρ n := zero_le_one.trans (h1 n)
   refine ⟨⟨Bg, cg, r, hBg⟩, fun {f} hf0 hr hg => ?_⟩
   obtain ⟨g, htop, hdown, hprops⟩ := hf f hf0 hr fun n u => by simpa using hg n u
-  refine ⟨⟨⟨Bg, cg, r, hBg⟩, fun n j u => constJ (g n j u), fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, rfl, htop,
-    hdown,
+  refine ⟨⟨⟨Bg, cg, r, hBg⟩, fun n j u => constJ (g n j u), fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, rfl,
+    htop, hdown,
     fun _ _ _ => rfl⟩
   · obtain ⟨hmeas, -, hb⟩ := hprops n j hj
     refine ⟨mul_nonneg hBg (pow_nonneg (hρ0 n) _), fun a => ?_, fun u => JReg.constJ _, fun u a x _ => ?_⟩

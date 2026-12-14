@@ -43,8 +43,8 @@ lemma PStep.bounds {bw : ι → ℕ → ℕ → ℝ} {Λ : ∀ k : ℕ, ι → P
     Measurable (fun u => Mn k i u (base p) x) ∧
       (∃ A d, 0 ≤ A ∧ ∀ u, |Mn k i u (base p) x| ≤ A * (1 + ‖u‖) ^ d) ∧ 0 ≤ Sd k i (base p) x := by
   obtain ⟨d, V, l, S, -, -, -, -, H⟩ := H
-  have hc := (H.at hx).channel i
-  exact ⟨hc.meas, ⟨V i, d, hc.nonneg, hc.growth⟩, hc.scale⟩
+  have hc := H.osc_at hx i
+  exact ⟨hc.meas, ⟨V i, d, hc.nonneg, hc.growth⟩, (H.scale_bounds hx i).1⟩
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 lemma floorSpan_single {fl : C → ℝ} {n : PosProfile C} (hk : U.partners k = {t}) (j : ℕ) :

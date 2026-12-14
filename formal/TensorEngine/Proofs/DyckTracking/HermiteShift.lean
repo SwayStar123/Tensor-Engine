@@ -1,5 +1,5 @@
-/- Mean-shift stability of tests against Gaussian derivatives, and an integrable envelope uniform in bounded parameters.
--/
+/- Mean-shift stability of tests against Gaussian derivatives, and an integrable envelope uniform in bounded
+parameters. -/
 import TensorEngine.Proofs.DyckTracking.HermiteBound
 
 open MeasureTheory ProbabilityTheory Real Polynomial Set Filter

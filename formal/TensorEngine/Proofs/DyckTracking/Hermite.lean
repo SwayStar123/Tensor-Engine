@@ -27,8 +27,8 @@ lemma derivative_he (n : ℕ) : derivative (he (n+1)) = C ((n : ℝ) + 1) * he n
   induction n with
   | zero => simp [he_succ, he]
   | succ n ih =>
-    rw [he_succ (n+1), derivative_sub, derivative_mul, derivative_X, ih, derivative_mul, derivative_C, zero_mul,
-      zero_add]
+    rw [he_succ (n+1), derivative_sub, derivative_mul, derivative_X, ih, derivative_mul, derivative_C,
+      zero_mul, zero_add]
     simp only [he_succ n, Nat.cast_succ, C_add, C_1]
     ring
 

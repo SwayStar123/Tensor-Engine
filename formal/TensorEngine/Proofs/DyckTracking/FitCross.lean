@@ -25,8 +25,8 @@ lemma abs_eg_le (u : Row k) (t : ℕ) : |eg u t| ≤ 1 + ‖u‖ := by
   · rw [abs_zero]
     positivity
 
-lemma abs_eg_sub_le {j t : ℕ} {u v : Row k} (huv : apart j u v) : |eg u t - eg v t| ≤ if j = t then 2 * ‖(u,
-    v)‖ else 0 := by
+lemma abs_eg_sub_le {j t : ℕ} {u v : Row k} (huv : apart j u v) : |eg u t - eg v t| ≤ if j = t then 2 *
+    ‖(u, v)‖ else 0 := by
   by_cases hj : j = t
   · simp only [hj, ite_true]
     unfold eg
@@ -115,7 +115,7 @@ theorem test_cross (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt
       have hjt : j ≠ t := fun e => hc (e ▸ hta)
       simp [tagWeights, hw j hj hc, hjt])
   refine ⟨G, v, hG, hR, fun x hxi thr ε z z' d hz hz' hm hd hgood hη => ?_⟩
-  exact (abs_sub_le _ _ _).trans (add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i t htk hu A w F hF z z' d hz hz'
-    hd))
+  exact (abs_sub_le _ _ _).trans
+    (add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i t htk hu A w F hF z z' d hz hz' hd))
 
 end TensorEngine.DyckTracking

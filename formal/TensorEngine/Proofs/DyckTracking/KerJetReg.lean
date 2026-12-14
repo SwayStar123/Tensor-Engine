@@ -57,8 +57,8 @@ lemma poly_split {R : ℝ} (hR : 0 ≤ R) (q : ℕ) (y : ℝ) : (1 + R + |y|)^q 
 
 lemma bound_H' {g g' h0 h1 h2 m' s s' Q E e0 e1 e2 V S : ℝ} (hg : |g| ≤ Q) (hg' : |g'| ≤ Q)
     (h0b : |h0| ≤ e0 * E) (h1b : |h1| ≤ e1 * E) (h2b : |h2| ≤ e2 * E) (hm' : |m'| ≤ V) (hs : |s| ≤ S)
-    (hs' : |s'| ≤ S) (hQ : 0 ≤ Q) (hE : 0 ≤ E) (he1 : 0 ≤ e1) (he2 : 0 ≤ e2) (hS : 0 ≤ S) : |g' * h0 + g * (h1 * m' + (s
-      * h2) * s')| ≤ Q * (e0 + V * e1 + S * S * e2) * E := by
+    (hs' : |s'| ≤ S) (hQ : 0 ≤ Q) (hE : 0 ≤ E) (he1 : 0 ≤ e1) (he2 : 0 ≤ e2) (hS : 0 ≤ S) : |g' * h0 + g *
+      (h1 * m' + (s * h2) * s')| ≤ Q * (e0 + V * e1 + S * S * e2) * E := by
   have hgn := abs_nonneg g
   have hg'n := abs_nonneg g'
   calc |g' * h0 + g * (h1 * m' + (s * h2) * s')|
@@ -140,8 +140,8 @@ theorem kerJ_ac {C R V S l : ℝ} {q n : ℕ} {G : ℝ → Jet (p+1)} {M Sj : Je
         ((1 + |y|)^(n+2) * exp (-(1 / (4 * S^2)) * y^2)) := by
       simp only [E, K0, pow_add]
       ring
-    have h2 := bound_H' (hg (front false (base p))) (hg (front true (base p))) e0 e1 e2 (hmt' ht) (hsa ht) (hsa' ht)
-      hQ hE1 he1 he2 hS0.le
+    have h2 := bound_H' (hg (front false (base p))) (hg (front true (base p))) e0 e1 e2 (hmt' ht) (hsa ht) (hsa' ht) hQ
+      hE1 he1 he2 hS0.le
     refine ⟨?_, hEeq ▸ h2⟩
     have h1 : |H y t| ≤ C * (1 + R)^q * (1 + |y|)^q * (en0 * ((1 + |y|)^(n+2) * exp (-(1 / (4 * S^2)) * y^2))) := by
       show |g y t * hn n (m t) (s t) y| ≤ _

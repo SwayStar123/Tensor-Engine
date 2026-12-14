@@ -108,8 +108,8 @@ lemma integral_abs_mul_hn_le {G : ℝ → ℝ} (hG : Measurable G) {C R : ℝ} {
     (hgr : ∀ y, |G y| ≤ C * (1 + R + |y|)^e) (hC : 0 ≤ C) (hR : 0 ≤ R) {s : ℝ} (hs : 0 < s) (n : ℕ) (m : ℝ) :
     ∫ y, |G y * hn n m s y| ≤ C * (1 + R + |m| + s)^e * hCost n e / s^n := by
   have hm : Measurable fun y : ℝ => |G y| * (|(he n).eval ((y - m) / s)| / s^n) :=
-    (continuous_abs.measurable.comp hG).mul ((continuous_abs.measurable.comp ((measurable_eval_he n).comp (by
-      fun_prop))).div_const _)
+    (continuous_abs.measurable.comp hG).mul
+      ((continuous_abs.measurable.comp ((measurable_eval_he n).comp (by fun_prop))).div_const _)
   have hq (y : ℝ) : |G y * hn n m s y| = gaussDens m s y * (|G y| * (|(he n).eval ((y - m) / s)| / s^n)) := by
     rw [abs_mul, abs_hn n hs]
     ring

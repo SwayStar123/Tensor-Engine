@@ -158,8 +158,8 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
   refine ⟨B, c, by linarith, fun y ε hε hsm T => ?_⟩
   have hρ := h1 y.i.val
   have hpop4 : pop y.i (fun u => (feature U k t u ^ 2) ^ 2) ≤ A4 * (Bm4 * ρ y.i.val ^ cm4) :=
-    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by positivity) (fun u => (le_abs_self _).trans (hA4.growth
-      u))).trans
+    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by positivity)
+      (fun u => (le_abs_self _).trans (hA4.growth u))).trans
       (mul_le_mul_of_nonneg_left ((le_abs_self _).trans (hm4 y.i.val)) hA40)
   have hpiv : pivot U y.i.val k ≤ Bp * ρ y.i.val ^ cp := (le_abs_self _).trans (hpv y.i.val)
   have hE0 : 0 ≤ emp y inC (fun u => gate U k u ^ 2) := emp_square y _ _
@@ -205,8 +205,8 @@ namespace FitData
 variable (D : FitData U p)
 
 /-- The tagged cross moment of a return, through the chain `T`: at a matching parameter within `d` of the centre, under
-the good local events, it is within the summed local errors and `d` times the read-path budget after the Stein factor.
--/
+the good local events,
+  it is within the summed local errors and `d` times the read-path budget after the Stein factor. -/
 def CrossClose (K : ℕ) (R : WithTop ℝ) (k : ℕ) (T : TestChain U p D.ρ (U.skeleton.inputClass k) k) : Prop :=
   ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), 0 ≤ d → inside z → (∀ j, |z j - 1 / 2| ≤ d) →
     Matches D.tt D.Mn D.Sd z x → LocalGood (U.skeleton.inputClass k) D.tt (T.G x.i.val) thr ε x →
@@ -236,13 +236,13 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
     (hopp : U.Opp (D.tt k) k) (κ0 : Fin p) :
     ∃ T : TestChain U p D.ρ (U.skeleton.inputClass k) k, D.CrossClose K R k T := by
   obtain ⟨A, q, -, hg⟩ := h.gate_osc hk
-  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := D.cross_test_close (R := R) h htt h1 hρ hB H hk.le q (U.skeleton.inputClass
-    k) κ0
+  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ :=
+    D.cross_test_close (R := R) h htt h1 hρ hB H hk.le q (U.skeleton.inputClass k) κ0
   have hw : ∀ j < k, U.skeleton.outputClass j ≠ U.skeleton.inputClass k → touched U k j = 0 := fun j _ hc => by
     simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
     exact fun hr => hc (U.causal k j hr).2
-  choose G v hG hR hX using fun n => T n (D.tt k) hopp.1 (partner_first U h.simple hk hopp)
-    (opp_classes hopp).2 A (touched U k)
+  choose G v hG hR hX using fun n =>
+    T n (D.tt k) hopp.1 (partner_first U h.simple hk hopp) (opp_classes hopp).2 A (touched U k)
     (gate U k) hg hw
   refine ⟨⟨A * B₁, B * A, c₁, c, r, v, G, mul_nonneg hg.nonneg hB1, mul_nonneg hB0 hg.nonneg, hG, hR⟩,
     fun x thr ε z d hd0 hz hd hm hgood hη => ?_⟩
@@ -264,8 +264,8 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
           :=
         mul_le_mul_of_nonneg_left hX' hER
     _ = U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ x.i.val ^ c * A) * d *
-          (U.edgeRatio k x.i.val * wbudget (floorSpan U (profFloor x.i.val) x.i.val) k (D.tt k) (touched U k)) :=
-            by ring
+          (U.edgeRatio k x.i.val * wbudget (floorSpan U (profFloor x.i.val) x.i.val) k (D.tt k) (touched U k))
+            := by ring
     _ ≤ U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ x.i.val ^ c * A) * d *
           (U.refocusSum x.i.val k (D.tt k) + (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) *
             profFloor x.i.val (U.skeleton.outputClass k)) := add_le_add le_rfl (mul_le_mul_of_nonneg_left hb hc0)
@@ -283,8 +283,8 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
       (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U D.cls k i.castSucc) fun u => G i n j u a' y) ∧
       ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε d : ℝ) (z : Param p), 0 ≤ ε → 0 ≤ d →
         d ≤ ε * (Dd * D.ρ y.i.val ^ cd) → inside z → (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z y →
-        (∀ i, LocalGood (testClass U D.cls k i.castSucc) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j,
-          0 ≤ thr i j + ε' i j) →
+        (∀ i, LocalGood (testClass U D.cls k i.castSucc) D.tt (G i y.i.val) (thr i) (ε' i) y) →
+          (∀ i j, 0 ≤ thr i j + ε' i j) →
         (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
         U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
         (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
@@ -538,8 +538,8 @@ theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) 
   intro n
   induction n with
   | zero =>
-    exact fun _ => ⟨fun _ => 1, fun _ => 0, fun _ => default, fun _ => one_pos, fun k hk => absurd hk (Nat.not_lt_zero
-      k)⟩
+    exact fun _ =>
+      ⟨fun _ => 1, fun _ => 0, fun _ => default, fun _ => one_pos, fun k hk => absurd hk (Nat.not_lt_zero k)⟩
   | succ n ih =>
     intro hn
     obtain ⟨B, c, Q, hB, hS⟩ := ih (Nat.le_of_succ_le hn)

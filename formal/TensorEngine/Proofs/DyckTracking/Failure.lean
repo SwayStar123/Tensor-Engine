@@ -105,8 +105,8 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
       {z | thr m a k ≤ ⨆ y : {y : Param p // inside y}, |emp (push (⟨i, e⟩ : Sample U K R k) z)
           (U.skeleton.outputClass k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y) -
-        predict (⟨i, e⟩ : Sample U K R k) (E.tt k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p)
-          y)|} else ∅ with hT
+        predict (⟨i, e⟩ : Sample U K R k) (E.tt k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y)|}
+          else ∅ with hT
   have hsub : {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ⊆
       ⋃ m, ⋃ a, T m a := by
     intro z hz

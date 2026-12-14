@@ -1,5 +1,5 @@
-/- P484 §4.2 and Lemma 4.1: parametrised Gaussian transitions, their evaluation at one parameter,
-and one backward step. -/
+/- P484 §4.2 and Lemma 4.1: parametrised Gaussian transitions, their evaluation at one parameter, and one backward
+step. -/
 import TensorEngine.Proofs.DyckTracking.KernelPOsc
 import TensorEngine.Proofs.DyckTracking.Regular
 
@@ -28,25 +28,112 @@ structure PTransition (μ : ι → Param p → Measure (Row k)) (ν : ι → Par
   next : ∀ i x, inside x → ν i x = ((μ i x).prod γ).map (extend (fun u => M i u (base p) x) (Sj i (base p) x))
   poly : ∀ i x, inside x → PolyMoments (ν i x)
 
-/-- At one parameter a parametrised transition is the fixed-parameter `Transition`. -/
-lemma PTransition.at (H : PTransition μ ν d V l S b M Sj) {x : Param p} (hx : inside x) :
-    Transition (fun i => μ i x) (fun i => ν i x) d V l S b (fun i u => M i u (base p) x)
-      (fun i => Sj i (base p) x) where
-  channel i := by
-    refine { toOsc := (H.mean i).at (base p) hx, degree := H.degree, low := H.low_pos i, high := ?_, branch := ?_ }
-    · rcases H.branch with hs | ⟨_, hz⟩
-      · exact (le_abs_self _).trans ((hs i).bd (base p) x hx)
-      · rw [hz]
-        exact H.scale_nonneg i
-    · rcases H.branch with hs | ⟨hm, hz⟩
-      · exact .inl ((hs i).low x hx)
-      · exact .inr ⟨hz i _ _, funext fun u => hm i u _ _⟩
-  live := by
-    rcases H.branch with hs | ⟨_, hz⟩
-    · exact .inl fun i => (H.low_pos i).trans_le ((hs i).low x hx)
-    · exact .inr fun i => hz i _ _
-  next i := H.next i x hx
-  poly i := H.poly i x hx
+/-- The mean of the parametrised transition at one parameter. -/
+abbrev meanAtP (M : ι → Row k → Jet p) (x : Param p) (i : ι) : Row k → ℝ := fun u => M i u (base p) x
+
+/-- The std of the parametrised transition at one parameter. -/
+abbrev scaleAtP (Sj : ι → Jet p) (x : Param p) (i : ι) : ℝ := Sj i (base p) x
+
+section At
+
+variable (H : PTransition μ ν d V l S b M Sj) {x : Param p} (hx : inside x)
+include H hx
+
+lemma PTransition.osc_at (i : ι) : Osc (V i) d (b i) (meanAtP M x i) := (H.mean i).at (base p) hx
+
+lemma PTransition.scale_bounds (i : ι) : 0 ≤ scaleAtP Sj x i ∧ scaleAtP Sj x i ≤ S i := by
+  rcases H.branch with hs | ⟨_, hz⟩
+  · exact ⟨((H.low_pos i).trans_le ((hs i).low x hx)).le, (le_abs_self _).trans ((hs i).bd (base p) x hx)⟩
+  · rw [scaleAtP, hz]
+    exact ⟨le_rfl, H.scale_nonneg i⟩
+
+lemma PTransition.branch_at (i : ι) :
+    l i ≤ scaleAtP Sj x i ∨ (scaleAtP Sj x i = 0 ∧ meanAtP M x i = 0) := by
+  rcases H.branch with hs | ⟨hm, hz⟩
+  · exact .inl ((hs i).low x hx)
+  · exact .inr ⟨hz i _ _, funext fun u => hm i u _ _⟩
+
+lemma PTransition.live_at : (∀ i, 0 < scaleAtP Sj x i) ∨ ∀ i, scaleAtP Sj x i = 0 := by
+  rcases H.branch with hs | ⟨_, hz⟩
+  · exact .inl fun i => (H.low_pos i).trans_le ((hs i).low x hx)
+  · exact .inr fun i => hz i _ _
+
+lemma PTransition.mean_dead (hz : ∀ i, scaleAtP Sj x i = 0) (i : ι) : meanAtP M x i = 0 :=
+  ((H.branch_at hx i).resolve_left (not_le_of_gt (by rw [hz i]; exact H.low_pos i))).2
+
+lemma PTransition.measurable_extend (i : ι) : Measurable (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
+  (measurable_snoc _).comp
+    (measurable_fst.prodMk (((H.osc_at hx i).meas.comp measurable_fst).add (measurable_const.mul measurable_snd)))
+
+lemma PTransition.integral [∀ i, IsProbabilityMeasure (μ i x)] (i : ι) {f : Row (k+1) → ℝ} (hf : Measurable f)
+    (hg : PolyBounded f) : ∫ u, f u ∂ν i x = ∫ u, kernel (meanAtP M x i) (scaleAtP Sj x i) f u ∂μ i x := by
+  have hm := H.measurable_extend hx i
+  have hi := (H.poly i x hx).integrable hf.aestronglyMeasurable hg
+  rw [H.next i x hx] at hi ⊢
+  rw [integral_map hm.aemeasurable hf.aestronglyMeasurable]
+  exact integral_prod _ ((integrable_map_measure hf.aestronglyMeasurable hm.aemeasurable).mp hi)
+
+omit H hx in
+private lemma gaussian_affine_null {c a : ℝ} (ha : a ≠ 0) (B : Set ℝ) :
+    γ ((fun z => c + a*z) ⁻¹' B) = 0 ↔ MeasureTheory.volume B = 0 := by
+  have he : (fun z => c + a*z) ⁻¹' B = (fun z => a*z) ⁻¹' ((fun y => c + y) ⁻¹' B) := rfl
+  have hv : MeasureTheory.volume ((fun z => c + a*z) ⁻¹' B) = ENNReal.ofReal |a⁻¹| * MeasureTheory.volume B := by
+    rw [he, Real.volume_preimage_mul_left ha, measure_preimage_add]
+  have hn : MeasureTheory.volume ((fun z => c + a*z) ⁻¹' B) = 0 ↔ MeasureTheory.volume B = 0 := by
+    rw [hv, mul_eq_zero]
+    simp [ha]
+  rw [← hn]
+  exact ⟨fun h => gaussianReal_absolutelyContinuous' 0 one_ne_zero h,
+    fun h => gaussianReal_absolutelyContinuous 0 one_ne_zero h⟩
+
+/-- Positive noise makes mutually absolutely continuous inputs give mutually absolutely continuous outputs. -/
+lemma PTransition.equiv (hμ : ∀ i j, μ i x ≪ μ j x) (i j : ι) : ν i x ≪ ν j x := by
+  rcases H.live_at hx with hp | hz
+  · refine Measure.AbsolutelyContinuous.mk fun A hA hj => ?_
+    let N := fun a : ι => fun u : Row k => γ (Prod.mk u ⁻¹' (extend (meanAtP M x a) (scaleAtP Sj x a) ⁻¹' A))
+    have hN (a) : ν a x A = ∫⁻ u, N a u ∂μ a x := by
+      rw [H.next a x hx, Measure.map_apply (H.measurable_extend hx a) hA,
+        Measure.prod_apply ((H.measurable_extend hx a) hA)]
+    have hnull (a u) : N a u = 0 ↔ MeasureTheory.volume {y | append u y ∈ A} = 0 :=
+      gaussian_affine_null (c := meanAtP M x a u) (hp a).ne' {y | append u y ∈ A}
+    have hj' := (lintegral_eq_zero_iff (measurable_measure_prodMk_left
+      ((H.measurable_extend hx j) hA))).mp ((hN j).symm.trans hj)
+    have hi' : ∀ᵐ u ∂μ i x, N i u = 0 :=
+      (hμ i j).ae_le (hj'.mono fun u hu => (hnull i u).mpr ((hnull j u).mp hu))
+    rw [hN, lintegral_congr_ae hi', lintegral_zero]
+  · have he (a) : extend (meanAtP M x a) (scaleAtP Sj x a) = extend (meanAtP M x i) (scaleAtP Sj x i) := by
+      simp [H.mean_dead hx hz, hz]
+    rw [H.next i x hx, H.next j x hx, he j]
+    exact ((hμ i j).prod (Measure.AbsolutelyContinuous.refl _)).map (H.measurable_extend hx i)
+
+/-- Constants controlled by the size carry the regular laws through a transition. -/
+lemma PTransition.regular (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ S)
+    [∀ i, IsProbabilityMeasure (μ i x)] (hμ : RegularLaws ρ fun i => μ i x) : RegularLaws ρ fun i => ν i x := by
+  refine ⟨fun i => H.poly i x hx, fun p' => ?_, fun i j => H.equiv hx hμ.equiv i j⟩
+  refine ((ctl_kernelCost h1 hV hS p').mul h1 (hμ.moments (d*p'))).mono fun i => ?_
+  let f := fun u : Row (k+1) => (1 + ‖u‖)^p'
+  have hu (u) : |f u| ≤ 1 * (1 + ‖u‖)^p' := by
+    unfold f
+    rw [abs_of_nonneg (by positivity), one_mul]
+  have hc := H.osc_at hx i
+  have hk : 0 ≤ kernelCost (V i) (S i) p' := by
+    have := gauss_moment_nonneg p'
+    have := hc.nonneg
+    have := (H.scale_bounds hx i).1.trans (H.scale_bounds hx i).2
+    unfold kernelCost
+    positivity
+  have hI : 0 ≤ ∫ u, (1 + ‖u‖)^(d*p') ∂μ i x := integral_nonneg fun _ => by positivity
+  rw [abs_of_nonneg (integral_nonneg fun _ => by positivity), abs_mul, abs_of_nonneg hk, abs_of_nonneg hI]
+  rw [H.integral hx i (f := f) (by
+    unfold f
+    fun_prop) ⟨1,p',hu⟩, ← integral_const_mul]
+  refine integral_mono_of_nonneg (ae_of_all _ fun u => integral_nonneg fun _ => by positivity)
+    (((hμ.poly i) (d*p')).const_mul _) (ae_of_all _ fun u => ?_)
+  refine (le_abs_self _).trans ((hc.growth_kernel H.degree (H.scale_bounds hx i).1 (H.scale_bounds hx i).2
+    zero_le_one hu u).trans ?_)
+  rw [one_mul]
+
+end At
 
 lemma ctl_kc (h1 : ∀ i, 1 ≤ ρ i) (hl : Ctl ρ fun i => (l i)⁻¹) (q p n : ℕ) : Ctl ρ fun i => kc q (l i) p n := by
   induction p generalizing n with

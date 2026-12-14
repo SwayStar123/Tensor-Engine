@@ -1,5 +1,5 @@
-/- P484 Lemma 4.1, analytic core: one Gaussian kernel step maps parametrised oscillations to parametrised oscillations.
--/
+/- P484 Lemma 4.1, analytic core: one Gaussian kernel step maps parametrised oscillations to parametrised
+oscillations. -/
 import TensorEngine.Proofs.DyckTracking.KerJetLin
 import TensorEngine.Proofs.DyckTracking.KerJetMean
 import TensorEngine.Proofs.DyckTracking.KerJetReg
