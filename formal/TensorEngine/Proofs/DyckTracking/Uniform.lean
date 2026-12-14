@@ -19,15 +19,6 @@ abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U 
 
 variable {U}
 
-/-- The population step from prefix `k` to `k+1` is a transition of the region laws. -/
-theorem region_step (h : Admissible U K) (hk : k < K) :
-    ∃ (d : ℕ) (V l S : Region U K R → ℝ), PTransition (popLaws U (fun i : Region U K R => i.val) k)
-      (popLaws U (fun i : Region U K R => i.val) (k+1)) d V l S (fun i => transfer U i.val k)
-      (popMean U (fun i : Region U K R => i.val) k) (popStd U (fun i : Region U K R => i.val) k) := by
-  obtain ⟨d,V,l,S,-,-,-,-,H⟩ := (dyck_population (N := fun i : Region U K R => i.val)
-    (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl).steps k (Nat.lt_succ_self _)
-  exact ⟨d,V,l,S,H⟩
-
 section Uniform
 
 variable {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} {s : ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ i, ρ i ≤ s)
@@ -58,7 +49,6 @@ private lemma size_zero (n : PosProfile C) : size U 0 n = 1 := by
 section Finite
 
 variable {R : ℝ}
-
 
 omit [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma refocus_upper (n : Region U K R) (hk : k < K) (t : ℕ) :

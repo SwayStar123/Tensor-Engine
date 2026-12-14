@@ -9,8 +9,6 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
-section Numerics
-
 variable {ρ ν C₀ : ℝ} {c₀ : ℕ}
 
 /-- The size hypothesis of the rate theorem gives `ρ^(2 c₀) ≤ ν` and `C₀² ≤ ν`. -/
@@ -151,12 +149,12 @@ lemma markov_arith {ν x Cm y : ℝ} {s₁ : ℕ} (hν : 1 ≤ ν) (hCm : 0 ≤ 
         ring
 
 /-- The floor-bound rate: the bounded cost and the tail cost over `mL^(16 s₁)`, with `mL ≥ ν^(1/4) / 2`. -/
-lemma floor_arith {ν D₁ D₂ y : ℝ} {s₁ mL : ℕ} (hν : 1 ≤ ν) (hmL : ν ^ (1 / 4 : ℝ) ≤ 2 * mL) (hD₁ : 0 ≤ D₁)
+lemma floor_arith {ν D₁ D₂ y : ℝ} {s₁ mL : ℕ} (hν : 1 ≤ ν) (hmL : 0 < mL) (hm : ν ^ (1 / 4 : ℝ) ≤ 2 * mL) (hD₁ : 0 ≤ D₁)
     (hD₂ : 0 ≤ D₂) (hy : y ≤ ν ^ s₁) :
     (D₁ + D₂ * y * ν ^ (2 * s₁)) / (mL : ℝ) ^ (16 * s₁) ≤ 2 ^ (16 * s₁) * (D₁ + D₂) / ν ^ s₁ := by
   have hν0 : 0 < ν := by linarith
-  have hm : ν ^ (4 * s₁) ≤ 2 ^ (16 * s₁) * (mL : ℝ) ^ (16 * s₁) := by
-    have h1 := pow_le_pow_left₀ (Real.rpow_nonneg hν0.le _) hmL (16 * s₁)
+  have hm4 : ν ^ (4 * s₁) ≤ 2 ^ (16 * s₁) * (mL : ℝ) ^ (16 * s₁) := by
+    have h1 := pow_le_pow_left₀ (Real.rpow_nonneg hν0.le _) hm (16 * s₁)
     have e : (ν ^ (1 / 4 : ℝ)) ^ (16 * s₁) = ν ^ (4 * s₁) := by
       rw [← Real.rpow_natCast, ← Real.rpow_mul hν0.le, ← Real.rpow_natCast ν (4 * s₁)]
       congr 1
@@ -164,13 +162,6 @@ lemma floor_arith {ν D₁ D₂ y : ℝ} {s₁ mL : ℕ} (hν : 1 ≤ ν) (hmL :
       ring
     rw [e, mul_pow] at h1
     exact h1
-  have hmL1 : 1 ≤ mL := by
-    have h1 : (1 : ℝ) ≤ ν ^ (1 / 4 : ℝ) := Real.one_le_rpow hν (by norm_num)
-    have : (1 : ℝ) ≤ 2 * mL := h1.trans hmL
-    by_contra hc
-    have : mL = 0 := by omega
-    simp [this] at *
-    linarith
   have hmp : 0 < (mL : ℝ) ^ (16 * s₁) := by positivity
   rw [div_le_div_iff₀ hmp (by positivity)]
   have h4 : ν ^ s₁ ≤ ν ^ (4 * s₁) := pow_le_pow_right₀ hν (by omega)
@@ -184,9 +175,7 @@ lemma floor_arith {ν D₁ D₂ y : ℝ} {s₁ mL : ℕ} (hν : 1 ≤ ν) (hmL :
         calc D₂ * y * ν ^ (2 * s₁) * ν ^ s₁ ≤ D₂ * ν ^ s₁ * ν ^ (2 * s₁) * ν ^ s₁ := by gcongr
           _ = _ := by ring
     _ = (D₁ + D₂) * ν ^ (4 * s₁) := by ring
-    _ ≤ (D₁ + D₂) * (2 ^ (16 * s₁) * (mL : ℝ) ^ (16 * s₁)) := mul_le_mul_of_nonneg_left hm (by linarith)
+    _ ≤ (D₁ + D₂) * (2 ^ (16 * s₁) * (mL : ℝ) ^ (16 * s₁)) := mul_le_mul_of_nonneg_left hm4 (by linarith)
     _ = _ := by ring
-
-end Numerics
 
 end TensorEngine.DyckTracking

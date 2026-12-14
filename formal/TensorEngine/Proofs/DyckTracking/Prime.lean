@@ -1,7 +1,8 @@
-/- P483 Theorem 1': the good-event tracking error of an observable at every positive profile, with `c`, `c₀`, `C₀`
-   independent of the tolerance exponent and the order. -/
+/- P483 Theorem 1': the good-event tracking error of an observable at every positive profile, with `cc`, `c₀`, `C₀`
+   independent of the tolerance exponent, the order and the observables. -/
 import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.PopChain
+import TensorEngine.Proofs.DyckTracking.ChkTheorem
 import TensorEngine.Proofs.DyckTracking.PopRate
 
 open MeasureTheory Finset Filter Real
@@ -75,9 +76,13 @@ lemma sizeFit_distinct (a : C) (tt : ℕ → ℕ) :
     (∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ j = (sizeFit U K a tt).κ j' → j = j') ∧
     (∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ' j = (sizeFit U K a tt).κ' j' → j = j') ∧
     ∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ j ≠ (sizeFit U K a tt).κ' j' := by
-  refine ⟨?_, ?_, ?_⟩ <;> intro j hj j' hj' he <;> have := congrArg Fin.val he <;> simp only [sizeFit] at this <;> omega
+  refine ⟨?_, ?_, ?_⟩ <;> intro j hj j' hj' he
+  all_goals
+    have := congrArg Fin.val he
+    simp only [sizeFit] at this
+    omega
 
-/-- A bound `K' / ν^s` on a probability from `ν₀ ≤ ν` on holds for every `ν > 0` with `|K'| + ν₀^s`. -/
+/-- A probability at most `K' / ν^s` once `ν₀ ≤ ν` is at most `(|K'| + ν₀^s) / ν^s` for every `ν > 0`. -/
 lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ] {S : Set α} {ν ν₀ K' : ℝ}
     {s : ℕ} (hν : 0 < ν) (hν₀ : 0 ≤ ν₀) (h : ν₀ ≤ ν → μ S ≤ ENNReal.ofReal (K' / ν ^ s)) :
     μ S ≤ ENNReal.ofReal ((|K'| + ν₀ ^ s) / ν ^ s) := by

@@ -1,14 +1,12 @@
 /- The capacity constants of the failure rate of the good event and their nonnegativity. -/
 import TensorEngine.Proofs.DyckTracking.Failure
 
-open MeasureTheory Finset Real
-open scoped ENNReal Classical
+open Real
+open scoped ENNReal
 
 noncomputable section
 
 namespace TensorEngine.DyckTracking
-
-section Rates
 
 open Programs.Measurable
 
@@ -102,7 +100,6 @@ def failConst (p K s₁ : ℕ) (α : ℝ) (δ rm : ℕ) : ℝ :=
   recConst K * (((K + 1) * 10 : ℕ) * momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) +
     ((K + 1) * 5 : ℕ) * floorCap p K s₁ α rm)
 
-
 lemma failConst_nonneg {α : ℝ} (hα : 0 ≤ α) (p K s₁ δ rm : ℕ) : 0 ≤ failConst p K s₁ α δ rm := by
   have h1 := momCap_nonneg hα δ K ((64 * s₁ + 4) * (δ * (rm + 1)))
   have h2 := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
@@ -110,7 +107,5 @@ lemma failConst_nonneg {α : ℝ} (hα : 0 ≤ α) (p K s₁ δ rm : ℕ) : 0 �
   have h4 := tailCost_nonneg p
   unfold failConst floorCap
   positivity
-
-end Rates
 
 end TensorEngine.DyckTracking

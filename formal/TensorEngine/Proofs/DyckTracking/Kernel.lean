@@ -1,6 +1,7 @@
 /- P479 Lemma 2: one backward Gaussian transition propagates coordinate oscillations, not Lipschitz constants. -/
 import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.DyckTracking.Control
 import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
 
@@ -49,6 +50,18 @@ lemma kernel_meas (hm : Measurable m) (s : ℝ) (hf : Measurable f) : Measurable
     simpa only [inner_apply, one_mul] using H
 
 def kernelCost (V S : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * gaussAbsMoment p
+
+def extend (m : Row k → ℝ) (s : ℝ) (z : Row k × ℝ) := append z.1 (m z.1 + s*z.2)
+
+lemma ctl_kernelCost {ι : Type} {ρ V S : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ S) (p : ℕ) :
+    Ctl ρ fun i => kernelCost (V i) (S i) p :=
+  (((Ctl.const ρ 1).add h1 hV).add h1 hS |>.pow h1 p).mul h1 (Ctl.const ρ (gaussAbsMoment p))
+
+/-- Polynomial integrability, moments controlled by the size, and one null-set class. -/
+structure RegularLaws {ι : Type} (ρ : ι → ℝ) (μ : ι → Measure (Row k)) : Prop where
+  poly : ∀ i, PolyMoments (μ i)
+  moments : ∀ p : ℕ, Ctl ρ fun i => ∫ u, (1 + ‖u‖)^p ∂μ i
+  equiv : ∀ i j, μ i ≪ μ j
 
 lemma growth_append (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (u : Row k) (y : ℝ) :
     |f (append u y)| ≤ A * (1 + ‖u‖ + |y|)^p := by

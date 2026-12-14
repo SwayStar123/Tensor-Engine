@@ -1,7 +1,6 @@
 /- P484 §4.2 and Lemma 4.1: parametrised Gaussian transitions, their evaluation at one parameter, and one backward
 step. -/
 import TensorEngine.Proofs.DyckTracking.KernelPOsc
-import TensorEngine.Proofs.DyckTracking.Regular
 
 open MeasureTheory ProbabilityTheory Real Filter
 

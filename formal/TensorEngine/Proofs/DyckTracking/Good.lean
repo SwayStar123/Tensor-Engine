@@ -1,6 +1,6 @@
 /- P483 §14, P484 §13: the good event of a sample and its probability. A record with leverage at most one half at
    every prefix step lies on the stopped event of the integrated energy moments. -/
-import TensorEngine.Proofs.DyckTracking.FitAssemble
+import TensorEngine.Proofs.DyckTracking.FitPackage
 import TensorEngine.Proofs.DyckTracking.Leverage
 import TensorEngine.Proofs.DyckTracking.Moment
 

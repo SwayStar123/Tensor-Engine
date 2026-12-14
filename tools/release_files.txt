@@ -1689,6 +1689,7 @@ formal/TensorEngine/Proofs/DyckTracking/ChainReads.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkCaps.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkNumerics.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkRate.lean
+formal/TensorEngine/Proofs/DyckTracking/ChkTheorem.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
@@ -1700,6 +1701,7 @@ formal/TensorEngine/Proofs/DyckTracking/FitAssemble.lean
 formal/TensorEngine/Proofs/DyckTracking/FitClose.lean
 formal/TensorEngine/Proofs/DyckTracking/FitCross.lean
 formal/TensorEngine/Proofs/DyckTracking/FitCube.lean
+formal/TensorEngine/Proofs/DyckTracking/FitPackage.lean
 formal/TensorEngine/Proofs/DyckTracking/FitRecord.lean
 formal/TensorEngine/Proofs/DyckTracking/FitStep.lean
 formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
@@ -1741,7 +1743,6 @@ formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
-formal/TensorEngine/Proofs/DyckTracking/Regular.lean
 formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean
