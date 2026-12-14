@@ -18,7 +18,8 @@ takes are not reads. A build child's reads reach the parent through its journal 
 (the controller's environment carries the option and a `sitecustomize`; a fork child resets at fork and flushes in
 `os._exit`) and leaves a row beside FILE, which the controller merges: a Python child's reads also go to the files that
 started it (found by ancestry: the pid each process puts in its environment), and a child no recording process answers
-(`-I`, `-S`, an explicit environment, a program that is not Python) is charged as reading the whole repository.
+(`-I`, `-S`, an explicit environment, a program that is not Python, a run with its own `--record-reads`) is charged as
+reading the whole repository.
 """
 import atexit
 import builtins
@@ -41,14 +42,16 @@ OPTION = "--record-reads"
 RECORDING = "TE_RECORD_READS"       # the output file, passed on to every process of a recording run
 ANCESTOR = "TE_RECORD_ANCESTOR"     # the pid of the nearest recording process, which a descendant inherits
 SPAWNS = ("subprocess.Popen", "os.system", "os.posix_spawn")
+# (a process with its own --record-reads is a controller of its own tree: its conftest installs this module from there)
 SITECUSTOMIZE = """import importlib.machinery, importlib.util, os, sys
-module = sys.modules.get("tests.read_stamp")
-if module is None:
-    spec = importlib.util.spec_from_file_location("tests.read_stamp", {path!r})
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["tests.read_stamp"] = module
-    spec.loader.exec_module(module)
-module.install({root!r})
+if not any(arg == {option!r} or arg.startswith({option!r} + "=") for arg in sys.argv):
+    module = sys.modules.get("tests.read_stamp")
+    if module is None:
+        spec = importlib.util.spec_from_file_location("tests.read_stamp", {path!r})
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["tests.read_stamp"] = module
+        spec.loader.exec_module(module)
+    module.install({root!r})
 here = os.path.abspath(os.path.dirname(__file__))
 spec = importlib.machinery.PathFinder.find_spec(
     "sitecustomize", [p for p in sys.path if os.path.abspath(p or ".") != here])
@@ -131,15 +134,17 @@ class _Recording:
 
 
 def _relative(filename: str) -> str | None:
-    """The repository-relative path of a code or module file, else None (cached)."""
+    """The repository-relative path of a code or module file, else None (cached). Strings only: `Path()` imports on
+    3.12, re-entering the import hook."""
     names = _recording.names
     if filename not in names:
         try:
-            relative = Path(os.path.realpath(filename)).relative_to(_recording.root)
+            relative = os.path.relpath(os.path.realpath(filename), _recording.root)
+            outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
         except (ValueError, OSError):
-            relative = None
-        names[filename] = None if filename.startswith("<") or relative is None or relative.suffix in (".pyc", ".so") \
-            else relative.as_posix()
+            relative, outside = "", True
+        names[filename] = None if filename.startswith("<") or outside or relative.endswith((".pyc", ".so")) \
+            else relative.replace(os.sep, "/")
     return names[filename]
 
 
@@ -262,10 +267,12 @@ def _start(target: str, controller: bool, root: Path) -> None:
         _recording.blobs = _tracked(_recording.root, _recording.target)
         _recording.site.mkdir(parents=True)
         (_recording.site / "sitecustomize.py").write_text(
-            SITECUSTOMIZE.format(path=__file__, root=str(_recording.root)))
-        # every descendant, by any route (spawn, fork_exec), installs from these
+            SITECUSTOMIZE.format(option=OPTION, path=__file__, root=str(_recording.root)))
+        # every descendant, by any route (spawn, fork_exec), installs from these; an enclosing run's site is dropped
+        enclosing = os.path.join(os.environ.get(RECORDING, "") + ".parts", "site")
+        inherited = [entry for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep) if entry != enclosing]
         os.environ[RECORDING] = target
-        os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [str(_recording.site), os.environ.get("PYTHONPATH")]))
+        os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [str(_recording.site), *inherited]))
     os.register_at_fork(after_in_child=_forked)
     os._exit = _flushing(os._exit)
     builtins.__import__ = _importing(builtins.__import__)
