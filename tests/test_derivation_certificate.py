@@ -26,6 +26,7 @@ from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO
 
 CREDIT = ("credit propagation_split", True)
+RELU = ("credit act_relu_change", True)
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 
@@ -47,7 +48,10 @@ def test_clean_certifies_the_derivations_exponents():
     strict, = certificate.check([emitted])
     credit = {v for v in strict.verdicts if str(v) in ("mu[W_in]", "sigma[W_out]")}
     assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} == strict.verdicts.keys() - credit
-    assert {strict.blockers[v] for v in credit} == {CREDIT}
+    # sigma[W_out]'s rows also read the conditional relu change; accepting it leaves propagation_split
+    assert {str(v): strict.blockers[v] for v in credit} == {"mu[W_in]": CREDIT, "sigma[W_out]": RELU}
+    relu, = certificate.check([emitted], accept=frozenset({RELU[0]}))
+    assert {relu.blockers[v] for v in credit} == {CREDIT}
 
 
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):

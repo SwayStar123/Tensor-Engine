@@ -22,6 +22,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                                   ACT_KERNEL_POS, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, cdf_bracket, cdf_ok, gaussian_bracket
+from tensor_engine.gaussian_quadrature import normal_nodes
 from tests.cached import cache
 from tests.lean_runner import failure, lean_file, requires_lean
 from tensor_engine.model_zoo.models import mlp
