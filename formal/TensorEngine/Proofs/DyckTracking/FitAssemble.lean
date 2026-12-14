@@ -498,33 +498,46 @@ lemma matches_B {B' : ℕ → ℝ} {c' : ℕ → ℕ} :
     rw [← hm.1 u]
     simp only [Mn_base, withB, lc, lr, rad, hB, hc]
 
-/-- The statement of one step of the induction: backward chains for the four tests and a smallness bound, under which
-the record of the prefix and the good events of the tests give the record of the step with constants `Bk`, `ck`. -/
+/-- The backward chains of the four tests of step `k`: their controlled constants, jets and read classes. -/
+structure ChainPkg (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (k : ℕ) where
+  Bsm : ℝ
+  csm : ℕ
+  Bg : Fin 4 → ℝ
+  cg : Fin 4 → ℕ
+  r : Fin 4 → ℕ → ℕ
+  v : Fin 4 → PosProfile C → ℕ → Mask p → ℕ → ℝ
+  G : Fin 4 → PosProfile C → ∀ j, Row j → Jet p
+  sm_nonneg : 0 ≤ Bsm
+  g_nonneg : ∀ i, 0 ≤ Bg i
+  posc : ∀ i n, ∀ j ≤ k, POsc (Bg i * ρ n ^ cg i) (r i j) (v i n j) (G i n j)
+  reads : ∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U k i) fun u => G i n j u a' y
+
+/-- Under a smallness bound, the record of the prefix and the good events of the four chains give the record of the
+step with constants `Bk`, `ck`. -/
+def ChainPkg.Claims (D : FitData U p) (P : ChainPkg U p D.ρ k) (K : ℕ) (R : ℝ) (Bk : ℝ) (ck : ℕ) : Prop :=
+  ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε : ℝ), 0 ≤ ε → ε * (P.Bsm * D.ρ y.i.val ^ P.csm) ≤ 1 →
+    Record D.B D.c ε (D.ρ y.i.val) D.tt y → DeadFit D.tt y →
+    (∀ i, LocalGood (testClass U k i) D.tt (P.G i y.i.val) (thr i) (ε' i) y) → (∀ i j, 0 ≤ thr i j + ε' i j) →
+    (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
+    U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
+    (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
+    (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
+    StepRecord Bk ck ε (D.ρ y.i.val) (D.tt k) y
+
+/-- The statement of one step of the induction: chains whose good events give the step record. -/
 def StepClaim (K : ℕ) (R : ℝ) (k : ℕ) (Bk : ℝ) (ck : ℕ) : Prop :=
-  ∃ (Bsm : ℝ) (csm : ℕ) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ) (r : Fin 4 → ℕ → ℕ)
-    (v : Fin 4 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 4 → PosProfile C → ∀ j, Row j → Jet p),
-    0 ≤ Bsm ∧ (∀ i, 0 ≤ Bg i) ∧
-    (∀ i n, ∀ j ≤ k, POsc (Bg i * D.ρ n ^ cg i) (r i j) (v i n j) (G i n j)) ∧
-    (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U k i) fun u => G i n j u a' y) ∧
-    ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε : ℝ), 0 ≤ ε → ε * (Bsm * D.ρ y.i.val ^ csm) ≤ 1 →
-      Record D.B D.c ε (D.ρ y.i.val) D.tt y → DeadFit D.tt y →
-      (∀ i, LocalGood (testClass U k i) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j, 0 ≤ thr i j + ε' i j) →
-      (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
-      U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
-      (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
-      (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
-      StepRecord Bk ck ε (D.ρ y.i.val) (D.tt k) y
+  ∃ P : ChainPkg U p D.ρ k, P.Claims D K R Bk ck
 
 /-- The step claim only reads the links, the size and the constants of the earlier steps. -/
 lemma StepClaim.congr {E E' : FitData U p} {k : ℕ} {Bk : ℝ} {ck : ℕ} (htt : E'.tt = E.tt) (hρ : E'.ρ = E.ρ)
     (hBc : ∀ j < k, E'.B j = E.B j ∧ E'.c j = E.c j) (hE : E.StepClaim K R k Bk ck) :
     E'.StepClaim K R k Bk ck := by
-  obtain ⟨Bsm, csm, Bg, cg, r, v, G, h0, hBg, hP, hR, T⟩ := hE
+  obtain ⟨P, T⟩ := hE
   rcases E' with ⟨tt', B', c', ρ', κ₁, κ₁'⟩
   simp only at htt hρ hBc
   subst htt hρ
-  refine ⟨Bsm, csm, Bg, cg, r, v, G, h0, hBg, hP, hR, fun y thr ε' ε hε hsm hrec hdf hgood hη hS hSc hd1 hd2 => ?_⟩
-  exact T y thr ε' ε hε hsm (hrec.congr y fun j hj => ⟨(hBc j hj).1, (hBc j hj).2⟩) hdf hgood hη hS hSc hd1 hd2
+  exact ⟨P, fun y thr ε' ε hε hsm hrec hdf hgood hη hS hSc hd1 hd2 =>
+    T y thr ε' ε hε hsm (hrec.congr y fun j hj => ⟨(hBc j hj).1, (hBc j hj).2⟩) hdf hgood hη hS hSc hd1 hd2⟩
 
 /-- One step of the induction: constants fixed by the earlier steps and the step claim they give. -/
 theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
@@ -540,7 +553,7 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
   obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) h htt h1 hρ (fun j => (hB j).le) H hk
     (D.κ 0) (zero_le_one.trans hDd1) cd
   obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ hBt ct
-  refine ⟨Bk, ck, hBk, 2 * Bt + 2 * Dd, ct + cd + 1, Bg, cg, r, v, G, by linarith, hBg, hP, hR,
+  refine ⟨Bk, ck, hBk, ⟨2 * Bt + 2 * Dd, ct + cd + 1, Bg, cg, r, v, G, by linarith, hBg, hP, hR⟩,
     fun y thr ε' ε hε hsm hrec hdf hgood hη hS hSc hd1 hd2 => ?_⟩
   have hρ1 := h1 y.i.val
   have hρ0 : 0 < D.ρ y.i.val := zero_lt_one.trans_le hρ1
