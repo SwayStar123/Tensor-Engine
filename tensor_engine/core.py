@@ -96,7 +96,9 @@ def verified(fallback: Callable):
 
 
 def request(text: str) -> str:
-    """The core's raw reply to a protocol request."""
+    """The core's raw reply to a protocol request; raises `CoreError` where the core is not built."""
+    if _LIB is None:
+        raise CoreError(f"{UNAVAILABLE.name}: {LIBRARY} is not built (tools/build_core.py)")
     data = text.encode()
     handle = _LIB.te_core_request(data, len(data))
     try:

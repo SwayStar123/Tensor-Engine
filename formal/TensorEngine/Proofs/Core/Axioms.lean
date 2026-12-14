@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -359,3 +360,10 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.SolverData
+
+#print axioms accepts_sound
+#print axioms answer_sound
+
+end TensorEngine.Core.SolverData

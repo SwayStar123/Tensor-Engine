@@ -186,8 +186,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
-  - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
-    derivation; 55 numbered RuleCheck batch files (8.1k) by one rulelang soundness proof.
+  - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
+    TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
+    `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through
+    `GenFwdHyp` (`LangReads`/`LangAct`); the rest of the 55 batches needs, in the language proof: `Reads` for the
+    remaining Expr forms, an emit-aware delta lifting, `GenBwdHyp`, `GenParamHyp`, lower/two-sided readings, the grown
+    part (frees `FwdHypPrim.linearInit`) and a canonical reading. Links and Concrete networks are not sweeps.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived

@@ -36,7 +36,7 @@ from .claims import attainment
 from .claims.attainment import attains_table, gated
 from .exponents import Affine, Envelope, Mono, Var, is_envelope
 from .graph import Op
-from .lp import Polyhedron, solve_exact
+from .lp import Polyhedron, solve_exact, verify
 from .onset import Onset, onset, zero_at_init
 
 # =============================================================================================================
@@ -376,7 +376,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     """(derivation, [WitnessSet per lexicographic solve]) for ``run()``, a call of `derive` / `derive_for`.
 
     Every witness is an exact dual certificate on its selected piece; union optimality needs
-    `solver_certificates.verify` with matching uniqueness data."""
+    `lp.verify` with matching uniqueness data."""
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
@@ -401,7 +401,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
             found[cert.names[t]] = Witness(cert.names[t], cert.point[t], dual, preferred, highs)
             fixed[t] = cert.point[t]
         chosen = dataclasses.replace(cert, steps=steps)
-        problems = sc.verify_certificate(chosen, piece=True)
+        problems = verify(chosen, piece=True)
         if problems:
             raise RuntimeError(f"{chosen.label}: preferred duals do not verify: {problems}")
         sets.append(WitnessSet(cert.label, call.axis, chosen, infos, found))

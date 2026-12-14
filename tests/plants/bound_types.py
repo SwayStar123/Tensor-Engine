@@ -9,7 +9,6 @@ from tensor_engine import ADAM, Assumptions, derive_for
 from tensor_engine.bound_types import Divisors, Lowered, lower
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
-from tensor_engine.claims.solver_certificates import _lean_columns
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
@@ -71,8 +70,6 @@ PLANTS = {
     "tensor_engine.claims.attainment:Unattained.upper": guards(
         _upper, ("selected_rms", "forward"), (("selected_rms", "nowhere"),), DerivationError),
     "tensor_engine.claims.attainment:_in_slot": Plant(lambda: _in_slot("in0: dx0"), lambda: _in_slot("x0")),
-    "tensor_engine.claims.solver_certificates:_lean_columns": guards(
-        _lean_columns, ("L", ["a", "b"]), (("L", ["a", "a"]), ("L", ["a»"])), ValueError),
     "tensor_engine.desiderata:Desideratum.__post_init__": (
         Plant(lambda: _desideratum(witness=None), _desideratum, raises=DerivationError),
         Plant(lambda: _desideratum(alternatives=(WIDTH,)), _desideratum, raises=DerivationError)),

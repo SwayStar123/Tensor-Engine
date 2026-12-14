@@ -8,7 +8,7 @@ import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Norm
 import TensorEngine.OpsReal.Norm
-import TensorEngine.Proofs.RuleCheck.LangSound
+import TensorEngine.Proofs.RuleCheck.LangReads
 
 namespace TensorEngine.AbsInt
 
