@@ -228,4 +228,26 @@ theorem kernel_posc (hF : POsc A q w F) (hM : POsc V d b M) (hs : Std S l Sj) (h
     · gcongr
     · simp only [posCost]
 
+/-- Without parameters the step is the shipped `kernel`; `kernel_posc` then gives `kernel_osc` with the same shape. -/
+theorem kernel_osc_posc {w b : ℕ → ℝ} {f : Row (k+1) → ℝ} {m : Row k → ℝ} {s : ℝ} (hf : Osc A q w f)
+    (hm : Osc V d b m) (hd : 1 ≤ d) (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) :
+    Osc (A * posCost V S l q 0) (d * (q + 1)) (fun j => w j + b j * w k) (kernel m s f) := by
+  have hF : POsc A q (fun _ => w) (fun u (_ : Mask 0) (_ : Param 0) => f u) := hf.toPOsc fun _ => rfl
+  have hM : POsc V d (fun _ => b) (fun u (_ : Mask 0) (_ : Param 0) => m u) := hm.toPOsc fun _ => rfl
+  have hS : Std S l (fun (_ : Mask 0) (_ : Param 0) => s) :=
+    ⟨hl, fun _ _ _ => by simpa [abs_of_nonneg (hl.le.trans hls)] using hsS, fun _ _ => hls, trivial,
+      fun _ => measurable_const⟩
+  have h := (kernel_posc hF hM hS hd).toOsc rfl
+  have e : (fun u => stepRow (fun u (_ : Mask 0) (_ : Param 0) => f u) (fun u (_ : Mask 0) (_ : Param 0) => m u)
+      (fun (_ : Mask 0) (_ : Param 0) => s) u (base 0) 0) = kernel m s f := by
+    funext u
+    have hs0 : 0 < s := hl.trans_le hls
+    change ∫ y, f (append u y) * hn 0 (m u) s y = ∫ z, f (append u (m u + s * z)) ∂gaussianReal 0 1
+    have hG : Measurable fun y => f (append u y) :=
+      hf.meas.comp ((measurable_snoc k).comp (measurable_const.prodMk measurable_id))
+    rw [integral_mul_hn (G := fun y => f (append u y)) hG hs0 0 (m u)]
+    simp [he]
+  rw [e] at h
+  simpa using h
+
 end TensorEngine.DyckTracking
