@@ -59,14 +59,14 @@ def repo(root, files, edges=None, unrun=()):
     return root
 
 
-def recorded(root, files, env=None, conftest=""):
+def recorded(root, files, env=None, conftest="", check=True):
     """A repository whose tests ran under `--record-reads` (with ``env`` added to the environment, ``conftest`` to its
-    conftest), the record committed."""
+    conftest; ``check``: every test passed), the record committed."""
     repo(root, {"conftest.py": CONFTEST.format(root=str(ROOT)) + conftest, **files})
     run = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--record-reads",
                           str(root / RECORD), "-q", "tests"],
                          cwd=root, capture_output=True, text=True, env={**os.environ, **(env or {})})
-    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.returncode == 0 if check else (root / RECORD).exists(), run.stdout + run.stderr
     git(root, "add", RECORD)
     git(root, "commit", "-qm", "record")
     return root
@@ -228,14 +228,53 @@ def test_a_run_charges_what_a_module_reads_on_import_to_every_test_file_importin
     assert selected("HEAD", None, root) == only("tests/test_first.py", "tests/test_second.py")
 
 
-def test_a_run_charges_a_session_fixture_s_reads_to_every_test_file(tmp_path):
+def test_a_run_charges_a_session_fixture_s_reads_to_every_test_file_using_it(tmp_path):
     fixture = ("\nimport pytest\n\n@pytest.fixture(scope='session')\ndef z():\n"
                "    return (Path(__file__).parent / 'data' / 'z.txt').read_text()\n")
     uses = "def test(z):\n    assert z == 'z'\n"
     root = recorded(tmp_path, {"data/z.txt": "z", "tests/test_first.py": uses, "tests/test_second.py": uses, **OTHER},
                     conftest=fixture)
     change(root, "data/z.txt", "w")
-    assert selected("HEAD", None, root) == ["tests"]
+    assert selected("HEAD", None, root) == only("tests/test_first.py", "tests/test_second.py")
+
+
+def test_a_run_charges_a_value_cached_in_memory_to_every_test_file_using_it(tmp_path):
+    loads = ("import functools\nfrom pathlib import Path\n\n@functools.cache\ndef y():\n"
+             "    return (Path(__file__).parents[1] / 'data' / 'y.txt').read_text()\n")
+    uses = "from pkg import loads\n\ndef test():\n    assert loads.y() == 'y'\n"
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/loads.py": loads, "data/y.txt": "y",
+                               "tests/test_first.py": uses, "tests/test_second.py": uses, **OTHER})
+    change(root, "data/y.txt", "z")
+    assert selected("HEAD", None, root) == only("tests/test_first.py", "tests/test_second.py")
+
+
+def test_an_import_two_module_bodies_make_through_one_call_site_is_charged_to_both(tmp_path):
+    helper = "import importlib\n\ndef load():\n    return importlib.import_module('pkg.leaf')\n"
+    body = "from pkg import helper\n\nLEAF = helper.load()\n"
+    both = "import pkg.m\nimport pkg.n\n\ndef test():\n    pass\n"
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/helper.py": helper, "pkg/leaf.py": "X = 1\n",
+                               "pkg/m.py": body, "pkg/n.py": body, "tests/test_both.py": both})
+    files = json.loads((root / RECORD).read_text())["edges"]
+    assert "pkg/leaf.py" in files["pkg/m.py"] and "pkg/leaf.py" in files["pkg/n.py"]
+
+
+def test_a_stale_caller_reaches_what_an_unchanged_helper_s_code_read_in_any_test(tmp_path):
+    shared = ("from pathlib import Path\n\ndef load(name):\n"
+              "    return (Path(__file__).parents[1] / 'data' / (name + '.json')).read_text()\n")
+    calls = "from pkg import shared\n\ndef test():\n    assert shared.load('a')\n"
+    imports = "from pkg import shared\n\ndef test():\n    assert shared.load\n"
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/shared.py": shared, "data/a.json": "1",
+                               "tests/test_calls.py": calls, "tests/test_imports.py": imports, **OTHER})
+    commit(root, {"tests/test_imports.py": imports.replace("shared.load\n", "shared.load(''.join('a'))\n")})
+    change(root, "data/a.json", "2")
+    assert selected("HEAD", None, root) == only("tests/test_calls.py", "tests/test_imports.py")
+
+
+def test_a_run_leaves_a_test_file_whose_process_crashed_to_its_static_edges(tmp_path):
+    crash = "import os\n\ndef test():\n    os.abort()\n"
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/k.py": "X = 1\n", "tests/test_crash.py": crash, **OTHER},
+                    check=False)
+    assert json.loads((root / RECORD).read_text())["unrun"] == ["tests/test_crash.py"]
 
 
 def test_a_run_charges_a_child_process_s_imports_to_the_file_that_started_it(tmp_path):
@@ -324,11 +363,11 @@ def test_a_run_charges_children_by_ancestry_and_a_child_nothing_answers_the_whol
              "tests/test_same_b.py": same.format(code="import pkg.f"),
              **OTHER}
     root = recorded(tmp_path, files)
-    for name, expected, unselected in (("c", "isolated", None), ("d", "wrapped", None), ("e", "same_a", "same_b"),
-                                       ("f", "same_b", "same_a")):
+    for name, expected, unselected in (("c", "isolated", ()), ("d", "wrapped", ()), ("e", "same_a", ("same_b",)),
+                                       ("f", "same_b", ("same_a",))):
         change(root, f"pkg/{name}.py", "X = 1  # edit\n")
         assert f"tests/test_{expected}.py" in selected("HEAD", None, root)
-        assert f"tests/test_{unselected}.py" not in selected("HEAD", None, root)
+        assert not {f"tests/test_{test}.py" for test in unselected} & set(selected("HEAD", None, root))
         git(root, "checkout", f"pkg/{name}.py")
 
 

@@ -7,12 +7,13 @@ one per line, or the single line `tests` when every test file is selected. Impor
 `selected(base, head)` returns that list (`head` None is the working tree).
 
 Dependencies are the sources a test reads: module-level imports of the head tree, plus what a full run recorded
-(`tests/file_reads.json`, `--record-reads` in `tests/read_stamp.py`): the reads made while the test file ran (executed
-imports, opens, listings, and what child processes read; evidence for that file alone) and, for every module it reaches,
-what that module's body read on import. A listing matters only to a file added or removed in that directory. Files whose blob differs from the
+(`tests/file_reads.json`, `--record-reads` in `tests/read_stamp.py`, each test file in a process of its own): the
+reads its process and their descendants made (executed imports, opens, listings; evidence for that file alone) and,
+for every module it reaches, what that module's body read on import. A listing matters only to a file added or removed
+in that directory. Files whose blob differs from the
 record's, and test files with a skipped, failed, xfailed or deselected item in the recording run, also contribute their
 full static edges (function-local imports, string constants naming a repo module or path, dynamic imports reaching a
-package). The graphs of the base and the head tree are united, so a deleted file still selects its old dependants.
+package), and so does every file these reach, with the reads its code made in the recording (whichever test ran it). The graphs of the base and the head tree are united, so a deleted file still selects its old dependants.
 With a complete record a changed file nothing reads is read by no test: it selects only the behaviour dump, except
 `READ_BEFORE_RECORDING` (read before the hook installs), any `conftest.py` and the core's inputs (read through
 `tensor_engine/core.py`).
@@ -154,11 +155,12 @@ class Facts:
 
 class Graph:
     """Dependencies of a tree's Python files: exact paths (`deps`), directories read whole (`reads`) and directories
-    listed (`listed`: only a file added or removed there matters). `record` is the recorded ``{file: [read]}`` (a
-    directory ends in "/", a whole tree in "/**"); a file in `stale` (None: every file) is not covered by it, so it
-    also gets its function-local imports, literal claims and dynamic imports."""
+    listed (`listed`: only a file added or removed there matters). `recorded` is the record (`tests/read_stamp.py`; a
+    directory read ends in "/", a whole tree in "/**"): a test file reads its run's and the session's reads, a module
+    its body's. A file in `stale` (None: every file) is not covered by it, so it and every file it reaches also get
+    their function-local imports, literal claims, dynamic imports and the reads their code made."""
 
-    def __init__(self, tree, parsed, record, runs, session, stale):
+    def __init__(self, tree, parsed, recorded, stale):
         self.tree = tree
         self.deps, self.reads, self.listed, self.strings = {}, {}, {}, {}
         facts = {}
@@ -166,23 +168,30 @@ class Graph:
             if (path, source) not in parsed:
                 parsed[path, source] = Facts(source)
             facts[path] = parsed[path, source]
+        edges, runs, session, code = (recorded.get(name, {}) for name in ("edges", "runs", "session", "code"))
         full, static = ({*tree.sources()} if stale is None else set(stale)), {}
         pending = list(full)
         while pending:
-            # a branch the record never ran may be live in a changed caller: what a stale file reaches is stale
+            # a branch the record never ran may be live in a changed caller: what a stale file reaches is stale, with
+            # what its code read when any test ran it
             path = pending.pop()
             if path in facts:
-                static[path] = self._static(path, facts[path])
+                deps, reads = self._static(path, facts[path])
+                ran = code.get(path, ())
+                static[path] = (deps | {read for read in ran if not read.endswith(("/", "**"))},
+                                reads | {read.removesuffix("**").rstrip("/") for read in ran if read.endswith("**")})
                 for reached in static[path][0] - full:
                     full.add(reached)
                     pending.append(reached)
         for path in facts:
             deps, reads = self._imports(path, facts[path], False)
             test = path.startswith("tests/test_")
-            recorded = (*record.get(path, ()), *runs.get(path, ()), *(session if test else ()))
+            recorded = (*edges.get(path, ()), *runs.get(path, ()), *(session if test else ()))
             deps |= {read for read in recorded if not read.endswith(("/", "**"))}
             reads |= {read.removesuffix("**").rstrip("/") for read in recorded if read.endswith("**")}
             self.listed[path] = {read.rstrip("/") or "." for read in recorded if read.endswith("/")}
+            if path in static:
+                self.listed[path] |= {read.rstrip("/") or "." for read in code.get(path, ()) if read.endswith("/")}
             if path in static:
                 self.strings[path] = facts[path].strings
                 deps, reads = deps | static[path][0], reads | static[path][1]
@@ -337,8 +346,7 @@ def select(changed, root, mergebase, head, record=None, membership=frozenset()):
         stale = None if recorded is None else {path for path, source in tree.sources().items()
                                                if recorded["blobs"].get(path) != blob(source)}
         stale = None if stale is None else stale | set(recorded["unrun"]) | changed
-        graphs.append(Graph(tree, parsed, *(({}, {}, ()) if recorded is None else
-                                            (recorded["edges"], recorded["runs"], recorded["session"])), stale))
+        graphs.append(Graph(tree, parsed, recorded or {}, stale))
     if changed & set(READ_BEFORE_RECORDING) or any(path.rsplit("/", 1)[-1] == CONFTEST for path in changed):
         return ["tests"]
     if recorded is None and any(not path.endswith(".py") and path not in built

@@ -114,6 +114,8 @@ def pytest_configure(config):
     if config.getoption("record_reads") and (partial := [flag for flag, dest in schedule.PARTIAL_RUN_OPTIONS
                                                         if getattr(config.option, dest, None)]):
         raise pytest.UsageError(f"--record-reads records the whole suite: not with {', '.join(partial)}")
+    if config.getoption("record_reads") and config.getoption("numprocesses", None):
+        raise pytest.UsageError("--record-reads runs each test file in a process of its own: not with -n")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
@@ -125,7 +127,8 @@ def pytest_configure(config):
         if config.getoption("record_times"):     # under xdist only the controller sees every report
             recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
             config.pluginmanager.register(recorder, "record times")
-    derive_cache.install(config.stash[disk_cache.RUN_NONCE])
+    if not read_stamp.recording():      # (an entry carries no stamp: a recording's test file reads what it derives)
+        derive_cache.install(config.stash[disk_cache.RUN_NONCE])
 
 
 @pytest.hookimpl(wrapper=True)
