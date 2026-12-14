@@ -5,9 +5,12 @@
 
 namespace TensorEngine.Core.Cert
 
-/-- Each channel the kept terms have a term in: every term of the full replay in it is at most a kept term of it
-    (the `(channel, value at x*)` of each term). -/
+/-- No kept term is above every full term of its channel, and in each channel the kept terms have a term in, one is at
+    least every full term of it (the `(channel, value at x*)` of each term): the channel's peak is the full one. A
+    channel with no kept term is a dropped emission's alone, or a replay left with no terms: no row reads it, and a
+    row left unmatched is refused by the attainment table. -/
 def carries (full kept : List (String × Rat)) : Bool :=
-  kept.all fun (ch, _) => (full.filter (·.1 == ch)).all fun (_, v) => kept.any fun (ch', w) => ch' == ch && v ≤ w
+  kept.all (fun (ch, w) => full.any fun (ch', v) => ch' == ch && w ≤ v) &&
+    kept.all fun (ch, _) => (full.filter (·.1 == ch)).all fun (_, v) => kept.any fun (ch', w) => ch' == ch && v ≤ w
 
 end TensorEngine.Core.Cert

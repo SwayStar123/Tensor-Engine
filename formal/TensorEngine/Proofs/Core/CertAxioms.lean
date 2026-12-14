@@ -21,6 +21,7 @@ namespace TensorEngine.Core.Cert
 #print axioms exactOf_average
 #print axioms exists_peak
 #print axioms carries_dominates
+#print axioms carries_kept
 #print axioms carries_peak
 
 end TensorEngine.Core.Cert

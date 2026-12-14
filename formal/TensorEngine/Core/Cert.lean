@@ -64,24 +64,25 @@ def _root_.TensorEngine.Rules.Expr.dropOver (env : Env) (own : Own) : Expr → E
       (if overPart env own b then .none else b.dropOver env own)
   | e => e
 
+/-- There are routes, all of them in `gone`. -/
+def allGone (gone rs : List String) : Bool := !rs.isEmpty && rs.all gone.contains
+
 /-- `e` has routes, all of them in `gone`. -/
 def Routing.covers (rt : Routing) (gone : List String) (lets : List (String × List String)) (e : Expr) : Bool :=
-  let rs := directRoutes rt lets e
-  !rs.isEmpty && rs.all gone.contains
+  allGone gone (directRoutes rt lets e)
 
 /-- Parts `i` on of an acting rule, each dropped (`none`) whose routes are all in `gone`. -/
 def dropParts (rt : Routing) (gone : List String) (lets : List (String × List String)) (init grown : List Nat)
     (toInit toGrown : Option String) (i : Nat) : Parts → Parts
   | .nil => .nil
   | .cons e rest =>
-    let rs := routeTo (partTarget init grown toInit toGrown i) (directRoutes rt lets e)
-    .cons (if !rs.isEmpty && rs.all gone.contains then .none else e)
+    .cons (if allGone gone (routeTo (partTarget init grown toInit toGrown i) (directRoutes rt lets e)) then .none else e)
       (dropParts rt gone lets init grown toInit toGrown (i + 1) rest)
 
 /-- `e` with each part whose routes are all in `gone` (`Routing.gains`: the roles the attainment table names) dropped,
     through the positions where the rule's result is the sum of its terms (the result, a `let` body, a `cat`, an
-    acting rule's parts, an emission ahead of it): a lower replay of a change reads what is left, where the dropped terms are summands of it
-    (trusted, unproved, as `dropOver`'s). -/
+    acting rule's parts, an emission ahead of it): a lower replay of a change reads what is left, where the
+    dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
 def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String) :
     List (String × List String) → Expr → Expr
   | lets, .letE n a b => .letE n a (b.dropRoles rt gone ((n, directRoutes rt lets a) :: lets))
@@ -124,6 +125,28 @@ def untied (c : Cert) (tables : List String) : Option (List String) :=
     | some x :: rest => rest.all (· == some x)
     | _ => tables.isEmpty
   if equal then none else some (tables.zip xs |>.map fun (p, x) => s!"{p} {(x.map toString).getD "missing"}")
+
+/-- A lower change replay's reading on its attained roles only: the expressions with the parts of the roles no attained
+    row covers dropped (`Expr.dropRoles`), those roles, and the terms and effects left. It reads the change terms as
+    not anticorrelated (so the change is at least each kept term, stated for the op, not decided), needs every route of
+    what is left known (`Expr.avoids`) and the kept terms in the full replay, nonempty, carrying the peak of each
+    channel they have a term in (`carries`). `kept` is a single run: a delta call has one, whose emissions are
+    re-read from it. -/
+def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : List (Env × Expr)) (read : List String)
+    (terms : List (Exp × Exp)) (eff : Effects) :
+    Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
+  guard (c.statedFor g.out Generated.noncancellingChange && (c.decided.lookup Generated.noncancellingChange).isNone)
+  let gone ← unattainedRoles c g "delta" read Option.none rt.unchanged
+  guard (!gone.isEmpty)
+  let rg := { rt with gains := true }
+  let es := kept.map fun (env, e) => (env, e.dropRoles rg gone [])
+  guard (es.all fun (_, e) => Expr.avoids rg gone e)
+  let [(env, e)] := es | Option.none
+  let (ts', eff') ← ((pairedTerms env e).run {}).toOption
+  let tag := fun (ts : List (Exp × Exp)) (eff : Effects) =>
+    ts.map (channel, ·) ++ eff.emits.map fun (ch, t) => (ch, (t, t))
+  guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
+  pure (es, gone, ts', eff')
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
@@ -215,20 +238,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower change replay may leave out the parts of roles no attained row covers (`Expr.dropRoles`), reading the
     -- change terms as not anticorrelated (so the change is at least each kept term), where the kept terms carry
     -- every channel's scale at x* (`carries`) and no unknown role is left
-    let lowered : Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
-      guard (lower && call.fn == "delta" && !blocked && kept.length == 1)
-      guard (c.statedFor g.out Generated.noncancellingChange && (c.decided.lookup Generated.noncancellingChange).isNone)
-      let gone ← unattainedRoles c g call.fn read Option.none rt.unchanged
-      guard (!gone.isEmpty)
-      let rg := { rt with gains := true }
-      let es := kept.map fun (env, e) => (env, e.dropRoles rg gone [])
-      guard (es.all fun (_, e) => Expr.avoids rg gone e)
-      let [(env, e)] := es | Option.none
-      let (ts', eff') ← ((pairedTerms env e).run {}).toOption
-      let tag := fun (ts : List (Exp × Exp)) (eff : Effects) =>
-        ts.map (channel, ·) ++ eff.emits.map fun (ch, t) => (ch, (t, t))
-      guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
-      pure (es, gone, ts', eff')
+    let lowered := if lower && call.fn == "delta" && !blocked then
+        lowerReplay c g rt channel kept read terms eff else Option.none
     let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
       | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
       | Option.none => (taken, [], terms, eff)

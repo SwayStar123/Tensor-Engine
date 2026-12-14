@@ -1,7 +1,8 @@
-/- What `Cert.carries` gives a lower replay that dropped terms (`Core/Carries.lean`): in each channel it keeps a term
-   in, a kept term is a term of the full replay no other term of that channel exceeds, so the dropped terms carry none
-   of the channel's scale. Verifies the comparison only, not that the kept terms are summands of the change (trusted,
-   as `Expr.dropOver`'s) or the values are the terms' scales at x*. -/
+/- What `Cert.carries` gives a lower replay that dropped terms (`Core/Carries.lean`): no kept term is above every full
+   term of its channel, and in each channel the kept terms have a term in, a kept term is at least every full term of
+   it, so the dropped terms carry none of the channel's scale. Verifies the comparison only, not that
+   the kept terms are summands of the change (trusted, as `Expr.dropOver`'s) or the values are the terms' scales at
+   x*. -/
 import TensorEngine.Core.Carries
 
 namespace TensorEngine.Core.Cert
@@ -25,15 +26,25 @@ theorem exists_peak : ∀ l : List (String × Rat), l ≠ [] → ∃ t ∈ l, �
 /-- Every full term of a kept term's channel is at most some kept term of it. -/
 theorem carries_dominates {full kept : List (String × Rat)} (h : carries full kept = true) {k s : String × Rat}
     (hk : k ∈ kept) (hs : s ∈ full) (hc : s.1 = k.1) : ∃ t ∈ kept, t.1 = k.1 ∧ s.2 ≤ t.2 := by
-  simp only [carries, List.all_eq_true, List.any_eq_true, decide_eq_true_eq, Bool.and_eq_true,
+  simp only [carries, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, decide_eq_true_eq,
     beq_iff_eq, List.mem_filter] at h
-  obtain ⟨t, ht, hch, hle⟩ := h k hk s ⟨hs, by simpa using hc⟩
+  obtain ⟨t, ht, hch, hle⟩ := h.2 k hk s ⟨hs, by simpa using hc⟩
   exact ⟨t, ht, hch, hle⟩
 
-/-- Where the kept terms are among the full replay's, a kept term of each channel is its full peak. -/
-theorem carries_peak {full kept : List (String × Rat)} (h : carries full kept = true) (hsub : ∀ t ∈ kept, t ∈ full)
-    {k : String × Rat} (hk : k ∈ kept) :
-    ∃ t ∈ kept, t ∈ full ∧ t.1 = k.1 ∧ ∀ s ∈ full, s.1 = k.1 → s.2 ≤ t.2 := by
+/-- No kept term is above every full term of its channel. -/
+theorem carries_kept {full kept : List (String × Rat)} (h : carries full kept = true) :
+    ∀ t ∈ kept, ∃ u ∈ full, u.1 = t.1 ∧ t.2 ≤ u.2 := by
+  simp only [carries, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, decide_eq_true_eq,
+    beq_iff_eq] at h
+  intro t ht
+  obtain ⟨u, hu, hch, hle⟩ := h.1 t ht
+  exact ⟨u, hu, hch, hle⟩
+
+/-- A kept term of each channel the kept terms have a term in is that channel's full peak: at least every full term
+    of it and at most one. -/
+theorem carries_peak {full kept : List (String × Rat)} (h : carries full kept = true) {k : String × Rat}
+    (hk : k ∈ kept) :
+    ∃ t ∈ kept, t.1 = k.1 ∧ (∃ u ∈ full, u.1 = k.1 ∧ t.2 ≤ u.2) ∧ ∀ s ∈ full, s.1 = k.1 → s.2 ≤ t.2 := by
   have hne : kept.filter (·.1 == k.1) ≠ [] := by
     intro he
     have := List.filter_eq_nil_iff.mp he k hk
@@ -41,8 +52,9 @@ theorem carries_peak {full kept : List (String × Rat)} (h : carries full kept =
   obtain ⟨t, ht, hmax⟩ := exists_peak _ hne
   obtain ⟨htk, htc⟩ := List.mem_filter.mp ht
   have htc : t.1 = k.1 := by simpa using htc
-  refine ⟨t, htk, hsub t htk, htc, fun s hs hc => ?_⟩
-  obtain ⟨u, hu, huc, hle⟩ := carries_dominates h hk hs hc
-  exact Rat.le_trans hle (hmax u (List.mem_filter.mpr ⟨hu, by simp [huc]⟩))
+  obtain ⟨u, hu, huc, hle⟩ := carries_kept h t htk
+  refine ⟨t, htk, htc, ⟨u, hu, huc.trans htc, hle⟩, fun s hs hc => ?_⟩
+  obtain ⟨w, hw, hwc, hle⟩ := carries_dominates h hk hs hc
+  exact Rat.le_trans hle (hmax w (List.mem_filter.mpr ⟨hw, by simp [hwc]⟩))
 
 end TensorEngine.Core.Cert

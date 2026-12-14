@@ -179,7 +179,7 @@ structure Routing where
   g : GOp
   channel : String
   unchanged : List Nat := []
-  /-- Roles as the attainment table names them (`gainRoles`): a gain helper is the factor `gain`, a claim none. -/
+  /-- Roles as the attainment table names them (`directRoutes`): a gain helper is the factor `gain`, a claim none. -/
   gains : Bool := false
 
 /-- A product's role: the factors of both, sorted, without the unit. -/

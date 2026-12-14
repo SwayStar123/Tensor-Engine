@@ -87,7 +87,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: the zoo certifies 17 steps (mlp 9, lookup_mlp 6, attention_block 1, deep_transformer 1).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: the zoo certifies 17 steps.
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -100,10 +100,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
-  A lower change replay keeps its attained roles only (`Expr.dropRoles`, `Cert.replay`'s `lowered`) on `change terms not
-  anticorrelated`, where the kept terms carry each channel's scale at x* (`carries`) and every role is known: a claim
-  read with arguments has no role yet (attend's `mul_delta`, `routed_effective_positions`), `position_reduce`'s only role
-  is unattained, and no lower replay reads `route_flip` any more (its plant is replaced).
+  A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
+  the kept terms carry each channel's scale at x* (`carries`); a claim read with arguments (attend's `mul_delta`) has
+  no role yet, so those replays are refused. Open: a replay left with no terms is accepted (81 of 243 calls in
+  `test_ray_step`); requiring terms drops the strict count from 17 to 2.
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.

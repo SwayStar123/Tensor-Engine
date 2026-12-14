@@ -592,6 +592,8 @@ def test_a_sign_update_on_an_unchanged_or_a_changed_input_is_attained(encoding):
     report, = certificate.check([e], certificate.DECIDED)
     assert "W" in report.covered, report.rejected
     assert not _unread(report) and all(verdict == "certified" for verdict in report.verdicts.values())
+    updates = [ps for claims, ps in report.reads.values() if "sign_update_coherence" in claims]
+    assert updates and all({"conditionally Gaussian update coherence", _NONCANCELLING} <= set(ps) for ps in updates)
 
 
 @needs_core
