@@ -5,6 +5,7 @@ import TensorEngine.Proofs.DyckTracking.LocalEvent
 import TensorEngine.Proofs.DyckTracking.Advance
 import TensorEngine.Proofs.DyckTracking.Telescope
 import TensorEngine.Proofs.DyckTracking.Skip
+import TensorEngine.Proofs.DyckTracking.CubeSup
 
 open MeasureTheory ProbabilityTheory Matrix Finset Real
 open scoped ENNReal Classical
@@ -138,7 +139,7 @@ lemma energy_nonneg (c : C) (h : ℕ) {r : ℕ} (u : Row r) : 0 ≤ energy (k :=
 lemma emp_energy_nonneg (y : Sample U K R k) (c : C) (h : ℕ) : 0 ≤ emp y c (energy (k := k) U c h) :=
   winAvg_nonneg _ fun _ => energy_nonneg c h _
 
-lemma rowScale_bounds' (hlev : ∀ j, proj x t j j ≤ 1/2) {S : ℝ} (hS : scaleHat x ≤ S) (j) :
+lemma rowScale_bounds' {S : ℝ} (hS : scaleHat x ≤ S) (j) :
     0 ≤ rowScale x t j ∧ rowScale x t j ≤ S := by
   have hn := proj_nonneg x t j
   have hs : 0 ≤ scaleHat x := sqrt_nonneg _
@@ -210,7 +211,7 @@ theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Regio
         have e : dom (k := k+1) U outC 1 h = energy (k := k+1) U outC h := funext fun u => one_mul _
         exact e ▸ dom_test (U := U) (k := k) (r := k+1) (A := 1) (q := h) zero_le_one
       obtain ⟨hint, hle⟩ := integral_emp_push_le ht ha hk hlev zero_le_one hg hd hV hv hsl
-        (rowScale_bounds' hlev hsc) (D := emp (⟨i, e⟩ : Sample U K R k) outC (energy (k := k) U outC (d*h)))
+        (rowScale_bounds' hsc) (D := emp (⟨i, e⟩ : Sample U K R k) outC (energy (k := k) U outC (d*h)))
         (by rw [one_mul])
       rw [← ofReal_integral_eq_lintegral_ofReal hint (ae_of_all _ fun y => emp_energy_nonneg _ _ _)]
       rw [← ENNReal.ofReal_mul (by linarith)]
@@ -224,5 +225,66 @@ theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Regio
       rw [lintegral_const, measure_univ, mul_one, ← ENNReal.ofReal_mul (by linarith)]
       exact ENNReal.ofReal_le_ofReal (hmono.trans (by nlinarith))
   · simp [Set.indicator_of_notMem, he]
+
+/-- Seeds at which the step from the prefix has leverage at most one half and bounded fitted shift and scale. -/
+def stepSet (i : Region U K R) (t : ℕ) (a S : ℝ) (k : ℕ) : Set (StageSeed i k) :=
+  {e | (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧ |slopeHat (⟨i, e⟩ : Sample U K R k) t| ≤ a ∧
+    scaleHat (⟨i, e⟩ : Sample U K R k) ≤ S}
+
+/-- Seeds all of whose prefix steps satisfy their step bounds. -/
+def stopped (i : Region U K R) (tt : ℕ → ℕ) (a S : ℕ → ℝ) : ∀ k, Set (StageSeed i k)
+  | 0 => Set.univ
+  | k+1 => initCol ⁻¹' (stopped i tt a S k ∩ stepSet i (tt k) (a k) (S k) k)
+
+lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S : ℝ) :
+    MeasurableSet (stepSet i t a S k) := by
+  unfold stepSet
+  refine MeasurableSet.inter ?_ (MeasurableSet.inter ?_ ?_)
+  · refine (MeasurableSet.iInter fun j : Fin (width i outC) =>
+      measurableSet_le (measurable_projDiag ha hk ht i j) (measurable_const (a := (1 / 2 : ℝ)))).congr ?_
+    ext
+    simp only [Set.mem_iInter, Set.mem_setOf_eq]
+    exact Iff.rfl
+  · exact measurableSet_le (measurable_slopeHat ha hk ht i).abs measurable_const
+  · exact measurableSet_le (measurable_scaleHat ha hk i) measurable_const
+
+lemma measurableSet_stopped (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+    (a S : ℕ → ℝ) : ∀ k ≤ K, MeasurableSet (stopped i tt a S k)
+  | 0, _ => MeasurableSet.univ
+  | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S k (Nat.le_of_succ_le hk)).inter
+      (measurableSet_stepSet ha hk (htt k hk) i _ _))
+
+/-- The constant of the stopped moment of degree `h` after `k` steps, by the recursion of `mom_step`. -/
+def momConst (a V S : ℕ → ℝ) (d : ℕ → ℕ) : ℕ → ℕ → ℝ
+  | 0, _ => 1
+  | k+1, h => (rawMoment 1 (a k) (V k) (S k) h 1 + 1) * momConst a V S d k (d k * h)
+
+lemma momConst_nonneg {a V S : ℕ → ℝ} {d : ℕ → ℕ} (ha : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j) :
+    ∀ k h, 0 ≤ momConst a V S d k h
+  | 0, _ => zero_le_one
+  | k+1, h => mul_nonneg (by linarith [rawMoment_nonneg (ha k) (hV k) (hS k) h 1])
+      (momConst_nonneg ha hV hS k _)
+
+/-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
+recursion constant, for every degree at once. -/
+theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+    {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
+    (hv : ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) :
+    ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
+        (energy (k := k) U c h)) ∂seedLaw i k ≤ ENNReal.ofReal (momConst a V S d k h)
+  | 0, _, c, h => by
+    have h1 (e : StageSeed i 0) : emp (⟨i, e⟩ : Sample U K R 0) c (energy (k := 0) U c h) = 1 := by
+      rw [emp_zero]
+      simp [DyckTracking.energy, norm_of_subsingleton]
+    simp only [stopped, Measure.restrict_univ, h1, ENNReal.ofReal_one, lintegral_const, measure_univ, mul_one,
+      momConst, le_refl]
+  | k+1, hk, c, h => by
+    have hk' : k < K := hk
+    have hGm := (measurableSet_stopped ha htt i a S k hk'.le).inter
+      (measurableSet_stepSet ha hk' (htt k hk') i (a k) (S k))
+    refine (mom_step (htt k hk') ha hk' i hGm (hd k) (hV k) (hv k hk') (fun e he => he.2) c h).trans ?_
+    rw [momConst, ENNReal.ofReal_mul (by linarith [rawMoment_nonneg (ha0 k) (hV k) (hS k) h 1])]
+    exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
+      (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
 
 end TensorEngine.DyckTracking
