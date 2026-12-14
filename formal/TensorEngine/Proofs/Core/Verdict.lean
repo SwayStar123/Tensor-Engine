@@ -35,7 +35,7 @@ theorem restsOn_iff (c : Cert) (op : Nat) (forward : Bool) (claims : List String
   generalize c.discharged op premise = d
   generalize (forward && c.limit.getD op false) = l
   cases d <;> cases l <;> simp [List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff]
-  all_goals refine or_congr_right ?_
+  all_goals try refine or_congr_right ?_
   all_goals constructor
   all_goals first
     | (rintro ⟨⟨h1, b, h2, h3⟩, h4⟩; exact ⟨h4.symm, h1, b, h3, h2⟩)
