@@ -51,7 +51,7 @@ def rope_on_fixed_input() -> Graph:
 
 def kept_axis_self_attention() -> Graph:
     """Block causality on contract(h, h) over (heads, d), h a map of dense (heads, feats) keeping the heads axis: a
-    contracted coordinate of the map's input (`overlap.contracted` None), the Gram underived."""
+    contracted coordinate of the map's input (`Overlap.pairShared` none), the Gram underived."""
     from tensor_engine.graph import DENSE
     g = Graph()
     heads, feats, d = g.dim("heads"), g.dim("feats"), g.dim("d", width=1)

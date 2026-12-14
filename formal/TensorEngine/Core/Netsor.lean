@@ -1,7 +1,6 @@
-/- The init forward and backward passes of a certificate's bound graph, compiled at x* to a NETSOR⊤+ program (O34): square
-   Gaussian matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`, and `NetsorPivots.lean` for the
-   master theorem's premises. -/
+/- A certificate's init forward and backward passes compiled at x* to a NETSOR⊤+ program (O34): square Gaussian
+   matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
+   Refuses the rest; trusts the bound graph's `law` and `square`. Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -19,9 +18,8 @@ def Kernel.ofName : String → Option Kernel
   | "silu" => some .silu
   | _ => none
 
-/-- One coordinate of a row: of the program's G-vars, initial vectors and base constants (an O(1) init scale per
-    parameter, a free choice the derivation leaves open), through the catalogue's maps and VJPs. `seed` is the readout's
-    backward Σ_r ℓ'_r(κ·y) u_r: u_r its rows, y_r = (1/n) Σ_i u_ri x̃_i its moments, κ the readout's base constant, ℓ' any continuous loss gradient. -/
+/-- A row's coordinate map over G-vars, initial vectors and base constants, through the catalogue's maps and VJPs;
+    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r. -/
 inductive Expr
   | g (j : Nat)
   | v (i : Nat)
@@ -51,6 +49,7 @@ deriving BEq, Repr
 structure Prog where
   mats : List String := []         -- each square matrix's parameter
   vecs : List String := []         -- each initial vector's parameter (the readout's rows follow them)
+  vecOut : List (String × String) := []   -- each initial vector's parameter and the tensor its op writes
   params : List String := []       -- the base constants' parameters, by index
   instrs : List Instr := []
   forward : Nat := 0               -- the forward pass's instructions, ahead of the backward pass's
@@ -70,16 +69,18 @@ def size (c : Cert) (g : GOp) (key : String) : Except Refusal Rat := do
   let e ← (Protocol.parseMono (Protocol.str g.fields key "_")).mapError fun _ => s!"{g.out}: no {key}"
   (along c e).elim (throw s!"{g.out}: {key} grows along another axis") pure
 
+/-- The exponent at x* of op `g`'s factor (its multiplier). -/
+def factor (c : Cert) (g : GOp) : Except Refusal Rat := match g.factor with
+  | Option.none => pure 0
+  | some (some e) => (along c e).elim (throw s!"{g.out}: its factor grows along another axis") pure
+  | some Option.none => match varOf c "alpha" g.out with
+    | some a => pure (c.lp.at a)
+    | Option.none => throw s!"{g.out}: no multiplier variable"
+
 /-- The exponent at x* of a parameter's init scale times its op's factor. -/
 def gauge (c : Cert) (g : GOp) (p : String) : Except Refusal Rat := do
   let some s := varOf c "sigma" p | throw s!"{g.out}: {p} has no init scale (an undrawn init)"
-  let f ← match g.factor with
-    | Option.none => pure 0
-    | some (some e) => (along c e).elim (throw s!"{g.out}: its factor grows along another axis") pure
-    | some Option.none => match varOf c "alpha" g.out with
-      | some a => pure (c.lp.at a)
-      | Option.none => throw s!"{g.out}: no multiplier variable"
-  pure (c.lp.at s + f)
+  pure (c.lp.at s + (← factor c g))
 
 /-- The compiler's state: the program so far and each width tensor's forward (and gradient) coordinate map. -/
 structure State where
@@ -98,10 +99,10 @@ def const (p : String) : M Nat := do
     set { s with prog.params := s.prog.params ++ [p] }
     pure s.prog.params.length
 
-def vec (p : String) : M Nat := do
+def vec (p out : String) : M Nat := do
   let s ← get
   if s.prog.vecs.contains p then throw s!"{p} read twice as an initial vector"
-  set { s with prog.vecs := s.prog.vecs ++ [p] }
+  set { s with prog.vecs := s.prog.vecs ++ [p], prog.vecOut := s.prog.vecOut ++ [(p, out)] }
   pure s.prog.vecs.length
 
 def mat (p : String) : M Nat := do
@@ -152,13 +153,13 @@ def forwardBias (c : Cert) (g : GOp) (p t : String) (fout : Rat) : M Unit := do
   if law == "zero" then return ← setFw g.out (← fwOf t)
   if law != "gaussian" then throw s!"{g.out}: {p}'s init law {law} is outside the program"
   if fout != 1 || (← gauge c g p) != 0 then throw s!"{g.out}: a bias off the O(1) gauge"
-  setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p))))
+  setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p g.out))))
 
 /-- An input layer: a selected column of the parameter. -/
 def forwardInput (c : Cert) (g : GOp) (p : String) : M Unit := do
   if !Lookup.selects (produced c) g.ins g.encs then throw s!"{g.out}: a dense fixed fan-in input"
   if (← gauge c g p) != 0 then throw s!"{g.out}: an input layer off the O(1) gauge"
-  setFw g.out (.mul (.c (← const p)) (.v (← vec p)))
+  setFw g.out (.mul (.c (← const p)) (.v (← vec p g.out)))
 
 /-- A square matrix (`square` = 1: its fan-in and fan-out are one width): a G-var of the program. -/
 def forwardSquare (c : Cert) (g : GOp) (p t : String) : M Unit := do
@@ -286,13 +287,15 @@ def Expr.kinkFree (np nv b : Nat) : Expr → Bool
   | .add x y | .mul x y => x.kinkFree np nv b && y.kinkFree np nv b
   | _ => true
 
-/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of `mats`, and `forward ≤ instrs.length`. -/
+/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of
+`mats`, and `forward ≤ instrs.length`. -/
 def Prog.unshared (p : Prog) : Bool :=
   decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
   (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
     decide (i.val < j.val → p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
 
-/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most one map. -/
+/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most
+one map. -/
 def Prog.gaussFwd (p : Prog) : Bool :=
   (List.finRange p.instrs.length).all fun i =>
     decide (p.forward ≤ i.val) ||

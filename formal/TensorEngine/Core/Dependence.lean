@@ -13,6 +13,12 @@ structure Node where
   zero : Bool                 -- output exactly zero at init or parameter without a sigma variable
   psum : Bool                 -- every summed coordinate has a parameter axis
   stream : Option String      -- the stream this op starts or updates
+  odd : List (Option Nat) := []                  -- slots the output is odd in at init: an input, or its parameter
+  carry : List (Nat × Option (Nat × Nat)) := []  -- output axis ← its parameter's slice (none) or input slot's axis
+  sums : List (List (Nat × Nat)) := []            -- per summed coordinate, the input slots' axes it indexes
+  blocks : List (Nat × Nat) := []                 -- output axis ← size of the coordinate classes it mixes (absent: 1)
+  regroup : List Nat := []                        -- output axes whose carry regroups an input axis's coordinates
+  joint : List (Nat × List (Nat × Nat)) := []     -- sum of one odd term per slot: output axis ← every slot's axis
 
 structure Carry where
   start : String

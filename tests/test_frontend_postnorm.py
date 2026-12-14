@@ -131,7 +131,7 @@ class NegativeGainBlock(PostNormBlock):
 @pytest.mark.parametrize("block", [PostActivationBlock, NegativeGainBlock])
 def test_a_map_outside_the_proved_class_is_refused(block):
     """A rectifier pins no scale and composes with a norm to an expanding map; a negative gain flips the stream in
-    every block (its sign read from the traced init, `Graph.init_constants`)."""
+    every block (its sign read from the traced init, `Param.init_constant`)."""
     with pytest.raises(FrontendError, match="no map of it `roles.maps_stream` admits"):
         traced_with(block)
 

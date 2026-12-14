@@ -924,7 +924,9 @@ def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
     graph = Graph()
     width = graph.dim("width", base_size=n, width=1)
     source = graph.input("x", width, encoding="dense")
-    first = graph.scale(source, Mono(), "first")
+    # a trained linear, which does not state the premise itself: op premises are stated on the rows of a trainable
+    # parameter's rule (b242e7f327)
+    first = graph.scale(graph.linear(source, width, "W"), Mono(), "first")
     second = graph.scale(first, Mono(), "second")
     masks = ([1, 0] * (n // 2), [0, 1] * (n // 2))
     for tensor, mask in zip((first, second), masks):
