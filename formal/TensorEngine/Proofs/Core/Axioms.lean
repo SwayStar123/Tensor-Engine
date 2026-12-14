@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
+import TensorEngine.Proofs.Core.Mehler
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.Orthogonal
@@ -425,6 +426,12 @@ namespace TensorEngine.Core.Term
 #print axioms localAlong_true
 
 end TensorEngine.Core.Term
+
+namespace TensorEngine.Core.Mehler
+
+#print axioms sound
+
+end TensorEngine.Core.Mehler
 
 namespace TensorEngine.Core.Moment
 

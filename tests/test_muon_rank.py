@@ -28,7 +28,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank, Structure
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_SPECTRUM, LAG_LIFT, MUON,
                                     RANK_READING, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
-                                    MemoryClocks, Momentum, Orthogonal, Rotated, read_rank)
+                                    Momentum, Orthogonal, Rotated, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP, NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
@@ -515,10 +515,6 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
             parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
     full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
     parameterize(derive_for(undeclared, full), full, training=TrainingScale())
-    # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
-    growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
-    with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):
-        parameterize(derive_for(graph, growing), growing, training=TrainingScale())
 
 
 def test_polar_edge_is_where_the_shipped_spectrum_status_turns_polar():

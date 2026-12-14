@@ -341,12 +341,12 @@ structure Replayed where
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
-  /-- Its direct terms' passthrough rows and the upper and op-unattained claims it reads, each shown attained
-      (`passthroughOn`, `attainedAt`): their premises, else the first not. -/
+  /-- Its direct terms' passthrough rows and the claims it reads, each shown attained
+      (`directPremises`, `attainedAt`): their premises, else the first not. -/
   upperOn : Except String (List String)
   regimes : List RegimeRead
   over : List String
-  /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
+  /-- A part was dropped (`Expr.dropOver`, `Expr.dropRoles`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
 
 abbrev Replay := Checked Replayed

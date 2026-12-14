@@ -445,6 +445,9 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     if route in ("pad", "prod"):
         assert not report.reads and "no attained gradient path" in step
         assert any("no attained gradient path" in w for w in report.rejected.values())
+    elif route == "mean":
+        # the mean's only change role (`dx0+factor+gain` of `equicorrelated_sum`) is unattained: nothing is left to keep
+        assert step.endswith("equicorrelated_sum's reading is not shown attained")
     else:
         assert step == "certified"
 
@@ -554,10 +557,10 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     # W_h1 is no forward limit op in mu[W_out]'s read: it reaches the init draws through W_h1's backward call
     assert "W_h1" in report.limit["backward"][0] and law in reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
-    # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; its update, read off W_h1's other calls,
-    # still needs them
+    # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; its update's lower replay drops the terms
+    # those premises attain and keeps the rest (on `change terms not anticorrelated`), so it certifies without them
     without = _unstated(e, forward, "W_h1")
-    assert _verdict(without, "sigma[W_h1]") == "certified" and _verdict(without, "mu[W_h1]") != "certified"
+    assert _verdict(without, "sigma[W_h1]") == _verdict(without, "mu[W_h1]") == "certified"
     assert _verdict(_unstated(e, {law}, "W_h1"), "sigma[W_h1]") != "certified"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
@@ -628,19 +631,59 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
+_NONCANCELLING = "change terms not anticorrelated"
+_UNREAD = r"call \d+: \S+'s reading is not shown attained"
+
+
+def _unread(report):
+    return {m for why in report.rejected.values() for m in re.findall(_UNREAD, why)}
+
+
+@needs_core
+def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellation_premise():
+    """A dense layer's update acts on a changed input: the grown part's roles have no attained row, so its lower
+    replay keeps the own update's term alone, resting on `change terms not anticorrelated`. Unstated, the replay is
+    refused for every step."""
+    _, e = _emitted()
+    stated, = certificate.check([e], certificate.DECIDED)
+    assert not _unread(stated) and all(verdict == "certified" for verdict in stated.verdicts.values())
+    assert _NONCANCELLING in e.text.replace("%20", " ")
+    lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
+    assert len(lines) < len(e.text.split("\n"))
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+    assert any("sign_update_coherence's reading is not shown attained" in why for why in unstated.rejected.values())
+    assert not any(verdict == "certified" for verdict in unstated.verdicts.values())
+
+
+@needs_core
+def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
+    """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
+    change scale puts the dropped term above it, and the replay is refused again."""
+    _, e = _emitted()
+    names = [str(v) for v in e.variables]
+    lines = e.text.split("\n")
+    k = names.index("F[h0]")
+    low = [" ".join(w if i != 1 + k else "-2" for i, w in enumerate(line.split())) if line.startswith("point ") else line
+           for line in lines]
+    report, = certificate.check([replace(e, text="\n".join(low))], certificate.DECIDED)
+    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
+
+
 @needs_core
 @pytest.mark.parametrize("encoding", [ONE_HOT, DENSE])
-def test_a_lookups_sign_update_is_attained_and_a_dense_layers_is_not(encoding):
-    """A sign update on a one-hot input is one term (`Proofs/Core/Lookup.lean`'s `sign_update_onehot`): the lookup's
-    delta replay is attained and the desideratum covers it. A dense input's update acts on a sum, its roles stay
-    upper only."""
+def test_a_sign_update_on_an_unchanged_or_a_changed_input_is_attained(encoding):
+    """The own update dW x is attained under the stated conditional Gaussian coherence (one-hot or dense input), so the
+    first layer's desideratum is covered; the next layer's input changes, and its replay keeps the own update alone."""
     g = Graph()
     d, n = g.dim("in"), g.dim("hidden", width=1)
     g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding=encoding), n, "W"), "relu"), g.dim("out"), "V"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e], certificate.DECIDED)
-    unread = [why for why in report.rejected.values() if "W: call" in why and "claim readings are not shown" in why]
-    assert ("W" in report.covered) == (encoding == ONE_HOT) and bool(unread) == (encoding == DENSE), report.rejected
+    assert "W" in report.covered, report.rejected
+    assert not _unread(report) and all(verdict == "certified" for verdict in report.verdicts.values())
+    updates = [ps for claims, ps in report.reads.values() if "sign_update_coherence" in claims]
+    assert updates and all({"conditionally Gaussian update coherence", _NONCANCELLING} <= set(ps) for ps in updates)
 
 
 @needs_core

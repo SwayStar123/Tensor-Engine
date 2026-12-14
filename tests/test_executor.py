@@ -812,8 +812,9 @@ def test_the_frontend_records_the_part_a_slice_keeps():
 
 
 def test_a_convolution_is_not_executed():
-    """A conv is a linear map over (features x a fixed kernel window) at each spatial position; the executor has no
-    spatial layout, so it refuses instead of contracting the kernel window with the positions axis."""
+    """A conv is a linear map over (features x a fixed kernel window) at each spatial position; with no spatial layout
+    recorded the executor refuses, before it reads its context, instead of contracting the kernel window with the
+    positions axis."""
     from tensor_engine.primitives import of
     g = Graph()
     out = g.conv(g.input("x", g.dim("c"), encoding="dense"), g.dim("d", width=1), g.dim("k"), "conv")
