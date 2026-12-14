@@ -44,20 +44,4 @@ lemma proj_diag_le (hl : 0 < l) (hD : l ≤ empiricalD x t)
     _ ≤ √E * (nW * empiricalD x t) :=
         mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hD hn.le) (sqrt_nonneg _)
 
-/-- Leverage at most one half once the output width is large enough (P484 (50)). -/
-lemma proj_half_of (hl : 0 < l) (hD : l ≤ empiricalD x t)
-    (hE : emp x outC (fun u => (feature U k t u ^ 2)^2) ≤ E)
-    (hw : 4 * E ≤ l ^ 2 * width x.i outC) (j) : proj x t j j ≤ 1/2 := by
-  refine (proj_diag_le hl hD hE j).trans ?_
-  have hn := width_pos x.i outC
-  have hs : 0 < √nW := sqrt_pos.mpr hn
-  rw [div_le_iff₀ (mul_pos hl hs)]
-  have : √E ≤ √((l ^ 2 * width x.i outC) / 4) :=
-    sqrt_le_sqrt (by linarith)
-  rw [sqrt_div' _ (by norm_num), sqrt_mul (sq_nonneg l), sqrt_sq hl.le] at this
-  have h4 : √(4 : ℝ) = 2 := by
-    rw [show (4 : ℝ) = 2^2 by norm_num, sqrt_sq (by norm_num)]
-  rw [h4] at this
-  linarith
-
 end TensorEngine.DyckTracking

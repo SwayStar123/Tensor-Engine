@@ -1,6 +1,5 @@
 /- P483 §14.1: the induction record on the fitted parameters of every prefix, with relative errors ε(refocusSum + floorScale). -/
 import TensorEngine.Proofs.DyckTracking.Telescope
-import TensorEngine.Proofs.DyckTracking.Leverage
 
 open Finset Real
 open scoped Classical
@@ -23,12 +22,6 @@ structure StepRecord (B : ℝ) (c : ℕ) (ε ρ : ℝ) (t : ℕ) (y : Sample U K
   scale_inv : 0 < scaleHat y → (B * ρ ^ c)⁻¹ ≤ scaleHat y
   gram : |empiricalD y t - pop y.i (fun u => feature U k t u ^ 2)| ≤ B * ρ ^ c * ε
   fourth : emp y (U.skeleton.outputClass k) (fun u => (feature U k t u ^ 2) ^ 2) ≤ B * ρ ^ c
-
-/-- The record gives leverage at most one half once the Gram value stays above half its population floor. -/
-lemma StepRecord.half {B ε ρ l : ℝ} {c t : ℕ} {y : Sample U K R k} (h : StepRecord B c ε ρ t y)
-    (hl : 0 < l) (hp : l ≤ pop y.i fun u => feature U k t u ^ 2) (hε : B * ρ ^ c * ε ≤ l / 2)
-    (hw : 4 * (B * ρ ^ c) ≤ (l / 2) ^ 2 * width y.i (U.skeleton.outputClass k)) (j) : proj y t j j ≤ 1 / 2 :=
-  proj_half_of (half_pos hl) (by linarith [(abs_le.mp h.gram).1]) h.fourth hw j
 
 /-- Larger constants keep the record: the controlled size `B ρ ^ c` only grows. -/
 lemma StepRecord.mono {B B' ε ρ : ℝ} {c c' t : ℕ} {y : Sample U K R k} (h : StepRecord B c ε ρ t y)

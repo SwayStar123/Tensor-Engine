@@ -2,6 +2,7 @@
    every prefix step lies on the stopped event of the integrated energy moments. -/
 import TensorEngine.Proofs.DyckTracking.Moment
 import TensorEngine.Proofs.DyckTracking.FitAssemble
+import TensorEngine.Proofs.DyckTracking.Leverage
 
 open MeasureTheory Finset Real
 open scoped ENNReal Classical
@@ -27,30 +28,35 @@ lemma Record.mem_stopped {B : ℕ → ℝ} {c : ℕ → ℕ} {ε ρ : ℝ} {tt :
   | k+1, x, h, hl => ⟨Record.mem_stopped x.prev h.prev hl.2, hl.1, h.step.slope_ctl, h.step.scale_ctl⟩
 
 /-- An empirical Gram value of zero gives zero leverage. -/
-lemma proj_le_half_of_zero {y : Sample U K R k} {t : ℕ} (hz : empiricalD y t = 0) (j) : proj y t j j ≤ 1/2 := by
+lemma proj_zero_of_zero {y : Sample U K R k} {t : ℕ} (hz : empiricalD y t = 0) (j) : proj y t j j = 0 := by
   rw [proj_D, hz, mul_zero, div_zero]
-  norm_num
 
-/-- The record of a step gives leverage at most one half: a dead feature has empirical Gram zero, a live one has the
-Gram floor `1/ρ` and the width condition `16 B ρ^(c+2) <= width`. -/
-lemma StepRecord.lev (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {B ε ρ : ℝ} {c : ℕ}
+/-- The record of a step bounds the leverage by `2 ρ √(B ρ^c) / √width`: a dead feature has empirical Gram zero, a
+live one has the Gram floor `1/(2ρ)`. -/
+lemma StepRecord.proj_le (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {B ε ρ : ℝ} {c : ℕ}
     {y : Sample U K R k} (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
-    (hdead : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
-    (hw : 16 * (B * ρ ^ (c + 2)) ≤ width y.i (U.skeleton.outputClass k)) (j) : proj y t j j ≤ 1/2 := by
+    (hdead : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ)) (j) :
+    proj y t j j ≤ 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) := by
+  have hρ0 : 0 < ρ := zero_lt_one.trans_le hρ
+  have hw := width_pos y.i (U.skeleton.outputClass k)
+  have hR : 0 ≤ 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) := by positivity
   rcases ht with ⟨he, -⟩ | hopp
-  · exact proj_le_half_of_zero (by simp [empiricalD, emp, feature_first he, winAvg]) j
+  · rw [proj_zero_of_zero (by simp [empiricalD, emp, feature_first he, winAvg]) j]
+    exact hR
   have htk := hopp.1
   rcases (h.pivot_nonneg (htk.trans hk) y.i.val).lt_or_eq with hP | hP
-  · have hρ0 : 0 < ρ := zero_lt_one.trans_le hρ
-    have hl : 1 / ρ ≤ pop y.i fun u => feature U k t u ^ 2 := by
+  · have hl : 1 / ρ ≤ pop y.i fun u => feature U k t u ^ 2 := by
       rw [opp_gram hopp h hk y.i, div_le_iff₀ hρ0, mul_comm]
       exact (one_le_size_mul_pivot (htk.trans hk) hP).trans (mul_le_mul_of_nonneg_right hsz hP.le)
-    have e : (1 / ρ / 2) ^ 2 * (16 * (B * ρ ^ (c + 2))) = 4 * (B * ρ ^ c) := by
-      field_simp
-      ring
-    refine hr.half (one_div_pos.mpr hρ0) hl (hε.trans_eq (by field_simp)) ?_ j
-    exact e.symm.le.trans (mul_le_mul_of_nonneg_left hw (by positivity))
-  · exact proj_le_half_of_zero (hdead hopp hP.symm) j
+    have hD : 1 / (2 * ρ) ≤ empiricalD y t := by
+      have := (abs_le.mp hr.gram).1
+      have e : 1 / (2 * ρ) = 1 / ρ - 1 / (2 * ρ) := by field_simp; ring
+      linarith
+    refine (proj_diag_le (by positivity) hD hr.fourth j).trans_eq ?_
+    have : 0 < √(width y.i (U.skeleton.outputClass k)) := sqrt_pos.mpr hw
+    field_simp
+  · rw [proj_zero_of_zero (hdead hopp hP.symm) j]
+    exact hR
 
 variable {p : ℕ}
 
@@ -95,7 +101,7 @@ lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En 
   | k+1, x, h => ⟨h.2.1.2.1, Chk.deadFit x.prev h.1⟩
 
 /-- The numerical facts at one profile under which a good sample has a record: smallness, nonnegative local errors
-summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width, and the leverage
+summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width bound, and the leverage
 gap of every chain at a sample with the checks `En` and a step record. -/
 structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : ℕ → Fin 4 → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) : Prop where
@@ -106,7 +112,7 @@ structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : 
     U.edgeRatio m i.val * ∑ j ∈ range m, (thr m 3 j + ε' m 3 j) ≤ ε * floorScale i (U.skeleton.outputClass m)
   rho : 1 ≤ E.ρ i.val ∧ size U K i.val ≤ E.ρ i.val
   lev : ∀ k, k < K → E.B k * E.ρ i.val ^ E.c k * ε ≤ 1 / (2 * E.ρ i.val) ∧
-    16 * (E.B k * E.ρ i.val ^ (E.c k + 2)) ≤ width i (U.skeleton.outputClass k)
+    2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
   gap : ∀ m (hm : m < K) a, ∀ n' < m, ∀ e : StageSeed i n', En n' ⟨i, e⟩ →
     StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
       |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
@@ -137,8 +143,10 @@ theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch
     have hstep := (ch.claims k hkK) (⟨i, initCol e⟩ : Sample U K R k) (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr
       (Chk.deadFit _ hc.1) (fun a => localGood_of_chk S hkK a k le_rfl (initCol e) hc.1 hr hl)
       (fun a j => S.nonneg k a j) hs.1 hs.2 hc.2.1.2.1 hc.2.1.2.2
-    exact ⟨⟨hstep, hr⟩, StepRecord.lev h hkK (htt k hkK) S.rho.2 S.rho.1 hstep hc.2.1.2.2 (S.lev k hkK).1
-      (S.lev k hkK).2, hl⟩
+    have hlv : ∀ j, proj (⟨i, initCol e⟩ : Sample U K R k) (E.tt k) j j ≤ 1 / 2 := fun j =>
+      (StepRecord.proj_le (y := (⟨i, initCol e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1 hstep hc.2.1.2.2 (S.lev k hkK).1 j).trans
+        (S.lev k hkK).2
+    exact ⟨⟨hstep, hr⟩, hlv, hl⟩
 
 /-- One step of the failure recursion: the new events fail with fibre probability at most `b` over the seeds on which
 the earlier events and the checks `Pre` of the prefix hold, and `Pre` fails on the earlier good event with probability
