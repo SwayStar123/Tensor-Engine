@@ -393,10 +393,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 
-    def half_line_term(self, op):
-        a = ACTIVATIONS[executed(op)]
-        return a.term if a.scale == "homogeneous" else None
-
     def dead_entries(self, op):
         return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
 

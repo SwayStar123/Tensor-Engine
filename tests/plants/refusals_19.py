@@ -17,7 +17,8 @@ from tensor_engine.errors import DerivationError, EngineBug, FrontendError, Unsu
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused
+from tensor_engine.constants import ActivationLaw
+from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused, _load_refuted
 from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
@@ -229,6 +230,10 @@ PLANTS = {
         ({"optimizer": "adam", "update": []}, "W"), ({"optimizer": "adam", "update": [""]}, "W"), ({"optimizer": "", "update": ["u"]}, "W"), ("adam", "W")]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
+    "tensor_engine.rules_data:_load_refuted": guards(_load_refuted, ([["y", "p"]], "W"), [
+        ("why", "W"), ([["y"]], "W"), ([["y", 1]], "W")]),
+    "tensor_engine.constants:ActivationLaw.through": guards(
+        lambda gain: ActivationLaw("relu", 1.0, gain).through("relu"), (1.0,), [(0.0,)], DerivationError),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
     "tensor_engine.solve:maxima_alone": guards(_maxima, (False,), [(True,)], EngineBug),
 }

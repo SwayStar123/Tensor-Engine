@@ -1,5 +1,5 @@
-"""Translate declared init maps to the verified core's lineage language. `energy`'s soundness takes `_live_source`
-(positive base, `keeps_energy`) and the orth / white flags as the Python boundary."""
+"""Translate declared init maps to the verified core's lineage language. `energy`'s soundness takes the positive
+declared base and the orth / white flags as the Python boundary."""
 from __future__ import annotations
 
 import math
@@ -8,6 +8,19 @@ from . import coordinates, core, measurable, provenance
 from .checks import Fired
 from .exponents import ONE
 from .jets import Jet
+
+
+def _half_line(op, primitive):
+    """A positively homogeneous activation of input 0, read from the op's term, in the half-line calculus."""
+    from .activations import ACTIVATIONS
+    from .defn.term import Co, Input
+    defn = primitive.defn(op)
+    out = defn and defn.out
+    if not (isinstance(out, Co) and out.fn in ACTIVATIONS and len(out.args) == 1 and isinstance(out.args[0], Input)
+            and out.args[0].index == 0):
+        return None
+    fn = ACTIVATIONS[out.fn]
+    return fn.term if fn.scale == "homogeneous" else None
 
 
 def _affine(op, primitive):
@@ -27,24 +40,6 @@ UNIT = core.lineage_source(0, 0, ONE, False)
 def _positive_base(base):
     from .primitives.base import AT_LEAST, EXACT
     return base is not None and base.side in (AT_LEAST, EXACT) and base.value > 0
-
-
-def _live_source(t, d, base):
-    from .onset import copies_at_init
-    from .primitives import of
-    from .primitives.base import KeepsStreamMoment, declared_base
-    from .primitives.stream import stream_updates
-    if _positive_base(base):
-        return True
-    if t.producer is None or of(t.producer).stream_role not in ("start", "update"):
-        return False
-    start = d.graph.stream_of(t)
-    updates = stream_updates(start, d.graph)
-    if len(updates) != 1 or not isinstance(rule := of(updates[0]), KeepsStreamMoment):
-        return False
-    initial = declared_base(start.producer.inputs[0])
-    zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
-    return _positive_base(initial) and rule.keeps_energy(updates[0], initial, copies_at_init(d.graph, zero))
 
 
 def _walk(x, leaf, *, zero, rescales, stream=None, bends=False):
@@ -87,7 +82,7 @@ def _walk(x, leaf, *, zero, rescales, stream=None, bends=False):
                         part = core.lineage_mul(c, ONE, term)
                         result = part if result is None else core.lineage_add(result, part)
                 return result
-            if bends and (branch := p.half_line_term(op)):
+            if bends and (branch := _half_line(op, p)):
                 term = read(op.inputs[0], path, whole)
                 return core.lineage_bend(branch, term) if term else None
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
@@ -130,7 +125,7 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
         key = ids.setdefault(t, len(ids) + 1)
         if opaque or (t is not stream and any(unit_rescales(op, own) for op in d.graph.upstream_ops((t,)))):
             return core.lineage_opaque(key, coord)
-        if energy and _live_source(t, d, declared_base(t, d.graph)):
+        if energy and _positive_base(declared_base(t, d.graph)):
             live.add(key)
         parity = rows.facts.parity[t.name]
         orth = bool(parity.odd) if stream is None else provenance.odd_product(parity, rows.facts.parity[stream.name])

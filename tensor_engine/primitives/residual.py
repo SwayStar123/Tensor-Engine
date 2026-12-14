@@ -334,9 +334,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             return None
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
 
-    def keeps_energy(self, op, start, recurrence):
-        return not _normalized(op) and all(z[op.inputs[1].name] for z, _ in recurrence.states)
-
     def keeps_stream_moment(self, op, base):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any
         fixed mean of both (``mean_over``); centred where both terms are (the write's cross terms vanish)."""

@@ -1135,11 +1135,6 @@ class Primitive:
         Top: not read as a scalar map."""
         return None
 
-    def half_line_term(self, op: Op) -> str | None:
-        """A positively homogeneous scalar map in the half-line calculus (Core/Moment).
-        Top: no homogeneous branches known; the map ends the lineage."""
-        return None
-
     def kinked(self, op: Op) -> bool:
         """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
         scalar function with a nonsmooth point; a hard selection declares its own.
@@ -1876,10 +1871,6 @@ class KeepsStreamMoment:
         (and, over ``base.mean_over``, its mean's) is at least the input's, so the stream keeps its start's as a lower
         bound (`Stream.base_value`); None: not derived."""
         raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
-
-    def keeps_energy(self, op: Op, start: "Base", recurrence) -> bool:
-        """A single update repeated alone keeps positive energy from a positive start (not a scale bound)."""
-        return False
 
     def premised_retention(self, op: Op, base: "Base") -> "Retention | None":
         """Where it does not keep the moment (`keeps_stream_moment`): the share of it one block keeps under a premise
