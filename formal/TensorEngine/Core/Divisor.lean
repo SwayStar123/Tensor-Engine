@@ -104,7 +104,7 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
   match found with
   | some (k, .ok d) =>
     let rp := d.rp
-    let rests := restsOn c rp.op d.forward rp.claims
+    let rests := restsOn c rp.op (if d.forward then .forward else .change) rp.claims
     match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
     | Option.none => .ok (rp.claims, rests.map (·.2) ++ d.path, rp.frag)
@@ -146,8 +146,8 @@ abbrev Scales := List (String × Checked Rat)
 
 /-- Every claim behind the forward scale, plus its own attainment premise where needed. -/
 def forwardRests (c : Cert) (g : GOp) (rp : Replayed) : List (String × String) :=
-  if !rp.attained || (g.node c).zero then restsOn c rp.op true ("divisor" :: rp.claims)
-  else rp.premises.map (g.out, ·) ++ restsOn c rp.op true rp.claims
+  if !rp.attained || (g.node c).zero then restsOn c rp.op .forward ("divisor" :: rp.claims)
+  else rp.premises.map (g.out, ·) ++ restsOn c rp.op .forward rp.claims
 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (List (Row × Row)) := do

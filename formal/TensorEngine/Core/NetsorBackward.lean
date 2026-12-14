@@ -51,4 +51,10 @@ def bwdLimitStatus (c : Cert) : Except Refusal (List Bool) :=
 /-- The marks of `bwdLimitStatus`; none where the program is outside the class. -/
 def bwdLimitOps (c : Cert) : List Bool := (bwdLimitStatus c).toOption.getD (List.replicate c.ops.length false)
 
+/-- `c` with its backward limit mask (`bwdLimitOps`) and, when empty, its reason. -/
+def withBwdLimit (c : Cert) : Cert :=
+  { c with bwdLimit := bwdLimitOps c, bwdLimitWhy := match bwdLimitStatus c with
+    | .error e => e
+    | .ok _ => if (bwdLimitOps c).any id then "" else "no op's init backward call is read through the master theorem" }
+
 end TensorEngine.Core.Netsor

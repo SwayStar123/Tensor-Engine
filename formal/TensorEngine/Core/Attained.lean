@@ -249,7 +249,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) 
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
   -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
-  let rests := (restsOn c j false claims).filter fun (claim, premise) =>
+  let rests := (restsOn c j (if direction == "backward" then .backward else .change) claims).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]

@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
@@ -154,6 +155,7 @@ namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
 #print axioms restsOn_limit
+#print axioms restsOn_bwd
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -198,6 +200,9 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms Prog.bwd_pivot
+#print axioms bwdLimitOps_sound
+#print axioms bwdLimitOps_gauge
 #print axioms compile_shaped
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge

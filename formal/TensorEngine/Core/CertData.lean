@@ -81,6 +81,8 @@ structure Cert where
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : List Bool := []                 -- per op, whether the master theorem reads its init forward row (`withLimit`)
   limitWhy : String := ""                 -- why no op is read that way, when none is (`withLimit`)
+  bwdLimit : List Bool := []              -- per op, whether the master theorem reads its init backward call (`withBwdLimit`)
+  bwdLimitWhy : String := ""              -- why no op is read that way, when none is (`withBwdLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
@@ -314,6 +316,20 @@ def independentPremises : List String := ["random forward independence", "vanish
 /-- The premise at a forward call whose row the master theorem reads, in place of `independentPremises`. -/
 def limitPremise : String := "Gaussian init draws"
 
+/-- The premise of a backward call whose result the master theorem reads, and the claim that carries it. -/
+def bwdClaim : String := "linear_backward_random"
+
+def bwdPremise : String := "random backward independence"
+
+/-- What replaces `bwdPremise` there, beside `limitPremise`: the loss gradient is nonzero at the zero readout. -/
+def lossPremise : String := "unit loss gradient per entry"
+
+/-- Which replay a call is: a forward call (the init forward row of a forward variable), a backward call (the init
+    gradient an op returns to its input), or a change call. -/
+inductive Pass
+  | forward | backward | change
+deriving DecidableEq
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
@@ -323,15 +339,23 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- The two forward premises are discharged at a use shown independent, and, at a forward call (`forward`: the init
-    forward row of a forward variable) of an op in `c.limit`, replaced by `limitPremise` once per claim. -/
-def restsOn (c : Cert) (op : Nat) (forward : Bool) (claims : List String) : List (String × String) :=
+/-- Whether a call is a backward call of an op in `c.bwdLimit` that reads `bwdPremise`. -/
+def bwdReads (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : Bool :=
+  pass == .backward && c.bwdLimit.getD op false && (claimRests c op claims).contains (bwdClaim, bwdPremise)
+
+/-- The two forward premises are discharged at a use shown independent and, at a forward call of an op in `c.limit`,
+    replaced by `limitPremise` once per claim; `bwdPremise` is, at a backward call of an op in `c.bwdLimit`, replaced by
+    `limitPremise` and `lossPremise`. -/
+def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
-  let limit := forward && c.limit.getD op false
+  let limit := pass == .forward && c.limit.getD op false
+  let bwd := bwdReads c op pass claims
   let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
-  rests.filter (fun (_, premise) =>
-    !((c.indep.getD op false || limit) && independentPremises.contains premise)) ++
-    (if limit then swapped.map (·, limitPremise) else [])
+  rests.filter (fun (cl, premise) =>
+    !((c.indep.getD op false || limit) && independentPremises.contains premise) &&
+      !(bwd && cl == bwdClaim && premise == bwdPremise)) ++
+    (swapped.map (·, limitPremise)).filter (fun _ => limit) ++
+    [(bwdClaim, limitPremise), (bwdClaim, lossPremise)].filter fun _ => bwd
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
