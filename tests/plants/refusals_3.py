@@ -1026,7 +1026,7 @@ def _evaluate_returned(refuse: bool, coupled=(), fail: bool = True):
 
 
 EVALUATE = {
-    "tensor_engine.solve:resolve_assumptions": guards(_resolved_with_core, (M.mlp(), {}, True), [
+    "tensor_engine.solve:_fill_derived": guards(_resolved_with_core, (M.mlp(), {}, True), [
         (M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}, True),
         (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}, True),
         (_dense_values(), {"across_overlaps": (("attn", Mono()),)}, True),
