@@ -710,3 +710,12 @@ def test_lineage_collects_even_opaque_summands_before_comparing_orders(order):
     noise = core.lineage_source(2, 0, order, False)
     cancel = core.lineage_add(noise, core.lineage_mul(Fraction(-1), Mono(), noise))
     assert core.lineage(True, Mono(), core.lineage_add(cancel, stream)) == {"write": None}
+
+
+def test_a_refutation_reason_without_the_core_says_nothing_was_checked(monkeypatch):
+    from types import SimpleNamespace
+    from tensor_engine import affine_lineage
+    x = SimpleNamespace(name="x")
+    assert affine_lineage.reason(x, "found") == "found"
+    monkeypatch.setattr(core, "_LIB", None)
+    assert affine_lineage.reason(x, "found") == f"x: init lineage unchecked ({core.UNAVAILABLE.name})"

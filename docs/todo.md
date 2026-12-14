@@ -340,8 +340,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
     `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
-    (i) Uncertified float moment evaluators pending a core port (onto `gauss_quad.expectations`; agreement pending with lead
-    48fac549): `softmax_moments.pair_overlap` / `pair_estimate` / `_panel` / `mean_root_energy`,
+    (i) Uncertified float moment evaluators pending a core port (onto `gauss_quad.expectations`; agreement pending
+    with lead 48fac549): `softmax_moments.pair_overlap` / `pair_estimate` / `_panel` / `mean_root_energy`,
     `step_spectrum.SpectralLaw.polynomial` / `band`, `feature_softmax._taylor` / `_slope_energy` / `_curvature_energy`,
     `constants.mapped_moments` and `activation_norm`.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D

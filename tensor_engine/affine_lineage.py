@@ -165,6 +165,11 @@ def lineage(x, d, *, stream=None, size=ONE, fixed=0, over=()):
     return core.lineage(stream is not None, size, term, fixed) if term else {}
 
 
+def reason(x, found: str) -> str:
+    """``found`` as a refutation's reason, or without the core the honest one: nothing was checked."""
+    return found if core.available() else f"{x.name}: init lineage unchecked ({core.UNAVAILABLE.name})"
+
+
 def energy(x, d):
     """Peel nonzero row multipliers and exact repetitions; require a surviving positive-energy source."""
     from .primitives import of

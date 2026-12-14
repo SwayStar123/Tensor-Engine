@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. `proved` lists theorems for properties of
-typed replies. For `moment` alone, `MomentApi.run_ok_iff` is a token-level proof, covering token parsing and the reply, and the onset
-recurrence's state round trip is proved down to the tokens (`round_roundTrip`); other text dispatch and Python
+typed replies. For `moment` alone, `MomentApi.run_ok_iff` is a token-level proof, covering token
+parsing and the reply, and the onset recurrence's state round trip is proved down to the tokens (`round_roundTrip`); other text dispatch and Python
 decoding remain unproved. The certificate checker's LP layer is proved, its rule replay is not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
@@ -37,9 +37,9 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; the init lineage "
-                     "refutations did not run, so layer-norm and normalized-residual init premises are refused as "
-                     "unchecked; ray restrictions "
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; layer norms and "
+                     "normalised residual streams whose input is nonzero at init are refused, since their init lineage "
+                     "premises cannot be checked; ray restrictions "
                      "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
                      "may keep per-axis products where the core would find a coupling")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"

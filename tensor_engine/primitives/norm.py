@@ -163,9 +163,11 @@ def _layer_failures(op, d) -> Annotated[dict[Stated, tuple[str, str | None]], Re
     found = affine_lineage.lineage(x, d, size=over.size if axes else ONE, fixed=fixed, over=over.extents)
     failures = {}
     if "share" in found:
-        failures[BOUNDED_CENTRED_SHARE] = (f"{x.name}: centring removes its leading constant at init", found["share"])
+        reason = affine_lineage.reason(x, f"{x.name}: centring removes its leading constant at init")
+        failures[BOUNDED_CENTRED_SHARE] = (reason, found["share"])
     if "mean" in found:
-        failures[LAYER_NORM_UNCORRELATED] = (f"{x.name}: a leading uniform mean at init", found["mean"])
+        reason = affine_lineage.reason(x, f"{x.name}: a leading uniform mean at init")
+        failures[LAYER_NORM_UNCORRELATED] = (reason, found["mean"])
     if axes:
         from ..onset import copies_at_init
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)

@@ -3041,8 +3041,8 @@ def _count_gated(op: Op) -> set[str]:
 
 
 def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its
-    op's rows; ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
+    `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its op's rows; ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the
     op premises the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped     # cycle: provenance imports solve
     with scoped():

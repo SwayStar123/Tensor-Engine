@@ -144,7 +144,8 @@ def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None
     if not affine_lineage.energy(_initial_stream(x), d):
         return None
     if failure := affine_lineage.lineage(b, d, stream=x):
-        return f"{b.name} has a leading copy of {x.name} at init with nonzero pairing", failure["write"]
+        return (affine_lineage.reason(b, f"{b.name} has a leading copy of {x.name} at init with nonzero pairing"),
+                failure["write"])
     return None
 
 

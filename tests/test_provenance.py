@@ -2114,10 +2114,21 @@ def test_a_scope_is_reused_only_at_its_own_zero_set():
             assert provenance.memoized_state() is outer
         with provenance.scoped({}):
             assert not provenance.hypothetical_zeros()
-        with solve._scoped({}):
+        with solve._scoped():
             assert provenance.memoized_state() is outer
-    with solve._scoped({"V": "zero"}):
-        assert provenance.hypothetical_zeros() == {"V"}
+
+
+def test_an_evaluation_declares_a_parameter_without_an_init_scale_as_a_zero_start():
+    """`evaluate` reads sigma = None as a declared zero init on the graph it returns (readers of `Param.zero_init`
+    see no draw), recording the init law it overrode."""
+    graph, _ = _copy_bias_graph()
+    d = derive(graph)
+    assert not d.graph.params["W_out"].zero_init
+    law = d.graph.params["W_out"].init_law
+    scales = {**d.scales, "W_out": replace(d.scales["W_out"], sigma=None)}
+    e = solve.evaluate(d.graph, scales, d.assumptions, d.evaluated_factors)
+    assert e.graph.params["W_out"].zero_init
+    assert e.graph.overridden_inits["W_out"][0] == law
 
 
 @pytest.mark.parametrize("zero", [True, False])
