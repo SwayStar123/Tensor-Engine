@@ -17,6 +17,7 @@ premise is the core's own table (`Generated/Rests.lean`, per-op premises by fami
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -37,6 +38,7 @@ from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
 
 UNAVAILABLE = "uncertified (core unavailable)"
+PASSES = ("forward", "backward")     # the passes whose init rows the core may read through the master theorem
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
 
 
@@ -107,6 +109,18 @@ def _law(op, zero_params: frozenset[str]) -> str:
     return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
 
 
+def _loss_law(graph, op) -> tuple[str, str]:
+    """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
+    (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
+    class count as more than one class; 0 for a growing one), the core's trusted `lossLaw` / `lossDim` fields."""
+    if not any(t is op.output for t in graph.loss_inputs):
+        return "-", "0"
+    law = graph.objectives[op.output].law
+    width = 0 if any(d.size.powers for d in op.output.dims) else math.prod(
+        2 if d.base_size is None else d.base_size for d in op.output.dims)
+    return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
+
+
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
@@ -166,7 +180,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
                 "live": "1" if op.output.name in live_uses else "0",
-                "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0"}
+                "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
+                **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
@@ -209,8 +224,9 @@ class Report:
     family of that rejection (`Cert.Rejection`) with whether a what-if may accept it. Certified steps list their
     pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
     give their justification. ``covered``: the tensors shown covered by the non-laziness desideratum. ``indep``:
-    the outputs of uses shown forward independent. ``limit``: the outputs whose forward rows the core reads through the
-    master theorem (`Core/NetsorLimit.lean`); ``limit_why``: why none is, when none is."""
+    the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
+    init forward rows, or whose ops' init backward calls, the core reads through the master theorem
+    (`Core/NetsorLimit.lean`), and why none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -222,8 +238,7 @@ class Report:
     blockers: dict = field(default_factory=dict)
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
-    limit: tuple[str, ...] = ()
-    limit_why: str = ""
+    limit: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
 
@@ -459,7 +474,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
-    stated, indep, limit, limit_why, covered, rejected, blocked = [], None, None, "", None, {}, []
+    stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
     verdicts, reads, fragment, pins, justified_pins = {}, {}, {}, {}, {}
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -473,11 +488,11 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["limit", names, *why] if indep is not None and limit is None and len(why) <= 1:
-                limit = _names(names)
-                limit_why = _decode(why[0]) if why else ""
+            case ["limit", name, names, *why] if (
+                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)] and len(why) <= 1):
+                limit[name] = (_names(names), _decode(why[0]) if why else "")
                 continue
-            case ["covered", names] if limit is not None and covered is None:
+            case ["covered", names] if len(limit) == len(PASSES) and covered is None:
                 covered = _names(names)
                 continue
             case ["rejected", i, why] if i.isdecimal() and int(i) < int(total) and int(i) not in rejected:
@@ -518,4 +533,4 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
-                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, limit_why, pins, justified_pins)
+                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins)
