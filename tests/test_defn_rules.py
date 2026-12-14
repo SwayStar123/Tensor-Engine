@@ -101,3 +101,62 @@ def test_a_ray_does_not_discharge_the_global_selection_boundary():
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
         of(op)._rules(op)
 
+
+
+def _deep_residual():
+    """The zoo's deep transformer and its first residual."""
+    from tests.defn_corpus import corpus, graph
+    g = graph(corpus(())["deep"][0])
+    return g, next(op for op in g.ops if op.kind == "residual")
+
+
+def _horizon(op):
+    """A fold whose step is its second input, no write on its stream."""
+    labels = (t.B, t.P, *t.features(op.output.dims))
+    return t.Defn(t.Fold(labels, t.Input(labels, 1), t.Input(labels, 0), op.attrs["depth"]))
+
+
+def test_a_fold_that_adds_to_its_stream_counts_its_blocks_as_a_sum(monkeypatch):
+    from tensor_engine.defn import bases, contractions, counts
+    from tensor_engine.graph import SUMMED, Dim
+    from tensor_engine.primitives import PRIMITIVES, of
+    from tests.defn_corpus import write_fold
+    g, op = _deep_residual()
+    monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
+    defn, depth = of(op).defn(op), op.attrs["depth"]
+    assert contractions.fold_sum(defn.out) and not contractions.stream_horizon(defn.out)
+    assert of(op).count_dims(op) == (Dim(SUMMED, depth),)
+    sums = counts.inventory(op, defn, of(op).count_dims(op))
+    assert [(s.what, s.length, s.bounded) for _, s in sums] == [("depth", depth, False)]
+    (base,) = bases.base_counts(op, g, defn)
+    assert (base.input, base.what, base.size) == ("depth", "blocks of stream stream", depth)
+
+
+def test_a_fold_whose_step_is_no_write_on_its_stream_is_a_stream_horizon(monkeypatch):
+    from tensor_engine.defn import contractions
+    from tensor_engine.primitives import PRIMITIVES, of
+    from tensor_engine.primitives.base import StreamHorizon, growth_sources
+    _, op = _deep_residual()
+    monkeypatch.setattr(PRIMITIVES["residual"], "defn", _horizon)
+    out = of(op).defn(op).out
+    assert contractions.stream_horizon(out) and not contractions.fold_sum(out)
+    assert (op, StreamHorizon(op.attrs["depth"])) in list(growth_sources(op.output))
+
+
+def test_a_fold_of_a_write_reads_as_the_residual_and_binds_only_a_term_derived_rule(monkeypatch):
+    """`rules.read` builds the write's residual op (its branch the fold's second operand, the same depth); binding
+    it refuses residual's hand-declared rule set, whose theorem the instruction transfer must not replace."""
+    from tensor_engine.defn import fold, rules
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import PRIMITIVES, of
+    from tests.defn_corpus import write_fold
+    g, op = _deep_residual()
+    monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
+    out = of(op).defn(op).out
+    assert fold.write(out) == (out.step.args[1].args[0], None)
+    reading = rules.read(out)
+    assert reading.transfer is not None and [x.node.index for x in reading.operands] == [0, 1]
+    built = reading.build(g, "refolded", ONE, *op.inputs).producer
+    assert (built.kind, built.attrs["depth"], built.inputs) == ("residual", op.attrs["depth"], op.inputs)
+    with pytest.raises(DerivationError, match="the declared hand rule"):
+        g.define(of(op).defn(op), op.inputs, "bound")

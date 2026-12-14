@@ -4940,7 +4940,7 @@ class _Builder:
 
     def extent_entry(self, name: str, k: int) -> tuple:
         """Graph input ``name``'s axis ``k`` as a layout entry naming its recorded extent: the first input axis
-        recording the same power law (`Graph.position_extents`), so inputs of one extent share their layouts."""
+        recording the same power law (`Graph.counts.position_extents`), so inputs of one extent share their layouts."""
         recorded = self.g.counts.position_extents[(name, k)]
         extents = self.g.counts.position_extents
         same = (key for key, extent in extents.items() if extent == recorded and extent[1] is not None)
@@ -6616,6 +6616,8 @@ class _Builder:
             eps = torch.finfo(self.records[0][n.name].dtype).eps
         if batch_norm and not uses_batch_statistics:
             y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
+            if affine:
+                y.producer.attrs["channel_axis"] = channel
         else:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
@@ -6624,8 +6626,6 @@ class _Builder:
         if affine:
             y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
-        if batch_norm:
-            y.producer.attrs["channel_axis"] = channel
         if getattr(mod, "bias", None) is not None:
             y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims)
             if batch_norm:

@@ -259,7 +259,8 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
 
 def on_sequence(graph: Graph, t) -> bool:
     """Whether ``t`` (read by name) has exactly the positions of a graph input on the sequence (no layout, or a (batch,
-    `Graph.seq`) lead), through ops keeping every positioned input's positions or one input's (`index_maps.extents`)."""
+    `Graph.counts.seq`) lead), through ops keeping every positioned input's positions or one input's
+    (`index_maps.extents`)."""
     from .index_maps import extents
     return extents(graph)[graph.tensors[t.name]].sequence
 

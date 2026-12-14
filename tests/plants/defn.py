@@ -167,7 +167,8 @@ def _selected(record: bool):
     experts = g.dim("experts", base_size=8, experts=1, top=1)
     top = g.dim("top", base_size=2, top=1)
     x = g.input("x", d, encoding=DENSE)
-    g.route(g.act(g.linear(x, experts, "router"), "sigmoid", "a"), g.grouped(x, experts, d, "expert"), experts, top, "r")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "a")
+    g.route(scores, g.grouped(x, experts, d, "expert"), experts, top, "r")
     op = next(op for op in g.ops if op.kind == "route")
     parts = selection.parts(term_for(of(op), op).out)
     op = op if record else replace(op, attrs={k: v for k, v in op.attrs.items() if k != "eps"})
@@ -199,11 +200,11 @@ PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(F
           "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
-          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ef", "split", "f", None, None),
-                                                       ("ef", "split", "f", None, 4), ("ef", "split", "f", None, 6),
-                                                       # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry,
-                                                       # drops one axis at most
-                                                       ("ef", True, "f", None, 1, "f")]),
+          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
+              ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
+              ("ef", "split", "f", None, 6),
+              # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry, drops one axis at most
+              ("ef", True, "f", None, 1, "f")]),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many
           # dims, place no features
           "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),

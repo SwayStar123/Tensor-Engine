@@ -285,9 +285,9 @@ def _fits(layout: tuple, rank: int) -> bool:
 
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
-    among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
-    the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where the
-    named axes leave the batch or the features' placement undetermined."""
+    among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
+    *dims) as the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where
+    the named axes leave the batch or the features' placement undetermined."""
     layout = x.physical_layout
     if layout is not None:
         if not _fits(layout, rank):

@@ -511,8 +511,8 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
                     cotangent = torch.zeros_like(y)
                     selected = cotangent[(slice(None), *at)]
                     selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
-                    grad = (torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)[0]
-                            if y.requires_grad else None)
+                    grad = (torch.autograd.grad(y, xs[i], cotangent, allow_unused=True,
+                                                retain_graph=j < len(probes) - 1)[0] if y.requires_grad else None)
                     reached = set() if grad is None else _hit(grad[:, q].unsqueeze(1), 2)
                     if not reached <= expected or must and reached != expected:
                         where = f"query {q}, output key {at[1]}" if pairwise else f"query {q}"

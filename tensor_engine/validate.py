@@ -1001,7 +1001,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .primitives.route import Route, rebase_routes, reference_top
+    from .defn.selection import reference_top
+    from .primitives.route import Route, rebase_routes
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
     mono_tops = {op.output.name: reference_top(op) for op in graph.ops
@@ -1022,7 +1023,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
 def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
-    (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
+    (`Graph.counts.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent
+    itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
     from .counts import on_sequence
     from .graph import count_value

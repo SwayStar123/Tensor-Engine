@@ -793,7 +793,8 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.counts.seq), MLP_PARAMS),
     "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), MLP_PARAMS),
     "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
-    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.counts.seq, 2),))), MLP_PARAMS),
+    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.counts.seq, 2),))),
+                          MLP_PARAMS),
     "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
     "a quotient below one times its inverse": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.counts.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
@@ -817,13 +818,14 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
         ("slice", g.counts.seq, None, None, ("add", g.counts.seq, 1)),))), set()),
     "T[::(2 * T)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("slice", g.counts.seq, None, None, ("mul", 2, g.counts.seq)),))), set()),
-    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, None, 4, None),))),
-                        set()),
-    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, 1, None, None),))),
-                           MLP_PARAMS),
-    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, -3, None, None),))), set()),
-    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, None, -3, None),))),
-                           MLP_PARAMS),
+    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, None, 4, None),))), set()),
+    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, 1, None, None),))), MLP_PARAMS),
+    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, -3, None, None),))), set()),
+    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, None, -3, None),))), MLP_PARAMS),
     "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, -5, -2, None),))),
                       MLP_PARAMS),
     "reversed to a stop: T[:4:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (

@@ -391,8 +391,14 @@ class ForwardSum:
     fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
+class StreamHorizon(NamedTuple):
+    """Repetitions whose changes can accumulate without a sum in this forward operation."""
+    length: Mono
+    what: str = "depth"
+
+
 def growth_sources(x: Tensor):
-    """Upstream sums, with None for an op that has not declared its sums."""
+    """Upstream sums and stream horizons, with None for an op that has not declared its sums."""
     from ..graph import Graph
     from . import of
     for op in Graph.upstream_ops((x,)):
@@ -402,6 +408,10 @@ def growth_sources(x: Tensor):
         except UndeclaredSums:
             yield op, None
         else:
+            defn = term_for(primitive, op)
+            out = None if defn is None else defn.out
+            if isinstance(out, term.Fold) and contractions.stream_horizon(out):
+                yield op, StreamHorizon(out.count)
             for s in sums:
                 if not s.bounded:
                     yield op, s
@@ -552,7 +562,7 @@ class Primitive:
         Top: undetermined, `step_damping` reports the step undetermined."""
         from ..defn.diff import tangent
         defn = term_for(self, op)
-        if defn is None:        # transitional: a kind with no Defn keeps master's rule; the fallbacks go with the last group
+        if defn is None:        # transitional: a kind with no Defn keeps master's rule, until the last group
             return None
         return 1 if tangent(defn, i) is not None else None
 
@@ -725,7 +735,10 @@ class Primitive:
         if defn is None:
             return None
         floor = scalar(op, defn, None, None, (), precision).floor
-        return False if floor is core.UNKNOWN else floor      # without the core no floor is proven
+        if floor is core.UNKNOWN:      # without the core a norm has no proven floor, any other term none
+            from ..defn import laws
+            return None if laws.radial(defn.out) is None else False
+        return floor
 
     def renormalises_output(self, op: Op) -> bool:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
@@ -1254,6 +1267,10 @@ class Primitive:
         if defn is None:
             averaged = self.dependence(op).averaged
             return () if averaged is None else (Dim(AVERAGED, averaged),)
+        if isinstance(defn.out, term.Fold):
+            fold = defn.out
+            if contractions.fold_sum(fold):
+                return (Dim(SUMMED, fold.count),)
         if (axis := contractions.mixture_axis(defn.out)) is not None:
             return (Dim(AVERAGED, axis.terms),)
         if isinstance(defn.out, term.Rec):

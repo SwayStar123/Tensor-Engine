@@ -368,7 +368,8 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
     assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (keys if single_query else ONE, ONE)
     assert contracted_pairs(mixed) == PairCounts(keys, g.counts.seq)
     assert position_counts(g)["mixed"].scale == g.counts.seq
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.counts.seq if key_extent == 2 else ONE)
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (
+        ONE, g.counts.seq if key_extent == 2 else ONE)
 
 
 def keyed_mix_with_unresolved_queries():
@@ -714,6 +715,7 @@ PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
+    # part maps, not gathers: a gather of the identity is a bijection, so that plant was arguably true
     ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
     ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
@@ -739,6 +741,7 @@ PLANTED = [
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
+    ("projects_backward", "residual", "projects_backward", Primitive.projects_backward),     # the default's claim
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -916,8 +919,7 @@ def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     for hook, fact in probed.items():
         base = getattr(Primitive, hook)
         assert fact in soundness.CHECKS, hook
-        # a default derived from the term has no value to plant: its control plants the wrong constant on a kind
-        assert any(f == fact and (attribute == hook or getattr(type(PRIMITIVES[kind]), hook) is base)
+        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
                    for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
 
 

@@ -14,7 +14,7 @@ from tensor_engine.defn.run import interpret
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph
+from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, write_fold
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
@@ -45,6 +45,21 @@ def test_term_runs_as_its_kernel(make, base, inputs):
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+def test_a_fold_of_a_write_runs_as_the_residual_kernel():
+    """A fold's step is the residual kernel's value on every (unnormalised) residual of the zoo's deep transformer."""
+    make, base, inputs = corpus(())["deep"]
+    model = build(graph(make), base=base)
+    model.tape = []
+    model(None, inputs=inputs(model))
+    residuals = [(op, layer, xs, out) for op, layer, xs, out in model.tape if op.kind == "residual"]
+    assert residuals
+    for op, layer, xs, out in residuals:
+        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        y = interpret(write_fold(op), op, xs, None, ctx)
+        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
+                                   msg=lambda m, op=op: f"{op.output.name}: {m}")
 
 
 def _executed_axes(t, rank: int) -> list[int]:

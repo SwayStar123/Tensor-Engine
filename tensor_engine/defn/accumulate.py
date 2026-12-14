@@ -61,7 +61,8 @@ class Gradient:
 
     @property
     def peer(self):
-        return isinstance(self.target, Move) and isinstance(self.target.ix, Bc) and self.target.ix.extent == self.target.ix.axis
+        ix = self.target.ix if isinstance(self.target, Move) else None
+        return isinstance(ix, Bc) and ix.extent == ix.axis
 
     @property
     def what(self):

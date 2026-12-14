@@ -150,7 +150,7 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
     named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
     known = {}
     nodes = term.walk(defn.out)
-    normal = reads.normalizers(op, defn, nodes) if any(isinstance(t, term.Co) and t.fn == "exp" for t in nodes) else {}
+    normal = reads.normalizers(op, defn, nodes) if contractions.has_exponential(nodes) else {}
 
     def total(t, labels):
         supports = _masks(t, known)

@@ -109,9 +109,10 @@ def _heads(layout: str):
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
     scores = g.contract(q, k, over=head_dim, name="scores")
-    q.layout = k.layout = {"full": ("batch", g.counts.seq, head_dim, heads), "partial": ("batch", g.counts.seq, head_dim),
-                           "packed": ("batch", g.counts.seq, ("mul", head_dim, heads)),
-                           "other": ("batch", g.counts.seq, head_dim, g.dim("other"))}[layout]
+    seq = g.counts.seq
+    q.layout = k.layout = {"full": ("batch", seq, head_dim, heads), "partial": ("batch", seq, head_dim),
+                           "packed": ("batch", seq, ("mul", head_dim, heads)),
+                           "other": ("batch", seq, head_dim, g.dim("other"))}[layout]
     return scores.producer, q
 
 

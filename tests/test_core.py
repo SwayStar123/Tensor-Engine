@@ -485,6 +485,32 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
         assert (f.unproven, p.unproven) == (name in lost, False), name
 
 
+def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypatch):
+    """Without the core a norm op keeps its eps floor and any other term op (an act) answers no norm (None), so a stream
+    map through an act is refused as with the core, instead of reading the act as a normaliser (and its missing
+    ``over``)."""
+    def build():
+        g = Graph()
+        start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
+                         "stream", depth=Mono.of(depth=1))
+        return g, start, g.act(start, "relu"), g.norm(start, "ln")
+
+    def floors(activated, normed):
+        return of(normed.producer).floored(normed.producer), of(activated.producer).floored(activated.producer)
+
+    g, start, activated, normed = build()
+    with_core = floors(activated, normed)
+    with pytest.raises(ValueError, match="is not the stream"):
+        g.stream_map(start, activated, "map")
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True):
+        g, start, activated, normed = build()
+        assert floors(activated, normed) == with_core == (True, None)
+        with pytest.raises(ValueError, match="is not the stream"):
+            g.stream_map(start, activated, "map")
+
+
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
     """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
     down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the

@@ -25,8 +25,8 @@ from ..index_maps import position_wise
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
-from ..defn.fold import grown_response, summed_forward
-from .residual import GROWN_RESPONSE_READ, summed_share
+from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
+from .residual import summed_share
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth

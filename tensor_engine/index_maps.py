@@ -340,8 +340,9 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
 
 
 def _shared(graph: Graph, expr):
-    """``expr`` with each graph input axis named by the first recording its extent law (`Graph.position_extents`, a
-    known scale: equal at every shape), as `frontend` names input layouts, so one extent has one name."""
+    """``expr`` with each graph input axis named by the first recording its extent law
+    (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
+    extent has one name."""
     if not isinstance(expr, tuple):
         return expr
     if expr[0] == "input":
@@ -870,10 +871,11 @@ def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list[Reads]:
     """One local pull at every length. A masked row needs an explicit whole-key cotangent."""
+    from .defn.reads import with_siblings
     from .primitives import of
     spans = _spans(graph)
     decl = of(op).index_map(op)
-    maps = list(decl.inputs)
+    maps = list(with_siblings(op, spans, decl.inputs))
     if decl.mask is not None and whole_row and core.available():
         # Local VJP with respect to the scores themselves, not either operand.
         maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
@@ -1041,8 +1043,9 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         return found
 
     def pull(op, out):
+        from .defn.reads import with_siblings
         y = op.output
-        maps = list(declarations[y].inputs)
+        maps = list(with_siblings(op, spans, declarations[y].inputs))
         managed = set()      # the inputs whose row analysis (`_demand`) governs them: reading a mask's rows
         if track and not out.unread:
             full = out.some and out.must is None and not out.missing and not out.blocks

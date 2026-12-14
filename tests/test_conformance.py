@@ -511,7 +511,7 @@ def _pooled(keepdim):
 
 
 def _growing():
-    """An MLP over a sequence that grows (`Graph.seq`): its inputs' position axis is that sequence."""
+    """An MLP over a sequence that grows (`Graph.counts.seq`): its inputs' position axis is that sequence."""
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")

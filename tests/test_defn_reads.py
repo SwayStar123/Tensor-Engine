@@ -3,11 +3,20 @@ the read encoder at the boundary between term labels and core witnesses."""
 import pytest
 
 from tensor_engine import derive
-from tensor_engine.defn import accumulate, pointwise
+from tensor_engine.defn import accumulate, term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import gradient_formed
 from tests.derivation_grid import GRAPHS
+
+
+def named_sums(op, defn: term.Defn, formed, trained: bool) -> tuple[frozenset[str], int]:
+    """What the term names, read apart from `accumulate.sites` (which the base `sum_rule` itself walks): the primitive's
+    forward sum names, and the number of cotangent contractions (`accumulate.gradients`; a term no longer carries their
+    names) with a broadcast operand's only on an op of several inputs."""
+    grads = [g for g in accumulate.gradients(defn, formed, trained) if not g.peer or len(op.inputs) > 1]
+    return frozenset(s.what for s in of(op).forward_sums(op)), len(grads)
+
 
 # Its accumulations refuse it: P_eff exceeds the graph's declared uses (`weight_gradient`).
 UNDECLARED_USES = {"deep_modern_tied_pos"}
@@ -15,8 +24,8 @@ UNDECLARED_USES = {"deep_modern_tied_pos"}
 
 @pytest.mark.parametrize("graph", sorted(GRAPHS))
 def test_term_names_the_sum_rule_sums(graph):
-    """A hand-written `sum_rule` declares as many sums as its term names: forward sums, gradients on live paths and
-    the gradients of broadcast operands."""
+    """A hand-written `sum_rule` declares the sums its term names (`named_sums`): forward sums by name, gradients on
+    live paths and of broadcast operands by number."""
     d = derive(GRAPHS[graph]())
     ops = [op for op in d.graph.ops if of(op).defn(op) is not None]
     if graph in UNDECLARED_USES:
@@ -24,11 +33,12 @@ def test_term_names_the_sum_rule_sums(graph):
             [of(op).accumulations(op, d) for op in ops]
         return
     for op in ops:
-        p, defn = of(op), of(op).defn(op)
-        forward, backward = accumulate.sites(p, op, d, defn, gradient_formed)
-        broadcast = [i for i in pointwise.broadcasts(defn) if len(op.inputs) > 1 and gradient_formed(op, d, i)]
-        named = len(forward) + len(list(backward)) + len(broadcast)
-        assert len(p.accumulations(op, d)) == named, f"{graph} {op.output.name}"
+        p = of(op)
+        trained = op.param is not None and op.param.trainable
+        forward, backward = named_sums(op, p.defn(op), lambda i: gradient_formed(op, d, i), trained)
+        declared = p.accumulations(op, d)
+        assert ({a.what for a in declared if a.forward}, sum(not a.forward for a in declared)) == (forward, backward), \
+            f"{graph} {op.output.name}"
 
 
 def _probe(out, *inputs):
@@ -115,3 +125,53 @@ def test_a_key_read_whole_and_kept_is_not_consumed():
     x = term.Input((term.B, term.P, k, f), 0)
     r = _probe(term.co("div", x, term.red("sum", (k,), x)), x)
     assert r.index_map.inputs[0].keys == "all" and r.key_consumed == ()
+
+
+def _crops(monkeypatch, parts: dict):
+    """One input axis cut by sibling ops, each reading its window (a fraction range of the axis, rounded) as ``parts``
+    says: the ops' tensors and the crops' reads alone (their terms stand in a linear's)."""
+    from tensor_engine import Graph
+    from tensor_engine.defn.reads import reads
+    from tensor_engine.graph import DENSE
+    from tensor_engine.primitives import PRIMITIVES
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h", width=1)
+    x = g.input("x", d, encoding=DENSE)
+    outs = {name: g.linear(x, h, name) for name in parts}
+    src, win = term.feature(d), term.feature(h)
+
+    def crop(op):
+        a, b = parts[op.output.name]
+        lo, hi = ("mul", -1, ("round", src, a)), ("add", ("round", src, b), ("mul", -1, src))
+        ix = term.Aff(src, win, None, lo, hi, 1, 1, 1)
+        return term.Defn(term.move((term.B, term.P, win), ix, term.Input((term.B, term.P, src), 0)))
+    monkeypatch.setattr(PRIMITIVES["linear"], "defn", crop)
+    alone = {name: reads(t.producer, crop(t.producer)).index_map.inputs for name, t in outs.items()}
+    return outs, alone
+
+
+def test_sibling_crops_that_tile_their_axis_read_exact_windows(monkeypatch):
+    """One crop of an axis of unknown extent reads no window (unsure); crops tiling the axis are equal widths, so each
+    reads the fraction of the axis it takes (the core checks the cover)."""
+    from fractions import Fraction
+
+    from tensor_engine.defn.reads import with_siblings
+    half = (Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1))
+    outs, alone = _crops(monkeypatch, {"low": half[0], "high": half[1]})
+    tensors = list(outs.values())
+    assert all(m.unsure for maps in alone.values() for m in maps)
+    for name, window in zip(outs, half):
+        (found,) = with_siblings(outs[name].producer, tensors, alone[name])
+        assert not found.unsure and [f[0] for f in found.features] == ["take"]
+        assert found.features[0][-2:] == window
+
+
+def test_sibling_crops_that_leave_a_gap_or_overlap_read_no_window(monkeypatch):
+    from fractions import Fraction
+
+    from tensor_engine.defn.reads import with_siblings
+    for parts in ({"low": (Fraction(0), Fraction(1, 2)), "high": (Fraction(1, 2), Fraction(3, 4))},
+                  {"low": (Fraction(0), Fraction(1, 2)), "high": (Fraction(1, 4), Fraction(1))}):
+        outs, alone = _crops(monkeypatch, parts)
+        (found,) = with_siblings(outs["low"].producer, list(outs.values()), alone["low"])
+        assert found.unsure and not found.features, parts

@@ -2845,7 +2845,8 @@ def test_step_constant_input_positions_follow_the_ratios():
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     graph.counts.position_extents[("x", 1)] = (4, Mono.of(position=1))
-    assert _input_positions(x, StepContext(_context(3, graph.counts.position_extents, {"position": 2}), 2, 3, tracked=frozenset())) == 8
+    context = _context(3, graph.counts.position_extents, {"position": 2})
+    assert _input_positions(x, StepContext(context, 2, 3, tracked=frozenset())) == 8
 
 
 def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
@@ -2868,7 +2869,7 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
 
 @pytest.mark.parametrize("layout", ["BTF", "TBF"])
 def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
-    """A dense input's layout names its position axis by its recorded extent (`Graph.position_extents`), in the
+    """A dense input's layout names its position axis by its recorded extent (`Graph.counts.position_extents`), in the
     executor's layout too: its position count, and a per-position loss's, grow as seq (not the graph's default seq)."""
     from tensor_engine.counts import Positions, position_counts
 
@@ -7930,7 +7931,7 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == 0
     ext = extents(traced.graph)
-    # a batch concat leaves the positions alone: the derived extent is the sliced input's (G0 derives it; master gave none)
+    # a batch concat leaves the positions alone: the derived extent is the sliced input's
     assert ext[concat.output].axis == ext[concat.inputs[0]].axis is not None
 
     model = Model(4)

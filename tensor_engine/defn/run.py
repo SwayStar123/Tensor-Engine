@@ -218,7 +218,8 @@ class _Interpreter:
                 return torch.broadcast_shapes(*[(self._count(a),) for a in e[1:]])[0]
             if e[0] == "round":
                 n = self._count(e[1])
-                if isinstance(e[1], Label) and e[1].dim is not None and isinstance(self.op, Op) and self.op.counts is not None:
+                if (isinstance(e[1], Label) and e[1].dim is not None and isinstance(self.op, Op)
+                        and self.op.counts is not None):
                     self.op.counts.check_multiple(e[1].dim, n)
                 return round(n * e[2])
             return (e[0], *map(resolve, e[1:]))
@@ -388,8 +389,8 @@ class _Interpreter:
 
 
 def _spread(tensor, labels) -> _Value:
-    """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label, or a
-    position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
+    """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label,
+    or a position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
     without one."""
     run = [lab.sort == POSITION and lab.dim is None and lab.width is None for lab in labels]
     rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)

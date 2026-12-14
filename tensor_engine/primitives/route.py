@@ -56,7 +56,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
+from ..param_geometry import UNRECORDED, op_share, step_uses
 from ..defn import reads, selection, term
 from ..defn import rules as exponents
 from ..rulelang import semantics
@@ -311,16 +311,16 @@ UNCORRELATED_OWN_CHANGES = Stated(
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "The k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
-    "`defn.selection.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. Under "
-    "SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; fixed-eps "
-    "Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and labels (D the "
-    "stream width, F the members' hidden width): attained (count Theta(k)) by a trained stream into scores and values "
-    "as k grows (on paper; P = 1 proved); a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at "
-    "fixed F / D (on paper; P = 1, frozen); sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C "
-    "in [-1, D T - 1], T tokens (on paper); equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), "
-    "count 1 + O(k F / D) (on paper); c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count "
-    "may fall below 1; normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; on "
-    "paper); sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no "
+    "`defn.selection.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are "
+    "equal. Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0;"
+    " fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
+    "labels (D the stream width, F the members' hidden width): attained (count Theta(k)) by a trained stream into "
+    "scores and values as k grows (on paper; P = 1 proved); a fraction K / (K + J) T_V of k at fixed k by muP rates, D,"
+    " F -> inf at fixed F / D (on paper; P = 1, frozen); sqrt(k), count bounded, with a frozen stream as k grows: count"
+    " -> 1 + C, C in [-1, D T - 1], T tokens (on paper); equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F "
+    "c_1 + O(1), count 1 + O(k F / D) (on paper); c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so "
+    "the count may fall below 1; normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; "
+    "on paper); sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no "
     "rate; finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, on paper). "
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative.")
 
@@ -385,7 +385,7 @@ class Route(Primitive):
         v = term.Input(term.laid_out(values, (n, *d)), 1)
         bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=selection_count(op),
+                          count=selection.selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
@@ -720,17 +720,9 @@ def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
     return dict(exposure_scale=exposure.scale, exposure_constant=exposure.constant, selects_all=exposure == Exposure())
 
 
-def reference_top(op: Op) -> int:
-    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
-    top = op.attrs["top_dim"]
-    if top is not None:
-        return top.base_size
-    return routed_share(op.inputs[0].dims[0].base_size, op.attrs["exposure_constant"], f"route {op.output.name}: reference k")
-
-
 def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
     """Re-derive every route's exposure at its dims' current base sizes, and its members' (`refresh_routed_support`);
-    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`reference_top`)."""
+    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`selection.reference_top`)."""
     for op in graph.ops:
         if op.kind == Route.kind:
             top = op.attrs["top_dim"]
@@ -1091,14 +1083,10 @@ def members_sum(weights, values):
     return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
-def selection_count(op):
-    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
-
-
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = selection_count(op)
+    count = selection.selection_count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:

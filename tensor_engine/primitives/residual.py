@@ -13,7 +13,8 @@ import weakref
 from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
-from ..defn.fold import grown_response, summed_forward
+from ..defn.fold import (BRANCH, BRANCH_FACTOR, DEPTH, GROWN_RESPONSE, GROWN_RESPONSE_READ, NORMALIZED, STREAM, SUMMED,
+                         summed_forward)
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
@@ -23,8 +24,8 @@ from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Flag, If, Input, Let, MaxOf, Need, Ref,
-                        Str, Sum, SumGains, Var, broadcast_pick, claim, present_, str_eq)
+from ..rulelang import (COPIES, G, K, ONE_, UPDATE, Cat, Change, If, Let, MaxOf, Ref, Str, Sum, SumGains,
+                        broadcast_pick, claim)
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
@@ -57,19 +58,6 @@ UNCORRELATED_WRITES = Stated(
     "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
     "declared length is then an upper bound")
 
-STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
-# the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
-BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)
-SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the stream plus the branches over depth
-# a stream change compounded through the L blocks' near-identity grown maps (the grown-map channel, read coherently,
-# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY;
-# this tested L^-1 check is necessary for its hypothesis, not sufficient: `GROWN_MAP_NEAR_IDENTITY`), plus the
-# coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
-GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
-                                                                     And(present_(Change(0)), present_(Change(1)))))
-
-
-GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 
 

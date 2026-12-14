@@ -1,6 +1,7 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
 from ..errors import DerivationError
+from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
@@ -42,11 +43,23 @@ def matches(normalize, parts_):
             and (normalize is None or normalize == parts_[3]))
 
 
+def reference_top(op) -> int:
+    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
+    top = op.attrs["top_dim"]
+    if top is not None:
+        return top.base_size
+    return routed_share(op.inputs[0].dims[0].base_size, op.attrs["exposure_constant"],
+                        f"route {op.output.name}: reference k")
+
+
+def selection_count(op):
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
+
+
 RECORDED = ("normalize", "top", "exposure_scale", "selects_all", "selection_bias", "eps", "base_scale")
 
 
 def applies(op, parts_):
-    from ..primitives.route import selection_count
     if missing := [a for a in RECORDED if a not in op.attrs]:
         raise DerivationError(f"{op.kind} {op.output.name}: a selected sum records no {', '.join(missing)}")
     scores, _, sel, normalized, floor, scale = parts_
