@@ -37,6 +37,18 @@ lemma emp_zero (x : Sample U K R 0) (a : C) (g : Row 0 → ℝ) : emp x a g = g 
 def localErr (a : C) (t : ℕ) (y : Sample U K R (k+1)) (g : Row (k+1) → ℝ) : ℝ :=
   emp y a g - emp y.prev a (smoothed U t (slopeHat y.prev t) (scaleHat y.prev) g)
 
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+/-- A kernel of a step of another class leaves a test reading class `a` unchanged, whatever its mean and scale. -/
+lemma kernel_inactive {f : Row (k+1) → ℝ} (hr : Reads U a f) (hc : U.skeleton.outputClass k ≠ a) (m : Row k → ℝ) (s : ℝ) :
+    kernel m s f = fun u => f (append u 0) := by
+  funext u
+  have hg (v : ℝ) : f (append u v) = f (append u 0) := by
+    refine hr _ _ fun j hj => ?_
+    cases j using Fin.lastCases with
+    | last => exact absurd hj hc
+    | cast i => simp [append]
+  simp [kernel, hg]
+
 /-- A step of another class changes no average of a test reading class `a`: its local error vanishes. -/
 lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : Reads U a g)
     (hc : U.skeleton.outputClass k ≠ a) : localErr a t y g = 0 := by
@@ -45,11 +57,9 @@ lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : R
     cases j using Fin.lastCases with
     | last => exact absurd hj hc
     | cast i => simp [append]
-  have hs : smoothed U t (slopeHat y.prev t) (scaleHat y.prev) g = fun u => g (append u 0) := by
-    funext u
-    simp [smoothed, kernel, hg]
   unfold localErr
-  rw [hs, sub_eq_zero]
+  rw [show smoothed U t (slopeHat y.prev t) (scaleHat y.prev) g = fun u => g (append u 0) from
+    kernel_inactive hr hc _ _, sub_eq_zero]
   unfold emp
   refine winAvg_congr _ fun j _ => ?_
   rw [rows_prev, hg]
