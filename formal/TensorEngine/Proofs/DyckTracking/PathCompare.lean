@@ -137,12 +137,6 @@ lemma touched_bounds (k j : ℕ) : 0 ≤ touched U k j ∧ touched U k j ≤ 1 :
   unfold touched
   split <;> simp
 
-/-- An opposite pair shares classes crosswise. -/
-lemma opp_classes {r k : ℕ} (h : U.Opp r k) :
-    U.skeleton.inputClass r = U.skeleton.outputClass k ∧ U.skeleton.outputClass r = U.skeleton.inputClass k := by
-  obtain ⟨hm, ht⟩ := cls_eq_opp_iff _ _ |>.mp h.2
-  cases hk : U.skeleton.tr k <;> cases hr : U.skeleton.tr r <;> simp_all [inputClass_eq, outputClass_eq]
-
 lemma transferWith_mono {s s' : ℕ → ℕ → ℝ} (h : ∀ k r, s k r ≤ s' k r) (k j : ℕ) :
     transferWith U s k j ≤ transferWith U s' k j :=
   sum_le_sum fun r _ => by split <;> simp [h]
@@ -194,7 +188,7 @@ theorem floorSpan_budget {t : ℕ} (htn : t ≤ N) {w : ℕ → ℝ} {W : ℝ} (
     refine hj.ne' (sum_eq_zero fun r hr => ?_)
     split
     · rename_i hjr
-      exact (hne ((U.causal r j hjr).2.trans (opp_classes U (U.mem_partners.mp hr)).1)).elim
+      exact (hne ((U.causal r j hjr).2.trans (opp_classes (U.mem_partners.mp hr)).1)).elim
     · rfl
   · have e : ∀ j, floorSpan U fl n k j - transfer U n k j =
         transferWith U (fun k _ => fl (U.skeleton.outputClass k)) k j := fun j => by
@@ -211,7 +205,7 @@ theorem floorSpan_return {k t : ℕ} (ht : U.Opp t k) (hk : k ≤ N)
       (k * k * k * (1 + k * k * S) ^ (2 * k)) * fl (U.skeleton.outputClass k) := by
   have h := floorSpan_budget (N := k) n hfl hS0 (fun k' hk' => hS k' (hk'.trans hk)) ht.1.le
     (w := touched U k) (W := 1) (fun j => (touched_bounds U k j).1) fun j => (touched_bounds U k j).2
-  rw [(opp_classes U ht).2] at h
+  rw [(opp_classes ht).2] at h
   have hb : U.edgeRatio k n * wbudget (transfer U n) k t (touched U k) = U.refocusSum n k t := budget_close ht n
   calc U.edgeRatio k n * wbudget (floorSpan U fl n) k t (touched U k)
       ≤ U.edgeRatio k n * (wbudget (transfer U n) k t (touched U k) +

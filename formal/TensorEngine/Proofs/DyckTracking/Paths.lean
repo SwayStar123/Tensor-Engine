@@ -140,6 +140,12 @@ lemma budget_step (n : PosProfile C) {t : ℕ} (ht : t < k) (w : ℕ → ℝ) :
 lemma budget_last (n : PosProfile C) (k : ℕ) {w : ℕ → ℝ} (hw : ∀ i, 0 ≤ w i) : w k ≤ budget U n (k+1) k w :=
   wbudget_last (fun _ _ _ => transfer_nonneg U n _ _) hw
 
+/-- An opposite pair shares classes crosswise. -/
+lemma opp_classes {C : Type} {M t k : ℕ} {U : Usage C M} (h : U.Opp t k) :
+    U.skeleton.inputClass t = U.skeleton.outputClass k ∧ U.skeleton.outputClass t = U.skeleton.inputClass k := by
+  obtain ⟨hm, ht⟩ := (cls_eq_opp_iff _ _).mp h.2
+  cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr k <;> simp_all [inputClass_eq, outputClass_eq]
+
 lemma partner_unique (h : simplePrefix U K) (hk : k < K) {t : ℕ} (ht : U.Opp t k) :
     U.partners k = {t} := by
   ext j

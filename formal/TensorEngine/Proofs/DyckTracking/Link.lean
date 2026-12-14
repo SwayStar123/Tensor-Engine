@@ -41,12 +41,6 @@ def proj (x : Sample U K R k) (t : ℕ) :=
 def push (x : Sample U K R k) (z : Row (Width x.i.val)) : Sample U K R (k+1) :=
   ⟨x.i,snocCol (x.e,z)⟩
 
-omit [Fintype C] [Nonempty C] [DecidableEq C] in
-lemma opp_classes (h : U.Opp t k) :
-    U.skeleton.inputClass t = outC ∧ U.skeleton.outputClass t = inC := by
-  obtain ⟨hm,ht⟩ := (cls_eq_opp_iff _ _).mp h.2
-  cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr k <;> simp_all [inputClass_eq,outputClass_eq]
-
 omit [Fintype C] [Nonempty C] in
 lemma Link.read (ht : Link U k t) : Reads U outC (feature U k t) := by
   intro u v huv
