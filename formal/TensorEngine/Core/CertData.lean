@@ -324,7 +324,7 @@ structure Replayed where
   upperOn : Except String (List String)
   regimes : List RegimeRead
   over : List String
-  /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
+  /-- A part was dropped (`Expr.dropOver`, `Expr.dropRoles`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
 
 abbrev Replay := Checked Replayed

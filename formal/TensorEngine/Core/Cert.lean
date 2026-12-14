@@ -236,12 +236,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         else [] }
     let read := (branchClaims branches ++ used).eraseDups
     let channel := if call.fn == "forward" then "forward" else ctx.channel
-    -- a lower change replay may leave out the parts of roles no attained row covers (`Expr.dropRoles`), reading the
-    -- change terms as not anticorrelated (so the change is at least each kept term), where the kept terms carry
-    -- every channel's scale at x* (`carries`) and no unknown role is left
-    -- only where the full replay is not attained itself: one that is keeps all its terms (and no dropped flag)
-    let lowered := if lower && call.fn == "delta" && !blocked &&
-        (witnesses c rt call.fn taken read Option.none []).isNone then
+    let full := if blocked then Option.none else witnesses c rt call.fn taken read
+    -- a lower change replay the full reading does not attain reads its attained roles only (`lowerReplay`)
+    let lowered := if lower && call.fn == "delta" && !blocked && full.isNone then
         lowerReplay c g rt channel kept read terms eff else Option.none
     let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
       | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
@@ -250,7 +247,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       | some (es, _, _, _) => (branchClaims branches ++ (es.flatMapM fun (env, e) => (usedExpr env [] e).all).getD []).eraseDups
       | Option.none => read
     let extra := if lowered.isSome then [Generated.noncancellingChange] else []
-    let witness := if blocked then Option.none else (witnesses c rt call.fn exprs read Option.none skip).map (· ++ extra)
+    let witness := if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip).map (· ++ extra)
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel, terms,
