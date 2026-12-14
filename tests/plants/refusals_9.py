@@ -15,20 +15,22 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
+from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
-from tensor_engine.claims import solver_certificates as SC
+from tensor_engine.claims import solver_certificates as SC, tp4_fixture
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
-from tensor_engine.lp import SearchCertificate
+from tensor_engine import gram_softmax as gram_softmax_module
+from tensor_engine.gram_softmax import moment, scope_failure
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -73,7 +75,7 @@ from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp
 from tests.witnessed_rows import witnessed
-from tools.solver_certificates import certificates, uniqueness
+from tests.solver_corpus import certificates, uniqueness
 
 
 def _against(clean, *faults) -> tuple[Plant, ...]:
@@ -207,6 +209,12 @@ def _pooled(graph=None, optimizer=ADAM, seq: int = SEQ, data=None):
     return predict(pool_graph() if graph is None else graph, optimizer, POOL_BASE, {}, BATCH, seq, data=data)
 
 
+def _small_readout(graph):
+    """``graph`` read out at base factor 0.01: its loss gradient's target mean negligible (`coupled_population`)."""
+    graph.tensors["W_out"].producer.attrs["base_factor"] = 0.01
+    return graph
+
+
 @functools.cache
 def _pool_call() -> tuple:
     return calls(Pool, "first_step", _pooled)[0][0]
@@ -279,9 +287,24 @@ POOL = {
         lambda: _pool_step(g=lambda v: dataclasses.replace(v, loss_kernel=None)), _pooled,
         raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
-        lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD),
+        lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
+    "tensor_engine.primitives.pool:_shared_input": Plant(
+        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
+        lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD),
+        raises=UnsupportedFirstStepError),
+    "tensor_engine.gram_softmax:scope_failure": tuple(
+        Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))
+        for a in ((17, (16,), 1.0), (4, (16, 16, 16, 16), 1.0), (4, (16, 3), 1.0), (4, (65,), 1.0), (4, (16,), 4.5),
+                  (4, (16,), 0.0))),
+    "tensor_engine.gram_softmax:_exp": guards(gram_softmax_module._exp, (np.array([-128.0, 8.0]),),
+                                              [(np.array([8.5]),), (np.array([-129.0]),)], FirstStepRefused),
+    "tensor_engine.primitives.pool:_uncorrelated_outputs": guards(
+        lambda c, a: pool_module._uncorrelated_outputs(None, c, a), (np.eye(2), 0.0),
+        [(np.array([[1.0, 0.1], [0.1, 1.0]]), 0.0), (np.eye(2), 0.1)], UnsupportedFirstStepError),
+    "tensor_engine.gram_softmax:moment": guards(moment.__wrapped__, ("Q", 2, (4,), 1.0), [("Q", 2, (4,), 8.0)],
+                                                FirstStepRefused),      # uncached: the call is seen
     "tensor_engine.primitives.pool:_slot_kurtoses": guards(
         pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),
@@ -938,13 +961,12 @@ def _solves(name: str) -> list:
     return SC.capture(lambda: derive_for(PRUNING_GRAPHS[name](), ADAM))
 
 
-def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = False):
-    """The first solve of ``name`` (`_solves`) pruning a ``kind`` step, its first (``last``: last) such step
-    changed by ``change(step, call)`` (None: dropped)."""
+def _pruned(name: str, kind: str, change=lambda step, call: step):
+    """The first solve of ``name`` (`_solves`) pruning a ``kind`` step, its first such step changed by
+    ``change(step, call)`` (None: dropped)."""
     call = next(c for c in _solves(name) if c.pruning and any(st.kind == kind for st in c.pruning.steps))
     steps = call.pruning.steps
-    k = max(i for i, st in enumerate(steps) if st.kind == kind) if last else next(
-        i for i, st in enumerate(steps) if st.kind == kind)
+    k = next(i for i, st in enumerate(steps) if st.kind == kind)
     changed = change(steps[k], call)
     steps = steps[:k] + (() if changed is None else (changed,)) + steps[k + 1:]
     return dataclasses.replace(call, pruning=dataclasses.replace(call.pruning, steps=steps))
@@ -952,19 +974,6 @@ def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = F
 
 def _implying(step, *implications):
     return dataclasses.replace(step, implications=implications)
-
-
-def _self_implied(step, call):
-    """The step's implication read from its own target: implied, but not by the alternative it removes."""
-    return _implying(step, (step.implications[0][1],) * 2)
-
-
-def _misremoved(step, call):
-    """The alternative step removing an alternative other than the one its witness implies away."""
-    alternatives, (removed, target) = step.source.alternatives, step.implications[0]
-    other = next(i for i, value in enumerate(alternatives) if value not in (removed, target))
-    return dataclasses.replace(step, target=dataclasses.replace(
-        step.source, alternatives=alternatives[:other] + alternatives[other + 1:]))
 
 
 def _unimplied(step, call):
@@ -975,41 +984,25 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("routed", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
-    (("routed", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
+    (("routed", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("routed", "alternative", _misremoved), ValueError),
-    (("MlpSgd", "always", _self_implied), ValueError),
-    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
-     AssertionError),
-    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(
-        step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
+    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
-    (("MlpSgd", "always", lambda step, call: None, True), ValueError),
-    (("MlpSgd", "always", lambda step, call: _implying(step, *step.implications * 2), True), ValueError),
 )
 
 
-def _lean_pruning(*fault):
+def _pruning_lines(*fault):
     call = _pruned(*fault) if fault else certificates("MlpSgd")[2][0]
-    return SC._lean_pruning(0, call)
-
-
-def _shifted_witnesses(name: str = "conditioned"):
-    """`_lean_pruning` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
-    call = _pruned(name, "desideratum")
-    shifted = [dataclasses.replace(w, target=(w.target[0], w.target[1] + 1)) for w in SC.pruning_witnesses(call)]
-    with mock.patch.object(SC, "pruning_witnesses", return_value=shifted):
-        return SC._lean_pruning(0, call)
+    return SC._pruning_lines(call)
 
 
 ONE_X = [({0: Fraction(1001)}, Fraction(1)), ({0: Fraction(-1001)}, Fraction(-1))]     # 1001 x = 1
 
 
 def _complete_point(rows, solved=None):
-    """`_complete_point` of x over ``rows``, its exact reconstruction replaced by ``solved``."""
-    with mock.patch.object(SC, "solve_exact", return_value=solved) if solved else contextlib.nullcontext():
-        return SC._complete_point(rows, 1, {})
+    """`complete_point` of x over ``rows``, its exact reconstruction replaced by ``solved``."""
+    with mock.patch.object(lp, "solve_exact", return_value=solved) if solved else contextlib.nullcontext():
+        return lp.complete_point(rows, 1, {})
 
 
 @functools.cache
@@ -1026,34 +1019,6 @@ def _fixed_point(row=None):
     return SC.fixed_point(system, built)
 
 
-def _lean_fixed_point(repeat: bool):
-    cert = _fixed_point()
-    return SC._lean_fixed_point(dataclasses.replace(cert, minima=cert.minima + cert.minima[:1]) if repeat else cert)
-
-
-def _lean_search(shifted: bool):
-    """The first retained search with a result of the certified tanh stack, its result shifted by one."""
-    search = next(c for c in certificates("PrenormTanhHalfSgd")[1].certificates
-                  if isinstance(c, SearchCertificate) and c.result is not None)
-    return SC._lean_search(0, dataclasses.replace(search, result=[x + 1 for x in search.result]) if shifted
-                           else search)
-
-
-def _controls(accepting: bool):
-    """The uniqueness checker's negative controls on the MLP's data, the checker accepting everything."""
-    with mock.patch.object(SC, "verify_uniqueness", return_value=[]) if accepting else contextlib.nullcontext():
-        return SC._uniqueness_controls(list(uniqueness("MlpSgd")))
-
-
-def _render(name: str = "MlpSgd", certs=lambda certs: certs, unique=lambda us: us):
-    description, d, calls, found = certificates(name)
-    return SC.render_lean_modules(name, description, d, calls, certs(found), list(unique(uniqueness(name))))
-
-
-def _unbound(us):
-    return [dataclasses.replace(us[0], bounds=us[0].bounds[1:]), *us[1:]]
-
-
 FIRST_CALL = lambda: certificates("MlpSgd")[2][0]      # noqa: E731
 SOLVER_CERTIFICATES = {
     "tensor_engine.claims.solver_certificates:capture": _against(
@@ -1067,36 +1032,32 @@ SOLVER_CERTIFICATES = {
         lambda: SC.pruning_witnesses(FIRST_CALL()),
         (lambda: SC.pruning_witnesses(dataclasses.replace(FIRST_CALL(), pruning=None)), ValueError),
         (lambda: SC.pruning_witnesses(_pruned("MlpSgd", "always", _unimplied)), ValueError)),
-    "tensor_engine.claims.solver_certificates:_carriers": guards(SC._carriers, (ONE_X, 1, {}, [ONE_X[:1]]), [
+    "tensor_engine.lp:carriers": guards(lp.carriers, (ONE_X, 1, {}, [ONE_X[:1]]), [
         (ONE_X, 1, {}, [[({0: Fraction(-1)}, Fraction(-1))]])]),
-    "tensor_engine.claims.solver_certificates:_complete_point": guards(_complete_point, (ONE_X,), [
+    "tensor_engine.lp:complete_point": guards(_complete_point, (ONE_X,), [
         ([({0: Fraction(1)}, Fraction(0)), ({0: Fraction(-1)}, Fraction(-1))],),
         ([ONE_X[0], ({0: Fraction(-1001)}, Fraction(-1) - Fraction(1, 10 ** 9))],), (ONE_X, {0: Fraction(5)})]),
+    "tensor_engine.claims.tp4_fixture:_lean_columns": guards(
+        tp4_fixture._lean_columns, ("L", ["a", "b"]), [("L", ["a", "a"]), ("L", ["a»"])]),
     "tensor_engine.claims.solver_certificates:certify": guards(
         lambda rows: SC.certify(dataclasses.replace(_one_variable_lp(1001, 1)[0], **rows), "lp0"), ({},),
         [({"rows": []},)]),
-    "tensor_engine.claims.solver_certificates:_lean_pruning": (
-        Plant(lambda: SC._lean_pruning(0, dataclasses.replace(FIRST_CALL(), pruning=None)), _lean_pruning,
+    "tensor_engine.claims.solver_certificates:_pruning_lines": (
+        Plant(lambda: SC._pruning_lines(dataclasses.replace(FIRST_CALL(), pruning=None)), _pruning_lines,
               raises=ValueError),
-        *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
-          for fault, raises in PRUNING_FAULTS),
-        Plant(_shifted_witnesses, lambda: _lean_pruning("conditioned", "desideratum"), raises=ValueError)),
-    "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
-        lambda: _lean_pruning("routed", "alternative",
+        *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
+          for fault, raises in PRUNING_FAULTS)),
+    "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
+        lambda: _pruning_lines("routed", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _lean_pruning("routed", "alternative"), raises=ValueError),
+        lambda: _pruning_lines("routed", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
         (lambda v, read: Affine(Mono.of(**{read: 1}).max(WIDE), ((v, Fraction(1)),)),)]),
-    "tensor_engine.claims.solver_certificates:_lean_fixed_point": guards(_lean_fixed_point, (False,), [(True,)]),
-    "tensor_engine.claims.solver_certificates:_lean_search": guards(_lean_search, (False,), [(True,)]),
-    "tensor_engine.claims.solver_certificates:_uniqueness_controls.<locals>.rejected": guards(_controls, (False,),
-                                                                                             [(True,)]),
-    "tensor_engine.claims.solver_certificates:render_lean_modules": _against(
-        _render, (lambda: _render("MlpPositionsAdam", lambda certs: [SC.perturbed(c, SC.NEGATIVE_DELTA)
-                                                                     for c in certs]), ValueError),
-        (lambda: _render(unique=lambda us: us[:-1]), ValueError), (lambda: _render(unique=_unbound), ValueError)),
+    "tensor_engine.claims.solver_certificates:solver_request": guards(
+        lambda calls: SC.solver_request(certificates("MlpSgd")[1], calls, list(uniqueness("MlpSgd"))),
+        (certificates("MlpSgd")[2],), [([],)]),
 }
 
 

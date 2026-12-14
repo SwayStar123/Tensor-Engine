@@ -728,6 +728,14 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+GAUSSIAN_INIT_DRAWS = Stated(
+    "Gaussian init draws",
+    "At a square ungrouped drawn matrix, every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. "
+    "Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero "
+    "base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as identically "
+    "zero. The certificate checker then reads that op's init forward row through the master theorem, and no other call.",
+)
+
 SPLIT_DRAW_LAW = Stated(
     "propagation split's draw law",
     "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
@@ -835,6 +843,21 @@ BACKWARD_CLT_CONSTANT = Stated(
     "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
 )
 
+TARGET_MEAN_INDEPENDENCE = Stated(
+    "target mean independence",
+    "Where the coherent sum over the uses of the loss gradient's target mean is not derived, a first-step gain drops "
+    "it, which reads 0.65-1.09 of the measured SGD gain on the relu MLP preset and 0.47 on a small GPT's final norm "
+    "gain, and a gradient coupled to its input refuses where a bound on it, conditional on the engine's predicted "
+    "kurtoses and its Jacobian-independence reading, exceeds 5%.",
+)
+
+TARGET_MEAN_COHERENCE = Stated(
+    "target mean coherence",
+    "The loss gradient's target mean summed over a map's uses is linear in the logits through a Jacobian no input "
+    "moves, with a Gaussian input, the softmax Jacobian's mean at its init average and Gaussian maps' second moments, "
+    "and a sign step reads each entry as a Gaussian of the noise's and that sum's variance.",
+)
+
 GAUSSIAN_BACKWARD_LAW = Stated(
     "gaussian backward law",
     "A formed gradient read as a Gaussian law in a step constant (a Gaussian's E|x| and kurtosis; "
@@ -909,11 +932,11 @@ MULTIPLIER_SCALE_BOUNDS = Stated(
 
 CONTRACT_FORWARD_PRODUCT_LAW = Stated(
     "contraction forward product law",
-    "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, where the "
-    "common input x and the two sources p and w are mutually independent. All dependence between the rows runs through "
-    "x. Noncoherent sign parity does not establish it. Derived where each operand's own weights (off their common "
-    "upstream, unknown at init) are random draws independent of their inputs and of the other operand; stated "
-    "elsewhere.",
+    "At init, the contraction rows have a joint representation A(x, p), B(x, w) with measurable coordinates, "
+    "where the common input x and the two sources p and w are mutually independent. All dependence between the "
+    "rows runs through x. Noncoherent sign parity does not establish it. Derived where each operand's own weights "
+    "(off their common upstream, unknown at init) are random draws independent of their inputs and of the other "
+    "operand (`Facts.product_laws`, decided by the verified core: `Core/Product.lean`); stated elsewhere.",
     consequence=("contract_init_forward",),
 )
 
@@ -2005,6 +2028,13 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "not proved, not exact at a fixed number of uses.",
     consequence=("step_function_space_coherent", "readout_coherence"))
 
+# the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
+# population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
+SUMMED_LOSS_COTANGENTS = Stated(
+    "summed loss cotangents",
+    "Two loss inputs' cotangents meeting at a tensor add in mean square: targets are drawn independently across the "
+    "losses and the overlap of their population parts is negligible (exact only as the logits vanish).")
+
 
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
@@ -2295,8 +2325,9 @@ ACT_GRADIENT_INDEPENDENCE = Stated(
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
-    "The terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
-    "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
+    "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "
+    "change on the other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`; a linear's own "
+    "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
@@ -2707,6 +2738,12 @@ class Assumptions:
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
+    mean_collisions: per average whose shared input is a lookup of ids (`overlap.decide`), the exponent of the chance two
+        positions hold one id, which caps the mean term of its overlap read from below (`across_overlaps`). None
+        (default): derived by the core (`Core/Overlap.lean`); a tuple overrides it.
+    hidden_diagonals: per pairwise contraction whose keymask hides its self-contraction's coherent diagonal
+        (`keymask.hidden_diagonal`), the exponent of P^1/2 of its first operand's Gram (claims.keymask_hidden_diagonal).
+        None (default): derived by the core; a tuple overrides it.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -2740,6 +2777,8 @@ class Assumptions:
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
+    mean_collisions: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
+    hidden_diagonals: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -2783,7 +2822,7 @@ class Assumptions:
             if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
                 raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
             put("init_coherent", entries)
-        for name in ("across_overlaps", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
             names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:

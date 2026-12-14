@@ -260,14 +260,15 @@ NUMERIC = {
 
 
 # ---- the norm primitive -----------------------------------------------------------------------------------------
-def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False):
-    """A gainless ``kind`` norm of a dense input over its width (a fixed size-2 dim if ``fixed``), in ``groups`` groups
-    with the positions (`Reduction`) when more than one: the graph and the op."""
+def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False, clamp: bool = False, size: int = 2, eps=None):
+    """A gainless ``kind`` norm of a dense input over its width (a fixed size-``size`` dim if ``fixed``), in ``groups``
+    groups with the positions (`Reduction`) when more than one: the graph and the op."""
     g = Graph()
-    width = g.dim("two", base_size=2) if fixed else g.dim("width", width=1)
+    width = g.dim("two", base_size=size) if fixed else g.dim("width", width=1)
     x = g.input("x", width, encoding="dense")
     over = Reduction.of(g, (width, Count(g.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
-    return g, g.norm(x, "norm", gain=False, kind=kind, over=over).producer
+    return g, g.norm(x, "norm", gain=False, kind=kind, over=over, clamp=clamp,
+                  **({} if eps is None else {"eps": eps})).producer
 
 
 def _norm_limit(groups: int):
@@ -275,11 +276,12 @@ def _norm_limit(groups: int):
                         (1, 1, 8), virtual=2)
 
 
-def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False):
-    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed pair (``gaussian``)."""
-    _, op = _normed(kind, groups, fixed=gaussian)
+def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False, clamp: bool = False, size: int = 2,
+                eps=None):
+    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed group of ``size`` (``gaussian``)."""
+    _, op = _normed(kind, groups, fixed=gaussian, clamp=clamp, size=size, eps=eps)
     x = Stat(1.0, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
-    sc = StepContext(context(size=lambda d: 2 if gaussian else 4), 2, 4, frozenset())
+    sc = StepContext(context(size=lambda d: size if gaussian else 4), 2, 4, frozenset())
     return primitives.of(op).first_step(op, [x], None, sc)
 
 
@@ -299,7 +301,7 @@ def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0
 
 def _profile_floor(groups: int):
     _, op = _normed(groups=groups)
-    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
+    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda *coefficients: sum(coefficients), 4)
 
 
 def _norm_of(**options):
@@ -318,8 +320,10 @@ NORM = {
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
-    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
-        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
+    "tensor_engine.primitives.norm:Norm.first_step": guards(
+        _first_step, ("l2",), [("rms", 3), ("rms", 1, True)], (FirstStepRefused, UnsupportedFirstStepError)),
+    "tensor_engine.primitives.norm:Norm._clamp_negligible": guards(_first_step, ("l2", 1, False, True), [
+        ("l2", 1, True, True), ("l2", 1, True, True, 4, 1.0), ("l2", 1, False, True, 2, 10.0)], FirstStepRefused),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         UnsupportedFirstStepError),
@@ -947,6 +951,11 @@ def _resolved_assumptions(graph, **fields):
     return solve.resolve_assumptions(graph, tensor_engine.Assumptions(**fields))
 
 
+def _resolved_with_core(graph, fields, built):
+    with mock.patch.object(solve, "core_available", lambda: built):
+        return _resolved_assumptions(graph, **fields)
+
+
 def _dense_values() -> tensor_engine.Graph:
     """Attention over values of a dense input of their own: odd under its sign flip, an average not read coherent."""
     g = tensor_engine.Graph(seq=Mono.of(seq=1))
@@ -1051,11 +1060,11 @@ def _evaluate_returned(refuse: bool, coupled=(), fail: bool = True):
 
 
 EVALUATE = {
-    "tensor_engine.solve:resolve_assumptions": guards(lambda graph, fields: _resolved_assumptions(graph, **fields), (
-        M.mlp(), {}), [(M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}),
-                       (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}),
-                       (_dense_values(), {"across_overlaps": (("attn", Mono()),)})],
-        DerivationError),
+    "tensor_engine.solve:_fill_derived": guards(_resolved_with_core, (M.mlp(), {}, True), [
+        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}, True),
+        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}, True),
+        (_dense_values(), {"across_overlaps": (("attn", Mono()),)}, True),
+        (M.attention_block(), {}, False)], DerivationError),
     "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:_role_terms": guards(_role_terms, (1,), [(9,)], EngineBug),

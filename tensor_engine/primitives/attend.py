@@ -70,8 +70,8 @@ class Attend(Primitive):
         key = term.Label("k", term.KEY, count=op.attrs["keys"],
                          shows=("all",) if shown is None else ("window", shown.empty or shown.pairs is None))
         query = term.position(op.attrs["queries"])
-        heads = tuple(map(term.feature, probs.dims))
-        values = heads + tuple(map(term.feature, v.dims[len(probs.dims):]))
+        values = term.features(v.dims)
+        heads = values[:len(probs.dims)]
         out = term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
                        term.Input((term.B, key, *values), 1), name="values",
                        grads=("probability gradient", "value gradient"))
@@ -100,7 +100,9 @@ class Attend(Primitive):
         return None
 
     def overlap_carry(self, op, i):
-        return Carry((Role.WEIGHTS, Role.VALUES)[i])
+        # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
+        counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
+        return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
 
     @staticmethod
     def _score_sizes(op):

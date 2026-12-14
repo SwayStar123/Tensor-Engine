@@ -31,13 +31,14 @@ from ..objectives import CROSS_ENTROPY
 import collections
 import dataclasses
 from dataclasses import replace
+from fractions import Fraction
 import functools
 import math
 import sys
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import gram_softmax, provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
@@ -64,11 +65,13 @@ POOLED_FIRST_STEP = Stated(
     "Jensen gap of their unequal variances)")
 POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
-    "Conditional on the realised h from a dense Gaussian input through Gaussian maps, fresh value and logit maps "
-    "are independent Gaussian (zero logits are allowed). With independent equal-variance output gradients independent "
-    "of the forward draw, the logit map's energy factor is exact at zero logits; random logits are refused. The "
-    "independent readings for output moments, raw logit and bias gradients, and value-map gradients have no derived "
-    "error bound. A sign step reads the factor as a uniform variance scale, high by the Jensen gap.")
+    "Given h from a dense Gaussian input through Gaussian maps, fresh value and logit maps are independent Gaussian; the "
+    "output gradients are independent, of equal variance and independent of the forward draw. The map energy factors, "
+    "the output's power and its kurtosis at random logits are certified midpoints (`gram_softmax`, one block per "
+    "output); at zero logits the logit map's factor is exact and the rest independent. A correlation between two "
+    "outputs is refused where non-zero (`_uncorrelated_outputs`); the raw logit and bias gradients and the slots' "
+    "gradient kurtoses keep the independent reading (no derived bound). A sign step reads each factor as a uniform "
+    "variance scale, high by the Jensen gap.")
 
 USE_ROUNDOFF = 8 * np.finfo(np.float64).eps  # float64 covariance normalisation and transport
 
@@ -386,9 +389,9 @@ class Pool(BaseValue, Primitive):
         sc.state(SCORE_ROWS)
         sc.state(POOLED_FIRST_STEP)
         rows = build_score_rows(visible, rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        coupled = None
+        shared = None
         if rows is not None and _sources(op.inputs[0]) & _sources(op.inputs[1]):
-            coupled = _shared_input(op, sc, keys, logits.rms)
+            shared = _shared_input(op, sc, keys, logits.rms)
             sc.state(POOLED_SHARED_INPUT)
         law = row_law(visible, rms, ATTEND_DEGREE)
         within, across = keys.lift(v.within), keys.lift(v.across_matrix)
@@ -441,7 +444,7 @@ class Pool(BaseValue, Primitive):
             return carried(g, g.rms ** 2 * values.rms ** 2, to_logits, gather, logit_kurt, g.share * logit_share())
 
         def backward(g):
-            if coupled is not None:
+            if shared is not None:
                 uses = sc.uses_of(g, keys.rows)
                 variance = np.diag(uses.within)
                 correlated = (not np.allclose(uses.within, np.diag(variance), rtol=0.0, atol=USE_ROUNDOFF)
@@ -452,8 +455,9 @@ class Pool(BaseValue, Primitive):
                 if not np.allclose(variance, 1.0, rtol=USE_ROUNDOFF, atol=0.0):
                     raise UnsupportedFirstStepError(self.kind, op, "shared-input logit gradient requires equal "
                                                     "per-row output gradient variances")
-            return (carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share),
-                    replace(logit_gradient(g, keys.fold), coupled=coupled))
+            return (replace(carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share),
+                            coupled=None if shared is None else shared.values),
+                    replace(logit_gradient(g, keys.fold), coupled=None if shared is None else shared.logits))
 
         def gradient(g):
             # claims.BROADCAST_BACKWARD_SUM per slot: a bias entry sums the logits' gradient over its slot's blocks
@@ -463,9 +467,12 @@ class Pool(BaseValue, Primitive):
             return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op),
                                delta, uses, False, ones, stored_std(op, sc.ctx),
                                coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))
+        out_power, out_across = power.mean(), attend_across(law, across, power)
+        if shared is not None and shared.power is not None:     # the chain's E p^T C p and E out^4
+            _uncorrelated_outputs(op, correlation, out_across)
+            out_power, out_kurt = shared.power, shared.kurt
         return StepRule(backward, kurt=out_kurt, gradient=None if op.param is None else gradient,
-                        uses=Uses(correlation, attend_across(law, across, power)), positions=keys.rows,
-                        rms=values.rms * math.sqrt(power.mean()))
+                        uses=Uses(correlation, out_across), positions=keys.rows, rms=values.rms * math.sqrt(out_power))
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -656,15 +663,39 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
     rows = collections.Counter((c, tuple(sorted(variances[seen]))) for c, seen in zip(law.compositions, law.visible))
     for ((gaussian, constant, rms), row_variances), count in rows.items():
-        moments += count * np.array([[expect(poly, gaussian, constant, rms, v=row_variances)[0] for poly in pair]
+        moments += count * np.array([[expect(poly, gaussian, constant, rms, v=row_variances) for poly in pair]
                                      for pair in polys])
     keys = law.visible.shape[1]
     return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))
 
 
-def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
-    """Ratio of the logit map's gradient energy to the independent score-row baseline's (exact at zero logits)."""
-    from ..step_constants import Coupling
+@dataclasses.dataclass(frozen=True)
+class _Shared:
+    """`_shared_input`'s readings: the value and logit gradients' couplings, the output's power (over the values' mean
+    square) and kurtosis (None: the independent reading's)."""
+    logits: Coupling
+    values: Coupling | None = None
+    power: float | None = None
+    kurt: float | None = None
+
+
+def _uncorrelated_outputs(op, correlation: np.ndarray, across: float):
+    """The chain's output power (`_shared_input`) is one row's: refused where the independent reading correlates two
+    outputs, its correlations normalised by another power."""
+    if (not np.allclose(correlation, np.eye(len(correlation)), rtol=0.0, atol=USE_ROUNDOFF)
+            or abs(across) > USE_ROUNDOFF):
+        raise UnsupportedFirstStepError("pool", op, "values and logits of one input at random logits: correlated "
+                                        "outputs, whose correlations at the chain's output power are not derived")
+
+
+def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
+    """The readings of values and logits of one input h (C its slots' normalised Gram) over the independent ones. Zero
+    logits: the logit map's Wishart factor. Random logits (`gram_softmax` midpoints, P476): the logit map's
+    E tr(JCJC) / E tr(J^2), the value map's E p^T C p / E p^T p, the output's E p^T C p and 3 E (p^T C p)^2 / its
+    square, each map l below (E_l / w_l) / (E p^T p + sigma^2 E tr(J^2))."""
+    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from ..softmax_moments import KEY, enclose
+    from ..step_constants import Coupling, enclosed_midpoint
 
     def refuse(why):
         raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
@@ -674,23 +705,48 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
         refuse(f"requires a fresh Gaussian value map and {logits} of one tensor "
                "(their joint law through a shared input or weight is not derived)")
     widths = gaussian_widths(h, sc, refuse)
-    counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
-    layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
-    if logit_rms != 0:
-        refuse("random logits: the logit map's E tr(J C J C) is certifiable (an exact reduction and a certificate, "
-               "refereed, on paper), but the values' gradient and the output's power read "
-               "E p^T C p and the input map's gradient Gram moments at another level of the chain, none derived")
+    if logit_rms == 0:
+        counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
+        layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
+        a, b = covariance_moments(widths)
+        energy = shared = 0.0
+        for layout, count in layouts.items():
+            slots = sum(layout)
+            diagonal = (slots - 1) / slots ** 2       # both P_ii and tr(P^2) at uniform weights
+            energy += count * diagonal
+            # Only the two cross-pairings require slots in the same half.
+            crossed = sum(n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
+            shared += count * gram_pair(a, b, diagonal, crossed, sum((n * diagonal) ** 2 for n in layout))
+        return _Shared(Coupling(h, shared / energy))
+    if keys.halves != 1:
+        raise UnsupportedFirstStepError("pool", op, "values and logits of one input at random logits: the overlap "
+                                        "pools two channel halves, slot groups of their own random Gram scales; the "
+                                        "certified moments cover one block of slots per output")
+    m, K = keys.ratio, len(widths)
+    if reason := gram_softmax.scope_failure(m, widths, logit_rms):
+        refuse(f"random logits: the certified moments do not cover {reason}")
 
-    a, b = covariance_moments(widths)
-    energy = shared = 0.0
-    for layout, count in layouts.items():
-        slots = sum(layout)
-        diagonal = (slots - 1) / slots ** 2       # both P_ii and tr(P^2) at uniform weights
-        energy += count * diagonal
-        # Only the two cross-pairings require slots in the same half.
-        crossed = sum(n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
-        shared += count * gram_pair(a, b, diagonal, crossed, sum((n * diagonal) ** 2 for n in layout))
-    return Coupling(h, shared / energy)
+    def moment(name):
+        return tuple(map(Fraction, gram_softmax.moment(name, m, widths, logit_rms)))
+
+    def ratio(what, num, den):
+        return enclosed_midpoint(f"the shared-Gram {what} of {m} slots over widths {widths} at logit RMS "
+                                 f"{logit_rms:g}", num[0] / den[1], num[1] / den[0])
+    weights = enclose((KEY ** 2).sum(), m, 0, logit_rms)
+    scores = enclose(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), m, 0, logit_rms)
+    s2 = Fraction(logit_rms) ** 2
+    maps = tuple(w + s2 * u for w, u in zip(weights, scores))
+    chain = [h]                                 # the chain's tensors, h first: map l reads chain[K - l + 1]
+    while len(chain) < K:
+        chain.append(chain[-1].producer.inputs[0])
+    # h's gradient sums the value and logit maps' paths; each map below passes one
+    below = tuple((chain[K - l + 1], ratio(f"energy factor of map {l}", [e / widths[l - 1] for e in moment(f"E{l}")],
+                                           maps), 2 if l == K else 1) for l in range(K, 1, -1))
+    values, square = moment("V"), moment("W")
+    return _Shared(Coupling(h, ratio("logit-map energy factor", moment("Q"), scores), below),
+                   Coupling(h, ratio("value-map energy factor", values, weights), below),
+                   ratio("output power", values, (1, 1)),
+                   ratio("output kurtosis", [3 * square[0], 3 * square[1]], [values[0] ** 2, values[1] ** 2]))
 
 
 def _sources(t: Tensor) -> set:

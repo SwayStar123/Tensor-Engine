@@ -199,7 +199,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/claims/muon_limit.py', '<module>', 'float(_DELTA)', 1, MODULE_CONST),
     Site('float-in-exact', 'tensor_engine/claims/muon_limit.py', '<module>', 'float(_HI)', 1, MODULE_CONST),
     Site('float-in-exact', 'tensor_engine/claims/muon_limit.py', '<module>', 'float(_LO)', 1, MODULE_CONST),
-    Site('float-in-exact', 'tensor_engine/claims/solver_certificates.py', '_complete_point', 'TOL', 1, STEERING),
     Site('float-in-exact', 'tensor_engine/claims/step_constants.py', '<module>', '2 / math.pi', 1, MODULE_CONST),
     Site('float-in-exact', 'tensor_engine/claims/step_constants.py', '<module>', 'math.pi', 1, MODULE_CONST),
     Site('float-in-exact', 'tensor_engine/claims/step_constants.py', '<module>', 'math.sqrt(2 / math.pi)', 1,

@@ -512,13 +512,13 @@ def readings : List Reading := [
   ⟨"grouped", "delta", "sign_update_coherence", "", 0, "dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"grouped", "delta", "sign_update_coherence", "", 0, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"grouped", "delta", "sign_update_coherence", "", 0, "emit shared: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"grouped", "delta", "sign_update_coherence", "", 0, "factor+gain+mu+x0", "", ["0"], false, []⟩,
+  ⟨"grouped", "delta", "sign_update_coherence", "", 0, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence"]⟩,
   ⟨"grouped", "delta", "sign_update_coherence", "", 1, "dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"grouped", "delta", "sign_update_coherence", "", 1, "emit local: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"grouped", "delta", "sign_update_coherence", "", 1, "emit local: factor+gain+mu+x0", "", ["0"], false, []⟩,
+  ⟨"grouped", "delta", "sign_update_coherence", "", 1, "emit local: factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence"]⟩,
   ⟨"grouped", "delta", "sign_update_coherence", "", 1, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"grouped", "delta", "sign_update_coherence", "", 1, "emit shared: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"grouped", "delta", "sign_update_coherence", "", 1, "factor+gain+mu+x0", "", ["0"], false, []⟩,
+  ⟨"grouped", "delta", "sign_update_coherence", "", 1, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence"]⟩,
   ⟨"grouped", "forward", "aligned_update_action", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
   ⟨"grouped", "forward", "equicorrelated_sum", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
   ⟨"grouped", "forward", "flat_update_action", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
@@ -672,11 +672,11 @@ def readings : List Reading := [
   ⟨"linear", "delta", "sign_update_coherence", "", 0, "dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 0, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 0, "emit shared: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"linear", "delta", "sign_update_coherence", "", 0, "factor+gain+mu+x0", "", ["0"], false, []⟩,
+  ⟨"linear", "delta", "sign_update_coherence", "", 0, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence", "change terms not anticorrelated"]⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 1, "dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 1, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 1, "emit shared: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"linear", "delta", "sign_update_coherence", "", 1, "factor+gain+mu+x0", "", ["0"], false, []⟩,
+  ⟨"linear", "delta", "sign_update_coherence", "", 1, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence", "change terms not anticorrelated"]⟩,
   ⟨"linear", "forward", "aligned_update_action", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
   ⟨"linear", "forward", "equicorrelated_sum", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
   ⟨"linear", "forward", "equicorrelated_sum", "", 0, "factor+gain+sigma+x0", "", ["0"], false, []⟩,
@@ -1038,7 +1038,6 @@ def upperClaims : List (String × Nat) := [
   ("residual_claims_real", 0),
   ("residual_init_rate", 0),
   ("residual_init_window", 0),
-  ("rule_language_forward_graph_sound", 0),
   ("rule_language_sound", 0),
   ("rule_model_attn_hd_adam_trained", 0),
   ("rule_model_attn_hd_adam_trained_natural", 0),
@@ -1085,6 +1084,7 @@ def upperClaims : List (String × Nat) := [
   ("vardim_borel_bounded_rate", 0),
   ("vardim_borel_controlled_log_rate", 0),
   ("vardim_borel_graph_rate", 0),
+  ("vardim_borel_pivot_floor", 0),
   ("vardim_borel_square_rate", 0),
   ("vardim_borel_stretched_balanced", 0),
   ("vardim_borel_stretched_forward", 0),
@@ -1093,5 +1093,8 @@ def upperClaims : List (String × Nat) := [
 ]
 
 def unattainedClaims : List String := ["coefficient_gradient", "l2_norm_backward", "layer_norm_backward", "rms_norm_backward", "route_flip", "sinkhorn_step_derivative"]
+
+/-- The premise under which a lower replay of a change may keep its attained terms only. -/
+def noncancellingChange : String := "change terms not anticorrelated"
 
 end TensorEngine.Generated

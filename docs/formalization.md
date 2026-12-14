@@ -551,8 +551,9 @@ Since done (`docs/done.md`):
   base rows; Lean checks exact prefix equality and derives semantic equivalence from each accepted replay.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
-- [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
-- [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`, `Solver.<Name>.unique` for the 10 derivations):
+- [x] Envelope extraction: a piece set reproduces every sampled ray (`lp_certificate`, `envelope_certificate`; since
+  2026-12-13 run by the core's `solver` request for every derivation)
+- [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`; since 2026-12-13 run by the core's `solver` request for every derivation):
   per solve, each objective either at its maximum with only the pins fixed (a dual step) or
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
@@ -566,7 +567,7 @@ Since done (`docs/done.md`):
   `Proofs/Solver/Check.lean` (`Controls`: `rejects_raised`, `rejects_lowered`, `rejects_self_witness`,
   `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
   `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `sampled_envelopes_match`, `unique`,
-  `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
+  `*_identity_holds`) are unchanged. The per-model files are deleted (2026-12-13): the core checks each derivation's data.
 
 - [x] Wave 2 (T8, 2026-10-04): uniqueness over the rows PLUS the stated desiderata (`Uniqueness` with `lex`, `Solver.uniqueOk`,
   `Uniqueness.Sound`). The feasible set S is the union an enforced solve makes (the rows and, for each desideratum, a disjunction of
@@ -576,7 +577,8 @@ Since done (`docs/done.md`):
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.sampled_envelopes_match` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  the core's `solver` request over S (`Core.SolverData.answer_sound`, every derivation's solves, replacing the per-model
+  `lex_max` / `.sampled_envelopes_match` / `.unique`;
   `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
   enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
@@ -597,8 +599,8 @@ Since done (`docs/done.md`):
   solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
   scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
 - [x] Previous-solve fixed point (task 117, 2026-11-10; statement and gaps: claim `fixed_point_certificate`):
-  `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); per certified derivation
-  `Solver.<Name>.fixed_point_greatest` and `fixed_point_rejects_flipped`.
+  `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); the core's `solver` request checks each
+  certified derivation's fixed point (`Core.SolverData.answer_sound`).
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -853,7 +855,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 6 (T5), rule-model drift in the pretrained forward rule: closed by T14 E (`Rules.forward`'s grown-part delta,
   its soundness, the branch-coverage gate). Todo P0.8.5.
 - [ ] Round 6 (T5), pinned multipliers / per-parameter structures: `derive`'s overrides (`pinned_factors`, the structures and rank caps taken from
-  the pretraining derivation) are solver-level (Python only). Certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter
+  the pretraining derivation) are solver-level (Python only). Send the pinned LP sequences (`claims/solver_certificates.py`, to the core's `solver` request) for the adapter
   stack with the residual multiplier frozen.
 - Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
   under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is
@@ -1054,7 +1056,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 | TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as`, `netsor_bplike_inputs` | PL maps and tests, Gaussian inputs, TP2 covariance, per-use σ, even forward inputs. The moment-free ⁺ case allows executed parity (G2). | 9a#2 typo; 9a#21 (ambiguity): read semantically; literal oddness rejects backprop, syntactic independence admits a false covariance | COVERED up to 9a#21: Borel polynomially bounded φ, ψ with the N(μ, Σ) limit (`netsor_bplike_gaussian_limit`), BP-like as the parity form `IV.BPLikeV`, incomparable with defn:BPlike's text |
 | TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | `netsor_bplike_plus_master_as`, `cdc_bplike_plus_master_real_ratios`, `cdc_bplike_plus_master_as`; as TP1 NETSOR⁺; `vardim_feedback_as_of_summable`, `vardim_feedback_as_of_ratio` (rank-free jointly PL ⁺, a.s. under any coupling on balanced summable and ratio schedules); with Gaussian 𝒱 and external Θ `vardim_feedback_initial_as_of_summable`, `vardim_feedback_initial_as_of_ratio`, BP-like limit N(μ^c, Σ^c) by `vardim_feedback_initial_bplike_law` | BP-like: jointly PL feedback and tests, Gaussian inputs, rank-free; square: O(n⁻²), a.s. under any coupling; VarDim: probability and integral Lʳ at positive real ratios. Balanced, summable schedules give a.s. tracking (see TP3 VarDim). Borel 𝒫 VarDim with transposes, not only BP-like (`vardim_borel_balanced_rate`, `vardim_borel_ratio_tendsto`, see TP3 VarDim): the limit is TP3's Z, where Ż can be nonzero (`vardim_borel_witness`). `master_initial_vectors_ae` covers jointly PL tests with parameters at equal dimensions. TP2's conditional `assm:asRankStab` is bridged at equal dimensions; at VarDim the rank-free results make it unnecessary (G4) | typos; 9a#22: BP-like ⁺ part 1 [F:270-294] is false (P70 §1 plus an unused zero-mean independent readout), and the remark at [F:397] is wrong | part 1 FALSE as printed. Corrected PL VarDim⁺ form with Gaussian 𝒱 and external Θ: a.s. under every coupling on proportional (`cdc_bplike_plus_master_as`), balanced summable and ratio schedules (`vardim_feedback_initial_*`), also with random initial scalars θ_m → c₀ (`vardim_initial_scalars_*`); PARTIAL: G9. |
 | TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); Borel polynomially bounded φ, ψ [N:186-200]: `netsor_measurable_master_rate` (G5a, P76 Thm A at O(n⁻ˢ) for every s), limit `limLaw` (population regression recursion), = Z for PL φ (`netsor_measurable_pl_limit`) and TP3's Z for Borel φ with Gaussian initial vectors 𝒱 of any mean and S ⪰ 0, ZInit included (`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); LinComb by encoding; Z = Yang's (`netsor_zdot_identification`) | 9a#20: ZDot is undefined for non-differentiable φ; eq:ExpectationPartialDer is the reading | COVERED (ZDot read as eq:ExpectationPartialDer, 9a#20) |
-| TP3 modes | `netsor_general_modes`, `netsor_initial_vectors_modes`, `netsor_plus_modes`, `vardim_modes`, `vardim_moment_free_modes` (both with `_reindex` forms), `vardim_ratio_modes`, `vardim_ratio_modes_as`, `vardim_box_modes`, `every_coupling_equivalence`, `vardim_shared_adversarial_fields` | PL mean and conditional modes [X:11-32], [X:79-85], [X:148-161], exchangeability and iid limits for distinct rows [X:103-116]. The PL conditional L¹ and a.s. limits hold under any coupling. Allowing a sub-σ-algebra B_n at each width strengthens the fixed-field statement [X:24]. VarDim is classwise at positive real ratios, with a.s. on proportional schedules and conditional L¹ under arbitrary diverging reindexings. Borel polynomially bounded tests on square NETSOR⊤ with Borel polynomially bounded φ, limit `limLaw` (TP3's Z by G5a's identification): [X:80]'s conjecture, containing [X:50-71] with two-sided bounds (9a#11) (`netsor_measurable_modes`, discontinuous witness `netsor_measurable_modes_witness`). Beyond proportional schedules (rank-free PL feedback with transposes): every mode on ratio schedules with w_m → ∞, conditional a.s. when Σ w⁻ˢ < ∞ (`vardim_ratio_modes*`); uniformly over balanced boxes with the moving centre, conditional a.s. with one draw per profile (`vardim_box_modes`). Without summability the a.s. conditional mode fails, for two-atom fields even under shared innovations (`vardim_shared_adversarial_fields`, width ⌊log(k+3)⌋); a.s. under every coupling is complete convergence (`every_coupling_equivalence`). Two-use width region (g = A1/√b, y = Aᵀh(g)/√a, Borel polynomially bounded tests): every test tracks its moving centre at every polynomial rate iff in probability iff log(1+√(a/b)) = o(log min(a,b)) (`two_use_width_region`). Open: the parameter-controlled ⁺ class (G5); moment-free and Gaussian-𝒱 ratio/box row models are not stated (their a.s. averages are, `vardim_balanced_*`, `vardim_feedback_initial_*`, `vardim_initial_scalars_*`) | 9a#11: one-sided bounds admit −x¹⁰⁰ | PARTIAL: G5 |
+| TP3 modes | `netsor_general_modes`, `netsor_initial_vectors_modes`, `netsor_plus_modes`, `vardim_modes`, `vardim_moment_free_modes` (both with `_reindex` forms), `vardim_ratio_modes`, `vardim_ratio_modes_as`, `vardim_box_modes`, `every_coupling_equivalence`, `vardim_shared_adversarial_fields` | PL mean and conditional modes [X:11-32], [X:79-85], [X:148-161], exchangeability and iid limits for distinct rows [X:103-116]. The PL conditional L¹ and a.s. limits hold under any coupling. Allowing a sub-σ-algebra B_n at each width strengthens the fixed-field statement [X:24]. VarDim is classwise at positive real ratios, with a.s. on proportional schedules and conditional L¹ under arbitrary diverging reindexings. Borel polynomially bounded tests on square NETSOR⊤ with Borel polynomially bounded φ, limit `limLaw` (TP3's Z by G5a's identification): [X:80]'s conjecture, containing [X:50-71] with two-sided bounds (9a#11) (`netsor_measurable_modes`, discontinuous witness `netsor_measurable_modes_witness`). Beyond proportional schedules (rank-free PL feedback with transposes): every mode on ratio schedules with w_m → ∞, conditional a.s. when Σ w⁻ˢ < ∞ (`vardim_ratio_modes*`); uniformly over balanced boxes with the moving centre, conditional a.s. with one draw per profile (`vardim_box_modes`). Without summability the a.s. conditional mode fails, for two-atom fields even under shared innovations (`vardim_shared_adversarial_fields`, width ⌊log(k+3)⌋); a.s. under every coupling is complete convergence (`every_coupling_equivalence`). Two-use width region (g = A1/√b, y = Aᵀh(g)/√a, Borel polynomially bounded tests, stated on the shipped VarDim evaluator: `Program.average .input` vs `realLimit`, Convention II): every test tracks its moving centre at every polynomial rate iff in probability iff log(1+√(a/b)) = o(log min(a,b)) (`two_use_width_region`). Open: the parameter-controlled ⁺ class (G5); moment-free and Gaussian-𝒱 ratio/box row models are not stated (their a.s. averages are, `vardim_balanced_*`, `vardim_feedback_initial_*`, `vardim_initial_scalars_*`) | 9a#11: one-sided bounds admit −x¹⁰⁰ | PARTIAL: G5 |
 | TP3 rank stability | `netsor_rank_stability_general`, `netsor_rank_stability(_rate)`, `netsor_measurable_rank_stability`, `netsor_measurable_gram_rank_stability` | stronger: exact at every n, NETSOR⊤⁺ under `DegMomentFree` (every executed row is a limit row); TP1/TP2 zero stability too (f ≥ 0 PL, averages → 0 in prob.); Borel polynomially bounded φ, any transposes: zero stability with C independent of f and `lemma:rankStability` (1) as ker K_n = ker K* (P446 Thm 2.1); ⁺ with moment-reading H-vars: `borel_feedback_rank_stability`, when zero pivots are exact near the limit scalars; Yang's Z by `netsor_zdot_identification` | — | COVERED for NETSOR⊤ (Borel φ); ⁺: G5 |
 | TP3 NETSOR⊤⁺ PL | `master_initial_ae`, `master_initial_vectors_ae`, `netsor_moment_master_theorem`, `netsor_moment_master_rate` | The corrected PL-test form follows from the rank-free result below. Yang's rank stability implies `RankStableG` under any coupling and `RankStableI SummableRate` under the product coupling (`netsor_asrankstab_bridge` (1)). | 9a#16: part (1) [A:73-86] is false with polynomially bounded ψ (P70 §1: PL φ 1, x, 1+θ, rank stable, bounded test 𝟏{x ≠ y}) | part (1) FALSE as printed. Corrected square Gaussian PL form covered. |
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | Jointly PL external parameters can use initial scalar registers (`master_initial_ae`), at every degree without a rank hypothesis. General parameter control: `netsor_pc_yang_probability` (class 𝒜_loc, G5b). | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed. Lean covers PL and stable subclasses. |
@@ -1203,6 +1205,39 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       monomial.
       `dyck_structural_pivot`: eliminating a structural zero pivot maps every refocusing tree of the eliminated usage
       to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
+      `vardim_stein_inner_variance`: cutting before closure gives a 2M²/n variance floor if the root is unused inside.
+      `vardim_stein_downstream_converse`: polynomial gain in downstream width: the admissible chain's power test
+      misses every deterministic centre at tolerance ½.
+      `vardim_stein_moving_centre_converse`: the same for polynomial gain in closing width.
+      `vardim_stein_inner_converse`: the same for any inner width if the root matrix is unused inside;
+      `vardim_stein_inner_witness` is a growing cut where it holds and the closing-width hypothesis fails for all δ > 0.
+      Each converse also misses every centre by √floor/2 with probability ≥ (3/4)²/9^d at every profile, gain-free.
+      `vardim_borel_tower` proves failure past the iterated-log margin at the gate evaluation width.
+      `vardim_borel_slice` exhibits the failure on widths (m, m·3(⌊log₂ m⌋+1)): M_T² ≍ log ν, so polynomial gates track
+      (by P479 Corollary (i), paper only) yet the Borel window after a two-use slice fails with probability ≥ c.
+      `vardim_tower_window` gives the recursive window criterion using e²p caps and a last-hit bound of 1/2.
+      `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
+      `vardim_polynomial_pivot_floor` gives a uniform floor for nonzero polynomial gates on simple graphs (no zero
+      pivots, which Lemma 2(2′)(a) allows).
+      `vardim_borel_pivot_floor`: P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all
+      live Borel gates (no zero pivots, which (b) allows), if every Stein coefficient is
+      ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein
+      bound is assumed, not proved; Λ is free, not 1 + max_T M_T, so 1/π_n ≤ T_K(Λ_n) is not established.
+      The Lean constant c in `vardim_borel_tower` comes from crude ½ caps; the paper gives P(bad) → 1.
+      `dyck_source_obstruction`: the main theorem with `.input` replaced by `.source` is false: one transpose has an
+      exactly N(0,1) average.
+      `dyck_region_unbounded_witness` (Example Y, P449d2 CE 7.7): a return in D_1 whose own Stein ratio is unbounded.
+    - **Dyck-region tracking (P479 Theorem 1).**
+      `dyck_projected_exponential`: two-sided sub-Gaussian tails for bounded Borel projected row tests.
+      `dyck_projected_variance`: the Mehler bound with constant 2 for square-integrable tests, any rank.
+      `dyck_projected_cube` (P479 Lemma 3): uniform fluctuations on a cube with absolutely continuous sections.
+      `dyck_projected_floor`: every order at the class-specific CLT floor, without a width ratio bound.
+      `dyck_population` (P479 Lemma 2): pivot separation, relative Stein bounds and path-weighted cancellation.
+      `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
+      `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
+      sample-coefficient clause is not formalised.
+      `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
+      minimum width is summable at some order (Theorem 1's coupling clause).
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

@@ -92,26 +92,52 @@ def test_onsets_invert_the_two_term_law():
     assert 1 - secant(a, n * (1 - step), n * (1 + step)) == pytest.approx(tol, rel=1e-6)
 
 
-def test_a_damped_first_adam_step_reads_p300_10():
-    """u = eps / sqrt(Var G) > 0: A^2 = n D + n (n - 1) C from (10)'s three moments, by an independent quadrature; the
-    sign limit is u = 0 and no overlap gives no meeting."""
-    u, p = 0.5, 170.5
-    a = law(p, u)
+@pytest.mark.parametrize("u", [0.5, 1e16])
+def test_a_damped_first_adam_step_encloses_p300_10(u):
+    """The program encloses (10)'s direct integrals, including after scaling F back down for large u."""
+    bounds = fw._damped_bounds(u)
 
     def mean(f):
         return integrate.quad(lambda z: f(z) * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -math.inf, math.inf,
                               epsabs=0, epsrel=1e-12)[0]
     step = lambda z: z / (abs(z) + u)                                           # noqa: E731
-    zf, f2, z2f2 = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
+    direct = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
+    for (lo, hi), value in zip(bounds, direct, strict=True):
+        assert lo <= value <= hi
+
+
+def test_a_damped_first_adam_step_reads_its_moments_in_n_d_plus_n_n_minus_1_c():
+    """The step uses the midpoints in n D + n (n - 1) C."""
+    p = 170.5
+    a = law(p, 0.5)
+    zf, f2, z2f2 = a.moments
     c, d = zf ** 2 / p, (1 - 1 / p) * f2 + z2f2 / p
     for n in (4, 300, 5000):
         assert a.action_sq(n) == pytest.approx(n * d + n * (n - 1) * c, rel=1e-10)
     assert a.meeting == pytest.approx((d - c) / c, rel=1e-10)
-    assert law(p, 1e-9).meeting == pytest.approx(law(p).meeting, rel=1e-7)
+
+
+@pytest.mark.parametrize("u", [1e-9, 1e-20])
+def test_small_damping_reaches_the_sign_limit(u):
+    """The damped meeting and the sign limit agree within the certified width of h = ((p-1)m2+m3)/m1² - 1."""
+    p = 170.5
+    m1, m2, m3 = fw._damped_bounds(u)
+    low = ((Fraction(p) - 1) * m2[0] + m3[0]) / m1[1] ** 2 - 1
+    high = ((Fraction(p) - 1) * m2[1] + m3[1]) / m1[0] ** 2 - 1
+    assert low <= law(p).meeting <= high
+    assert low <= law(p, u).meeting <= high
+
+
+def test_sign_action_refuses_invalid_damping():
+    """A negative epsilon cannot define a first-step damping ratio."""
+    with pytest.raises(ValueError, match="damping"):
+        law(170.5, -1.0)
+
+
+def test_sign_action_has_no_meeting_without_overlap():
+    """With zero coherent energy the action grows as the square root of fan-in at every width."""
     free = fw.SignAction(declared(math.inf, "no overlap"))
     assert free.meeting == math.inf and free.deficit(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
-    with pytest.raises(ValueError, match="damping"):
-        law(p, -1.0)
 
 
 def head(base_uses=200, **counts):

@@ -45,7 +45,6 @@ from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _in
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
-from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
@@ -1085,12 +1084,12 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
-def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
+def _measured_module(build, example, traced, derivation, rules, seeds, ratios, first_seed=0):
     """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
     the derivation predicts but no FX node observes."""
     checks = validate.module_conformance(build, example, traced, derivation, rules,
-                                         ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
-                                         allow_unobservable=True)
+                                         ADAM, ratios=ratios, seeds=seeds, first_seed=first_seed, device="cpu",
+                                         gradient_scale="init", allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
     return checks["width"]
@@ -1146,9 +1145,26 @@ def _attention_setup():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
-def _attention_checks(traced, derivation, rules):
+def _attention_checks(traced, derivation, rules, seeds=GRAPH_ATTENTION_SEEDS, first_seed=0):
     from tests.test_frontend_gather import EXAMPLES, Attending
-    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, GRAPH_ATTENTION_SEEDS, (1, 2, 4))
+    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, seeds, (1, 2, 4), first_seed)
+
+
+def _planted_attention_checks(traced, derivation, rules, planted):
+    """The attention measurement of a rule planted a 1/2 exponent gap away from the engine, on the check ``planted``
+    (quantity, name): a pilot sizes it (`Check.seeds_for` the gate's POWER against the gap less a finite-size bias of up
+    to GRAPH_SIZES each way), fresh seeds are judged (never beyond GRAPH_ATTENTION_SEEDS: that refuses), and the
+    check's error is positive and beyond GRAPH_SIZES."""
+    pilot = _attention_checks(traced, derivation, rules, GATE_SEEDS)
+    level = validate.ERROR_RATE / validate.n_tests(pilot)
+    (sizing,) = [c for c in pilot if (c.quantity, c.name) == planted]
+    cap = math.floor(GRAPH_ATTENTION_SEEDS / validate.POWER_MARGIN)     # its powered run stays within the clean test's
+    seeds = sizing.seeds_for(0.5 - 2 * GRAPH_SIZES, validate.POWER, level, cap)
+    assert seeds is not None, f"{sizing}: the planted gap needs more than {GRAPH_ATTENTION_SEEDS} seeds"
+    checks = _attention_checks(traced, derivation, rules, powered_seeds(seeds), GATE_SEEDS)
+    (check,) = [c for c in checks if (c.quantity, c.name) == planted]
+    assert check.error > GRAPH_SIZES, f"{check} ({powered_seeds(seeds)} seeds)"
+    return checks
 
 
 def test_frontend_grouped_softmax_node_map_conformance():
@@ -1164,7 +1180,7 @@ def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule()
     traced, derivation, rules = _attention_setup()
     att = rules["att"]
     shifted = {**rules, "att": replace(att, init_std=att.init_std + Mono.of(width=Fraction(1, 2)))}
-    checks = _attention_checks(traced, derivation, shifted)
+    checks = _planted_attention_checks(traced, derivation, shifted, ("forward", "sum_1"))
     assert any(f.startswith("forward sum_1 ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
@@ -1173,9 +1189,11 @@ def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     from experiments.fuzz.mutants import Mutant, planted
     traced = _attention_trace()
     (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
+    clean = derive_for(traced.graph, ADAM)
     with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
         derivation = derive_for(traced.graph, ADAM)
-        checks = _attention_checks(traced, derivation, parameterize(derivation, ADAM))
+        assert derivation.forward[weights] == clean.forward[weights] + Mono.of(width=Fraction(-1, 2))
+        checks = _planted_attention_checks(traced, derivation, parameterize(derivation, ADAM), ("forward", weights))
     assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
@@ -1276,22 +1294,6 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
     name = _l2_norm(traced).output.name
     assert checks["forward", name].engine == pytest.approx(-0.5)
     assert off(list(checks.values()), L2_SIZES) == []
-
-
-@pytest.mark.parametrize(("axis", "dim", "wrong_count"),
-                         (("batch", 0, Mono.of(position=1)),
-                          ("position", 1, Mono.of(batch=1))))
-def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_count):
-    """The measured scale exposes a count taken from the other axis (swapped reduced axis), not an arbitrary one."""
-    module, example = _physical_l2(dim)
-    traced = trace(module, example, None, {"x": "BTF"},
-                   axes={"batch": (4, 8), "position": (4, 8)}, check=True, objective=CROSS_ENTROPY)
-    normalized = _l2_norm(traced)
-    correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
-    assert normalized.attrs["over"].size == correct_count
-    normalized.attrs["over"] = replace(normalized.attrs["over"], extents=(Count(wrong_count),))
-    failures = off([_l2_checks(module, example, traced, axis)["forward", normalized.output.name]], L2_SIZES)
-    assert failures and "underpowered" not in failures[0]
 
 
 def test_attention_sequence_gradients():

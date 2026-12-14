@@ -15,8 +15,10 @@ def side(claim) -> str | None:
 
 
 def own_conditions(claim) -> tuple[str, ...]:
-    """The hypotheses no use discharges that the claim carries itself."""
-    stated = tuple(s.name for s in (claim.regime, claim.identity_under) if s is not None)
+    """The hypotheses no use discharges that the claim carries itself. ``identity_under`` conditions only an exact
+    credit: a one-sided claim's Lean conclusion is the weaker statement, proved without it."""
+    under = claim.identity_under if side(claim) == "exact" else None
+    stated = tuple(s.name for s in (claim.regime, under) if s is not None)
     return tuple(dict.fromkeys(claim.conditional_on + degenerate_witness(claim) + stated))
 
 

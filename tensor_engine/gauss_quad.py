@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 from functools import lru_cache
+from types import MappingProxyType
 
 import numpy as np
 
@@ -34,8 +35,7 @@ class NoWeakDerivative(DerivationError):
 
 
 class Program:
-    """A straight-line program in the core's instruction syntax (`Core/GaussApi.lean`): each method appends one
-    instruction and returns its slot."""
+    """Core straight-line program. For torch agreement keep sqrt inputs nonnegative: Lean extends sqrt by zero."""
 
     def __init__(self):
         self.instructions: list[str] = []
@@ -82,6 +82,13 @@ class Program:
 
     def exp(self, i: int) -> int:
         return self._push("exp", i)
+
+    def expm1(self, i: int) -> int:
+        """Emit exp(i) minus one, retaining the absolute width of the exponential enclosure."""
+        return self.sub(self.exp(i), self.rat(1))
+
+    def log1p(self, i: int) -> int:
+        return self._push("log1p", i)
 
     def tanh(self, i: int) -> int:
         return self._push("tanh", i)
@@ -145,6 +152,7 @@ class Program:
                  "inv": lambda: self.neg(self.sq(k)),
                  "sqrt": lambda: self.inv(self.scaled(2, k)),
                  "exp": lambda: k,
+                 "log1p": lambda: self.inv(self.add(self.rat(1), i)),
                  "tanh": lambda: self.sub(self.rat(1), self.sq(k)),
                  "erf": lambda: self.mul(self.scaled(2, self.inv(self.sqrt(self.pi()))), self.exp(self.neg(self.sq(i)))),
                  "sin": lambda: self.sin(self.add(i, self.scaled(half, self.pi()))),
@@ -227,6 +235,51 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
     if len(verdicts) != len(slots) or not set(verdicts) <= {ODD, EVEN, UNKNOWN}:
         raise core.CoreError(f"parity: {answer!r} for {len(slots)} slots")
     return verdicts
+
+
+def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: int, start: int,
+           blocks, box: tuple[Range, ...] = (), shift: bool = False) -> Range:
+    """Enclose ∫ over v ∈ ℝ for every θ in box (`Nest.integrate_sound`, or `Nest.translated_sound` with shift).
+
+    Outer reads v and (inner means..., θ...). Lean extends sqrt by zero on negative arguments.
+    The grid must straddle zero and total at most 2^24 stops × z-points × inner programs.
+    """
+    if not core.available():
+        raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
+    text = _nest_request(inner, outer, slot, left=left, right=right, grid=grid, z_grid=z_grid, start=start,
+                         blocks=blocks, box=box, shift=shift)
+    try:
+        answer = quad_table.ask(text)
+    except core.CoreError as error:
+        raise DerivationError(f"no certified integral: {error}") from error
+    try:
+        a, b, c, d = map(int, answer.split())
+        return Fraction(a, b), Fraction(c, d)
+    except (ValueError, ZeroDivisionError) as error:
+        raise core.CoreError(f"nest: expected two rationals, got {answer!r}") from error
+
+
+def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, blocks, box=(), shift=False):
+    # Inner tuples: (program, slot, uniform, left, right), reading x=Z and parameters (v, θ...).
+    # Positive slope hints select affine minorants of exp; nonpositive selects zero.
+    # A block (z_points, v_stops) shares the Z grid, coordinates in units of 2^-{z_grid,grid}.
+
+    def code(program, k, *slopes):
+        return [str(len(program.instructions)), *program.instructions, str(k),
+                *(f"{q.numerator} {q.denominator}" for q in map(Fraction, slopes))]
+
+    header = [*_box(box), str(len(inner))]
+    for spec in inner:
+        header.extend(code(*spec))
+    header.extend(code(outer, slot, left, right))
+    header.extend(map(str, (grid, z_grid, start)))
+    return "\n".join(["nest-shift" if shift else "nest", " ".join(header), *(_block_line((tuple(z), tuple(v))) for z, v in blocks)])
+
+
+@lru_cache(maxsize=16384)
+def _block_line(block):
+    zs, stops = block
+    return " ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)])
 
 
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,
@@ -405,8 +458,12 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``: Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! over `hermite_coefficients`, its tail
     bounded by Parseval (`mehler_tail`; sum_k k^(j) a_k = E (r^j g^(j)(x))^2, the Hermite coefficients of g^(j) being
-    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Those classical facts are cited, not
-    formalised: certified only given them. Exactly 1 at rho = 1, within [-1, 1]."""
+    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Mehler's formula, Parseval and Stein are
+    proved (`HermiteGauss.correlation_mem_enclosure`): Mehler and Parseval need only g in L2; M_j (j >= 1) needs g
+    C^j with derivatives to order j polynomially bounded. Premises not proved: (1) the M_j programs (Python forward-mode
+    `Program.derivative`) denote E (r^j g^(j)(rZ))^2; (2) the He_k programs (Python recursion) denote He_k; (3) each
+    shipped activation's program meets the derivative hypothesis. Uncovered: a total through a derivative kink
+    (bounded_decay's M_1). Exactly 1 at rho = 1, within [-1, 1]."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
@@ -417,3 +474,112 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     weights = [square(c) for c in coefficients]
     return correlation([(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)],
                        totals, rho)
+
+
+# Mesh sizes and slope hints affect cost, width and refusals only. Nest checks both tails and every cell.
+def exp_slopes(rate, scale):
+    """Minorants for exp(rate*y - exp(y)): constant cap and opposite slopes tilted by ≤7 Gaussian widths."""
+    delta = min(rate, Fraction(1, math.ceil(scale / 7)) if scale > 7 else int(7 / scale))
+    return rate, rate - delta, rate + delta
+
+
+@lru_cache(maxsize=256)
+def translated_grid(scale, level, peak=None):
+    """Blocks in v for kernels of scale*(Z+v). Integrate a series on each block, or for steep products use
+    the line rule with subdivisions near the predicted peak (centre, spread)."""
+    if not 1 / 32 <= scale <= 128:
+        raise DerivationError(f"translated grid needs scale in [1/32, 128], got {scale}; smaller scales use a series")
+    unit = 1 << 24
+    if peak:
+        centre, spread = peak
+        left = math.ceil(12 + (34 + 4 * level) / scale)
+        right = math.ceil(12 + (17 + 4 * level) / scale)
+        radius, step = 13, 0.15 / 1.5 ** level
+    else:
+        left = math.ceil(8 + (19 + 6 * level) / scale)
+        right = math.ceil(7 + (7 + 14 * level) / scale)
+        radius, step = (10 if level == 0 else 16), (0.25, 0.13, 0.065)[level]
+    blocks = []
+    a = -left * unit
+    while a < right * unit:
+        v = a / unit
+        if peak:
+            dist = abs(v - centre) / spread
+            h = min(5.8 / radius, step * max(1, dist / 3))
+            far = v < centre - 13 * spread or v > centre + 10 * spread
+        else:
+            far = v < -6 - 10 / scale or v > 5 + 3 / scale
+            h = 5 / radius if far else min(5 / radius, step * max(1, (abs(v) - 2 / scale) / 4))
+        b = min(right * unit, a + round(unit * h))
+        stops = (b,)
+        if peak:
+            if right * unit - b == 1:
+                b += 1
+            stride = max(1, round(unit * 0.001 * spread * max(1, (dist / 4) ** 2) / 2 ** level))
+            stops = (*range(a + min(stride, (b - a) // 2), b, stride), b)
+        # Resolve the normal density and the two exponentials. Grade out into their flat tails.
+        points = [-radius * unit]
+        z = -radius
+        while z < radius:
+            x = scale * (v + z)
+            if peak:
+                dz = 0.5 if abs(z) > 8 else min(0.45, 0.8 / (abs(z) + 0.5))
+            else:
+                dz = 0.8 if abs(z) >= 7 + level else min(2 * step, 3.5 * step / (abs(z) + 0.5))
+            edge = -27 if peak else -16 - 4 * level
+            if not peak and level and abs(z) >= 9:
+                dz = 1.
+            elif x < edge:
+                dz = min(1. if peak else 2., (edge + 1 - x) / scale)
+            elif x < (4.5 if peak else 4.3):
+                dz = min(dz, (2 if peak else 1.65) * step / (scale * max(1., math.exp(x) / 5)))
+            elif peak and x < 9:
+                dz = min(dz, 0.7 / scale)
+            if far:
+                dz = max(dz, min(0.3, 0.5 / scale) if peak else min(0.5, 0.6 / scale))
+            z = min(radius, z + dz)
+            points.append(round(z * unit))
+        blocks.append((tuple(dict.fromkeys(points)), stops))
+        a = b
+    return MappingProxyType(dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=tuple(blocks), shift=True))
+
+
+def integral(b: Program, slot: int, centre, spread, right, level: int, slope=0) -> Range:
+    """A log-coordinate integral with unit-scale shoulders around [centre, centre + spread]."""
+    unit = 1 << 20
+    a = min(0, math.floor(centre) - 24 - 5 * level)
+    stop = max(0, math.ceil(right) + 5 * level)
+    points = []
+    for i in range(a, stop):
+        distance = max(0, centre - i - 1, i - centre - spread)
+        shift = min(6, int(distance / 3))
+        step = unit >> (9 + level - shift)
+        points.extend(range(i * unit + step, (i + 1) * unit + 1, step))
+    return nested([], b, slot, left=0, right=slope, grid=20, z_grid=0, start=a * unit, blocks=[([], points)])
+
+
+def linear_range(terms) -> Range:
+    """Rational linear combination of interval entries; coefficients may have either sign."""
+    low = high = Fraction(0)
+    for coefficient, (a, b) in terms:
+        x, y = Fraction(coefficient) * a, Fraction(coefficient) * b
+        low += min(x, y)
+        high += max(x, y)
+    return low, high
+
+
+def refined(what, enclosure, *, levels=range(3), read=None):
+    """Retry the final read with finer enclosures. A failed integral is not a request for a midpoint."""
+    from .constants import checked, midpoint
+
+    def scalar(label, bounds):
+        return midpoint(checked(label, *bounds, 0))
+
+    reader = read or scalar
+    for level in levels[:-1]:
+        bounds = enclosure(level)
+        try:
+            return reader(what, bounds)
+        except DerivationError:
+            pass
+    return reader(what, enclosure(levels[-1]))

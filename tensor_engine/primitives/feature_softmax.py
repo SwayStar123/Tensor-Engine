@@ -11,7 +11,7 @@ a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (at
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
-predicted RMS (`LOGIT_LAW`), by quadrature.
+predicted RMS (`LOGIT_LAW`), using row moment enclosures.
 """
 from __future__ import annotations
 
@@ -33,11 +33,14 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from ..constants import MOMENT_TOLERANCE, correlation_midpoint
-from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, interpolated_pairs, mean_root_energy, pair_estimate
+from ..constants import checked, midpoint, correlation_midpoint
+from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
+from ..softmax_moments import KEY, expect, row_moments
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
+PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
+ROOT_DEGREES = (8, 12, 16)         # degrees of the polynomial brackets (`_root`)
 
 
 class FeatureSoftmax(Primitive):
@@ -327,9 +330,10 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "One- and two-row moments by bounded quadrature (softmax_moments; E Sum sqrt(w) includes a bounded series). "
-    "Quadrature, Taylor and interpolation bounds (classical facts, cited, not formalised) exclude float roundoff; "
-    "refused when wider than tolerance.")
+    "Row moments by the Gamma/Laplace identity (DLMF 5.2.1) or small-variance heat expansion; "
+    "E Sum sqrt(w) by polynomial brackets, pair correlations by Mehler with a Parseval tail. "
+    "These classical identities are not formalised; integral enclosures are checked by the core. "
+    "Readings wider than their tolerance are refused.")
 
 
 @dataclass(frozen=True)
@@ -344,22 +348,158 @@ class MemberMoments:
     energy_sq: float
 
 
+def _bernstein(intervals, degree, offsets):
+    """Integer numerators and denominators of the Bernstein coefficients of ∏(x-offset).
+
+    On [a/d,b/d], multiply each linear factor's endpoint pair as a polynomial, padding by
+    (1,1) to elevate the degree. The k-th coefficient divides by binom(degree,k).
+    """
+    columns, scales = [], []
+    for a, b, d in intervals:
+        poly = np.array([1], dtype=object)
+        for offset in offsets:
+            poly = np.convolve(poly, [a - d * offset, b - d * offset])
+        for _ in range(degree - len(offsets)):
+            poly = np.convolve(poly, [d, d])
+        columns.extend(poly)
+        scales.extend(d ** degree * math.comb(degree, i) for i in range(degree + 1))
+    return np.array(columns, dtype=object), np.array(scales, dtype=object)
+
+
+def _root_basis(n, degree):
+    """Bernstein columns on a partition of [0,1] × [sqrt(1+1/(n-1)), sqrt(2)] rounded out."""
+    elevated = degree == ROOT_DEGREES[-1]
+    count, order = (12 if elevated else 5), 4
+    xs = [(count ** 2 - i ** 2, count ** 2 - (i - 1) ** 2, count ** 2) for i in range(count, 0, -1)]
+    unit = 1 << 16
+    left, right = math.isqrt(n * unit ** 2 // (n - 1)), math.isqrt(2 * unit ** 2) + 1
+    edges = [left * (count - i) + right * i for i in range(count + 1)]
+    zs = [(a, b, unit * count) for a, b in zip(edges, edges[1:])]
+    x, dx = _bernstein(xs, degree, (1,))
+    z, dz = _bernstein(zs, 2 * order, (0,))
+    target = -np.outer(x, z).ravel()
+    denominators = np.outer(dx, dz).ravel()
+    basis = {}
+    for j in range(order + 1):
+        z, _ = _bernstein(zs, 2 * order, (-1, 1) * j)
+        for i in range(degree + 1 - 2 * j):
+            # At high degree use the positive Bernstein basis, not cancelling powers of p.
+            k = degree - i - 2 * j if elevated else 0
+            x, _ = _bernstein(xs, degree, (0,) * i + (1,) * (2 * j + k))
+            basis[i, j, k] = np.outer(x * (-1) ** k, z).ravel()
+    return tuple(basis), np.stack(list(basis.values()), axis=1), target, denominators
+
+
+def _root_terms(n, i, j, k):
+    """E Sum p^(i+1) r^j (1-p)^k. Expand the sums over other keys, grouping distinct-key powers."""
+    terms = {(): n}
+    for size in (2,) * j + (1,) * k:
+        following = {}
+        for parts, c in terms.items():
+            for a, power in enumerate(parts):
+                key = tuple(sorted(parts[:a] + (power + size,) + parts[a + 1:], reverse=True))
+                following[key] = following.get(key, 0) + c
+            if len(parts) < n - 1:
+                key = tuple(sorted(parts + (size,), reverse=True))
+                following[key] = following.get(key, 0) + c * (n - 1 - len(parts))
+        terms = following
+    return {(tuple(sorted((i + 1,) + p, reverse=True)), 0): c for p, c in terms.items()}
+
+
+def _root_enclosure(n, logit_rms, degree, level):
+    """Lower bounds for both signs of E Sum p (1-p) z, z = sqrt(1+r/(1-p)^2).
+
+    Cauchy gives 1/(n-1) ≤ r/(1-p)^2 ≤ 1. Bracket (1-p)z on the resulting rectangle
+    by polynomials in p,r. The LP only proposes coefficients. Substituting r=(1-p)^2(z²-1)
+    gives an exact polynomial residual, bounded below by its least Bernstein coefficient
+    (the basis functions are nonnegative and sum to one). Sum p = 1 pays that shift once.
+    """
+    from scipy.optimize import linprog
+    keys, basis, target, denominators = _root_basis(n, degree)
+    moments = row_moments(n, 0, logit_rms, degree + 1)
+    terms = [_root_terms(n, *key) for key in keys]
+    means = [moments.bounds(m, level) for m in terms]
+    lower, upper = np.asarray(means, dtype=float).T
+    columns = np.asarray(basis / denominators[:, None], dtype=float)
+    units = 1 / np.maximum(columns.max(axis=0), 1e-12)
+    matrix = np.column_stack((columns * units, -columns * units))
+    rhs = np.asarray(target / denominators, dtype=float)
+
+    scale = 1 << 40
+
+    def bound(sign):
+        solution = linprog(1e4 * np.r_[-lower * units, upper * units], A_ub=matrix, b_ub=sign * rhs,
+                           options={"primal_feasibility_tolerance": 1e-9})
+        if not solution.success:
+            return {((), 0): -2}  # trivial lower bound for either sign
+        weights = [round(scale * (x - y) * u) for x, y, u in zip(*np.split(solution.x, 2), units)]
+        residual = sign * scale * target - basis @ weights
+        shift = min(Fraction(a, b) for a, b in zip(residual, denominators))
+        combined = {((), 0): shift / scale}
+        for w, monomials in zip(weights, terms):
+            for key, count in monomials.items():
+                combined[key] = combined.get(key, 0) + Fraction(w * count, scale)
+        return combined
+
+    below, above = bound(1), bound(-1)
+    lo, _ = moments.bounds(below, level)
+    neg_hi, _ = moments.bounds(above, level)
+    # Even perfect quadrature cannot remove the intrinsic polynomial gap. Cancel shared terms first.
+    gap = {key: -below.get(key, 0) - above.get(key, 0) for key in below.keys() | above.keys()}
+    return (lo, -neg_hi), moments.bounds(gap, level)[0]
+
+
+def _root(n: int, logit_rms: float) -> float:
+    """Refine the polynomial degree, then its moments if those still limit the read."""
+    from ..certified import Arithmetic, START
+    from ..constants import MOMENT_TOLERANCE
+    from ..gauss_quad import refined
+    what = f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g}"
+    if n == 1:
+        return 0.0
+    if not logit_rms or n == 2:
+        arith = Arithmetic(START)
+        square = Fraction(n - 1, n) if not logit_rms else Fraction(8)
+        a, b = map(Fraction, arith.sqrt(arith.value(square)))
+        if not logit_rms:
+            return midpoint(checked(what, a, b, 0))
+        # Two keys: Sum sqrt(w) = 2 sqrt(2) p_1 p_2.
+        moments = row_moments(n, 0, logit_rms, 2)
+
+        def pair(level):
+            lo, hi = moments.bounds({((1, 1), 0): 1}, level)
+            return a * lo, b * hi
+
+        return refined(what, pair)
+    for degree in ROOT_DEGREES:
+        bounds, gap = _root_enclosure(n, logit_rms, degree, 1)
+        try:
+            return midpoint(checked(what, *bounds, 0))
+        except DerivationError as error:
+            refused = error
+    # Even perfect moments cannot close an intrinsic gap between these polynomials.
+    if gap <= MOMENT_TOLERANCE * max(map(abs, bounds)):
+        bounds, _ = _root_enclosure(n, logit_rms, degree, 2)
+        try:
+            return midpoint(checked(what, *bounds, 0))
+        except DerivationError as error:
+            refused = error
+    raise FirstStepRefused(str(refused)) from refused
+
+
 @lru_cache(maxsize=None)
 def member_moments(n: int, logit_rms: float) -> MemberMoments:
-    """One row under LOGIT_LAW, including the mean Jacobian row norms (`mean_root_energy`)."""
+    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: midpoint reads of row moments and the polynomial
+    enclosure of E Sum sqrt(w) (`_root`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
-    from ..step_constants import enclosed_midpoint
 
-    def exact(poly):
-        return expect(poly, n, 0, logit_rms)[0]
+    def average(poly):
+        return expect(poly, n, 0, logit_rms)
     p = KEY
     w = softmax_backward_energies(p)
-    second = exact((p ** 2).sum())  # checks the score range before constructing the root grid
-    root, error = mean_root_energy(n, logit_rms)
-    midpoint = enclosed_midpoint(f"E Sum sqrt(w) of {n} logits at RMS {logit_rms:g}", root - error, root + error)
-    return MemberMoments(second, exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
-                         midpoint, exact((w ** 2).sum()))
+    return MemberMoments(average((p ** 2).sum()), average((p ** 4).sum()), average(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
+                         _root(n, logit_rms), average((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -399,150 +539,49 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
 
 
 @cache
-def _unit(n, sigma, backward):
-    from ..claims.step_constants import softmax_row_backward_energy
-    return expect(softmax_row_backward_energy(KEY) if backward else (KEY ** 2).sum(), n, 0, sigma)
+def _series(n: int, logit_rms: float, backward: bool, level: int) -> MehlerSeries:
+    return MehlerSeries(n, logit_rms, BACKWARD if backward else FORWARD, level)
 
 
-@cache
-def pair_moments(n: int, logit_rms: float, rho: float) -> tuple[float, float]:
-    """E <p,q> and E <diag(p)-pp^T, diag(q)-qq^T> for two softmax rows under LOGIT_LAW."""
-    if not (n >= 1 and 0 <= logit_rms <= SCORE_RMS_LIMIT and -1 <= rho <= 1):
-        raise DerivationError(f"softmax pair outside the quadrature range: {n} keys, RMS {logit_rms}, rho {rho}")
-    if n == 1:
-        return 1.0, 0.0
-    if rho >= 1 or not logit_rms:
-        return _unit(n, logit_rms, False)[0], _unit(n, logit_rms, True)[0]
-    if not rho:
-        # The mean Jacobian is the centering projector times its mean trace / (n-1).
-        return 1 / n, (1 - mean_sum_p2(n, logit_rms)) ** 2 / (n - 1)
-    return pair_estimate(n, logit_rms, rho)[0]
-
-
-@cache
-def _slope_energy(n, sigma):
-    """E ||DJ||², J=diag(p)-ppᵀ. DJ is the third central moment of a categorical draw, hence
-    its squared norm is sum_ij p_i p_j (delta_ij - p_i - p_j + sum p²)^3."""
-    q, r, s = ((KEY ** k).sum() for k in (2, 3, 4))
-    value, error = expect(q + 3 * q ** 2 + 4 * q ** 3 - 6 * r - 12 * q * r + 10 * s, n, 0, sigma)
-    if n == 2 and sigma ** 4 / 2 < error:
-        # Avoid cancellation: for x ~ N(0, sigma²/2), twice the energy is tanh²(x) sech⁴(x),
-        # between x² - (8/3)x⁴ and x² by |x|-|x|³/3 <= |tanh x| <= |x|.
-        return sigma ** 2 / 4 - sigma ** 4 / 2, sigma ** 4 / 2
-    return value, error
-
-
-@cache
-def _curvature_energy(n, sigma):
-    """E ||D²J||². For centred categorical Y, J=E YYᵀ, this is the squared fourth cumulant:
-    E <Y,Y'>⁴ - 6 E (YᵀJY)² + 3(tr J²)² + 6 tr J⁴ pointwise (Y' independent). Expand using
-    Y_i=e_i-p, Y_iᵀJY_i=p_i-3p_i²+2qp_i+r-q²."""
-    q, r, s, t = ((KEY ** k).sum() for k in (2, 3, 4, 5))
-    return expect(q + 7 * q ** 2 + 24 * q ** 3 + 36 * q ** 4 - 14 * r - 72 * q * r - 144 * q ** 2 * r
-                  + 60 * r ** 2 + 66 * s + 144 * q * s - 108 * t, n, 0, sigma)
-
-
-def _taylor(n, sigma, rho, backward):
-    """Enclose the correlation by Taylor at equal rows. Price's identity (differentiate the Gaussian
-    density, integrate by parts): the kth covariance derivative is the overlap of D^k F. It lies
-    between zero (condition on the common normal, rho >= 0) and its value at 1 (Cauchy-Schwarz).
-    Log-sum-exp generates categorical cumulants. With centred Y, ||Y||² <= 2, M_k = E Y^⊗k,
-    ||M_k||² = E <Y,Y'>^k <= 2^(k-2)||J||². D³J is M_5 less ten products of J with DJ, ||J|| <= 1.
-    Thus its L² norm is at most sqrt(8 E||J||²) + 10 sqrt(E||DJ||²)."""
-    unit, uncertainty = _unit(n, sigma, backward)
-    energy, bound = _unit(n, sigma, True)
-    third, error = _slope_energy(n, sigma)
-    if backward:
-        slope, slope_err = third, error
-        curvature, curve_err = _curvature_energy(n, sigma)
-        limit = (math.sqrt(8 * (energy + bound)) + 10 * math.sqrt(third + error)) ** 2
-        if n == 2:
-            # Along the sole unit contrast, J = 2p(1-p), J''' = 2(1-12p(1-p)) J'.
-            limit = 16 * (third + error)
-    else:
-        slope, slope_err = energy, bound
-        curvature, curve_err = third, error
-        # D³p = D²J is M_4 less three products of J with itself.
-        limit = 25 * (energy + bound)
-    delta = (1 - rho) * sigma ** 2
-    remainder = delta ** 3 * limit / 6
-    low = delta * (slope - slope_err - delta * (curvature + curve_err) / 2) - (remainder if rho < 0 else 0)
-    high = delta * (slope + slope_err - delta * (curvature - curve_err) / 2) + remainder
-    # Subtract in rationals so even sub-ulp gaps reach the tolerance gate.
-    return 1 - Fraction(high / (unit - uncertainty)), 1 - Fraction(max(0, low) / (unit + uncertainty))
-
-
-def _taylor_first(n, sigma, rho, backward):
-    """Short-circuit both the panel and direct grids when the Taylor bound alone meets the gate."""
-    if backward and n == 2:
-        rho = abs(rho)
-    if n <= 1 or not 0 < sigma <= SCORE_RMS_LIMIT or not -1 <= rho < 1 or not rho:
-        return None
-    # The remainder alone costs at least 16 delta²/6 times the lower gap bound (limit >= 16 slope).
-    if 16 * ((1 - rho) * sigma ** 2) ** 2 > 6 * MOMENT_TOLERANCE:
-        return None
-    unit, uncertainty = _unit(n, sigma, backward)
-    if unit <= uncertainty:
-        return None
-    low, high = _taylor(n, sigma, rho, backward)
-    if 0 < low <= high and high - low <= MOMENT_TOLERANCE * min(low, 1 - high):
-        return correlation_midpoint(f"softmax Taylor at rho {rho!r}", low, high)
-    return None
-
-
-@cache
+@lru_cache(maxsize=None)
 def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
-    """Normalise the overlap, combining the direct and small-gap enclosures before testing tolerance."""
-    early = _taylor_first(n, logit_rms, rho, backward)
-    if early is not None:
-        return early
-    # For two logits reversing their signs swaps the weights but leaves J unchanged.
-    if backward and n == 2:
-        rho = abs(rho)
-    pair = pair_moments(n, logit_rms, rho)
-    value = pair[int(backward)]
-    unit, uncertainty = _unit(n, logit_rms, backward)
-    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho!r}"
-    if unit <= uncertainty:
-        raise DerivationError(f"{what}: the normaliser is not certified positive")
-    if n == 1 or rho >= 1 or not logit_rms:
-        return 1.0
-    if not rho:
-        second, error = _unit(n, logit_rms, False)
-        error = (2 * (1 - second) + error) * error / (n - 1) if backward else 0
-    else:
-        error = pair_estimate(n, logit_rms, rho)[1][int(backward)]
-    low = max(0, (value - error) / (unit + uncertainty))
-    high = min(1, (value + error) / (unit - uncertainty))
-    if high >= 1 - MOMENT_TOLERANCE:
-        left, right = _taylor(n, logit_rms, rho, backward)
-        low, high = max(low, left), min(high, right)
-    if low > high:
-        raise DerivationError(f"{what}: inconsistent direct and Taylor enclosures")
-    return correlation_midpoint(what, low, high)
+    """E <F(s), F(t)> / E |F(s)|^2 for the weights p, q of two rows of n i.i.d. N(0, logit_rms^2) logits correlated
+    ``rho`` entry by entry, F = p (the forward overlap) or ``backward`` diag(p) - p p^T (E tr(J(s) J(t)) =
+    E Sum p_e q_e (1 - p_e - q_e + <p, q>): the cross moment of the backward maps for weight gradients correlated alike at
+    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over row moment intervals (`softmax_mehler`), its
+    degree raised through `PAIR_DEGREES` until `correlation_midpoint` accepts it, else refused."""
+    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
+    from ..gauss_quad import refined
+    if not backward and rho == 0:
+        # Independent rows overlap by n(E p_1)^2 = 1/n. No series coefficients needed.
+        m = row_moments(n, 0, logit_rms, 2)
+
+        def independent(level):
+            low, high = m.bounds({((2,), 0): n ** 2}, level)
+            # Sum p² ≥ 1/n pointwise.
+            return 1 / max(1, high), 1 / max(1, low)
+
+        return refined(what, independent, read=lambda label, bounds: correlation_midpoint(label, *bounds))
+
+    def read(label, series):
+        if rho == 1:
+            return 1.0
+        if 0.9 < rho < 1:
+            try:
+                return correlation_midpoint(label, *series.at_one(Fraction(rho)))
+            except DerivationError:
+                pass
+        for degree in PAIR_DEGREES[:-1]:
+            try:
+                return correlation_midpoint(label, *series.correlation(Fraction(rho), degree))
+            except DerivationError:
+                pass
+        return correlation_midpoint(label, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
+
+    return refined(what, lambda level: _series(n, logit_rms, backward, level), levels=(1, 2), read=read)
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
-    """Vectorised correlation of two uses' weights (or their Jacobians)."""
-    def mapped(rhos):
-        x = np.asarray(rhos, dtype=float)
-        inputs, inverse = np.unique(x.ravel(), return_inverse=True)
-        early = {r: v for r in inputs if (v := _taylor_first(n, logit_rms, float(r), backward)) is not None}
-        pending = [r for r in inputs if r not in early]
-        estimates = (interpolated_pairs(n, logit_rms, pending, backward)
-                     if n > 1 and 0 < logit_rms <= SCORE_RMS_LIMIT else {})
-
-        def at(rho):
-            if rho in early:
-                return early[rho]
-            if rho in estimates:
-                value, error = estimates[rho]
-                unit, bound = _unit(n, logit_rms, backward)
-                # Reintegrate ill-conditioned ratios directly. With this margin the quotient's
-                # width is at most half the gate's allowance on both the value and the gap.
-                if 8 * (error + bound) < MOMENT_TOLERANCE * min(value, unit - value):
-                    return correlation_midpoint(f"softmax interpolation at rho {rho!r}",
-                                                (value - error) / (unit + bound), (value + error) / (unit - bound))
-            return pair_correlation(n, logit_rms, rho, backward)
-        return np.array([at(float(r)) for r in inputs])[inverse].reshape(x.shape)
-    return mapped
+    """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors)
+    from their logits' correlation rho (`pair_correlation`)."""
+    return np.vectorize(lambda rho: pair_correlation(n, logit_rms, float(rho), backward), otypes=[float])

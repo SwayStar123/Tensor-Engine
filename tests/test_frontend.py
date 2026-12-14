@@ -38,6 +38,7 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
+from tensor_engine.primitives.norm import _labels
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.concat import _joined_axis
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -1537,9 +1538,9 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"},
                    objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
-    effective = torch.tensor(3.0, requires_grad=True)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
@@ -1547,7 +1548,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                          coherence=lambda op, x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
-    # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
+    # The map sees the effective value 2 * 3 (the module's constant times the multiplier), while its stored parameter
+    # still contributes through the multiplier.
     assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
 
 
@@ -1567,7 +1569,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
@@ -1602,16 +1604,16 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(36 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
-    effective = torch.tensor(3.0, requires_grad=True)
+        law = Norm().first_step(op, [Stat(1e-5)], (36 * expected, 0.0), sc).gradient(Stat(1.0))
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
 
@@ -2601,6 +2603,59 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
         return (torch.randn(*shape),)
 
     trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("kind", ["layer", "l2"])
+def test_a_feature_norm_after_a_permute_between_position_axes_traces(kind):
+    """x: BHWC -> Linear -> (B, H, 2, W, w) by view and permute, normalised over w: the layout has two position runs, so
+    the reduction records the executed rank."""
+    class Permuted(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.p = nn.Linear(3, 2 * width, bias=False)
+            self.ln = nn.LayerNorm(width)
+
+        def forward(self, x):
+            h = self.p(x)
+            h = h.view(*h.shape[:3], 2, self.width).permute(0, 1, 3, 2, 4)
+            return self.ln(h) if kind == "layer" else F.normalize(h, dim=-1)
+
+    def example(model):
+        return (torch.randn(4, 5, 6, 3),)
+
+    traced = trace(Permuted, example, None, {"x": "BHWC"}, axes={"width": (4, 8)}, check=True,
+                   objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    assert over.rank == 5
+    order, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "p", "f", "p", "f"] and over.executed(5) == (4,)
+    assert reduced == (entries[4],) and entries[4].dim == over.extents[0]
+
+
+@pytest.mark.parametrize("make", [lambda w: nn.BatchNorm1d(w), lambda w: nn.GroupNorm(2, w)], ids=["batch", "group"])
+def test_a_norm_after_a_channel_first_conv_reduces_its_executed_axes(make):
+    """(B, C, T) with no layout: the batch norm reduces axes (0, 2), the group norm (1, 2); the channel is axis 1."""
+    class ConvNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv1d(3, width, 3, padding=1)
+            self.norm = make(width)
+
+        def forward(self, x):
+            return self.norm(self.conv(x))
+
+    def example(model):
+        return (torch.randn(4, 3, 6),)
+
+    traced = trace(ConvNorm, example, (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    _, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "f", "p"] and over.rank == 3
+    assert over.axes == ((0, 2) if over.groups == 1 else (1, 2))
+    assert reduced == ((entries[0], entries[2]) if over.groups == 1 else (entries[1], entries[2]))
 
 
 @pytest.mark.parametrize("dim", [1, 2])
@@ -5520,6 +5575,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     n = g.dim("hidden", width=1)
     if law is not None:
         g.init_laws["W"] = law
+    if law == "const":
+        g.init_constants["W"] = 0.0 if zero_init else 0.5
     expected = None if tail is None else Tail(tail, frozenset({n}))
     assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
 

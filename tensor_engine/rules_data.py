@@ -319,7 +319,8 @@ def _ablations(derivation: Derivation):
         # a first step's, `bounds`); the margin law's beta has no vocabulary; rescaled steps, weight reads and
         # descriptors are the optimizer's executed ones, the steps the run's, the earliest layer an evaluation point
         if name in ("desiderata", "held_selection", "activation_alignments", "route_margin_exponent", "fraction_steps",
-                    "weight_reads", "transforms", "steps", "earliest"):
+                    "weight_reads", "transforms", "steps", "earliest", "mean_collisions",
+                    "hidden_diagonals"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):

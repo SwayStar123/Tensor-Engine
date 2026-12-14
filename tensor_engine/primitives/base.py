@@ -585,6 +585,12 @@ class Primitive:
             return True if self.elementwise else None
         return derived_reads(op, defn).local_along(op, dim, index)
 
+    def regroups(self, op: Op) -> tuple:
+        """(output axis, input slot, input axis): output axes whose coordinate is a function of that one input axis's
+        alone, one input entry per output entry (a row-major split of one axis).
+        Top: no axis, the hook carries no slice fact."""
+        return ()
+
     def sign_equivariant(self, op: Op) -> frozenset:
         """The dims of input 0 along which negating any set of its entries (the other coordinates fixed) negates
         exactly the output entries there and, a parameter being absent or one known value, a permutation of them
@@ -1538,7 +1544,9 @@ class Primitive:
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale."""
+        scaling, else the op's base gain) x scale; a traced constant starts as that constant (`constant_start`)."""
+        if op.param.init_law == "const":
+            return constant_start(op, shape, scale, ctx)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -1691,7 +1699,7 @@ REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")    
 
 def refresh_use_attrs(graph: Graph) -> None:
     """``coherent_members`` and each use's `Primitive.refreshed_positions` (its builder's P_eff kept in
-    ``builder_positions``) from the copy sums read coherent. No `provenance.refreshing` scope: the memos before it read
+    ``builder_positions``) from the copy sums read coherent. No `provenance.refreshing` scope: the memos before it (copy sums, absorption, `_bases`) read
     none of these attrs (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
     from . import of            # cycle: the registry imports this module
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
@@ -2003,11 +2011,15 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     from . import of
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}
+    # tensor -> its pair, once both are read: once per graph within a derive's scope (`provenance.memoized`)
+    done = provenance.once_in_scope("bases", id(graph), graph, dict)
     pending = [t]
     while pending:
         out = pending[-1]
         op = out.producer
-        if op is None:
+        if out in done:
+            plain[out], under[out] = done[pending.pop()]
+        elif op is None:
             plain[out] = _input_base(pending.pop())
             under[out] = plain[out]
         elif missing := [x for x in op.inputs if x not in plain]:
@@ -2033,6 +2045,7 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
                                                 if b is not None and b is under[x]))
                     reading = premised._replace(premises=premised.premises | rests)
             under[out] = reading
+            done[out] = plain[out], reading
     return plain[t], under[t]
 
 
@@ -2329,9 +2342,9 @@ MOVES_COORDINATES = "its output's coordinates are not its input's, which the own
 
 def init_gain(op: Op, ctx) -> float | None:
     """A constant-init parameter's stored entries at init before its parameter map: the rule's scale times its traced
-    base value (`base_std`'s override, else 1) times its multiplier; None at a zero init."""
+    base value (`start_value`) times its multiplier; None at a zero init."""
     value = ctx.init_scale(op)
-    return None if value is None else value * ctx.base_std.get(op.param.name, 1.0) * ctx.multiplier(op)
+    return None if value is None else value * start_value(op, ctx) * ctx.multiplier(op)
 
 
 def init_value(op: Op, ctx) -> float:
@@ -2500,11 +2513,20 @@ def refuse_unknown_gain(op: Op) -> None:
                                f"{unknown} at init, read as a known value")
 
 
+def start_value(op: Op, ctx) -> float:
+    """A constant-param op's entries per unit init scale: a traced constant (`Param.init_constant`, as `Traced.init_plan`
+    keeps it: unit scaling keeps only whether it is zero), a traced draw's std (`base_std`'s override), else 1."""
+    p = op.param
+    if p.init_law == "const" and (p.init_constant == 0 or not ctx.unit):
+        return p.init_constant
+    return 1.0 if ctx.unit else ctx.base_std.get(p.name, 1.0)
+
+
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale`` times its base value (`base_std`'s override, else 1),
-    or, under a traced "normal" law, `draw`n at that RMS."""
+    """A constant-param primitive's start: ones times ``scale`` times its `start_value`, or, under a traced "normal"
+    law, `draw`n at that RMS."""
     import torch
-    scale *= ctx.base_std.get(op.param.name, 1.0)
+    scale *= start_value(op, ctx)
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
@@ -2517,9 +2539,12 @@ def unit_start(op: Op) -> bool:
 
 
 def base_std(op: Op, ctx) -> float:
-    """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
-    initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""
+    """Base entry RMS of the op's parameter: a traced constant's |value| (`start_value`), an override, 1 for unit
+    scaling, else the base gain of the use it is initialised at (`Context.init_op`; a shared weight's later uses read
+    the same entries)."""
     from . import of
+    if op.param.init_law == "const":
+        return abs(start_value(op, ctx))
     first = ctx.init_op(op) if ctx.init_op is not None else op
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
@@ -2942,10 +2967,26 @@ def key_axis(t) -> bool | None:
     return found[t]
 
 
+_PAIRWISE: contextvars.ContextVar = contextvars.ContextVar("laid_out_pairwise", default=None)
+
+
 def laid_out_pairwise(t) -> bool:
     """Whether ``t`` is laid out (batch, queries, keys, ...): a contraction's output through ops keeping its key axis
     where so laid out (`Primitive.pairwise_key_inputs`), each reading it at its own positions or a selection or part
     of them, however it reads the keys (`index_map`; an integer pick or a permute changes which axis is which)."""
+    memo = _PAIRWISE.get()
+    if memo is None:        # the walk's `index_map`s ask again of tensors upstream: once each per outer call
+        token = _PAIRWISE.set(memo := {})
+        try:
+            return laid_out_pairwise(t)
+        finally:
+            _PAIRWISE.reset(token)
+    if id(t) not in memo:
+        memo[id(t)] = (t, _laid_out_pairwise(t))      # ``t`` kept alive with its id
+    return memo[id(t)][1]
+
+
+def _laid_out_pairwise(t) -> bool:
     from . import of
     seen, stack = set(), [t]
     while stack:

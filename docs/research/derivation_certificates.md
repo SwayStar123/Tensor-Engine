@@ -43,8 +43,27 @@ replay error, a missing divisor scale, a unit tensor, split forward reads, a var
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
+`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `unk` (its parameter's value is unknown at init,
+`unknown_value`), `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
+
+## Credit
+
+A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `certified_credited`).
+The credit table (`Generated/Credit.lean`, from `claims/lean_credit.py`) lists each claim whose conclusion has a side,
+the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, and `identity_under` for an
+exact claim: a one-sided claim's Lean statement proves its side without it) and its `_holds` theorems. The package
+root's build (`#check_credits`) fails unless each theorem exists, states exactly its generated statement and uses only
+the standard axioms. A claim the table lacks is undeclared. A one-sided claim backs rows of its side only (`rowSide`:
+an attained change's and a desideratum's rows bound below, the rest above). Each own condition must be, by its exact
+name, a premise of the row, stated and undecided; a per-op condition (`<c> at <op>`) is not matched, since a row's
+premises span ops. A rule reading no claim carries rests on its stated premise (`restsOn`, `floorPremised`). The
+family is `credit <claim>`: `cert-whatif` accepts it per claim, and `tools/cert_whatif.py` ranks the claims by the
+coefficients their credit unblocks.
+
+Trusted, not checked by Lean: each claim's side (`Claim.bounds`, or the totality verdicts `credit.TOTAL`) and own
+conditions, `rowSide`, and that a row's claims list holds every claim its check relies on. Claims read outside the
+LP's rows (divisor scales, attainment witnesses, regime reads) are not gated.
 
 ## Desiderata
 
@@ -110,7 +129,7 @@ unstated or decided claim premises fail where needed. Even an exact claim needs 
 role in `Generated.readings`; an unchecked structural condition cannot witness a role. Direct returns need an attained
 `passthrough` row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain
 its input's scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or
-a parameter without a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected
+a parameter without a `sigma` variable (unless it is added at zero init: `passes`) needs `attained divisors at <output>`. Divisor premises, including the selected
 attainment witnesses' premises, are reported for every certified coefficient in the solve.
 For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
@@ -175,10 +194,23 @@ Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leav
 trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
 Independence and init coherence follow feedback except across a change of copy. Ill-formed streams (including
 overlapping blocks) disable both decisions for the entire graph.
-An op read CLT sums only over parameter-paired coordinates of a fresh draw (`Proofs/Core/Coherence.lean`,
-`decide_sound`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
+An op read CLT sums only over parameter-paired coordinates of a fresh draw, or over coordinates an input is sliced
+along by a draw its other inputs do not read (`Proofs/Core/Coherence.lean`, `decide_sound`; `Proofs/Core/Slices.lean`:
+a slice fact is a parameter use's own axis or an odd input slot's carried one, `facts_sound`, `slicedSum_sound`; the second-moment step is `Proofs/Core/Orthogonal.lean`; the odd
+slots, carries and summed coordinates are trusted). A fact flips a class of coordinates of fixed size: rope's pairs
+(2) flip together, so the scores are a sum of orthogonal pairs, each at most twice its terms' second moments; such a
+sum is read CLT from above only (`slicedSum true` reads both sides: a pair may cancel inside, so no lower witness rests on it,
+`Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
+and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum of pairwise uncorrelated addends (all
+but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
+largest term (`Cert.exactOf`; an added zero-init parameter, the trusted `passes` field, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
+choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
+effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
+the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
+(`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
-`random forward independence` and `vanishing Z-dot` (`restsOn_iff`). A zero is an exactly zero output
+`random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one, values a map of a fresh draw neither the weights nor the map's input read) has its values' scale from above by convexity, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where the map's input is a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
@@ -193,7 +225,7 @@ its output gradient back to the input. A decided choice needs all possible branc
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);
-`parameterize` is not certified; credit does not follow certification yet.
+`parameterize` is not certified.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
 new pins are justified. The duals are untrusted, checked like any.

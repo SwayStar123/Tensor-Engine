@@ -53,6 +53,7 @@ from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
+from tensor_engine.softmax_mehler import BACKWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.use_kernels import Uses
 from tensor_engine.torch_bridge import _stored_update_config
@@ -94,6 +95,13 @@ def _parameter(g, x, name, shared, *out):
     return g._param(name, out or (g.dims["d"],), (g.dims["d"],), shared=shared)
 
 
+def _traced_constant(g, x, value):
+    g.init_laws["V"] = "const"
+    if value is not None:
+        g.init_constants["V"] = value
+    return g._param("V", (g.dims["d"],), (g.dims["d"],))
+
+
 def _lookup(g, x, ball):
     y = g.linear(g.input("ids", g.dim("vocab", base_size=8)), g.dim("e", base_size=4), "E")
     g.limit_columns(y, NormBall(1.0))
@@ -132,8 +140,9 @@ GRAPH = {
     "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
     "tensor_engine.graph:Graph._op": Plant(lambda: _after_reduction(True), lambda: _after_reduction(False),
                                            raises=DerivationError),
-    "tensor_engine.graph:Graph._param": _graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)),
-                                                                              ("W", False)]),
+    "tensor_engine.graph:Graph._param": (
+        *_graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)), ("W", False)]),
+        *_graph_guard(_traced_constant, (1.0,), [(None,)])),
     "tensor_engine.graph:Graph._parameter_uses": _graph_guard(_uses, ("W",), [(None,)]),
     "tensor_engine.graph:Graph._same": _graph_guard(
         lambda g, x, same: g._same(x, g.input("y", g.dims["d"] if same else g.dim("e"))), (True,), [(False,)]),
@@ -380,6 +389,16 @@ def _mlp(fault: str | None = None, objective: Objective = CROSS_ENTROPY) -> Grap
     return g
 
 
+def _square(constant: bool) -> Graph:
+    """x -> W_in -> W (width x width, a traced constant init if ``constant``) -> W_out."""
+    g = Graph()
+    if constant:
+        g.init_laws["W"], g.init_constants["W"] = "const", 1.0
+    fixed, d, out = g.dim("in", base_size=2), g.dim("d", width=1, base_size=2), g.dim("out", base_size=2)
+    g.loss(g.linear(g.linear(g.linear(g.input("x", fixed, encoding="dense"), d, "W_in"), d, "W"), out, "W_out"))
+    return g
+
+
 def _mapped(fault: str | None = None) -> Graph:
     """A dense chain whose parameter reads go through a `ParameterMap`: valid, on a grown matrix, merging storage axes,
     or dropping a growing storage axis (`tests.test_tp_review_regressions`)."""
@@ -497,6 +516,8 @@ LIMIT = {
     "tensor_engine.tp.program:LimitModel.__init__": (
         Plant(lambda: LimitModel(_balled(), None, {}, None, {}), lambda: _limit(_mlp()), raises=LimitRefusal),
         Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError)),
+    "tensor_engine.tp.program:LimitModel._init": Plant(lambda: _limit(_square(True)), lambda: _limit(_square(False)),
+                                                       raises=LimitRefusal),
     "tensor_engine.tp.program:LimitModel.forward": (
         *_keyed(_forward, [{"fault": "grows"}], LimitRefusal),
         *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}])),
@@ -930,6 +951,8 @@ PRIMITIVE = {
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),
+    "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
+        MehlerSeries, (2, 0.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),

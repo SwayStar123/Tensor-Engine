@@ -1,29 +1,35 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Box
+import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lag
 import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
+import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
-import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorSound
+import TensorEngine.Proofs.Core.NetsorTrainGauge
+import TensorEngine.Proofs.Core.Orthogonal
+import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
+import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
-import TensorEngine.Proofs.Core.Verdict
 
 #print axioms TensorEngine.Core.Lag.check_sound
 #print axioms TensorEngine.Core.Lag.energy_eq
@@ -39,6 +45,15 @@ end TensorEngine.Core
 #print axioms TensorEngine.Core.Lineage.Example.inhabited
 #print axioms TensorEngine.Core.Lineage.Example.fixed_inhabited
 
+namespace TensorEngine.Orthogonal
+
+#print axioms cross_moment
+#print axioms sum_second_moment
+#print axioms blocks_orthogonal
+#print axioms block_second_moment
+#print axioms convex_gram_lower
+
+end TensorEngine.Orthogonal
 namespace TensorEngine.Core.Box
 
 #print axioms corner_sound
@@ -164,6 +179,8 @@ end TensorEngine.Core.Time
 namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
+#print axioms discharged_iff
+#print axioms restsOn_limit
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -194,21 +211,73 @@ namespace TensorEngine.Core.Dependence
 
 end TensorEngine.Core.Dependence
 
+namespace TensorEngine.Core.Product
+
+#print axioms producers_iff
+#print axioms common_reads_no_one_sided
+#print axioms decide_sound
+
+end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms Prog.rows_converge
+#print axioms train_sound
+#print axioms train_out_sound
+#print axioms Prog.delta_spec
+#print axioms train_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
+#print axioms Prog.lower_gain
+#print axioms Prog.ev_gain
+#print axioms limitOps_sound
+#print axioms limitOps_gauge
+#print axioms compile_shaped
+#print axioms compile_gauge
+#print axioms Prog.delta_gauge
+#print axioms Prog.sgd_gauge
+#print axioms Prog.sgd_val
+#print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Coherence
 
 #print axioms decide_sound
+#print axioms exact_sound
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Core.Overlap
+
+#print axioms producerOf_sound
+#print axioms behind_sound
+#print axioms lookupGram_spec
+#print axioms source_sound
+#print axioms lookupAt_sound
+#print axioms mapM_some
+#print axioms lookupsAt_sound
+#print axioms maxCollision_spec
+#print axioms gram_sound
+#print axioms tied_spec
+#print axioms shared_sound
+#print axioms decide_sound
+#print axioms pairShared_sound
+#print axioms grams_sound
+#print axioms lookupBuilt_sound
+#print axioms averageAt_sound
+#print axioms averages_sound
+
+end TensorEngine.Core.Overlap
+
+namespace TensorEngine.Core.Slices
+
+#print axioms facts_sound
+#print axioms slicedSum_sound
+#print axioms uncorrelated_sound
+
+end TensorEngine.Core.Slices
 
 namespace TensorEngine.Rules
 
@@ -226,6 +295,8 @@ end TensorEngine.Core.Gradient
 namespace TensorEngine.Core.Lookup
 
 #print axioms selects_iff
+#print axioms sign_update_onehot
+#print axioms sign_update_onehot_abs
 
 end TensorEngine.Core.Lookup
 
@@ -333,6 +404,8 @@ namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
 #print axioms expectRat_sound
+#print axioms Nest.integrate_sound
+#print axioms Nest.translated_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none
@@ -356,6 +429,18 @@ namespace TensorEngine.Core.Term
 #print axioms localAlong_true
 
 end TensorEngine.Core.Term
+
+namespace TensorEngine.Core.Mehler
+
+#print axioms sound
+
+end TensorEngine.Core.Mehler
+
+namespace TensorEngine.Core.HermiteGauss
+
+#print axioms correlation_mem_enclosure
+
+end TensorEngine.Core.HermiteGauss
 
 namespace TensorEngine.Core.Moment
 
@@ -381,3 +466,29 @@ namespace TensorEngine.Core.Exclusion
 #print axioms remaining_true
 
 end TensorEngine.Core.Exclusion
+namespace TensorEngine.Rules
+
+#print axioms branchesAgree_eval
+#print axioms branchesAgree_pure
+#print axioms averaged_read
+#print axioms averagedPremised_entry
+
+end TensorEngine.Rules
+
+namespace TensorEngine.Core.Cert
+
+#print axioms averagePremised_stated
+#print axioms choices_complete
+#print axioms rowCheck_implied
+#print axioms lazyEntries_covered
+#print axioms imposed
+#print axioms imposed_holds
+#print axioms certified_maximal
+
+end TensorEngine.Core.Cert
+namespace TensorEngine.Core.SolverData
+
+#print axioms accepts_sound
+#print axioms answer_sound
+
+end TensorEngine.Core.SolverData

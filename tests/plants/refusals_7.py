@@ -52,6 +52,7 @@ from tests.first_step_mhc_cases import BASE as MHC_BASE
 from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
+from tests.step_constants_cases import TWO_HEADS_BASE, two_heads
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
@@ -234,14 +235,19 @@ def _spectra(nonfinite: bool):
         return V.measure_spectra(M.mlp(), ADAM, MLP_BASE, {}, batch=4, seq=4)
 
 
-def _first_step(zero: bool):
+def _first_step(fault=None):
+    """A readout group's first step; ``fault``: "zero" at a zeroed loss gradient, "two" over two loss inputs."""
     real = V._record_pass
 
     def zeroed(*args, **kwargs):
-        logits, rec, t_out = real(*args, **kwargs)
-        rec[t_out.name][0].grad.zero_()
-        return logits, rec, t_out
-    with mock.patch.object(V, "_record_pass", zeroed) if zero else contextlib.nullcontext():
+        outputs, rec, targets = real(*args, **kwargs)
+        (t,) = targets
+        rec[t.name][0].grad.zero_()
+        return outputs, rec, targets
+    if fault == "two":
+        return V.measure_first_step(two_heads(True), ADAM, TWO_HEADS_BASE, {}, batch=2, seq=2,
+                                    groups={"all": ["head_a"]})
+    with mock.patch.object(V, "_record_pass", zeroed) if fault == "zero" else contextlib.nullcontext():
         return V.measure_first_step(M.mlp(), ADAM, MLP_BASE, {}, batch=2, seq=2, groups={"all": ["W_out"]})
 
 
@@ -288,7 +294,7 @@ VALIDATE = {
     "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
                                                               raises=RuntimeError),
     "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
-    "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,)], U),
+    "tensor_engine.validate:measure_first_step": guards(_first_step, (), [("zero",), ("two",)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
 }

@@ -12,7 +12,9 @@ private def sameFields (a b : Protocol.Fields) : Bool :=
 
 private def sameOp (g h : GOp) : Bool :=
   let fixed := fun (o : GOp) =>
-    { o with fields := [], budget := [], factor := o.factor.map (fun (x : Option Exp) => x.map fun _ => []) }
+    { o with fields := [], budget := [], factor := o.factor.map (fun (x : Option Exp) => x.map fun _ => []),
+             overlap := { o.overlap with collision := o.overlap.collision.map (fun _ => []),
+                                         sizes := o.overlap.sizes.map (fun _ => []) } }
   fixed g == fixed h && sameFields g.fields h.fields
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
@@ -86,6 +88,8 @@ def Solved.lines (s : Solved) (covered : List String)
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
   let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
   let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
+  let limit := (c.ops.zip c.limit).filterMap fun (g, b) => if b then some g.out else none
+  let limitLine := if limit.isEmpty then s!"limit - {Protocol.pctEncode c.limitWhy}" else s!"limit {encode limit}"
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"
   let steps := s.steps.zipIdx.flatMap fun ((target, error), k) =>
@@ -102,6 +106,6 @@ def Solved.lines (s : Solved) (covered : List String)
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
     c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
-    s!"indep {encode indep}" :: s!"covered {encode covered}" :: rejected ++ steps ++ pins
+    s!"indep {encode indep}" :: limitLine :: s!"covered {encode covered}" :: rejected ++ steps ++ pins
 
 end TensorEngine.Core.Cert

@@ -10,8 +10,9 @@ import numpy as np
 
 from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, COMMON_PART_POSITIONS,
-                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
-                           TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+                           GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE,
+                           SPAN_RANK_POSITIONS, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS,
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -246,7 +247,8 @@ def spatial(op, ctx) -> dict:
 
 def _convolve(op, x, w, ctx):
     from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
-    return torch_ops.convolution(x, w, ctx.factor(op), **spatial(op, ctx))
+    attrs = spatial(op, ctx)
+    return torch_ops.convolution(x, w, ctx.factor(op), **attrs)
 
 
 def _matmul(op, x, w, ctx):
@@ -308,8 +310,9 @@ class MatrixUse(Primitive):
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
-        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if limit_square(op.param) else ()), ()) if drawn(op.param) else (
+            (), (UNDRAWN_INIT_READING,))
+        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
         return self.assumes + forward + undrawn + update + rows
 
     def certificates(self, op):
@@ -866,6 +869,10 @@ class Linear(BaseValue, InitRows, MatrixUse):
                                    orthogonal_rows)
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
+            if g.coupled is not None and g.coupled.input is op.inputs[0]:
+                mixed = replace(mixed, coupled=g.coupled.passed())
+            mixed = replace(mixed, population=g.population.passed(op.inputs[0], factor * sigma, fan_in)
+                            if fresh and g.population is not None and g.population.tensor is op.output else None)
             if g.profile is None:
                 return (mixed,)
             # the same sum per prefix coordinate: its outputs' mean profile, alike over the contracted inputs
@@ -881,9 +888,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
                     raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "
                                                                    "its input")
                 g = scaled(g, math.sqrt(g.coupled.energy))
-            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
+            k = factor * ctx.multiplier(op)
+            return GradientLaw(rows, columns, k, g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
-                               sc.coherence(op, x, g, None if selects else fan_in))
+                               sc.coherence(op, x, g, None if selects else fan_in),
+                               mean_sd=self._population(op, g, x, sc, k * factor * sigma, uses, fan_in, fresh),
+                               low_rank=not selects)
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
         # carries (not summed) keep their correlation, not derived here
         carried = len(op.inputs[0].dims) > len(summed_side(op))
@@ -898,6 +908,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
         # an output row is at an atom only where its whole input row is (at 0 if theirs are): mass^fan_in of
         # independent entries
         growing = any(d.size.powers for d in summed_side(op))
+        # a fresh Gaussian map of the whole input: the covariance's moments, the Jacobian's (Wishart)
+        fresh = not selects and not carried and independent
+        covariance = None
+        if fresh and x.covariance is not None:
+            a, b = x.covariance
+            covariance = (a + 2 * b / rows, a / rows + (1 + 1 / rows) * b)
         per_use = not fixed and not growing and varies(x)
         atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
                  if a is not None]
@@ -906,7 +922,25 @@ class Linear(BaseValue, InitRows, MatrixUse):
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         gaussian_source=independent and growing and not scaled_rows,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None, atom=None, row_atom=row_atom)
+                        gated=True if per_use else None, atom=None, row_atom=row_atom, covariance=covariance)
+
+    def _population(self, op, g, x, sc, scale: float, uses: float, fan_in: int, fresh: bool) -> float:
+        """The spread per entry of the gradient's target mean summed coherently over its K ``uses`` (`Population`):
+        y = W x with E dL/dy = s A y / R (R the loss's rows) gives k s / R A W S per use (S: x's covariance), of energy
+        K (K - 1) (k s / R)^2 std^2 E tr A^2 E tr S^2 over W (``scale`` = k std). 0 where not derived (correlated uses,
+        no `Population` or `Stat.covariance`)."""
+        from ..assumptions import TARGET_MEAN_COHERENCE
+        pop = g.population
+        if (not fresh or pop is None or pop.tensor is not op.output or x.covariance is None or x.rho or x.rho_across
+                or g.profile is not None):
+            return 0.0
+        rows = sc.ctx.numel(op.param.out_dims)
+        trace_s = x.covariance[1] * (fan_in * x.rms ** 2) ** 2
+        slope = scale * pop.slope
+        energy = uses * (uses - 1) * slope ** 2 * pop.trace * trace_s
+        if energy:
+            sc.state(TARGET_MEAN_COHERENCE)
+        return math.sqrt(energy / (rows * fan_in))
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs
@@ -921,6 +955,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
+
+
+def limit_square(p) -> bool:
+    """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
+    matrix (its fan-in and fan-out one and the same dim)."""
+    return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
 def _gain(op) -> float | None:

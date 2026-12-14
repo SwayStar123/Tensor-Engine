@@ -44,11 +44,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Mamba-2 (blind case g-mamba, Adam): `in_bc.weight`, `conv_bc.bias` ε ship L^-1, correct L^-1 n^-1/2;
         `conv_bc.weight` ships L^-1, correct L^-1 n^-1 (blind referees; the copy sum is decided CLT at init,
         6f4ec5b8d). The causal conv's `[..., :T]` crop must be derived to pass a gradient at every length.
+      - A norm after one metadata-only `unsqueeze`: the frontend leaves the tensor's physical layout stale (rank 3 on a
+        rank-4 tensor) and norm labelling reads the extra axis as part of the one position run; recording it needs a
+        layout on the unsqueezed value without a graph op (`Reduction.rank` is the recorded rank).
       - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
       - Copy-recurrence energy witness (residual, hyper_residual `keeps_energy`): dropped from train 2 under O38, to come
         back as a Defn-derived rule.
+      - Tied A·(B·Bᵀ)·Aᵀ with a +1 offset (`tests/test_tp_transpose_reuse.py`, red since c7b12f13): A ships init
+        n^-1, correct n^-1/2 (width-flat Monte Carlo). `linear` has no `own_gains`, so A's own row through Bt
+        falls back to the coherent upper bound n·σ; its true size is n·σ² (c7b12f13's Z-dot mean f·s²·h).
+        Without the offset, B ships n^-3/4 (correct n^-1/2, unconfirmed).
+      - sigmoid / silu / tanh kernel at input RMS 1e-4, and sigmoid at RMS 0.51, rho 0.9996 (`tests/test_min_width.py`,
+        red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
+        `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
+        constants; the certified moment must resolve them, or the test restates its accuracy claim.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -89,29 +100,32 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
     premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
     `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
-    `mehler_tail` is Python; credit as certificate facts.
+    the Mehler tail bound is a certified core op (`Mehler.sound`); the Mehler status is in (h) below.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 9 of 355 (`tools/cert_whatif.py --strict`).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
+  claim a certified row reads Lean-credited (O33).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
-  Remaining decisions: init coherence beyond parameter-side sums
-  (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
+  attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
+  several draws, the norm of an add), a contraction's share in an
+  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
-  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
-  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
-  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
+  A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
+  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. A claim read
+  with arguments (attend's `mul_delta`) has no role yet, so those replays are refused.
+  The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
+  Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
-- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
-  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
-  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
-  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
+- The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
+  row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
@@ -157,28 +171,65 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
-  - **O33 Credit follows certification (scan 2026-12-13).** No Lean proof feeds `Core/Cert`: rows check premises are
-    stated, never that the claim is proved; 187 claims read, 50 credited. A row requires its claim's Lean credit;
-    the 137 demoted read claims become targets.
+  - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
+    Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
+    carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
+    names); retire `credit.BRIDGES` / `Rule.verification`'s separate "conditional" kind for the core's verdict. No
+    credit target is left (`tools/cert_whatif.py`). `propagation_split`'s reading rests on two things no row checks:
+    its share (`provenance.derive_propagation`, uncertified) and E ms(z) where Lean bounds it on the operator-norm
+    event plus that event's tail.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
-    `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); not yet
-    called by the engine. Next: emit `law`/`square` op fields, the checker's step-0 forward discharge (relu-homogeneous
-    chains; readout n^-1/2 and `gs=training` backward reads stay out), proof cleanups the review left (`Std.Do`, one
-    forward outcome relation, W-free `InvB`).
+    `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); the
+    checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
+    "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
+    `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
+    momentum- and decay-free SGD); pivots of the trained tape; relu `NoKink` at steps >= 1; the engine call site
+    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (n^-1/2 and `gs=training` reads stay out), proof cleanups the
+    review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
-    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
+    chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
+    chi^2 log-coordinate identities uncredited, sinkhorn, key_share, lag_enclosure. The Mehler tail bound is a certified
+    core op (`Mehler.sound`); the Mehler status is in (h) below.
+    Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
+    executed; each refusal reached past the earlier ones in a scratch probe):
+    (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
+        a_j = phi(alpha z_j) of the norm's backward moments. Out of reach: the gate law (phi, its slope bound, z's
+        Gaussian law from a fresh map) is not carried to the norm (`Stat.gated` is a flag), nor a per-use bound
+        kappa = max_j |u_j| / |x| on the streams' deviation after block 0 (only second moments are). P480 (refereed):
+        the at-mean error is <= 2.9e-7 at copies, alpha <= 0.05; near copies need kappa.
+    (b) Indexer cross-entropy over masked keys (`keymask_1`, `keymask_4`): the per-row power sums E sum p^j (j = 2..4)
+        of a softmax over n_t keys of scores sum_h w_th ReLU(q_th . k_s / sqrt m). Out of reach: the row-conditional
+        score law (shared w_t, q_t; key inputs' cosines from token collisions, rho > 0) is not carried. P481 (refereed):
+        exact at rho = 0 under a projection model by a 6-d quadrature; two-row correlations only bounded
+        (Cauchy-Schwarz); rho > 0 by simulation only; nested lengths' sign at rho = 0 open. The pair-values `mix`
+        behind it refuses as well (weights shared over the keys).
+    (c) Compressor pool on the gated norm's output (`enc.0.attn.body` pool): the softmax-pooled shared-Gram moments of
+        a source that is a normalised mix of token-embedding streams with correlated positions. Out of reach: P476
+        covers i.i.d. Gaussian sources through fresh Gaussian maps and uncorrelated outputs only.
+    (d) `c_norm` (RMS over a fixed 16 features of the pool's output): the statistic's law over a fixed-size group of
+        gated rows (Theta(1) Jensen gap). Out of reach: no law of the pool's output rows.
+    (e) By inspection, not yet reached: the CSA attention's top-k key mask (`keymask` refuses top-k: the selected keys'
+        law given the indexer's scores).
+    (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
-  - **O37 Verification scales with the change.** Suite 17.6k -> 96.3k test-seconds in six weeks (+11% tests); ~720
-    master re-merges vs 174 landed in 3.5 days; whole-engine stamps (seed designs, quad table, derive cache) stale on
-    every merge; `Generated/` rewritten in 68 commits since 12-01. Change-based test selection, per-input stamps, a
-    serialised landing tool.
+  - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
+    files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
+    recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects
+    every test); `Generated/` stays committed (the verified core compiles three of its files; every commit since
+    12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
-  - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
-    derivation; 55 numbered RuleCheck batch files (8.1k) by one rulelang soundness proof.
+  - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
+    TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
+    `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through
+    `GenFwdHyp` (`LangReads`/`LangAct`); the rest of the 55 batches needs, in the language proof: `Reads` for the
+    remaining Expr forms, an emit-aware delta lifting, `GenBwdHyp`, `GenParamHyp`, lower/two-sided readings, the grown
+    part (frees `FwdHypPrim.linearInit`) and a canonical reading. Links and Concrete networks are not sweeps.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
@@ -313,9 +364,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
-    E tr(JCJC) certified by P471 + P475, implemented at 4e00843; the value / output readings need E pᵀCp, W_in
-    mixed-level Gram moments: P476). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
+    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
+    with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
+    where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
+    series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
+    way past), ρ near 1 at RMS ≥ 2. The pool's shared-Gram stream at logit RMS > 0 is certified
+    (`gram_softmax`: P476's reduction, P475's certificate; m ≤ 16, chain widths 4..64, ≤ 3 widths, RMS ≤ 4); open:
+    the overlap's two channel halves (C4); the loss gradient's target mean through activations and the pool (needs
+    the input covariance's second moment there; lerp's and sink_softmax's `population_gradient` still read the
+    isotropic sigma_J^2 linearisation, not `Population`; findings 2026-12-13); W_z's coupled gradient's entry kurtosis
+    (6.0-6.7: about 10 points of Adam's W_z 1.09-1.14; the rest open, inside an inherited 12 % allowance). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
     T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; copied streams' column defect is an absolute bound read as a zero step under
     sub-damping degree ≥ 1 (`sinkhorn_defect`, refereed). Open: other n, larger RMS, both procedures' accept decisions
     in the verified core (`sinkhorn_defect` is Python arb). Open: score RMS > 48, softmax correlations outside the
@@ -333,11 +391,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
     conditional expectation given the common draw is derived. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
-    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the
-    Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
-    (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
-    degree 20 is the core's limit).
+    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); univariate Mehler /
+    Parseval / Stein proved (`correlation_mem_enclosure`); premises: the M_j and He_k programs denote their
+    quantities, each activation's program is C^j with polynomially bounded derivatives; cited: bounded_decay's M_1
+    (derivative kink) and the softmax rows' multivariate Mehler / Parseval; `act_corr` refuses where
+    `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the Mehler tails read the Parseval totals
+    M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid (r = 2) certify their derivative maps at
+    rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide: degree 20 is the core's limit).
+    (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
+    negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
+    (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments: 1.32x high at V = 64, K = 8
+    (findings 2026-12-13 'A row-count reading of the readout's sign gain waits on Linear's population part'). The
+    row-count reading is on branch `cl-onehot-rows`; it moves norm_stack_vocab4's pinned head miss 0.665 -> 0.396, so it
+    waits on a Linear population part beyond Gaussian chains (`Population`).
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
@@ -419,8 +485,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
     retires `upstream floored rows above eps`; (c) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
-    own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
-    placing locations from them (findings 2026-12-01).
+    own and a unit gauge the CLT gain: make the base values read the recorded init `GraphModel` executes before placing
+    locations from them (findings 2026-12-01). Every executor starts a traced constant as that constant since 2026-12-14
+    (`Param.init_constant`; it had run V4.1's 0.01 gate gains at 1, a constant bias as a draw); a kept module table
+    ("rescaled") still runs as a draw at the base gain.
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
@@ -445,11 +513,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
     `claims.core.regimes_read`). Extra premises are sound, a missing one a bug. Known over-carries (sound, imprecise;
     `tests/test_primitives.py` `OVER_CARRIES`, which fails when one goes):
+    - kink flag: no init law crosses a zero-init summand (position table), so `onset._singular_kinks` states
+      `INIT_KINK_DENSITY` on every param.
     - eps edge: a step sized by eps alone reads its gradient's premises; only a shrinking change, a Θ claim's lower
       side. The attention and contraction gradient regimes reach the value path and the parameters after attention.
     - change-row crossing: a rule reads every premise on a change row it crosses, its own term's or not (V reads R's
       tested-use premise). Next: change rules log their regimes per operand term.
     - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
+    - gradient-row logs (b242e7f327): at training scale `rests_on` lets each gradient row read its consumers' input
+      changes, so a regime logged on a carrier's gradient row reaches every parameter whose gradient or change reads
+      that carrier's step (readouts, parallel branches). Whether those reads depend on it at leading order is not
+      derived: sound, possibly imprecise.
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
       contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
       norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.
@@ -822,22 +896,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,337 s, 6,761 s without the
-  memory budget (9,583 s before the grouped-softmax carrier; 8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
-  run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
-  high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
-  and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 8,605 s, 6,761 s without the
+  memory budget (9,337 s before; the memory-bound tail swings by a few hundred s on small row changes; the 2026-12-12
+  run stopped at 1 h with 13 % of items done). The gap was retained memory: a worker keeps its units' leftovers (~1 GiB
+  each by the end), so the high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only
+  fit once others shut down. `Budgeted` now shuts down a worker whose leftover alone blocks the head of the queue
+  (never the last one). Replacing it by a fresh worker ran no unit on the clones (the room went to the others during
+  their collection) and cost 295 s; backfilling behind a blocked unit was inside the row noise; an order by increase,
+  by increase x seconds or above a fair share only moved the tail. The rest is the wide units' memory-time at the end.
+  Units whose item count
   changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
   unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
   readers' rows now lack). Grouped-softmax conformance rows: master's times x the paired 1-thread ratio (0.46-0.48)
-  of a carried build's canonical graphs (`validate._Carrier`). Units above 1,200 s and what dominates each (cProfile,
-  loaded box): feature_softmax (#602's LP split); claims_positivity (rule evaluation; fixture `distinct_ops` resolves
-  default assumptions per op key, ~60 % of its fixtures); conformance_coverage (the SOAP planted-rank test, two full
-  width conformance runs, 47 %); routing (solve rule deltas; one 430 s router-exponent test); disk_cache (four
-  determinism tests rebuild the rulecheck corpus 2+ times and replay its 1.2M calls); replica refuted-premise
-  (`base._bases` re-walks the upstream graph per call, ~200k calls, 42 %); `test_damped[1/3]` (the null simulated:
-  a conformance run per damped family and seed set).
+  of a carried build's canonical graphs (`validate._Carrier`). Rows above 1,200 s measured again (serial, loaded
+  4-core box, 2026-12-13): feature_softmax 56 s, conformance_coverage 781 s, routing 859 s (no 430 s test): their
+  rows are interim estimates, refreshed by the next reference run. Fixed: claims_positivity (`resolve_assumptions`
+  re-read init provenance per check, 1,081 -> 917 s), replica refuted-premise (`_bases` memoised in the provenance
+  scope, DeepSeek 2,968 -> 1,099 s). `test_damped[1/3]` stays: it calibrates the finite-size allowance on engine
+  runs, which has no closed-form null.
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.

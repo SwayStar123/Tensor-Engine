@@ -5,7 +5,7 @@
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `zero`, `mapped` and `split` are Python analyses it trusts.
+   the op lines' `reads`, `budget`, `unit`, `zero`, `passes`, `mapped` and `split` are Python analyses it trusts.
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
    `certified_maximal` also compares against points satisfying the recipe at arbitrary capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
@@ -75,7 +75,8 @@ def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : �
 /-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
   ∃ t, r.tensor g = some t ∧
-    ((∃ x ps row, regimeExact c (exacts c) rp r t = .ok (some (x, ps)) ∧ nondegenerateRow c r x = some row ∧
+    ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
+        nondegenerateRow c r x = some row ∧
         row ∈ rows ∧ ∀ p ∈ ps, p ∈ solvePremises c rs) ∨
       (regimeExact c (exacts c) rp r t = .ok none ∧
         ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
@@ -88,21 +89,22 @@ def Nondegenerate (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
       ∀ r ∈ rp.regimes, RegimeMember c rs rows g rp r
 
 /-- A failed member cannot pass, even with no alternatives. An empty choice set is legitimate
-    only for an op with no change: no own terms and no dropped, inherited or carried change. -/
+    only for an op with no change: no own terms and no dropped, inherited or carried change.
+    The op has one `Lazy` per exact-scale choice: some one uncovered (with the premise), or every one's rows imposed. -/
 def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GOp) : Prop :=
   failedHere c g = false ∧
   match lazyOf c rs (exacts c) j g with
   | .error _ => Named c rs (nonLazyPremise g)
-  | .ok l => (uncovered c rs g l ≠ none ∧ Named c rs (nonLazyPremise g)) ∨
-    ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧
-      ((alts = [] ∧ l.own = [] ∧ noChange c rs j g l = .ok ()) ∨
+  | .ok ls => ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
+    ∀ l ∈ ls, ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧
+      ((alts = [] ∧ l.own = [] ∧ (l.reruns.any (·.dropped) ∨ noChange c rs j g l = .ok ())) ∨
         ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
 
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
     ∀ j g, c.ops[j]? = some g → g.stream.isNone = true →
     (c.whatIf = [] → LazyMember c rs rows j g) ∧
-    ∀ l, lazyOf c rs (exacts c) j g = .ok l → uncovered c rs g l = none →
+    ∀ ls, lazyOf c rs (exacts c) j g = .ok ls → (∀ l ∈ ls, uncovered c rs g l = none) → ∀ l ∈ ls,
       ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows
 
 /-- No missing families in the strict check. A what-if can bypass only the families it accepts. -/
@@ -165,6 +167,27 @@ private theorem fallback_error {c : Cert} {rs : List Replay} {name : String} {e 
   · obtain ⟨_, _, he, _⟩ := hi _ (List.mem_singleton_self _)
     cases he
 
+private theorem foldl_pick_aux {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (v : Exp → α) :
+    ∀ (xs : List Exp) (m : Exp), xs.foldl (fun m x => if v m < v x then x else m) m = m ∨
+      xs.foldl (fun m x => if v m < v x then x else m) m ∈ xs
+  | [], m => Or.inl rfl
+  | x :: xs, m => by
+    simp only [List.foldl_cons]
+    rcases foldl_pick_aux v xs (if v m < v x then x else m) with h | h
+    · rw [h]
+      by_cases hlt : v m < v x <;> simp [hlt]
+    · exact Or.inr (List.mem_cons_of_mem _ h)
+
+/-- The checker's pick of the largest form of a nonempty list lies in it. -/
+private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (v : Exp → α) {xs : List Exp}
+    (hxs : xs ≠ []) : xs.foldl (fun m x => if v m < v x then x else m) (xs.headD Exp.one) ∈ xs := by
+  cases xs with
+  | nil => exact absurd rfl hxs
+  | cons a xs =>
+    rcases foldl_pick_aux v (a :: xs) a with h | h
+    · simpa only [List.headD_cons, h] using List.mem_cons_self ..
+    · exact h
+
 private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
     {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs)) g rp r ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : RegimeMember c rs rows g rp r := by
@@ -178,12 +201,14 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
     split at hm
     · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
       cases he
-    · rename_i x ps hex
+    · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
+      cases he
+    · rename_i xs ps hne hex
       split at hm
       · rename_i row hr
         obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
-        refine Or.inl ⟨x, ps, row, hex, hr, hrow, fun p hp => ?_⟩
+        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp => ?_⟩
         unfold solvePremises
         exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
           (List.mem_flatMap.mpr ⟨_, hm, hp⟩)))
@@ -273,9 +298,35 @@ private theorem complete_choice {c : Cert} {g : GOp} {why : Option Rejection}
         cases he
         exact hmem
 
-private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {l : Lazy}
-    (h : lazyOf c rs (exacts c) j g = .ok l) :
-    failedHere c g = false ∧ (l.own = [] → noChange c rs j g l = .ok ()) := by
+private theorem loop_noChange {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} :
+    ∀ ls : List Lazy, (forIn ls PUnit.unit fun l _ => if (l.own.isEmpty && !l.reruns.any (·.dropped)) = true then
+          match noChange c rs j g l with
+          | Except.error err => Except.error err
+          | Except.ok _ => (pure (ForInStep.yield PUnit.unit) : Checked (ForInStep PUnit))
+        else pure (ForInStep.yield PUnit.unit)) = .ok v →
+      ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok ()
+  | [] => fun _ l hl => absurd hl List.not_mem_nil
+  | a :: ls => fun h l hl ho => by
+    simp only [List.forIn_cons] at h
+    by_cases ha : (a.own.isEmpty && !a.reruns.any (·.dropped)) = true
+    · simp only [ha, ite_true] at h
+      cases hn : noChange c rs j g a with
+      | error e => simp [hn, bind, Except.bind] at h
+      | ok u =>
+        simp only [hn, pure, Except.pure] at h
+        rcases List.mem_cons.mp hl with rfl | hl
+        · exact hn
+        · exact loop_noChange ls h l hl ho
+    · simp only [ha, ite_false, pure, Except.pure] at h
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact absurd ho ha
+      · exact loop_noChange ls h l hl ho
+
+/-- Every `Lazy` the op yields is checked: each with no own change and no dropped part has no change at all. -/
+private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {ls : List Lazy}
+    (h : lazyOf c rs (exacts c) j g = .ok ls) :
+    failedHere c g = false ∧
+      ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok () := by
   cases hf : failedHere c g with
   | true => simp [lazyOf, hf, throw, bind, Except.bind] at h
   | false =>
@@ -283,14 +334,12 @@ private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {
     cases hd : lazyData c rs (exacts c) j g with
     | error => simp [lazyOf, hf, hd, bind, Except.bind] at h
     | ok data =>
-      by_cases ho : data.own = []
-      · cases hc : noChange c rs j g data <;>
-          simp [lazyOf, hf, hd, ho, hc, bind, Except.bind, pure, Except.pure] at h
-        subst l
-        exact fun _ => hc
-      · simp [lazyOf, hf, hd, ho, bind, Except.bind, pure, Except.pure] at h
-        subst l
-        exact fun he => (ho he).elim
+      simp only [lazyOf, hf, hd, bind, Except.bind, Bool.false_eq_true, ite_false] at h
+      split at h
+      · cases h
+      · rename_i heq
+        cases h
+        exact loop_noChange _ (by convert heq; cases noChange c rs j g ‹Lazy› <;> rfl)
 
 private theorem empty_own {c : Cert} {g : GOp} {l : Lazy} (ha : some [] ∈ lazyRows c g l) : l.own = [] := by
   obtain ⟨_, _, he⟩ := List.mem_map.mp ha
@@ -308,23 +357,28 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
     simp only [h] at hm
     have hn := fallback_error hm (valid _ hm)
     exact ⟨by simp [failedHere, Option.isNone_iff_eq_none.mp hn.2.1], hn⟩
-  | ok l =>
+  | ok ls =>
     obtain ⟨hf, hc⟩ := lazyOf_valid h
     refine ⟨hf, ?_⟩
     simp only [h] at hm
-    have raw : (uncovered c rs g l ≠ none ∧ Named c rs (nonLazyPremise g)) ∨
-        Imposes rows ((lazyRows c g l).flatMap (lazyChoice c g (uncovered c rs g l))) := by
+    have raw : ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
+        Imposes rows (ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g (ls.findSome? (uncovered c rs g)))) := by
       split at hm
       · exact Or.inr (valid _ hm)
       · rename_i hsome
-        exact (fallback_sound hm (valid _ hm)).imp_left fun hn => ⟨by simpa using hsome, hn⟩
-    refine raw.imp_right fun h a ha => ?_
-    obtain ⟨alts, rfl, choose⟩ := complete_choice fun e he => h e (List.mem_flatMap.mpr ⟨a, ha, he⟩)
+        refine (fallback_sound hm (valid _ hm)).imp_left fun hn => ⟨?_, hn⟩
+        obtain ⟨l, hl, hw⟩ : ∃ x ∈ ls, ¬uncovered c rs g x = none := by simpa using hsome
+        exact ⟨l, hl, hw⟩
+    refine raw.imp_right fun himp l hl a ha => ?_
+    obtain ⟨alts, rfl, choose⟩ := complete_choice fun e he =>
+      himp e (List.mem_flatMap.mpr ⟨l, hl, List.mem_flatMap.mpr ⟨a, ha, he⟩⟩)
     refine ⟨alts, rfl, ?_⟩
     by_cases empty : alts = []
     · subst alts
       have ho := empty_own ha
-      exact Or.inl ⟨rfl, ho, hc ho⟩
+      by_cases hd : l.reruns.any (·.dropped) = true
+      · exact Or.inl ⟨rfl, ho, Or.inl hd⟩
+      · exact Or.inl ⟨rfl, ho, Or.inr (hc l hl (by simp [ho, hd]))⟩
     · exact Or.inr (choose empty)
 
 private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}
@@ -334,19 +388,20 @@ private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}
   refine List.mem_flatMap.mpr ⟨"non_lazy", hn, ?_⟩
   exact List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, by simp [hg, hs]⟩
 
-/-- The selected alternative contributes every row of its conjunction. -/
+/-- Where every choice of the op is covered, the selected alternative contributes every row of its conjunction. -/
 theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {j : Nat} {g : GOp}
-    {l : Lazy} (hl : lazyOf c rs ex j g = .ok l) (hu : uncovered c rs g l = none) {alts : List (List Row)}
-    (ha : some alts ∈ lazyRows c g l) (hne : alts ≠ []) :
+    {ls : List Lazy} {l : Lazy} (hl : lazyOf c rs ex j g = .ok ls) (hu : ∀ l ∈ ls, uncovered c rs g l = none)
+    (hmem : l ∈ ls) {alts : List (List Row)} (ha : some alts ∈ lazyRows c g l) (hne : alts ≠ []) :
     ∃ choice ∈ alts, ∀ r ∈ choice, ∃ w, Except.ok (w, r) ∈ (lazyAssessment c rs ex j g).rows := by
   obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
-  simp only [lazyAssessment, hl, hu, Option.isNone_none, ite_true]
+  have hw : ls.findSome? (uncovered c rs g) = none := List.findSome?_eq_none_iff.mpr hu
+  simp only [lazyAssessment, hl, hw, Option.isNone_none, ite_true]
   suffices ∃ choice ∈ first :: rest, ∀ r ∈ choice, ∃ w, Except.ok (w, r) ∈
       lazyChoice c g none (some (first :: rest)) by
     obtain ⟨ys, hy, he⟩ := this
     refine ⟨ys, hy, fun r hr => ?_⟩
     obtain ⟨w, hw⟩ := he r hr
-    exact ⟨w, List.mem_flatMap.mpr ⟨_, ha, hw⟩⟩
+    exact ⟨w, List.mem_flatMap.mpr ⟨l, hmem, List.mem_flatMap.mpr ⟨_, ha, hw⟩⟩⟩
   simp only [lazyChoice]
   split
   · rename_i ys hf
@@ -374,7 +429,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
     refine Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩)))
     cases e <;> simp [Cert.accepts, strict]
   refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g hg hs =>
-    ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun l hl hu alts ha hne => ?_⟩,
+    ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun ls hl hu l hmem alts ha hne => ?_⟩,
     ⟨fun strict => nondegenerate_of_valid (valid strict), fun m hm => ?_, fun g hg => ?_, fun i kind o hv => ?_⟩⟩
   · have hvar : ∀ e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
       fun e he => held e (mem_entries_var hv hc he)
@@ -396,7 +451,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
         exact List.mem_flatMap.mpr ⟨k', hk', he⟩
   · simp only [entries, List.mem_append]
     exact Or.inr (List.mem_flatMap.mpr ⟨g, hg, by simpa [hm] using he⟩)
-  · obtain ⟨choice, hc, he⟩ := lazyEntries_covered hl hu ha hne
+  · obtain ⟨choice, hc, he⟩ := lazyEntries_covered hl hu hmem ha hne
     refine ⟨choice, hc, fun r hr => ?_⟩
     obtain ⟨w, he⟩ := he r hr
     obtain ⟨_, _, hok, hr'⟩ := held _ (desired _ (List.mem_flatMap.mpr ⟨_, lazy_mem hn hg hs, he⟩) ⟨w, r, rfl⟩)
@@ -507,7 +562,7 @@ theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict :
     (hi : Imposed c rs rows) (hd : Desired c rs rows) (hf : Feasible rows (solved c)) :
     Holds c rs (exactPoint c (scales c rs)) (solved c) := by
   refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm => ?_,
-    fun hn j g l hg hs hl hu alts ha hne => ?_⟩
+    fun hn j g ls hg hs hl hu l hmem alts ha hne => ?_⟩
   · simpa [evalR] using hf _ (hi.1 i k o hv hc).1
   · have he : entry c (scales c rs) d ∈ callRows (lowerCall c) c rs (scales c rs) i kind k := by
       apply List.mem_filter.mpr
@@ -518,7 +573,7 @@ theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict :
       · rfl
     obtain ⟨w, r, hr, hmem⟩ := ((hi.1 i kind o hv hc).2 j g hg ho ch hch).2 k hk _ he
     exact (entry_spec hr).mp (hf r hmem)
-  · obtain ⟨r, hr, hr'⟩ := (hd hn j g hg hs).2 l hl hu alts ha hne
+  · obtain ⟨r, hr, hr'⟩ := (hd hn j g hg hs).2 ls hl hu l hmem alts ha hne
     exact ⟨r, hr, fun t ht => hf t (hr' t ht)⟩
 
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
@@ -547,5 +602,12 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
   subst t
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
   simpa only [List.getElem_idxOf] using! hb
+
+/-- An average the core decides from both sides has its values' exact scale (`Overlap.averageAt`: its values' scale from
+    above and below), whatever its replay attains: the exact scale of its values' operand. -/
+theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
+    (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
+    exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
+  simp [exactOf, hp, ha, hs, hz]
 
 end TensorEngine.Core.Cert

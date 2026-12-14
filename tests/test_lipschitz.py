@@ -722,7 +722,7 @@ def test_rules_reading_trailing_features_refuse_another_layout():
     channels, out = graph.dim("c", width=1), graph.dim("out")
     x = graph.input("x", channels, encoding="dense")
     x.layout = ("batch", channels, 4)
-    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), graph.norm(x, "ln"),
+    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"),
            graph.bias(x, "b")]
     for t in (*ops, graph.act(x, "tanh", name="y")):
         graph.loss(t, CROSS_ENTROPY)

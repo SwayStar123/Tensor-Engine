@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine import ADAM, MUON, derive_for, trace
-from tensor_engine.claims import solver_certificates
+from tests.solver_corpus import solve_verdict
 from tensor_engine.parts import sliced
 from tests.cached import cache
 from tests.frontend_cases import AXES, Mamba, NeoX, mamba_example, neox_example
@@ -33,7 +33,7 @@ def reported(name):
 def checked(report):
     """The report's choices, each solve's certificate and each choice's witness checked."""
     for s in report.solves:
-        assert solver_certificates.verify_uniqueness(s.certificate) == []
+        assert solve_verdict(s).startswith("ok")
         for t in s.tradeoffs:
             assert t.alternative[t.objective] < t.engine == s.call.solution[t.objective]
             assert t.alternative[t.partner] > s.call.solution[t.partner]

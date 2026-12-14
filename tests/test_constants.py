@@ -342,7 +342,7 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
         constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])
 
 
-def test_cross_entropy_gradient_ms_is_exact():
+def test_cross_entropy_gradient_ms_matches_independent_references():
     """E |p - onehot|^2 / V at i.i.d. N(0, 1.3^2) logits against 400 000 fresh draws; at two classes it is
     E p_1^2 = E logistic(d)^2, d ~ N(0, 2 sigma^2), a 1-D integral (200-node Gauss-Hermite)."""
     classes, rms = 7, 1.3
@@ -354,7 +354,10 @@ def test_cross_entropy_gradient_ms_is_exact():
     sd = rms * math.sqrt(2)
     nodes, weights = np.polynomial.hermite_e.hermegauss(200)
     square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
-    assert constants.cross_entropy_gradient_ms(2, rms) == pytest.approx(square, rel=1e-12)
+    from tensor_engine.softmax_moments import row_moments
+    low, high = row_moments(2, 0, rms, 2).bounds({((2,), 0): 1})
+    assert low <= square <= high
+    assert constants.cross_entropy_gradient_ms(2, rms) == row_moments(2, 0, rms, 2).read({((2,), 0): 1})
     assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2
 
 

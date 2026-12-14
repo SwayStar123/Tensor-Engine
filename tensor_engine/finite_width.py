@@ -19,15 +19,16 @@ from fractions import Fraction
 from functools import cached_property
 from typing import ClassVar, NamedTuple
 
-from scipy import integrate
-
 from . import crossover, primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
+from .constants import MOMENT_TOLERANCE, checked, midpoint
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
+from .formats import floor_log2
+from .gauss_quad import MAX_SHIFT, MIN_RMS, Program, expectations, rms_range
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -43,10 +44,30 @@ UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for th
                     "sign-coherence crossover is unlocated, so the rows resting on its update are undetermined")
 
 
-def _moment(f, u: float) -> float:
-    """E f(|Z|, u) over Z ~ N(0, 1), by quadrature."""
-    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0, epsrel=1e-13)
-    return value * math.sqrt(2 / math.pi)
+def _damped_bounds(u: float) -> tuple[tuple[Fraction, Fraction], ...]:
+    """Certified enclosures of E[Z F], E[F²], E[(Z F)²], F = Z / (|Z| + u). Small u: F = sign(Z) (1 - u/(|Z| + u)),
+    bounded on the cells touching zero. Large u: the quotient's denominator rescaled by 2^-e (e = floor(log2 u)),
+    keeping the slots of order one."""
+    box = rms_range(u)  # u's positive lower end is what `inv`'s growth bound is taken from (`positive`)
+    exponent = floor_log2(box[0])
+    b = Program()
+    z, p = b.var(), b.param(0)
+    if exponent < 0:
+        unit = 1
+        # Scale the ratio only enough to keep u above the core's absolute precision.
+        factor = 2 ** max(0, floor_log2(MIN_RMS) - exponent)
+        box = tuple(x * factor for x in box)
+        ratio = b.mul(p, b.inv(b.add(b.scaled(factor, b.abs(z)), p)))
+        f = b.mul(b.sign(z), b.sub(b.rat(1), ratio))
+    else:
+        unit = 2 ** exponent  # F is of order 1/u: F * unit = z / (|z| / unit + u / unit), with u / unit in [1, 2).
+        shrink = Fraction(1, unit)
+        f = b.mul(z, b.inv(b.add(b.scaled(shrink, b.abs(z)), b.scaled(shrink, p))))
+    zf = b.mul(z, f)
+    slots = (zf, b.sq(f), b.sq(zf))
+    scale = min(2 ** MAX_SHIFT, 1 / u)  # resolve the transition at zero as finely as the grid allows
+    bounds = expectations(b, slots, scale, tolerance=MOMENT_TOLERANCE, box=(box,))
+    return tuple((lo / s, hi / s) for (lo, hi), s in zip(bounds, (unit, unit ** 2, unit ** 2), strict=True))
 
 
 class Onsets(NamedTuple):
@@ -77,9 +98,8 @@ class SignAction:
         """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2])."""
         if self.damping == 0:
             return math.sqrt(2 / math.pi), 1.0, 1.0
-        return (_moment(lambda z, u: z * z / (z + u), self.damping),
-                _moment(lambda z, u: (z / (z + u)) ** 2, self.damping),
-                _moment(lambda z, u: z ** 4 / (z + u) ** 2, self.damping))
+        return tuple(midpoint(checked(f"sign action m{i} at damping u = {self.damping:g}", *bounds, 0))
+                     for i, bounds in enumerate(_damped_bounds(self.damping), 1))
 
     @property
     def coherent(self) -> float:

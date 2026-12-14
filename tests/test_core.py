@@ -15,8 +15,8 @@ import torch
 from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
-                           lint, ray_domain, rule_memo, separable, solve, vanish)
-from tensor_engine.assumptions import ExactRank, Structure
+                           lint, measurable, mehler_tail, ray_domain, rule_memo, separable, solve, vanish)
+from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity, Orthogonal, read_rank
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -43,10 +43,11 @@ def test_soundness_rests_on_the_standard_axioms_only():
         done = lake("env", "lean", str(module.relative_to(FORMAL)))
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
+        own |= dict.fromkeys(re.findall(r"'([^']+)' does not depend on any axioms", done.stdout), "")
         expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
         assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
         printed |= own
-    assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
+    assert all(set(axioms.split(", ")) - {""} <= STANDARD for axioms in printed.values()), printed
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
@@ -205,13 +206,13 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
-    set is undecided, a parity unknown, no use is token-separable and an update structure is the largest-gain
-    `ALIGNED`, which reads no rank."""
+    set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
+    `ALIGNED`, which reads no rank, and a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0]."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "lineage", "lineage_energy", "lineage_opposed", "exclusion", "lag_ends", "clock_reading",
-        "filter_report", "reads", "box_corner",
+        "filter_report", "reads", "box_corner", "overlaps", "product_laws", "mehler_enclose",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -268,6 +269,19 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.UNAVAILABLE.name in verdict.explain()
     assert ray_domain.intersection((mono_min((x, -x)),), x.axes) is None
     assert core.lag_ends(1, 1, 0.5, (1, 1), 1, 0, 0.5) is None
+    assert core.overlaps("op 0") == {}
+    assert core.product_laws("op 0") == frozenset()
+    unit, slope = [(Fraction(1), Fraction(1))], [(Fraction(1), Fraction(2))]
+    assert mehler_tail.mehler_enclose(unit, slope, Fraction(1, 2)) == (-2, 2)
+    scores_graph = Graph()
+    d, hd = scores_graph.dim("d", width=1), scores_graph.dim("hd", width=1)
+    x = scores_graph.input("x", d, encoding=DENSE)
+    q, k = scores_graph.linear(x, hd, "Wq"), scores_graph.linear(x, hd, "Wk")
+    scores = scores_graph.contract(q, k, over=hd, name="scores", scale=None)
+    scores_graph.loss(scores)
+    assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(scores.producer, measurable.analyse(scores_graph))
+    with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
+        derive_for(transformer(), ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()

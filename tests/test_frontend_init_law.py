@@ -194,3 +194,86 @@ def test_a_dependent_zero_mean_draw_is_read_by_its_own_law():
     assert set(kinds) == {"rescaled", "normal"}
     kept = kinds.count("rescaled") / trials
     assert abs(kept - expected) < bands.proportion(trials, expected), (kept, expected)
+
+
+class Gated(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.lin = nn.Linear(width, width)
+        nn.init.constant_(self.lin.bias, 0.5)
+        self.out = nn.Linear(width, width, bias=False)
+        nn.init.constant_(self.out.weight, -0.3)
+        self.alpha = nn.Parameter(torch.full((1,), 0.01))
+
+    def forward(self, x):
+        return self.out(torch.sigmoid(self.lin(x) * self.alpha))
+
+
+CONSTANTS = {"alpha": 0.01, "lin.bias": 0.5, "out.weight": -0.3}
+
+
+@pytest.mark.parametrize("width", [16, 64])
+def test_constant_inits_execute_and_are_read_as_the_module_keeps_them(width):
+    """A gain's 0.01, a bias's 0.5 and a weight's -0.3 (ops that otherwise draw) start in the engine's executor as
+    `Traced.init_` keeps them in the user's module, at the base and a scaled build, whether or not the build passes the
+    trace's base stds; the predictions read their RMS (`stored_std`) and the first-step reading the gain's value
+    (`init_gain`); the infinite-width limit refuses the growing constant matrix it does not model."""
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.primitives.base import init_gain, stored_std
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.tp.program import LimitModel
+    traced = trace(Gated, lambda m: (torch.randn(4, m.lin.in_features),), (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
+    assert {name: traced.base_init[name] for name in CONSTANTS} == {
+        name: ("const", pytest.approx(value)) for name, value in CONSTANTS.items()}
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    module = Gated(width)
+    traced.init_(module, rules, {"width": width})
+    kept = dict(module.named_parameters())
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    plain = GraphModel(traced.graph, derivation, rules, Shape(base, traced.ratios({"width": width}), {}))
+    for engine in (traced.engine_model({"width": width}, rules, derivation), plain):
+        for name in CONSTANTS:
+            executed = engine.params[f"{name}__0"].detach().to(kept[name].dtype)
+            assert torch.equal(executed, kept[name].detach()), (name, executed, kept[name])
+        for op in (op for op in traced.graph.ops if op.param is not None and op.param.name in CONSTANTS):
+            assert stored_std(op, engine.ctx) == pytest.approx(float(kept[op.param.name].abs().max()))
+            if op.param.name == "alpha":
+                assert init_gain(op, engine.ctx) == pytest.approx(float(kept["alpha"]))
+    with pytest.raises(LimitRefusal, match="out.weight: a growing matrix of a traced constant init"):
+        LimitModel(traced.graph, derivation, rules, ADAM, base, None, {"width": 4.0})
+
+
+class Mixed(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.b = nn.Linear(width, width, bias=False)
+        self.w = nn.Parameter(torch.full((1,), 0.0))
+
+    def forward(self, x):
+        return torch.lerp(self.a(x), self.b(x), self.w)
+
+
+@pytest.mark.parametrize("gauge", ["mup", "unit"])
+def test_a_zero_constant_mix_weight_executes_at_zero_in_either_gauge(gauge):
+    """A lerp weight's constant 0 (not a `zero_init` op) starts at 0 in the engine's executor as in the module that
+    `Traced.init_` sets up, unit scaling included, and its predicted RMS reads 0."""
+    from tensor_engine.parameterization import UnitInit, factor_branches
+    from tensor_engine.primitives.base import stored_std
+    traced = trace(Mixed, lambda m: (torch.randn(4, m.a.in_features),), (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM, *([UnitInit()] if gauge == "unit" else []))
+    module = Mixed(64)
+    seq_len = 4 if gauge == "unit" else None
+    if gauge == "unit":
+        traced.apply_multipliers(module, rules, {"width": 64}, derivation.factors, branches=factor_branches(derivation),
+                                 derivation=derivation, seq_len=seq_len)
+    traced.init_(module, rules, {"width": 64})
+    engine = traced.engine_model({"width": 64}, rules, derivation, seq_len=seq_len)
+    assert float(module.w) == 0.0
+    assert float(engine.params["w__0"]) == 0.0
+    op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "w")
+    assert stored_std(op, engine.ctx) == 0.0

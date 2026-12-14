@@ -12,12 +12,14 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, der
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
-from tensor_engine.lp import Polyhedron
+from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
+# Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
+CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -28,9 +30,9 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check([emitted], accept)[0]
 
 
-OK = "ok rows 1 1 graph g\nassume %2D\nindep -\ncovered -\n0 0 certified 0 fragment - - -"
+OK = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 certified 0 fragment - - -"
 UNEMITTED = frozenset({"unemitted"})
-BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
+BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
 
 
 def _head(accept: frozenset) -> str:
@@ -65,12 +67,12 @@ def _lookup_row() -> int:
 
 def _lookup_checked(enc: str):
     """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
-    what-if (its decided reads accepted)."""
+    what-if (its decided reads and `CREDIT` accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
-    return certificate.check([emitted], certificate.DECIDED)[0]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 
 def _lines() -> list[str]:
@@ -83,7 +85,8 @@ def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound:
     e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], accept)[0]
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check([emitted], accept | CREDIT if accept else accept)[0]
 
 
 def _index(name: str) -> int:
@@ -176,9 +179,9 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     n, fixed, steps = len(emitted.variables), {}, {}
     poly = Polyhedron(kept, n)
     for t in order:
-        steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
-    point = sc._complete_point(kept, n, fixed)
+        steps[t] = bounding_dual(poly, fixed, {t: Fraction(1)})
+        fixed[t] = dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+    point = complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
     gone = {rows_at[k] for k in drop} | {whys_at[k] for k in drop}
@@ -190,7 +193,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
             line = "point " + " ".join(map(str, point))
         elif line.startswith("step "):
             t = int(line.split()[1])
-            line = f"step {t} {certificate._form(steps[t])}"
+            line = f"step {t} {sc.form_text(steps[t])}"
         out.append(line)
     return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
 
@@ -214,7 +217,7 @@ def _missing(drop: set[int]):
     emitted = _without_rows(drop)
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED)[0]
+    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED | CREDIT)[0]
 
 
 def _emitted_term(report) -> bool:
@@ -312,9 +315,23 @@ UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, un
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
+@cache
+def _tanh_emitted() -> certificate.Emitted:
+    """mlp's certificate with tanh layers: no homogeneous chain, so no op's forward row takes the limit route and
+    `sigma[W_h1]` reads `FORWARD` at W_h1."""
+    return certificate.emit(lambda: derive_for(M.mlp(act="tanh"), ADAM))[1][0]
+
+
 def _forward(how: str = ""):
-    """The certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
-    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True)
+    """The tanh certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
+    lines = _tanh_emitted().text.split("\n")
+    return _checked(lines + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True, of=_tanh_emitted)
+
+
+def _forward_dropped(of):
+    """``of()``'s certificate without `FORWARD` stated for W_h1: only the limit route may leave sigma[W_h1] free of it."""
+    token = f"stated {quote(FORWARD, safe='')} W_h1"
+    return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -330,7 +347,8 @@ def _gate_checked(stated: bool):
     e, token = _gate_emitted(), quote(GATE, safe="")
     lines = [line for line in e.text.split("\n") if stated or line != f"stated {token}"]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], certificate.DECIDED)[0]
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check([emitted], certificate.DECIDED)[0]
 
 
 def _gate_change_refused(report) -> bool:
@@ -347,7 +365,8 @@ def _cropped_change(crop: bool) -> certificate.Report:
     a = g.linear(g.input("x", g.dim("d", base_size=4), encoding="dense"), g.dim("w", width=1), "a")
     b = g.linear(a, g.dim("o", base_size=4), "b")
     g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
-    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED)[0]
+    emitted, = certificate.emit(lambda: derive_for(g, ADAM))[1]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 
 def _crop_refused(report) -> bool:
@@ -355,21 +374,18 @@ def _crop_refused(report) -> bool:
                                          for v in report.verdicts.values())
 
 
-@cache
-def _routed_change(top: int) -> certificate.Report:
-    """A top-``top`` route of two experts into the loss: below every expert it re-selects, so its attained change is a
-    lower replay reading `route_flip`, an op-unattained claim; selecting both it reads none."""
-    g = Graph()
-    d, experts = g.dim("d", width=1), g.dim("experts", base_size=2)
-    x = g.linear(g.input("x", g.dim("i", base_size=4), encoding="dense"), d, "a")
-    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
-    routed = g.route(scores, g.grouped(x, experts, d, "up"), experts, g.dim("topk", base_size=top), "routed")
-    g.loss(routed, MSE)
-    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED | {"kind M"})[0]
+def _lower_replay_refused(report) -> bool:
+    """A lower change replay refused for reading `sign_update_coherence` not shown attained."""
+    return any(re.search(r"call \d+: sign_update_coherence's reading is not shown attained$", why)
+               for why in (*report.verdicts.values(), *report.rejected.values()))
 
 
-def _route_flip_refused(report) -> bool:
-    return any(v.endswith("route_flip's reading is not shown attained") for v in report.verdicts.values())
+def _input_below_its_change():
+    """Mlp's certificate with the first hidden input's forward scale at -2: the own update's term falls below the
+    dropped grown part's at x*."""
+    lines, k = _lines(), _index("F[h0]")
+    return _checked([" ".join("-2" if i == 1 + k else w for i, w in enumerate(line.split()))
+                     if line.startswith("point ") else line for line in lines])
 
 
 def _premises(drop: str = "", add: str = ""):
@@ -743,8 +759,9 @@ PLANTS = {
               silent=lambda r: _certified("mu[a]")(r) and all(
                   {"attained divisors at z", "unbuilt change independence"} <= set(ps) and
                   "attained divisors at b" not in ps for _, ps in r.reads.values()), core=True),
-        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
-        Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained (a what-if,
+        # the strict clean case being credit-blocked)
+        Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
@@ -752,12 +769,20 @@ PLANTS = {
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
-        Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,
+        Plant(lambda: _forward_dropped(_tanh_emitted), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
-        # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
-        Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
-              silent=lambda r: not _route_flip_refused(r), core=True),
+        # the limit route drops `FORWARD` only where its theorem's hypotheses hold: at relu's homogeneous chain, not
+        # at tanh's
+        Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
+              silent=lambda r: "W_h1" in r.limit and FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # a lower change replay keeps its attained roles only where the kept terms carry the scale at x*
+        Plant(_input_below_its_change, _clean, fired=_lower_replay_refused,
+              silent=lambda r: not _lower_replay_refused(r), core=True),
+        # ... and rests on the stated noncancellation of the change terms
+        Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
+              silent=lambda r: not _lower_replay_refused(r), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),

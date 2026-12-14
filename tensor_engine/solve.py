@@ -130,7 +130,7 @@ from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
-                         across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
+                         across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
@@ -3010,9 +3010,10 @@ def _matches(premise: Stated, logged) -> bool:
 def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], dict[str, Stated]]:
     """By (id(op), row) the regimes op's rule for that row logged, by name (`claims.core.regimes_read`, gated by
     the count each sums over): its forward and change rules' in the derivation's passes (`Derivation.row_regimes`),
-    its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`)."""
+    its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`), where
+    the loss gradient reaches it and a trained parameter lies upstream of the input (`provenance.backward_regimes`)."""
     from .provenance import _gradient_flow      # cycle: provenance imports solve
-    flows, own_readings, _, _, _ = _gradient_flow(d.graph, assumptions, d.scales)
+    flows, own_readings, _, live, upstream = _gradient_flow(d.graph, assumptions, d.scales)
     out: dict[tuple[int, tuple[str, str]], dict[str, Stated]] = {}
 
     def add(op, row, regimes):
@@ -3020,8 +3021,11 @@ def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int,
     for op in d.graph.ops:
         for quantity in ("forward", "delta"):
             add(op, (quantity, op.output.name), d.row_regimes.get((quantity, op.output.name), ()))
+        if op.output.name not in live:      # the loss gradient never reaches it: its backward is not read
+            continue
         for name, regimes in flows[op]:
-            add(op, ("grad", name), regimes)
+            if upstream[name]:              # kept where a trained parameter upstream of the input reads its gradient
+                add(op, ("grad", name), regimes)
         if op in own_readings:
             add(op, ("param", op.param.name), own_readings[op])
     return out
@@ -6145,6 +6149,13 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
+    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
+    `init_provenance` per graph."""
+    with _scoped():
+        return _fill_derived(graph, assumptions)
+
+
+def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the sums coherent at init and the dims they are coherent along, and the averaged counts
     of the averages over a growing count whose operands meet (`provenance.coherent_reads`; `_check_averages` refuses
@@ -6175,6 +6186,17 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
+    decided = core_overlaps(graph) if None in (assumptions.mean_collisions, assumptions.hidden_diagonals) else {}
+    if not core_available() and (readers := score_readers(graph)) and None in (
+            assumptions.mean_collisions, assumptions.across_overlaps):
+        raise DerivationError(f"{UNAVAILABLE.name}: the score-value overlap of {list(readers)} and its lookup's "
+                              "collision floor are decided in the core; supply across_overlaps and mean_collisions")
+    if assumptions.mean_collisions is None:
+        assumptions = replace(assumptions, mean_collisions=tuple(
+            sorted((name, floor) for name, (_, floor) in decided.items() if floor is not None)))
+    if assumptions.hidden_diagonals is None:
+        from .primitives.keymask import derived_diagonals
+        assumptions = replace(assumptions, hidden_diagonals=derived_diagonals(graph, decided))
     if assumptions.across_overlaps is None:
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
         assumptions = replace(assumptions, across_overlaps=derived)
@@ -6349,6 +6371,10 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+                   mean_collisions=None if assumptions.mean_collisions is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.mean_collisions),
+                   hidden_diagonals=None if assumptions.hidden_diagonals is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.hidden_diagonals),
                    broadcast_means=means)
 
 
@@ -10831,7 +10857,7 @@ def _boxed(ctx, op: Op, names: list[str], stream: str | None, free: dict[int, Sc
         upper = run(xs)
     if upper != largest:
         ctx.boxed.setdefault(stream, set()).update(names[i] for i in free)
-    centre = [(x + free[i]) / 2 if i in free and isinstance(x, Mono) and isinstance(free[i], Mono) else x
+    centre = [(x + free[i]) / 2 if i in free and is_mono(x) and is_mono(free[i]) else x
               for i, x in enumerate(xs)]
     if centre != xs:
         with _isolated():

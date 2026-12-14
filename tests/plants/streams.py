@@ -75,11 +75,14 @@ def _lossed(fault=None):
     return g.loss(y, CROSS_ENTROPY)
 
 
-def _lerp_step(objective=CROSS_ENTROPY):
-    """First-step constants of a lerp between a normalised embedding and its map, read out under ``objective``."""
+def _lerp_step(objective=CROSS_ENTROPY, heads=1):
+    """First-step constants of a lerp between a normalised embedding and its map, read out under ``objective`` by
+    ``heads`` loss inputs."""
     g = Graph()
     vocab, d, h = _head(g)
-    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"), objective)
+    lerped = g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,))
+    for k in range(heads):
+        g.loss(g.linear(lerped, vocab, f"out{k}"), objective)
     return predict(g, ADAM, {"vocab": 64, "d": 64}, {"width": 1.0}, 2, 4,
                    data=DataLaw(gaussian_target_rms=1.0) if objective is MSE else None)
 
@@ -98,6 +101,6 @@ PLANTS = {
         Plant(lambda: _composition(mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic=True), "map0"),
               lambda: _composition(_mapped_once()))),
     "tensor_engine.graph:Graph.loss": guards(_lossed, (), [("named",), ("twice",), ("dimless",)]),
-    "tensor_engine.step_constants:population_gradient": Plant(lambda: _lerp_step(MSE), _lerp_step,
-                                                              raises=FirstStepRefused),
+    "tensor_engine.step_constants:population_gradient": guards(_lerp_step, (), [(MSE,), (CROSS_ENTROPY, 2)],
+                                                               FirstStepRefused),
 }

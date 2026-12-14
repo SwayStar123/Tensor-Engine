@@ -1161,8 +1161,8 @@ class Traced:
                             branch_reference=tuned, stock=spec.stock)
 
     def kept_init(self) -> dict[str, str]:
-        """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
-        constants are the graph's `zero_init`) or a rescaled module init."""
+        """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (a zero
+        one starts at zero on every gauge, `start_value`) or a rescaled module init."""
         return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
                        "its module init is kept, rescaled (not a zero-mean draw)")
                 for name, (kind, value) in self.base_init.items()
@@ -1172,10 +1172,10 @@ class Traced:
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
                      confirmed: frozenset[str] = frozenset()):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
-        derived factors); one base block, the scale's depth sets the layers. At the base init std the trace recorded,
-        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``. Refused where
-        the build may lie off the branch its init, multipliers or factors rest on (``confirmed``: as
-        `parameterization.require_branch`); measurement builds unchecked (`_engine_model`)."""
+        derived factors); one base block, the scale's depth sets the layers. At the base init the trace recorded (a
+        draw's std, a constant: `start_value`), or, for a unit gauge's rules (`unit_rules`), unit scaling with its op
+        constants at ``seq_len``. Refused where the build may lie off the branch its init, multipliers or factors rest
+        on (``confirmed``: as `parameterization.require_branch`); measurement builds unchecked (`_engine_model`)."""
         ratios = self.ratios(scale)
         for rule in rules.values():
             require_branch(rule, ratios, ("init_std", "multiplier"), confirmed)
@@ -5316,7 +5316,7 @@ class _Builder:
         self.traced.base_init[name] = law
         self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
         if law[0] == "const":
-            self.g.init_constants[name] = law[1]       # a stream map's gain (`roles.maps_stream`)
+            self.g.init_constants[name] = law[1]       # its start (`Param.init_constant`)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer
@@ -6585,7 +6585,8 @@ class _Builder:
                 raise FrontendError(f"{path}: normalized trailing axis count differs between builds")
             if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                 raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
-            over = gain_dims = self.feat_dims(x.axes)[-count:]
+            gain_dims = self.feat_dims(x.axes)[-count:]
+            over = Reduction.of(self.g, gain_dims, path, rank=len(x.axes))
             affine = mod.elementwise_affine
         if batch_norm and not uses_batch_statistics:
             epses = [m[path].eps for m in self.modules]
@@ -7306,7 +7307,8 @@ class _Builder:
                     raise FrontendError(f"{n1.name}: a fixed {label} gain varies with a scaling axis")
                 constant_gain = constants[0]
             over = self.feat_dims(x.axes)[-count:]
-            output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain, over=over,
+            output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain,
+                                 over=Reduction.of(self.g, over, n1.name, rank=len(x.axes)),
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
@@ -8511,13 +8513,13 @@ class _Builder:
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
-    def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, tuple[Dim, ...] | Reduction]:
+    def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, Reduction]:
         """``x`` as executed and what an l2 norm over its axis ``dim`` reduces: the trailing feature dim in place, else
         that axis where it is executed (materialising a metadata-only layout first)."""
         roles = [axis.role for axis in x.axes]
         axis = x.axes[dim]
         if axis.role == "feat" and dim == len(roles) - 1 and x.physical_axes in (None, roles):
-            return x, (axis.dim,)
+            return x, Reduction.of(self.g, (axis.dim,), n.name, rank=len(roles))
         if x.physical_axes is None and tuple(roles) != x.storage_axes:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)

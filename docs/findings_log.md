@@ -3,6 +3,62 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-14 — Sinkhorn's small-sigma moments do not reduce to interval evaluation of the executed map
+
+A Cauchy-estimate route (Taylor part exact, tail from M = sup |B| on a complex polydisc) would replace P474's majorant
+only with a certified M. Complex interval (acb) evaluation of the executed n = 4 map diverges for T >= 5 at every
+R in [0.05, 0.65] and every eps in {0, 1e-6, 1e-3}; the sub-box half-width keeping it finite shrinks ~10^(-0.65 T)
+(1e-13 at T = 20), so subdivision is out, and a mean-value form fails the same way. The true sup is ~0.6 up to
+R = 0.65 (sampled), so the blow-up is the wrapping of the normalisers' sums, not the map. Even an ideal M reaches only
+sigma ~ 0.05 at 1e-4, P474's range. Sinkhorn moments leave the per-op module only through a contraction-aware complex
+majorant (new theory), not through the generic evaluator. Probe scripts were scratch (not kept).
+
+## 2026-12-13 — A row-count reading of the readout's sign gain waits on Linear's population part
+
+The lookup readout's Adam gain (V = 64, K = 8) stays 1.323 (SE 0.009) high, from its one-hot cotangent's row scale
+(entry below). Reading each row from its Binomial(K, 1/V) target count, with the input's pair correlation and
+`sum_root`'s shape (branch `cl-onehot-rows`), brings it to 0.969 and matches Monte Carlo within 1% (equicorrelated
+Gaussian inputs), but moves the pinned norm_stack_vocab4 head miss 0.665 -> 0.396 (b 8, q 16) and 0.731 -> 0.528
+(b 2, q 32). That miss is not token collisions, as listed, but the readout's population part over 4 classes at O(1)
+logits, which Linear applies only on Gaussian chains (`Population`), not through norm_stack's norms: measured E|G|_1 11.05 vs 4.17 predicted at (8, 16), 11.77 vs 5.89 at (2, 32).
+The "first-step misses" pins are unchecked: `first_step_mhc_cases._assert_listed_misses` is called nowhere.
+
+## 2026-12-13 — The readout's sign gain misreads a one-hot cotangent summed over few uses
+
+Adam's first-step gain of a cross-entropy readout is predicted high when the classes outnumber the uses: tokens or a
+dense input -> linear -> tanh -> readout over V = 64 classes, batch 2 x 4 positions (K = 8 uses), 48 hashed seeds
+(block 7), predicted / measured 1.323 (SE 0.009) with a token lookup, 1.350 (0.011) with a dense input; at V = 16
+1.076, at V = 8 (dense, `tests/test_first_step_losses.py`) 1.02-1.05. Not the population part: with the logits scaled
+by 0.01 (p uniform) the ratio is 1.382 (0.010) and 1.418 (0.012). Cause: given the targets, G_vj = Sum_u delta_uv x_uj
+is Gaussian with variance ms(x) S_v, S_v = n_v (1 - 1/V)^2 + (K - n_v) / V^2, n_v ~ Binomial(K, 1/V) the row's
+targets, so E|G_vj| = sqrt(2/pi) rms(x) E sqrt(S_v), a binomial sum in closed form; the rule reads it from moments
+(a Gaussian reading would be sqrt(E S) / E sqrt(S) = 2.22 high at V = 64, K = 8; 1.30 at V = 16, 1.02 at V = 4).
+## 2026-12-13 — At random logits the loss gradient's target mean sums coherently over the uses
+
+Each map's measured SGD gradient energy at the default readout (300 seeds) splits into the target noise (e_y - 1/V:
+the engine's reading within 2 %) and the target mean p - 1/V, per use and across uses (the gradient with uniform soft
+targets, and two halves of the rows against each other). The cross-use part is missing from the engine, which reads
+the gradient independent of its input (assumption 2). It is 28 % (W_in) and 32 % (W_out) of a two-map linear chain's
+energy (16 -> 32 -> 8, logit RMS 1, 64 uses). On the pool (logit RMS 0.65-0.67) it is 0.9-5.9 % with widths
+(16, 32) at pool logit RMS 0.5-2 (without it the prediction is 0.996-1.025) and 5.4-8.3 % with (16, 16, 32). There the per-use part also reads 0.56-0.78
+of its measurement, because the logits share the pooled row scale (kurtosis 4.98; the engine reads 3). That leaves
+0.935-0.996 without the cross-use part. Stein's lemma (the softmax Jacobian's mean (1 - E|p|^2) / (V - 1) on the
+centred logits) with Wick moments over the Gaussian maps derives it where the input is Gaussian with derived
+covariance moments and no input moves the Jacobian to the logits (`step_constants.Population`): 0.477 and 0.389 of
+the rest, measured 0.481 and 0.390. Shipped: the chain's SGD 0.66 / 0.69 -> 0.996 / 0.986 (three maps 0.991-1.005),
+Adam 0.83 / 0.87 -> 1.03-1.06. The coherent part has rank below V, so a spectral or drawn step refuses it
+(`coherent_mean`: Muon read it as i.i.d. entries, 2.06 / 2.02). Through activations and the pool it is not derived:
+`TARGET_MEAN_INDEPENDENCE` is stated. Measured cross-use share there (SGD gradients, 80 / 40 seeds): relu `mlp(2)`
+17-51 % (one-hot inputs repeat across the 64 uses; its SGD gains read 0.65-1.09 of the measurement, 20 seeds), zoo `gpt(2)` 0.3-7 % on weights, 5-18 % on biases and 51 % on
+`ln_f` (whose SGD gain reads 0.47). A gradient coupled to its input (the pool's) refuses where the bound
+(K - 1) c E|z|^2 sqrt(kurt_z kurt_x) / E|g|^2 exceeds 5 % (softmax 1/2-Lipschitz, c = 1/4; `coupled_population`):
+0.33-0.70 at readout 0.05, under 5 % at 0.01. The same bound is 60-150 on the MLP and ~1500 on the GPT, so a uniform
+refusal would refuse both. The bound reads the engine's predicted kurtoses (the pool's logits 3, measured 4.98) and
+its Jacobian independence: conditional on both, not certified. Of Adam's W_z at 1.09-1.14 (readout 0.01) the sign
+gain's E ||G||_1 accounts for about 10 points: W_z's coupled entries have kurtosis 6.0-6.7, and the law's scale mixture
+over-reads E|G| / sqrt(E G^2) by 9.5-10.6 % (SGD's E ||G||^2 within 2 %). The rest is open; K = 3's 1.14 passes only
+on the inherited 12 % allowance plus k SE. This answers findings 2026-11-14's open "0.92-0.96 on every variant".
+
 ## 2026-12-13 — Shampoo's and AdEMAMix's beta domains
 
 todo B1 C4's analogues. Shampoo at total exponent e, fresh roots, gradients diagonal in a common basis: each entry is
