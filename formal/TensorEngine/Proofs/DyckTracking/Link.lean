@@ -19,6 +19,11 @@ local notation "inC" => U.skeleton.inputClass k
 
 def Link (U : Usage C M) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
 
+lemma Link.exists (U : Usage C M) (k : ℕ) : ∃ t, Link U k t := by
+  rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t, ht⟩
+  · exact ⟨k, .inl ⟨rfl, he⟩⟩
+  · exact ⟨t, .inr (U.mem_partners.mp ht)⟩
+
 def feature (U : Usage C M) (k t : ℕ) (u : Row k) : ℝ :=
   if ht : t < k then gate U t (restrRow ht.le u) else 0
 
