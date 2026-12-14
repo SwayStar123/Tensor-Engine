@@ -12,7 +12,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, der
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
-from tensor_engine.lp import Polyhedron
+from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE
 from tests.plants import Plant
@@ -20,7 +20,7 @@ from tests.plants import Plant
 CLEAN = "mu[b_h1]"      # certified strictly
 ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound `CLEAN`'s step weighs
 # Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
-CREDIT = frozenset({"credit propagation_split", "credit add_bound", "credit gain_delta"})
+CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -31,9 +31,9 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check([emitted], accept)[0]
 
 
-OK = "ok rows 1 1 graph g\nassume %2D\nindep -\ncovered -\n0 0 certified 0 fragment - - -"
+OK = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 certified 0 fragment - - -"
 UNEMITTED = frozenset({"unemitted"})
-BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
+BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
 
 
 def _head(accept: frozenset) -> str:
@@ -191,10 +191,10 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     n, fixed, steps = len(emitted.variables), {}, {}
     poly, clean = Polyhedron(kept, n), _index(CLEAN)
     for t in order:
-        steps[t] = sc.exact_dual(Polyhedron(unmasked, n) if t == clean else poly, fixed, {t: Fraction(1)})
+        steps[t] = bounding_dual(Polyhedron(unmasked, n) if t == clean else poly, fixed, {t: Fraction(1)})
         assert t != clean or not {kept_at[r] for r in steps[t]} & masked, "the clean dual weighs a relaxed row"
-        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
-    point = sc._complete_point(kept, n, fixed)
+        fixed[t] = dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+    point = complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
     gone = {rows_at[k] for k in drop} | {whys_at[k] for k in drop}
@@ -206,7 +206,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
             line = "point " + " ".join(map(str, point))
         elif line.startswith("step "):
             t = int(line.split()[1])
-            line = f"step {t} {certificate._form(steps[t])}"
+            line = f"step {t} {sc.form_text(steps[t])}"
         out.append(line)
     return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
 
@@ -328,9 +328,23 @@ UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, un
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
+@cache
+def _tanh_emitted() -> certificate.Emitted:
+    """mlp's certificate with tanh layers: no homogeneous chain, so no op's forward row takes the limit route and
+    `sigma[W_h1]` reads `FORWARD` at W_h1."""
+    return certificate.emit(lambda: derive_for(M.mlp(act="tanh"), ADAM))[1][0]
+
+
 def _forward(how: str = ""):
-    """The certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
-    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True)
+    """The tanh certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
+    lines = _tanh_emitted().text.split("\n")
+    return _checked(lines + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True, of=_tanh_emitted)
+
+
+def _forward_dropped(of):
+    """``of()``'s certificate without `FORWARD` stated for W_h1: only the limit route may leave sigma[W_h1] free of it."""
+    token = f"stated {quote(FORWARD, safe='')} W_h1"
+    return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -771,9 +785,14 @@ PLANTS = {
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
-        Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,
+        Plant(lambda: _forward_dropped(_tanh_emitted), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # the limit route drops `FORWARD` only where its theorem's hypotheses hold: at relu's homogeneous chain, not
+        # at tanh's
+        Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
+              silent=lambda r: "W_h1" in r.limit and FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
         Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
               silent=lambda r: not _route_flip_refused(r), core=True),

@@ -1,7 +1,8 @@
 """One derivation per run: a `BOUNDARIES` call outside another, made while the engine is as imported (`Pristine`),
 runs in the first process of the run to ask; the others read its outcome from an entry under `tests.disk_cache.ROOT`
-in the run's own folder (the tests are not keyed: the run deletes it at its end), keyed on the engine's sources
-(`disk_cache.source_key`) and the call's pickled arguments, filled memos aside (`memos`).
+in the run's own folder, keyed on the call's pickled arguments, filled memos aside (`memos`). The run deletes the
+folder at its end: a test module's class in the arguments (a custom primitive) can change under an equal pickle, and
+the values of PYTHONHASHSEED and TE_* are in no key.
 
 An entry is written only when the call left its arguments as it found them (their key's pickle unchanged), warned of
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
@@ -349,7 +350,7 @@ def wrap(original):
             return original(*args, **kwargs)
         folder = root / "derive_cache" / run[0]
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        key = hashlib.sha256(disk_cache.source_key().encode() + blob).hexdigest()
+        key = hashlib.sha256(blob).hexdigest()
         path = folder / f"{key}.pkl"
         with filelock.FileLock(f"{path}.lock"):
             if path.exists():

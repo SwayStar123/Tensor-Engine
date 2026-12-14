@@ -5,13 +5,14 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorSound
+import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -152,6 +153,7 @@ end TensorEngine.Core.Time
 namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
+#print axioms restsOn_limit
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -186,8 +188,22 @@ namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms Prog.rows_converge
+#print axioms train_sound
+#print axioms train_out_sound
+#print axioms Prog.delta_spec
+#print axioms train_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
+#print axioms Prog.lower_gain
+#print axioms Prog.ev_gain
+#print axioms limitOps_sound
+#print axioms limitOps_gauge
+#print axioms compile_shaped
+#print axioms compile_gauge
+#print axioms Prog.delta_gauge
+#print axioms Prog.sgd_gauge
+#print axioms Prog.sgd_val
+#print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
 
@@ -321,6 +337,8 @@ namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
 #print axioms expectRat_sound
+#print axioms Nest.integrate_sound
+#print axioms Nest.translated_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none
@@ -355,3 +373,10 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.SolverData
+
+#print axioms accepts_sound
+#print axioms answer_sound
+
+end TensorEngine.Core.SolverData

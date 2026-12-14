@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
-from tensor_engine.calculus import SHAMPOO
+from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
@@ -25,7 +25,6 @@ from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO
 
-CREDIT = ("credit propagation_split", True)
 RELU = ("credit act_relu_change", True)
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
@@ -46,12 +45,9 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict, = certificate.check([emitted])
-    credit = {v for v in strict.verdicts if str(v) in ("mu[W_in]", "sigma[W_out]")}
-    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} == strict.verdicts.keys() - credit
-    # sigma[W_out]'s rows also read the conditional relu change; accepting it leaves propagation_split
-    assert {str(v): strict.blockers[v] for v in credit} == {"mu[W_in]": CREDIT, "sigma[W_out]": RELU}
-    relu, = certificate.check([emitted], accept=frozenset({RELU[0]}))
-    assert {relu.blockers[v] for v in credit} == {CREDIT}
+    relu = {v for v in strict.verdicts if str(v) == "sigma[W_out]"}
+    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} == strict.verdicts.keys() - relu
+    assert {strict.blockers[v] for v in relu} == {RELU}      # its rows also read the conditional relu change
 
 
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
@@ -118,8 +114,7 @@ def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it()
     """The decay-gate mlp's steps read its gate's attained change (row 46, and the recipe rows rebuilt for every step):
     each rests on `plants.GATE` (the reading row's premise, no claim's) and says so."""
     report, = certificate.check([plants._gate_emitted()])
-    assert all(verdict == "certified" or report.blockers[v] == CREDIT for v, verdict in report.verdicts.items()), \
-        report.verdicts
+    assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
     assert all(plants.GATE in premises for _, premises in report.reads.values()), report.reads
     assert all(premise != plants.GATE for _, premise in rests.pairs())
 
@@ -200,7 +195,7 @@ def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_d
     row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check([emitted])[0], certificate.check([plants._emitted()])[0]
-    for name in ("mu[b_in]", "mu[b_out]", "mu[W_out]"):
+    for name in ("mu[b_in]", "mu[b_out]", "sigma[W_out]"):
         v = emitted.variables[plants._index(name)]
         assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
@@ -444,7 +439,7 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     g.loss(g.bias(g.linear(p, d, "b"), "out"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
     # The mean's forward rule reads init coherence. No case assumes an attained update.
-    accept = frozenset({"credit propagation_split"} | ({"init coherence"} if route == "mean" else set()))
+    accept = frozenset({"init coherence"}) if route == "mean" else frozenset()
     report, = certificate.check([e], accept)
     step = report.verdicts[Var("mu", "a")]
     if route in ("pad", "prod"):
@@ -472,6 +467,33 @@ def test_the_cores_forward_independence_premises_are_the_engines():
     listed = re.search(r"def independentPremises : List String := \[(.*?)\]", source).group(1)
     assert set(re.findall(r'"([^"]+)"', listed)) == {
         assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
+def test_the_cores_limit_premise_is_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    assert re.search(r'def limitPremise : String := "([^"]+)"', source).group(1) == assumptions.GAUSSIAN_INIT_DRAWS.name
+
+
+@needs_core
+def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
+    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    law = assumptions.GAUSSIAN_INIT_DRAWS.name
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    report, = certificate.check([e])
+    assert report.limit == ("W_h1", "b_h1") and not report.limit_why
+    assert not set(report.limit) & set(report.indep)
+    reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
+    for variable in ("sigma[W_h1]", "mu[W_h1]", "mu[W_out]"):
+        assert variable in reads, variable
+    # sigma[W_h1] reads the layer only through its init forward row; the updates also read its non-forward calls
+    assert law in reads["sigma[W_h1]"] and not forward & reads["sigma[W_h1]"]
+    for variable in ("mu[W_h1]", "mu[W_out]"):
+        assert forward <= reads[variable] and law not in reads[variable], variable
+    verdicts = {str(v): verdict for v, verdict in report.verdicts.items()}
+    assert "sigma[W_h1]" in verdicts and verdicts["sigma[W_h1]"] == "certified"
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
+    report, = certificate.check([e])
+    assert report.limit == () and report.limit_why == "b_out: a drawn readout bias"
 
 
 def test_the_cores_lookup_encodings_are_the_engines():

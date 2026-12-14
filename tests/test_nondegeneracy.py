@@ -15,6 +15,8 @@ from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
+from tensor_engine.lp import verify
+from tests.solver_corpus import NEGATIVE_DELTA, perturbed
 
 from tensor_engine.primitives.base import EXACT, Base
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -170,8 +172,8 @@ def test_witnesses_are_valid_dual_certificates(results, name):
     derivation, sets = results[name]
     assert sets
     for ws in sets:
-        assert sc.verify_certificate(ws.certificate, piece=True) == []
-        assert sc.verify_certificate(sc.perturbed(ws.certificate, sc.NEGATIVE_DELTA), piece=True) != []
+        assert verify(ws.certificate, piece=True) == []
+        assert verify(perturbed(ws.certificate, NEGATIVE_DELTA), piece=True) != []
         assert set(ws.witnesses) == {ws.certificate.names[t] for t in ws.certificate.order}
         for w in ws.witnesses.values():
             assert w.preferred and w.rows and all(y > 0 for y in w.dual.values())
@@ -429,7 +431,7 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
     sources = {r.owner for r in injected}
     assert sources == {op.output.name for op in g.ops if op.kind == "dropout"}
     for s in sets:
-        assert sc.verify_certificate(s.certificate, piece=True) == []
+        assert verify(s.certificate, piece=True) == []
 
 
 # ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------

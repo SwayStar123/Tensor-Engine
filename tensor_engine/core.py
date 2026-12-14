@@ -96,7 +96,9 @@ def verified(fallback: Callable):
 
 
 def request(text: str) -> str:
-    """The core's raw reply to a protocol request."""
+    """The core's raw reply to a protocol request; raises `CoreError` where the core is not built."""
+    if _LIB is None:
+        raise CoreError(f"{UNAVAILABLE.name}: {LIBRARY} is not built (tools/build_core.py)")
     data = text.encode()
     handle = _LIB.te_core_request(data, len(data))
     try:
@@ -111,7 +113,12 @@ def request(text: str) -> str:
 
 def ask(text: str) -> str:
     """The core's answer to ``text``; its refusal raises, named by the request's op."""
-    status, _, answer = request(text).partition(" ")
+    return decode_reply(text, request(text))
+
+
+def decode_reply(text: str, reply: str) -> str:
+    """Decode a raw core reply, live or tabled."""
+    status, _, answer = reply.partition(" ")
     if status != "ok":
         raise CoreError(f"{text.split(maxsplit=1)[0]}: {answer}")
     return answer

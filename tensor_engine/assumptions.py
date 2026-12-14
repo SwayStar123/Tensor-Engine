@@ -728,6 +728,14 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+GAUSSIAN_INIT_DRAWS = Stated(
+    "Gaussian init draws",
+    "At a square ungrouped drawn matrix, every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. "
+    "Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero "
+    "base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as identically "
+    "zero. The certificate checker then reads that op's init forward row through the master theorem, and no other call.",
+)
+
 SPLIT_DRAW_LAW = Stated(
     "propagation split's draw law",
     "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
@@ -2031,6 +2039,13 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
     "not proved, not exact at a fixed number of uses.",
     consequence=("step_function_space_coherent", "readout_coherence"))
+
+# the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
+# population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
+SUMMED_LOSS_COTANGENTS = Stated(
+    "summed loss cotangents",
+    "Two loss inputs' cotangents meeting at a tensor add in mean square: targets are drawn independently across the "
+    "losses and the overlap of their population parts is negligible (exact only as the logits vanish).")
 
 
 # stated by the concat primitive (its training backward)

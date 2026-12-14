@@ -23,8 +23,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
-   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
-   the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
+   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: the TP4 fixture's Solver certificate against a
+   fresh solve; Coefficients as a measured lower bound / band against the executed first step.
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
    Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
    ("bound", "lower": the rules read it as that bound) keeps its bridge.
@@ -55,7 +55,7 @@ with a side that is not itself total, is no exact conclusion. The one allowed hy
 closed lower bound (`0 < N`) on the scale (the first binder of its first telescope) when the conclusions use it only
 as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is read as
 exact. An exact claim, declared or total, qualifies only when every attainment premise linked through
-``consequence``, ``regime`` or ``identity_under`` is discharged.
+``consequence`` or its own conditions (`lean_credit.own_conditions`) is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
@@ -97,7 +97,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
-from tensor_engine.claims.core import TERMS_BOUNDS, degenerate_witness
+from tensor_engine.claims.core import TERMS_BOUNDS
+from tensor_engine.claims.lean_credit import own_conditions
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,8 +112,8 @@ ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "c
          "serves demoted", "unresolved", "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
-    ("tools.solver_certificates",
-     ("tests/test_claims_solver.py::test_certified_optima_are_the_engines",)),
+    ("tensor_engine.claims.tp4_fixture",
+     ("tests/test_claims_solver.py::test_tp4_fixture_is_the_engines",)),
     ("tools.coefficient_certificates",
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
@@ -297,6 +298,18 @@ ASSUMPTION_DISPOSITIONS = {
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
+    "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
+                                  "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
+                                  "gradients"),
+    "Gaussian init draws": ("conditional modelling assumption, not proved — every draw the compiled init program "
+                            "reads at a square ungrouped matrix is i.i.d. Gaussian with a nonzero base constant; a "
+                            "uniform or orthogonal init is an unproved extension"),
+    "grown regroup cells divide": ("conditional modelling assumption, not proved — a growing dim a feature regroup "
+                                   "merges or splits has, at every shape, an extent the traced builds' cells divide"),
+    "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
+                                    "score rests on its reader touching, in each row, a slot the mask shows"),
+    "input extents at least one": ("conditional modelling assumption, not proved — an input whose position count is "
+                                   "not derived has at least one position (from `index_maps.certified_from` on)"),
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
@@ -388,6 +401,9 @@ ASSUMPTION_DISPOSITIONS = {
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "summed loss cotangents": "conditional modelling approximation, not proved — two loss inputs' cotangents "
+    "meeting at a tensor add in mean square: targets independent across the losses, the overlap of their population "
+    "parts negligible (exact only as the logits vanish; positive at O(1) logits)",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
@@ -1250,7 +1266,7 @@ RESEARCH_AREA_REASONS = {
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only",
-    "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
+    "Solver": "certificate metatheory; per-derivation certificates are checked by the verified core's `solver` request (Core/Solver.lean, tests/test_claims_solver.py::test_core_accepts_the_certified_derivations), not generated modules",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "DyckRegion": "combinatorics of the Dyck region on refocusing trees (P479 Lemma 1, A15 fix, Lemma Z); no rule reads it",
     "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
@@ -2126,17 +2142,15 @@ def claim_reads() -> dict[str, tuple[str, ...]]:
 
 
 def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
-    """Claim -> the `Stated`s it rests on: those naming it in ``consequence``, and its own ``regime`` /
-    ``identity_under``. None is discharged: a `Stated`'s evidence (`Stated.rung`) is at best claims it references,
-    whose setting is not checked to cover the use; a check is empirical and an irreducible input a user's fact.
+    """Claim -> the `Stated`s naming it in ``consequence``. None is discharged: a `Stated`'s evidence (`Stated.rung`)
+    is at best claims it references, whose setting is not checked to cover the use; a check is empirical and an
+    irreducible input a user's fact.
     Per claim, not per read: a premise some use states makes the claim conditional, even where other uses decide it
     (`Decided` DERIVED, recorded on the derivation, e.g. vanishing Z-dot on a weight independent of its input)."""
     out: dict[str, list[str]] = {claim.name: [] for claim in claims}
     for name, info in sites.items():
         for claim in info["consequence"]:
             out[claim].append(name)
-    for claim in claims:
-        out[claim.name] += [s.name for s in (claim.regime, claim.identity_under) if s is not None]
     return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
 
 
@@ -2147,10 +2161,9 @@ def stated_conditions() -> dict[str, tuple[str, ...]]:
 
 
 def conditions(claim) -> tuple[str, ...]:
-    """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
-    draw-independent witness history, and `stated_conditions`."""
-    stated = stated_conditions().get(claim.name, ())
-    return tuple(dict.fromkeys(claim.conditional_on + degenerate_witness(claim) + stated))
+    """What a claim's engine reading rests on that no use discharges: its own conditions, as the credit table lists
+    them (`lean_credit.own_conditions`), and `stated_conditions`."""
+    return tuple(dict.fromkeys(own_conditions(claim) + stated_conditions().get(claim.name, ())))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:

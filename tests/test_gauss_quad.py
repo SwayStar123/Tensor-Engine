@@ -36,6 +36,7 @@ def _run(instructions, x, ops):
                       "*": lambda: a[0] * a[1], "neg": lambda: -a[0], "sq": lambda: a[0] * a[0],
                       "abs": lambda: abs(a[0]), "sign": lambda: ops["sign"](a[0]),
                       "inv": lambda: 1 / a[0], "sqrt": lambda: ops["sqrt"](a[0]), "exp": lambda: ops["exp"](a[0]),
+                      "log1p": lambda: ops["log1p"](a[0]),
                       "tanh": lambda: ops["tanh"](a[0]), "erf": lambda: ops["erf"](a[0]),
                       "sin": lambda: ops["sin"](a[0]), "softplus": lambda: ops["softplus"](a[0])}[op]())
     return slots
@@ -45,12 +46,59 @@ FLOAT = {"rat": float, "pi": math.pi, "sqrt": math.sqrt, "exp": math.exp, "tanh"
          "sign": np.sign, "sin": math.sin, "softplus": lambda v: math.log1p(math.exp(v))}
 MP = {"rat": lambda q: mpmath.mpf(q.numerator) / q.denominator, "pi": mpmath.pi, "sqrt": mpmath.sqrt,
       "exp": mpmath.exp, "tanh": mpmath.tanh, "erf": mpmath.erf, "sin": mpmath.sin,
+      "log1p": mpmath.log1p,
       "sign": mpmath.sign, "softplus": lambda v: mpmath.log(1 + mpmath.exp(v))}
 
 
 def _program(fn):
     b = Program()
     return b, ACTIVATIONS[fn].program(b, b.var())
+
+
+@pytest.mark.parametrize("shift", [False, True])
+def test_nested_laplace_integral_over_a_box(shift):
+    """Substitute t=exp(v): ∫ exp(v+b) E exp(-exp(Z+v+a)) dv = exp(b-a+1/2)."""
+    g, f = Program(), Program()
+    y = g.add(g.add(g.var(), g.param(0)), g.param(1))
+    inner = g.exp(g.neg(g.exp(y)))
+    outer = f.mul(f.exp(f.add(f.var(), f.param(2))), f.param(0))
+    a = Fraction(1, 4), Fraction(17, 64)
+    b = Fraction(-1, 2), Fraction(-31, 64)
+    zs = range(-48, 49, 2)
+    lo, hi = gauss_quad.nested([(g, inner, 0, 0, 2)], f, outer, left=0, right=0, grid=3, z_grid=3, start=-48,
+                              blocks=[(zs, (i + 1, i + 2)) for i in range(-48, 56, 2)], box=(a, b), shift=shift)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= mpmath.exp(_mp(b[0] - a[1]) + 0.5)
+        assert _mp(hi) >= mpmath.exp(_mp(b[1] - a[0]) + 0.5)
+        assert hi - lo < Fraction(1, 4)
+
+
+def test_log1p_and_expm1_expectations():
+    """Compare log1p and the expm1 expansion with independent Gaussian references."""
+    b = Program()
+    z = b.var()
+    slots = [b.log1p(b.sq(z)), b.expm1(b.scaled(Fraction(1, 4), z))]
+    bounds = gauss_quad.expectations(b, slots, tolerance=1e-4)
+    with mpmath.workdps(30):
+        log = mpmath.quad(lambda x: mpmath.log1p(x * x) * mpmath.exp(-x * x / 2), [0, mpmath.inf])
+        refs = log * mpmath.sqrt(2 / mpmath.pi), mpmath.expm1(mpmath.mpf(1) / 32)
+        for (lo, hi), ref in zip(bounds, refs, strict=True):
+            assert _mp(lo) <= ref <= _mp(hi)
+            assert _mp(hi - lo) < ref * 1e-4
+
+
+@pytest.mark.parametrize("op", ["log1p", "inv"])
+def test_nested_refuses_undefined_gaussian_tails(op):
+    """A bounded final tanh cannot justify a partial operation outside the supplied grid."""
+    f = Program()
+    v = f.var()
+    out = f.mul(f.param(0), f.exp(f.sub(v, f.exp(v))))
+    g = Program()
+    z = g.var()
+    bad = g.log1p(z) if op == "log1p" else g.inv(g.sub(g.abs(z), z))
+    with pytest.raises(gauss_quad.DerivationError, match="inner program lacks a certified domain"):
+        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0)], f, out, left=0, right=2, grid=1, z_grid=1,
+                          start=-1, blocks=[([-1, 12], [1])])
 
 
 def test_the_quad_table_was_generated_from_the_quad_ops_sources():
@@ -379,9 +427,7 @@ def test_derivative_programs_match_the_declared_derivatives(fn):
 
 
 def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative():
-    """Each rule of `Program.derivative` against mpmath's numerical derivative of the program, on a program using
-    abs, neg, inv, -, * and sq (a sign of a varying slot has none: `NoWeakDerivative`). Differentiating with respect
-    to another slot holds var fixed."""
+    """Compare program tangents, including log1p and the expm1 expansion, with mpmath differentiation."""
     b = Program()
     x = b.var()
     t = b.add(x, b.rat(2))
@@ -391,6 +437,8 @@ def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative
     y = b.scaled(3, x)
     inner = b.derivative(b.sin(y), y)
     fixed = b.derivative(b.mul(x, y), y)
+    shifted = b.add(b.expm1(x), b.log1p(t))
+    tangent = b.derivative(shifted, x)
     with mpmath.workdps(30):
         for point in (mpmath.mpf("0.7"), mpmath.mpf("-1.3")):
             slots = _run(b.instructions, point, MP)
@@ -398,3 +446,17 @@ def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative
             assert float(slots[slope]) == pytest.approx(float(numerical), rel=1e-15)
             assert float(slots[inner]) == pytest.approx(float(mpmath.cos(3 * point)), rel=1e-15)
             assert float(slots[fixed]) == pytest.approx(float(point), rel=1e-15)
+            numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[shifted], point)
+            assert float(slots[tangent]) == pytest.approx(float(numerical), rel=1e-15)
+
+
+def test_shift_batch_records_the_individual_replies():
+    """The table generator's shared expansions give exactly the two standalone core replies under their own keys."""
+    grid = dict(left=0, grid=3, z_grid=3, start=-2, shift=True,
+                blocks=[(range(-24, 25, 4), (i,)) for i in range(-1, 3)])
+    rows = [[3, 0, None, [2], 0], [4, 0, None, [2], 0]]
+    with mock.patch.object(gauss_quad, "translated_grid", return_value=grid):
+        batch = quad_table._run(["softmax", 1., 0, rows])
+        separate = [quad_table._run(["softmax", 1., 0, [r]]) for r in rows]
+    assert batch == separate[0] | separate[1]
+    assert set(separate[0]) != set(separate[1])

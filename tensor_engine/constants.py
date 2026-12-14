@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Callable
 from fractions import Fraction
 
 import numpy as np
@@ -146,10 +147,11 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
 MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments the engine reads (`act_moment_range`)
 
 
-def _checked(what: str, low: Fraction, high: Fraction, unit,
-             tolerance: float = MOMENT_TOLERANCE) -> tuple[Fraction, Fraction]:
+def checked(what: str | Callable[[], str], low: Fraction, high: Fraction, unit,
+            tolerance: float = MOMENT_TOLERANCE) -> tuple[Fraction, Fraction]:
     """[low, high], refused wider than ``tolerance`` of max(|low|, |high|, ``unit``)."""
-    if high - low > tolerance * max(abs(low), abs(high), unit):
+    if high - low > Fraction(tolerance) * max(abs(low), abs(high), unit):
+        what = what() if callable(what) else what
         raise DerivationError(f"{what} is certified only to [{float(low):.9g}, {float(high):.9g}], wider than "
                               f"{tolerance:g} relative")
     return low, high
@@ -159,14 +161,14 @@ def _name(fn: str, derivative: bool) -> str:
     return fn + "'" * derivative
 
 
-def _midpoint(bounds: tuple[Fraction, Fraction]) -> float:
+def midpoint(bounds: tuple[Fraction, Fraction]) -> float:
     return float((bounds[0] + bounds[1]) / 2)
 
 
 def _moment_bound(fn: str, p: int, r: float, derivative: bool = False,
                   tolerance: float = MOMENT_TOLERANCE) -> tuple[Fraction, Fraction]:
     """The verified core's enclosure of E g(x)^p, x ~ N(0, r^2), g = fn (``derivative``: fn'), r > 0
-    (`gauss_quad.act_moment_bound`; of the activation's program, not of its `program_excess`), `_checked` at
+    (`gauss_quad.act_moment_bound`; of the activation's program, not of its `program_excess`), `checked` at
     ``tolerance``: relative for even p (a positive moment), else against `gauss_quad.moment_unit`^p (1 for fn'); refused
     beyond the core's range (input RMS above 2^12, or below 2^-32 where fn(0) = 0) and without the core."""
     from .gauss_quad import act_moment_bound, moment_unit
@@ -174,7 +176,7 @@ def _moment_bound(fn: str, p: int, r: float, derivative: bool = False,
     even = p % 2 == 0
     unit = 0 if even else 1 if derivative else moment_unit(fn, r) ** p
     bounds = act_moment_bound(fn, p, r, tolerance, size=0.0 if even else 1.0, derivative=derivative)
-    return _checked(f"{_name(fn, derivative)}: E g(x)^{p} at input RMS {r:g}", *bounds, unit, tolerance)
+    return checked(f"{_name(fn, derivative)}: E g(x)^{p} at input RMS {r:g}", *bounds, unit, tolerance)
 
 
 def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, float]:
@@ -198,7 +200,7 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     forms = _forms(fn)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
-    return _midpoint(_moment_bound(fn, p, r))
+    return midpoint(_moment_bound(fn, p, r))
 
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
@@ -402,10 +404,10 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
 
 def _abs(fn: str, r: float, derivative: bool) -> float:
     """The midpoint of the core's enclosure of E |g(x)|, g = fn (``derivative``: fn'), `gauss_quad.act_abs_bound`,
-    `_checked` relative to itself; refused without the core."""
+    `checked` relative to itself; refused without the core."""
     from .gauss_quad import act_abs_bound
     _gaussian(fn)
-    return _midpoint(_checked(f"{_name(fn, derivative)}: E |g(x)| at input RMS {r:g}",
+    return midpoint(checked(f"{_name(fn, derivative)}: E |g(x)| at input RMS {r:g}",
                               *act_abs_bound(fn, r, derivative=derivative), 0))
 
 
@@ -414,7 +416,7 @@ def _derivative_moment(fn: str, p: int, r: float) -> float:
     forms = _forms(fn, derivative=True)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
-    return _midpoint(_moment_bound(fn, p, r, derivative=True))
+    return midpoint(_moment_bound(fn, p, r, derivative=True))
 
 
 def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
@@ -430,15 +432,13 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
     target independent of them: (E |p|^2 - 2 / V + 1) / V. At zero logits (a muP readout at init: the logit scale tends
-    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 exactly
-    (`softmax_moments.row_moments`, within its `TOLERANCE`)."""
+    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise a certified row moment."""
     from .softmax_moments import row_moments
     if classes == 1:
         return 0.0
     if logit_rms == 0:
         return (classes - 1) / classes ** 2
-    sum_p2 = classes * row_moments(classes, 0, logit_rms, 2).table[(2,), 0]
-    return (sum_p2 - 2.0 / classes + 1.0) / classes
+    return row_moments(classes, 0, logit_rms, 2).read({((2,), 0): 1, ((), 0): Fraction(classes - 2, classes ** 2)})
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
@@ -468,7 +468,7 @@ def _kurtosis(fn: str, r: float, derivative: bool) -> float:
     if lo2 <= 0:
         raise DerivationError(f"{_name(fn, derivative)}: kurtosis undefined: E g(x)^2 is not certified positive at "
                               f"input RMS {r:g}")
-    return _midpoint((lo4 / hi2 ** 2, hi4 / lo2 ** 2))
+    return midpoint((lo4 / hi2 ** 2, hi4 / lo2 ** 2))
 
 
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:

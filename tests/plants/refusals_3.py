@@ -299,7 +299,7 @@ def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0
 
 def _profile_floor(groups: int):
     _, op = _normed(groups=groups)
-    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
+    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda *coefficients: sum(coefficients), 4)
 
 
 def _norm_of(**options):
@@ -1021,7 +1021,7 @@ def _evaluate_returned(refuse: bool, coupled=(), fail: bool = True):
 
 
 EVALUATE = {
-    "tensor_engine.solve:resolve_assumptions": guards(lambda graph, fields: _resolved_assumptions(graph, **fields), (
+    "tensor_engine.solve:_fill_derived": guards(lambda graph, fields: _resolved_assumptions(graph, **fields), (
         M.mlp(), {}), [(M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}),
                        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}),
                        (_dense_values(), {"across_overlaps": (("attn", Mono()),)})],

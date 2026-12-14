@@ -13,6 +13,11 @@ namespace TensorEngine.WidthRegion
 def FastRate (ν : ℕ → ℕ) (m : ℕ → ℝ≥0∞) : Prop :=
   ∀ s : ℕ, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ j, m j ≤ C / (ν j : ℝ≥0∞) ^ s
 
+lemma FastRate.congr {ν : ℕ → ℕ} {m m' : ℕ → ℝ≥0∞} (h : FastRate ν m) (e : ∀ j, m j = m' j) :
+    FastRate ν m' := fun s => by
+  obtain ⟨C, hC, hb⟩ := h s
+  exact ⟨C, hC, fun j => e j ▸ hb j⟩
+
 lemma fastRate_of_eventually {ν : ℕ → ℕ} {m : ℕ → ℝ≥0∞} (hν : ∀ j, 0 < ν j) (hm : ∀ j, m j ≤ 1)
     (h : ∀ s : ℕ, ∃ (K : ℝ) (J : ℕ), 0 ≤ K ∧ ∀ j, J ≤ j → m j ≤ ENNReal.ofReal (K / (ν j : ℝ) ^ s)) :
     FastRate ν m := by
@@ -140,41 +145,5 @@ lemma classB_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j
     have hev := (hν.eventually_ge_atTop N₀).and (region_subpoly hν hr m)
     obtain ⟨J, hJ⟩ := eventually_atTop.1 hev
     exact ⟨K, J, hK, fun j hj => hmain (a j) (b j) (hJ j hj).1 (hJ j hj).2⟩
-
-/-- Every fixed polynomial test tracks at every polynomial rate. -/
-def TwoUseFast (a b : ℕ → ℕ) : Prop :=
-  ∀ h f v : ℝ → ℝ, PolyBdd h → PolyBdd f → PolyBdd v → ∀ ε : ℝ, 0 < ε →
-    FastRate (fun j => min (a j) (b j)) (fun j => missA (a j) (b j) f ε) ∧
-    FastRate (fun j => min (a j) (b j)) (fun j => missB (a j) (b j) h v ε)
-
-/-- Every fixed polynomial test tracks in probability. -/
-def TwoUseProb (a b : ℕ → ℕ) : Prop :=
-  ∀ h f v : ℝ → ℝ, PolyBdd h → PolyBdd f → PolyBdd v → ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun j => missA (a j) (b j) f ε) atTop (𝓝 0) ∧
-    Tendsto (fun j => missB (a j) (b j) h v ε) atTop (𝓝 0)
-
-lemma polyBdd_hSign : PolyBdd hSign :=
-  ⟨measurable_hSign, 1, 0, fun t => by
-    unfold hSign
-    split_ifs <;> simp⟩
-
-lemma polyBdd_pow (k : ℕ) : PolyBdd (fun x : ℝ => x ^ k) :=
-  ⟨by fun_prop, 1, k, fun t => by simp [abs_pow]⟩
-
-lemma polyBdd_zero : PolyBdd (fun _ : ℝ => (0 : ℝ)) := ⟨measurable_const, 0, 0, fun t => by simp⟩
-
-/-- The width region: polynomial-rate tracking, tracking in probability and log(1 + γ) = o(log ν) coincide. -/
-theorem width_region {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j)
-    (hν : Tendsto (fun j => min (a j) (b j)) atTop atTop) :
-    List.TFAE [TwoUseFast a b, TwoUseProb a b,
-      Tendsto (fun j => regionRatio (a j) (b j)) atTop (𝓝 0)] := by
-  tfae_have 1 → 2 := fun hf h f v hh hfm hv ε hε =>
-    ⟨tendsto_of_fastRate hν (hf h f v hh hfm hv ε hε).1, tendsto_of_fastRate hν (hf h f v hh hfm hv ε hε).2⟩
-  tfae_have 2 → 3 := fun hp =>
-    width_necessity ha hb hν fun n =>
-      (hp hSign _ _ polyBdd_hSign polyBdd_zero (polyBdd_pow (n + 2)) 1 one_pos).2
-  tfae_have 3 → 1 := fun hr h f v hh hfm hv ε hε =>
-    ⟨classA_fast ha hb hfm hε, classB_fast ha hb hν hr hh hv hε⟩
-  tfae_finish
 
 end TensorEngine.WidthRegion
