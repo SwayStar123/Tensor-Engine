@@ -39,7 +39,6 @@ private lemma step_uniform {k : ℕ} (hb : BoundedStep U N ρ k) :
   have hx : (l i)⁻¹ ≤ Bl + 1 := ((le_abs_self _).trans (hbl i)).trans (by linarith)
   calc 1 / (Bl + 1) ≤ 1 / (l i)⁻¹ := one_div_le_one_div_of_le (inv_pos.mpr hli) hx
     _ = l i := by rw [one_div, inv_inv]
-
 end Uniform
 
 omit [Fintype C] [Nonempty C] in
@@ -98,12 +97,12 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     refine ⟨⟨_, hbd⟩, ?_⟩
     have H := dyck_population (N := fun i : Region U K R => i.val)
       (ρ := fun i : Region U K R => size U (k+1) i.val) h hk fun _ => le_rfl
-    obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ := step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
+    obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ :=
+      step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
     have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
     exact Hu.lower inside_zero hV hl0 hl hS
       (fun i => polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)) hlow
-
 end Finite
 
 end TensorEngine.DyckTracking

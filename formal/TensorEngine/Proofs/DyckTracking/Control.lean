@@ -70,7 +70,6 @@ lemma Ctl.sqrt (hq : Ctl ρ q) (hn : ∀ i, 0 ≤ q i) : Ctl ρ fun i => √(q i
   ((Ctl.const ρ 1).add h1 hq).mono fun i => by
     rw [abs_of_nonneg (Real.sqrt_nonneg _), abs_of_nonneg (by have := hn i; positivity)]
     nlinarith [Real.sq_sqrt (hn i), sq_nonneg (√(q i) - 1)]
-
 end Closure
 
 /-- Finitely many polynomial bounds merge into one. -/
@@ -90,5 +89,4 @@ lemma exists_uniform (h1 : ∀ i, 1 ≤ ρ i) {k : ℕ} {P : ℕ → ι → ℝ 
         (by linarith)) (hb t ht i)
     · exact hP _ _ _ _ (mul_le_mul (by linarith) (pow_le_pow_right₀ (h1 i) (by omega)) (by positivity)
         (by linarith)) (hb' i)
-
 end TensorEngine.DyckTracking

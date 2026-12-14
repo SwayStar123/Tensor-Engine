@@ -168,8 +168,6 @@ lemma le_affJ_base {κ : Fin p} {c r l : ℝ} (h0 : l ≤ c) (h1 : l ≤ c + r) 
 
 section Chain
 
-open BorelFeedback
-
 variable {k : ℕ}
 
 /-- A feature times an affine coordinate jet is a parametrised oscillation with the feature's weights. -/
@@ -205,7 +203,6 @@ lemma Std.affine {S l c r : ℝ} (κ : Fin p) (hl : 0 < l) (h0 : l ≤ c) (h1 : 
   low x hx := le_affJ_base h0 h1 hx
   reg := JReg.affJ κ c r
   meas := measurable_affJ κ c r
-
 end Chain
 
 end TensorEngine.DyckTracking

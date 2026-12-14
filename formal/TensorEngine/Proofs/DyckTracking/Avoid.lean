@@ -170,5 +170,4 @@ theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link
       (gate_ae_zero h hk i hz))
   by_contra hc
   exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩)
-
 end TensorEngine.DyckTracking

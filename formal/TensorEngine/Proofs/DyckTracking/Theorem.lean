@@ -42,8 +42,7 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
     · rw [hG0 n hn]
       exact abs_zero.trans_le (mul_nonneg hA (by positivity))
   have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ))
-    (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop :=
-    tendsto_comap
+      (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop := tendsto_comap
   obtain ⟨K', hK'⟩ := dyck_rate_subpoly h c hA p s
   have hev := hK' (fun i : Region U K R => i.val) hlim
     (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max r 1))).mono
@@ -82,5 +81,4 @@ private lemma dyck_tails (f : Observable K) (hm : Measurable fun u => f (u,0)) (
 theorem dyck_schedule_as (f : Observable K) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M) :=
   box_as_of_tails _ _ c f (dyck_tails h c f hm hg)
-
 end TensorEngine.DyckTracking

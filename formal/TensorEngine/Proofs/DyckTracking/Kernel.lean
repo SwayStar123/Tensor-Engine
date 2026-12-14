@@ -69,7 +69,7 @@ lemma growth_append (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (
   rw [add_assoc]
   exact add_le_add le_rfl (Limits.norm_snoc_le _ _)
 
-/-- A kernel step with a nonnegative scale at most `S` keeps polynomial growth, with constants controlled by `V`, `S`. -/
+/-- A kernel step with scale in `[0, S]` keeps polynomial growth, with constants controlled by `V` and `S`. -/
 lemma Osc.growth_kernel (h : Osc V d b m) (hd : 1 ≤ d)
     (hs : 0 ≤ s) (hS : s ≤ S) (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (u : Row k) :
     |kernel m s f u| ≤ A * kernelCost V S p * (1 + ‖u‖)^(d*p) := by
@@ -124,5 +124,4 @@ lemma Osc.pair_bound {j : ℕ} (hj : j < k) (x : Row k × Row k) (y : ℝ) :
       exact add_le_add le_rfl (snoc_pair _ _ le_rfl)
     · rw [abs_zero]
       positivity
-
 end TensorEngine.DyckTracking

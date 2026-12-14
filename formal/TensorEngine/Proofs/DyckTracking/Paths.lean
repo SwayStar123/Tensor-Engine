@@ -82,7 +82,6 @@ lemma le_wbudget (hb : ∀ k' < k, ∀ j, 0 ≤ bw k' j) (ht : t < k) {w : ℕ �
   (wbudget_last (fun k' hk' => hb k' (hk'.trans_lt ht)) hw).trans
     (sum_le_sum_of_subset_of_nonneg (range_mono ht) fun j hj _ => mul_nonneg
       (pathW_nonneg fun k' hk' => hb k' (hk'.trans_lt (mem_range.mp hj))) (hw j))
-
 end Generic
 
 lemma refocus_nonneg (n : PosProfile C) (k t) : 0 ≤ U.refocusSum n k t := by
@@ -146,5 +145,4 @@ lemma partner_first (h : simplePrefix U K) (hk : k < K) {t : ℕ} (ht : U.Opp t 
   apply h (hjk.trans hk) hk
   refine (cls_eq_iff _ _).mpr ⟨hm'.trans hm, ?_⟩
   exact Bool.eq_iff_iff.mpr (by grind)
-
 end TensorEngine.DyckTracking

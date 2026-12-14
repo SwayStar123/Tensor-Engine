@@ -124,7 +124,6 @@ lemma firstJ_value (hG : POsc A r v G) (hs : Std S l Sj) {x : Param p} (hx : ins
   rw [mulJ_base, mulJ_base, kerJ_base]
   simp only [Pi.sub_apply, Pi.zero_apply, g]
   ring
-
 end FirstJ
 
 lemma eg_restrRow {n : ℕ} (h : t + 1 ≤ n) (u : Row n) : eg (GenX.restrRow h u) t = eg u t := by
@@ -206,5 +205,4 @@ theorem pcancellation (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ
       exact ⟨G, hG, hv, fun a x hx => (hb a x hx).trans (mul_le_mul_of_nonneg_right
         (mul_le_mul_of_nonneg_right hX hF.nonneg) (wbudget_nonneg (steps_nonneg hs i) fun j => hF.weights (base p) j))⟩)
     fun t ht => pcancel_at h1 hs hp hΛ0 ht q
-
 end TensorEngine.DyckTracking

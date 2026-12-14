@@ -169,5 +169,4 @@ theorem kerJ_amp {φ : Mask p → ℝ} {R V S l : ℝ} {q : ℕ} {G : ℝ → Je
         hY1 (by positivity)
       unfold ampC at T1 T2 T4 ⊢
       linarith
-
 end TensorEngine.DyckTracking

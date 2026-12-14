@@ -43,5 +43,4 @@ lemma Record.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {ε ρ : ℝ} {tt :
     obtain ⟨hB, hc⟩ := hj k (Nat.lt_succ_self k)
     exact ⟨by rw [← hB, ← hc]; exact hr.1,
       Record.congr x.prev (fun j hj' => hj j (hj'.trans (Nat.lt_succ_self k))) hr.2⟩
-
 end TensorEngine.DyckTracking

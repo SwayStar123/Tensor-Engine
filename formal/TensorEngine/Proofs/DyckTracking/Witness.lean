@@ -186,5 +186,4 @@ theorem example_y_witness :
     wide_mem, monomial_return, ?_⟩
   exact (Real.tendsto_sqrt_atTop.comp (tendsto_atTop_add_const_right _ 1
     tendsto_natCast_atTop_atTop)).congr fun j => (edge_three j).symm
-
 end TensorEngine.DyckTracking

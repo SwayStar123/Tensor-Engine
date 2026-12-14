@@ -132,5 +132,4 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     rw [hthr m a hcond.1 hcond.2]
     exact H
   · simp [hT, hcond]
-
 end TensorEngine.DyckTracking

@@ -128,5 +128,4 @@ lemma abs_integral_mul_hn_le {G : ℝ → ℝ} (hG : Measurable G) {C R : ℝ} {
     (hgr : ∀ y, |G y| ≤ C * (1 + R + |y|)^e) (hC : 0 ≤ C) (hR : 0 ≤ R) {s : ℝ} (hs : 0 < s) (n : ℕ) (m : ℝ) :
     |∫ y, G y * hn n m s y| ≤ C * (1 + R + |m| + s)^e * hCost n e / s^n :=
   abs_integral_le_integral_abs.trans (integral_abs_mul_hn_le hG hgr hC hR hs n m)
-
 end TensorEngine.DyckTracking

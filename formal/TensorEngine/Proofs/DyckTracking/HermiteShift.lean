@@ -222,5 +222,4 @@ lemma abs_hn_le {B l S m s : ℝ} (hl : 0 < l) (hm : |m| ≤ B) (hs : l ≤ s) (
     _ = _ := by
         rw [mul_pow]
         ring
-
 end TensorEngine.DyckTracking

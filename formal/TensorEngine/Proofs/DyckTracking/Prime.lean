@@ -182,5 +182,4 @@ theorem dyck_rate_subpoly (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
       _ = (minDim (N i).val : ℝ) ^ (1 / 2 : ℝ) := by
         rw [← Real.rpow_add (by linarith)]
         norm_num
-
 end TensorEngine.DyckTracking

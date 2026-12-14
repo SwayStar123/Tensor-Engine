@@ -119,7 +119,6 @@ lemma PTransition.lower [∀ i, IsProbabilityMeasure (μ i x)] (hp : ∀ i, Poly
   exact (hl' i).trans (integral_mono_of_nonneg (ae_of_all _ hn')
     ((hp i).integrable (kernel_meas (H.osc_at hx i).meas _ hf).aestronglyMeasurable
       ⟨_,_,growth_at H hx hV hS i hA hu⟩) (ae_of_all _ (hle i)))
-
 end At
 
 end TensorEngine.DyckTracking

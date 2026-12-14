@@ -160,5 +160,4 @@ theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j <
   rw [hchG K (Nat.lt_succ_self K), slotFamily_G]
   funext u
   exact hG n j u
-
 end TensorEngine.DyckTracking

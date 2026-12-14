@@ -185,7 +185,6 @@ theorem cross_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
   refine ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close h htt hk H x hx ?_⟩
   have := T' x hx thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη
   simpa only [tag, affJ_base, zero_mul, add_zero, mul_one] using this
-
 end FitData
 
 end TensorEngine.DyckTracking

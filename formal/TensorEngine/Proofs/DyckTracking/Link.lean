@@ -145,5 +145,4 @@ lemma active_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sampl
   rw [← he]
   simp only [tag, eg, colOf,width]
   ring
-
 end TensorEngine.DyckTracking

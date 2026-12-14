@@ -66,5 +66,4 @@ lemma proj_nonneg (x : Sample U K R k) (t : ℕ) (j : Fin (width x.i outC)) :
     0 ≤ proj x t j j := by
   rw [proj_D]
   exact div_nonneg (sq_nonneg _) (mul_nonneg (width_pos _ _).le (emp_square x _ _))
-
 end TensorEngine.DyckTracking

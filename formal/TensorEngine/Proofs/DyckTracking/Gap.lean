@@ -101,5 +101,4 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K)
     (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
     ((ch.pkg m hm).fam a i.val (n'+1) hn') hz hrd (hd n') (hV n') (hv n' hn'K) hD
-
 end TensorEngine.DyckTracking

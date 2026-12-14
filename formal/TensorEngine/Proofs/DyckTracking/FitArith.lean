@@ -148,5 +148,4 @@ lemma cross_err {a ε d Sg ER r0 f Be Bs Dd P K1 W : ℝ} {ce cd cs k2 : ℕ} (h
   calc _ ≤ ε * a ^ (cs + cd + k2) * (r0 + f) + ε * (P * Bs * Dd * (1 + K1)) * a ^ (cs + cd + k2) * (r0 + f) :=
         add_le_add p1 (p2.trans p3)
     _ = _ := by ring
-
 end TensorEngine.DyckTracking

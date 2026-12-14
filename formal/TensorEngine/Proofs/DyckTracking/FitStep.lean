@@ -178,7 +178,6 @@ theorem pstep_affine (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ �
               simp [affJ]⟩
             next := fun _ _ _ => rfl
             poly := hpoly }
-
 end Step
 
 section Steps
@@ -207,7 +206,6 @@ theorem psteps_affine (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h
     rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
     · exact hprev j hj
     · exact pstep_affine h hkK (htt _ hkK) h1 hρ hfl hfl1 (hMn _ hkK) (hSd _ hkK) (hmean _ hkK) (hstd _ hkK) hprev
-
 end Steps
 
 end TensorEngine.DyckTracking

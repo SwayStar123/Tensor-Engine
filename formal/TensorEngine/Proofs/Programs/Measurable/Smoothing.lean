@@ -136,7 +136,7 @@ theorem abs_smoothK_sub_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ 
       ((hfm u).comp (by fun_prop)).aestronglyMeasurable (Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs]
         exact (abs_smoothing_integrand_le hf hd hV hv hb hσ0 hσS u x))
-  have hm0 : 0 ≤ gaussAbsMoment (p + 2) := integral_nonneg fun x => by positivity
+  have hm0 : 0 ≤ gaussAbsMoment (p + 2) := gauss_moment_nonneg _
   have e1 : ⟪a', v u⟫ + ⟪a - a', v u⟫ = ⟪a, v u⟫ := by
     rw [inner_sub_left]
     ring

@@ -63,5 +63,4 @@ theorem test_close (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt
   obtain ⟨G, v, hGk, hG, hR, hX⟩ := H i A w F hF hw
   refine ⟨G, v, hGk, hG, hR, fun x hxi thr ε z z' d hz hz' hm hd hgood hη => ?_⟩
   exact (abs_sub_le _ _ _).trans (add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i A w F hF z z' d hz hz' hd))
-
 end TensorEngine.DyckTracking

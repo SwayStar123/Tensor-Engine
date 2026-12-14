@@ -123,5 +123,4 @@ theorem dyck_backward (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) �
     Backward U N ρ k t ht :=
   pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hk hρ).steps _ hj)
     fun _ hj _ _ _ => population_probability h.borel (hj.trans hk)
-
 end TensorEngine.DyckTracking

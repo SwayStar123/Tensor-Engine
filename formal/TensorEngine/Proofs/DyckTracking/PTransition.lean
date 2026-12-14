@@ -122,16 +122,16 @@ lemma PTransition.regular (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ 
     unfold kernelCost
     positivity
   have hI : 0 ≤ ∫ u, (1 + ‖u‖)^(d*p') ∂μ i x := integral_nonneg fun _ => by positivity
-  rw [abs_of_nonneg (integral_nonneg fun _ => by positivity), abs_mul, abs_of_nonneg hk, abs_of_nonneg hI]
-  rw [H.integral hx i (f := f) (by
+  have hfm : Measurable f := by
     unfold f
-    fun_prop) ⟨1,p',hu⟩, ← integral_const_mul]
+    fun_prop
+  rw [abs_of_nonneg (integral_nonneg fun _ => by positivity), abs_mul, abs_of_nonneg hk, abs_of_nonneg hI,
+    H.integral hx i hfm ⟨1,p',hu⟩, ← integral_const_mul]
   refine integral_mono_of_nonneg (ae_of_all _ fun u => integral_nonneg fun _ => by positivity)
     (((hμ.poly i) (d*p')).const_mul _) (ae_of_all _ fun u => ?_)
   refine (le_abs_self _).trans ((hc.growth_kernel H.degree (H.scale_bounds hx i).1 (H.scale_bounds hx i).2
     zero_le_one hu u).trans ?_)
   rw [one_mul]
-
 end At
 
 lemma ctl_kc (h1 : ∀ i, 1 ≤ ρ i) (hl : Ctl ρ fun i => (l i)⁻¹) (q p n : ℕ) : Ctl ρ fun i => kc q (l i) p n := by

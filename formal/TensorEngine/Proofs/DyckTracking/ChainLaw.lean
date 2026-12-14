@@ -76,14 +76,13 @@ theorem PTransition.affine {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ 
     exact Std.affine κ' (hl i) (h0 i) (h1 i) (hS i)
   next _ _ _ := rfl
   poly := hpoly
-
 end Chain
 
 section Centre
 
 open BorelFeedback.VarDim VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k p : ℕ} {U : Usage C M} {N : ι → PosProfile C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} {U : Usage C M} {N : ι → PosProfile C}
   {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- A parameter giving every step the population mean and std makes the chain the population law. -/
@@ -104,7 +103,6 @@ theorem chainLaw_centre {z : Param p} (hpop : ∀ j < k, BoundedStep U N ρ j)
       (fun j hj => hstd j (hlt j hj)), e]
     have hm : (fun u => Mn k i u (base p) z) = fun u => meanAt U (N i) k u := funext (hmean k (Nat.lt_succ_self k) i)
     rw [hm, hstd k (Nat.lt_succ_self k) i]
-
 end Centre
 
 end TensorEngine.DyckTracking

@@ -81,5 +81,4 @@ lemma seedLaw_initCol_le (i : Region U K R) (T : Set (StageSeed i k)) :
   refine (measure_mono (Set.preimage_mono (subset_toMeasurable (seedLaw i k) T))).trans ?_
   rw [← Measure.map_apply (measurable_initCol _ _) (measurableSet_toMeasurable _ _), seedLaw,
     weightLaw_map_initCol, measure_toMeasurable]
-
 end TensorEngine.DyckTracking

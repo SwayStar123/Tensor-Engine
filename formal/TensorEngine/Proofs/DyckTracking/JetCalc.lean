@@ -236,7 +236,6 @@ lemma JReg.sub {f g : Jet p} (hf : JReg f) (hg : JReg g) : JReg (f - g) := by
   | zero => trivial
   | succ p ih =>
     exact ⟨fun x hx => (hf.1 x hx).sub (hg.1 x hx), fun b t ht => ih (hf.2 b t ht) (hg.2 b t ht)⟩
-
 end Product
 
 end TensorEngine.DyckTracking

@@ -25,16 +25,15 @@ def stepW (E : FitData U p) (b : FitData.PkgBounds) (V : ℕ → ℝ) (n : PosPr
     (E.coef n j + 1) (E.coef n j + E.ρ n)⁻¹ (b.r (Fin.last 4) (j + 1)) *
     (E.coef n j * (2 * E.ρ n) + (E.coef n j) ^ 2)
 
-lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (b : FitData.PkgBounds)
-    (n : PosProfile C) (j : ℕ) : 0 ≤ stepW E b V n j := by
+lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
+    (b : FitData.PkgBounds) (n : PosProfile C) (j : ℕ) : 0 ≤ stepW E b V n j := by
   have hρ := h1 n
   have hBj := hB j
   have hm : 0 < E.coef n j := by positivity
   have hA := b.g_nonneg (Fin.last 4)
   have := lipRaw_nonneg (A := b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (by positivity) (hV j)
-    (a := E.coef n j + 1) (S := E.coef n j + 1) (by linarith) (by linarith)
-      (inv_pos.mpr (by positivity) : 0 < (E.coef n j + E.ρ n)⁻¹)
-    (b.r (Fin.last 4) (j + 1))
+    (by linarith : 0 ≤ E.coef n j + 1) (by linarith : 0 ≤ E.coef n j + 1)
+    (inv_pos.mpr (by positivity) : 0 < (E.coef n j + E.ρ n)⁻¹) (b.r (Fin.last 4) (j + 1))
   exact mul_nonneg this (by positivity)
 
 lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBounds) (j : ℕ) :
@@ -85,8 +84,8 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
         exact hT k hkK
       have := stepErr_le h hkK (htt k hkK) (y := (⟨i, e⟩ : Sample U K R (k+1)).prev) (hB k) S.rho.2 S.rho.1
         S.eps_nonneg hr.1 hc.2.1.2.1 (S.lev k hkK).1
-          (mul_nonneg ((lastPkg ch).g_nonneg _) (pow_nonneg (zero_le_one.trans S.rho.1) _)) hg (hd k) (hV k)
-          (hv k hkK) hD
+        (mul_nonneg ((lastPkg ch).g_nonneg _) (pow_nonneg (zero_le_one.trans S.rho.1) _)) hg (hd k) (hV k)
+        (hv k hkK) hD
       rw [hcl] at this
       refine this.trans (le_of_eq ?_)
       unfold stepW
@@ -129,5 +128,4 @@ theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1
   rw [sum_add_distrib, ← mul_sum]
   have := (S.sums K le_rfl).1 (Fin.last 4) (by decide)
   linarith [this]
-
 end TensorEngine.DyckTracking

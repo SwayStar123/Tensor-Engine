@@ -1,4 +1,5 @@
 /- P483 §13-§14: the failure rate `K_s ν^(-s)` of the good event, and the rate theorem for the fitted chains. -/
+import TensorEngine.Proofs.DyckTracking.ChkCaps
 import TensorEngine.Proofs.DyckTracking.ChkRate
 
 open MeasureTheory Finset Real
@@ -20,7 +21,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (hρ : size U K i.val ≤ E.ρ i.val) (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {s₁ mL : ℕ} (hs : 1 ≤ s₁)
     (hν : 1 ≤ (least i : ℝ)) (hP : polyBound E ch.bounds V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
-    (hmL : 0 < mL) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) (hm2 : (least i : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * mL) {α : ℝ} {c δ rm : ℕ}
+    (hmL : 0 < mL) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) (hm2 : (least i : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * mL)
+    {α : ℝ} {c δ rm : ℕ}
     (hα : 0 ≤ α) (hδ : 1 ≤ δ)
     (hu : ∀ j < K, E.coef i.val j ≤ α * E.ρ i.val ^ c ∧ V j ≤ α * E.ρ i.val ^ c ∧ d j ≤ δ)
     (hg : ∀ m : Fin (K + 1), ∀ a, (ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a ≤ α * E.ρ i.val ^ c)
@@ -205,9 +207,9 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
       (fun m _ => Nat.zero_le _) (mem_univ m)
     exact h3.trans (h4.trans h5)
 
-/-- Constants `c₀`, `C₀`, `V`, `d` independent of `s`, and for each `s` a `K_s` independent of the chains with constants `σ`:
-at every region profile with `ν ≥ 2` and `ρ^c₀ ≤ √ν / C₀` the `ChkSetup` facts hold at `ε = ν^(-3/8)` and the energy cap
-holds, outside an event of probability at most `K_s / ν^s`. -/
+/-- Constants `c₀`, `C₀`, `V`, `d` independent of `s`, and for each `s` a `K_s` independent of the chains with
+constants `σ`: at every region profile with `ν ≥ 2` and `ρ^c₀ ≤ √ν / C₀` the `ChkSetup` facts hold at `ε = ν^(-3/8)`
+and the energy cap holds, outside an event of probability at most `K_s / ν^s`. -/
 theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
     (hρ : ∀ n, size U K n ≤ E.ρ n) (σ : Fin (K + 1) → FitData.PkgBounds) :
     ∃ (c₀ : ℕ) (C₀ : ℝ) (V : ℕ → ℝ) (d : ℕ → ℕ), 0 < c₀ ∧ 1 ≤ C₀ ∧ (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
@@ -255,5 +257,4 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
     (ENNReal.ofReal_le_ofReal ?_)
   exact div_le_div_of_nonneg_left (failConst_nonneg hα p K (s + 1) δ rm) (pow_pos hν0 s)
     (pow_le_pow_right₀ hν (Nat.le_succ s))
-
 end TensorEngine.DyckTracking

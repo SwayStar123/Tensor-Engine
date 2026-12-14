@@ -96,5 +96,4 @@ lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) {f : Row (
   have hm : Measurable (extend (meanAt U i.val k) (scale i k)) :=
     measurable_population_step (p := moving U i.val) h.borel hk
   exact Measure.ae_ae_of_ae_prod (ae_of_ae_map hm.aemeasurable hz)
-
 end TensorEngine.DyckTracking

@@ -72,7 +72,6 @@ lemma Mn_base (j : ℕ) (n : PosProfile C) (u : Row j) (z : Param p) :
 lemma Sd_base (j : ℕ) (n : PosProfile C) (z : Param p) :
     D.Sd j n (base p) z = scaleLo U j n + scaleLen U j n * z (D.κ' j) := by
   simp [Sd, affJ_base]
-
 end FitData
 
 lemma slope_dead (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) {n : PosProfile C}
@@ -113,7 +112,6 @@ theorem chain_centre (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {
     chainLaw D.Mn D.Sd k n (fun _ => 1/2) = lawAt U n k :=
   chainLaw_centre (N := id) hpop (fun j hj i u => D.Mn_centre h (hj.trans_le hk) (htt j (hj.trans_le hk)) i u)
     (fun j hj i => D.Sd_centre h (hj.trans_le hk) i) n
-
 end FitData
 
 lemma slope_ctl {ρ : PosProfile C → ℝ} (H : Population U id ρ K) {j t : ℕ} (hj : j < K) (ht : Link U j t) :
@@ -184,7 +182,6 @@ theorem psteps (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : �
           refine ⟨by positivity, by linarith, by linarith, ?_⟩
           rw [abs_of_nonneg (by positivity), abs_of_nonneg (by positivity)]
           linarith)
-
 end FitData
 
 lemma scale_dev {s q : ℝ} (hs : 0 ≤ s) (hq : 0 < q) : |(s - √q / 2) / √q - 1 / 2| ≤ |s ^ 2 - q| / q := by
@@ -346,7 +343,6 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
       exact hmn u
     · rw [Sd_base, hzb]
       exact hsd
-
 end FitData
 
 end TensorEngine.DyckTracking

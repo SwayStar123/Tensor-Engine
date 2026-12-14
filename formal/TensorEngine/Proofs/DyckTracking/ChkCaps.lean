@@ -107,5 +107,4 @@ lemma failConst_nonneg {α : ℝ} (hα : 0 ≤ α) (p K s₁ δ rm : ℕ) : 0 �
   have h4 := tailCost_nonneg p
   unfold failConst floorCap
   positivity
-
 end TensorEngine.DyckTracking

@@ -239,7 +239,6 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
   rw [e]
   exact MeasurableSet.iInter fun m => MeasurableSet.iInter fun hm => MeasurableSet.iInter fun a =>
     MeasurableSet.iInter fun hkm => MeasurableSet.iInter fun hcl => (hA m hm a hkm hcl).compl
-
 end Measurable
 
 section Recursion
@@ -259,7 +258,6 @@ lemma chkSet_succ (k : ℕ) : ChkSet i ch thr En (k+1) =
       {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} := by
   ext e
   exact and_assoc.symm
-
 end Recursion
 
 /-- One step of the failure recursion: the new events fail with fibre probability at most `b` over the seeds on which
@@ -322,7 +320,6 @@ theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     exact hstep.trans (by
       rw [add_assoc, add_comm (cE k + cD k)]
       exact add_le_add (chk_prob h htt hEn hE hD hN k hkK.le) le_rfl)
-
 end Probability
 
 section Energy
@@ -368,7 +365,6 @@ theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (E
     exact ⟨pr, hpr, Record.mem_stopped (⟨i, e⟩ : Sample U K R k) hr hl, hlt⟩
   exact (measure_mono hsub).trans ((measure_biUnion_finset_le _ _).trans (sum_le_sum fun pr hpr =>
     stopped_markov h htt i hd hs hV hs hv hk _ pr.1 (hT k pr hpr)))
-
 end Energy
 
 section Dead
@@ -426,7 +422,6 @@ theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i :
     exact he ⟨fun hz => (h1 hz).elim, fun ho hz => hn⟩
   · refine le_trans (measure_mono (t := ∅) fun e he => ?_) (by simp)
     exact he ⟨fun hz => (h1 hz).elim, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
-
 end Dead
 
 /-- Failure probabilities `q` of the good event and `δ` of its dead checks, with `q k` at most `k` local failures plus
@@ -477,5 +472,4 @@ lemma rec_bound (K : ℕ) : ∃ N : ℕ, ∀ (β : ℝ≥0∞) (q δ : ℕ → �
         calc (N : ℝ≥0∞) ≤ N + (4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N) := le_self_add
           _ = _ := by ring
       · exact hδK.trans (mul_le_mul' le_add_self le_rfl)
-
 end TensorEngine.DyckTracking

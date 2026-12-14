@@ -151,5 +151,4 @@ theorem kerJ_center {φ : Mask p → ℝ} {R V S l : ℝ} {q : ℕ} {G : ℝ →
   have := k a x hx
   simp only [Pi.sub_apply] at *
   linarith
-
 end TensorEngine.DyckTracking

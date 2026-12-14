@@ -88,7 +88,6 @@ lemma tstCenter {R : ℝ} (hR : ‖v‖ ≤ R) :
       linarith
     exact (hF.osc k (by omega) _ _ ha a x hx).trans (mul_le_mul_of_nonneg_left
       (pow_le_pow_left₀ (by positivity) (by linarith) q) (mul_nonneg hF.nonneg (hF.weights a k)))
-
 end Rows
 
 lemma chanRow (hM : POsc V d b M) (hs : Std S l Sj) (u : Row k) {R : ℝ} (hR : ‖u‖ ≤ R) :
@@ -231,5 +230,4 @@ theorem kernel_posc (hF : POsc A q w F) (hM : POsc V d b M) (hs : Std S l Sj) (h
     refine le_trans ?_ (h3.trans (le_of_eq ?_))
     · gcongr
     · simp only [posCost]
-
 end TensorEngine.DyckTracking

@@ -1,5 +1,4 @@
 /- P483 §13-§14: the numerical facts of `ChkSetup` at `ε = ν^(-3/8)` for polynomially bounded constants. -/
-import TensorEngine.Proofs.DyckTracking.ChkCaps
 import TensorEngine.Proofs.DyckTracking.ChkNumerics
 import TensorEngine.Proofs.DyckTracking.Gap
 
@@ -161,7 +160,6 @@ lemma ctl_polyBound {V : ℕ → ℝ} (σ : Fin (K + 1) → FitData.PkgBounds) :
       (Ctl.const E.ρ (V j + 1))).mul h1 (Ctl.const E.ρ (gaussAbsMoment ((σ m).r a (j + 1) + 2)))).mul h1
       ((Ctl.const E.ρ 2).mul h1 (hc j)))
     exact (Ctl.const E.ρ _).mul h1 ((hL.mul h1 (hc j)).mul h1 (((Ctl.const E.ρ 2).mul h1 hρ).mul h1 (hs j)))
-
 end Poly
 
 lemma sum_le_of_term {m K : ℕ} (hmK : m ≤ K) {x : ℕ → ℝ} {b : ℝ} (hb : 0 ≤ b)
@@ -221,8 +219,9 @@ lemma floor_gap_coef (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ
   have hρ := h1 i.val
   have hBj := hB j
   have hA := (ch.pkg m hm).g_nonneg a
-  have hX0 := gapCoef_nonneg ((ch.pkg m hm).r a (j + 1)) (by positivity : 0 ≤ (ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a)
-    (hV j) (by positivity : 0 < E.coef i.val j) (by positivity : 0 ≤ E.ρ i.val)
+  have hA0 : 0 ≤ (ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a := by positivity
+  have hX0 := gapCoef_nonneg ((ch.pkg m hm).r a (j + 1)) hA0 (hV j) (by positivity : 0 < E.coef i.val j)
+    (by positivity : 0 ≤ E.ρ i.val)
   have hX : 2 * K * gapCoef ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) ((ch.pkg m hm).r a (j + 1)) (V j)
       (E.coef i.val j) (E.ρ i.val) ≤ (least i : ℝ) ^ (1 / 16 : ℝ) :=
     (gapPoly_le h1 hB hV ch.bounds ⟨m, hm⟩ a hj i.val).trans hP
@@ -372,5 +371,4 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     convert this using 1
     simp only [FitData.coef]
     ring
-
 end TensorEngine.DyckTracking

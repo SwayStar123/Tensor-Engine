@@ -69,5 +69,4 @@ theorem telescope_pop (h : Admissible U K) {p : ℕ} {tt : ℕ → ℕ} {G : ∀
     rw [show (fun u => G (k+1) u (base p) z) = g (k+1) from funext (hG (k+1) hk)] at hl
     have h4 := (abs_add_le _ _).trans (add_le_add hl hs.1)
     linarith
-
 end TensorEngine.DyckTracking

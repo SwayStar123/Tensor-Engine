@@ -187,5 +187,4 @@ lemma emp_meas (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C)
     {f : Row k → ℝ} (hf : Measurable f) :
     Measurable fun e : StageSeed i k => emp ⟨i,e⟩ a f :=
   measurable_winAvg (width i a) fun j => hf.comp ((measurable_pi_apply j).comp (rows_meas h hk i))
-
 end TensorEngine.DyckTracking

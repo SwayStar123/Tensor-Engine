@@ -97,5 +97,4 @@ lemma contDiffOn_hn (n : ℕ) (y : ℝ) :
   unfold hn gaussDens
   refine ContDiffAt.contDiffWithinAt ?_
   fun_prop (disch := first | exact hz' | exact mul_ne_zero (by positivity) hz' | positivity)
-
 end TensorEngine.DyckTracking

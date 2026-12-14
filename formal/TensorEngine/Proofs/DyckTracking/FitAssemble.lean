@@ -354,7 +354,6 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
     exact cross_err (f := floorScale y.i (U.skeleton.outputClass k)) hρ1 hP T3.Be_nonneg hDd hε hd
       (refocus_nonneg U y.i.val k (D.tt k)) (floor_pos _ _).le hSc (by linarith) (by omega) hK1
       (hK1d ▸ budget_poly hρ1 k) (by positivity)
-
 end FitData
 
 end TensorEngine.DyckTracking

@@ -120,5 +120,4 @@ lemma common_sub_Q (h : Admissible U K) (hk : k < K) (ht : Link U k t) (y : Samp
       rfl
     rw [he, emp_sub, sub_self, abs_zero]
     exact mul_nonneg (mul_nonneg hL hD0) (by positivity)
-
 end TensorEngine.DyckTracking

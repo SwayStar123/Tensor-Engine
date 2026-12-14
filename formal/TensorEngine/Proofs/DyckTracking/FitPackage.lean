@@ -222,7 +222,6 @@ theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) 
         exact StepClaim.congr D (fun j hj => hold j (hj.trans hk)) (hS k hk)
       · simp only [Function.update_self]
         exact StepClaim.congr D (fun j hj => hold j hj) hC
-
 end FitData
 
 end TensorEngine.DyckTracking
