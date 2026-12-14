@@ -2124,11 +2124,11 @@ def test_an_evaluation_declares_a_parameter_without_an_init_scale_as_a_zero_star
     graph, _ = _copy_bias_graph()
     d = derive(graph)
     assert not d.graph.params["W_out"].zero_init
-    law = d.graph.params["W_out"].init_law
+    law, constant = d.graph.params["W_out"].init_law, d.graph.params["W_out"].init_constant
     scales = {**d.scales, "W_out": replace(d.scales["W_out"], sigma=None)}
     e = solve.evaluate(d.graph, scales, d.assumptions, d.evaluated_factors)
     assert e.graph.params["W_out"].zero_init
-    assert e.graph.overridden_inits["W_out"][0] == law
+    assert e.graph.overridden_inits["W_out"] == (law, constant)
 
 
 @pytest.mark.parametrize("zero", [True, False])

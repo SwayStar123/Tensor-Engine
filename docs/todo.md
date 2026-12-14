@@ -59,8 +59,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
         `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
         constants; the certified moment must resolve them, or the test restates its accuracy claim.
-      - Norm `moments()` carries the entry law only for kind "rms", so L2 rows (first steps opened by master) over
-        non-Gaussian rows lose abs_mean / activation; the operation calculus replaces the hand-written rule.
+      - Norm `moments()` carries the entry law only for kind "rms": L2 and layer rows over non-Gaussian rows read
+        as Gaussian (abs_mean / activation None); the operation calculus replaces the hand-written rule.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
