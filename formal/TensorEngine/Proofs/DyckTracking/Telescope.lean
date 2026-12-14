@@ -97,7 +97,7 @@ lemma prev_push (x : Sample U K R k) (z) : (push x z).prev = x := by
 /-- Off the bad event of `local_floor`, the local error of every parameter is the CLT floor plus the leverage gap. -/
 theorem local_ok {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
     (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
-    (hF : POsc A q w F) (hr : ∀ a y, Reads U (U.skeleton.outputClass k) fun u => F u a y)
+    (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
     (hlev : ∀ j, proj x t j j ≤ 1/2) {z : Row (Width x.i.val)} {thr ε : ℝ}
     (hz : ¬ thr ≤ ⨆ y : {y : Param p // inside y},
       |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
@@ -111,7 +111,7 @@ theorem local_ok {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+
       |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
         predict x t (fun u => F u (base p) y)| =
       |fieldAvg (proj x t) (branch x t F) (fun i => z (Fin.castLE hN i)) (base p) y| :=
-    congrArg abs (centered_fiber ht ha hk hlev (hr (base p) y) z)
+    congrArg abs (centered_fiber ht ha hk hlev (hr (base p) y y.2) z)
   have hbdd : BddAbove (Set.range fun y : {y : Param p // inside y} =>
       |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
         predict x t (fun u => F u (base p) y)|) := by
@@ -132,14 +132,14 @@ theorem local_ok {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+
 
 /-- The leverage gap of a parametrised test, uniformly on the cube, from raw bounds on the fit and the empirical energy. -/
 lemma leverage_gap_cube {p q d : ℕ} {A V α S l ς D : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
-    (ht : Link U k t) {x : Sample U K R k} (hF : POsc A q w F) (hr : ∀ a y, Reads U (U.skeleton.outputClass k) fun u => F u a y)
+    (ht : Link U k t) {x : Sample U K R k} (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
     (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2) (hp : ∀ j, proj x t j j ≤ ς)
     (hD : emp x (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d*(q+1))) ≤ D)
     (y : Param p) (hy : inside y) :
     |predict x t (fun u => F u (base p) y) - common x t (fun u => F u (base p) y)| ≤
       lipRaw A α V S l q * S * D * ς :=
-  leverage_gap ht hF.nonneg ⟨hr _ _, (hF.meas _).comp (measurable_id.prodMk measurable_const),
+  leverage_gap ht hF.nonneg ⟨hr _ _ hy, (hF.meas _).comp (measurable_id.prodMk measurable_const),
     fun u => hF.growth u _ y hy⟩ hd hV hv hsl hl hsc hS hς hp hD
 
 end TensorEngine.DyckTracking

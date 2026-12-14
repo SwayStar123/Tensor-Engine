@@ -133,6 +133,16 @@ variable {C : Type} {M : ℕ} (U : Usage C M)
 def floorSpan (fl : C → ℝ) (n : PosProfile C) : ℕ → ℕ → ℝ :=
   transferWith U fun k r => U.refocusSum n k r + fl (U.skeleton.outputClass k)
 
+/-- The floor span never joins classes. -/
+lemma floorSpan_class {fl : C → ℝ} {n : PosProfile C} {k j : ℕ} (hj : 0 < floorSpan U fl n k j) :
+    U.skeleton.outputClass j = U.skeleton.outputClass k := by
+  by_contra hne
+  refine (show (0 : ℝ) < transferWith U _ k j from hj).ne' (sum_eq_zero fun r hr => ?_)
+  split
+  · rename_i hjr
+    exact (hne ((U.causal r j hjr).2.trans (opp_classes (U.mem_partners.mp hr)).1)).elim
+  · rfl
+
 lemma touched_bounds (k j : ℕ) : 0 ≤ touched U k j ∧ touched U k j ≤ 1 := by
   unfold touched
   split <;> simp
@@ -184,12 +194,7 @@ theorem floorSpan_budget {t : ℕ} (htn : t ≤ N) {w : ℕ → ℝ} {W : ℝ} (
     (by positivity) (fun k hk => ?_) (fun k hk j hj => ?_) (fun k hk => ?_) htn hw hW
   · exact (transferWith_row U hS0 k fun r hr => ⟨add_nonneg (refocus_nonneg U n k r) (hfl _), hS k hk r hr⟩).trans
       (mul_le_mul_of_nonneg_right (hNN k hk) hS0)
-  · by_contra hne
-    refine hj.ne' (sum_eq_zero fun r hr => ?_)
-    split
-    · rename_i hjr
-      exact (hne ((U.causal r j hjr).2.trans (opp_classes (U.mem_partners.mp hr)).1)).elim
-    · rfl
+  · exact floorSpan_class U hj
   · have e : ∀ j, floorSpan U fl n k j - transfer U n k j =
         transferWith U (fun k _ => fl (U.skeleton.outputClass k)) k j := fun j => by
       rw [floorSpan, transfer, transferWith_sub U (U.refocusSum n)]

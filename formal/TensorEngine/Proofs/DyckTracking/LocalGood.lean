@@ -27,7 +27,7 @@ def LocalGood (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (thr ε : 
 /-- Good local conditions at every prefix bound every local error by the floor plus the leverage gap. -/
 theorem Bounded.of_good {a : C} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} {thr ε : ℕ → ℝ} {Ac : ℝ} {r : ℕ → ℕ}
     {v : ℕ → Mask p → ℕ → ℝ} (ha : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
-    (hG : ∀ j ≤ K, POsc Ac (r j) (v j) (G j)) (hr : ∀ j ≤ K, ∀ a' y, Reads U a fun u => G j u a' y)
+    (hG : ∀ j ≤ K, POsc Ac (r j) (v j) (G j)) (hr : ∀ j ≤ K, ∀ a' y, inside y → Reads U a fun u => G j u a' y)
     (hη : ∀ j, 0 ≤ thr j + ε j) :
     ∀ {k} (x : Sample U K R k), k ≤ K → LocalGood a tt G thr ε x → Bounded a tt G (fun j => thr j + ε j) x
   | 0, _, _, _ => trivial
@@ -39,7 +39,7 @@ theorem Bounded.of_good {a : C} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} 
       have h := local_ok (htt k hk) ha hk (hG (k+1) hk) (hr (k+1) hk) hlev
         (z := lastCol x.e) (thr := thr k) (ε := ε k) (by rwa [push_prev]) hgap z hz
       rwa [push_prev] at h
-    · rw [localErr_inactive (hr (k+1) hk _ _) hc]
+    · rw [localErr_inactive (hr (k+1) hk _ _ hz) hc]
       simpa using hη k
 
 end TensorEngine.DyckTracking

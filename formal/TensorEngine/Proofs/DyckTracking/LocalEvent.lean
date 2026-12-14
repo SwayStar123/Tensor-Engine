@@ -39,7 +39,7 @@ lemma dom_test {r : ℕ} (hA : 0 ≤ A) : Test (k := r) U outC A q (dom (k := r)
     exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
       (add_le_add le_rfl (norm_window_mask_le _ _)) _) hA
 
-lemma family_branch (x : Sample U K R k) (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y)
+lemma family_branch (x : Sample U K R k) (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y)
     (j : Fin (width x.i outC)) :
     Family (branch x t F j) (conditional x t (dom U outC A q) j) where
   meas a := by
@@ -53,7 +53,7 @@ lemma family_branch (x : Sample U K R k) (hF : POsc A q w F) (hr : ∀ a y, Read
   bound y a z hz := by
     have h := hF.growth (U.skeleton.mask outC (append (focus x j) (slopeHat x t * feature U k t (focus x j) +
       rowScale x t j * y))) a z hz
-    rw [(hr a z).mask] at h
+    rw [(hr a z hz).mask] at h
     exact h
 
 /-- The projected average of a cube family is bounded on the cube for every fixed noise. -/
@@ -75,7 +75,7 @@ lemma fieldAvg_bdd {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ
 /-- (48) at one step: the empirical step error of a parametrised test is at most `η` times the CLT floor,
 uniformly on the cube, off an event of probability `(boundedCost/η^(4s) + tailCost M/η²)/m^s`. -/
 theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
-    (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
+    (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
     {s m : ℕ} (hm : 0 < m) {η Mo : ℝ} (hη : 0 < η)
     (hM : ∑ j, ∫ y, conditional x t (dom U outC A q) j y ^ (4*s+4) ∂γ ≤ width x.i outC * Mo) :
     stdPi (Width x.i.val) {z | η * √((m : ℝ) / width x.i outC) ≤
@@ -98,7 +98,7 @@ theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sa
     ext z
     simp only [Set.mem_setOf_eq, Set.mem_preimage]
     refine Iff.of_eq (congrArg _ (congrArg iSup (funext fun y => ?_)))
-    exact congrArg abs (centered_fiber ht ha hk hlev (hr (base p) y) z)
+    exact congrArg abs (centered_fiber ht ha hk hlev (hr (base p) y y.2) z)
   rw [hset]
   refine (Measure.le_map_apply (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable _).trans ?_
   rw [stdPi_map_castLE]
@@ -106,7 +106,7 @@ theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sa
 
 /-- `local_floor` with its moment input supplied by raw bounds on the fitted shift and scale and the empirical energy. -/
 theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
-    (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
+    (hF : POsc A q w F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
     {s m d : ℕ} (hm : 0 < m) {η V a S E : ℝ} (hη : 0 < η) (hd : 1 ≤ d) (hV : 0 ≤ V)
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
     (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S)
