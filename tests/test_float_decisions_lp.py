@@ -7,9 +7,9 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import solve
-from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.errors import CertificateValidationError
 from tensor_engine.exponents import Affine, Mono, Var
+from tensor_engine.lp import carriers
 
 from tests.witnessed_rows import witnessed
 
@@ -93,20 +93,20 @@ def test_a_float_farkas_support_is_no_refutation():
 
 
 def test_carriers_decide_each_alternative_exactly():
-    """`_carriers` keeps an alternative only where an exact point shows the piece feasible, and drops it only on an
+    """`carriers` keeps an alternative only where an exact point shows the piece feasible, and drops it only on an
     exact witness. x0 >= 1 with x0 <= 1 - 2^-40 is a tie in HiGHS's tolerance but infeasible: the second alternative
     is the carrier (master took the first). x0 >= 1 with x0 <= 10^-10 x1 is feasible though HiGHS calls it infeasible:
     undecided (master dropped it and, the other alternative infeasible too, reported no feasible choice)."""
     rows = [({0: F(-1)}, F(-1))]
     tie, wide = ({0: F(1)}, 1 - F(1, 2 ** 40)), ({0: F(1)}, F(2))
-    assert sc._carriers(rows, N, {}, [[tie, wide]]) == [wide]
+    assert carriers(rows, N, {}, [[tie, wide]]) == [wide]
     with pytest.raises(CertificateValidationError, match="is not made exact"):
-        sc._carriers(rows, N, {}, [[({0: F(1), 1: -TINY}, F(0)), ({0: F(1)}, F(0))]])
+        carriers(rows, N, {}, [[({0: F(1), 1: -TINY}, F(0)), ({0: F(1)}, F(0))]])
 
 
 def test_carriers_refuse_a_piece_neither_proved_feasible_nor_infeasible():
     """Review: 1 + 2^-54 <= x <= 1 + 2^-53 is feasible, but HiGHS reads both bounds as 1, its point does not
-    reconstruct exactly and no Farkas witness exists: `_carriers` refuses (loud), it does not guess either way."""
+    reconstruct exactly and no Farkas witness exists: `carriers` refuses (loud), it does not guess either way."""
     rows = [({0: Fraction(-1)}, -(1 + Fraction(1, 2 ** 54))), ({0: Fraction(1)}, 1 + Fraction(1, 2 ** 53))]
     with pytest.raises(CertificateValidationError, match="not made exact"):
-        sc._carriers(rows, 1, {}, [[({0: Fraction(1)}, Fraction(2))]])
+        carriers(rows, 1, {}, [[({0: Fraction(1)}, Fraction(2))]])

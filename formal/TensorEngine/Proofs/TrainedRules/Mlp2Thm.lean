@@ -55,7 +55,7 @@ theorem mlp2_relu_adam_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl
       M.y1 M.B1 M.ΔB1 M.dy1 iy1 iB1 iΔ1 idy1 hM.hB1 hM.hΔB1
   | 2, _ =>
-    exact nodeHyp_relu_real (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx)
+    exact nodeHyp_relu_real hr (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx)
       rfl rfl M.z1 M.dz1 iz1 idz1
   | 3, _ =>
     exact nodeHyp_linear_trained (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx)
@@ -70,7 +70,7 @@ theorem mlp2_relu_adam_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl
       M.y2 M.B2 M.ΔB2 M.dy2 iy2 iB2 iΔ2 idy2 hM.hB2 hM.hΔB2
   | 5, _ =>
-    exact nodeHyp_relu_real (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx)
+    exact nodeHyp_relu_real hr (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx)
       rfl rfl M.z2 M.dz2 iz2 idz2
   | 6, _ =>
     exact nodeHyp_linear_trained (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx)

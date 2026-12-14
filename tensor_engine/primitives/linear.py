@@ -10,8 +10,9 @@ import numpy as np
 
 from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, COMMON_PART_POSITIONS,
-                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
-                           TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+                           GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE,
+                           SPAN_RANK_POSITIONS, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS,
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -308,8 +309,9 @@ class MatrixUse(Primitive):
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
-        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if limit_square(op.param) else ()), ()) if drawn(op.param) else (
+            (), (UNDRAWN_INIT_READING,))
+        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
         return self.assumes + forward + undrawn + update + rows
 
     def certificates(self, op):
@@ -932,7 +934,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return 0.0
         rows = sc.ctx.numel(op.param.out_dims)
         trace_s = x.covariance[1] * (fan_in * x.rms ** 2) ** 2
-        slope = scale * sc.population_slope * sc.loss_seed / sc.loss_rows
+        slope = scale * pop.slope
         energy = uses * (uses - 1) * slope ** 2 * pop.trace * trace_s
         if energy:
             sc.state(TARGET_MEAN_COHERENCE)
@@ -951,6 +953,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
+
+
+def limit_square(p) -> bool:
+    """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
+    matrix (its fan-in and fan-out one and the same dim)."""
+    return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
 def _gain(op) -> float | None:

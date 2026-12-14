@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-13 — A row-count reading of the readout's sign gain waits on Linear's population part
+
+The lookup readout's Adam gain (V = 64, K = 8) stays 1.323 (SE 0.009) high, from its one-hot cotangent's row scale
+(entry below). Reading each row from its Binomial(K, 1/V) target count, with the input's pair correlation and
+`sum_root`'s shape (branch `cl-onehot-rows`), brings it to 0.969 and matches Monte Carlo within 1% (equicorrelated
+Gaussian inputs), but moves the pinned norm_stack_vocab4 head miss 0.665 -> 0.396 (b 8, q 16) and 0.731 -> 0.528
+(b 2, q 32). That miss is not token collisions, as listed, but the readout's population part over 4 classes at O(1)
+logits, which Linear applies only on Gaussian chains (`Population`), not through norm_stack's norms: measured E|G|_1 11.05 vs 4.17 predicted at (8, 16), 11.77 vs 5.89 at (2, 32).
+The "first-step misses" pins are unchecked: `first_step_mhc_cases._assert_listed_misses` is called nowhere.
+
+## 2026-12-13 — The readout's sign gain misreads a one-hot cotangent summed over few uses
+
+Adam's first-step gain of a cross-entropy readout is predicted high when the classes outnumber the uses: tokens or a
+dense input -> linear -> tanh -> readout over V = 64 classes, batch 2 x 4 positions (K = 8 uses), 48 hashed seeds
+(block 7), predicted / measured 1.323 (SE 0.009) with a token lookup, 1.350 (0.011) with a dense input; at V = 16
+1.076, at V = 8 (dense, `tests/test_first_step_losses.py`) 1.02-1.05. Not the population part: with the logits scaled
+by 0.01 (p uniform) the ratio is 1.382 (0.010) and 1.418 (0.012). Cause: given the targets, G_vj = Sum_u delta_uv x_uj
+is Gaussian with variance ms(x) S_v, S_v = n_v (1 - 1/V)^2 + (K - n_v) / V^2, n_v ~ Binomial(K, 1/V) the row's
+targets, so E|G_vj| = sqrt(2/pi) rms(x) E sqrt(S_v), a binomial sum in closed form; the rule reads it from moments
+(a Gaussian reading would be sqrt(E S) / E sqrt(S) = 2.22 high at V = 64, K = 8; 1.30 at V = 16, 1.02 at V = 4).
 ## 2026-12-13 — At random logits the loss gradient's target mean sums coherently over the uses
 
 Each map's measured SGD gradient energy at the default readout (300 seeds) splits into the target noise (e_y - 1/V:

@@ -170,6 +170,8 @@ MISSES: tuple[Miss, ...] = (
                                         ("sgd", 0.25, 8, 16, 0.18, 0.0284), ("sgd", 0.25, 2, 32, 0.313, 0.0368))),
     *(Miss("first-step misses", ("norm_stack_vocab4", name, b, q, 48, p),
            f"{r} predicted / measured (se {se}) against {0.15 if name == 'adam' else 0.25}",
+           "the readout's population part at O(1) logits over 4 classes, which Linear applies only on Gaussian chains, "
+           "not through the norms (measured E|G|_1 11.05 vs 4.17 predicted at b 8, q 16)" if p == "head" else
            "token collisions at a vocabulary of 4 (and ln_f's statistic at the mean)",
            "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
       for name, b, q, p, r, se in (

@@ -38,6 +38,16 @@ def activeMatrix (P : Program C M L) (n : PosProfile C) (k : ℕ) (W : Draw M n)
     (i : Fin (n.1 (P.outputClass k))) (j : Fin (n.1 (P.inputClass k))) : ℝ :=
   W (activeMatrixIndex P n k i j)
 
+/-- The cropped active matrix has the law of an iid standard Gaussian family on its own index set. -/
+lemma activeMatrix_identDistrib (P : Program C M L) (n : PosProfile C) (k : ℕ) :
+    IdentDistrib (fun W : Draw M n => fun ij : Fin (n.1 (P.outputClass k)) × Fin (n.1 (P.inputClass k)) =>
+      activeMatrix P n k W ij.1 ij.2) id (matsLaw M (Width n))
+      (stdG (Fin (n.1 (P.outputClass k)) × Fin (n.1 (P.inputClass k)))) := by
+  refine ⟨(measurable_pi_iff.2 fun ij => measurable_pi_apply
+    (activeMatrixIndex P n k ij.1 ij.2)).aemeasurable, aemeasurable_id, ?_⟩
+  rw [Measure.map_id]
+  exact stdG_map_comp (activeMatrixIndex_injective P n k)
+
 /-- Exponential rectangular Gaussian estimates have every minimum-width power. -/
 lemma profile_geom_rate {q : ℝ} (h0 : 0 ≤ q) (h1 : q < 1)
     (m : PosProfile C → ℕ) (hm : ∀ n, minDim n.1 ≤ m n) :
