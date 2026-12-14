@@ -17,7 +17,7 @@ from ..errors import DerivationError
 def _param_part(part: str):
     def read(env):
         if env.p is None:
-            raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
+            raise DerivationError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
         return getattr(env.p, part)
     return read
 

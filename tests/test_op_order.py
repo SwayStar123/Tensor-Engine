@@ -19,13 +19,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
+from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
 from tensor_engine.claims.positivity import ATTAINS, READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.kernel_regularity import two_sided_hidden
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo import models
+from tensor_engine.primitives import of
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT, upstream_params
 from tests import delta_lm as delta
@@ -224,14 +225,16 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
     factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
     cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings: its backward's
-    pairing, on the rules its gradient passes, and a kinked program's rank stability, on its two-sided hidden matrices
-    (`kernel_regularity`)."""
+    pairing, on the rules its gradient passes, a kinked program's rank stability, on its two-sided hidden matrices
+    (`kernel_regularity`), the density of a kink whose input is not one Gaussian map's (#670, ec0afb0a), on the rules
+    reading that input, and the relu's outputs as non-lazy members (098d3409), on the rules the non_lazy family binds."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
     bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
         graph = equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w)
-        stated = {s.name: s for s in derive_for(graph, ADAM).stated}
-        found, brought = rules(graph, ADAM, texts=False), set(stated) - bare
+        d = derive_for(graph, ADAM)
+        stated = {s.name: s for s in d.stated}
+        found, brought = rules(graph, ADAM, texts=False), stated.keys() - bare
         assert found[1:3] == expected[1:3] and bool(brought) == ("relu" in on_u + on_w)
         assert found[0].keys() == expected[0].keys()
         for name, rule in found[0].items():
@@ -241,10 +244,20 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
             if premise == RANK_STABLE_LIMIT.name:
                 assert carriers == two_sided_hidden(graph, param_geometry(graph))
                 continue
-            kinds = {key[0] for key, readings in READINGS.items() if stated[premise] in readings} | {
-                key[0] for key in ATTAINS if key[2] in stated[premise].consequence}     # its entries' op kinds
-            read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
-            assert_carriers(carriers, read, ("carried relu", "u" if "relu" in on_u else "w"))
+            if stated[premise].family == "non-lazy tensor":      # 098d3409 attaches members to the non_lazy-bound rules
+                assert carriers == set(d.bound.get("non_lazy", ())), premise
+                continue
+            where = "u" if "relu" in on_u else "w"
+            if premise == INIT_KINK_DENSITY.name:      # every kink counts: a relu's input is U's or W's output (a
+                # product of A's and its weight, not one Gaussian tensor's affine map) or a relu's output
+                read = upstream_params([op.inputs[0] for op in graph.ops if of(op).scalar_function(op)])
+                key = ("carried relu", "kink", where)
+            else:
+                kinds = {key[0] for key, readings in READINGS.items() if stated[premise] in readings} | {
+                    key[0] for key in ATTAINS if key[2] in stated[premise].consequence}     # its entries' op kinds
+                read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
+                key = ("carried relu", where)
+            assert_carriers(carriers, read, key)
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])

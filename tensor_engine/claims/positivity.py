@@ -21,9 +21,9 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
-                           NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
-                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
+                           SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -795,6 +795,14 @@ SCORE_SCALE_READINGS = {
     ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'): ATTAINED_SCORE_SCALE,
     ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
 }
+# a linear's own sign update dW x on the input its gradient was built on (G = c x + R): the claim's identity
+# E y^2 = n^2 mu^2 + n (1 - mu^2) is exact under the stated coherence, so both terms are attained. A lower replay of the
+# layer's change keeps this term alone (`Cert.replay`: the grown part's roles have no row), the change at least it
+# where its terms are not anticorrelated
+SIGN_OWN_UPDATE_READINGS = {
+    ('linear', 'delta', 'sign_update_coherence', term, 'factor+gain+mu+x0'):
+        (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONCANCELLING_CHANGE_TERMS)
+    for term in (0, 1)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -970,6 +978,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the mean terms and their common part's size: attained under the alignment reading the rule states (`Under`,
     # `Claim.regime`)
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in ALIGNED_MEAN_READINGS.items()},
+    **{key: f'conditional: {key[2]} given {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}' for key in SIGN_OWN_UPDATE_READINGS},
     # ----- dropout -----
     # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
     # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
@@ -1168,16 +1177,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: grown part acting on the input's change: its coherent part rests on the P_eff "
          'assumption; '
          + _GROWN),
-    ('linear', 'delta', 'sign_update_coherence', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): its coherent part rests on "
-         'the P_eff assumption; '
-         + _OWN),
     ('linear', 'delta', 'sign_update_coherence', 1, 'dx0+factor+gain+grown'):
         ("upper_only: grown part acting on the input's change: "
          + _GROWN),
-    ('linear', 'delta', 'sign_update_coherence', 1, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): "
-         + _OWN),
     ('linear', 'delta', 'propagation_split', 0, 'dx0+factor+gain+sigma'):
         ('upper_only: W_random @ (the part of dx built through W^T) is attained (the mean term of transpose_reuse_action) '
          'only for a built part dx = W^T dy; for other built parts it is an operator-norm upper bound'),
@@ -1480,7 +1482,7 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
        if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS,
-    SCATTER_KEY: REPEATED_SELECTION}.items()}
+    SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
 assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
     key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
     'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'

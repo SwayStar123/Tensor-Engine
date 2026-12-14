@@ -460,6 +460,7 @@ formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Box.lean
+formal/TensorEngine/Core/Carries.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
@@ -1503,6 +1504,7 @@ formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Box.lean
+formal/TensorEngine/Proofs/Core/Carries.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean

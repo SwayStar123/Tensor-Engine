@@ -2995,9 +2995,10 @@ def _matches(premise: Stated, logged) -> bool:
 def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], dict[str, Stated]]:
     """By (id(op), row) the regimes op's rule for that row logged, by name (`claims.core.regimes_read`, gated by
     the count each sums over): its forward and change rules' in the derivation's passes (`Derivation.row_regimes`),
-    its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`)."""
+    its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`), where
+    the loss gradient reaches it and a trained parameter lies upstream of the input (`provenance.backward_regimes`)."""
     from .provenance import _gradient_flow      # cycle: provenance imports solve
-    flows, own_readings, _, _, _ = _gradient_flow(d.graph, assumptions, d.scales)
+    flows, own_readings, _, live, upstream = _gradient_flow(d.graph, assumptions, d.scales)
     out: dict[tuple[int, tuple[str, str]], dict[str, Stated]] = {}
 
     def add(op, row, regimes):
@@ -3005,8 +3006,11 @@ def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int,
     for op in d.graph.ops:
         for quantity in ("forward", "delta"):
             add(op, (quantity, op.output.name), d.row_regimes.get((quantity, op.output.name), ()))
+        if op.output.name not in live:      # the loss gradient never reaches it: its backward is not read
+            continue
         for name, regimes in flows[op]:
-            add(op, ("grad", name), regimes)
+            if upstream[name]:              # kept where a trained parameter upstream of the input reads its gradient
+                add(op, ("grad", name), regimes)
         if op in own_readings:
             add(op, ("param", op.param.name), own_readings[op])
     return out
@@ -10821,7 +10825,7 @@ def _boxed(ctx, op: Op, names: list[str], stream: str | None, free: dict[int, Sc
         upper = run(xs)
     if upper != largest:
         ctx.boxed.setdefault(stream, set()).update(names[i] for i in free)
-    centre = [(x + free[i]) / 2 if i in free and isinstance(x, Mono) and isinstance(free[i], Mono) else x
+    centre = [(x + free[i]) / 2 if i in free and is_mono(x) and is_mono(free[i]) else x
               for i, x in enumerate(xs)]
     if centre != xs:
         with _isolated():

@@ -42,6 +42,8 @@ OPTION = "--record-reads"
 RECORDING = "TE_RECORD_READS"       # the output file, passed on to every process of a recording run
 ANCESTOR = "TE_RECORD_ANCESTOR"     # the pid of the nearest recording process, which a descendant inherits
 SPAWNS = ("subprocess.Popen", "os.system", "os.posix_spawn")
+# the audit events `_record` reads (it returns first on any other: `sys._getframe` alone fires per import)
+EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", *SPAWNS})
 # (a process with its own --record-reads is a controller of its own tree: its conftest installs this module from there)
 SITECUSTOMIZE = """import importlib.machinery, importlib.util, os, sys
 if not any(arg == {option!r} or arg.startswith({option!r} + "=") for arg in sys.argv):
@@ -85,7 +87,7 @@ def _by_import_machinery(directory) -> bool:
 
 
 def _record(event: str, args: tuple) -> None:
-    if not args or _own[0]:
+    if event not in EVENTS or not args or _own[0]:
         return
     if _recording is not None and event in SPAWNS:
         _spawned(sys._getframe(1), event, args)
@@ -110,7 +112,7 @@ def _record(event: str, args: tuple) -> None:
         return
     _files.add(os.path.abspath(path))
     if _recording is not None and event in ("open", "os.listdir", "os.scandir"):
-        _charge(sys._getframe(1), os.fspath(path))
+        _charge(sys._getframe(1), [os.fspath(path)])
 
 
 class _Recording:
@@ -120,6 +122,8 @@ class _Recording:
         self.target, self.root, self.controller = target, root, controller
         self.edges: dict[str, set[str]] = {}     # file -> files ("dir/": listed, "dir/**": read whole)
         self.names: dict[str, str | None] = {}
+        self.reads: dict[str, str | None] = {}   # path -> its read (`_read`)
+        self.sites: dict[tuple, tuple] = {}      # an import call site charged -> (its code, the modules it found)
         self.parents: set[str] = set()           # the file that forked this process
         # the nearest recording process above this one (0: none)
         self.ancestor = int(os.environ.get(ANCESTOR, 0))
@@ -161,21 +165,26 @@ def _source(frame) -> str | None:
     return ""
 
 
-def _charge(frame, target: str, whole: bool = False) -> None:
-    """Charge ``target`` (a path: a directory is listed, or with ``whole`` read with all under it) to the repository
-    file ``_source`` finds above ``frame``."""
-    source = _source(frame)
-    if source is None or (read := _relative(target)) is None or read == source:
-        return
-    if whole and not os.path.isfile(target):
-        read = "**" if read == "." else read + "/**"
-    elif os.path.isdir(target):
-        read += "/"
-    _recording.edges.setdefault(source, set()).add(read)
+def _read(target: str) -> str | None:
+    """The read of ``target`` ("dir/" for a directory listed), None outside the repository (cached: one stat per path,
+    not per read)."""
+    target = os.path.abspath(target)       # (a relative path names another file under another working directory)
+    if target not in _recording.reads:
+        read = _relative(target)
+        _recording.reads[target] = read + "/" if read is not None and os.path.isdir(target) else read
+    return _recording.reads[target]
 
 
-def _modules(name: str, fromlist, level: int, package) -> list:
-    """The files of the modules an import loads: each dotted prefix of its resolved name and each imported submodule."""
+def _charge(frame, targets) -> None:
+    """Charge the repository ``targets`` to the repository file ``_source`` finds above ``frame`` (no stack walk when
+    none is in the repository)."""
+    reads = {read for target in targets if (read := _read(target)) is not None}
+    if reads and (source := _source(frame)) is not None:
+        _recording.edges.setdefault(source, set()).update(reads - {source})
+
+
+def _modules(name: str, fromlist, level: int, package) -> list[str]:
+    """The modules an import loads: each dotted prefix of its resolved name and each imported submodule."""
     if level:
         try:
             name = importlib.util.resolve_name("." * level + name, package)
@@ -183,20 +192,18 @@ def _modules(name: str, fromlist, level: int, package) -> list:
             return []
     parts = name.split(".")
     wanted = [".".join(parts[:end]) for end in range(1, len(parts) + 1)]
-    wanted += [f"{name}.{item}" for item in fromlist or () if isinstance(item, str)]
-    return [getattr(sys.modules.get(module), "__file__", None) for module in wanted]
+    return wanted + [f"{name}.{item}" for item in fromlist or () if isinstance(item, str)]
 
 
 def _importing(real):
     def wrapper(name, globals=None, locals=None, fromlist=(), level=0):
         loaded = real(name, globals, locals, fromlist, level)
-        package = (globals or {}).get("__package__") or (globals or {}).get("__name__", "")
         frame = sys._getframe(1) if sys._getframe(0).f_back else None     # (None: called from C)
         while frame is not None and frame.f_back is not None and globals is not None and frame.f_globals is not globals:
             frame = frame.f_back        # past a wrapper of `__import__` (the suite's own `derive_cache.noting`)
-        for file in _modules(name, fromlist, level, package):
-            if file:
-                _charge(frame, file)
+        package = (globals or {}).get("__package__") or (globals or {}).get("__name__", "")
+        listed = fromlist if type(fromlist) is tuple else tuple(item for item in fromlist or () if isinstance(item, str))
+        _charge_site(frame, (name, listed, level, package), lambda: _modules(name, fromlist, level, package))
         return loaded
     return wrapper
 
@@ -204,11 +211,27 @@ def _importing(real):
 def _importing_module(real):
     def wrapper(name, package=None):
         loaded = real(name, package)
-        for file in _modules(name, (), len(name) - len(name.lstrip(".")), package):
-            if file and sys._getframe(0).f_back:
-                _charge(sys._getframe(1), file)
+        if sys._getframe(0).f_back:
+            _charge_site(sys._getframe(1), (name, package),
+                         lambda: _modules(name, (), len(name) - len(name.lstrip(".")), package))
         return loaded
     return wrapper
+
+
+def _charge_site(frame, call: tuple, modules: Callable[[], list[str]]) -> None:
+    """Charge the files of an import's ``modules()`` to its importer. A call site (code, offset and arguments) in a
+    repository file other than this one charges its own file each time, so it is charged again only once one of
+    its modules is no longer the object it found (a stand-in replaced, a submodule bound late)."""
+    code = frame.f_code if frame is not None else None
+    site = (id(code), frame.f_lasti, *call) \
+        if code is not None and code.co_filename != __file__ and _relative(code.co_filename) is not None else None
+    held = _recording.sites.get(site)
+    if held is not None and all(sys.modules.get(name) is module for name, module in held[1]):
+        return
+    found = [(name, sys.modules.get(name)) for name in modules()]
+    _charge(frame, [file for _, module in found if (file := getattr(module, "__file__", None))])
+    if site is not None:
+        _recording.sites[site] = (code, found)       # (the code held: its id stays unique)
 
 
 def _spawned(frame, event: str, args: tuple) -> None:
@@ -286,6 +309,7 @@ def _forked() -> None:
     recording.controller, recording.ancestor = False, os.getppid()
     os.environ[ANCESTOR] = str(os.getpid())
     recording.edges, recording.ran, recording.unrun, recording.spawns = {}, set(), set(), []
+    recording.sites = {}        # (its row charges again what the parent's already did)
     recording.parents = {source} if (source := _source(sys._getframe(1))) else set()
 
 
@@ -498,8 +522,7 @@ def merge(root: Path, recorded: dict) -> None:
         consumers = {__file__, frame.f_code.co_filename}
         while frame is not None and frame.f_code.co_filename in consumers:
             frame = frame.f_back
-        for name in recorded["files"]:
-            _charge(frame, str(root / name))
+        _charge(frame, [os.path.join(root, name) for name in recorded["files"]])
 
 
 def _digest(path: Path) -> str:

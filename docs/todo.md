@@ -47,6 +47,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
+      - Tied A·(B·Bᵀ)·Aᵀ with a +1 offset (`tests/test_tp_transpose_reuse.py`, red since c7b12f13): A ships init
+        n^-1, correct n^-1/2 (width-flat Monte Carlo). `linear` has no `own_gains`, so A's own row through Bt
+        falls back to the coherent upper bound n·σ; its true size is n·σ² (c7b12f13's Z-dot mean f·s²·h).
+        Without the offset, B ships n^-3/4 (correct n^-1/2, unconfirmed).
+      - sigmoid / silu / tanh kernel at input RMS 1e-4, and sigmoid at RMS 0.51, rho 0.9996 (`tests/test_min_width.py`,
+        red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
+        `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
+        constants; the certified moment must resolve them, or the test restates its accuracy claim.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -108,16 +116,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
-  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
-  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6).
+  A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
+  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. A claim read
+  with arguments (attend's `mul_delta`) has no role yet, so those replays are refused.
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
-- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
-  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
-  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
-  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
+- The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
+  row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
@@ -185,6 +191,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
     chi^2 log-coordinate identities uncredited, mehler_tail, sinkhorn, key_share, lag_enclosure.
+    Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
+    executed; each refusal reached past the earlier ones in a scratch probe):
+    (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
+        a_j = phi(alpha z_j) of the norm's backward moments. Out of reach: the gate law (phi, its slope bound, z's
+        Gaussian law from a fresh map) is not carried to the norm (`Stat.gated` is a flag), nor a per-use bound
+        kappa = max_j |u_j| / |x| on the streams' deviation after block 0 (only second moments are). P480 (refereed):
+        the at-mean error is <= 2.9e-7 at copies, alpha <= 0.05; near copies need kappa.
+    (b) Indexer cross-entropy over masked keys (`keymask_1`, `keymask_4`): the per-row power sums E sum p^j (j = 2..4)
+        of a softmax over n_t keys of scores sum_h w_th ReLU(q_th . k_s / sqrt m). Out of reach: the row-conditional
+        score law (shared w_t, q_t; key inputs' cosines from token collisions, rho > 0) is not carried. P481 (refereed):
+        exact at rho = 0 under a projection model by a 6-d quadrature; two-row correlations only bounded
+        (Cauchy-Schwarz); rho > 0 by simulation only; nested lengths' sign at rho = 0 open. The pair-values `mix`
+        behind it refuses as well (weights shared over the keys).
+    (c) Compressor pool on the gated norm's output (`enc.0.attn.body` pool): the softmax-pooled shared-Gram moments of
+        a source that is a normalised mix of token-embedding streams with correlated positions. Out of reach: P476
+        covers i.i.d. Gaussian sources through fresh Gaussian maps and uncorrelated outputs only.
+    (d) `c_norm` (RMS over a fixed 16 features of the pool's output): the statistic's law over a fixed-size group of
+        gated rows (Theta(1) Jensen gap). Out of reach: no law of the pool's output rows.
+    (e) By inspection, not yet reached: the CSA attention's top-k key mask (`keymask` refuses top-k: the selected keys'
+        law given the indexer's scores).
+    (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
   - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
@@ -463,8 +490,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     execution without `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on
     #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
-    own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
-    placing locations from them (findings 2026-12-01).
+    own and a unit gauge the CLT gain: make the base values read the recorded init `GraphModel` executes before placing
+    locations from them (findings 2026-12-01). Every executor starts a traced constant as that constant since 2026-12-14
+    (`Param.init_constant`; it had run V4.1's 0.01 gate gains at 1, a constant bias as a draw); a kept module table
+    ("rescaled") still runs as a draw at the base gain.
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
@@ -489,11 +518,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
     `claims.core.regimes_read`). Extra premises are sound, a missing one a bug. Known over-carries (sound, imprecise;
     `tests/test_primitives.py` `OVER_CARRIES`, which fails when one goes):
+    - kink flag: no init law crosses a zero-init summand (position table), so `onset._singular_kinks` states
+      `INIT_KINK_DENSITY` on every param.
     - eps edge: a step sized by eps alone reads its gradient's premises; only a shrinking change, a Θ claim's lower
       side. The attention and contraction gradient regimes reach the value path and the parameters after attention.
     - change-row crossing: a rule reads every premise on a change row it crosses, its own term's or not (V reads R's
       tested-use premise). Next: change rules log their regimes per operand term.
     - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
+    - gradient-row logs (b242e7f327): at training scale `rests_on` lets each gradient row read its consumers' input
+      changes, so a regime logged on a carrier's gradient row reaches every parameter whose gradient or change reads
+      that carrier's step (readouts, parallel branches). Whether those reads depend on it at leading order is not
+      derived: sound, possibly imprecise.
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
       contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
       norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.

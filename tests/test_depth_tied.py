@@ -675,6 +675,8 @@ def test_a_traced_init_law_decides_whether_a_gain_differs_across_blocks(law, dif
     g = Graph()
     if law is not None:
         g.init_laws["gate"] = law
+    if law == "const":
+        g.init_constants["gate"] = 0.5
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     assert differs_at_init(g.gain(x, "gated", dims=(), param_name="gate").producer) == differs
 
@@ -734,6 +736,8 @@ def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coheren
             w = g.offset(rest, "w", table="shift")
         else:
             g.init_laws["b"] = {"const bias": "const", "zero bias": "const", "kept bias": "rescaled"}.get(kind)
+            if kind in ("const bias", "zero bias"):
+                g.init_constants["b"] = 0.5 if kind == "const bias" else 0.0
             w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
             if kind.startswith("tied bias"):
                 g.tie_depth("b")

@@ -2354,8 +2354,9 @@ SYMMETRIC_ACT_INPUT = Stated(
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
-    "The terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
-    "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
+    "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "
+    "change on the other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`; a linear's own "
+    "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)

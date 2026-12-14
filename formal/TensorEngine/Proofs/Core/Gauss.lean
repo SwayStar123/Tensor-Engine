@@ -464,6 +464,36 @@ lemma inv_bound {x : ℝ} {m u : ℕ} (hm : 0 < m) (z : ℝ) (hx : lb m u z ≤ 
   rw [lb, mul_inv, Real.exp_neg, inv_inv]
   exact mul_le_mul_of_nonneg_right hi.2 (Real.exp_pos _).le
 
+private lemma mem_int_point (i : ℤ) : Ival.Mem ⟨i, i⟩ (i / 2 ^ P) := ⟨le_rfl, le_rfl⟩
+
+lemma GrowRel.mulLo {F G : ℝ → RJ} {A B : Grow} (ha : GrowRel F A) (hb : GrowRel G B)
+    (t : ℤ) (e : A.mulLo B = some t) (z : ℝ) : (t : ℝ) / 2 ^ P ≤ (F z).v * (G z).v := by
+  obtain ⟨i, hi, e⟩ := Option.bind_eq_some_iff.mp e
+  obtain ⟨j, hj, e⟩ := Option.bind_eq_some_iff.mp e
+  split at e
+  · rename_i h
+    obtain rfl := Option.some_inj.mp e
+    apply (Ival.mem_mul (mem_int_point i) (mem_int_point j)).1.trans
+    have h₁ := ha.sides.lo_le i hi z
+    exact mul_le_mul h₁ (hb.sides.lo_le j hj z)
+      (div_nonneg (by exact_mod_cast h.2) (Ival.two_pow_pos P).le)
+      ((div_nonneg (by exact_mod_cast h.1) (Ival.two_pow_pos P).le).trans h₁)
+  · cases e
+
+lemma GrowRel.positive {F : ℝ → RJ} {A : Grow} (h : GrowRel F A) : LowRel F A.positive := by
+  unfold Grow.positive
+  split
+  · rename_i i hi
+    split
+    · rename_i hp
+      intro m u e
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp e)
+      refine ⟨by omega, fun z => ?_⟩
+      have he : (i.toNat : ℝ) = i := by exact_mod_cast Int.toNat_of_nonneg hp.le
+      simpa [lb, he] using h.sides.lo_le i hi z
+    · exact h.sides.lower
+  · exact h.sides.lower
+
 lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : ℕ × ℕ} (hv : ∀ z, |z| ≤ gb v.1 v.2 z) :
     Ops.Sound GrowRel (jetOps ρ) (growOps box v) where
   rat q := ofIval_rel fun _ => Ival.mem_rat q
@@ -504,7 +534,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     (fun c₁ r₁ c₂ r₂ w z h h₁ h₂ => by
       rw [abs_mul]
       exact (mul_le_mul h₁ h₂ (abs_nonneg _) ((abs_nonneg _).trans h₁)).trans (ab_mul h z)) (fun _ => rfl) (by
-      refine ⟨by simp, by simp, fun m u e => ?_⟩
+      refine ⟨ha.mulLo hb, by simp, fun m u e => ?_⟩
       obtain ⟨⟨i, r⟩, hi, e⟩ := Option.bind_eq_some_iff.mp e
       obtain ⟨⟨j, s⟩, hj, he⟩ := Option.bind_eq_some_iff.mp e
       refine lower_rel (fun _ => Ival.mem_mul (mem_point i) (mem_point j)) (fun z => ?_) m u he
@@ -543,7 +573,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
         Option.some_inj] at hB
       exact ⟨_, rfl, hB ▸ ofIval_rel fun z => Ival.mem_inv (ha.cst I hI z) hok⟩
     · obtain ⟨⟨m, u⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hB
-      obtain ⟨hp, hl⟩ := ha.sides.lower m u he
+      obtain ⟨hp, hl⟩ := ha.positive m u he
       refine ⟨_, rfl, ofBound_rel (fun n r h z => ?_) (by constructor <;> simp [LowRel])⟩
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
       exact inv_bound hp z (hl z)
@@ -567,8 +597,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
         _ ≤ _ := mul_le_mul hs.2 (Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right (rate_half u') (abs_nonneg z)))
             (Real.exp_pos _).le ((Real.sqrt_nonneg _).trans hs.2)
     · obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp e
-      exact (Real.sqrt_le_sqrt (ha.sides.le_up i hi z)).trans (Ival.mem_sqrt
-        (show Ival.Mem ⟨i, i⟩ (i / 2 ^ P) from ⟨le_rfl, le_rfl⟩)).2
+      exact (Real.sqrt_le_sqrt (ha.sides.le_up i hi z)).trans (Ival.mem_sqrt (mem_int_point i)).2
     · obtain ⟨⟨n, r⟩, hn, he⟩ := Option.bind_eq_some_iff.mp e
       exact lower_rel (fun _ => Ival.mem_sqrt (mem_point n)) (fun z =>
         (sqrt_lb n r z).trans (Real.sqrt_le_sqrt ((ha.sides.lower n r hn).2 z))) m u he
@@ -580,7 +609,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
       split at h
       · rename_i t ht
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
-        have hE := Ival.mem_exp (show Ival.Mem ⟨t, t⟩ (t / 2 ^ P) from ⟨le_rfl, le_rfl⟩)
+        have hE := Ival.mem_exp (mem_int_point t)
         simp only [gb, toNat_hi hE (Real.exp_pos _).le, Nat.cast_zero, zero_div, zero_mul,
           Real.exp_zero, mul_one]
         exact (Real.exp_le_exp.mpr (ha.sides.le_up t ht z)).trans hE.2

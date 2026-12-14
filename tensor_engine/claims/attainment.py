@@ -8,7 +8,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import SYMMETRIC_ACT_INPUT, Assumptions
+from ..assumptions import NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT, Assumptions
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -736,6 +736,8 @@ def readings_lean() -> str:
             "def upperClaims : List (String × Nat) := [\n" + ",\n".join(f"  ({_string(n)}, {k})" for n, k in upper)
             + "\n]\n\n"
             f"def unattainedClaims : List String := [{', '.join(map(_string, decided))}]\n\n"
+            "/-- The premise under which a lower replay of a change may keep its attained terms only. -/\n"
+            f"def noncancellingChange : String := {_string(NONCANCELLING_CHANGE_TERMS.name)}\n\n"
             "end TensorEngine.Generated\n")
 
 

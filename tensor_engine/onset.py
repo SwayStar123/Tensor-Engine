@@ -34,7 +34,7 @@ from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, IN
                           floor_attained, joint_rule)
 from .checks import Passed
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, is_envelope, is_mono, mono_max, normal, ray_label, witness
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -1373,7 +1373,7 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
             found.append(floor_attained("output", t).remainder)
         else:
             rows = derivation.forward.get(t) == derivation.attained_forward.get(t) == x0
-            strict = isinstance(change, Mono) and isinstance(x0, Mono) and change.strictly_below(x0)
+            strict = is_mono(change) and is_mono(x0) and change.strictly_below(x0)
             found.extend([NORMALISER_INIT_ROWS, *forward_premises(derivation, t)] if rows and strict else
                          [s for s, missing in ((NORMALISER_INIT_ATTAINED, not rows),
                                                (NORMALISER_NO_CANCELLATION, not strict)) if missing])
