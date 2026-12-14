@@ -1,5 +1,6 @@
 /- Amplitude of the kernel jet, and its stability under a change of the mean jet. -/
-import TensorEngine.Proofs.DyckTracking.KerJetReg
+import TensorEngine.Proofs.DyckTracking.HermiteBound
+import TensorEngine.Proofs.DyckTracking.KerJet
 
 open MeasureTheory Set Filter Real
 

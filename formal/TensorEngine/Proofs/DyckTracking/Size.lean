@@ -1,5 +1,4 @@
 /- The size ρ = Λ/π of a profile: refocusing mass over the smallest positive pivot of the prefix. -/
-import TensorEngine.Proofs.DyckTracking.Control
 import TensorEngine.Proofs.DyckTracking.Regression
 
 open Finset Real

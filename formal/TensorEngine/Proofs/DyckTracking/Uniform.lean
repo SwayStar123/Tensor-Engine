@@ -55,14 +55,16 @@ private lemma bdd_pow {B : ℝ} {c : ℕ} (hB : 0 ≤ B) (i : ι) : B * ρ i ^ c
   mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans (h1 i))
     ((hs i).trans (le_max_left _ _)) c) hB
 
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-private lemma cancel_uniform {k : ℕ} {μ : ι → Measure (Row k)} (hc : Cancellation U N ρ μ) (p : ℕ) :
+omit [Fintype C] [Nonempty C] in
+private lemma cancel_uniform {k : ℕ} (hc : PCancellation U N ρ (popLaws U N) k) (p : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ i t, t < k → U.partners t = ∅ → ∀ A w (f : Row k → ℝ), Osc A p w f →
-      |∫ u, eg u t * f u ∂μ i| ≤ B * A * budget U (N i) k t w := by
+      |∫ u, eg u t * f u ∂lawAt U (N i) k| ≤ B * A * budget U (N i) k t w := by
   obtain ⟨B,c,hB,hb⟩ := hc p
   refine ⟨B * max s 1 ^ c, by positivity, fun i t ht h0 A w f hf => ?_⟩
-  exact (hb i t ht h0 A w f hf).trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right
-    (bdd_pow h1 hs hB i) hf.nonneg) (budget_nonneg U (N i) k t hf.weights))
+  obtain ⟨G, -, hv, hbd⟩ := hb t ht i h0 A w (fun u _ _ => f u) (hf.toPOsc (w := fun _ => w) fun _ => rfl)
+  exact ((congrArg abs (hv 0 inside_zero)).trans_le (hbd _ 0 inside_zero)).trans
+    (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (bdd_pow h1 hs hB i) hf.nonneg)
+      (budget_nonneg U (N i) k t hf.weights))
 
 omit [Fintype C] [Nonempty C] in
 private lemma stein_uniform {k t : ℕ} (hD : SteinBound U N ρ k t) :
@@ -91,13 +93,13 @@ private lemma step_uniform {k : ℕ} (hb : BoundedStep U N ρ k) :
     ∃ (V : ℝ) (d : ℕ) (l S : ℝ), Transition (lawsAt U N k) (lawsAt U N (k+1)) d
       (fun _ => V) (fun _ => l) (fun _ => S) (fun i => transfer U (N i) k) (fun i => meanAt U (N i) k)
       (fun i => √(pivot U (N i) k)) := by
-  obtain ⟨d,V,l,S,hV,hS,hl,H⟩ := hb
+  obtain ⟨d,V,l,S,hV,hS,hl,-,H⟩ := hb
   obtain ⟨BV,_,hBV⟩ := hV.bdd hs h1
   obtain ⟨BS,_,hBS⟩ := hS.bdd hs h1
   obtain ⟨Bl,hBl,hbl⟩ := hl.bdd hs h1
-  refine ⟨BV, d, 1 / (Bl + 1), BS, H.relax (fun i => (le_abs_self _).trans (hBV i)) (by positivity)
+  refine ⟨BV, d, 1 / (Bl + 1), BS, (H.at inside_zero).relax (fun i => (le_abs_self _).trans (hBV i)) (by positivity)
     (fun i => ?_) (fun i => (le_abs_self _).trans (hBS i))⟩
-  have hli := (H.channel i).low
+  have hli := H.low_pos i
   have hx : (l i)⁻¹ ≤ Bl + 1 := ((le_abs_self _).trans (hbl i)).trans (by linarith)
   calc 1 / (Bl + 1) ≤ 1 / (l i)⁻¹ := one_div_le_one_div_of_le (inv_pos.mpr hli) hx
     _ = l i := by rw [one_div, inv_inv]

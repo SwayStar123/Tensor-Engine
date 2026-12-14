@@ -40,16 +40,6 @@ include h1 hV hS
 lemma ctl_kernelCost (p : ℕ) : Ctl ρ fun i => kernelCost (V i) (S i) p :=
   (((Ctl.const ρ 1).add h1 hV).add h1 hS |>.pow h1 p).mul h1 (Ctl.const ρ (gaussAbsMoment p))
 
-lemma ctl_stepCost (hl : Ctl ρ fun i => (l i)⁻¹) (p : ℕ) :
-    Ctl ρ fun i => stepCost (V i) (S i) (l i) p := by
-  have hs : Ctl ρ fun i => shiftCost (V i) (S i) (l i) p := by
-    have := ((((Ctl.const ρ 1).add h1 hV).add h1 hS |>.pow h1 p).mul h1 (Ctl.const ρ 2)).mul h1
-      ((Ctl.const ρ (gaussAbsMoment (p+2))).mul h1 hl)
-    refine this.mono fun i => le_of_eq ?_
-    unfold shiftCost
-    ring_nf
-  exact (ctl_kernelCost h1 hV hS p).add h1 (hs.mul h1 hV)
-
 end Ctl
 
 variable (H : Transition μ ν d V l S b m s) [∀ i, IsProbabilityMeasure (μ i)]

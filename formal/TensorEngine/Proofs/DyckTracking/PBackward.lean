@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
 variable {ι C : Type} {M k m : ℕ} {p : ℕ} {U : Usage C M} {N : ι → PosProfile C} {ρ : ι → ℝ}
-  {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ∀ k : ℕ, ι → Jet p}
+  {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 lemma norm_restrRow_le {n : ℕ} (h : n ≤ k) (u : Row k) : ‖GenX.restrRow h u‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => norm_le_pi_norm u (Fin.castLE h j)
@@ -33,8 +33,8 @@ lemma pull_prefix {d : ℕ} {V l S : ι → ℝ} {b : ι → ℕ → ℝ} {mu : 
 
 variable (U N ρ) in
 /-- The Gaussian step from prefix `k` to `k+1`: constants controlled by the size, mean zero at a first use. -/
-def PStep (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (Mn : ∀ k : ℕ, ι → Row k → Jet p) (Sd : ∀ k : ℕ, ι → Jet p) (k : ℕ) :
-    Prop :=
+def PStep (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (Mn : ∀ k : ℕ, ι → Row k → Jet p)
+    (Sd : ℕ → ι → Jet p) (k : ℕ) : Prop :=
   ∃ (d : ℕ) (V l S : ι → ℝ), Ctl ρ V ∧ Ctl ρ S ∧ (Ctl ρ fun i => (l i)⁻¹) ∧
     (U.partners k = ∅ → ∀ i u a x, Mn k i u a x = 0) ∧
     PTransition (Λ k) (Λ (k+1)) d V l S (fun i => transfer U (N i) k) (Mn k) (Sd k)

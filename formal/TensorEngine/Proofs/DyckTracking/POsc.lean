@@ -1,6 +1,6 @@
 /- Parametrised oscillations (P484 (14)-(16)): jet-valued families on a parameter cube, reducing to `Osc` at no parameters. -/
+import TensorEngine.Proofs.DyckTracking.JetCalc
 import TensorEngine.Proofs.DyckTracking.Kernel
-import TensorEngine.Proofs.DyckTracking.KerJetMean
 
 open MeasureTheory ProbabilityTheory Real Filter
 
@@ -43,11 +43,7 @@ lemma POsc.at (h : POsc A q w F) (a : Mask p) {x : Param p} (hx : inside x) :
   growth u := h.growth u a x hx
   osc j hj u v huv := h.osc j hj u v huv a x hx
 
-/-- Without parameters a parametrised family is an `Osc`. -/
-lemma POsc.toOsc (h : POsc A q w F) (hp : p = 0) : Osc A q (w (base p)) fun u => F u (base p) 0 := by
-  subst hp
-  exact h.at (base 0) inside_zero
-
+/-- Without parameters an `Osc` is a parametrised family. -/
 lemma Osc.toPOsc {f : Row k → ℝ} {w : Mask 0 → ℕ → ℝ} (h : Osc A q (w (base 0)) f) (hw : ∀ a, w a = w (base 0)) :
     POsc A q w fun u _ _ => f u where
   nonneg := h.nonneg

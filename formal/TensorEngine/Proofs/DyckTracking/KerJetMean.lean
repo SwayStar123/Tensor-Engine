@@ -1,5 +1,6 @@
 /- Stability of the kernel jet under a change of the mean jet: the mean-shift estimate with parameter derivatives. -/
-import TensorEngine.Proofs.DyckTracking.KerJetLin
+import TensorEngine.Proofs.DyckTracking.HermiteShift
+import TensorEngine.Proofs.DyckTracking.KerJetBound
 
 open MeasureTheory Set Filter Real
 

@@ -1,7 +1,6 @@
 /- Prefix invariants. A countable menu lets the later coefficient choices use a common high-probability event. -/
 import TensorEngine.Proofs.DyckTracking.Grid
 import TensorEngine.Proofs.DyckTracking.High
-import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

@@ -2,7 +2,7 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
 import Mathlib.Analysis.Calculus.ContDiff.Polynomial
-import TensorEngine.Proofs.Programs.Measurable.Smoothing
+import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
 open MeasureTheory ProbabilityTheory Real Polynomial Set
 open scoped Polynomial

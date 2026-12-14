@@ -1,5 +1,6 @@
 /- Linearity of the kernel jet in the test, and independence of the mean for constant tests. -/
-import TensorEngine.Proofs.DyckTracking.KerJetBound
+import TensorEngine.Proofs.DyckTracking.HermiteShift
+import TensorEngine.Proofs.DyckTracking.KerJet
 
 open MeasureTheory Set Filter Real
 

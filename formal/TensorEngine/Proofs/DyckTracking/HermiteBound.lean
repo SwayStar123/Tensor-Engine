@@ -1,6 +1,6 @@
 /- Moment estimates for tests integrated against derivatives of the Gaussian density. -/
 import TensorEngine.Proofs.DyckTracking.Hermite
-import TensorEngine.Proofs.Limits.GaussianRows
+import TensorEngine.Proofs.Programs.Measurable.Smoothing
 
 open MeasureTheory ProbabilityTheory Real Polynomial Set Filter
 open scoped Polynomial

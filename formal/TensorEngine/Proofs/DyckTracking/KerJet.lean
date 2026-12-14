@@ -1,6 +1,6 @@
 /- The jet of a Gaussian kernel step: parameter derivatives of an integral against a mean/std-parametrised density. -/
+import TensorEngine.Proofs.DyckTracking.Hermite
 import TensorEngine.Proofs.DyckTracking.JetCalc
-import TensorEngine.Proofs.DyckTracking.HermiteShift
 
 open MeasureTheory Set Filter Real
 

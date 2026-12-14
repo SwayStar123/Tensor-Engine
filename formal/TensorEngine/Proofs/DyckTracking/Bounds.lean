@@ -1,7 +1,6 @@
 /- Pivot and relative Stein bounds from the cancellation estimate on the preceding prefix, polynomial in the size. -/
-import TensorEngine.Proofs.DyckTracking.Cancellation
+import TensorEngine.Proofs.DyckTracking.PCancellation
 import TensorEngine.Proofs.DyckTracking.Regression
-import TensorEngine.Proofs.DyckTracking.Size
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical
@@ -16,6 +15,13 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ}
   (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ)
 
 abbrev lawsAt (k : ℕ) : ι → Measure (Row k) := fun i => lawAt U (N i) k
+
+/-- The population as a family with no parameters: laws, mean jets and std jets. -/
+abbrev popLaws (k : ℕ) : ι → Param 0 → Measure (Row k) := fun i _ => lawAt U (N i) k
+
+def popMean (k : ℕ) : ι → Row k → Jet 0 := fun i u _ _ => meanAt U (N i) k u
+
+def popStd (k : ℕ) : ι → Jet 0 := fun i _ _ => √(pivot U (N i) k)
 
 /-- The gate is null at all profiles or at none, and its second moment is controlled. -/
 def PivotBounds (k : ℕ) : Prop :=
@@ -75,7 +81,7 @@ lemma budget_close (n : PosProfile C) :
   · exact fun j _ hj => by simp [touched, hj]
 
 include ht in
-lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hu : Cancellation U N ρ (lawsAt U N k))
+lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hu : PCancellation U N ρ (popLaws U N) k)
     (hπ : ∀ i, 0 < pivot U (N i) t → 1 ≤ ρ i * pivot U (N i) t) : SteinBound U N ρ k t := by
   obtain ⟨A,p,_,hg⟩ := h.gate_osc hk
   obtain ⟨B,c,hB,hb⟩ := hu p
@@ -89,7 +95,10 @@ lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hu : Cancellation U N ρ (lawsAt 
     exact mul_nonneg (by positivity) hm
   have he := budget_close ht (N i)
   have hγ : 0 ≤ U.edgeRatio k (N i) := sqrt_nonneg _
-  have hc := hb i t ht.1 (partner_first U h.simple hk ht) _ _ _ hg
+  have hc : |∫ u, eg u t * gate U k u ∂lawAt U (N i) k| ≤ B * ρ i ^ c * A * budget U (N i) k t (touched U k) := by
+    obtain ⟨G, -, hv, hbd⟩ := hb t ht.1 i (partner_first U h.simple hk ht) A (touched U k) (fun u _ _ => gate U k u)
+      (hg.toPOsc (w := fun _ => touched U k) fun _ => rfl)
+    exact (congrArg abs (hv 0 inside_zero)).trans_le (hbd _ 0 inside_zero)
   calc |stein U (N i) k t| ≤ |stein U (N i) k t| * (ρ i * pivot U (N i) t) :=
         le_mul_of_one_le_right (abs_nonneg _) (hπ i hz)
     _ = ρ i * |pivot U (N i) t * stein U (N i) k t| := by
@@ -124,8 +133,7 @@ omit h hk ht [Fintype C] [Nonempty C] in
 lemma osc_restrict {A : ℝ} {d : ℕ} (htk : t ≤ k)
     (hg : Osc A d (touched U t) (gate U t)) :
     Osc A d (touched U t) (fun u : Row k => gate U t (GenX.restrRow htk u)) := by
-  have hn (u : Row k) : ‖GenX.restrRow htk u‖ ≤ ‖u‖ :=
-    (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => norm_le_pi_norm u (Fin.castLE htk j)
+  have hn := norm_restrRow_le htk
   refine ⟨hg.meas.comp (GenX.measurable_restrRow _), hg.nonneg,hg.weights,fun u => ?_,fun j _ u v huv => ?_⟩
   · exact (hg.growth _).trans (mul_le_mul_of_nonneg_left
       (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (hn _)) _) hg.nonneg)

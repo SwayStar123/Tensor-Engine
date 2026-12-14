@@ -1,6 +1,7 @@
 /- P479 Lemma 2: induction on the executed prefix, at the exact moving Convention II parameters, with constants
    polynomial in the size of each profile. -/
 import TensorEngine.Proofs.DyckTracking.Bounds
+import TensorEngine.Proofs.DyckTracking.Size
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical
@@ -14,16 +15,14 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {U : Usage C M}
   {N : ι → PosProfile C} {ρ : ι → ℝ}
 
-/-- One Gaussian step whose channel constants are controlled by the size. -/
-def BoundedStep (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
-  ∃ (d : ℕ) (V l S : ι → ℝ), Ctl ρ V ∧ Ctl ρ S ∧ (Ctl ρ fun i => (l i)⁻¹) ∧
-    Transition (lawsAt U N k) (lawsAt U N (k+1)) d V l S (fun i => transfer U (N i) k)
-      (fun i => meanAt U (N i) k) (fun i => √(pivot U (N i) k))
+/-- One Gaussian step whose channel constants are controlled by the size: the parametrised step with no parameters. -/
+abbrev BoundedStep (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
+  PStep U N ρ (popLaws U N) (popMean U N) (popStd U N) k
 
 /-- Population invariants, indexed by the prefix length. -/
 structure Population (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop where
   regular : RegularLaws ρ (lawsAt U N k)
-  cancel : Cancellation U N ρ (lawsAt U N k)
+  cancel : PCancellation U N ρ (popLaws U N) k
   pivots : ∀ j < k, PivotBounds U N ρ j
   steins : ∀ j < k, ∀ t, U.Opp t j → SteinBound U N ρ j t
   steps : ∀ j < k, BoundedStep U N ρ j
@@ -65,12 +64,13 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
       rw [abs_of_nonneg (inv_nonneg.mpr (sqrt_nonneg _)), abs_of_nonneg (zero_le_one.trans (h1 i))]
       exact inv_sqrt_pivotFloor_le_size.trans (hρ i)
   refine ⟨d, V, fun i => √(pivotFloor U (k+1) (N i)), fun i => √(pivot U (N i) k), hV, hS, hl,
-    ⟨fun i => ⟨ho i, hd1, sqrt_pos.mpr pivotFloor_pos, le_rfl, ?_⟩, ?_, ?_, ?_⟩⟩
-  · exact hz.symm.elim (fun hp => .inl (sqrt_le_sqrt (pivotFloor_le_pivot (Nat.lt_succ_self k) (hp i))))
-      fun hp => .inr ⟨by rw [hp i, sqrt_zero], hzero i (hp i)⟩
-  · exact hz.symm.imp (fun hp i => sqrt_pos.mpr (hp i)) fun hp i => by rw [hp i, sqrt_zero]
-  · exact fun i => population_step_law (P := U.skeleton) (p := moving U (N i))
-  · exact fun i => polynomial_population h.borel (h.growth (N i)) hk
+    fun he i u a x => by simp [popMean, congrFun (h.first_mean (N i) hk he) u],
+    ⟨fun i => (ho i).toPOsc fun _ => rfl, hd1, fun i => sqrt_pos.mpr pivotFloor_pos, fun i => sqrt_nonneg _,
+      ?_, fun i x _ => population_step_law (P := U.skeleton) (p := moving U (N i)),
+      fun i x _ => polynomial_population h.borel (h.growth (N i)) hk⟩⟩
+  exact hz.symm.imp (fun hp i => ⟨sqrt_pos.mpr pivotFloor_pos, fun _ _ _ => (abs_of_nonneg (sqrt_nonneg _)).le,
+      fun _ _ => sqrt_le_sqrt (pivotFloor_le_pivot (Nat.lt_succ_self k) (hp i)), trivial, fun _ => measurable_const⟩)
+    fun hp => ⟨fun i u a x => by simp [popMean, hzero i (hp i)], fun i a x => by simp [popStd, hp i]⟩
 
 /-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. -/
 theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : Population U N ρ k := by
@@ -78,15 +78,14 @@ theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : 
   | zero =>
     have he (i : ι) : lawsAt U N 0 i = Measure.dirac Fin.elim0 := rfl
     refine ⟨⟨fun i => polynomial_population h.borel (h.growth (N i)) (Nat.zero_le K), fun p => ?_,
-      fun i j => by rw [he i, he j]⟩, ?_,
+      fun i j => by rw [he i, he j]⟩, fun _ => ⟨0, 0, le_rfl, fun _ ht => (Nat.not_lt_zero _ ht).elim⟩,
       fun _ hj => (Nat.not_lt_zero _ hj).elim, fun _ hj => (Nat.not_lt_zero _ hj).elim,
       fun _ hj => (Nat.not_lt_zero _ hj).elim⟩
-    · refine ⟨1,0,zero_le_one,fun i => ?_⟩
-      beta_reduce
-      rw [he, integral_dirac, Subsingleton.elim (Fin.elim0 : Row 0) 0,
-        norm_zero, add_zero, one_pow]
-      simp
-    · exact fun _ => ⟨0,0,le_rfl,fun _ _ ht => (Nat.not_lt_zero _ ht).elim⟩
+    refine ⟨1,0,zero_le_one,fun i => ?_⟩
+    beta_reduce
+    rw [he, integral_dirac, Subsingleton.elim (Fin.elim0 : Row 0) 0,
+      norm_zero, add_zero, one_pow]
+    simp
   | succ k ih =>
     have h1 i : 1 ≤ ρ i := one_le_size.trans (hρ i)
     have H := ih (Nat.le_of_succ_le hk) (fun i => (size_mono (Nat.le_succ k)).trans (hρ i))
@@ -95,16 +94,19 @@ theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : 
       (one_le_size_mul_pivot (ht.1.trans (Nat.lt_succ_self k)) hp).trans
         (mul_le_mul_of_nonneg_right (hρ i) hp.le)
     have hs := bounded_step h hk h1 hρ hq hd
-    obtain ⟨d,V,l,S,hV,hS,hl,ht⟩ := id hs
-    have hp : ∀ i, IsProbabilityMeasure (lawsAt U N k i) :=
+    have hsteps : ∀ j < k + 1, BoundedStep U N ρ j := fun j hj => by
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+      exacts [H.steps j hj, hs]
+    have hp : ∀ j ≤ k + 1, ∀ i (x : Param 0), inside x → IsProbabilityMeasure (popLaws U N j i x) :=
+      fun j hj i _ _ => population_probability h.borel (hj.trans hk)
+    obtain ⟨d,V,l,S,hV,hS,hl,-,ht⟩ := id hs
+    have hp' : ∀ i, IsProbabilityMeasure (lawsAt U N k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
-    refine ⟨ht.regular h1 hV hS H.regular, cancel_step ht h1 hV hS hl H.regular H.cancel
-      (fun he i => h.first_mean (N i) hk he), fun j hj => ?_, fun j hj => ?_, fun j hj => ?_⟩
+    refine ⟨(ht.at inside_zero).regular h1 hV hS H.regular, pcancellation h1 hsteps hp (fun _ _ => rfl),
+      fun j hj => ?_, fun j hj => ?_, hsteps⟩
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.pivots j hj, hq]
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.steins j hj, hd]
-    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
-      exacts [H.steps j hj, hs]
 
 end TensorEngine.DyckTracking
