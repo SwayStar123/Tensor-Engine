@@ -1696,7 +1696,7 @@ REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")    
 
 def refresh_use_attrs(graph: Graph) -> None:
     """``coherent_members`` and each use's `Primitive.refreshed_positions` (its builder's P_eff kept in
-    ``builder_positions``) from the copy sums read coherent. No `provenance.refreshing` scope: the memos before it read
+    ``builder_positions``) from the copy sums read coherent. No `provenance.refreshing` scope: the memos before it (copy sums, absorption, `_bases`) read
     none of these attrs (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
     from . import of            # cycle: the registry imports this module
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
@@ -2008,11 +2008,15 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     from . import of
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}
+    # tensor -> its pair, once both are read: once per graph within a derive's scope (`provenance.memoized`)
+    done = provenance.once_in_scope("bases", id(graph), graph, dict)
     pending = [t]
     while pending:
         out = pending[-1]
         op = out.producer
-        if op is None:
+        if out in done:
+            plain[out], under[out] = done[pending.pop()]
+        elif op is None:
             plain[out] = _input_base(pending.pop())
             under[out] = plain[out]
         elif missing := [x for x in op.inputs if x not in plain]:
@@ -2038,6 +2042,7 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
                                                 if b is not None and b is under[x]))
                     reading = premised._replace(premises=premised.premises | rests)
             under[out] = reading
+            done[out] = plain[out], reading
     return plain[t], under[t]
 
 

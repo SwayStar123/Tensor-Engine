@@ -146,12 +146,12 @@ def tp4_mup_ntp_vertices_identity : Prop :=
     coords (muP L) ∈ (poly L).extremePoints ℝ ∧ coords (ntp L) ∈ (poly L).extremePoints ℝ
 
 /-- Decoding the certified width LP solution for the two-hidden-layer SGD MLP at shared c = 0 gives the TP4 μP tuple for its input, interior and readout matrices [TP4:334,1009–1013].
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
+    Used by: Proofs/TP4Class/MlpSgdSolve (width LP certificate for derive_for(mlp(), SGD), claims.tp4_fixture). -/
 def tp4_certified_mup_identity : Prop :=
   readAbc solution 0 = muP 2
 
 /-- All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum remain feasible in the LP union. At common learning-rate exponent c = 0, the resulting matrix exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63].
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
+    Used by: Proofs/TP4Class/MlpSgdSolve (width LP certificate for derive_for(mlp(), SGD), claims.tp4_fixture). -/
 def tp4_certified_gauges_vs_tp4_identity : Prop :=
   ∀ (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
     FeasibleS u0 (u0.orbit [s, t]) ∧ ((readAbc (u0.orbit [s, t]) 0).InitStable ↔ s = 0 ∧ t = 0)
@@ -341,7 +341,7 @@ def tp4_engine_step_identity : Prop :=
         (engineSetup φ u t).shipStep g (engineExponents p g) (parameters w)
 
 /-- For the bias-free matrices only, the shipped initializer and iterated SGD shipStep at the two-hidden-layer certificate's σ, μ and gradient exponents give the μP parameters at each step. The equality holds for every positive width, draw, routine and differentiable activation [TP4:275–286, 956–965]. The draw fed to the initializer has the engine's initialization law. The certificate also has trained bias coordinates.
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
+    Used by: Proofs/TP4Class/MlpSgdSolve (width LP certificate for derive_for(mlp(), SGD), claims.tp4_fixture). -/
 def tp4_certified_matrix_trajectory_identity : Prop :=
   ∀ {d n : ℕ}, MeasurePreserving (engineDraw (k := 1) (d := d) (n := n)) (drawLaw 1 d n) (Soundness.law 2 d n) ∧
     ∀ (φ : ℝ → ℝ), Differentiable ℝ φ → ∀ (u : Routine d) (z : Draw 1 d n), 0 < n →

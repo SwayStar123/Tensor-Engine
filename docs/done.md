@@ -2738,6 +2738,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
+- **Pool's shared-Gram first step at logit RMS > 0 certified (2026-12-13, O17(a)).** `gram_softmax`: P476's reduction
+  (refereed, F1; P471's Q one of its term lists) by P475's certificate: E tr(JCJC) (W_z), E pᵀCp (W_v, the output's
+  power), E (pᵀCp)² (its kurtosis), each chain map's energy E_l / w_l (W_in, passed down by `Coupling.below`), each
+  summed per chi law, its width checked where read. Refused: overlap halves (C4), widths outside 4..64, m > 16, > 3
+  widths, RMS > 4. SGD's gains are within 1 % at a small readout. At the default readout the remaining gap is the
+  loss gradient's target mean, coherent over the uses (findings 2026-12-13). It is derived on a linear chain
+  (`Population`: SGD 0.66 → 0.99; a step that is not entrywise refuses it, `coherent_mean`), stated elsewhere
+  (`TARGET_MEAN_INDEPENDENCE`), and refused on coupled gradients past a |x|^2-weighted Cauchy-Schwarz bound
+  (`coupled_population`). The release replicas compute no first step (several losses, or an undeclared objective).
 - **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
 - **NormAdam on `AdamNet` (2026-12-13, R10).** The normalised network with a trained gain is an `AdamNet.Net`
   (`NormAdam/Net*.lean`, `NetBridge`, `Layout`); its executed run is the net's (`AsNet.toIR_run`, per-state `ScaleOK`),
@@ -2748,6 +2757,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Solver checkers in the verified core (2026-12-13, O39).** `Core/Solver.lean`'s LP, uniqueness, pruning, search,
+  envelope and fixed-point checkers run on any derivation's data through the core's `solver` request
+  (`Core/SolverData.lean`; `answer_sound`, `accepts_sound`); the 13 per-model certificates and their generator are
+  deleted, the Python side only serialises (`claims/solver_certificates.py`) and selects candidates (`lp.py`).
+- **RuleCheck activations through the language proof (2026-12-13, O39).** `Reads`/`reads_sound` and `GenFwdHyp`
+  (`RuleCheck/LangReads.lean`, `LangAct.lean`) cover the generated forward rules of the activations and stream;
+  their per-op `FwdHypPrim` constructors, `forward_*_sound` and `_of_claim` copies are deleted.
 - **Credit follows certification (2026-12-13, O33).** A justified LP row counts only if each claim it reads is
   Lean-credited for the row's side and its own conditions (`Core/Credit.lean`, `certified_credited`), from a generated
   table (`Generated/Credit.lean`, 274 claims) that `#check_credits` in `TensorEngine.lean` checks against each claim's
@@ -2775,6 +2791,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+- O34 stage 2: the SGD tape of a compiled program (`trainCheck`, `train_sound`, `delta_spec`, `train_converge`).
+- O34: at a forward call of a square ungrouped drawn matrix whose compiled init row is a homogeneous relu / linear chain
+  of initial columns, the checker replaces the two forward independence premises by the stated "Gaussian init draws":
+  `limitOps_sound` (the row's mean square has a positive limit, the master theorem), `limitOps_gauge` (the row scales
+  exactly with per-matrix factors along its chain, so it is Θ(n^shift) across the LP polyhedron). Not the change,
+  backward, attained or lazy calls. The `limit` report line carries why none is read.
 
 - **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
   `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
@@ -2784,3 +2806,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
+  (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
+  its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
+  of 9, lookup_mlp 6 of 6); no credit target left.
+- **Nested certified moments** (2026-12-13, O35): core `nest` / `nest-shift` (`Nest.integrate_sound`,
+  `Nest.translated_sound`); softmax row moments (Laplace identity on translated blocks) and `chi2_mean` read its
+  enclosures through signed interval propagation to the final read; float row machinery and scipy path deleted;
+  quad table holds the replies. Goldens unchanged.
+- **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
+  read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
+  recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto
+  master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
+  worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
+  read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).

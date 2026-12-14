@@ -1038,7 +1038,6 @@ def upperClaims : List (String × Nat) := [
   ("residual_claims_real", 0),
   ("residual_init_rate", 0),
   ("residual_init_window", 0),
-  ("rule_language_forward_graph_sound", 0),
   ("rule_language_sound", 0),
   ("rule_model_attn_hd_adam_trained", 0),
   ("rule_model_attn_hd_adam_trained_natural", 0),

@@ -3032,7 +3032,6 @@ def _corpus_task(graphs, builtin: bool, picked: range):
         out = io.BytesIO()
         _SourcePickler(out, sources, picked[0] * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
-    disk_cache.check_keyed()
     return queries, failed, arms, rule_arms, coverage, chunks
 
 

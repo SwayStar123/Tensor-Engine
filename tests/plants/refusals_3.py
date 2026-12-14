@@ -299,7 +299,7 @@ def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0
 
 def _profile_floor(groups: int):
     _, op = _normed(groups=groups)
-    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
+    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda *coefficients: sum(coefficients), 4)
 
 
 def _norm_of(**options):

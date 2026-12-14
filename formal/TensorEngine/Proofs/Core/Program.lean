@@ -84,6 +84,7 @@ structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
   inv : ∀ {a A B}, R a A → O.inv A = some B → ∃ b, o.inv a = some b ∧ R b B
   sqrt : ∀ {a A B}, R a A → O.sqrt A = some B → ∃ b, o.sqrt a = some b ∧ R b B
   exp : ∀ {a A}, R a A → R (o.exp a) (O.exp A)
+  log1p : ∀ {a A B}, R a A → O.log1p A = some B → ∃ b, o.log1p a = some b ∧ R b B
   tanh : ∀ {a A}, R a A → R (o.tanh a) (O.tanh A)
   erf : ∀ {a A}, R a A → R (o.erf a) (O.erf A)
   sin : ∀ {a A B}, R a A → O.sin A = some B → ∃ b, o.sin a = some b ∧ R b B
@@ -108,6 +109,7 @@ lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o
   | inv i => exact h.inv (hl i) hB
   | sqrt i => exact h.sqrt (hl i) hB
   | exp i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.exp (hl i)⟩
+  | log1p i => exact h.log1p (hl i) hB
   | tanh i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.tanh (hl i)⟩
   | erf i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.erf (hl i)⟩
   | sin i => exact h.sin (hl i) hB
@@ -150,6 +152,7 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
   inv a := some a⁻¹
   sqrt a := some (Real.sqrt a)
   exp := Real.exp
+  log1p a := some (Real.log (1 + a))
   tanh := Real.tanh
   erf := ScalarErf.erf
   sin a := some (Real.sin a)
@@ -201,6 +204,8 @@ def jetOps (ρ : ℕ → ℝ) : Ops (ℝ → RJ) where
   sqrt a := some fun x => (a x).comp Real.sqrt (fun t => 1 / 2 * (Real.sqrt t)⁻¹)
     (fun t => -(1 / 8 * (t⁻¹ * (Real.sqrt t)⁻¹)))
   exp a x := (a x).comp Real.exp Real.exp (fun t => Real.exp t * (1 / 2))
+  log1p a := some fun x => (a x).comp (fun t => Real.log (1 + t)) (fun t => (1 + t)⁻¹)
+    (fun t => -(1 / 2 * ((1 + t)⁻¹ ^ 2)))
   tanh a x := (a x).comp Real.tanh (fun t => 1 - Real.tanh t ^ 2) (fun t => -(Real.tanh t * (1 - Real.tanh t ^ 2)))
   erf a x := (a x).comp ScalarErf.erf RJ.erf1 (fun t => -(t * RJ.erf1 t))
   sin a := some fun x => (a x).comp Real.sin Real.cos (fun t => -(Real.sin t * (1 / 2)))
@@ -231,6 +236,7 @@ lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) 
   inv ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   sqrt ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   exp ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
+  log1p ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   tanh ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   erf ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   sin ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
@@ -306,6 +312,46 @@ lemma comp_hasDerivAt {F : ℝ → RJ} {g g1 g2 : ℝ → ℝ} {y : ℝ}
 /-- Every parameter lies in its interval of the box. -/
 def InBox (box : List Ival) (ρ : ℕ → ℝ) : Prop := ∀ i, (nth Ival.zero box i).Mem (ρ i)
 
+lemma Ival.logPt_sound {n : ℤ} {L : Ival} (h : logPt n = some L) :
+    0 < n ∧ L.Mem (Real.log (n / 2 ^ P)) := by
+  obtain ⟨_, hn, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, he, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain rfl := Option.some.inj h
+  have guard_ok {p : Prop} [Decidable p] {x : Unit} (h : guard p = some x) : p := by
+    by_contra hp
+    simp [guard, hp] at h
+  have hp := guard_ok hn
+  obtain ⟨h₁, h₂⟩ := guard_ok he
+  have hx : (0 : ℝ) < n / 2 ^ P := by positivity
+  have hy : (((n * pow2 (W - P) : ℤ)) : ℝ) / 2 ^ W = n / 2 ^ P := by
+    rw [pow2_eq, W_eq, pow_add]
+    push_cast
+    field_simp
+    rfl
+  refine ⟨hp, (Real.le_log_iff_exp_le hx).mpr ?_, (Real.log_le_iff_le_exp hx).mpr ?_⟩
+  · rw [← hy]
+    exact (memAt_expPt _ P).2.trans (div_le_div_of_nonneg_right (by exact_mod_cast h₁) (by positivity))
+  · rw [← hy]
+    exact (div_le_div_of_nonneg_right (by exact_mod_cast h₂) (two_pow_pos W).le).trans (memAt_expPt _ P).1
+
+lemma Ival.mem_log1p {A B : Ival} {x : ℝ} (ha : A.Mem x) (h : A.log1p = some B) :
+    (one.add A).pos ∧ B.Mem (Real.log (1 + x)) := by
+  obtain ⟨L, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨hp, hm⟩ := logPt_sound hl
+  have hpos : (one.add A).pos := by
+    simpa only [pos, Bool.not_eq_true', ← Bool.not_eq_true, nonneg_iff, not_le, Left.neg_neg_iff] using hp
+  have hx := memAt_add mem_one ha
+  have h₁ := hm.1.trans (Real.log_le_log (by positivity) hx.1)
+  have h₂ := Real.log_le_log (pos_sound hpos hx) hx.2
+  split at h
+  · rename_i e
+    obtain rfl := Option.some.inj h
+    rw [← e] at h₂
+    exact ⟨hpos, h₁, h₂.trans hm.2⟩
+  · obtain ⟨U, hu, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain rfl := Option.some.inj h
+    exact ⟨hpos, h₁, h₂.trans (logPt_sound hu).2.2⟩
+
 lemma Ival.mem_abs {A : Ival} {x : ℝ} (h : A.Mem x) : A.abs.Mem |x| := by
   unfold Ival.abs
   split
@@ -354,6 +400,7 @@ lemma ival_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} (hρ 
       simp only [ivalOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
     exact ⟨_, rfl, hB ▸ Ival.mem_sqrt ha⟩
   exp := Ival.mem_exp
+  log1p ha hB := ⟨_, rfl, (Ival.mem_log1p ha hB).2⟩
   tanh := Ival.mem_tanh
   erf := Ival.mem_erf
   sin ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_sin ha⟩
@@ -502,6 +549,19 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
     have hE := Ival.mem_exp ht
     exact ⟨hE, hE, Ival.mem_mul hE IJ.mem_half, Real.hasDerivAt_exp t,
       (Real.hasDerivAt_exp t).congr_deriv (by ring)⟩
+  log1p {a A B} ha hB := by
+    obtain ⟨L, hL, rfl⟩ := Option.map_eq_some_iff.mp hB
+    refine ⟨_, rfl, jetRel_comp ha fun t ht => ?_⟩
+    obtain ⟨hpos, hm⟩ := Ival.mem_log1p ht hL
+    have hu := Ival.memAt_add Ival.mem_one ht
+    have hx := (Ival.pos_sound hpos hu).ne'
+    have hR := Ival.mem_inv hu (Bool.or_eq_true_iff.mpr (Or.inl hpos))
+    have hd := (hasDerivAt_id' t).const_add 1
+    refine ⟨hm, hR, Ival.memAt_neg (Ival.mem_mul IJ.mem_half (Ival.mem_sq hR)), ?_, ?_⟩
+    · exact (hd.log hx).congr_deriv (by simp)
+    · refine (hd.inv hx).congr_deriv ?_
+      simp [inv_pow]
+      ring
   tanh ha := by
     refine jetRel_comp ha fun t ht => ?_
     have hT := Ival.mem_tanh ht

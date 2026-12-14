@@ -6099,6 +6099,13 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
+    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
+    `init_provenance` per graph."""
+    with _scoped({}):
+        return _fill_derived(graph, assumptions)
+
+
+def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the sums coherent at init and the dims they are coherent along, and the averaged counts
     of the averages over a growing count whose operands meet (`provenance.coherent_reads`; `_check_averages` refuses
@@ -7767,8 +7774,7 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
 
 
 def _scoped(init: dict):
-    """An evaluation's zero set: an enclosing derivation's, else ``init``, its init provenance read once, not once per
-    forward op."""
+    """The enclosing derivation's zero set, else ``init``, its init provenance read once, not once per forward op."""
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     return nullcontext() if memoized_state() is not None else memoized(init)
 
