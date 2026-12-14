@@ -39,7 +39,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
 from tensor_engine.primitives.unfold import Unfold, conformance_graph as unfold_graph
 from tensor_engine.rulelang.semantics import _op_env
-from tensor_engine.rulelang.vocabulary import _active_members, current_item
+from tensor_engine.rulelang.vocabulary import _active_members, _param_part, current_item
 from tensor_engine.step_constants import Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -936,6 +936,9 @@ PLANTS = {
         raises=DerivationError),
     "tensor_engine.rulelang.vocabulary:_active_members": guards(
         lambda name: _active_members(_op_env(_op(_moe(), name))), ("expert_up",), [("gate",)], raises=DerivationError),
+    "tensor_engine.rulelang.vocabulary:_param_part.<locals>.read": guards(
+        lambda p: _param_part("sigma")(replace(_op_env(_op(mlp(), "h1")), p=p)), (SimpleNamespace(sigma=Mono()),),
+        [(None,)], raises=DerivationError),
     "tensor_engine.rulelang.vocabulary:current_item": guards(
         lambda item: current_item(replace(_op_env(_op(mlp(), "h1")), item=item)), (0,), [(None,)]),
     "tensor_engine.norm_ball:NormBall.__post_init__": guards(
