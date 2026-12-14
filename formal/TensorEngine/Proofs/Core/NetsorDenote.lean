@@ -296,6 +296,14 @@ variable (p : Prog) (μ)
 /-- Initial vectors: the program's, then the readout's rows. -/
 def Prog.vectors : ℕ := p.vecs.length + μ.dOut
 
+theorem Prog.vecs_lt_vectors {p : Prog} {μ : Model} {x : ℕ} (hx : x < p.vecs.length) : x < p.vectors μ := by
+  unfold Prog.vectors
+  omega
+
+theorem Prog.ro_lt_vectors {p : Prog} {μ : Model} {r : ℕ} (hr : r < μ.dOut) : p.vecs.length + r < p.vectors μ := by
+  unfold Prog.vectors
+  omega
+
 /-- Matrices: the program's square ones, one per initial vector, and the moment stages' one. -/
 def Prog.matrices : ℕ := (p.tape μ.dOut).mats + 1
 

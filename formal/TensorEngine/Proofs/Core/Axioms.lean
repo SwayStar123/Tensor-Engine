@@ -197,10 +197,10 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms compile_shaped
+#print axioms compile_gauge
 #print axioms Prog.delta_gauge
 #print axioms Prog.sgd_gauge
-#print axioms Prog.sgd_eff
-#print axioms Prog.sgd_ev
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
 
