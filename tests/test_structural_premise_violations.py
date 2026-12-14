@@ -204,8 +204,10 @@ def test_missing_core_refuses_shift_as_unchecked(monkeypatch):
     with pytest.warns(CoreUnavailableWarning):
         d = derive_for(model(shrink=ONE), ADAM)
     assert core.UNAVAILABLE in d.stated
-    assert ("y", LAYER_NORM_UNCORRELATED.name) in d.refuted_premises
-    assert all("init lineage unchecked" in str(p.reason) for p in d.decided if p.name == "bounded centred share")
+    for premise in (LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE):
+        assert ("y", premise.name) in d.refuted_premises
+        decided = [p for p in d.decided if p.name == premise.name]
+        assert decided and all(p.outcome is Decision.FAILED and "init lineage unchecked" in p.reason for p in decided)
 
 
 def test_equal_scale_remainder_without_a_cross_moment_proof_is_open():
@@ -388,13 +390,16 @@ def test_copy_witness_cannot_use_an_unexecuted_block(base_depth):
     z = g.hyper_residual(x, m, write, b, "update", scale=ONE)
     g.loss(g.linear(g.reshape(z, (flat,), "merge"), k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
+    # stated at every depth until the copy-recurrence energy witness returns (todo R10)
+    assert ("y", BOUNDED_CENTRED_SHARE.name) not in d.refuted_premises and BOUNDED_CENTRED_SHARE in d.stated
     recurrence = copies_at_init(d.graph, frozenset())
     assert 0 not in recurrence.at(0)[1]["stream"]
     assert 0 in recurrence.at(len(recurrence.states) + 2)[1]["stream"]
 
 
 @pytest.mark.parametrize("depth", [ONE, Mono.of(depth=1)], ids=["fixed", "growing"])
-def test_copied_statistic_after_the_stream_holds_at_every_final_depth(depth):
+@pytest.mark.parametrize("zero_write", [False, True], ids=["live-write", "zero-write"])
+def test_copied_statistic_after_the_stream_holds_at_every_final_depth(depth, zero_write):
     g = Graph()
     i, h = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64)
     r, flat = g.dim("r", width=1, base_size=64), g.dim("flat", width=2, base_size=4096)
@@ -403,8 +408,9 @@ def test_copied_statistic_after_the_stream_holds_at_every_final_depth(depth):
     x = g.stream(g.linear(data, h, "W_in"), "stream", depth=depth)
     g.base_depths["stream"] = 5
     b = g.linear(data, h, "W_write")
-    z = g.residual(x, b, "update", scale=ONE)
+    z = g.residual(x, g.zero(b, "zero_write") if zero_write else b, "update", scale=ONE)
     y = g.norm(g.expand(z, (h, r), "tile", new=(1,)), "y", kind="layer", over=(r,), eps=1e-6)
     g.loss(g.linear(g.reshape(y, (flat,), "merge"), k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    assert ("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises
+    # a zero write is stated until the copy-recurrence energy witness returns (todo R10)
+    assert (("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises) != zero_write
