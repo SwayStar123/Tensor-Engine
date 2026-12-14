@@ -98,11 +98,8 @@ class SignAction:
         """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2])."""
         if self.damping == 0:
             return math.sqrt(2 / math.pi), 1.0, 1.0
-        moments = tuple(midpoint(checked(f"sign action m{i} at damping u = {self.damping:g}", *bounds, 0))
-                        for i, bounds in enumerate(_damped_bounds(self.damping), 1))
-        if not all(moments):
-            raise DerivationError(f"sign action at damping u = {self.damping:g}: a moment underflows a float")
-        return moments
+        return tuple(midpoint(checked(f"sign action m{i} at damping u = {self.damping:g}", *bounds, 0))
+                     for i, bounds in enumerate(_damped_bounds(self.damping), 1))
 
     @property
     def coherent(self) -> float:

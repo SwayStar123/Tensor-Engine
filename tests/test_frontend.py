@@ -38,6 +38,7 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
+from tensor_engine.primitives.norm import _labels
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.concat import _joined_axis
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -2599,6 +2600,59 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
         return (torch.randn(*shape),)
 
     trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("kind", ["layer", "l2"])
+def test_a_feature_norm_after_a_permute_between_position_axes_traces(kind):
+    """x: BHWC -> Linear -> (B, H, 2, W, w) by view and permute, normalised over w: the layout has two position runs, so
+    the reduction records the executed rank."""
+    class Permuted(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.p = nn.Linear(3, 2 * width, bias=False)
+            self.ln = nn.LayerNorm(width)
+
+        def forward(self, x):
+            h = self.p(x)
+            h = h.view(*h.shape[:3], 2, self.width).permute(0, 1, 3, 2, 4)
+            return self.ln(h) if kind == "layer" else F.normalize(h, dim=-1)
+
+    def example(model):
+        return (torch.randn(4, 5, 6, 3),)
+
+    traced = trace(Permuted, example, None, {"x": "BHWC"}, axes={"width": (4, 8)}, check=True,
+                   objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    assert over.rank == 5
+    order, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "p", "f", "p", "f"] and over.executed(5) == (4,)
+    assert reduced == (entries[4],) and entries[4].dim == over.extents[0]
+
+
+@pytest.mark.parametrize("make", [lambda w: nn.BatchNorm1d(w), lambda w: nn.GroupNorm(2, w)], ids=["batch", "group"])
+def test_a_norm_after_a_channel_first_conv_reduces_its_executed_axes(make):
+    """(B, C, T) with no layout: the batch norm reduces axes (0, 2), the group norm (1, 2); the channel is axis 1."""
+    class ConvNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv1d(3, width, 3, padding=1)
+            self.norm = make(width)
+
+        def forward(self, x):
+            return self.norm(self.conv(x))
+
+    def example(model):
+        return (torch.randn(4, 3, 6),)
+
+    traced = trace(ConvNorm, example, (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    _, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "f", "p"] and over.rank == 3
+    assert over.axes == ((0, 2) if over.groups == 1 else (1, 2))
+    assert reduced == ((entries[0], entries[2]) if over.groups == 1 else (entries[1], entries[2]))
 
 
 @pytest.mark.parametrize("dim", [1, 2])
