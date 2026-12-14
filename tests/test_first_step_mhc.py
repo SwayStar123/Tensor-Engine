@@ -17,7 +17,8 @@ from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
-from tests.first_step_mhc_cases import (BASE, BATCH, SEQ, _copies, _mixed_copies, _predict)
+from tests.first_step_mhc_cases import (BASE, BATCH, SEQ, LISTED, _assert_listed_misses, _copies, _mixed_copies,
+                                       _predict)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -108,3 +109,10 @@ def test_a_normalisation_of_gated_experts_is_refused_as_an_expectation_over_the_
     expectation over the gates' latent, with no closed form or certified enclosure derived."""
     with pytest.raises(UnsupportedFirstStepError, match=r"expectation over the per-use latent"):
         _predict("gated_experts", "adam")
+
+
+@pytest.mark.parametrize("case, name, batch, seq, seeds", sorted({key[:5] for key in LISTED}))
+def test_a_plain_norm_stack_pins_its_listed_misses(case, name, batch, seq, seeds):
+    """No streams: every gain within budget of the executed step but the listed misses (`tests/known_misses.py`),
+    each at its pinned ratio; one run per listed (case, optimizer, batch, seq, seeds)."""
+    _assert_listed_misses(case, name, _predict(case, name, batch, seq), batch, seq, seeds)

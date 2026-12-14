@@ -11,13 +11,16 @@ import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorSound
+import TensorEngine.Proofs.Core.NetsorLimit
+import TensorEngine.Proofs.Core.NetsorTrain
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
-import TensorEngine.Proofs.Core.ReadsMask
-import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -168,6 +171,8 @@ end TensorEngine.Core.Time
 namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
+#print axioms discharged_iff
+#print axioms restsOn_limit
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -209,8 +214,16 @@ namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms Prog.rows_converge
+#print axioms train_sound
+#print axioms train_out_sound
+#print axioms Prog.delta_spec
+#print axioms train_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
+#print axioms Prog.lower_gain
+#print axioms Prog.ev_gain
+#print axioms limitOps_sound
+#print axioms limitOps_gauge
 
 end TensorEngine.Core.Netsor
 
@@ -322,13 +335,14 @@ namespace TensorEngine.Core.Reads
 #print axioms flow_sound
 #print axioms demand_sound
 #print axioms weights_sound
-#print axioms join_sound
-#print axioms combine_sound
-#print axioms seedAt_sound
+#print axioms join_holds
+#print axioms combine_holds
+#print axioms seedAt_holds
 #print axioms pullAt_length
-#print axioms pullAt_sound
-#print axioms pullEventually_sound
-#print axioms seedEventually_sound
+#print axioms pullAt_holds
+#print axioms pullEventually_holds
+#print axioms seedEventually_holds
+#print axioms mask_shows
 
 end TensorEngine.Core.Reads
 
@@ -376,6 +390,8 @@ namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
 #print axioms expectRat_sound
+#print axioms Nest.integrate_sound
+#print axioms Nest.translated_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none
@@ -431,3 +447,9 @@ namespace TensorEngine.Core.Cert
 #print axioms certified_maximal
 
 end TensorEngine.Core.Cert
+namespace TensorEngine.Core.SolverData
+
+#print axioms accepts_sound
+#print axioms answer_sound
+
+end TensorEngine.Core.SolverData

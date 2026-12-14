@@ -35,11 +35,11 @@ def proved : List (String × List String) :=
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
-   ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
+   ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
-   ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
-   ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
-   ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound"),
+   ("reads.join", reads "join_holds"), ("reads.combine", reads "combine_holds"),
+   ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
+   ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -63,7 +63,8 @@ def proved : List (String × List String) :=
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
-   ("parity", interval ["parity_sound", "parity_odd_expectation"])]
+   ("parity", interval ["parity_sound", "parity_odd_expectation"]),
+   ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]
 
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request

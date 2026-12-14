@@ -53,24 +53,6 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (h0 : Nonneg qx ∧ Nonneg kk) (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | mul {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} (hk : op.kind = "mul") (h0 : Nonneg qx ∧ Nonneg qy)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | actRelu {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "relu") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actBounded {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act")
-      (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
-      (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actConst {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act") (hf : op.fn = "sigmoid" ∨ op.fn = "hardsigmoid" ∨ op.fn = "bounded_decay") (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actAffine {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act") (hf : op.fn = "softplus" ∨ op.fn = "sqrt_softplus") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + 1)) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actAbs {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act") (hf : op.fn = "abs") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actRange {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act") (hf : op.fn = "exp" ∨ op.fn = "sqrt") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + 1)) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | normRms {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qg : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2") (hg : Upper A r qg σ)
       (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qg N) :
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
@@ -85,8 +67,6 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
   | expand {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "expand") (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
       FwdHypPrim A r op p ctx (qx :: rest) qy
   | rope {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "rope") (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
-      FwdHypPrim A r op p ctx (qx :: rest) qy
-  | stream {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "stream") (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
       FwdHypPrim A r op p ctx (qx :: rest) qy
   | residual {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k : Exp} {d : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {L : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = false)
       (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
@@ -132,9 +112,6 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qw) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qa N + qw N * qb N + qw N * qa N)) :
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qa :: qb :: rest) qz
-  | actPass {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act") (hf : op.fn = "identity" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | normL2NoGain {op : OpInfo} {ctx : Ctx} {o : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy n : ℝ → ℝ}
       (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") (ho : op.over = some o)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K) :

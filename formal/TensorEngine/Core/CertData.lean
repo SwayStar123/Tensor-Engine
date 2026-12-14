@@ -91,6 +91,8 @@ structure Cert where
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
+  limit : List Bool := []                 -- per op, whether the master theorem reads its init forward row (`withLimit`)
+  limitWhy : String := ""                 -- why no op is read that way, when none is (`withLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
@@ -372,6 +374,9 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise)
 
+/-- The premise at a forward call whose row the master theorem reads, in place of `independentPremises`. -/
+def limitPremise : String := "Gaussian init draws"
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
@@ -381,10 +386,15 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- Only the two forward independence premises, the product law and the position premise can be discharged, each only
-    where the core shows it. -/
-def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
-  (claimRests c op claims).filter fun (_, premise) => !c.discharged op premise
+/-- The two forward premises, the product law and the position premise are discharged where the core shows them
+    (`discharged`); at a forward call (`forward`: the init forward row of a forward variable) of an op in `c.limit`, the
+    forward premises are replaced by `limitPremise` once per claim. -/
+def restsOn (c : Cert) (op : Nat) (forward : Bool) (claims : List String) : List (String × String) :=
+  let rests := claimRests c op claims
+  let limit := forward && c.limit.getD op false
+  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
+  rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
+    (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/

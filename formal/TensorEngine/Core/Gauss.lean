@@ -139,6 +139,12 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
     (some 0) (A.up.map fun t => (Ival.sqrt ⟨t, t⟩).hi)
     (A.low.bind fun a => Grow.lower (Ival.sqrt ⟨a.1, a.1⟩) ((a.2 + 1) / 2))))
   exp A := A.lift1 Ival.exp (.ofBound A.expBound (some 0) none (A.expLow Ival.one))
+  log1p A := match A.cst with
+    | some I => I.log1p.map Grow.ofIval
+    | none => do
+      let l ← A.lo
+      guard (0 ≤ l)
+      return .ofBound A.bound (some 0)
   tanh A := A.lift1 Ival.tanh .unit
   erf A := A.lift1 Ival.erf .unit
   sin A := some (A.lift1 Ival.sin .unit)

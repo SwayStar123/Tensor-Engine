@@ -19,7 +19,7 @@ GENERATORS = (
     ("rulecheck claims", ["-m", "tests.gen_rulecheck_claims"]),
     ("claims", ["-m", "tensor_engine.claims", "--write"]),
     ("obligations", ["-m", "tensor_engine.claims.obligations", "--write"]),
-    ("solver certificates", ["-m", "tensor_engine.claims.solver_certificates", "--write"]),
+    ("tp4 fixture", ["-m", "tensor_engine.claims.tp4_fixture", "--write"]),
     ("coefficient certificates", ["-m", "tensor_engine.claims.coefficient_certificates", "--write"]),
     ("two-step programs", ["-m", "tools.order_one_cert.two_step_cert", "--programs"]),
     ("two-step certificates", ["-m", "tools.order_one_cert.two_step_cert", "--write"]),

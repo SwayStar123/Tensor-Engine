@@ -90,7 +90,7 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attain
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
-                          DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET,
+                          DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
@@ -1581,7 +1581,10 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
-    from .assumptions import DENSE_GRADIENT_SUPPORT, VISIBLE_TOKEN_VARIATION
+    from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN, VISIBLE_TOKEN_VARIATION
+
+    def certain(read):
+        return read.some or read.must is None or bool(read.must)
 
     def find():
         _, reads = position_reads(graph)
@@ -1590,12 +1593,16 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
             groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
             decl = primitives.of(op).index_map(op)
-            if decl.mask is not None and reads[id(op), 0].some:
+            if decl.mask is not None and certain(reads[id(op), 0]):
                 groups[DENSE_GRADIENT_SUPPORT].add((id(op), 0))
+                groups[READER_TOUCHES_SHOWN].add((id(op), 0))
             for i, m in enumerate(decl.inputs):
                 edge = id(op), i
-                if m.key_support is not None and reads[edge].some:
+                if m.key_support is not None and certain(reads[edge]):
                     groups[m.key_support[1]].add(edge)
+                if certain(reads[edge]):
+                    for premise in m.assumes:
+                        groups[premise].add(edge)
         return {premise: frozenset(edges) for premise, edges in groups.items()}
     return rule_memo.once(("conditional index reads", graph), graph, find)
 
@@ -6092,6 +6099,13 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
+    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
+    `init_provenance` per graph."""
+    with _scoped({}):
+        return _fill_derived(graph, assumptions)
+
+
+def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the sums coherent at init and the dims they are coherent along, and the averaged counts
     of the averages over a growing count whose operands meet (`provenance.coherent_reads`; `_check_averages` refuses
@@ -7760,8 +7774,7 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
 
 
 def _scoped(init: dict):
-    """An evaluation's zero set: an enclosing derivation's, else ``init``, its init provenance read once, not once per
-    forward op."""
+    """The enclosing derivation's zero set, else ``init``, its init provenance read once, not once per forward op."""
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     return nullcontext() if memoized_state() is not None else memoized(init)
 
@@ -9303,6 +9316,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(_built_below_certified(below))
     if index_maps.rests_on_fitted(graph, _branched(graph)):
         stated.append(BLOCKS_FIT)
+    if index_maps.rests_on_counts(graph, _branched(graph)):
+        stated.append(EXTENTS_AT_LEAST_ONE)
     return tuple(dict.fromkeys(stated))
 
 

@@ -268,6 +268,7 @@ def ptOps {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) : Ops (σ → �
   inv a := some fun s => (a s)⁻¹
   sqrt a := some fun s => Real.sqrt (a s)
   exp a s := Real.exp (a s)
+  log1p a := some fun s => Real.log (1 + a s)
   tanh a s := Real.tanh (a s)
   erf a s := ScalarErf.erf (a s)
   sin a := some fun s => Real.sin (a s)
@@ -289,6 +290,7 @@ lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
   inv ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   sqrt ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   exp ha := by simp only [ptOps, valOps, ← ha]
+  log1p ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   tanh ha := by simp only [ptOps, valOps, ← ha]
   erf ha := by simp only [ptOps, valOps, ← ha]
   sin ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
@@ -339,6 +341,7 @@ lemma jet4_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox bo
   tanh ha := ha.comp ha.val (Jet4Rel.tanh_rule _)
   erf ha := ha.comp (fun t ht => ⟨ha.val t ht, ha.val t ht⟩) (Jet4Rel.erf_rule _ _)
   sin _ hB := absurd hB (by simp [jet4Ops])
+  log1p _ hB := absurd hB (by simp [jet4Ops])
   softplus _ hB := absurd hB (by simp [jet4Ops])
   abs _ hB := absurd hB (by simp [jet4Ops])
   sign _ hB := absurd hB (by simp [jet4Ops])
@@ -392,6 +395,7 @@ lemma jxy_sound {B : List Ival} {ρ : ℕ → ℝ} {X Y : Ival} (hρ : ∀ i, i 
       (Jet4Rel.erf_rule _ _),
     fun x hx => (ha.2 x hx).comp (fun t ht => ⟨(ha.1 t ht).val x hx, (ha.2 x hx).val t ht⟩) (Jet4Rel.erf_rule _ _)⟩
   sin _ hC := absurd hC (by simp [jxyOps])
+  log1p _ hC := absurd hC (by simp [jxyOps])
   softplus _ hC := absurd hC (by simp [jxyOps])
   abs _ hC := absurd hC (by simp [jxyOps])
   sign _ hC := absurd hC (by simp [jxyOps])

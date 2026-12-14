@@ -2,6 +2,7 @@
    so that one does not rebuild with the rule model (`tests/test_core.py` reads both). -/
 import TensorEngine.Proofs.Core.Carries
 import TensorEngine.Proofs.Core.Chain
+import TensorEngine.Proofs.Core.Credit
 
 namespace TensorEngine.Core.Cert
 
@@ -23,5 +24,6 @@ namespace TensorEngine.Core.Cert
 #print axioms carries_dominates
 #print axioms carries_kept
 #print axioms carries_peak
+#print axioms certified_credited
 
 end TensorEngine.Core.Cert

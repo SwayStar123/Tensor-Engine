@@ -12,7 +12,6 @@ from pathlib import Path
 import filelock
 import pytest
 
-from tests import disk_cache
 from tests.disk_cache import RUN_NONCE, run_root
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
@@ -185,8 +184,6 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
     # The scratch argument keys replay evidence on both the invocation and the build inputs.
     (scratch,) = _run_dir(pytestconfig).glob("built-*")
     digest = scratch.name.removeprefix("built-")
-    sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", ROOT / "tools/lean_decl_deps.lean",
-               *(ROOT / "tools").rglob("*.py")]
 
     def read(group) -> list[dict]:
         selected = exes[group::GROUPS]
@@ -198,7 +195,7 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
         paths = [path for path, owner in owners.items() if owner in names]
         assert paths, f"no differential files for {selected}"
         deselect = [nodeid for nodeid in EVAL_ONLY if nodeid.partition("::")[0] in paths]
-        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect)))
         current = lean_build_fingerprint(digest)
         for dump in dumps:
             assert dump["build_fingerprint"] == current, (

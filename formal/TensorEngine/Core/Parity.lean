@@ -33,7 +33,7 @@ def apply : Parity → Parity
 
 end Parity
 
-/-- The parity algebra: total, so every program runs. -/
+/-- Parity alone cannot certify the domain of log1p. -/
 def parityOps : Ops Parity where
   rat _ := .even
   pi := .even
@@ -47,6 +47,7 @@ def parityOps : Ops Parity where
   inv a := some a
   sqrt a := some a.apply
   exp := Parity.apply
+  log1p _ := none
   tanh a := a
   erf a := a
   sin a := some a

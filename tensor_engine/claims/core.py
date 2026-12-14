@@ -329,6 +329,12 @@ class History(Enum):
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 
+def degenerate_witness(claim) -> tuple[str, ...]:
+    """The condition a zero or draw-independent witness history leaves on the claim's reading, if any."""
+    degenerate = claim.witness in (History.ZERO, History.DRAW_INDEPENDENT)
+    return (f"a {claim.witness.value} witness history",) if degenerate else ()
+
+
 # hypotheses of a claim that its use does not discharge (`Claim.conditional_on`): a `Stated`'s name where one exists
 GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
 DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
@@ -350,8 +356,19 @@ class Enclosure:
             raise ValueError(f"an enclosure needs rational 0 < lo < hi, not {self.lo}, {self.hi}")
 
 
+class BetaHypothesis:
+    """A claim's hypothesis on the optimizer betas; `at` binds what it reads of the transform declaring the claim."""
+
+    def at(self, transform) -> BetaHypothesis:
+        return self
+
+    def describe(self, betas: tuple[float, float]) -> str:
+        """The hypothesis as a refusal of ``betas`` names it."""
+        return str(self)
+
+
 @dataclass(frozen=True)
-class BetaRange:
+class BetaRange(BetaHypothesis):
     """The interval of one optimizer beta (``index`` 0: b1, 1: b2) a claim's Lean hypotheses state; ``high`` None:
     unbounded above."""
     index: int
@@ -390,7 +407,7 @@ class BetaRange:
 
 
 @dataclass(frozen=True)
-class BetaEither:
+class BetaEither(BetaHypothesis):
     """A hypothesis on both betas holding when any of its ``alternatives`` does (b2 > 0 unless b1 = 0)."""
     alternatives: tuple[BetaRange, ...]
 
@@ -405,7 +422,7 @@ class BetaEither:
 
 
 @dataclass(frozen=True)
-class BetaUniformStep:
+class BetaUniformStep(BetaHypothesis):
     """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
 
     def holds(self, betas: tuple[float, float]) -> bool:
@@ -418,7 +435,57 @@ class BetaUniformStep:
         return "(b1^2 < b2) ∨ (b2 = 0)"
 
 
-BetaHypothesis = BetaRange | BetaEither | BetaUniformStep
+@dataclass(frozen=True)
+class BetaPowerStep(BetaHypothesis):
+    """b1 < b2^min(e, 1/2) or b2 = 0, at the step m^ / (v^ + eps)^e of gradient degree 1 - 2e (`power_direction_bound`):
+    bounded against the history's largest (e <= 1/2) or smallest (e >= 1/2) gradient uniformly in the step count."""
+    power: Fraction | None = None       # e, read from the transform (`at`); None: the claim's own variable
+
+    def at(self, transform) -> BetaPowerStep:
+        return replace(self, power=(1 - transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")) / 2)
+
+    @property
+    def _exponent(self) -> Fraction:
+        if self.power is None:
+            raise ValueError("BetaPowerStep reads e from the transform declaring its claim: bind it with `at`")
+        return min(self.power, Fraction(1, 2))
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        b1, b2, e = Fraction(betas[0]), Fraction(betas[1]), self._exponent     # exact: b1 < b2^(p/q) iff b1^q < b2^p
+        return b2 == 0 or (b2 > 0 and (b1 < 0 or b1 ** e.denominator < b2 ** e.numerator))
+
+    def lean(self) -> str:
+        return "(b1 < b2 ^ min e (1 / 2) ∨ b2 = 0)"
+
+    def __str__(self) -> str:
+        return f"(b1 < b2^({self._exponent})) ∨ (b2 = 0)"
+
+
+@dataclass(frozen=True)
+class BetaSlowStep(BetaHypothesis):
+    """c^2 < b2 with c the slow EMA's beta3 (`ademamix_slow_moment`): the slow term bounded uniformly in the step count."""
+    slow: Callable[[float], float] | None = None    # b1 -> the executed beta3, from the declaring transform (`at`)
+
+    def at(self, transform) -> BetaSlowStep:
+        return replace(self, slow=transform.slow_beta)
+
+    def _beta3(self, b1: float) -> float:
+        if self.slow is None:
+            raise ValueError("BetaSlowStep reads beta3 from the transform declaring its claim: bind it with `at`")
+        return self.slow(b1)
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        return Fraction(self._beta3(betas[0])) ** 2 < Fraction(betas[1])     # exact on the executed (float) beta3
+
+    def lean(self) -> str:
+        return "c ^ 2 < b"
+
+    def describe(self, betas: tuple[float, float]) -> str:
+        beta3 = self._beta3(betas[0])
+        return f"b2 > beta3^2 = {beta3 ** 2:.10g} (beta3 = {beta3}, the slow EMA's beta at b1 = {betas[0]})"
+
+    def __str__(self) -> str:
+        return "beta3^2 < b2 (beta3: the slow EMA's beta)"
 
 
 def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
@@ -464,8 +531,10 @@ class Claim:
     terms. ``terms_kind``: required of such a claim (`TERMS_KINDS`): "identity" (the output's ``power``-th power is a
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
-    statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived); a
-    template's ``{t<i>}`` is term i's constant, so a Lean statement that fixes them reads them from here.
+    statement alone is weaker; it conditions an exact credit only, so a one-sided claim's Lean statement must prove
+    its side without it (anything that side needs is ``regime`` or ``conditional_on``). ``power``,
+    ``term_constants``: how the terms add (None: constants not derived); a template's ``{t<i>}`` is term i's constant,
+    so a Lean statement that fixes them reads them from here.
     ``crossover`` reads these.
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
