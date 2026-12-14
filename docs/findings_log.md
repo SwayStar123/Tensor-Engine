@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-14 — Zero-init writes add as L over depth; on the joint ray the stack's lr is short by the stream gradient
+
+The residual forward rule read a zero-init writer's trained write under claims.RESIDUAL_DEPTH_BOUND's independent-draw
+hypothesis (√L). That write is what the blocks' updates build, all along the stream's gradient at step 1, so it adds as
+L (`solve._built_writes`). readout_stack / sgd (final norm or not) loses every L^(1/2) branch; a blind derivation agrees
+on every moved factor. Executed on the joint ray depth = outer, inner fixed (`experiments/readout_stack_joint_ray.py`,
+24 seeds, outer 32-256, L 2-16), the writes' step-1 change over the stream has slope -0.41 (SE 0.04) on the fix and on
+master alike, outside the band 0.10 (null quantities exact at init within 0.022, plus 2 SE). The lr is conservative, not
+unstable: the stream gradient falls as outer^-0.41 (SE 0.02; the crossover sits at the base) where the engine reads
+inner^-1, flat (open, pre-existing: the blind derivation gives min(inner^-1, inner^-1/2 outer^-1/2), from split's init
+and the readout reading features correlated with W_out). The √L rules sat at +0.09: there their over-claim cancels that
+shortfall. Also open: the ray graph's own derivation sets mid.res's multiplier to 1, not the two-axis rule's L^-1 on
+that ray (mid.down lr t^(3/2) against t^(1/2)); master too.
+
+## 2026-12-14 — A stream's start change capped by its init where outer outgrows inner (open)
+
+Under SGD the stream start's change is upper_only, so the norm reading the stack is held to the start's init scale
+s0 = min(1, (inner / outer)^1/2), which bounds the blocks' writes (mid.down mu = s0 / inner). Read the same way, s0
+would cap the start's own Θ(1) change (W_a's and merge's maximal updates) where outer outgrows inner, which the
+derivation does not impose. Which reading is right (the linearised norm, or a bounded norm output) is open.
+
 ## 2026-12-14 — Sinkhorn's small-sigma moments do not reduce to interval evaluation of the executed map
 
 A Cauchy-estimate route (Taylor part exact, tail from M = sup |B| on a complex polydisc) would replace P474's majorant
