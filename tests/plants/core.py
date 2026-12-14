@@ -99,6 +99,14 @@ def _moments(reply: str):
         return core.half_line_moments.__wrapped__("stand-in")
 
 
+def _requested(built: bool):
+    """`request` with a stand-in library replying ``ok`` or none."""
+    lib = mock.Mock()
+    lib.te_core_text.return_value = b"ok"
+    with mock.patch.object(core, "_LIB", lib if built else None):
+        return core.request("proved")
+
+
 def _session_check(built: bool):
     """The suite's session check with a stand-in library loaded or none."""
     with mock.patch.object(core, "_LIB", object() if built else None):
@@ -121,6 +129,7 @@ PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
+    "tensor_engine.core:request": Plant(lambda: _requested(False), lambda: _requested(True), raises=core.CoreError),
     "tensor_engine.core:decode_reply": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
     "tensor_engine.core:unit_shift": (

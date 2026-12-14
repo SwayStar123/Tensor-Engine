@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
-from tensor_engine.calculus import SHAMPOO
+from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
@@ -465,6 +465,33 @@ def test_the_cores_forward_independence_premises_are_the_engines():
     listed = re.search(r"def independentPremises : List String := \[(.*?)\]", source).group(1)
     assert set(re.findall(r'"([^"]+)"', listed)) == {
         assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
+def test_the_cores_limit_premise_is_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    assert re.search(r'def limitPremise : String := "([^"]+)"', source).group(1) == assumptions.GAUSSIAN_INIT_DRAWS.name
+
+
+@needs_core
+def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
+    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    law = assumptions.GAUSSIAN_INIT_DRAWS.name
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    report, = certificate.check([e])
+    assert report.limit == ("W_h1", "b_h1") and not report.limit_why
+    assert not set(report.limit) & set(report.indep)
+    reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
+    for variable in ("sigma[W_h1]", "mu[W_h1]", "mu[W_out]"):
+        assert variable in reads, variable
+    # sigma[W_h1] reads the layer only through its init forward row; the updates also read its non-forward calls
+    assert law in reads["sigma[W_h1]"] and not forward & reads["sigma[W_h1]"]
+    for variable in ("mu[W_h1]", "mu[W_out]"):
+        assert forward <= reads[variable] and law not in reads[variable], variable
+    verdicts = {str(v): verdict for v, verdict in report.verdicts.items()}
+    assert "sigma[W_h1]" in verdicts and verdicts["sigma[W_h1]"] == "certified"
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
+    report, = certificate.check([e])
+    assert report.limit == () and report.limit_why == "b_out: a drawn readout bias"
 
 
 def test_the_cores_lookup_encodings_are_the_engines():

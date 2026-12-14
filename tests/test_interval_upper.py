@@ -34,7 +34,7 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.solve import BoxDiverges, InvalidState, _boxed, _refused, evaluate, state
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _mean, _objective, mean_loss
+from tensor_engine.validate import _mean, _objective, _seeded, mean_loss
 from tests.slope_null import Mean
 from tests.step_order import step_order
 from tests.test_centred_norm_backward import fixed_norm_graph
@@ -559,7 +559,8 @@ def _model_d_steps(d, lr: float, w: int, seed: int) -> tuple[float, float]:
         targets = {g.loss_inputs[0]: torch.randint(0, w, (1, 1)), g.loss_inputs[1]: torch.zeros_like(x)}
 
         def loss(ys):
-            return _mean(g, ys, 1, lambda t, y: _objective(g, t, y, targets[t], 1), model.shape.ratios)
+            return _mean(g, ys, 1, lambda t, y: _objective(g, t, y, targets[t], 1),
+                         lambda t, y: _seeded(g, t, model.shape.ratios))
         (main,) = torch.autograd.grad(loss([logits[0], x.detach()]), x, retain_graph=True)
         opt.zero_grad()
         loss(logits).backward()

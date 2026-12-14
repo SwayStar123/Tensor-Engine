@@ -2737,6 +2737,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Solver checkers in the verified core (2026-12-13, O39).** `Core/Solver.lean`'s LP, uniqueness, pruning, search,
+  envelope and fixed-point checkers run on any derivation's data through the core's `solver` request
+  (`Core/SolverData.lean`; `answer_sound`, `accepts_sound`); the 13 per-model certificates and their generator are
+  deleted, the Python side only serialises (`claims/solver_certificates.py`) and selects candidates (`lp.py`).
+- **RuleCheck activations through the language proof (2026-12-13, O39).** `Reads`/`reads_sound` and `GenFwdHyp`
+  (`RuleCheck/LangReads.lean`, `LangAct.lean`) cover the generated forward rules of the activations and stream;
+  their per-op `FwdHypPrim` constructors, `forward_*_sound` and `_of_claim` copies are deleted.
 - **Credit follows certification (2026-12-13, O33).** A justified LP row counts only if each claim it reads is
   Lean-credited for the row's side and its own conditions (`Core/Credit.lean`, `certified_credited`), from a generated
   table (`Generated/Credit.lean`, 274 claims) that `#check_credits` in `TensorEngine.lean` checks against each claim's
@@ -2764,6 +2771,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+- O34: at a forward call of a square ungrouped drawn matrix whose compiled init row is a homogeneous relu / linear chain
+  of initial columns, the checker replaces the two forward independence premises by the stated "Gaussian init draws":
+  `limitOps_sound` (the row's mean square has a positive limit, the master theorem), `limitOps_gauge` (the row scales
+  exactly with per-matrix factors along its chain, so it is Θ(n^shift) across the LP polyhedron). Not the change,
+  backward, attained or lazy calls. The `limit` report line carries why none is read.
 
 - **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
   `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
@@ -2777,3 +2789,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Nest.translated_sound`); softmax row moments (Laplace identity on translated blocks) and `chi2_mean` read its
   enclosures through signed interval propagation to the final read; float row machinery and scipy path deleted;
   quad table holds the replies. Goldens unchanged.
+- **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
+  read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
+  recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto
+  master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
+  worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
+  read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).

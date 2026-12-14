@@ -238,7 +238,7 @@ class SinkSoftmax(Primitive):
             # the population gradient (`step_constants.population_gradient`): the sink shrinks every weight,
             # d Sum_k p_k^2 / db / 2 = -p_sink Sum_k p_k^2 per use, coherently over the uses
             energy = -sc.batch * float(sink_shrink(rows.law, _values(g, rows.law)).sum())
-            mean = population_gradient(sc, g, energy, sc.ctx.multiplier(op))
+            mean = population_gradient(g, energy, sc.ctx.multiplier(op))
             return GradientLaw(heads, (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op), u, uses, False, ones,
                                coherence=sc.coherence(op, ones, u), mean=mean)
         return StepRule(backward, gradient=gradient, classes=classes)

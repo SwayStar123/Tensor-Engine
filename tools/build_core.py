@@ -47,12 +47,16 @@ def _run(*args: str | Path, cwd: Path = PACKAGE) -> str:
     return done.stdout.strip()
 
 
-def _imports(module: str) -> list[str]:
-    source = (FORMAL / (module.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
+def _disk(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def _imports(module: str, read: Callable[[str], str]) -> list[str]:
+    source = read("formal/" + module.replace(".", "/") + ".lean")
     return re.findall(r"^import\s+(\S+)", source, re.M)
 
 
-def modules() -> list[str]:
+def modules(read: Callable[[str], str] = _disk) -> list[str]:
     """The core's modules, in dependency order: the import closure of `ROOT_MODULE`, which must stay inside this
     package's `TensorEngine` sources and Lean core (`Init`, `Std`): the core builds without Mathlib."""
     order, seen = [], set()
@@ -61,7 +65,7 @@ def modules() -> list[str]:
         if module in seen:
             return
         seen.add(module)
-        for imported in _imports(module):
+        for imported in _imports(module, read):
             root = imported.split(".")[0]
             if root in ("Init", "Std"):
                 continue
@@ -71,6 +75,14 @@ def modules() -> list[str]:
         order.append(module)
     visit(ROOT_MODULE)
     return order
+
+
+def inputs(read: Callable[[str], str] = _disk) -> set[str]:
+    """The repository paths the library is built from (`read` gives a path's text): its Lean modules, the C shim, the
+    toolchain pin, the Lake package (`formal/core/`, a prefix) and this script."""
+    return {"formal/" + module.replace(".", "/") + ".lean" for module in modules(read)} | {
+        SHIM.relative_to(ROOT).as_posix(), "formal/lean-toolchain", PACKAGE.relative_to(ROOT).as_posix() + "/",
+        Path(__file__).relative_to(ROOT).as_posix()}
 
 
 def _check_toolchain() -> None:
