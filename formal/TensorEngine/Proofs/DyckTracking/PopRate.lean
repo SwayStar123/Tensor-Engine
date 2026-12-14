@@ -90,4 +90,38 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       have := S.eps_nonneg
       positivity
 
+/-- On the good event the average of the terminal test of the population ladder is its population up to the local floors
+and the kernel errors: `ε` plus `ε ν^(1/16)` times the sum of the step coefficients. -/
+theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
+    (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
+    {g : ∀ j, Row j → ℝ} (hdown : ∀ j < K, g j = Qn U i.val j (g (j + 1)))
+    (hgG : ∀ j ≤ K, (lastPkg ch).G (Fin.last 4) i.val j = fun u => constJ (g j u)) (e : StageSeed i K)
+    (hc : Chk ch thr (EnergyOk Ens) (⟨i, e⟩ : Sample U K R K)) :
+    |emp (⟨i, e⟩ : Sample U K R K) E.cls (g K) - pop i (g K)| ≤
+      ε + ε * (least i : ℝ) ^ (1 / 16 : ℝ) * ∑ j ∈ range K, stepW ch V i.val j := by
+  have hz0 : inside (fun _ : Fin p => (0 : ℝ)) := fun _ => ⟨le_rfl, zero_le_one⟩
+  have hG0 : ∀ j ≤ K, ∀ u, (lastPkg ch).G (Fin.last 4) i.val j u (base p) (fun _ => 0) = g j u := fun j hj u => by
+    rw [hgG j hj]
+    simp [constJ]
+  have hTest : ∀ j ≤ K, Test U E.cls ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last 4))
+      ((lastPkg ch).r (Fin.last 4) j) (g j) := fun j hj => by
+    have hF := (lastPkg ch).fam (Fin.last 4) i.val j hj
+    have e : (fun u => (lastPkg ch).G (Fin.last 4) i.val j u (base p) (fun _ => 0)) = g j := funext (hG0 j hj)
+    rw [← e]
+    exact ⟨(lastPkg ch).reads (Fin.last 4) i.val j hj (base p) _ hz0, (hF.at (base p) hz0).1, (hF.at (base p) hz0).2⟩
+  obtain ⟨hr, hl⟩ := chk_record h htt S K le_rfl e hc
+  have hb : Bounded E.cls E.tt ((lastPkg ch).G (Fin.last 4) i.val) (fun j => thr K (Fin.last 4) j + ε' K (Fin.last 4) j)
+      (⟨i, e⟩ : Sample U K R K) :=
+    Bounded.of_good (n := K) le_rfl h htt (fun j hj => (lastPkg ch).fam (Fin.last 4) i.val j hj)
+      (fun j hj => (lastPkg ch).reads (Fin.last 4) i.val j hj) (fun j => S.nonneg K (Fin.last 4) j) _ le_rfl
+      (localGood_of_chk S (Nat.lt_succ_self K) (Fin.last 4) K le_rfl e hc hr hl)
+  have hs := kernBounded_of_chk h htt h1 hB S hd hV hv cap (fun j hj => hTest (j + 1) hj) K le_rfl e hc hr
+  have hT := telescope_pop h hz0 hG0 (fun j hj => (hTest j hj).meas) (fun j hj => ⟨_, _, (hTest j hj).growth⟩) le_rfl
+    (⟨i, e⟩ : Sample U K R K) hdown hb hs
+  refine hT.trans ?_
+  rw [sum_add_distrib, ← mul_sum]
+  have := (S.sums K le_rfl).1 (Fin.last 4) (by decide)
+  linarith [this]
+
 end TensorEngine.DyckTracking
