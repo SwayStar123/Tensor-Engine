@@ -309,7 +309,8 @@ def test_one_diagonal_cannot_waive_the_joint_ray_midpoint_check(monkeypatch, fan
     with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
         derive_for(graph, ADAM)
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.warns(CoreUnavailableWarning), pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+    with pytest.warns(CoreUnavailableWarning), pytest.raises(
+            DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
         derive_for(graph, ADAM)
 
 
