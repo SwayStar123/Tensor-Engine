@@ -439,15 +439,19 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+        from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
+                                               SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
         from tensor_engine.claims.positivity import READINGS
         # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
         # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
+        # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
+        # backward row's gradient independence (`positivity`)
         primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
                      DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT,
-                     DENSE_GRADIENT_SUPPORT.remainder, *READINGS.values(),
+                     DENSE_GRADIENT_SUPPORT.remainder, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE,
+                     GAUSSIAN_INIT_DRAWS, ACT_GRADIENT_INDEPENDENCE, *READINGS.values(),
                      declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
@@ -461,8 +465,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     # Muon's scale-free capture does not imply attainment: its matrices state it too (`attained_damping_floor`)
-    assert transforms(MUON) == (*orthogonal, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
-                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(MUON) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, ATTAINED_STEP_MAGNITUDE,
+                                POST_FILTER_NORMALISATION_MEMORY)
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
     # lr reads the full rank, which the mlp's undeclared counts leave stated
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
@@ -471,10 +475,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT,
-                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
-                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
+                                              EIGENBASIS_DIAGONAL_GRADIENT, ATTAINED_STEP_MAGNITUDE)
+    assert transforms(Chain(Kronecker(rank="one"))) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANK_ONE_GRADIENT,
+                                                        EIGENBASIS_DIAGONAL_GRADIENT, ATTAINED_STEP_MAGNITUDE)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
