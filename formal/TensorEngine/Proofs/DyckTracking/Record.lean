@@ -13,6 +13,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : ℝ} {U : Usage C M}
 
+omit [DecidableEq C] in
 /-- P483 (59): the Stein factor carries the input floor to the output floor. -/
 lemma edgeRatio_mul_floor (i : Region U K R) (k : ℕ) :
     U.edgeRatio k i.val * floorScale i (U.skeleton.inputClass k) = floorScale i (U.skeleton.outputClass k) := by

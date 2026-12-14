@@ -56,6 +56,22 @@ lemma family_branch (x : Sample U K R k) (hF : POsc A q w F) (hr : ∀ a y, Read
     rw [(hr a z).mask] at h
     exact h
 
+/-- The projected average of a cube family is bounded on the cube for every fixed noise. -/
+lemma fieldAvg_bdd {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ → Jet p} {D : Fin n → ℝ → ℝ}
+    (h : ∀ i, Family (G i) (D i)) (hi : ∀ i, Integrable (D i) γ) (e : Fin n → ℝ) :
+    BddAbove (Set.range fun w : {w : Param p // inside w} => |fieldAvg P G e (base p) w|) := by
+  refine ⟨(n : ℝ)⁻¹ * ∑ i, (D i ((projStd P *ᵥ e) i) + ∫ y, D i y ∂γ), ?_⟩
+  rintro _ ⟨w, rfl⟩
+  have hb (i) : |G i ((projStd P *ᵥ e) i) (base p) w.1 - ∫ y, G i y (base p) w.1 ∂γ| ≤
+      D i ((projStd P *ᵥ e) i) + ∫ y, D i y ∂γ := by
+    refine (abs_sub _ _).trans (add_le_add ((h i).bound _ _ _ w.2) ?_)
+    exact (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ => abs_nonneg _)
+      (hi i) (Filter.Eventually.of_forall fun y => (h i).bound y _ _ w.2))
+  show |(n : ℝ)⁻¹ * ∑ i, (G i ((projStd P *ᵥ e) i) (base p) w.1 - ∫ y, G i y (base p) w.1 ∂γ)| ≤ _
+  rw [abs_mul, abs_of_nonneg (inv_nonneg.mpr (Nat.cast_nonneg n))]
+  exact mul_le_mul_of_nonneg_left ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => hb i))
+    (inv_nonneg.mpr (Nat.cast_nonneg n))
+
 /-- (48) at one step: the empirical step error of a parametrised test is at most `η` times the CLT floor,
 uniformly on the cube, off an event of probability `(boundedCost/η^(4s) + tailCost M/η²)/m^s`. -/
 theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}

@@ -89,4 +89,45 @@ theorem telescope {p : ℕ} (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η 
     rw [e, sum_range_succ, add_comm]
     exact (abs_add_le _ _).trans (add_le_add (ih x.prev h2 h4) (h3 z hz))
 
+omit [DecidableEq C] [Nonempty C] in
+lemma prev_push (x : Sample U K R k) (z) : (push x z).prev = x := by
+  obtain ⟨i, e⟩ := x
+  simp [push, Sample.prev, initCol_snocCol]
+
+/-- Off the bad event of `local_floor`, the local error of every parameter is the CLT floor plus the leverage gap. -/
+theorem local_ok {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
+    (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
+    (hF : POsc A q w F) (hr : ∀ a y, Reads U (U.skeleton.outputClass k) fun u => F u a y)
+    (hlev : ∀ j, proj x t j j ≤ 1/2) {z : Row (Width x.i.val)} {thr ε : ℝ}
+    (hz : ¬ thr ≤ ⨆ y : {y : Param p // inside y},
+      |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
+        predict x t (fun u => F u (base p) y)|)
+    (hc : ∀ y, inside y → |predict x t (fun u => F u (base p) y) - common x t (fun u => F u (base p) y)| ≤ ε)
+    (y : Param p) (hy : inside y) :
+    |localErr (U.skeleton.outputClass k) t (push x z) (fun u => F u (base p) y)| ≤ thr + ε := by
+  have hA := hF.nonneg
+  have hN := le_outerWidth x.i.val.val (U.skeleton.outputClass k)
+  have heq (y : {y : Param p // inside y}) :
+      |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
+        predict x t (fun u => F u (base p) y)| =
+      |fieldAvg (proj x t) (branch x t F) (fun i => z (Fin.castLE hN i)) (base p) y| :=
+    congrArg abs (centered_fiber ht ha hk hlev (hr (base p) y) z)
+  have hbdd : BddAbove (Set.range fun y : {y : Param p // inside y} =>
+      |emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
+        predict x t (fun u => F u (base p) y)|) := by
+    rw [show (fun y : {y : Param p // inside y} => |emp (push x z) (U.skeleton.outputClass k)
+      (fun u => F u (base p) y) - predict x t (fun u => F u (base p) y)|) = _ from funext heq]
+    exact fieldAvg_bdd (fun j => family_branch (t := t) x hF hr j)
+      (fun j => (conditional_lp (dom_test hA) x t j 2).integrable (by norm_num)) _
+  have h1 := (le_ciSup hbdd ⟨y, hy⟩).trans (not_le.mp hz).le
+  have e : localErr (U.skeleton.outputClass k) t (push x z) (fun u => F u (base p) y) =
+      (emp (push x z) (U.skeleton.outputClass k) (fun u => F u (base p) y) -
+        predict x t (fun u => F u (base p) y)) +
+      (predict x t (fun u => F u (base p) y) - common x t (fun u => F u (base p) y)) := by
+    unfold localErr common
+    rw [prev_push]
+    ring
+  rw [e]
+  exact (abs_add_le _ _).trans (add_le_add h1 (hc y hy))
+
 end TensorEngine.DyckTracking
