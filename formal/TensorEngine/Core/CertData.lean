@@ -72,6 +72,29 @@ structure Call where
   fn : String
   fields : Protocol.Fields
 
+/-- Which replay a call is: a forward call (the init forward row of a forward variable), a backward call (the init
+    gradient an op returns to its input), or a change call. -/
+inductive Pass
+  | forward | backward | change
+deriving DecidableEq
+
+/-- The report's and the replay's name of a pass. -/
+def Pass.name : Pass → String
+  | .forward => "forward"
+  | .backward => "backward"
+  | .change => "change"
+
+/-- What a pass reads, in a refusal's words. -/
+def Pass.reads : Pass → String
+  | .forward => "init forward row"
+  | .backward => "init backward call"
+  | .change => "change"
+
+/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`), and why none is, when none is. -/
+structure Limit where
+  mask : List Bool := []
+  why : String := ""
+
 structure Cert where
   graph : List String                     -- the bound lines, in order (the digest's input)
   ops : List GOp
@@ -91,8 +114,7 @@ structure Cert where
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
-  limit : List Bool := []                 -- per op, whether the master theorem reads its init forward row (`withLimit`)
-  limitWhy : String := ""                 -- why no op is read that way, when none is (`withLimit`)
+  limit : Pass → Limit := fun _ => {}     -- per pass, the ops whose init rows the master theorem reads (`withLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
@@ -374,8 +396,25 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise)
 
-/-- The premise at a forward call whose row the master theorem reads, in place of `independentPremises`. -/
+/-- The premise at a call whose row the master theorem reads, in place of what the pass replaces. -/
 def limitPremise : String := "Gaussian init draws"
+
+/-- The claim a backward call reads its input's gradient through, and the premise it rests on there. -/
+def bwdClaim : String := "linear_backward_random"
+
+def bwdPremise : String := "random backward independence"
+
+/-- Whether a pass's master-theorem route replaces (claim, premise): a forward call, the two forward premises; a backward
+    call, `bwdPremise` of `bwdClaim`. -/
+def Pass.replaces : Pass → String → String → Bool
+  | .forward, _, premise => independentPremises.contains premise
+  | .backward, claim, premise => claim == bwdClaim && premise == bwdPremise
+  | .change, _, _ => false
+
+/-- What a pass's route puts in its place, once per claim that had a replaced premise. -/
+def Pass.adds : Pass → List String
+  | .forward | .backward => [limitPremise]
+  | .change => []
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
@@ -387,14 +426,14 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); at a forward call (`forward`: the init forward row of a forward variable) of an op in `c.limit`, the
-    forward premises are replaced by `limitPremise` once per claim. -/
-def restsOn (c : Cert) (op : Nat) (forward : Bool) (claims : List String) : List (String × String) :=
+    (`discharged`); at a call of a pass (`pass`) of an op in its limit mask, the premises the pass replaces are replaced
+    by what it adds (`Pass.adds`), once per claim. -/
+def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
-  let limit := forward && c.limit.getD op false
-  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
-  rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
-    (if limit then swapped.map (·, limitPremise) else [])
+  let limit := (c.limit pass).mask.getD op false
+  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && pass.replaces k q
+  rests.filter (fun (cl, premise) => !(c.discharged op premise || limit && pass.replaces cl premise)) ++
+    (if limit then swapped.flatMap fun cl => pass.adds.map (cl, ·) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/

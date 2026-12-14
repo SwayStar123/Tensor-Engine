@@ -422,20 +422,6 @@ class BetaEither(BetaHypothesis):
 
 
 @dataclass(frozen=True)
-class BetaUniformStep(BetaHypothesis):
-    """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
-
-    def holds(self, betas: tuple[float, float]) -> bool:
-        return Fraction(betas[0]) ** 2 < Fraction(betas[1]) or betas[1] == 0     # exact, as the core compares
-
-    def lean(self) -> str:
-        return "(b1 ^ 2 < b2 ∨ b2 = 0)"
-
-    def __str__(self) -> str:
-        return "(b1^2 < b2) ∨ (b2 = 0)"
-
-
-@dataclass(frozen=True)
 class BetaPowerStep(BetaHypothesis):
     """b1 < b2^min(e, 1/2) or b2 = 0, at the step m^ / (v^ + eps)^e of gradient degree 1 - 2e (`power_direction_bound`):
     bounded against the history's largest (e <= 1/2) or smallest (e >= 1/2) gradient uniformly in the step count."""
@@ -461,33 +447,6 @@ class BetaPowerStep(BetaHypothesis):
         return f"(b1 < b2^({self._exponent})) ∨ (b2 = 0)"
 
 
-@dataclass(frozen=True)
-class BetaSlowStep(BetaHypothesis):
-    """c^2 < b2 with c the slow EMA's beta3 (`ademamix_slow_moment`): the slow term bounded uniformly in the step count."""
-    slow: Callable[[float], float] | None = None    # b1 -> the executed beta3, from the declaring transform (`at`)
-
-    def at(self, transform) -> BetaSlowStep:
-        return replace(self, slow=transform.slow_beta)
-
-    def _beta3(self, b1: float) -> float:
-        if self.slow is None:
-            raise ValueError("BetaSlowStep reads beta3 from the transform declaring its claim: bind it with `at`")
-        return self.slow(b1)
-
-    def holds(self, betas: tuple[float, float]) -> bool:
-        return Fraction(self._beta3(betas[0])) ** 2 < Fraction(betas[1])     # exact on the executed (float) beta3
-
-    def lean(self) -> str:
-        return "c ^ 2 < b"
-
-    def describe(self, betas: tuple[float, float]) -> str:
-        beta3 = self._beta3(betas[0])
-        return f"b2 > beta3^2 = {beta3 ** 2:.10g} (beta3 = {beta3}, the slow EMA's beta at b1 = {betas[0]})"
-
-    def __str__(self) -> str:
-        return "beta3^2 < b2 (beta3: the slow EMA's beta)"
-
-
 def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
     return " → ".join(h.lean() for h in hypotheses)
 
@@ -498,7 +457,6 @@ B2_RANGE = BetaRange(1, Fraction(0), False, Fraction(1), True)
 B2_UNLESS_B1_ZERO = BetaEither((BetaRange(1, Fraction(0), True, None, False), BetaRange(0, Fraction(0), False, Fraction(0), False)))
 ADAM_BOUND_BETAS = (B1_RANGE, B2_RANGE, B2_UNLESS_B1_ZERO)
 ADAM_BETAS = beta_hypotheses(ADAM_BOUND_BETAS)
-ADAM_UNIFORM_BETAS = (*ADAM_BOUND_BETAS, BetaUniformStep())
 
 
 @cached_hash         # its generated hash reads every field

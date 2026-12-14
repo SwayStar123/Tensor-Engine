@@ -101,6 +101,10 @@ class UnitRMS(Wrapper):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
     @property
+    def step_size_fixed(self):
+        return self.by == "actual" or self.inner.step_size_fixed     # "actual" pins the step's RMS to gamma
+
+    @property
     def lag_lift(self):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
         return self.inner.lag_lift if self.by == "shape" else None
@@ -239,6 +243,7 @@ class Clipped(Wrapper):
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
+    step_size_fixed = True      # the clip bounds the step's RMS by d at every betas
     scalar_multiple = True
     scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
@@ -637,6 +642,7 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+    step_size_fixed = True          # its own division bounds each entry by (1 - beta)^-1/2 whatever the inner's step
 
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
@@ -797,6 +803,10 @@ class PostSecondMoment(Wrapper):
     def full_rank_rms(self, rows, cols):
         return None         # Q / sqrt(V)'s RMS follows V's history (zero-initialised, uncorrected), not the shape
 
+    def step_bounds(self, betas):
+        # its own division of Q by the root of V's EMA of Q^2: |u| <= (1 - beta)^-1/2 per entry
+        return (*self.inner.step_bounds(betas), (Filter((1.0,)), Filter.ema(self._beta(betas))))
+
     def _beta(self, betas) -> float:
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""
         if self.beta is not None:
@@ -805,7 +815,7 @@ class PostSecondMoment(Wrapper):
         if len(filt.tails) > 1:
             raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
                                   f"inner's filter, which has {len(filt.tails)}")
-        return filt.slowest
+        return filt.tails[0][1] if filt.tails else 0.0      # its ratio (|r| = r for an EMA's), symbolic betas too
 
     def unit_ball(self):
         """None: dividing by a running second moment is a preconditioner, not a norm."""

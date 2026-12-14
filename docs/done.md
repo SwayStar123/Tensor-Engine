@@ -2806,6 +2806,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
@@ -2824,3 +2832,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
   quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
   replies unchanged (stamp only).
+- **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
+  and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
+  on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
+  Parseval stay the callers' cited premises. Enclosures equal or tighter (lambda 30, rho = 1 - 1e-6: 1.5e-6 -> 1e-13).
+- **Mehler / Parseval / Stein proved for activations** (2026-12-14): `HermiteGauss.correlation_mem_enclosure`
+  (`Proofs/Core/{HermiteGauss,HermiteDensity,MehlerFormula,HermiteDeriv,MehlerFits}.lean`): Hermite orthogonality,
+  the Ornstein-Uhlenbeck diagonal action, polynomial density in L2(gamma), Parseval, Mehler's formula and
+  c_k(g^(j)) = c_(k+j)(g). For g in L2 the coefficients, M_0 and the Mehler sum are proved; the totals M_j, j >= 1, need
+  g C^j with polynomially bounded derivatives. An accepted `Mehler.answer` then brackets E g(X) g(Y) (`mehler`'s proved
+  table names it). Premises: the M_j and He_k programs denote their quantities; each activation's program meets the
+  derivative hypothesis. Uncovered: bounded_decay's M_1 (derivative kink), `softmax_mehler`'s multivariate Parseval.
+- **L2 norm first step** (2026-12-14, O35): an L2 norm derives as an RMS norm at eps/n with a 1/sqrt(n) gain
+  (`Norm._rms_form`); a clamped one (every traced `F.normalize`) reads unclamped when a closed-form chi^2 tail bound puts
+  its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
+  Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
+  certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.

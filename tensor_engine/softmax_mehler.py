@@ -1,15 +1,17 @@
 """Enclosures of E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits correlated by rho.
 
 With p = softmax(s), F a vector or matrix of polynomials in p (`Component`s), Mehler's formula and Stein's lemma give
-h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis of L2(N(0, 1)); classical, cited, not formalised), with
+h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis of L2(N(0, 1)); cited, univariate in Lean:
+`HermiteGauss.hasSum_mehler`), with
 a_k = sigma^(2k) / k! sum_{j_1..j_k} sum_components (E d_j1..jk F_comp)^2.
 d_j p_i = p_i (delta_ij - p_j), so d_j of a monomial M of degree |a| is M (a_j - |a| p_j): every derivative is a
 polynomial in p, whose expectation is an enclosed row moment (`softmax_moments.row_moments`, each within its bound).
 The sum over the n^k index tuples is grouped by exchangeability: which derivative letters equal a component's letters, and
 the integer partition of the others, counted in closed form.
 
-Parseval gives sum_k a_k = h(1) = E |F|^2 and sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (cited), which bound the tail
-(`mehler_tail`). The Gamma/Laplace identity (DLMF 5.2.1) and the series identities are external to the core.
+Parseval gives sum_k a_k = h(1) = E |F|^2 and sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (the multivariate
+identity), which bound the tail (`mehler_tail`). The Gamma/Laplace identity
+(DLMF 5.2.1) and the series identities are external to the core.
 """
 from __future__ import annotations
 
