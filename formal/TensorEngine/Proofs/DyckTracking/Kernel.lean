@@ -102,7 +102,7 @@ lemma fiber_integrable (hf : Measurable f) (hg : PolyBounded f) (u : Row k) (a s
   · simpa only [inner_apply, one_mul, abs_of_nonneg hs] using H z
   · simpa only [inner_apply, one_mul, abs_of_neg (not_le.mp hs), neg_mul_neg, abs_neg] using H (-z)
 
-private lemma snoc_pair (u v : Row k) {y z : ℝ} (hz : |z| ≤ |y|) :
+lemma snoc_pair (u v : Row k) {y z : ℝ} (hz : |z| ≤ |y|) :
     ‖(append u y, append v z)‖ ≤ ‖(u,v)‖ + |y| := by
   rw [Prod.norm_def, Prod.norm_def]
   exact max_le ((Limits.norm_snoc_le _ _).trans (add_le_add (le_max_left _ _) le_rfl))
