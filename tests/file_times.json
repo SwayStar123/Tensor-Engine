@@ -783,6 +783,7 @@
   "tests/test_first_step_changes.py": [75.3, 7],
   "tests/test_first_step_concat_slice.py": [13.9, 11],
   "tests/test_first_step_lerp_offset.py": [1.3, 21],
+  "tests/test_first_step_losses.py": [16.2, 6],
   "tests/test_first_step_mhc.py": [195.3, 8],
   "tests/test_first_step_norm_statistic.py": [76.6, 98],
   "tests/test_first_step_population.py": [48.8, 9],

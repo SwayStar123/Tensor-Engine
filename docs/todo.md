@@ -358,6 +358,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
     (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
     degree 20 is the core's limit).
+    (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
+    negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
+    (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments: 1.32x high at V = 64, K = 8
+    (findings 2026-12-13 'A row-count reading of the readout's sign gain waits on Linear's population part'). The
+    row-count reading is on branch `cl-onehot-rows`; it moves norm_stack_vocab4's pinned head miss 0.665 -> 0.396, so it
+    waits on a Linear population part beyond Gaussian chains (`Population`).
+    (k) `first_step_mhc_cases._assert_listed_misses` is called nowhere: the "first-step misses" pins are unchecked.
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.

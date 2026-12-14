@@ -739,6 +739,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A row-count reading of the readout's sign gain waits on Linear's population part](findings_log.md#2026-12-13--a-row-count-reading-of-the-readouts-sign-gain-waits-on-linears-population-part)
+- [The readout's sign gain misreads a one-hot cotangent summed over few uses](findings_log.md#2026-12-13--the-readouts-sign-gain-misreads-a-one-hot-cotangent-summed-over-few-uses)
 - [At random logits the loss gradient's target mean sums coherently over the uses](findings_log.md#2026-12-13--at-random-logits-the-loss-gradients-target-mean-sums-coherently-over-the-uses)
 - [Shampoo's and AdEMAMix's beta domains](findings_log.md#2026-12-13--shampoos-and-ademamixs-beta-domains)
 - [mlp's sigma[W_out] certifies: the gate change premise was charged on every activation](findings_log.md#2026-12-12--mlps-sigmaw_out-certifies-the-gate-change-premise-was-charged-on-every-activation)

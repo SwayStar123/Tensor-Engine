@@ -4861,6 +4861,7 @@ tests/test_first_step_alignment.py
 tests/test_first_step_changes.py
 tests/test_first_step_concat_slice.py
 tests/test_first_step_lerp_offset.py
+tests/test_first_step_losses.py
 tests/test_first_step_mhc.py
 tests/test_first_step_norm_statistic.py
 tests/test_first_step_population.py
