@@ -2806,6 +2806,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9

@@ -8,11 +8,11 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS,
+                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS,
                           Choice, Decided, Decision, GradientScale, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
-from .claims import ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND, SDE_MOMENT_CANDIDATE
+from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono
@@ -728,31 +728,12 @@ def filter_record(betas) -> Decided:
 
 
 def clock_bound_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and positive eps (`adam_clock_bound`), which
-    `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` for a bias-corrected EMA over an EMA (claim `adam_clock_bound`
+    (d)), which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas {betas[0]} < {betas[1]} and "
-                   "eps > 0")
-
-
-def equal_betas_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at equal base betas on one clock (`adam_direction_bound` (c)),
-    which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_DIRECTION_BOUND.name} (c): Adam's step is at most 1 (S_t = 1) at equal base betas "
-                   f"{betas[0]} = {betas[1]} on one clock and eps > 0")
-
-
-def horizon_bound_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
-    `RUN_WITHIN_STEPS`; the core requires base b1^2 < b2, rendering matching base betas, positive eps and rendered
-    betas in [1/2, 1)."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
-                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps > 0: |step| <= "
-                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, a constant (possibly astronomical) at every size whose "
-                   "rendered betas stay >= 1/2, at b1^2 < b2 (at b2 <= b1^2 the worst case itself grows like "
-                   "e^((c2 - 2 c1)/2) and `check_betas` refuses), under `run within its declared steps`")
+                   f"{ADAM_CLOCK_BOUND.name} (d): the corrected EMA over an EMA on one clock from base betas "
+                   f"{betas[0]}, {betas[1]} and eps > 0, bounded over every gradient history while the gaps stay at most "
+                   "the base's, in the base's ratio (renders below the base are covered by the box h <= h0 only)")
 
 
 def _symbolic(data, orders, betas):
@@ -795,7 +776,7 @@ _PREMISES = {
         "linear hybrid theorem."),
     "units": EXPOSURE_UNITS, "ownBatch": OWN_BATCH, "customLimit": CUSTOM_LIMIT,
     "iso": ISO_HORIZON, "forgetting": FORGETTING_CONDITION, "displacement": DISPLACEMENT_READING,
-    "kept": BETA_CLOCK_KEPT, "moving": MOVING_BETA_STEP_BOUND, "within": RUN_WITHIN_STEPS,
+    "kept": BETA_CLOCK_KEPT, "moving": MOVING_BETA_STEP_BOUND,
     "representable": REPRESENTABLE_SECOND_MOMENT, "filter": DECLARED_MOMENTUM_FILTER,
     "fixed": FIXED_MEMORY_RESPONSE, "declared": DECLARED_RESPONSE, "slow": SLOW_MEMORY_RESPONSE,
     "hybrid": HYBRID_LIMIT, "fast": FAST_STATE_DIFFUSION_LIMIT, "law": CENTRED_RESPONSE_LAW,
@@ -806,8 +787,7 @@ _PREMISES = {
                       "The user states that the fixed-memory stationary response is centred."),
 }
 BASE_RECORDS = {
-    MOVING_BETA_STEP_BOUND.name: {"clock": clock_bound_record, "run": horizon_bound_record,
-                                  "equal": equal_betas_record},
+    MOVING_BETA_STEP_BOUND.name: {"clock": clock_bound_record},
     FILTER_BASE.name: {"filterBase": filter_record},
 }
 _DECISIONS = {tag: record for choices in BASE_RECORDS.values() for tag, record in choices.items()}

@@ -17,7 +17,7 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            measurable, mehler_tail, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
 from tensor_engine.errors import DerivationError
@@ -210,8 +210,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads", "box_corner", "overlaps", "product_laws",
-        "mehler_enclose",
+        "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
+        "product_laws", "mehler_enclose",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -223,6 +223,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         Exposure(Mono.of(experts=-1)).seen(batch)
     assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
+    assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        check_betas(Elementwise(), (0.9, 0.99), "W")
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
     assert refused.assumes == (core.UNAVAILABLE,)
     assert all(getattr(refused, field) == Undetermined(core.UNAVAILABLE.statement)

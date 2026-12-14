@@ -931,8 +931,8 @@ def test_transformer_width(opt, init_law):
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run."""
-    assert stale([_transformer_width(opt) for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
+    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("batch", [4, 16])

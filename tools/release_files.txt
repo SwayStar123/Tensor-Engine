@@ -513,6 +513,7 @@ formal/TensorEngine/Core/SignLogApi.lean
 formal/TensorEngine/Core/Slices.lean
 formal/TensorEngine/Core/Solver.lean
 formal/TensorEngine/Core/SolverData.lean
+formal/TensorEngine/Core/StepBound.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
@@ -1565,6 +1566,7 @@ formal/TensorEngine/Proofs/Core/Shift.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
 formal/TensorEngine/Proofs/Core/Slices.lean
 formal/TensorEngine/Proofs/Core/Solver.lean
+formal/TensorEngine/Proofs/Core/StepBound.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Term.lean
@@ -3583,7 +3585,6 @@ formal/TensorEngine/Proofs/UpdateActions/Actions.lean
 formal/TensorEngine/Proofs/UpdateActions/Adam.lean
 formal/TensorEngine/Proofs/UpdateActions/AdamClaims.lean
 formal/TensorEngine/Proofs/UpdateActions/AdamClock.lean
-formal/TensorEngine/Proofs/UpdateActions/AdamHorizon.lean
 formal/TensorEngine/Proofs/UpdateActions/AdamSharp.lean
 formal/TensorEngine/Proofs/UpdateActions/Core.lean
 formal/TensorEngine/Proofs/UpdateActions/Entries.lean
@@ -3595,6 +3596,7 @@ formal/TensorEngine/Proofs/UpdateActions/Sgd.lean
 formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
 formal/TensorEngine/Proofs/UpdateActions/Statements.lean
+formal/TensorEngine/Proofs/UpdateActions/StepBound.lean
 formal/TensorEngine/Proofs/UpdateActions/Witness.lean
 formal/TensorEngine/Proofs/UpdateNorms.lean
 formal/TensorEngine/Proofs/Updates.lean
@@ -4707,7 +4709,6 @@ tests/test_absint_deps.py
 tests/test_absint_obligations.py
 tests/test_activations.py
 tests/test_adam_batch_feature_counterexample.py
-tests/test_adam_clock_bound.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
@@ -4998,6 +4999,7 @@ tests/test_measure_signals_batched.py
 tests/test_min_width.py
 tests/test_mlp_width.py
 tests/test_module_conformance.py
+tests/test_moving_beta_bound.py
 tests/test_muon_rank.py
 tests/test_muon_susceptibility.py
 tests/test_netsor.py
@@ -5137,6 +5139,7 @@ tests/test_sphere_step_rank.py
 tests/test_spread_attention.py
 tests/test_spread_attention_check.py
 tests/test_stated_hypotheses.py
+tests/test_step_bound.py
 tests/test_storage_covariance.py
 tests/test_stream_fixed_point.py
 tests/test_stream_gradient_fixed_point.py

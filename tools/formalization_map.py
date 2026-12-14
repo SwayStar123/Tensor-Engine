@@ -176,8 +176,8 @@ INTENTIONAL_RULE_GAPS = {
     "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
-    "AdEMAMix": ("forwards its inner Adam step's exponents; the slow EMA's share is stated "
-                 "(`ADEMAMIX_SLOW_BOUND`); its SDE response claims are named for the duration rule, which computes "
+    "AdEMAMix": ("forwards its inner Adam step's exponents; the slow EMA's share is one "
+                 "combined numerator for `step_bound`; its SDE response claims are named for the duration rule, which computes "
                  "nothing from them"),
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
@@ -234,7 +234,6 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 ASSUMPTION_DISPOSITIONS = {
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
-    "ademamix slow-moment bound": "conditional modelling assumption, not discharged: the paper's defaults break ademamix_slow_moment's criterion",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
@@ -245,9 +244,8 @@ ASSUMPTION_DISPOSITIONS = {
     "filter reading": "filter orders and signs certified at the rendered group's base betas",
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
-                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
-                              "run's steps (adam_horizon_bound) on the step clock from betas in [1/2, 1); past "
-                              "them unbounded in the worst case at b1^2 >= b2",
+                              "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=); past it "
+                              "unbounded in the worst case at b1^2 >= b2",
     "input-independent cotangents": "conditional modelling assumption, not proved — a read's output cotangents are "
                                     "independent of its inputs at the first step, as the Gaussian sign response "
                                     "(`effective_positions.SIGN_LAW`) reads them",
@@ -265,8 +263,6 @@ ASSUMPTION_DISPOSITIONS = {
     "P_eff undeclared":"input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
                         "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
                         "are undetermined",
-    "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
-                                     "steps at constant betas, which adam_horizon_bound's decision needs",
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
                                     "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
                                     "not underflow)",
@@ -1206,6 +1202,7 @@ ASSUMPTION_DISPOSITIONS = {
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
+    "clamped L2 norm read unclamped": "certified approximation, not formalised — the clamp's effect on each first-step expectation is bounded within MOMENT_TOLERANCE by closed-form chi^2 tail bounds (`norm.clamp_error`, Python only) over Gaussian rows; rows of another law are refused",
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "small gaussian sinkhorn logits": ("conditional modelling assumption, the moments certified (P474, refereed; "
