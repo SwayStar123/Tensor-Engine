@@ -68,7 +68,9 @@ lemma poly_le (hc : 0 < c₀) (hρ : 1 ≤ ρ) (hC : 1 ≤ C₀) (h : ρ ^ c₀ 
     rw [one_div, ← Nat.cast_ofNat (R := ℝ) (n := 64), Real.pow_rpow_inv_natCast hZ0 (by norm_num)] at this
     simpa [one_div] using this
   calc Z * ρ ^ e ≤ ν ^ (1 / 64 : ℝ) * ν ^ (1 / 64 : ℝ) := mul_le_mul h2 h1 (by positivity) (by positivity)
-    _ = ν ^ (1 / 32 : ℝ) := by rw [← Real.rpow_add (by linarith)]; norm_num
+    _ = ν ^ (1 / 32 : ℝ) := by
+        rw [← Real.rpow_add (by linarith)]
+        norm_num
     _ ≤ ν ^ (1 / 16 : ℝ) := Real.rpow_le_rpow_of_exponent_le hν (by norm_num)
 
 /-- A power of the size with exponent `E N` is at most `ν^(N/1024)`, when `E` is small. -/
@@ -97,21 +99,21 @@ lemma exists_mL (hν : 1 ≤ ν) : ∃ mL : ℕ, 0 < mL ∧ (mL : ℝ) ≤ ν ^ 
   have h2 : (1 : ℝ) ≤ ⌊ν ^ (1 / 4 : ℝ)⌋₊ := by exact_mod_cast Nat.floor_pos.mpr h1
   linarith [Nat.lt_floor_add_one (ν ^ (1 / 4 : ℝ))]
 
-lemma sqrt_rpow (hν : 0 ≤ ν) : √ν = ν ^ (1 / 2 : ℝ) := Real.sqrt_eq_rpow ν
+lemma sqrt_rpow : √ν = ν ^ (1 / 2 : ℝ) := Real.sqrt_eq_rpow ν
 
 /-- `ν^(1/8) / √ν = ν^(-3/8)`. -/
 lemma eight_div_sqrt (hν : 0 < ν) : ν ^ (1 / 8 : ℝ) / √ν = ν ^ (-(3 / 8) : ℝ) := by
-  rw [sqrt_rpow hν.le, ← Real.rpow_sub hν]
+  rw [sqrt_rpow, ← Real.rpow_sub hν]
   norm_num
 
 /-- The floor coefficient plus the gap coefficient at `T = ν^(1/16)` is at most `ν^(1/8) / K`. -/
-lemma coef_bound {K : ℕ} (hK : 0 < K) {ν η mL X : ℝ} (hν : 0 < ν) (hη0 : 0 ≤ η) (hη : η ≤ 1 / (2 * K))
-    (hmL0 : 0 ≤ mL) (hmL : mL ≤ ν ^ (1 / 4 : ℝ)) (hX0 : 0 ≤ X) (hX : 2 * K * X ≤ ν ^ (1 / 16 : ℝ)) :
+lemma coef_bound {K : ℕ} (hK : 0 < K) {ν η mL X : ℝ} (hν : 0 < ν) (hη : η ≤ 1 / (2 * K))
+    (hmL : mL ≤ ν ^ (1 / 4 : ℝ)) (hX : 2 * K * X ≤ ν ^ (1 / 16 : ℝ)) :
     η * √mL + X * ν ^ (1 / 16 : ℝ) ≤ ν ^ (1 / 8 : ℝ) / K := by
   have hK' : (0 : ℝ) < K := by exact_mod_cast hK
   have hs : √mL ≤ ν ^ (1 / 8 : ℝ) := by
     refine (Real.sqrt_le_sqrt hmL).trans ?_
-    rw [sqrt_rpow (Real.rpow_nonneg hν.le _), ← Real.rpow_mul hν.le]
+    rw [sqrt_rpow, ← Real.rpow_mul hν.le]
     norm_num
   have h1 : η * √mL ≤ ν ^ (1 / 8 : ℝ) / (2 * K) := by
     calc η * √mL ≤ 1 / (2 * K) * ν ^ (1 / 8 : ℝ) := mul_le_mul hη hs (Real.sqrt_nonneg _) (by positivity)
@@ -123,7 +125,9 @@ lemma coef_bound {K : ℕ} (hK : 0 < K) {ν η mL X : ℝ} (hν : 0 < ν) (hη0 
     calc X * ν ^ (1 / 16 : ℝ) ≤ ν ^ (1 / 16 : ℝ) / (2 * K) * ν ^ (1 / 16 : ℝ) :=
           mul_le_mul_of_nonneg_right hX' (Real.rpow_nonneg hν.le _)
       _ = (ν ^ (1 / 16 : ℝ) * ν ^ (1 / 16 : ℝ)) / (2 * K) := by ring
-      _ = _ := by rw [← Real.rpow_add hν]; norm_num
+      _ = _ := by
+        rw [← Real.rpow_add hν]
+        norm_num
   calc η * √mL + X * ν ^ (1 / 16 : ℝ) ≤ ν ^ (1 / 8 : ℝ) / (2 * K) + ν ^ (1 / 8 : ℝ) / (2 * K) := add_le_add h1 h2
     _ = _ := by ring
 
@@ -167,6 +171,7 @@ lemma edgeRatio_mul_floorScale (i : Region U K R) (m : ℕ) :
     U.edgeRatio m i.val * floorScale i (U.skeleton.inputClass m) = floorScale i (U.skeleton.outputClass m) :=
   edgeRatio_mul_profFloor i.val m
 
+omit [Fintype C] [Nonempty C] in
 /-- Polynomial growth constants of the features of the first `K` steps, total in the step. -/
 lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
     ∃ (V : ℕ → ℝ) (d : ℕ → ℕ), (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
@@ -280,11 +285,14 @@ lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (
     (fun m _ => sum_nonneg fun a _ => sum_nonneg fun j _ => gapPoly_nonneg h1 hB hV ch m a j n) (mem_univ m)
   exact h3.trans (h2.trans h1')
 
-lemma ctl_polyBound {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) : Ctl E.ρ (polyBound ch V) := by
+lemma ctl_polyBound {V : ℕ → ℝ} (ch : Chains E K R) : Ctl E.ρ (polyBound ch V) := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
   have hc (j : ℕ) : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
   have hs (j : ℕ) : Ctl E.ρ fun n => √(E.B j * E.ρ n ^ E.c j) :=
-    Ctl.sqrt h1 (hc j) fun n => by have := h1 n; have := hB j; positivity
+    Ctl.sqrt h1 (hc j) fun n => by
+      have := h1 n
+      have := hB j
+      positivity
   refine (Ctl.sum h1 _ fun k _ => ?_).add h1 (Ctl.sum h1 _ fun m _ => Ctl.sum h1 _ fun a _ => Ctl.sum h1 _ fun j _ => ?_)
   · exact (((Ctl.const E.ρ _).mul h1 (hρ.pow h1 _)).add h1 (((Ctl.const E.ρ 2).mul h1 hρ).mul h1 (hc k))).add h1
       (((Ctl.const E.ρ 4).mul h1 hρ).mul h1 (hs k))
@@ -327,7 +335,9 @@ lemma gapErr_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ 
   split_ifs with hm
   · have hρ := h1 i.val
     have hA := (ch.pkg m hm.1).g_nonneg a
-    have ha : 0 < E.B j * E.ρ i.val ^ E.c j := by have := hB j; positivity
+    have ha : 0 < E.B j * E.ρ i.val ^ E.c j := by
+      have := hB j
+      positivity
     have hl : 0 < (E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2 := by positivity
     have := lipRaw_nonneg (A := (ch.pkg m hm.1).Bg a * E.ρ i.val ^ (ch.pkg m hm.1).cg a) (by positivity) (hV j) ha.le
       ha.le hl ((ch.pkg m hm.1).r a (j + 1))
@@ -377,7 +387,7 @@ lemma floor_gap_coef (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ
   have hX0 : 0 ≤ X := by positivity
   have hX : 2 * K * X ≤ (least i : ℝ) ^ (1 / 16 : ℝ) := (gapPoly_le h1 hB hV ch ⟨m, hm⟩ a hj i.val).trans hP
   refine ⟨1 / (2 * K + 2) * √(mL : ℝ) + X * (least i : ℝ) ^ (1 / 16 : ℝ), by positivity, coef_bound hK
-    (by linarith) (by positivity) ?_ (Nat.cast_nonneg _) hm1 hX0 hX, ?_⟩
+    (by linarith) ?_ hm1 hX, ?_⟩
   · exact one_div_le_one_div_of_le (by positivity) (by linarith)
   · rw [floorThr_add_gapErr hm hj hcl]
     congr 1
@@ -392,9 +402,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M} {E : FitData U p}
 
-/-- At `ε = ν^(-3/8)` the numerical facts of `ChkSetup` hold, when the polynomial bound of the step and gap
-coefficients is at most `ν^(1/16)`, with floors `η √(mL / width)`, gap bounds at energy `ν^(1/16)` and the energy checks
-at `ν^(2 s₁)`. -/
+/-- The facts of `ChkSetup` at `ε = ν^(-3/8)` follow from the polynomial bound `ν^(1/16)` on the step and gap constants. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
@@ -444,7 +452,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     · have hw : √ν ≤ √(width i (U.skeleton.outputClass k) : ℝ) :=
         Real.sqrt_le_sqrt (Nat.cast_le.mpr (minDim_le _ _))
       have hsq : ν ^ (1 / 16 : ℝ) ≤ √ν := by
-        rw [sqrt_rpow hν0.le]
+        rw [sqrt_rpow]
         exact Real.rpow_le_rpow_of_exponent_le hν (by norm_num)
       rw [div_le_iff₀ (Real.sqrt_pos.mpr (width_pos i _))]
       nlinarith
@@ -455,7 +463,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i hν hP hm1 hm hj hcl
       rw [e]
       exact coef_div_le (hKpos m hm) hν0 (Nat.cast_le.mpr (minDim_le _ _)) hc0 hc
-    · simp only [floorThr, gapErr, hcl, and_false, ite_false, and_self, dite_false, add_zero]
+    · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero]
       exact div_nonneg hε0 (Nat.cast_nonneg _)
   refine ⟨hε0, fun k hk => ?_, fun m a j => ?_, fun m hm => ⟨fun a _ => ?_, ?_⟩, ⟨hρ1, hρ⟩, hlev, ?_⟩
   · have hs := hstep k hk
@@ -469,7 +477,9 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       linarith
     calc ν ^ (-(3 / 8) : ℝ) * ((ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm)
         ≤ ν ^ (-(3 / 8) : ℝ) * ν ^ (1 / 16 : ℝ) := mul_le_mul_of_nonneg_left e1 hε0
-      _ ≤ 1 := by rw [mul_comm]; exact hεν
+      _ ≤ 1 := by
+        rw [mul_comm]
+        exact hεν
   · exact add_nonneg (by unfold floorThr; split_ifs <;> positivity) (gapErr_nonneg h1 hB hV ch i hT0 m a j)
   · exact sum_le_of_term hm.le (hKpos m hm) hε0 fun j hj => hterm m hm a j (mem_range.mp hj)
   · rw [mul_sum]
@@ -488,7 +498,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
             div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hc hfs) hl.le
         _ = ν ^ (1 / 8 : ℝ) / √ν * floorScale i (U.skeleton.outputClass m) / K := by ring
         _ = _ := by rw [eight_div_sqrt hν0]
-    · simp only [floorThr, gapErr, hcl, and_false, ite_false, and_self, dite_false, add_zero, mul_zero]
+    · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero, mul_zero]
       exact div_nonneg (mul_nonneg hε0 (floor_pos _ _).le) (Nat.cast_nonneg _)
   · intro m hm a n' hn' hcl e hEn hdd hr z hz
     have hmem : (d n' * ((ch.pkg m hm).r a (n' + 1) + 1) * (32 * s₁), ν ^ (2 * s₁)) ∈
@@ -524,6 +534,14 @@ def momCap (α : ℝ) (δ K H : ℕ) : ℝ := ((1 + α + α ^ 2) ^ (δ ^ K * H) 
 /-- The constant of the raw moment of order `R` of a test of degree up to `rm`. -/
 def rawCap (α : ℝ) (R rm : ℕ) : ℝ := (1 + α + α ^ 2) ^ (R * (rm + 1)) * gaussCap (R * rm)
 
+lemma boundedCost_nonneg (p r : ℕ) : 0 ≤ boundedCost p r := by
+  unfold boundedCost
+  positivity
+
+lemma tailCost_nonneg (p : ℕ) : 0 ≤ tailCost p := by
+  unfold tailCost
+  positivity
+
 lemma momCap_nonneg {α : ℝ} (hα : 0 ≤ α) (δ K H : ℕ) : 0 ≤ momCap α δ K H := by
   unfold momCap
   have := gaussCap_one_le (δ ^ K * H)
@@ -543,7 +561,9 @@ lemma momConst_rate {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c δ 
   have hX : 1 ≤ 1 + α + α ^ 2 := by nlinarith [sq_nonneg α]
   have e1 : δ ^ k * h ≤ δ ^ K * H := Nat.mul_le_mul (Nat.pow_le_pow_right hδ hk) hh
   have hA : ((1 + α + α ^ 2) ^ (δ ^ k * h) * gaussCap (δ ^ k * h)) ^ k ≤ momCap α δ K H :=
-    (pow_le_pow_left₀ (by have := gaussCap_one_le (δ ^ k * h); positivity)
+    (pow_le_pow_left₀ (by
+        have := gaussCap_one_le (δ ^ k * h)
+        positivity)
       (mul_le_mul (pow_le_pow_right₀ hX e1) (gaussCap_mono e1) (by linarith [gaussCap_one_le (δ ^ k * h)])
         (by positivity)) k).trans
       (pow_le_pow_right₀ (one_le_mul_of_one_le_of_one_le (one_le_pow₀ hX) (gaussCap_one_le _)) hk)
@@ -557,7 +577,9 @@ lemma rawMoment_rate {A a V S ρ α : ℝ} {c q R rm : ℕ} (hρ : 1 ≤ ρ) (h�
   have hρ0 : 0 ≤ ρ := by linarith
   have h1 : 1 ≤ ρ ^ c := one_le_pow₀ hρ
   have h2 : ρ ^ c ≤ ρ ^ (2 * c) := pow_le_pow_right₀ hρ (by omega)
-  have h3 : ρ ^ c * ρ ^ c = ρ ^ (2 * c) := by rw [← pow_add]; ring_nf
+  have h3 : ρ ^ c * ρ ^ c = ρ ^ (2 * c) := by
+    rw [← pow_add]
+    ring_nf
   have hX : 1 ≤ 1 + α + α ^ 2 := by nlinarith [sq_nonneg α]
   have hY1 : 1 ≤ (1 + α + α ^ 2) * ρ ^ (2 * c) := one_le_mul_of_one_le_of_one_le hX (h1.trans h2)
   have hAY : A ≤ (1 + α + α ^ 2) * ρ ^ (2 * c) := by
@@ -565,9 +587,15 @@ lemma rawMoment_rate {A a V S ρ α : ℝ} {c q R rm : ℕ} (hρ : 1 ≤ ρ) (h�
   have hbY : 1 + a * V + S ≤ (1 + α + α ^ 2) * ρ ^ (2 * c) := by
     have hp : a * V ≤ α ^ 2 * ρ ^ (2 * c) := by
       calc a * V ≤ (α * ρ ^ c) * (α * ρ ^ c) := mul_le_mul ha.2 hV.2 hV.1 (by positivity)
-        _ = α ^ 2 * ρ ^ (2 * c) := by rw [← h3]; ring
+        _ = α ^ 2 * ρ ^ (2 * c) := by
+          rw [← h3]
+          ring
     nlinarith [mul_le_mul_of_nonneg_left h2 hα, h1.trans h2, hS.2]
-  have hb0 : 0 ≤ 1 + a * V + S := by have := ha.1; have := hV.1; have := hS.1; positivity
+  have hb0 : 0 ≤ 1 + a * V + S := by
+    have := ha.1
+    have := hV.1
+    have := hS.1
+    positivity
   have hg := gaussCap_ge (h := R * q) (N := R * rm) (Nat.mul_le_mul le_rfl hq)
   have hg0 := gauss_moment_nonneg (R * q)
   unfold rawMoment rawCap
@@ -586,11 +614,13 @@ lemma markov_arith {ν x Cm y : ℝ} {s₁ : ℕ} (hν : 1 ≤ ν) (hCm : 0 ≤ 
   have hp : 0 < ν ^ s₁ := by positivity
   rw [div_le_div_iff₀ (by positivity) hp]
   calc x * ν ^ s₁ ≤ Cm * ν ^ s₁ * ν ^ s₁ := mul_le_mul_of_nonneg_right (hx.trans (mul_le_mul_of_nonneg_left hy hCm)) hp.le
-    _ = Cm * ν ^ (2 * s₁) := by rw [two_mul, pow_add]; ring
+    _ = Cm * ν ^ (2 * s₁) := by
+        rw [two_mul, pow_add]
+        ring
 
 /-- The floor-bound rate: the bounded cost and the tail cost over `mL^(16 s₁)`, with `mL ≥ ν^(1/4) / 2`. -/
 lemma floor_arith {ν D₁ D₂ y : ℝ} {s₁ mL : ℕ} (hν : 1 ≤ ν) (hmL : ν ^ (1 / 4 : ℝ) ≤ 2 * mL) (hD₁ : 0 ≤ D₁)
-    (hD₂ : 0 ≤ D₂) (hy0 : 0 ≤ y) (hy : y ≤ ν ^ s₁) :
+    (hD₂ : 0 ≤ D₂) (hy : y ≤ ν ^ s₁) :
     (D₁ + D₂ * y * ν ^ (2 * s₁)) / (mL : ℝ) ^ (16 * s₁) ≤ 2 ^ (16 * s₁) * (D₁ + D₂) / ν ^ s₁ := by
   have hν0 : 0 < ν := by linarith
   have hm : ν ^ (4 * s₁) ≤ 2 ^ (16 * s₁) * (mL : ℝ) ^ (16 * s₁) := by
@@ -642,8 +672,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M} {E : FitData U p}
 
-/-- The good event fails with probability at most `failConst / ν^s₁`, given the polynomial bound at `ν^(1/16)`, uniform
-constants of the steps and chains, and the powers of the size below `ν^s₁`. -/
+/-- The good event fails with probability at most `failConst / ν^s₁`, given uniform constants and size powers below `ν^s₁`. -/
 theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
@@ -672,8 +701,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     rw [h0] at this
     norm_num at this
   have S := chkSetup_of_poly h htt h1 hB hd hV hv ch i hρ hs hν hP hm1
-  have hbc : 0 ≤ boundedCost p (2 * (16 * s₁)) := by unfold boundedCost; positivity
-  have htc : 0 ≤ tailCost p := by unfold tailCost; positivity
+  have hbc := boundedCost_nonneg p (2 * (16 * s₁))
+  have htc := tailCost_nonneg p
   have hrc := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
   have hmc := momCap_nonneg hα δ K ((64 * s₁ + 4) * (δ * (rm + 1)))
   have hcE : ∀ k < K, ∀ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
@@ -730,8 +759,10 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
           gcongr
       _ ≤ 2 ^ (16 * s₁) * (boundedCost p (2 * (16 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ (4 * (16 * s₁)) +
           tailCost p * rawCap α (4 * (16 * s₁) + 4) rm / (1 / (2 * (K : ℝ) + 2)) ^ 2) / ν ^ s₁ :=
-          floor_arith hν hm2 hD1 hD2 hy0 hsl₂
-      _ = _ := by unfold floorCap; ring
+          floor_arith hν hm2 hD1 hD2 hsl₂
+      _ = _ := by
+          unfold floorCap
+          ring
   have hbN : ∀ k < K, ∀ e ∈ ChkSet i ch (floorThr i (1 / (2 * K + 2)) mL)
       (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)))) k ∩
       PreSet i (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)))) E k,
@@ -750,7 +781,10 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
             split_ifs
             · exact hcB k hk m a
             · exact bot_le
-      _ = _ := by simp only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]; push_cast; ring
+      _ = _ := by
+          simp only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+          push_cast
+          ring
   have hβ : ∀ k < K, ∑ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k, ENNReal.ofReal (momConst
       (fun j => E.B j * E.ρ i.val ^ E.c j) V (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 / pr.2) +
       (K : ℝ≥0∞) * (4 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) ≤
@@ -793,5 +827,105 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     ENNReal.ofReal_ofNat]
 
 end Probability
+
+section Theorem
+
+open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
+
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M} {E : FitData U p}
+
+lemma failConst_nonneg {α : ℝ} (hα : 0 ≤ α) (p K s₁ δ rm : ℕ) : 0 ≤ failConst p K s₁ α δ rm := by
+  have h1 := momCap_nonneg hα δ K ((64 * s₁ + 4) * (δ * (rm + 1)))
+  have h2 := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
+  have h3 := boundedCost_nonneg p (2 * (16 * s₁))
+  have h4 := tailCost_nonneg p
+  unfold failConst floorCap
+  positivity
+
+/-- The constants of the steps, features and chains, the step degrees and the chain degrees are uniformly bounded. -/
+lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
+    {d : ℕ → ℕ} (ch : Chains E K R) :
+    ∃ (α : ℝ) (c δ rm : ℕ), 0 ≤ α ∧ 1 ≤ δ ∧
+      (∀ n, (∀ j < K, E.B j * E.ρ n ^ E.c j ≤ α * E.ρ n ^ c ∧ V j ≤ α * E.ρ n ^ c) ∧
+        ∀ m : Fin K, ∀ a, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a ≤ α * E.ρ n ^ c) ∧
+      (∀ j < K, d j ≤ δ) ∧ ∀ m : Fin K, ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm := by
+  have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
+  have hc (j : ℕ) : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
+  have hQ : Ctl E.ρ fun n => ∑ j ∈ range K, (E.B j * E.ρ n ^ E.c j + V j) +
+      ∑ m : Fin K, ∑ a : Fin 4, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
+    (Ctl.sum h1 _ fun j _ => (hc j).add h1 (Ctl.const E.ρ (V j))).add h1 (Ctl.sum h1 _ fun m _ => Ctl.sum h1 _ fun a _ =>
+      (Ctl.const E.ρ _).mul h1 (hρ.pow h1 _))
+  obtain ⟨α, c, hα, hb⟩ := hQ
+  have hg (m : Fin K) (a : Fin 4) (n : PosProfile C) : 0 ≤ (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
+    mul_nonneg ((ch.pkg m m.2).g_nonneg a) (pow_nonneg (zero_le_one.trans (h1 n)) _)
+  have hj (j : ℕ) (n : PosProfile C) : 0 ≤ E.B j * E.ρ n ^ E.c j + V j :=
+    add_nonneg (mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) _)) (hV j)
+  have hS1 (n : PosProfile C) : 0 ≤ ∑ j ∈ range K, (E.B j * E.ρ n ^ E.c j + V j) := sum_nonneg fun j _ => hj j n
+  have hS2 (n : PosProfile C) :
+      0 ≤ ∑ m : Fin K, ∑ a : Fin 4, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
+    sum_nonneg fun m _ => sum_nonneg fun a _ => hg m a n
+  refine ⟨α, c, 1 + ∑ j ∈ range K, d j, ∑ m : Fin K, ∑ a : Fin 4, ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j, hα,
+    le_add_of_nonneg_right (Nat.zero_le _), fun n => ⟨fun j hjK => ?_, fun m a => ?_⟩, fun j hjK => ?_, fun m a j hjK => ?_⟩
+  · have := single_le_sum (f := fun j => E.B j * E.ρ n ^ E.c j + V j) (fun j _ => hj j n) (mem_range.mpr hjK)
+    have h2 := (this.trans (le_add_of_nonneg_right (hS2 n))).trans ((le_abs_self _).trans (hb n))
+    exact ⟨by linarith [hV j], by linarith [mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) (E.c j))]⟩
+  · have h3 := single_le_sum (f := fun a : Fin 4 => (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a)
+      (fun a _ => hg m a n) (mem_univ a)
+    have h4 := single_le_sum (f := fun m : Fin K => ∑ a : Fin 4, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a)
+      (fun m _ => sum_nonneg fun a _ => hg m a n) (mem_univ m)
+    exact (h3.trans h4).trans ((le_add_of_nonneg_left (hS1 n)).trans ((le_abs_self _).trans (hb n)))
+  · exact le_add_left (single_le_sum (f := d) (fun j _ => Nat.zero_le _) (mem_range.mpr hjK))
+  · have h3 := single_le_sum (f := fun j => (ch.pkg m m.2).r a j) (fun j _ => Nat.zero_le _)
+      (mem_range.mpr (Nat.lt_succ_of_le hjK))
+    have h4 := single_le_sum (f := fun a : Fin 4 => ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j)
+      (fun a _ => Nat.zero_le _) (mem_univ a)
+    have h5 := single_le_sum (f := fun m : Fin K => ∑ a : Fin 4, ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j)
+      (fun m _ => Nat.zero_le _) (mem_univ m)
+    exact h3.trans (h4.trans h5)
+
+/-- With `c₀`, `C₀` independent of `s`: at every profile with `ν ≥ 2` and `ρ^c₀ ≤ √ν / C₀` the `ChkSetup` facts hold at
+`ε = ν^(-3/8)` and their good event fails with probability at most `K_s / ν^s`. -/
+theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
+    (hρ : ∀ n, size U K n ≤ E.ρ n) (ch : Chains E K R) :
+    ∃ (c₀ : ℕ) (C₀ : ℝ), 0 < c₀ ∧ 1 ≤ C₀ ∧ ∀ s : ℕ, ∃ Ks : ℝ, ∀ i : Region U K R, 2 ≤ (least i : ℝ) →
+      E.ρ i.val ^ c₀ ≤ √(least i : ℝ) / C₀ →
+      ∃ (thr ε' : ℕ → Fin 4 → ℕ → ℝ) (Ens : ℕ → Finset (ℕ × ℝ)),
+        ChkSetup ch i ((least i : ℝ) ^ (-(3 / 8) : ℝ)) thr ε' (EnergyOk Ens) ∧
+        seedLaw i K (ChkSet i ch thr (EnergyOk Ens) K)ᶜ ≤ ENNReal.ofReal (Ks / (least i : ℝ) ^ s) := by
+  obtain ⟨V, d, hV, hd, hv⟩ := exists_growth h htt
+  obtain ⟨Zc, Ze, hZ0, hZ⟩ := ctl_polyBound h1 hB ch
+  obtain ⟨α, c, δ, rm, hα, hδ, hu, hdδ, hr⟩ := exists_uniform_consts h1 hB hV (d := d) ch
+  obtain ⟨E₂, hE₂⟩ : ∃ E₂ : ℕ, E₂ = 2 * c * δ ^ K * K * (δ * (rm + 1)) := ⟨_, rfl⟩
+  obtain ⟨E₃, hE₃⟩ : ∃ E₃ : ℕ, E₃ = 2 * c * (rm + 1) := ⟨_, rfl⟩
+  have hc0 : 0 < 512 * (E₂ + E₃ + Ze + 1) := Nat.mul_pos (by norm_num) (Nat.succ_pos _)
+  refine ⟨512 * (E₂ + E₃ + Ze + 1), max 1 (Zc ^ 32), hc0, le_max_left _ _, fun s => ⟨failConst p K (s + 1) α δ rm,
+    fun i hν2 hsize => ?_⟩⟩
+  have hν : 1 ≤ (least i : ℝ) := by linarith
+  have hν0 : 0 < (least i : ℝ) := by linarith
+  have hρi := h1 i.val
+  have hC : 1 ≤ max 1 (Zc ^ 32) := le_max_left _ _
+  have hP : polyBound ch V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ) :=
+    (le_abs_self _).trans ((hZ i.val).trans (poly_le hc0 hρi hC hsize hZ0 (le_max_right _ _) (by omega)))
+  have hsl₁ : E.ρ i.val ^ (2 * c * δ ^ K * K * ((64 * (s + 1) + 4) * (δ * (rm + 1)))) ≤ (least i : ℝ) ^ (s + 1) := by
+    have := slope_le' hc0 hρi hC hsize (E := E₂) (by omega) (s₁ := s + 1) (by omega)
+    rwa [hE₂, show 2 * c * δ ^ K * K * (δ * (rm + 1)) * (64 * (s + 1) + 4) =
+      2 * c * δ ^ K * K * ((64 * (s + 1) + 4) * (δ * (rm + 1))) by ring] at this
+  have hsl₂ : E.ρ i.val ^ (2 * c * ((4 * (16 * (s + 1)) + 4) * (rm + 1))) ≤ (least i : ℝ) ^ (s + 1) := by
+    have := slope_le' hc0 hρi hC hsize (E := E₃) (by omega) (s₁ := s + 1) (by omega)
+    rwa [hE₃, show 2 * c * (rm + 1) * (64 * (s + 1) + 4) = 2 * c * ((4 * (16 * (s + 1)) + 4) * (rm + 1)) by ring] at this
+  obtain ⟨mL, -, hm1, hm2⟩ := exists_mL hν
+  have hpoly : ∀ k < K, PolyMoments (laws U K R k i) := fun k hk =>
+    (dyck_population (N := fun i : Region U K R => i.val) (ρ := fun i => E.ρ i.val) h hk.le
+      (fun i => (size_mono hk.le).trans (hρ i.val))).regular.poly i
+  refine ⟨floorThr i (1 / (2 * K + 2)) mL, gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)),
+    energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))),
+    chkSetup_of_poly h htt h1 hB hd hV hv ch i (hρ i.val) (by omega) hν hP hm1, ?_⟩
+  refine (chk_prob_rate h htt h1 hB hd hV hv ch i (hρ i.val) hpoly (s₁ := s + 1) (by omega) hν hP hm1 hm2 hα hδ
+    (fun j hj => ⟨((hu i.val).1 j hj).1, ((hu i.val).1 j hj).2, hdδ j hj⟩) (hu i.val).2 hr hsl₁ hsl₂).trans
+    (ENNReal.ofReal_le_ofReal ?_)
+  exact div_le_div_of_nonneg_left (failConst_nonneg hα p K (s + 1) δ rm) (pow_pos hν0 s)
+    (pow_le_pow_right₀ hν (Nat.le_succ s))
+
+end Theorem
 
 end TensorEngine.DyckTracking
