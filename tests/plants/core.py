@@ -171,8 +171,8 @@ PLANTS = {
         Plant(lambda: _step_bound((0.9, 0.99), "pole trailing"), lambda: _step_bound((0.9, 0.99), "pole"),
               raises=core.CoreError)),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
-    "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
-                                         raises=core.CoreError),
+    "tensor_engine.core:_exp_mono": Plant(
+        lambda: core._exp_mono("width", "rank"), lambda: core._exp_mono("width:1/2", "rank"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
     "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),

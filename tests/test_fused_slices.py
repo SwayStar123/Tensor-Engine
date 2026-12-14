@@ -362,7 +362,7 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     a, b = parameterize(mha, optimizer), parameterize(fused, optimizer)
     assert {names.get(n, n): _coefficients(rule) for n, rule in a.items()} == {
         n: _coefficients(rule) for n, rule in b.items()}
-    # its q and k are two uses of one tensor, not two slices of one use: `contract._distinct_sources` keeps their
+    # its q and k are two uses of one tensor, not two slices of one use: `Core/Product.lean` keeps their
     # product law stated. Premises are per member since 098d3409; the in_proj's three uses are one member, as the fused
     # projection is, so the writings' members agree once their tensors are renamed
     proj = {op.output.name: "qkv.weight" for op in mha.graph.ops

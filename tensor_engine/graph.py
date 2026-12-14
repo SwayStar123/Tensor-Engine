@@ -230,6 +230,7 @@ class Param:
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
+    init_constant: float | None = None      # its entries' value under a traced "const" init (`constant_start`)
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
@@ -459,7 +460,7 @@ class Graph:
         self.base_uses: dict[str, int] = {}
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
-        self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
+        self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:
@@ -636,7 +637,10 @@ class Graph:
             return p
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")
-        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
+        if self.init_laws.get(name) == "const" and name not in self.init_constants:
+            raise ValueError(f"parameter {name!r}: a traced constant init law without its value (`init_constants`)")
+        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name),
+                  init_constant=self.init_constants.get(name))
         self.params[name] = p
         return p
 

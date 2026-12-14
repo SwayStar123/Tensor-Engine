@@ -100,7 +100,7 @@ def test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged():
 def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
     """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys of values of dense
     features of their own), so its fixed eps outgrows the second moment along seq; over values of the queries' tokens,
-    a vocabulary growing like the width, the read is max(seq^-1/2, width^-1/2) (P36, `overlap.overlap`), each term
+    a vocabulary growing like the width, the read is max(seq^-1/2, width^-1/2) (P36, `overlap.decide`), each term
     constant along the other's axis, so no single-axis crossover; deep_transformer's norms read order-one inputs."""
     d = derive_for(attention_block(output="norm", unit=True, own_values=True, value_encoding="dense"), ADAM)
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}

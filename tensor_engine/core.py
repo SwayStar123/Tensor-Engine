@@ -318,14 +318,14 @@ def _no_rank(descriptor: str) -> None:
     return None
 
 
-def _rank_mono(text: str) -> Mono:
-    """`Exp.toStr`'s monomial (`a:p,b:q`, `1`); another reply raises."""
+def _exp_mono(text: str, what: str) -> Mono:
+    """`Exp.toStr`'s monomial (`a:p,b:q`, `1`); another reply to ``what`` raises."""
     if text == "1":
         return Mono()
     try:
         return Mono.from_dict({a: Fraction(p) for a, p in (item.split(":") for item in text.split(","))})
     except ValueError as error:
-        raise CoreError(f"rank answered {text!r}") from error
+        raise CoreError(f"{what} answered {text!r}") from error
 
 
 @verified(_no_rank)
@@ -334,7 +334,46 @@ def update_rank(descriptor: str) -> Mono | str | None:
     exact rank, None for no cap or no flat step (`Core/Rank.lean`, `Proofs/Core/Rank.lean`: `rank_sound`,
     `RankSpec.deterministic`)."""
     answer = _descriptor_reply("rank", descriptor)
-    return None if answer == "_" else EXACT if answer == EXACT else _rank_mono(answer)
+    return None if answer == "_" else EXACT if answer == EXACT else _exp_mono(answer, "rank")
+
+
+@lru_cache(maxsize=256)
+def _overlap_reply(lines: str) -> str:
+    return ask("overlap\n" + lines)
+
+
+def _no_overlaps(lines: str) -> dict:
+    """The fallback's answer: nothing is decided. A caller deriving an overlap from it refuses (`UNAVAILABLE`)."""
+    return {}
+
+
+@verified(_no_overlaps)
+def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
+    """The overlap the core decides for each average and pairwise contraction of a bound graph's lines
+    (`certificate.overlap_lines`): output name to the exponent of P^1/2 and the shared lookup's collision floor, None
+    where not derived; an op it cannot decide has no entry (`Core/Overlap.lean`, `Proofs/Core/Overlap.lean`:
+    `decide_sound`, `grams_sound`)."""
+    def read(text: str) -> Mono | None:
+        return None if text == "_" else _exp_mono(text, "overlap")
+    return {_unname(name): (read(value), read(floor))
+            for name, value, floor in (row.split(" ") for row in _overlap_reply(lines).splitlines())}
+
+
+@lru_cache(maxsize=256)
+def _product_reply(lines: str) -> str:
+    return ask("product\n" + lines)
+
+
+def _no_products(lines: str) -> frozenset[str]:
+    """The fallback's answer: no product law is decided, so every contraction states it."""
+    return frozenset()
+
+
+@verified(_no_products)
+def product_laws(lines: str) -> frozenset[str]:
+    """The outputs of the contractions whose forward product law the core decides from a bound graph's lines
+    (`certificate.overlap_lines`; `Core/Product.lean`, `Proofs/Core/Product.lean`: `decide_sound`)."""
+    return frozenset(_unname(name) for name in _product_reply(lines).splitlines())
 
 
 @dataclass(frozen=True)
