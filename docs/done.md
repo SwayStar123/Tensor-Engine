@@ -2824,3 +2824,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
   quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
   replies unchanged (stamp only).
+- **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
+  and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
+  on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
+  Parseval stay the callers' cited premises. Enclosures equal or tighter (lambda 30, rho = 1 - 1e-6: 1.5e-6 -> 1e-13).

@@ -98,7 +98,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
     premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
     `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
-    `mehler_tail` is Python; credit as certificate facts.
+    the Mehler tail bound is a certified core op (`Mehler.sound`); Mehler's formula and Parseval stay cited premises.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
@@ -190,7 +190,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
-    chi^2 log-coordinate identities uncredited, mehler_tail, sinkhorn, key_share, lag_enclosure.
+    chi^2 log-coordinate identities uncredited, sinkhorn, key_share, lag_enclosure. The Mehler tail bound is a certified
+    core op (`Mehler.sound`); Mehler's formula and Parseval stay cited premises of its callers.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
