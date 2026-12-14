@@ -52,11 +52,12 @@ def dyck_projected_floor_identity : Prop :=
     stdPi n {e | η * Real.sqrt ((m : ℝ) / n) ≤ ⨆ x : {x : Param p // inside x}, |fieldAvg P G e (base p) x|} ≤
       ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) + tailCost p * M / η^2) / m^s)
 
-/-- On a simple executed prefix with polynomially bounded Borel gates respecting the declared reads, at the exact Convention II ratios, every pivot is uniformly bounded and either identically zero or uniformly positive on the Dyck region. Every return coefficient is bounded by a constant times its refocusing sum. For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation of its conditional expectation in that coordinate are controlled by the read-path budget. Constants may depend on the gates. The conditional expectation is specified by pairing with all bounded Borel tests.
-    Used by: No rule reads it: uniform population bounds for moment-free variable-width programs (P479 Lemma 2). -/
+/-- On a simple executed prefix with polynomially bounded Borel gates respecting the declared reads, at the exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' size (refocusing mass over the smallest positive pivot, capped at one): the row laws are mutually absolutely continuous with moments at most a polynomial in rho. Every pivot is identically zero or everywhere positive, bounded by a polynomial in rho. Every return coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation of its conditional expectation in that coordinate are controlled by the read-path budget times a polynomial in rho. Constants may depend on the gates. The conditional expectation is specified by pairing with all bounded Borel tests.
+    Used by: No rule reads it: per-profile population bounds for moment-free variable-width programs (P479 Lemma 2, P483). -/
 def dyck_population_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
-    Admissible U K → ∀ k ≤ K, Population U K R k ∧ ∀ t (ht : t < k), Backward U K R k t ht
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
+    Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
+    (∀ i, size U k (N i) ≤ ρ i) → Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 
 /-- The main theorem with `.input` replaced by `.source` (Convention I) is false. On a simple one-step prefix, one transpose applied to ones at widths m and m squared has no return, yet the source-normalized output average is exactly standard normal for every m. So the bound fails at every tolerance, order and centre; the statement is tolerance one, order one, any centre, in particular the balanced realLimit. This is not a counterexample to input normalization.
     Used by: No rule reads it: distinguishes source-normalized execution from P479 Convention II. -/

@@ -36,15 +36,6 @@ def moved (i : Region U K R) (k t : ℕ) (w : ℕ → ℝ) (j : ℕ) :=
 def movedTwice (i : Region U K R) (k t : ℕ) (w : ℕ → ℝ) (j : ℕ) :=
   moved i k t w j + span i k t * touched U t j * moved i k t w k
 
-def stepCost (V S l : ℝ) (p : ℕ) := kernelCost V S p + shiftCost V S l p * V
-
-lemma stepCost_nonneg {V S l : ℝ} (hv : 0 ≤ V) (hs : 0 ≤ S) (hl : 0 < l) (p : ℕ) :
-    0 ≤ stepCost V S l p := by
-  have := gauss_moment_nonneg p
-  have := gauss_moment_nonneg (p+2)
-  unfold stepCost kernelCost shiftCost
-  positivity
-
 def moveCost (b : Band U K R k t) (A : ℝ) (p : ℕ) :=
   A * 3^p * incCost (limit b) b.V b.S b.l p * stepCost (limit b * b.V) b.S b.l (b.d*(p+1))
 

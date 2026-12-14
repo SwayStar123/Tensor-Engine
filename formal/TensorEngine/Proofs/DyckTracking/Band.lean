@@ -36,11 +36,11 @@ structure Band (U : Usage C M) (K : ℕ) (R : ℝ) (k t : ℕ) where
 
 variable (H : Step U K R k t)
 
-lemma Step.old (h : Step U K R k t) : Population U K R k :=
-  dyck_population h.adm h.bound.le
+lemma Step.old (h : Step U K R k t) : RegionPopulation U K R k :=
+  region_population h.adm h.bound.le
 
-lemma Step.next (h : Step U K R k t) : Population U K R (k+1) :=
-  dyck_population h.adm h.bound
+lemma Step.next (h : Step U K R k t) : RegionPopulation U K R (k+1) :=
+  region_population h.adm h.bound
 
 def Ready (x : Sample U K R k) (t : ℕ) (δ : ℝ) : Prop :=
   |slopeHat x t - slope U k t x.i.val| ≤ δ * span x.i k t ∧

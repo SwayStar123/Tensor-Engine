@@ -26,6 +26,14 @@ structure Osc (A : ℝ) (p : ℕ) (w : ℕ → ℝ) (f : Row k → ℝ) : Prop w
   osc : ∀ j < k, ∀ u v, apart j u v →
     |f u - f v| ≤ A * w j * (1 + ‖(u,v)‖)^p
 
+lemma Osc.relax {A' : ℝ} (h : Osc A p w f) (hA : A ≤ A') : Osc A' p w f where
+  meas := h.meas
+  nonneg := h.nonneg.trans hA
+  weights := h.weights
+  growth u := (h.growth u).trans (mul_le_mul_of_nonneg_right hA (by positivity))
+  osc j hj u v huv := (h.osc j hj u v huv).trans
+    (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hA (h.weights j)) (by positivity))
+
 /-- A positive noise scale separated from zero, or a deleted coordinate. -/
 structure Channel (V : ℝ) (d : ℕ) (l S : ℝ) (b : ℕ → ℝ) (m : Row k → ℝ) (s : ℝ) : Prop
     extends Osc V d b m where
@@ -50,6 +58,14 @@ lemma kernel_meas (hm : Measurable m) (s : ℝ) (hf : Measurable f) : Measurable
 
 lemma Channel.scale (h : Channel V d l S b m s) : 0 ≤ s :=
   h.branch.elim (fun h' => h.low.le.trans h') (fun h' => h'.1.ge)
+
+lemma Channel.relax {V' l' S' : ℝ} (h : Channel V d l S b m s) (hV : V ≤ V') (hl0 : 0 < l') (hl : l' ≤ l)
+    (hS : S ≤ S') : Channel V' d l' S' b m s where
+  toOsc := h.toOsc.relax hV
+  degree := h.degree
+  low := hl0
+  high := h.high.trans hS
+  branch := h.branch.imp hl.trans id
 
 lemma gauss_moment_nonneg (p : ℕ) : 0 ≤ gaussAbsMoment p := integral_nonneg fun _ => by positivity
 
@@ -133,6 +149,17 @@ private lemma direct_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u
 omit h hf in
 def shiftCost (V S l : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * 2 * gaussAbsMoment (p+2) / l
 
+/-- The Osc constant of a kernel image relative to that of the test. -/
+def stepCost (V S l : ℝ) (p : ℕ) := kernelCost V S p + shiftCost V S l p * V
+
+omit h hf in
+lemma stepCost_nonneg {V S l : ℝ} (hv : 0 ≤ V) (hs : 0 ≤ S) (hl : 0 < l) (p : ℕ) :
+    0 ≤ stepCost V S l p := by
+  have := gauss_moment_nonneg p
+  have := gauss_moment_nonneg (p+2)
+  unfold stepCost kernelCost shiftCost
+  positivity
+
 lemma shift_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u v) :
     |(∫ z, f (append v (m u + s*z)) ∂gaussianReal 0 1) - kernel m s f v| ≤
       A * w k * shiftCost V S l p * (1 + ‖(u,v)‖)^(d*(p+1)) * (V * b j) := by
@@ -195,7 +222,7 @@ lemma shift_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u v) :
 
 /-- Deleting the last coordinate transports its weight only along actual mean dependencies. -/
 theorem kernel_osc :
-    Osc (A * (kernelCost V S p + shiftCost V S l p * V)) (d*(p+1))
+    Osc (A * stepCost V S l p) (d*(p+1))
       (fun j => w j + b j * w k) (kernel m s f) := by
   have hv := h.nonneg
   have hs := h.scale.trans h.high
@@ -209,6 +236,7 @@ theorem kernel_osc :
     have := gauss_moment_nonneg (p+2)
     unfold shiftCost
     positivity
+  unfold stepCost
   refine ⟨kernel_meas h.meas _ hf.meas, by positivity, fun i =>
     add_nonneg (hf.weights i) (mul_nonneg (h.weights i) (hf.weights k)), fun u => ?_, fun j hj u v hu => ?_⟩
   · refine (h.growth_kernel ha hf.growth u).trans ?_

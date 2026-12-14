@@ -1,7 +1,7 @@
 /- Prefix invariants. A countable menu lets the later coefficient choices use a common high-probability event. -/
 import TensorEngine.Proofs.DyckTracking.Grid
 import TensorEngine.Proofs.DyckTracking.High
-import TensorEngine.Proofs.DyckTracking.Population
+import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -113,9 +113,9 @@ lemma Tracks.test (H : Tracks U K R k) (hr : Reads U a f) (hm : Measurable f) (h
 
 def energy (U : Usage C M) (a : C) (p : ℕ) (u : Row k) := (1 + ‖U.skeleton.mask a u‖)^p
 
-lemma Tracks.energy (H : Tracks U K R k) (hp : Population U K R k) (a : C) (p : ℕ) :
+lemma Tracks.energy (H : Tracks U K R k) (hp : RegionPopulation U K R k) (a : C) (p : ℕ) :
     ∃ B : ℝ, 0 < B ∧ ∀ᶠ x in high U K R k, emp x a (energy U a p) ≤ B := by
-  obtain ⟨B,hB,hb⟩ := hp.regular.moments p
+  obtain ⟨B,hB,hb⟩ := hp.moments p
   let f := DyckTracking.energy (k := k) U a p
   have hm : Measurable f := (measurable_const.add (measurable_mask (P := U.skeleton) a).norm).pow_const _
   have hr : Reads U a f := by
@@ -134,7 +134,7 @@ lemma Tracks.energy (H : Tracks U K R k) (hp : Population U K R k) (a : C) (p : 
   refine ⟨B+1,by positivity,hT.mono fun x hx => ?_⟩
   have he : pop x.i f ≤ B := (integral_mono_of_nonneg (ae_of_all _ fun u => by
     change 0 ≤ (1 + ‖U.skeleton.mask a u‖)^p
-    positivity) (hp.regular.poly x.i p) (ae_of_all _ fun u => (le_abs_self _).trans (hg u))).trans (hb x.i)
+    positivity) (hp.poly x.i p) (ae_of_all _ fun u => (le_abs_self _).trans (hg u))).trans (hb x.i)
   exact (sub_le_iff_le_add'.mp (le_of_abs_le hx)).trans (add_le_add he le_rfl)
 
 end TensorEngine.DyckTracking

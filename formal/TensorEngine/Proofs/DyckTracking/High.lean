@@ -1,5 +1,5 @@
 /- All inverse-minimum-width orders, uniformly on the region, as a filter on profile/seed pairs. -/
-import TensorEngine.Proofs.DyckTracking.Bounds
+import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

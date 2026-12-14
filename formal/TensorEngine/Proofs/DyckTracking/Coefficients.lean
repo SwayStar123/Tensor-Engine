@@ -14,7 +14,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
-lemma Tracks.bound (H : Tracks U K R k) (hp : Population U K R k) {a : C} {f : Row k → ℝ}
+lemma Tracks.bound (H : Tracks U K R k) (hp : RegionPopulation U K R k) {a : C} {f : Row k → ℝ}
     (hr : Reads U a f) (hg : PolyBounded f) :
     ∃ B : ℝ, 0 < B ∧ ∀ᶠ x in high U K R k, emp x a f ≤ B := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
@@ -65,7 +65,7 @@ private lemma ratio_bound {d x q y g ε L B r : ℝ} (hL : 0 < L) (hy : L ≤ y)
     exact le_of_eq (by ring)
 
 variable (ht : Link U k t) (h : Admissible U K) (hk : k < K)
-  (H : Tracks U K R k) (hp : Population U K R k) (hp' : Population U K R (k+1))
+  (H : Tracks U K R k) (hp : RegionPopulation U K R k) (hp' : RegionPopulation U K R (k+1))
 include ht h hk H hp hp'
 
 lemma slope_and_leverage {ε : ℝ} (he : 0 < ε) :

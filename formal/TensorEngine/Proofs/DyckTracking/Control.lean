@@ -1,0 +1,60 @@
+/- Constants polynomial in a size ρ ≥ 1: the currency of the per-profile population invariants. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Linarith
+
+namespace TensorEngine.DyckTracking
+
+variable {ι : Type} {ρ q r : ι → ℝ}
+
+/-- A family of constants bounded by a fixed polynomial in the size. -/
+def Ctl (ρ q : ι → ℝ) : Prop := ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, |q i| ≤ B * ρ i ^ c
+
+lemma Ctl.const (ρ : ι → ℝ) (x : ℝ) : Ctl ρ fun _ => x :=
+  ⟨|x|, 0, abs_nonneg _, fun _ => by simp⟩
+
+lemma Ctl.size (ρ : ι → ℝ) (h : ∀ i, 0 ≤ ρ i) : Ctl ρ ρ :=
+  ⟨1, 1, zero_le_one, fun i => by simp [abs_of_nonneg (h i)]⟩
+
+lemma Ctl.mono (h : Ctl ρ q) (hr : ∀ i, |r i| ≤ |q i|) : Ctl ρ r := by
+  obtain ⟨B, c, hB, hb⟩ := h
+  exact ⟨B, c, hB, fun i => (hr i).trans (hb i)⟩
+
+lemma Ctl.bdd {s : ℝ} (hs : ∀ i, ρ i ≤ s) (h1 : ∀ i, 1 ≤ ρ i) (h : Ctl ρ q) :
+    ∃ B : ℝ, 0 ≤ B ∧ ∀ i, |q i| ≤ B := by
+  obtain ⟨B, c, hB, hb⟩ := h
+  exact ⟨B * max s 1 ^ c, by positivity, fun i => (hb i).trans (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (zero_le_one.trans (h1 i)) ((hs i).trans (le_max_left _ _)) c) hB)⟩
+
+section Closure
+
+variable (h1 : ∀ i, 1 ≤ ρ i)
+include h1
+
+lemma Ctl.add (hq : Ctl ρ q) (hr : Ctl ρ r) : Ctl ρ fun i => q i + r i := by
+  obtain ⟨B, c, hB, hb⟩ := hq
+  obtain ⟨B', c', hB', hb'⟩ := hr
+  refine ⟨B + B', max c c', by positivity, fun i => ?_⟩
+  have h0 := h1 i
+  refine (abs_add_le _ _).trans ?_
+  rw [add_mul]
+  exact add_le_add ((hb i).trans (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ h0 (le_max_left _ _)) hB))
+    ((hb' i).trans (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ h0 (le_max_right _ _)) hB'))
+
+lemma Ctl.mul (hq : Ctl ρ q) (hr : Ctl ρ r) : Ctl ρ fun i => q i * r i := by
+  obtain ⟨B, c, hB, hb⟩ := hq
+  obtain ⟨B', c', hB', hb'⟩ := hr
+  refine ⟨B * B', c + c', by positivity, fun i => ?_⟩
+  rw [abs_mul, pow_add]
+  calc |q i| * |r i| ≤ B * ρ i ^ c * (B' * ρ i ^ c') :=
+        mul_le_mul (hb i) (hb' i) (abs_nonneg _) (by have := h1 i; positivity)
+    _ = B * B' * (ρ i ^ c * ρ i ^ c') := by ring
+
+lemma Ctl.pow (hq : Ctl ρ q) (n : ℕ) : Ctl ρ fun i => q i ^ n := by
+  induction n with
+  | zero => simpa using Ctl.const ρ 1
+  | succ n ih => simpa only [pow_succ] using ih.mul h1 hq
+
+end Closure
+
+end TensorEngine.DyckTracking

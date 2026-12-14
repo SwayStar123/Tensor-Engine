@@ -29,14 +29,14 @@ lemma emp_square (x : Sample U K R k) (a : C) (f : Row k → ℝ) :
     0 ≤ emp x a (fun u => f u ^ 2) := winAvg_nonneg _ (fun _ => sq_nonneg _)
 
 lemma Tracks.zero (H : Tracks U K R k) {f : Row k → ℝ} {a : C} (hr : Reads U a f)
-    (hm : Measurable f) (hg : PolyBounded f) (hp : Population U K R k)
+    (hm : Measurable f) (hg : PolyBounded f) (hp : RegionPopulation U K R k)
     (hz : ∀ i : Region U K R, pop i (fun u => f u ^ 2) = 0) :
     ∀ᶠ x in high U K R k, emp x a (fun u => f u ^ 2) = 0 := by
   have he (i : Region U K R) : f =ᵐ[laws U K R k i] 0 := by
     have H' := hz i
     simp only [pop,sq] at H'
     have h' := (integral_eq_zero_iff_of_nonneg (fun _ => mul_self_nonneg _)
-      ((hp.regular.poly i).integrable (hm.mul hm).aestronglyMeasurable (hg.mul hg))).mp H'
+      ((hp.poly i).integrable (hm.mul hm).aestronglyMeasurable (hg.mul hg))).mp H'
     exact h'.mono fun u hu => mul_self_eq_zero.mp hu
   filter_upwards [H.avoids a (fun _ => f) (fun _ => hm) (fun _ => hr) he] with x hx
   unfold emp

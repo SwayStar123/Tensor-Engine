@@ -1,5 +1,5 @@
-/- A common strictly positive density minorant replaces subsequence compactness and Scheffé in P479 Lemma 2. -/
-import TensorEngine.Proofs.DyckTracking.Kernel
+/- A common strictly positive density minorant gives uniform floors for positive tests on a bounded Gaussian transition. -/
+import TensorEngine.Proofs.DyckTracking.Regular
 
 open MeasureTheory ProbabilityTheory Real Filter
 
@@ -14,34 +14,14 @@ variable {m : ι → Row k → ℝ} {s : ι → ℝ} {b : ι → ℕ → ℝ}
 
 local notation "γ" => gaussianReal 0 1
 
-/-- Uniform integrability of polynomial envelopes and uniform separation of non-null positive tests. -/
-structure RegularLaws (μ : ι → Measure (Row k)) : Prop where
-  poly : ∀ i, PolyMoments (μ i)
-  moments : ∀ p : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ i, ∫ u, (1 + ‖u‖)^p ∂μ i ≤ B
-  lower : ∀ f : Row k → ℝ, Measurable f → PolyBounded f → 0 ≤ f →
+/-- Uniform separation of non-null positive tests. -/
+def Lower (μ : ι → Measure (Row k)) : Prop :=
+  ∀ f : Row k → ℝ, Measurable f → PolyBounded f → 0 ≤ f →
     (∃ i, 0 < ∫ u, f u ∂μ i) → ∃ δ : ℝ, 0 < δ ∧ ∀ i, δ ≤ ∫ u, f u ∂μ i
 
-def extend (m : Row k → ℝ) (s : ℝ) (z : Row k × ℝ) := append z.1 (m z.1 + s*z.2)
-
-/-- A family of Gaussian transitions with a common zero pattern. -/
-structure Transition (μ : ι → Measure (Row k)) (ν : ι → Measure (Row (k+1))) (V : ℝ) (d : ℕ) (l S : ℝ)
-    (b : ι → ℕ → ℝ) (m : ι → Row k → ℝ) (s : ι → ℝ) : Prop where
-  channel : ∀ i, Channel V d l S (b i) (m i) (s i)
-  live : (∀ i, 0 < s i) ∨ ∀ i, s i = 0
-  next : ∀ i, ν i = ((μ i).prod γ).map (extend (m i) (s i))
-  poly : ∀ i, PolyMoments (ν i)
-
-variable (H : Transition μ ν V d l S b m s) [∀ i, IsProbabilityMeasure (μ i)]
+variable (H : Transition μ ν d (fun _ => V) (fun _ => l) (fun _ => S) b m s)
+  [∀ i, IsProbabilityMeasure (μ i)]
 include H
-
-lemma Transition.integral (i : ι) {f : Row (k+1) → ℝ} (hf : Measurable f) (hg : PolyBounded f) :
-    ∫ u, f u ∂ν i = ∫ u, kernel (m i) (s i) f u ∂μ i := by
-  have hm : Measurable (extend (m i) (s i)) := (measurable_snoc _).comp
-    (measurable_fst.prodMk (((H.channel i).meas.comp measurable_fst).add (measurable_const.mul measurable_snd)))
-  have hi := (H.poly i).integrable hf.aestronglyMeasurable hg
-  rw [H.next] at hi ⊢
-  rw [integral_map hm.aemeasurable hf.aestronglyMeasurable]
-  exact integral_prod _ ((integrable_map_measure hf.aestronglyMeasurable hm.aemeasurable).mp hi)
 
 omit H in
 private def minor (V : ℝ) (d : ℕ) (l S : ℝ) (u : Row k) (y : ℝ) : ℝ :=
@@ -108,43 +88,26 @@ private lemma common_test {f : Row (k+1) → ℝ} (hf : Measurable f) (hg : Poly
     exact ⟨_, kernel_meas (H.channel i₀).meas _ hf, fun u =>
       (hn _).trans_eq (he i₀ u).symm, fun i u => (he i₀ u).trans_le (he i u).symm.le, fun _ => id⟩
 
-/-- Uniform moments and positive lower bounds propagate along a bounded Gaussian transition. -/
-lemma Transition.regular (hμ : RegularLaws μ) : RegularLaws ν := by
-  refine ⟨H.poly, fun p => ?_, fun f hf hg hn hp => ?_⟩
-  · obtain ⟨B,hB,hb⟩ := hμ.moments (d*p)
-    let f := fun u : Row (k+1) => (1 + ‖u‖)^p
-    have hu (u) : |f u| ≤ 1 * (1 + ‖u‖)^p := by
-      unfold f
-      rw [abs_of_nonneg (by positivity), one_mul]
-    refine ⟨|kernelCost V S p| * B, by positivity, fun i => ?_⟩
-    rw [H.integral i (f := f) (by
-      unfold f
-      fun_prop) ⟨1,p,hu⟩]
-    refine le_trans ?_ (mul_le_mul_of_nonneg_left (hb i) (abs_nonneg _))
-    rw [← integral_const_mul]
-    refine integral_mono_of_nonneg (ae_of_all _ fun u => integral_nonneg fun _ => by positivity)
-      (((hμ.poly i) (d*p)).const_mul _) (ae_of_all _ fun u => ?_)
-    refine (le_abs_self _).trans (((H.channel i).growth_kernel zero_le_one hu u).trans ?_)
-    rw [one_mul]
-    exact mul_le_mul_of_nonneg_right (le_abs_self _) (by positivity)
-  · obtain ⟨j,hj⟩ := hp
-    obtain ⟨g,hm,hn',hle,hz⟩ := common_test H hf hg hn j
-    obtain ⟨A,hA,p,hu⟩ := hg.exists_nonneg
-    have hpg : PolyBounded g := by
-      refine ⟨A * kernelCost V S p, d*p, fun u => ?_⟩
-      rw [abs_of_nonneg (hn' _)]
-      exact (hle j u).trans ((le_abs_self _).trans ((H.channel j).growth_kernel hA hu _))
-    have hj' : 0 < ∫ u, g u ∂μ j := by
-      refine (integral_nonneg hn').lt_of_ne fun he => ?_
-      have he' := (integral_eq_zero_iff_of_nonneg hn'
-        ((hμ.poly j).integrable hm.aestronglyMeasurable hpg)).mp he.symm
-      rw [H.integral j hf hg] at hj
-      exact hj.ne' ((integral_congr_ae (g := fun _ => 0) (he'.mono fun u => hz u)).trans (by simp))
-    obtain ⟨δ,hδ,hl⟩ := hμ.lower g hm hpg hn' ⟨j,hj'⟩
-    refine ⟨δ,hδ,fun i => ?_⟩
-    rw [H.integral i hf hg]
-    exact (hl i).trans (integral_mono_of_nonneg (ae_of_all _ hn')
-      ((hμ.poly i).integrable (kernel_meas (H.channel i).meas _ hf).aestronglyMeasurable
-        ⟨_,_,(H.channel i).growth_kernel hA hu⟩) (ae_of_all _ (hle i)))
+/-- Positive floors propagate along a transition with uniform channel constants. -/
+lemma Transition.lower (hp : ∀ i, PolyMoments (μ i)) (hμ : Lower μ) : Lower ν := by
+  intro f hf hg hn ⟨j,hj⟩
+  obtain ⟨g,hm,hn',hle,hz⟩ := common_test H hf hg hn j
+  obtain ⟨A,hA,p,hu⟩ := hg.exists_nonneg
+  have hpg : PolyBounded g := by
+    refine ⟨A * kernelCost V S p, d*p, fun u => ?_⟩
+    rw [abs_of_nonneg (hn' _)]
+    exact (hle j u).trans ((le_abs_self _).trans ((H.channel j).growth_kernel hA hu _))
+  have hj' : 0 < ∫ u, g u ∂μ j := by
+    refine (integral_nonneg hn').lt_of_ne fun he => ?_
+    have he' := (integral_eq_zero_iff_of_nonneg hn'
+      ((hp j).integrable hm.aestronglyMeasurable hpg)).mp he.symm
+    rw [H.integral j hf hg] at hj
+    exact hj.ne' ((integral_congr_ae (g := fun _ => 0) (he'.mono fun u => hz u)).trans (by simp))
+  obtain ⟨δ,hδ,hl⟩ := hμ g hm hpg hn' ⟨j,hj'⟩
+  refine ⟨δ,hδ,fun i => ?_⟩
+  rw [H.integral i hf hg]
+  exact (hl i).trans (integral_mono_of_nonneg (ae_of_all _ hn')
+    ((hp i).integrable (kernel_meas (H.channel i).meas _ hf).aestronglyMeasurable
+      ⟨_,_,(H.channel i).growth_kernel hA hu⟩) (ae_of_all _ (hle i)))
 
 end TensorEngine.DyckTracking
