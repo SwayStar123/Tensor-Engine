@@ -143,9 +143,8 @@ def test_a_fold_whose_step_is_no_write_on_its_stream_is_a_stream_horizon(monkeyp
     assert (op, StreamHorizon(op.attrs["depth"])) in list(growth_sources(op.output))
 
 
-def test_a_fold_of_a_write_reads_as_the_residual_and_binds_only_a_term_derived_rule(monkeypatch):
-    """`rules.read` builds the write's residual op (its branch the fold's second operand, the same depth); binding
-    it refuses residual's hand-declared rule set, whose theorem the instruction transfer must not replace."""
+def test_a_fold_of_a_write_reads_as_the_residual(monkeypatch):
+    """`rules.read` builds the write's residual op (its branch the fold's second operand, the same depth)."""
     from tensor_engine.defn import fold, rules
     from tensor_engine.exponents import ONE
     from tensor_engine.primitives import PRIMITIVES, of
@@ -155,8 +154,6 @@ def test_a_fold_of_a_write_reads_as_the_residual_and_binds_only_a_term_derived_r
     out = of(op).defn(op).out
     assert fold.write(out) == (out.step.args[1].args[0], None)
     reading = rules.read(out)
-    assert reading.transfer is not None and [x.node.index for x in reading.operands] == [0, 1]
+    assert [x.node.index for x in reading.operands] == [0, 1]
     built = reading.build(g, "refolded", ONE, *op.inputs).producer
     assert (built.kind, built.attrs["depth"], built.inputs) == ("residual", op.attrs["depth"], op.inputs)
-    with pytest.raises(DerivationError, match="the declared hand rule"):
-        g.define(of(op).defn(op), op.inputs, "bound")

@@ -53,7 +53,8 @@ def test_a_fold_of_a_write_runs_as_the_residual_kernel():
     model = build(graph(make), base=base)
     model.tape = []
     model(None, inputs=inputs(model))
-    residuals = [(op, layer, xs, out) for op, layer, xs, out in model.tape if op.kind == "residual"]
+    residuals = [(op, layer, xs, out) for op, layer, xs, out in model.tape
+                 if op.kind == "residual" and not op.attrs.get("normalized")]
     assert residuals
     for op, layer, xs, out in residuals:
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))

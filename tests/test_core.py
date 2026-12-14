@@ -486,9 +486,9 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
 
 
 def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypatch):
-    """Without the core a norm op keeps its eps floor and any other term op (an act) answers no norm (None), so a stream
-    map through an act is refused as with the core, instead of reading the act as a normaliser (and its missing
-    ``over``)."""
+    """Without the core `Norm` keeps its eps floor and an op whose term is no radial one (an act) answers no norm
+    (None), so a stream map through an act is refused as with the core, instead of reading the act as a normaliser
+    (and its missing ``over``)."""
     def build():
         g = Graph()
         start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
@@ -509,6 +509,25 @@ def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypat
         assert floors(activated, normed) == with_core == (True, None)
         with pytest.raises(ValueError, match="is not the stream"):
             g.stream_map(start, activated, "map")
+
+
+def test_without_the_core_a_non_norm_kind_with_a_radial_term_has_no_floor(monkeypatch):
+    """The base `Primitive.floored` proves no floor without the core for a normalising term of a kind outside `norm`:
+    False (not None, which says no norm); the derivation without the core states it unavailable."""
+    from tensor_engine.primitives import PRIMITIVES
+    g = Graph()
+    start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
+                     "stream", depth=Mono.of(depth=1))
+    normed, activated = g.norm(start, "ln"), g.act(start, "relu")
+    g.loss(g.linear(g.add(normed, activated), g.dim("out", base_size=8), "head"))
+    radial = of(normed.producer).defn(normed.producer)
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
+        patch.setattr(PRIMITIVES["act"], "defn", lambda op: radial)
+        assert of(activated.producer).floored(activated.producer) is False
+    with rule_memo.scope(fresh=True):
+        assert core.UNAVAILABLE in derive_for(g, ADAM).stated
 
 
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):

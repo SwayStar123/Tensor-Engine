@@ -362,6 +362,21 @@ def test_eval_batch_norm_fixed_channels_across_two_position_axes():
                      traced.ratios({"height": height, "width": width}))
 
 
+def test_eval_batch_norm_without_affine_leaves_no_channel_axis_on_its_variance_scale():
+    """The running-variance scale carries its channel in `buffer_axis`, not as a norm's `channel_axis`."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.BatchNorm1d(width, affine=False).eval()
+
+        def forward(self, x):
+            return self.norm(x)
+
+    traced = trace(Model, lambda model: (torch.randn(2, model.norm.num_features, 5),), (8, 16), {"x": "BCT"})
+    (scale,) = [op for op in traced.graph.ops if op.output.name.endswith("_running_var")]
+    assert "buffer_axis" in scale.attrs and "channel_axis" not in scale.attrs
+
+
 def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
     class Block(nn.Module):
         def __init__(self):

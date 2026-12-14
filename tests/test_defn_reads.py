@@ -1,21 +1,26 @@
 """What the terms (`Primitive.defn`) derive that no proof covers: the sums a term names are its `accumulations`', and
 the read encoder at the boundary between term labels and core witnesses."""
+from collections import Counter
+
 import pytest
 
 from tensor_engine import derive
-from tensor_engine.defn import accumulate, term
+from tensor_engine.defn import accumulate, pointwise, term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import gradient_formed
+from tensor_engine.primitives.base import Primitive, gradient_formed
 from tests.derivation_grid import GRAPHS
 
 
-def named_sums(op, defn: term.Defn, formed, trained: bool) -> tuple[frozenset[str], int]:
+def named_sums(op, defn: term.Defn, formed, trained: bool, graph) -> tuple[dict, Counter, int]:
     """What the term names, read apart from `accumulate.sites` (which the base `sum_rule` itself walks): the primitive's
-    forward sum names, and the number of cotangent contractions (`accumulate.gradients`; a term no longer carries their
-    names) with a broadcast operand's only on an op of several inputs."""
+    forward sums by name and length, the lengths of the cotangent contractions (`accumulate.gradients`; a broadcast
+    operand's is its copies' length, on an op of several inputs only) and the number of weight gradients, whose length
+    `weight_gradient` derives from the uses."""
     grads = [g for g in accumulate.gradients(defn, formed, trained) if not g.peer or len(op.inputs) > 1]
-    return frozenset(s.what for s in of(op).forward_sums(op)), len(grads)
+    lengths = Counter(pointwise.copies(op, graph, g.over) if g.peer else g.length for g in grads if g.port is not None)
+    weights = sum(g.port is None for g in grads)
+    return {s.what: s.length for s in of(op).forward_sums(op)}, lengths, weights
 
 
 # Its accumulations refuse it: P_eff exceeds the graph's declared uses (`weight_gradient`).
@@ -24,8 +29,9 @@ UNDECLARED_USES = {"deep_modern_tied_pos"}
 
 @pytest.mark.parametrize("graph", sorted(GRAPHS))
 def test_term_names_the_sum_rule_sums(graph):
-    """A hand-written `sum_rule` declares the sums its term names (`named_sums`): forward sums by name, gradients on
-    live paths and of broadcast operands by number."""
+    """A hand-written `sum_rule` declares the sums its term names (`named_sums`): forward sums by name and length,
+    gradients on live paths and of broadcast operands by length. Kinds on the base rule walk the same sites, so only
+    overriding kinds are compared."""
     d = derive(GRAPHS[graph]())
     ops = [op for op in d.graph.ops if of(op).defn(op) is not None]
     if graph in UNDECLARED_USES:
@@ -34,11 +40,20 @@ def test_term_names_the_sum_rule_sums(graph):
         return
     for op in ops:
         p = of(op)
+        if type(p).sum_rule is Primitive.sum_rule:
+            continue
         trained = op.param is not None and op.param.trainable
-        forward, backward = named_sums(op, p.defn(op), lambda i: gradient_formed(op, d, i), trained)
+        forward, lengths, weights = named_sums(op, p.defn(op), lambda i: gradient_formed(op, d, i), trained, d.graph)
         declared = p.accumulations(op, d)
-        assert ({a.what for a in declared if a.forward}, sum(not a.forward for a in declared)) == (forward, backward), \
-            f"{graph} {op.output.name}"
+        backward = Counter(a.length for a in declared if not a.forward)
+        assert {a.what: a.length for a in declared if a.forward} == forward, f"{graph} {op.output.name}"
+        assert not lengths - backward and sum((backward - lengths).values()) == weights, f"{graph} {op.output.name}"
+
+
+def test_some_kind_overrides_the_sum_rule():
+    """The comparison above covers kinds with their own `sum_rule`."""
+    assert any(type(of(op)).sum_rule is not Primitive.sum_rule
+               for op in derive(GRAPHS["mlp2_relu"]()).graph.ops if of(op).defn(op) is not None)
 
 
 def _probe(out, *inputs):
