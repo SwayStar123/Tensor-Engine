@@ -340,6 +340,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
     `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
+    (i) Uncertified float moment evaluators pending a core port (onto `gauss_quad.expectations`; agreement pending with lead
+    48fac549): `softmax_moments.pair_overlap` / `pair_estimate` / `_panel` / `mean_root_energy`,
+    `step_spectrum.SpectralLaw.polynomial` / `band`, `feature_softmax._taylor` / `_slope_energy` / `_curvature_energy`,
+    `constants.mapped_moments` and `activation_norm`.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -411,7 +415,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     before the runs needing them: no premise is shown past those windows or init.
     Open: (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E
     m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
-    retires `upstream floored rows above eps`; (d) base
+    retires `upstream floored rows above eps`; (c) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
     own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
     placing locations from them (findings 2026-12-01).

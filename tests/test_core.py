@@ -221,8 +221,10 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         Exposure(Mono.of(experts=-1)).seen(batch)
-    assert core.lineage(False, Mono(), core.lineage_source(0, 0, Mono(), False)) == {}
-    assert not core.lineage_energy(core.lineage_source(0, 0, Mono(), False), [0])
+    source = core.lineage_source(0, 0, Mono(), False)
+    assert core.lineage(False, Mono(), source) == {"share": None, "mean": None}
+    assert core.lineage(True, Mono(), source) == {"write": None}
+    assert core.lineage_energy(source, [0])
     assert core.lineage_opposed(core.lineage_source(0, 0, Mono(), False), core.lineage_source(0, 0, Mono(), False))
     assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name

@@ -1,4 +1,5 @@
-"""Translate declared init maps to the verified core's lineage language."""
+"""Translate declared init maps to the verified core's lineage language. `energy`'s soundness takes `_live_source`
+(positive base, `keeps_energy`) and the orth / white flags as the Python boundary."""
 from __future__ import annotations
 
 import math

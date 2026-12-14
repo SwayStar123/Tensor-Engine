@@ -690,6 +690,7 @@ def entry(op, decl):
 
 
 def _unopposed(op):
+    """Exclude sums with opposite copies of one affine source (including x + (-x))."""
     from .affine_lineage import opposed
     return not opposed(op)
 

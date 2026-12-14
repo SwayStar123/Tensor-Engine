@@ -3040,13 +3040,12 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
-def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset(), zero=None) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set (``zero``
-    for an evaluation's), and `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its
+def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its
     op's rows; ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the
     op premises the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped     # cycle: provenance imports solve
-    with scoped(() if zero is None else zero):
+    with scoped():
         zero = {name for name, s in d.scales.items() if s.sigma is None}
         structure = _init_structure(d.graph, zero, d.assumptions)
         for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
@@ -5178,17 +5177,23 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     return d
 
 
-def _at_init(graph: Graph, init: dict[str, Mono | str] | None) -> tuple[Graph, dict[str, Mono | str]]:
-    """Record zero overrides on the graph before any analysis; keep only the scale pins for the solve."""
-    pins = dict(init or {})
-    zero = [name for name, value in pins.items() if value == "zero" and name in graph.params]
+def _zeroed(graph: Graph, zero) -> Graph:
+    """``graph`` with ``zero`` as declared zero starts, recording the inits they override."""
     original = graph
     graph = graph.with_zero_init(zero)
     for name in zero:
         if not original.params[name].zero_init:
             graph.overridden_inits[name] = original.params[name].init_law, original.init_constants.get(name)
+    return graph
+
+
+def _at_init(graph: Graph, init: dict[str, Mono | str] | None) -> tuple[Graph, dict[str, Mono | str]]:
+    """Record zero overrides on the graph before any analysis; keep only the scale pins for the solve."""
+    pins = dict(init or {})
+    zero = [name for name, value in pins.items() if value == "zero" and name in graph.params]
+    for name in zero:
         del pins[name]
-    return graph, pins
+    return _zeroed(graph, zero), pins
 
 
 def _stepped_init(full: Graph, stepped: tuple, init: dict[str, Mono | str] | None) -> dict:
@@ -7663,15 +7668,13 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         return refused
     limits = _growth_limits(graph)
     graph = graph.executed()                # a stream start read after its block is its final stream
-    # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
-    # refreshes' copy sums read too
-    zero = {name for name, s in scales.items() if s.sigma is None}
-    with _scoped(zero):
+    graph = _zero_scaled(graph, scales)
+    with _scoped():
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
     if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
-        _export_premises(d, d.gradient_sized, zero=zero)
+        _export_premises(d, d.gradient_sized)
     d.ray_limits = limits
     d._record_graphs()
     return d
@@ -7777,11 +7780,15 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
         return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
 
 
-def _scoped(zero=()):
-    """An evaluation's zero set: an enclosing derivation's, else ``zero``, its init provenance read once, not once per
-    forward op."""
+def _zero_scaled(graph: Graph, scales: dict[str, ParamScales]) -> Graph:
+    """``graph`` with each parameter given no init scale as a declared zero start (as `_resolved` reads it)."""
+    return _zeroed(graph, [name for name, s in scales.items() if s.sigma is None and name in graph.params])
+
+
+def _scoped():
+    """An evaluation's init provenance, read once (an enclosing derivation's, else its own), not once per forward op."""
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    return nullcontext() if memoized_state() is not None else memoized(zero)
+    return nullcontext() if memoized_state() is not None else memoized()
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
@@ -8470,8 +8477,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
-    # the zero inits the scales hold; within a derivation, its own (the one its scales were solved at)
-    with _scoped(p for p, s in scales.items() if s.sigma is None), _swept_contexts() as swept:
+    graph = _zero_scaled(graph, scales)     # the zero inits the scales hold
+    with _scoped(), _swept_contexts() as swept:
         return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept)
 
 

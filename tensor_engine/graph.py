@@ -428,6 +428,12 @@ class _Identity:
         return id(self.value)
 
 
+def _opaque(item) -> bool:
+    """A callback whose state the declarations cannot read: a frozen dataclass instance is its fields, callable or not."""
+    frozen = is_dataclass(item) and not isinstance(item, type) and item.__dataclass_params__.frozen
+    return callable(item) and not frozen
+
+
 CALLABLE_DECLARATIONS = Stated("callable declaration immutability",
                                "callable declarations are not mutated after derivation")
 
@@ -809,7 +815,7 @@ class Graph:
             # Unbound native method descriptors have no mutable Python function state or bound receiver.
             if isinstance(item, (_TensorSource, MethodDescriptorType)):
                 return _Identity(item)
-            if callable(item):
+            if _opaque(item):
                 return callbacks.setdefault(id(item), _Identity(item))
             key = id(item)
             if key in ancestry:
@@ -854,7 +860,7 @@ class Graph:
             if id(item) in seen:
                 continue
             seen.add(id(item))
-            if callable(item):
+            if _opaque(item):
                 memo.setdefault(id(item), item)
             elif isinstance(item, Mapping):
                 pending.extend(item)

@@ -108,6 +108,8 @@ class ActivationLaw:
 
     def through(self, fn):
         """On one half-line a degree-one map is just a scalar, including ReLU after ReLU or abs."""
+        if not self.gain:
+            raise DerivationError(f"{self.fn}: a zero gain has no activation law to compose {fn} onto")
         outer = _gaussian(fn)
         if outer.scale == "homogeneous" and _gaussian(self.fn).nonnegative:
             return self.scaled(float(outer.numpy(self.gain)) / self.gain)

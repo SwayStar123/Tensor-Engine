@@ -508,7 +508,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 37     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 38     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1104,6 +1104,14 @@ def test_a_malformed_refusal_is_rejected(refused):
     raw["parameters"][name]["refused"] = refused
     with pytest.raises(ValueError, match=f"{name}.refused: expected a list of nonempty strings"):
         load_rules(raw)
+
+
+@pytest.mark.parametrize("refuted", [None, frozenset(), frozenset({("out", "premise")})])
+def test_refuted_premises_round_trip(refuted):
+    derivation = derive(_hand_graph())
+    rules = {name: replace(rule, refuted_premises=refuted) for name, rule in parameterize(derivation, ADAM).items()}
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert {rule.refuted_premises for rule in load_rules(raw).rules.values()} == {refuted}
 
 
 def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():

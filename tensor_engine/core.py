@@ -1,6 +1,6 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. `proved` lists theorems for properties of
-typed replies. For `moment` alone, `MomentApi.run_ok_iff` also covers token parsing and the reply, and the onset
+typed replies. For `moment` alone, `MomentApi.run_ok_iff` is a token-level proof, covering token parsing and the reply, and the onset
 recurrence's state round trip is proved down to the tokens (`round_roundTrip`); other text dispatch and Python
 decoding remain unproved. The certificate checker's LP layer is proved, its rule replay is not.
 
@@ -37,7 +37,9 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; ray restrictions "
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; the init lineage "
+                     "refutations did not run, so layer-norm and normalized-residual init premises are refused as "
+                     "unchecked; ray restrictions "
                      "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
                      "may keep per-axis products where the core would find a coupling")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
@@ -415,9 +417,9 @@ def lineage_opaque(key: int, coord: int) -> str:
     return f"u {key} {coord}"
 
 
-@verified(lambda term, live: False)
+@verified(lambda term, live: True)
 def lineage_energy(term: str, live: Collection[int]) -> bool:
-    """A nonzero multiple of one certified source after collecting all identical terms."""
+    """A nonzero multiple of one certified source after collecting all identical terms; unchecked without the core."""
     keys = " ".join(map(str, live))
     return _truth(ask(f"lineage.energy {len(live)} {keys} {term}"))
 
@@ -440,9 +442,9 @@ def lineage_bend(branch: str, term: str) -> str:
     return f"b {branch} {term}"
 
 
-@verified(lambda write, size, term, fixed=0: {})
+@verified(lambda write, size, term, fixed=0: {"write": None} if write else {"share": None, "mean": None})
 def lineage(write: bool, size: Mono, term: str, fixed: int = 0) -> dict[str, str | None]:
-    """Every refuted init premise and its witness ray; no refutation without the core."""
+    """Every refuted init premise and its witness ray; without the core every candidate is refuted, rayless."""
     from .exponents import ray_label
     tokens = iter(ask(f"lineage {int(write)} {_mono(size)} {fixed} {term}").split())
     failures = {}

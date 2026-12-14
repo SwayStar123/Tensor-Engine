@@ -32,7 +32,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, Viol
                     gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 37
+SCHEMA_VERSION = 38
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -674,6 +674,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "lr_crossovers": list(rule.lr_crossovers),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
+            "refuted_premises": None if rule.refuted_premises is None else sorted(map(list, rule.refuted_premises)),
             "entries": entries,
         }
     rests_on = [_stated(item) for item in charged(derivation, rules)]
@@ -773,6 +774,16 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise ValueError(f"{name}.refused: expected a list of nonempty strings, got {value!r}")
     return tuple(value)
+
+
+def _load_refuted(value, name: str) -> frozenset[tuple[str, str]] | None:
+    """A rule's refuted (use output, premise name) pairs; null: no evidence."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(
+            isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair) for pair in value):
+        raise ValueError(f"{name}.refuted_premises: expected null or a list of [output, premise] pairs, got {value!r}")
+    return frozenset(map(tuple, value))
 
 
 def _update(contract: Contract | None) -> tuple[str, ...] | None:
@@ -995,6 +1006,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             status=rule_status, unit=unit,
                             verification=verification,
                             refused=_load_refused(parameter["refused"], name),
+                            refuted_premises=_load_refuted(parameter["refuted_premises"], name),
                             step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),

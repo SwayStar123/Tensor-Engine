@@ -449,6 +449,7 @@ _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
 
 
 def hypothetical_zeros() -> frozenset[str]:
+    """As-if-zero parameters of an open probe (`slice_facts`); a derivation or evaluation declares its zeros on the graph."""
     return (_memo.get() or {}).get("zero", frozenset())
 
 
