@@ -213,12 +213,15 @@ CONSTANTS = {"alpha": 0.01, "lin.bias": 0.5, "out.weight": -0.3}
 
 
 @pytest.mark.parametrize("width", [16, 64])
-def test_constant_inits_reach_every_engine_executor_as_the_module_keeps_them(width):
+def test_constant_inits_execute_and_are_read_as_the_module_keeps_them(width):
     """A gain's 0.01, a bias's 0.5 and a weight's -0.3 (ops that otherwise draw) start in the engine's executor as
     `Traced.init_` keeps them in the user's module, at the base and a scaled build, whether or not the build passes the
-    trace's base stds; the first-step reading (`init_gain`) sees the gain's."""
-    from tensor_engine.primitives.base import init_gain
+    trace's base stds; the predictions read their RMS (`stored_std`) and the first-step reading the gain's value
+    (`init_gain`); the infinite-width limit refuses the growing constant matrix it does not model."""
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.primitives.base import init_gain, stored_std
     from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.tp.program import LimitModel
     traced = trace(Gated, lambda m: (torch.randn(4, m.lin.in_features),), (16, 32), {"x": "BF"},
                    objective=CROSS_ENTROPY)
     assert {name: traced.base_init[name] for name in CONSTANTS} == {
@@ -234,5 +237,9 @@ def test_constant_inits_reach_every_engine_executor_as_the_module_keeps_them(wid
         for name in CONSTANTS:
             executed = engine.params[f"{name}__0"].detach().to(kept[name].dtype)
             assert torch.equal(executed, kept[name].detach()), (name, executed, kept[name])
-        gain = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "alpha")
-        assert init_gain(gain, engine.ctx) == pytest.approx(float(kept["alpha"]))
+        for op in (op for op in traced.graph.ops if op.param is not None and op.param.name in CONSTANTS):
+            assert stored_std(op, engine.ctx) == pytest.approx(float(kept[op.param.name].abs().max()))
+            if op.param.name == "alpha":
+                assert init_gain(op, engine.ctx) == pytest.approx(float(kept["alpha"]))
+    with pytest.raises(LimitRefusal, match="out.weight: a growing matrix of a traced constant init"):
+        LimitModel(traced.graph, derivation, rules, ADAM, base, None, {"width": 4.0})

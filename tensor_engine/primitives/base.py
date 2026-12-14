@@ -2532,9 +2532,12 @@ def unit_start(op: Op) -> bool:
 
 
 def base_std(op: Op, ctx) -> float:
-    """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
-    initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""
+    """Base entry RMS of the op's parameter: a traced constant's |value| (`start_value`), an override, 1 for unit
+    scaling, else the base gain of the use it is initialised at (`Context.init_op`; a shared weight's later uses read
+    the same entries)."""
     from . import of
+    if op.param.init_law == "const":
+        return abs(start_value(op, ctx))
     first = ctx.init_op(op) if ctx.init_op is not None else op
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 

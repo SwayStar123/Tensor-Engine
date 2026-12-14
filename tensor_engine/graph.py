@@ -637,6 +637,8 @@ class Graph:
             return p
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")
+        if self.init_laws.get(name) == "const" and name not in self.init_constants:
+            raise ValueError(f"parameter {name!r}: a traced constant init law without its value (`init_constants`)")
         p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name),
                   init_constant=self.init_constants.get(name))
         self.params[name] = p
