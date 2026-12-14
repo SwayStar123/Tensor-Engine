@@ -252,8 +252,7 @@ UNEXERCISED_BRANCHES = {
          "over.groups != 1 or len(set(dims)) != len(dims) or executed != over.extents", "true"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "false"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"),
-        ("softmax.py", "Softmax.overlap_carry", "ifexp", "plain_rows(op.inputs[0])", "false"))},
+        ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"))},
     ("tensor_engine/primitives/mix.py", "Mix.axis_links", "ifexp", '"copy_axis" in op.attrs', "false"):
         "the rules enter a mix's axis links only through `vocabulary.fixes_sums`, which answers false before reading "
         "them where the op records no copy axis; the solver reads a copy-free mix's (`rules.summed_links`)",

@@ -1497,9 +1497,9 @@ def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat()
 
 def test_the_overlap_carry_is_declared_by_the_allow_list_only():
     """Exactly these primitives define `Primitive.overlap_carry`; every other one (residuals, the normalised one
-    included, expand, add, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools
-    and unfolds inherit a definition that refuses them: a group of matrices, entries not kept)."""
-    allowed = {"act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
+    included, expand, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools and
+    unfolds inherit a definition that refuses them: a group of matrices, entries not kept)."""
+    allowed = {"act", "add", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
     assert {p.kind for p in primitives.PRIMITIVES.values() if "overlap_carry" in vars(type(p))} == allowed
     res = _stream_graph(normalized=True).tensors["res"].producer
     assert [primitives.of(res).overlap_carry(res, i) for i in range(2)] == [None, None]
