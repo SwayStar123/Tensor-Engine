@@ -2,8 +2,9 @@
    population average up to the summed local errors and the parameter distance of the sample to the cube centre. -/
 import TensorEngine.Proofs.DyckTracking.FitCube
 import TensorEngine.Proofs.DyckTracking.FitTest
+import TensorEngine.Proofs.DyckTracking.FitCross
 
-open MeasureTheory Finset
+open MeasureTheory Finset Real
 
 noncomputable section
 
@@ -12,6 +13,76 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : ℝ} {U : Usage C M}
+
+/-- The product of two oscillations is an oscillation with the summed weights. -/
+lemma Osc.mul {V₁ V₂ : ℝ} {d₁ d₂ : ℕ} {b₁ b₂ : ℕ → ℝ} {f g : Row k → ℝ} (hf : Osc V₁ d₁ b₁ f) (hg : Osc V₂ d₂ b₂ g) :
+    Osc (V₁ * V₂) (d₁ + d₂) (fun j => b₁ j + b₂ j) fun u => f u * g u where
+  meas := hf.meas.mul hg.meas
+  nonneg := mul_nonneg hf.nonneg hg.nonneg
+  weights j := add_nonneg (hf.weights j) (hg.weights j)
+  growth u := by
+    rw [abs_mul, pow_add]
+    calc |f u| * |g u| ≤ V₁ * (1 + ‖u‖) ^ d₁ * (V₂ * (1 + ‖u‖) ^ d₂) :=
+          mul_le_mul (hf.growth u) (hg.growth u) (abs_nonneg _) (by have := hf.nonneg; positivity)
+      _ = _ := by ring
+  osc j hj u v huv := by
+    have hn : 1 ≤ 1 + ‖(u, v)‖ := le_add_of_nonneg_right (norm_nonneg _)
+    have hA := hf.nonneg
+    have hB := hg.nonneg
+    have hu : |g u| ≤ V₂ * (1 + ‖(u, v)‖) ^ d₂ :=
+      (hg.growth u).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+        (by linarith [norm_fst_le (u, v)]) d₂) hB)
+    have hv : |f v| ≤ V₁ * (1 + ‖(u, v)‖) ^ d₁ :=
+      (hf.growth v).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+        (by linarith [norm_snd_le (u, v)]) d₁) hA)
+    have e : f u * g u - f v * g v = (f u - f v) * g u + f v * (g u - g v) := by ring
+    have h1 := hf.osc j hj u v huv
+    have h2 := hg.osc j hj u v huv
+    have w1 := hf.weights j
+    have w2 := hg.weights j
+    rw [e]
+    refine (abs_add_le _ _).trans ?_
+    rw [abs_mul, abs_mul, pow_add]
+    calc |f u - f v| * |g u| + |f v| * |g u - g v| ≤ V₁ * b₁ j * (1 + ‖(u, v)‖) ^ d₁ * (V₂ * (1 + ‖(u, v)‖) ^ d₂) +
+          V₁ * (1 + ‖(u, v)‖) ^ d₁ * (V₂ * b₂ j * (1 + ‖(u, v)‖) ^ d₂) :=
+          add_le_add (mul_le_mul h1 hu (abs_nonneg _) (by positivity)) (mul_le_mul hv h2 (abs_nonneg _) (by positivity))
+      _ = _ := by ring
+
+/-- A link's feature is an oscillation whose weights vanish off the class of the step. -/
+lemma Link.feature_osc_class (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
+    ∃ (V : ℝ) (d : ℕ) (w : ℕ → ℝ), 1 ≤ d ∧ Osc V d w (feature U k t) ∧
+      ∀ j < k, U.skeleton.outputClass j ≠ U.skeleton.outputClass k → w j = 0 := by
+  rcases ht with ⟨rfl, he⟩ | ho
+  · refine ⟨0, 1, fun _ => 0, le_rfl, ?_, fun _ _ _ => rfl⟩
+    rw [feature_first rfl]
+    exact ⟨measurable_const, le_rfl, fun _ => le_rfl, fun u => by simp, fun _ _ _ _ _ => by simp⟩
+  · obtain ⟨V, d, hd, hf⟩ := Link.feature_osc (Or.inr ho) h hk
+    refine ⟨V, d, touched U t, hd, hf, fun j hj hc => ?_⟩
+    simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
+    exact fun hr => hc ((U.causal t j hr).2.trans (opp_classes ho).1)
+
+/-- P483 (59): the Stein factor carries the input floor to the output floor. -/
+lemma edgeRatio_mul_profFloor (n : PosProfile C) (k : ℕ) :
+    U.edgeRatio k n * profFloor n (U.skeleton.inputClass k) = profFloor n (U.skeleton.outputClass k) := by
+  have hi : (0 : ℝ) < n.val (U.skeleton.inputClass k) := Nat.cast_pos.mpr (n.property _)
+  have ho : (0 : ℝ) < n.val (U.skeleton.outputClass k) := Nat.cast_pos.mpr (n.property _)
+  unfold Usage.edgeRatio profFloor
+  rw [← sqrt_mul (by positivity)]
+  congr 1
+  change (n.val (U.skeleton.inputClass k) : ℝ) / n.val (U.skeleton.outputClass k) *
+    ((minDim n.val : ℝ) / n.val (U.skeleton.inputClass k)) = _
+  field_simp
+
+/-- The read-path budget of the floor span, weighed by the Stein factor, is the refocusing sum plus a floor term. -/
+lemma edgeRatio_budget_le {k t : ℕ} (hk : k < K) (ht : U.Opp t k) (n : PosProfile C)
+    {ρ : ℝ} (hρ : size U K n ≤ ρ) :
+    U.edgeRatio k n * wbudget (floorSpan U (profFloor n) n) k t (touched U k) ≤ U.refocusSum n k t +
+      (k * k * k * (1 + k * k * (ρ + 1)) ^ (2 * k)) * profFloor n (U.skeleton.outputClass k) :=
+  floorSpan_return n (fl := profFloor n) (S := ρ + 1) (N := k) (fun c => (profFloor_pos n c).le)
+    (by linarith [one_le_size (U := U) (k := K) (n := n)]) (fun k' hk' r hr => by
+      have ho := U.mem_partners.mp hr
+      have := refocusSum_le_size (U := U) (n := n) (k := K) (hk'.trans_lt hk) ho.1
+      linarith [profFloor_le_one n (U.skeleton.outputClass k')]) ht le_rfl (edgeRatio_mul_profFloor n k)
 
 namespace FitData
 
@@ -56,5 +127,6 @@ theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
   exact this
 
 end FitData
+
 
 end TensorEngine.DyckTracking

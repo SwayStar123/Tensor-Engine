@@ -13,20 +13,6 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : ℝ} {U : Usage C M}
 
-omit [DecidableEq C] in
-/-- P483 (59): the Stein factor carries the input floor to the output floor. -/
-lemma edgeRatio_mul_floor (i : Region U K R) (k : ℕ) :
-    U.edgeRatio k i.val * floorScale i (U.skeleton.inputClass k) = floorScale i (U.skeleton.outputClass k) := by
-  have hi := width_pos i (U.skeleton.inputClass k)
-  have ho := width_pos i (U.skeleton.outputClass k)
-  have hl : (0 : ℝ) ≤ least i := Nat.cast_nonneg _
-  unfold Usage.edgeRatio floorScale
-  rw [← sqrt_mul (by positivity)]
-  congr 1
-  change (width i (U.skeleton.inputClass k) : ℝ) / width i (U.skeleton.outputClass k) *
-    (least i / width i (U.skeleton.inputClass k)) = _
-  field_simp
-
 /-- The fitted shift and scale of the step from prefix `k`, at relative accuracy `ε` of the size-controlled constant. -/
 structure StepRecord (B : ℝ) (c dm : ℕ) (ε ρ : ℝ) (t : ℕ) (y : Sample U K R k) : Prop where
   slope : |slopeHat y t - slope U k t y.i.val| ≤ B * ρ ^ c * ε * span y.i k t
