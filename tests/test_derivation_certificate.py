@@ -22,7 +22,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives import of
-from tensor_engine.primitives.linear import limit_backward, limit_square
+from tensor_engine.primitives.linear import drawn, limit_backward, limit_square
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
@@ -594,8 +594,7 @@ def _backward_ops(graph) -> set[str]:
 @pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias", "mlp2_unitbias"])
 def test_the_core_marks_backward_calls_only_where_the_engine_states_the_init_draws_and_reads_never_derive_them(name):
     """The `back` field is `limit_backward`'s: the core's backward mask is inside its ops (equal where the program
-    compiles), and the engine states the init draws only at square ops (the core takes `back` as the statement at a
-    readout), never derives them."""
+    compiles), and the engine states the init draws exactly at the square and `back` ops, never derives them."""
     graph = GRAPHS[name]()
     _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM))
     report, = certificate.check([e])
@@ -604,7 +603,8 @@ def test_the_core_marks_backward_calls_only_where_the_engine_states_the_init_dra
     assert set(marked) <= back and (set(marked) == back or why)
     stating = {certificate.untoken(line.split()[2]) for line in e.text.split("\n")
                if line.startswith(f"stated {quote(assumptions.GAUSSIAN_INIT_DRAWS.name, safe='')} ")}
-    assert stating <= {op.output.name for op in graph.ops if op.param is not None and limit_square(op.param)}
+    square = {op.output.name for op in graph.ops if op.param is not None and drawn(op.param) and limit_square(op.param)}
+    assert stating == square | back and set(marked) <= stating
     for op in graph.ops:
         if op.output.name in back:
             assert not {assumptions.GAUSSIAN_INIT_DRAWS, assumptions.UNIT_LOSS_GRADIENT} & set(of(op).certificates(op))

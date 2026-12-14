@@ -336,9 +336,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
-  -- the engine's `back` field is its statement of the init draws at an op whose backward call the theorem may read
-  let backed := pass == .backward && Protocol.str g.fields "back" "0" == "1"
-  guard (unstated c j (rests.filter fun (_, premise) => !(backed && premise == limitPremise))).isNone
+  guard (unstated c j rests).isNone
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
   pure (ps ++ rests.map (·.2)).eraseDups
 
