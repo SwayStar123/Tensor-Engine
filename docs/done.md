@@ -2848,3 +2848,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
   Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
   certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
+- **Rules restrict to their rays** (2026-12-14): `Graph.along` kept a multiplier free on depth alone pinned on a ray
+  that grows depth with another axis, so readout_stack/SGD's merged derivation solved another problem. It now varies
+  along the ray when one of its free axes grows on it. `tests/ray_restriction_audit.py` derives a graph per axis and on each diagonal: the
+  separate point, its stated coefficients taken from the ray, must be the ray's up to a rescaling
+  (`uniqueness.rescaling_problems`, which now also requires each tensor's forward, change and inverse gradient to move
+  together). Every grid graph under SGD, Adam and Muon passes.

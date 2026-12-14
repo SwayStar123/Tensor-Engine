@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-14 — readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's
+
+Along outer = depth = t, mid.down's lr is L outer^-1/2 per axis (t^1/2) and t on the ray. A blind hand derivation gives
+lr_Down = L^(2a-1) with no n_o factor: SGD suppresses the init stream and the init gradient by the same factor, which cancels. At a = 1 that is t,
+so the ray's rule is maximal. The per-axis product is stable but lazy. Execution (`measure` along t, base 32, ratios 1-8, 3
+seeds) puts the ray rule's delta[mid.down] at -0.42 ± 0.07 (predicted -1/2, inside the band). The product's is lower by
+exactly 1/2, and its update check fails. The joint values jump across the cone, so they are no min / max of monomials
+(`_envelope` returns none). The product is kept and stated (`mu[mid.down]: ... pieces not identified`). mid.up's lr
+(L outer^1/2) rests on that coefficient through its gradient, but its rule carries no premise (open).
+
 ## 2026-12-13 — One step bound decides every degree-0 optimizer step
 
 todo B1 C4. A step dividing a filter of the gradients by the root of a running second moment has worst case sqrt S, S

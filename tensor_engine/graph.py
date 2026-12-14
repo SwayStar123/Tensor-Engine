@@ -765,7 +765,8 @@ class Graph:
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
             if op.free_axes is not None:
-                op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
+                # varies along the ray iff one of its free axes grows on it (t^x is then that axis's power)
+                op.attrs["free_axes"] = (axis,) if any(rates.get(a) for a in op.free_axes) else ()
             if op.own_pairs is not None:
                 own = op.own_pairs
                 op.own_pairs = own._replace(keys=mapped(own.keys),
