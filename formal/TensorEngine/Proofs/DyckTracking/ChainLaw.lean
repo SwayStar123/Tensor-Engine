@@ -19,21 +19,6 @@ def chainLaw (Mn : ∀ k : ℕ, ι → Row k → Jet p) (Sd : ℕ → ι → Jet
   | 0, _, _ => Measure.dirac 0
   | k+1, i, x => ((chainLaw Mn Sd k i x).prod γ).map (extend (fun u => Mn k i u (base p) x) (Sd k i (base p) x))
 
-/-- A Gaussian step with a polynomially bounded mean keeps every polynomial moment finite. -/
-lemma polyMoments_next {μ : Measure (Row k)} (hμ : PolyMoments μ) {m : Row k → ℝ} {s A : ℝ} {d : ℕ}
-    (hm : Measurable m) (hA : 0 ≤ A) (hs : 0 ≤ s) (hb : ∀ u, |m u| ≤ A * (1 + ‖u‖) ^ d) :
-    PolyMoments (((μ.prod γ)).map (extend m s)) := by
-  intro q
-  have hmeas : Measurable (extend m s) :=
-    (measurable_snoc _).comp (measurable_fst.prodMk ((hm.comp measurable_fst).add (measurable_const.mul measurable_snd)))
-  refine (integrable_map_measure (by fun_prop) hmeas.aemeasurable).2 ?_
-  refine Integrable.mono' (((hμ ((d + 1) * q)).mul_prod (Limits.integrable_one_add_abs_pow q 1)).const_mul
-    ((1 + A + s) ^ q)) ((by fun_prop : Continuous fun u : Fin (k + 1) → ℝ => (1 + ‖u‖) ^ q).measurable.comp
-      hmeas).aestronglyMeasurable (Filter.Eventually.of_forall fun x => ?_)
-  rw [Function.comp_apply, Real.norm_eq_abs, abs_of_nonneg (by positivity), pow_mul, ← mul_pow, ← mul_pow,
-    ← mul_assoc]
-  exact pow_le_pow_left₀ (by positivity) (one_add_norm_snoc_le hA hs hb x.1 x.2) q
-
 section Chain
 
 variable {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p} {x : Param p}
@@ -64,8 +49,12 @@ lemma polyMoments_chainLaw (i : ι) : ∀ k, (∀ j < k, Measurable fun u => Mn 
     have hlt (j : ℕ) (hj : j < k) : j < k + 1 := hj.trans (Nat.lt_succ_self k)
     obtain ⟨A, d, hA, hbk⟩ := hb k (Nat.lt_succ_self k)
     rw [chainLaw]
-    exact polyMoments_next (polyMoments_chainLaw i k (fun j hj => hm j (hlt j hj)) (fun j hj => hb j (hlt j hj))
-      fun j hj => hs j (hlt j hj)) (hm k (Nat.lt_succ_self k)) hA (hs k (Nat.lt_succ_self k)) hbk
+    have hmeas : Measurable (extend (fun u => Mn k i u (base p) x) (Sd k i (base p) x)) :=
+      (measurable_snoc _).comp (measurable_fst.prodMk (((hm k (Nat.lt_succ_self k)).comp measurable_fst).add
+        (measurable_const.mul measurable_snd)))
+    exact polyMoments_step (m := fun u => Mn k i u (base p) x) (s := Sd k i (base p) x)
+      (polyMoments_chainLaw i k (fun j hj => hm j (hlt j hj)) (fun j hj => hb j (hlt j hj))
+      fun j hj => hs j (hlt j hj)) hmeas hA (hs k (Nat.lt_succ_self k)) hbk
 
 /-- A live step of the chain with an affine mean and an affine std is a parametrised transition. -/
 theorem PTransition.affine {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p} {d : ℕ} {V l S : ι → ℝ}
