@@ -299,4 +299,49 @@ theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
 
 end Probability
 
+section Energy
+
+variable {ch : Chains E K R} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {ε : ℝ} (i : Region U K R)
+
+/-- The average energies of the output class of step `k` stay below their thresholds, as a finite list of
+`(degree, threshold)` pairs. -/
+def EnergyOk (Ens : ℕ → Finset (ℕ × ℝ)) (k : ℕ) (y : Sample U K R k) : Prop :=
+  ∀ pr ∈ Ens k, emp y (U.skeleton.outputClass k) (energy (k := k) U (U.skeleton.outputClass k) pr.1) ≤ pr.2
+
+lemma measurableSet_energyOk (h : Admissible U K) (Ens : ℕ → Finset (ℕ × ℝ)) {k : ℕ} (hk : k ≤ K) :
+    MeasurableSet {e : StageSeed i k | EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} := by
+  have e : {e : StageSeed i k | EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} =
+      ⋂ pr ∈ Ens k, {e | emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
+        (energy (k := k) U (U.skeleton.outputClass k) pr.1) ≤ pr.2} := by
+    ext e
+    simp [EnergyOk]
+  rw [e]
+  exact Finset.measurableSet_biInter _ fun pr _ => measurableSet_le
+    (emp_meas h hk i _ (measurable_energy U _ _)) measurable_const
+
+/-- The good seeds on which an energy check fails are bounded by the stopped moments over the thresholds. -/
+theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (Ens : ℕ → Finset (ℕ × ℝ))
+    (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ}
+    (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j))
+    (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
+    seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)}) ≤
+      ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (fun j => E.B j * E.ρ i.val ^ E.c j) V
+        (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 / pr.2) := by
+  have hρ0 : 0 ≤ E.ρ i.val := zero_le_one.trans S.rho.1
+  have hs := fun j => mul_nonneg (hB j) (pow_nonneg hρ0 (E.c j))
+  have hsub : ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} ⊆
+      ⋃ pr ∈ Ens k, {e | e ∈ stopped i E.tt (fun j => E.B j * E.ρ i.val ^ E.c j) (fun j => E.B j * E.ρ i.val ^ E.c j) k ∧
+        pr.2 < emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
+          (energy (k := k) U (U.skeleton.outputClass k) pr.1)} := by
+    rintro e ⟨hc, hn⟩
+    simp only [EnergyOk, not_forall, not_le, exists_prop] at hn
+    obtain ⟨pr, hpr, hlt⟩ := hn
+    simp only [Set.mem_iUnion]
+    obtain ⟨hr, hl⟩ := chk_record h htt S k hk e hc
+    exact ⟨pr, hpr, Record.mem_stopped (⟨i, e⟩ : Sample U K R k) hr hl, hlt⟩
+  exact (measure_mono hsub).trans ((measure_biUnion_finset_le _ _).trans (sum_le_sum fun pr hpr =>
+    stopped_markov h htt i hd hs hV hs hv hk _ pr.1 (hT k pr hpr)))
+
+end Energy
+
 end TensorEngine.DyckTracking
