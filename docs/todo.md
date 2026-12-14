@@ -364,7 +364,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (findings 2026-12-13 'A row-count reading of the readout's sign gain waits on Linear's population part'). The
     row-count reading is on branch `cl-onehot-rows`; it moves norm_stack_vocab4's pinned head miss 0.665 -> 0.396, so it
     waits on a Linear population part beyond Gaussian chains (`Population`).
-    (k) `first_step_mhc_cases._assert_listed_misses` is called nowhere: the "first-step misses" pins are unchecked.
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
