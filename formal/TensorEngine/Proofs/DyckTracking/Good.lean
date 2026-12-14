@@ -148,6 +148,94 @@ theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch
         (S.lev k hkK).2
     exact ⟨⟨hstep, hr⟩, hlv, hl⟩
 
+section Measurable
+
+lemma measurableSet_imp {α : Type*} [MeasurableSpace α] {P : Prop} {S : Set α} (hS : MeasurableSet S) :
+    MeasurableSet {a | P → a ∈ S} := by
+  by_cases hP : P
+  · simpa [hP] using hS
+  · simp [hP]
+
+variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} (i : Region U K R)
+include h
+
+/-- The dead-step checks of a prefix are a measurable set of seeds. -/
+lemma measurableSet_dead (hk : k < K) (ht : Link U k (E.tt k)) :
+    MeasurableSet {e : StageSeed i k | Dead E.tt (⟨i, e⟩ : Sample U K R k)} := by
+  have hs := measurable_scaleHat h hk i
+  have hsl := measurable_slopeHat h hk ht i
+  have hD : Measurable fun e : StageSeed i k => empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) :=
+    emp_meas h hk.le i _ ((measurable_feature h hk ht).pow_const 2)
+  have h1 := (measurableSet_eq_fun hs (measurable_const (a := (0 : ℝ)))).inter
+    (measurableSet_eq_fun hsl (measurable_const (a := (0 : ℝ))))
+  have h2 := measurableSet_eq_fun hD (measurable_const (a := (0 : ℝ)))
+  have e : {e : StageSeed i k | Dead E.tt (⟨i, e⟩ : Sample U K R k)} =
+      {e | pivot U i.val k = 0 → e ∈ {e : StageSeed i k | scaleHat (⟨i, e⟩ : Sample U K R k) = 0} ∩
+        {e | slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0}} ∩
+      {e | (U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0) →
+        e ∈ {e : StageSeed i k | empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0}} := by
+    ext e
+    simp only [Dead, Set.mem_setOf_eq, Set.mem_inter_iff, and_imp]
+  rw [e]
+  exact (measurableSet_imp (S := {e : StageSeed i k | scaleHat (⟨i, e⟩ : Sample U K R k) = 0} ∩
+      {e | slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0}) h1).inter (measurableSet_imp h2)
+
+/-- The local sampling checks of a step are a measurable set of seeds. -/
+lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
+    MeasurableSet {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} := by
+  have hlast : Measurable (lastCol (n := Width i.val) (k := k)) :=
+    measurable_pi_iff.2 fun j => (measurable_pi_apply _).comp (measurable_pi_apply j)
+  have hA (m : ℕ) (hm : m < K) (a : Fin 4) (hkm : k < m) (hcl : testClass U m a = U.skeleton.outputClass k) :
+      MeasurableSet {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
+        |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
+          (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y) -
+        predict (⟨i, e⟩ : Sample U K R (k+1)).prev (E.tt k)
+          (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y)|} := by
+    have hF := (ch.pkg m hm).posc a i.val (k+1) hkm
+    have hr : ∀ a' y, inside y → Reads U (U.skeleton.outputClass k)
+        fun u => (ch.pkg m hm).G a i.val (k+1) u a' y := fun a' y hy =>
+      hcl ▸ (ch.pkg m hm).reads a i.val (k+1) hkm a' y hy
+    have hJ := (measurableSet_local_bad_joint h hk ht i hF hr (thr m a k)).preimage
+      ((measurable_initCol _ _).prodMk hlast)
+    have e1 (e : StageSeed i (k+1)) : push (⟨i, initCol e⟩ : Sample U K R k) (lastCol e) = ⟨i, e⟩ :=
+      push_prev (⟨i, e⟩ : Sample U K R (k+1))
+    simp only [Set.preimage_ofPred_eq, e1] at hJ
+    exact hJ
+  have e : {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} =
+      ⋂ m, ⋂ (hm : m < K), ⋂ a : Fin 4, ⋂ (hkm : k < m), ⋂ (hcl : testClass U m a = U.skeleton.outputClass k),
+        {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
+          |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
+            (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y) -
+          predict (⟨i, e⟩ : Sample U K R (k+1)).prev (E.tt k)
+            (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y)|}ᶜ := by
+    ext e
+    simp only [NoBad, Set.mem_setOf_eq, Set.mem_iInter, Set.mem_compl_iff]
+  rw [e]
+  exact MeasurableSet.iInter fun m => MeasurableSet.iInter fun hm => MeasurableSet.iInter fun a =>
+    MeasurableSet.iInter fun hkm => MeasurableSet.iInter fun hcl => (hA m hm a hkm hcl).compl
+
+end Measurable
+
+section Recursion
+
+variable {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
+
+/-- The good seeds of the first `k` steps. -/
+def ChkSet (ch : Chains E K R) (thr : ℕ → Fin 4 → ℕ → ℝ) (En : ∀ k, Sample U K R k → Prop) (k : ℕ) :
+    Set (StageSeed i k) := {e | Chk ch thr En (⟨i, e⟩ : Sample U K R k)}
+
+/-- The checks of the prefix of a step and its dead steps. -/
+def PreSet (En : ∀ k, Sample U K R k → Prop) (E : FitData U p) (k : ℕ) : Set (StageSeed i k) :=
+  {e | En k (⟨i, e⟩ : Sample U K R k) ∧ Dead E.tt (⟨i, e⟩ : Sample U K R k)}
+
+lemma chkSet_succ (k : ℕ) : ChkSet i ch thr En (k+1) =
+    initCol ⁻¹' (ChkSet i ch thr En k ∩ PreSet i En E k) ∩
+      {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} := by
+  ext e
+  exact and_assoc.symm
+
+end Recursion
+
 /-- One step of the failure recursion: the new events fail with fibre probability at most `b` over the seeds on which
 the earlier events and the checks `Pre` of the prefix hold, and `Pre` fails on the earlier good event with probability
 at most `c`. -/
@@ -169,5 +257,46 @@ lemma seedLaw_step (i : Region U K R) {Gd Pre : Set (StageSeed i k)} {New : Set 
     · exact Or.inl hg
   calc _ ≤ seedLaw i k (Gd ∩ Pre)ᶜ + b := h1
     _ ≤ seedLaw i k Gdᶜ + c + b := add_le_add h2 le_rfl
+
+section Probability
+
+variable {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
+
+lemma measurableSet_chkSet (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
+    (hEn : ∀ k, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) :
+    ∀ k ≤ K, MeasurableSet (ChkSet i ch thr En k)
+  | 0, _ => by simp [ChkSet, Chk]
+  | k+1, hk => by
+    rw [chkSet_succ]
+    exact (measurable_initCol _ _ ((measurableSet_chkSet h htt hEn k (Nat.le_of_succ_le hk)).inter
+      ((hEn k).inter (measurableSet_dead h i hk (htt k hk))))).inter (measurableSet_noBad h i hk (htt k hk))
+
+/-- The failure probability of the good event is the sum over steps of the failures of the checks `En`, of the dead
+steps, and of the local sampling events given the earlier good seeds. -/
+theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
+    (hEn : ∀ k, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) {cE cD bN : ℕ → ℝ≥0∞}
+    (hE : ∀ k < K, seedLaw i k (ChkSet i ch thr En k ∩ {e | ¬ En k (⟨i, e⟩ : Sample U K R k)}) ≤ cE k)
+    (hD : ∀ k < K, seedLaw i k (ChkSet i ch thr En k ∩ {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)}) ≤ cD k)
+    (hN : ∀ k < K, ∀ e ∈ ChkSet i ch thr En k ∩ PreSet i En E k, stdPi (Width i.val) {z | snocCol (e, z) ∈
+      {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤ bN k) :
+    ∀ k ≤ K, seedLaw i k (ChkSet i ch thr En k)ᶜ ≤ ∑ j ∈ range k, (cE j + cD j + bN j)
+  | 0, _ => by simp [ChkSet, Chk]
+  | k+1, hk => by
+    have hkK : k < K := hk
+    have hG := measurableSet_chkSet (ch := ch) (thr := thr) i h htt hEn k hkK.le
+    have hP := (hEn k).inter (measurableSet_dead h i hkK (htt k hkK))
+    have hstep := seedLaw_step i hG hP (measurableSet_noBad h i hkK (htt k hkK)) (hN k hkK)
+      (c := cE k + cD k) (by
+        refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans (add_le_add (hE k hkK) (hD k hkK)))
+        obtain ⟨hg, hp⟩ := he
+        by_cases h1 : En k (⟨i, e⟩ : Sample U K R k)
+        · exact Or.inr ⟨hg, fun h2 => hp ⟨h1, h2⟩⟩
+        · exact Or.inl ⟨hg, h1⟩)
+    rw [chkSet_succ, sum_range_succ]
+    exact hstep.trans (by
+      rw [add_assoc, add_comm (cE k + cD k)]
+      exact add_le_add (chk_prob h htt hEn hE hD hN k hkK.le) le_rfl)
+
+end Probability
 
 end TensorEngine.DyckTracking
