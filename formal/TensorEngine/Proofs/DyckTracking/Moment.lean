@@ -287,4 +287,38 @@ theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
     exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
       (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
 
+/-- Jensen: the `r`-th power of the average energy is at most the average energy of degree `H r`. -/
+lemma emp_energy_pow_le (y : Sample U K R k) (c : C) (H r : ℕ) :
+    emp y c (energy (k := k) U c H) ^ r ≤ emp y c (energy (k := k) U c (H * r)) := by
+  have hn := width_pos y.i c
+  unfold emp
+  rw [winAvg_eq (le_outerWidth _ _), winAvg_eq (le_outerWidth _ _)]
+  have h := Real.pow_arith_mean_le_arith_mean_pow (s := (univ : Finset (Fin (width y.i c))))
+    (w := fun _ => ((width y.i c : ℝ))⁻¹) (z := fun j => energy (k := k) U c H (rows y (Fin.castLE (le_outerWidth _ _) j)))
+    (fun _ _ => inv_nonneg.mpr hn.le) (by simp [hn.ne']) (fun j _ => energy_nonneg c H _) r
+  simp only [← mul_sum, ← sum_mul] at h
+  refine h.trans_eq ?_
+  simp only [DyckTracking.energy, pow_mul]
+
+/-- Markov at the `r`-th power: the stopped event on which the average energy of degree `H` exceeds `T` is small. -/
+theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+    {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
+    (hv : ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hk : k ≤ K) (c : C) (H r : ℕ) {T : ℝ}
+    (hT : 0 ≤ T) :
+    ENNReal.ofReal (T ^ r) * seedLaw i k {e | e ∈ stopped i tt a S k ∧
+        T ≤ emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} ≤ ENNReal.ofReal (momConst a V S d k (H * r)) := by
+  have hm : Measurable fun e : StageSeed i k => emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H) :=
+    emp_meas ha hk i c (measurable_energy U c H)
+  have hS' : MeasurableSet {e | e ∈ stopped i tt a S k ∧
+      T ≤ emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} :=
+    (measurableSet_stopped ha htt i a S k hk).inter (measurableSet_le measurable_const hm)
+  calc ENNReal.ofReal (T ^ r) * seedLaw i k _ = ∫⁻ e in _, ENNReal.ofReal (T ^ r) ∂seedLaw i k := by
+        rw [setLIntegral_const, mul_comm]
+    _ ≤ ∫⁻ e in _, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c (H * r))) ∂seedLaw i k :=
+        setLIntegral_mono' hS' fun e he => ENNReal.ofReal_le_ofReal
+          ((pow_le_pow_left₀ hT he.2 r).trans (emp_energy_pow_le _ c H r))
+    _ ≤ ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c (H * r)))
+        ∂seedLaw i k := lintegral_mono_set fun e he => he.1
+    _ ≤ _ := stopped_moment ha htt i hd ha0 hV hS hv k hk c (H * r)
+
 end TensorEngine.DyckTracking
