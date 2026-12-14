@@ -63,6 +63,10 @@ class Relative(Wrapper):
                              "twice")
 
     @property
+    def step_size_fixed(self):
+        return self.normalised or self.inner.step_size_fixed    # the trust ratio sets RMS(step) = s
+
+    @property
     def clip_premise(self):
         return None if self.normalised else self.inner.clip_premise     # normalised: the RMS is divided out
 
