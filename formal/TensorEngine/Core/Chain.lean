@@ -21,13 +21,18 @@ def report (s : Solved) : List String :=
   let solve := if s.steps.any (·.2.isNone) then solvePremises s.cert rs else []
   s.lines (covered s.cert rs) (readsOf s.cert rs solve)
 
+/-- The certificate a block's checks run on: its master-theorem masks (`withLimit`), then the attained updates that read
+    them. -/
+def ready (c : Cert) : Cert :=
+  let c := Netsor.withLimit c
+  { c with updated := attainedUpdates c }
+
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
-    let c := { (← parse block) with whatIf }
-    pure (Netsor.withLimit { c with updated := attainedUpdates c })
+    pure (ready { (← parse block) with whatIf })
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 
 /-- The overlap decision (`Core/Overlap.lean`) of a bound graph's `op`, `stream` and `var` lines: `<output> <P^1/2's

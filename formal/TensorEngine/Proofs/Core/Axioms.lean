@@ -1,20 +1,15 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Box
+import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
-import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
-import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorSound
-import TensorEngine.Proofs.Core.NetsorLimit
-import TensorEngine.Proofs.Core.NetsorTrain
-import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
@@ -32,7 +27,6 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
-import TensorEngine.Proofs.Core.Verdict
 
 namespace TensorEngine.Core
 
@@ -182,7 +176,8 @@ namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
 #print axioms discharged_iff
-#print axioms restsOn_limit
+#print axioms withLimit_limit
+#print axioms restsOn_route
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -234,6 +229,16 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms Prog.bwd_pivot
+#print axioms bwdLimitOps_sound
+#print axioms bwdLimitOps_abc
+#print axioms lossLaw_proved
+#print axioms compile_lossLaw
+#print axioms Model.Proved.loss
+#print axioms Model.CrossEntropy.continuous
+#print axioms Model.CrossEntropy.hℓ0
+#print axioms Model.TracedValue.continuous
+#print axioms Model.TracedValue.hℓ0
 #print axioms compile_shaped
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
@@ -434,7 +439,7 @@ end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler
 
-#print axioms sound
+#print axioms TensorEngine.Core.Mehler.sound
 
 end TensorEngine.Core.Mehler
 

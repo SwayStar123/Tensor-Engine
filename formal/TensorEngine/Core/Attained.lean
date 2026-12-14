@@ -15,9 +15,8 @@
    identity only. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
-import TensorEngine.Core.Lookup
-import TensorEngine.Rules.Gen
 import TensorEngine.Generated.Readings
+import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Core.Cert
 
@@ -325,7 +324,7 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
-def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) (slot : Option Nat)
+def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction : String) (slot : Option Nat)
     (env : Env) (e : Expr) : Option (List String) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
   guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
@@ -333,7 +332,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) 
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
   -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
-  let rests := (restsOn c j false claims).filter fun (claim, premise) =>
+  let rests := (restsOn c j pass claims).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
@@ -369,12 +368,12 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
       guard (i < xs.length && !g.csum && g.sends.getD i false)
       let rs ← Gen.backwardRules op.kind
       match rs.backward with
-      | .each e => attainedRun c j g own "backward" (some i) { env with item := some i } e
-      | .inputs es => attainedRun c j g own "backward" (some i) env (← es[i]?)
+      | .each e => attainedRun c j g own .backward "backward" (some i) { env with item := some i } e
+      | .inputs es => attainedRun c j g own .backward "backward" (some i) env (← es[i]?)
     let use := do
       guard (g.live && !g.osum)
       let rs ← Gen.paramActivationRules op.kind
-      attainedRun c j g own "param_activation" Option.none
+      attainedRun c j g own .change "param_activation" Option.none
         { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
         (← rs.paramActivation)
     pure { base with pass := (List.range g.ins.length).map edge, attains := use }
