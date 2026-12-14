@@ -2820,3 +2820,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
   worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
   read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).
+- **Damped sign action** (2026-12-14, O35): the first damped Adam step's moments E[Z F], E[F²], E[(Z F)²],
+  F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
+  quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
+  replies unchanged (stamp only).
