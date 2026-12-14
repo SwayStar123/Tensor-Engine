@@ -79,9 +79,15 @@ structure Tst (φ : Mask p → ℝ) (R : ℝ) (q : ℕ) (G : ℝ → Jet p) : Pr
   reg : ∀ y, JReg (G y)
   bound : ∀ y a x, inside x → |G y a x| ≤ φ a * (1 + R + |y|)^q
 
+lemma mono_front {φ : Mask (p+1) → ℝ} (h : Monotone φ) (b : Bool) : Monotone fun a => φ (front b a) :=
+  fun _ _ h' => h (front_le_front le_rfl h')
+
+lemma mono_front_le {φ : Mask (p+1) → ℝ} (h : Monotone φ) (a : Mask p) : φ (front false a) ≤ φ (front true a) :=
+  h (front_le_front (by decide) le_rfl)
+
 lemma Tst.slice {φ : Mask (p+1) → ℝ} {R : ℝ} {q : ℕ} {G : ℝ → Jet (p+1)} (h : Tst φ R q G) (b : Bool) {t : ℝ}
     (ht : t ∈ Icc (0 : ℝ) 1) : Tst (fun a => φ (front b a)) R q (fun y => slice (G y) b t) where
-  mono _ _ h' := h.mono (front_le_front le_rfl h')
+  mono := mono_front h.mono b
   nonneg _ := h.nonneg _
   radius := h.radius
   meas a := (h.meas (front b a)).comp (measurable_fst.prodMk (measurable_front measurable_const measurable_snd))
@@ -108,6 +114,12 @@ structure Chan (V S l : ℝ) (M Sj : Jet p) : Prop where
   regS : JReg Sj
   measM : ∀ a, Measurable (M a)
   measS : ∀ a, Measurable (Sj a)
+
+lemma Chan.nonneg {V S l : ℝ} {M Sj : Jet p} (h : Chan V S l M Sj) : 0 ≤ V :=
+  (abs_nonneg _).trans (h.meanBd (base _) 0 inside_zero)
+
+lemma Chan.low_le {V S l : ℝ} {M Sj : Jet p} (h : Chan V S l M Sj) : l ≤ S :=
+  (h.low 0 inside_zero).trans ((le_abs_self _).trans (h.stdBd _ _ inside_zero))
 
 lemma Chan.slice_false {V S l : ℝ} {M Sj : Jet (p+1)} (h : Chan V S l M Sj) {t : ℝ} (ht : t ∈ Icc (0 : ℝ) 1) :
     Chan V S l (slice M false t) (slice Sj false t) where
