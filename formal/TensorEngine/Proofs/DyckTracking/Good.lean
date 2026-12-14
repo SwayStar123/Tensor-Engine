@@ -52,6 +52,94 @@ lemma StepRecord.lev (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k 
     exact e.symm.le.trans (mul_le_mul_of_nonneg_left hw (by positivity))
   · exact proj_le_half_of_zero (hdead hopp hP.symm) j
 
+variable {p : ℕ}
+
+/-- The chains of the four tests of every step below `K`, each with the claim it proves for the step record. -/
+structure Chains (E : FitData U p) (K : ℕ) (R : ℝ) where
+  pkg : ∀ k, k < K → FitData.ChainPkg U p E.ρ k
+  claims : ∀ k (hk : k < K), (pkg k hk).Claims E K R (E.B k) (E.c k)
+
+/-- Constants of the first `K` steps and their chains, from the step claims. -/
+lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+    (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
+    (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') :
+    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ Nonempty (Chains (D.withB B c) K R) := by
+  obtain ⟨B, c, hB, hS⟩ := D.exists_consts (R := R) h htt h1 hρ H hκ hκ' hκκ' K le_rfl
+  exact ⟨B, c, hB, ⟨⟨fun k hk => (hS k hk).choose, fun k hk => (hS k hk).choose_spec⟩⟩⟩
+
+/-- The dead steps of the prefix of a sample: zero fitted scale and slope at a dead gate, zero Gram at a dead feature. -/
+def Dead (tt : ℕ → ℕ) (y : Sample U K R k) : Prop :=
+  (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (tt k) = 0) ∧
+    (U.Opp (tt k) k → pivot U y.i.val (tt k) = 0 → empiricalD y (tt k) = 0)
+
+variable {E : FitData U p}
+
+/-- No local sampling failure at step `k` for any chain of a later step reading the class of step `k`: the
+floor `thr` of the step error is not reached, uniformly on the cube. -/
+def NoBad (ch : Chains E K R) (thr : ℕ → Fin 4 → ℕ → ℝ) {k : ℕ} (x : Sample U K R (k+1)) : Prop :=
+  ∀ m (hm : m < K) (i : Fin 4), k < m → testClass U m i = U.skeleton.outputClass k →
+    ¬ thr m i k ≤ ⨆ y : {y : Param p // inside y}, |emp x (U.skeleton.outputClass k)
+        (fun u => (ch.pkg m hm).G i x.i.val (k+1) u (base p) y) -
+      predict x.prev (E.tt k) (fun u => (ch.pkg m hm).G i x.i.val (k+1) u (base p) y)|
+
+/-- The good event of a sample: at every prefix the checks `En`, the dead steps and the local sampling events. -/
+def Chk (ch : Chains E K R) (thr : ℕ → Fin 4 → ℕ → ℝ) (En : ∀ k, Sample U K R k → Prop) :
+    ∀ {k}, Sample U K R k → Prop
+  | 0, _ => True
+  | k+1, x => Chk ch thr En x.prev ∧ (En k x.prev ∧ Dead E.tt x.prev) ∧ NoBad ch thr x
+
+lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} :
+    ∀ {k} (x : Sample U K R k), Chk ch thr En x → DeadFit E.tt x
+  | 0, _, _ => trivial
+  | k+1, x, h => ⟨h.2.1.2.1, Chk.deadFit x.prev h.1⟩
+
+/-- The numerical facts at one profile under which a good sample has a record: smallness, nonnegative local errors
+summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width, and the leverage
+gap of every chain at a sample with the checks `En` and a step record. -/
+structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : ℕ → Fin 4 → ℕ → ℝ)
+    (En : ∀ k, Sample U K R k → Prop) : Prop where
+  eps_nonneg : 0 ≤ ε
+  small : ∀ k (hk : k < K), ε * ((ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm) ≤ 1
+  nonneg : ∀ m a j, 0 ≤ thr m a j + ε' m a j
+  sums : ∀ m, m < K → (∀ a, a ≠ 3 → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε) ∧
+    U.edgeRatio m i.val * ∑ j ∈ range m, (thr m 3 j + ε' m 3 j) ≤ ε * floorScale i (U.skeleton.outputClass m)
+  rho : 1 ≤ E.ρ i.val ∧ size U K i.val ≤ E.ρ i.val
+  lev : ∀ k, k < K → E.B k * E.ρ i.val ^ E.c k * ε ≤ 1 / (2 * E.ρ i.val) ∧
+    16 * (E.B k * E.ρ i.val ^ (E.c k + 2)) ≤ width i (U.skeleton.outputClass k)
+  gap : ∀ m (hm : m < K) a, ∀ n' < m, ∀ e : StageSeed i n', En n' ⟨i, e⟩ →
+    StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
+      |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
+        common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z)| ≤
+        ε' m a n'
+
+/-- A good sample with a record and leverage conditions has the good local events of every chain of a later step. -/
+lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ}
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) {m : ℕ} (hm : m < K) (a : Fin 4) :
+    ∀ n, n ≤ m → ∀ e : StageSeed i n, Chk ch thr En (⟨i, e⟩ : Sample U K R n) →
+      Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R n) → LevOk E.tt (⟨i, e⟩ : Sample U K R n) →
+      LocalGood (testClass U m a) E.tt ((ch.pkg m hm).G a i.val) (thr m a) (ε' m a) (⟨i, e⟩ : Sample U K R n)
+  | 0, _, _, _, _, _ => trivial
+  | n+1, hn, e, hc, hr, hl => ⟨fun hcl => ⟨hl.1, hc.2.2 m hm a (Nat.lt_of_succ_le hn) hcl.symm,
+      S.gap m hm a n (Nat.lt_of_succ_le hn) (initCol e) hc.2.1.1 hr.step⟩,
+    localGood_of_chk S hm a n (Nat.le_of_succ_le hn) (initCol e) hc.1 hr.prev hl.2⟩
+
+/-- A good sample at a profile satisfying the numerical facts has a record and leverage at most one half. -/
+theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
+    {ε : ℝ} {thr ε' : ℕ → Fin 4 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) :
+    ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch thr En (⟨i, e⟩ : Sample U K R k) →
+      Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k) ∧ LevOk E.tt (⟨i, e⟩ : Sample U K R k)
+  | 0, _, _, _ => ⟨trivial, trivial⟩
+  | k+1, hk, e, hc => by
+    have hkK : k < K := hk
+    obtain ⟨hr, hl⟩ := chk_record h htt S k (Nat.le_of_succ_le hk) (initCol e) hc.1
+    have hs := (S.sums k hkK)
+    have hstep := (ch.claims k hkK) (⟨i, initCol e⟩ : Sample U K R k) (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr
+      (Chk.deadFit _ hc.1) (fun a => localGood_of_chk S hkK a k le_rfl (initCol e) hc.1 hr hl)
+      (fun a j => S.nonneg k a j) hs.1 hs.2 hc.2.1.2.1 hc.2.1.2.2
+    exact ⟨⟨hstep, hr⟩, StepRecord.lev h hkK (htt k hkK) S.rho.2 S.rho.1 hstep hc.2.1.2.2 (S.lev k hkK).1
+      (S.lev k hkK).2, hl⟩
+
 /-- One step of the failure recursion: the new events fail with fibre probability at most `b` over the seeds on which
 the earlier events and the checks `Pre` of the prefix hold, and `Pre` fails on the earlier good event with probability
 at most `c`. -/
