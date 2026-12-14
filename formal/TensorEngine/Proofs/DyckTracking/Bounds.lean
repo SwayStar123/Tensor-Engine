@@ -130,7 +130,7 @@ lemma zero_stein (n : PosProfile C) (hz : pivot U n k = 0) : stein U n k t = 0 :
 omit h hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma transfer_single (n : PosProfile C) (ht : U.partners k = {t}) (j) :
     transfer U n k j = U.refocusSum n k t * touched U t j := by
-  simp [transfer, ht, touched]
+  simp [transfer, transferWith, ht, touched]
 
 omit h hk ht [Fintype C] [Nonempty C] in
 lemma osc_restrict {A : ℝ} {d : ℕ} (htk : t ≤ k)

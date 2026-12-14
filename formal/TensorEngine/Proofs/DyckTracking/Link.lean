@@ -70,7 +70,7 @@ lemma Link.transfer (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : Pos
     transfer U n k j = U.refocusSum n k t * touched U t j := by
   rcases ht with ⟨rfl,he⟩ | ht
   · have : IsEmpty (Refocusing U t t) := ⟨fun T => T.root.1.false⟩
-    simp [DyckTracking.transfer,he,Usage.refocusSum]
+    simp [DyckTracking.transfer, DyckTracking.transferWith, he, Usage.refocusSum]
   exact transfer_single n (partner_unique U h.simple hk ht) j
 
 omit [Fintype C] [Nonempty C] in

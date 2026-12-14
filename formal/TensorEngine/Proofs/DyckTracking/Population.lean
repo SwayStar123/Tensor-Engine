@@ -38,7 +38,7 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
     rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t,ht⟩
     · refine ⟨1, fun _ => 0, le_rfl, Ctl.const ρ 0, fun i => ?_⟩
       rw [h.first_mean (N i) hk he]
-      exact ⟨measurable_const, le_rfl, fun j => by simp [transfer, he], fun u => by simp,
+      exact ⟨measurable_const, le_rfl, fun j => by simp [transfer, transferWith, he], fun u => by simp,
         fun _ _ _ _ _ => by simp⟩
     · have ht' := U.mem_partners.mp ht
       exact return_osc h hk ht' h1 (fun i => (refocusSum_le_size (Nat.lt_succ_self k) ht'.1).trans (hρ i))

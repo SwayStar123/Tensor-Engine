@@ -19,9 +19,12 @@ def simplePrefix (K : ℕ) := Set.InjOn (cls U.skeleton.mat U.skeleton.tr) (Set.
 def DyckRegion (K : ℕ) (R : ℝ) : Set (PosProfile C) :=
   {n | ∀ k < K, ∀ t, ∀ T : Refocusing U k t, T.monomial U n ≤ R}
 
+/-- Weight `s k r` passed to every read of the partner `r` of coordinate `k`. -/
+def transferWith (s : ℕ → ℕ → ℝ) (k j : ℕ) : ℝ :=
+  ∑ r ∈ U.partners k, if j ∈ U.reads r then s k r else 0
+
 /-- Weight transferred to j by integrating coordinate k. -/
-def transfer (n : PosProfile C) (k j : ℕ) : ℝ :=
-  ∑ r ∈ U.partners k, if j ∈ U.reads r then U.refocusSum n k r else 0
+def transfer (n : PosProfile C) : ℕ → ℕ → ℝ := transferWith U (U.refocusSum n)
 
 /-- Path weight to `t` through the transition weights `bw`: one at `t`, plus what earlier coordinates pass on. -/
 def pathW (bw : ℕ → ℕ → ℝ) (t : ℕ) : ℕ → ℝ
@@ -87,14 +90,17 @@ lemma refocus_nonneg (n : PosProfile C) (k t) : 0 ≤ U.refocusSum n k t := by
   obtain ⟨_,_,rfl⟩ := List.mem_map.mp hx
   exact sqrt_nonneg _
 
+lemma transferWith_nonneg {s : ℕ → ℕ → ℝ} (hs : ∀ k r, 0 ≤ s k r) (k j : ℕ) : 0 ≤ transferWith U s k j :=
+  sum_nonneg fun r _ => by split <;> simp [hs]
+
 lemma transfer_nonneg (n : PosProfile C) (k j : ℕ) : 0 ≤ transfer U n k j :=
-  sum_nonneg fun r _ => by split <;> simp [refocus_nonneg]
+  transferWith_nonneg U (refocus_nonneg U n) k j
 
 /-- The one-step weight passed to `j` equals the path weights read through the partners. -/
 lemma transfer_pathWeight (n : PosProfile C) (t k : ℕ) :
     ∑ j ∈ range k, U.pathWeight n t j * transfer U n k j =
       ∑ r ∈ U.partners k, U.refocusSum n k r * ∑ w ∈ U.reads r, U.pathWeight n t w := by
-  simp only [transfer, mul_sum]
+  simp only [transfer, transferWith, mul_sum]
   rw [sum_comm]
   apply sum_congr rfl
   intro r hr
