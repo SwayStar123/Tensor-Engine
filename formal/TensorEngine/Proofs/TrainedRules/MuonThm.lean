@@ -66,7 +66,7 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
       (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[1]'(by rw [MlpMuon.len]; omega)).ctx) rfl
       M.y1 M.B1 M.ΔB1 M.dy1 iy1 iB1 iΔ1 idy1 hM.hB1 hM.hΔB1
   | 2, _ =>
-    exact nodeHyp_relu_real (op := ((MlpMuon.net none (Ex.width (-1/2)))[2]'(by rw [MlpMuon.len]; omega)).op)
+    exact nodeHyp_relu_real hr (op := ((MlpMuon.net none (Ex.width (-1/2)))[2]'(by rw [MlpMuon.len]; omega)).op)
       (p := none) (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[2]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl
       M.z1 M.dz1 iz1 idz1
   | 3, _ =>
@@ -83,7 +83,7 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
       (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[4]'(by rw [MlpMuon.len]; omega)).ctx) rfl
       M.y2 M.B2 M.ΔB2 M.dy2 iy2 iB2 iΔ2 idy2 hM.hB2 hM.hΔB2
   | 5, _ =>
-    exact nodeHyp_relu_real (op := ((MlpMuon.net none (Ex.width (-1/2)))[5]'(by rw [MlpMuon.len]; omega)).op)
+    exact nodeHyp_relu_real hr (op := ((MlpMuon.net none (Ex.width (-1/2)))[5]'(by rw [MlpMuon.len]; omega)).op)
       (p := none) (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[5]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl
       M.z2 M.dz2 iz2 idz2
   | 6, _ =>

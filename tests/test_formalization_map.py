@@ -8,7 +8,7 @@ from tensor_engine.claims.core import Bounds
 from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
-from tools.solver_certificates import CERTIFIED
+from tensor_engine.claims.tp4_fixture import CERTIFIED
 import pytest
 
 NO_TOTAL = frozenset()
@@ -52,7 +52,7 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
 
 def test_declared_certificate_bridges_exist_and_cover_every_certified_name():
     assert fm.uncovered_certificates() == []
-    expected = {f"TensorEngine.Proofs.{area}.{name}" for area, names in (("Solver", CERTIFIED), ("Coefficients", COEFFICIENTS))
+    expected = {f"TensorEngine.Proofs.{area}.{name}" for area, names in (("TP4Class", CERTIFIED), ("Coefficients", COEFFICIENTS))
                 for name in names}
     assert fm.certificate_modules() == expected
 
@@ -64,12 +64,12 @@ def test_a_renamed_or_missing_declared_test_is_reported():
 
 
 def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
-    import tools.solver_certificates as generator
+    import tensor_engine.claims.tp4_fixture as generator
     monkeypatch.setattr(generator, "CERTIFIED", (*CERTIFIED, "Uncovered"))
     collected = {fm.CERTIFICATE_BRIDGES[0][1][0]: set(CERTIFIED)}
     problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1], collected)
     assert [p for p in problems if "has no declared test" in p] == [
-        f"tools.solver_certificates: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
+        f"tensor_engine.claims.tp4_fixture: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
 
 
 def test_claims_read_by_rules_are_rule_bridged():

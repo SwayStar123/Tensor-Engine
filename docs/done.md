@@ -2737,6 +2737,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Solver checkers in the verified core (2026-12-13, O39).** `Core/Solver.lean`'s LP, uniqueness, pruning, search,
+  envelope and fixed-point checkers run on any derivation's data through the core's `solver` request
+  (`Core/SolverData.lean`; `answer_sound`, `accepts_sound`); the 13 per-model certificates and their generator are
+  deleted, the Python side only serialises (`claims/solver_certificates.py`) and selects candidates (`lp.py`).
+- **RuleCheck activations through the language proof (2026-12-13, O39).** `Reads`/`reads_sound` and `GenFwdHyp`
+  (`RuleCheck/LangReads.lean`, `LangAct.lean`) cover the generated forward rules of the activations and stream;
+  their per-op `FwdHypPrim` constructors, `forward_*_sound` and `_of_claim` copies are deleted.
 - **Credit follows certification (2026-12-13, O33).** A justified LP row counts only if each claim it reads is
   Lean-credited for the row's side and its own conditions (`Core/Credit.lean`, `certified_credited`), from a generated
   table (`Generated/Credit.lean`, 274 claims) that `#check_credits` in `TensorEngine.lean` checks against each claim's

@@ -189,8 +189,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
-  - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
-    derivation; 55 numbered RuleCheck batch files (8.1k) by one rulelang soundness proof.
+  - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
+    TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
+    `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through
+    `GenFwdHyp` (`LangReads`/`LangAct`); the rest of the 55 batches needs, in the language proof: `Reads` for the
+    remaining Expr forms, an emit-aware delta lifting, `GenBwdHyp`, `GenParamHyp`, lower/two-sided readings, the grown
+    part (frees `FwdHypPrim.linearInit`) and a canonical reading. Links and Concrete networks are not sweeps.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
@@ -357,6 +361,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
     (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
     degree 20 is the core's limit).
+    (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
+    negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
+    (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments: 1.32x high at V = 64, K = 8
+    (findings 2026-12-13 'A row-count reading of the readout's sign gain waits on Linear's population part'). The
+    row-count reading is on branch `cl-onehot-rows`; it moves norm_stack_vocab4's pinned head miss 0.665 -> 0.396, so it
+    waits on a Linear population part beyond Gaussian chains (`Population`).
+    (k) `first_step_mhc_cases._assert_listed_misses` is called nowhere: the "first-step misses" pins are unchecked.
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
