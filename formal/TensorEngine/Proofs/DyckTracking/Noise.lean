@@ -104,57 +104,86 @@ lemma conditional_moment (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t
   conditional_moment_raw hA hf b.degree b.osc.nonneg (fun u => (b.osc.growth u))
     (hx.band b hd).1 (fun j => ⟨b.low.le.trans (hx.row b hd j).1, (hx.row b hd j).2.1⟩) r hD
 
-def lipCost (b : Band U K R k t) (A : ℝ) (p : ℕ) :=
-  A * (1 + centre b * b.V + b.S)^p * (b.V + 1) * gaussAbsMoment (p+2) / b.l
+/-- The Lipschitz constant of the smoothing in the fitted shift and scale, from raw bounds. -/
+def lipRaw (A a V S l : ℝ) (p : ℕ) :=
+  A * (1 + a * V + S)^p * (V + 1) * gaussAbsMoment (p+2) / l
 
-lemma lip_nonneg (hA : 0 ≤ A) (p) : 0 ≤ lipCost b A p := by
-  have := b.osc.nonneg
-  have := b.centre_pos
-  have := zero_le_one.trans b.high
+def lipCost (b : Band U K R k t) (A : ℝ) (p : ℕ) := lipRaw A (centre b) b.V b.S b.l p
+
+lemma lipRaw_nonneg {a V S l : ℝ} (hA : 0 ≤ A) (hV : 0 ≤ V) (ha : 0 ≤ a) (hS : 0 ≤ S) (hl : 0 < l) (p) :
+    0 ≤ lipRaw A a V S l p := by
   have := gauss_moment_nonneg (p+2)
-  have := b.low
-  unfold lipCost
+  unfold lipRaw
   positivity
+
+lemma lip_nonneg (hA : 0 ≤ A) (p) : 0 ≤ lipCost b A p :=
+  lipRaw_nonneg hA b.osc.nonneg b.centre_pos.le (zero_le_one.trans b.high) b.low p
 
 def smoothed (U : Usage C M) (t : ℕ) (a s : ℝ) (f : Row (k+1) → ℝ) :=
   kernel (fun u => a * feature U k t u) s f
+
+lemma smooth_gap_raw {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable f) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {a a' s s' : ℝ}
+    (ha : |a| ≤ α) (ha' : |a'| ≤ α) (hl : 0 < l) (hs : l ≤ s) (hs' : l ≤ s') (hu : s ≤ S) (hu' : s' ≤ S)
+    (u : Row k) :
+    |smoothed U t a s f u - smoothed U t a' s' f u| ≤
+      lipRaw A α V S l p * (1 + ‖u‖)^(d*(p+1)) * (|a-a'| + |s-s'|) := by
+  have H := abs_smoothK_sub_le (f := fun u y => f (append u y)) (v := feature U k t)
+    (growth_append hA hg) (fun u => hf.comp ((measurable_snoc _).comp (measurable_const.prodMk measurable_id)))
+    hd hV (fun u => (norm_eq_abs _).trans_le (hv u))
+    ((norm_eq_abs a).trans_le ha) ((norm_eq_abs a').trans_le ha') hl hs hu hs' hu' u
+  simpa only [smoothed,kernel,smoothK,inner_apply,norm_eq_abs,lipRaw,div_mul_eq_mul_div] using H
 
 lemma smooth_gap (hA : 0 ≤ A) (hf : Measurable f) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
     {a a' s s' : ℝ} (ha : |a| ≤ centre b) (ha' : |a'| ≤ centre b)
     (hs : b.l ≤ s) (hs' : b.l ≤ s') (hu : s ≤ b.S) (hu' : s' ≤ b.S) (u : Row k) :
     |smoothed U t a s f u - smoothed U t a' s' f u| ≤
-      lipCost b A p * (1 + ‖u‖)^(b.d*(p+1)) * (|a-a'| + |s-s'|) := by
-  have H := abs_smoothK_sub_le (f := fun u y => f (append u y)) (v := feature U k t)
-    (growth_append hA hg) (fun u => hf.comp ((measurable_snoc _).comp (measurable_const.prodMk measurable_id)))
-    b.degree b.osc.nonneg (fun u => (norm_eq_abs _).trans_le (b.osc.growth u))
-    ((norm_eq_abs a).trans_le ha) ((norm_eq_abs a').trans_le ha') b.low hs hu hs' hu' u
-  simpa only [smoothed,kernel,smoothK,inner_apply,norm_eq_abs,lipCost,div_mul_eq_mul_div] using H
+      lipCost b A p * (1 + ‖u‖)^(b.d*(p+1)) * (|a-a'| + |s-s'|) :=
+  smooth_gap_raw hA hf hg b.degree b.osc.nonneg (fun u => b.osc.growth u) ha ha' b.low hs hs' hu hu' u
 
 def common (x : Sample U K R k) (t : ℕ) (f : Row (k+1) → ℝ) :=
   emp x outC (smoothed U t (slopeHat x t) (scaleHat x) f)
 
-include H in
-lemma leverage_error (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
-    (hδ : 0 < δ) (hd : small b δ) {D : ℝ} (hD : emp x outC (energy U outC (b.d*(p+1))) ≤ D) :
-    |predict x t f - common x t f| ≤ lipCost b A p * b.S * D * δ * floorScale x.i outC := by
-  obtain ⟨ha,hs,hu⟩ := hx.band b hd
+lemma rowScale_bounds {l S ς : ℝ} (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2)
+    (hp : ∀ j, proj x t j j ≤ ς) (j) :
+    l ≤ rowScale x t j ∧ rowScale x t j ≤ S ∧ |rowScale x t j - scaleHat x| ≤ S * ς := by
+  have hn := proj_nonneg x t j
+  have hj := (hp j).trans hς
+  let y := √(1 - proj x t j j)
+  have he : y^2 = 1 - proj x t j j := sq_sqrt (by linarith)
+  have hy : 1/2 ≤ y := by
+    have : 0 ≤ y := sqrt_nonneg _
+    nlinarith
+  have hy' : y ≤ 1 := by nlinarith
+  have hs : 0 ≤ scaleHat x := sqrt_nonneg _
+  change l ≤ scaleHat x * y ∧ scaleHat x * y ≤ S ∧ |scaleHat x * y - scaleHat x| ≤ _
+  refine ⟨by nlinarith, (mul_le_of_le_one_right hs hy').trans hS, ?_⟩
+  rw [abs_of_nonpos (sub_nonpos.mpr (mul_le_of_le_one_right hs hy')), neg_sub, ← mul_one_sub]
+  exact mul_le_mul hS (by nlinarith [hp j]) (by linarith) (hs.trans hS)
+
+/-- The fitted conditional law against the common scale: leverage times the smoothing Lipschitz constant, from raw bounds. -/
+lemma leverage_gap (ht : Link U k t) (hA : 0 ≤ A) (hf : Test U outC A p f) {d : ℕ} {V α S l ς D : ℝ}
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
+    (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2) (hp : ∀ j, proj x t j j ≤ ς)
+    (hD : emp x outC (energy U outC (d*(p+1))) ≤ D) :
+    |predict x t f - common x t f| ≤ lipRaw A α V S l p * S * D * ς := by
   have hr : Reads U outC (smoothed U t (slopeHat x t) (scaleHat x) f) :=
-    hf.reads.kernel (fun u v h => congrArg (slopeHat x t * ·) (H.link.read u v h)) _
+    hf.reads.kernel (fun u v h => congrArg (slopeHat x t * ·) (ht.read u v h)) _
   have hn := width_pos x.i outC
+  have hς0 : 0 ≤ ς := (proj_nonneg x t ⟨0, x.i.val.property outC⟩).trans (hp _)
+  have hS0 : 0 ≤ S := (sqrt_nonneg _).trans hS
+  have hα : 0 ≤ α := (abs_nonneg _).trans hsl
   rw [predict,common,empirical_focus _ _ hr, ← mul_sub, abs_mul,abs_of_pos (inv_pos.mpr hn),
     ← sum_sub_distrib]
   rw [focus_energy] at hD
-  have hL := lip_nonneg b hA p
-  have hS := zero_le_one.trans b.high
-  have hF := floor_pos x.i outC
-  refine le_trans ?_ (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right
-    (mul_le_mul_of_nonneg_left hD (mul_nonneg hL hS)) hδ.le) hF.le)
-  let c := lipCost b A p * b.S * δ * floorScale x.i outC
+  have hL := lipRaw_nonneg (S := S) hA hV hα hS0 hl p
+  refine le_trans ?_ (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hD (mul_nonneg hL hS0)) hς0)
+  let c := lipRaw A α V S l p * S * ς
   have hc : ∀ j, |(∫ y, conditional x t f j y ∂γ) -
-      smoothed U t (slopeHat x t) (scaleHat x) f (focus x j)| ≤ c * (1+‖focus x j‖)^(b.d*(p+1)) := by
+      smoothed U t (slopeHat x t) (scaleHat x) f (focus x j)| ≤ c * (1+‖focus x j‖)^(d*(p+1)) := by
     intro j
-    obtain ⟨hl,hh,hj⟩ := hx.row b hd j
-    have hg := smooth_gap b hA hf.meas hf.growth ha ha hl (by linarith [b.low]) hh hu (focus x j)
+    obtain ⟨hl', hh, hj⟩ := rowScale_bounds hl hsc hS hς hp j
+    have hg := smooth_gap_raw hA hf.meas hf.growth hd hV hv hsl hsl hl hl' (by linarith) hh hS (focus x j)
     rw [sub_self,abs_zero,zero_add] at hg
     refine hg.trans ((mul_le_mul_of_nonneg_left hj (by positivity)).trans_eq ?_)
     unfold c
@@ -164,5 +193,18 @@ lemma leverage_error (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
   rw [← mul_sum]
   unfold c
   ring
+
+include H in
+lemma leverage_error (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
+    (hδ : 0 < δ) (hd : small b δ) {D : ℝ} (hD : emp x outC (energy U outC (b.d*(p+1))) ≤ D) :
+    |predict x t f - common x t f| ≤ lipCost b A p * b.S * D * δ * floorScale x.i outC := by
+  obtain ⟨ha, hs, hu⟩ := hx.band b hd
+  have hF := floor_pos x.i outC
+  have hS := zero_le_one.trans b.high
+  have hς : δ * floorScale x.i outC ≤ 1/2 :=
+    (mul_le_mul_of_nonneg_right (le_min_iff.mp hd).1 hF.le).trans (mul_le_of_le_one_right (by norm_num) (floor_le _ _))
+  have := leverage_gap H.link hA hf b.degree b.osc.nonneg (fun u => b.osc.growth u) ha b.low hs hu hς hx.2.2 hD
+  rw [← mul_assoc] at this
+  exact this
 
 end TensorEngine.DyckTracking
