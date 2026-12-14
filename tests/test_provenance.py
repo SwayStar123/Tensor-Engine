@@ -2108,11 +2108,11 @@ def test_a_scope_is_reused_only_at_its_own_zero_set():
     """`provenance.scoped` keeps an open memo at the same zero set and opens its own at another (a nested derive's
     readers never see the enclosing one's); `solve._scoped` (an evaluation) keeps any open one."""
     from tensor_engine import provenance, solve
-    with provenance.memoized({"W": "zero"}):
+    with provenance.memoized(("W",)):
         outer = provenance.memoized_state()
-        with provenance.scoped({"W": "zero"}):
+        with provenance.scoped(("W",)):
             assert provenance.memoized_state() is outer
-        with provenance.scoped({}):
+        with provenance.scoped(()):
             assert not provenance.hypothetical_zeros()
         with solve._scoped():
             assert provenance.memoized_state() is outer

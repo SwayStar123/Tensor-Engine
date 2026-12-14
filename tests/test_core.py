@@ -16,7 +16,7 @@ from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, constants, copies, core, derive_for, gauss_quad, index_maps,
                            lint, measurable, mehler_tail, ray_domain, rule_memo, separable, solve, vanish)
-from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, Structure
+from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, Assumptions, ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity, Orthogonal, read_rank
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -309,9 +309,8 @@ def test_one_diagonal_cannot_waive_the_joint_ray_midpoint_check(monkeypatch, fan
     with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
         derive_for(graph, ADAM)
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.warns(CoreUnavailableWarning), pytest.raises(
-            DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
-        derive_for(graph, ADAM)
+    with pytest.raises(DerivationError, match="joint-ray midpoint not derived"):
+        derive_for(graph, ADAM, Assumptions(across_overlaps=(), mean_collisions=()))
 
 
 def test_only_covering_every_joint_direction_waives_the_midpoint_check():

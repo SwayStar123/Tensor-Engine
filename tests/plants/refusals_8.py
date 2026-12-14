@@ -46,7 +46,7 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives import lerp
+from tensor_engine.primitives import feature_softmax, lerp
 from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
@@ -940,6 +940,8 @@ def _offset_first_step(c: float):
 
 
 PRIMITIVE = {
+    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
+                                                             FirstStepRefused),
     "tensor_engine.primitives.lerp:_root_mean": (
         Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),

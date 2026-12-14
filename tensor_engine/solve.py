@@ -5187,7 +5187,7 @@ def _zeroed(graph: Graph, zero) -> Graph:
     graph = graph.with_zero_init(zero)
     for name in zero:
         if not original.params[name].zero_init:
-            graph.overridden_inits[name] = original.params[name].init_law, original.init_constants.get(name)
+            graph.overridden_inits[name] = original.params[name].init_law, original.params[name].init_constant
     return graph
 
 
@@ -6046,13 +6046,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             law, constant = pre.overridden_inits.pop(name)
             if name in pre.params:
                 pre.params[name].zero_init = False
-                pre.params[name].init_law = law
-            if law is not None:
-                pre.init_laws[name] = law
-                if constant is None:
-                    pre.init_constants.pop(name, None)
-                else:
-                    pre.init_constants[name] = constant
+                pre.params[name].init_law, pre.params[name].init_constant = law, constant
         how = pre.params[names[0]].pretrained if names else next(
             op.attrs["pretrained"] for op in pre.free_scales if op.output.name == multipliers[0])
         for name in names:

@@ -505,8 +505,8 @@ class Graph:
         # stream (its start tensor's name) -> its blocks there
         self.base_uses: dict[str, int] = {}
         self.base_depths: dict[str, int] = {}
-        self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
-        self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
+        self.init_laws: dict[str, str] = {}     # a traced parameter's base init, read once at its creation (`Param.init_law`)
+        self.init_constants: dict[str, float] = {}      # a traced "const" base init's value, read once at creation (`Param.init_constant`)
         # Original draws replaced by a run's zero overrides, not by the pretraining of other parameters.
         self.overridden_inits: dict[str, tuple[str | None, float | None]] = {}
 
@@ -802,16 +802,9 @@ class Graph:
 
     def with_zero_init(self, names) -> "Graph":
         """The graph at these zero starts, without changing the caller's declarations."""
-        changed = {p: replace(p, zero_init=True, init_law="const" if p.init_law is not None else None)
+        changed = {p: replace(p, zero_init=True, **({} if p.init_law is None else {"init_law": "const", "init_constant": 0.0}))
                    for name in names if not (p := self.params[name]).zero_init}
-        if not changed:
-            return self
-        graph = self.rewritten(changed, {})
-        for p in changed.values():
-            if p.init_law is not None:
-                graph.init_laws[p.name] = "const"
-                graph.init_constants[p.name] = 0.0
-        return graph
+        return self.rewritten(changed, {})
 
     def refreshed(self, refresh) -> "Graph":
         """Run the attribute writers on private op dictionaries, committing only actual changes."""

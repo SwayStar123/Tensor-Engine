@@ -59,6 +59,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
         `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
         constants; the certified moment must resolve them, or the test restates its accuracy claim.
+      - Norm `moments()` carries the entry law only for kind "rms", so L2 rows (first steps opened by master) over
+        non-Gaussian rows lose abs_mean / activation; the operation calculus replaces the hand-written rule.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -408,9 +410,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
     `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
     (i) Uncertified float moment evaluators pending a core port (onto `gauss_quad.expectations`; agreement pending
-    with lead 48fac549): `softmax_moments.pair_overlap` / `pair_estimate` / `_panel` / `mean_root_energy`,
-    `step_spectrum.SpectralLaw.polynomial` / `band`, `feature_softmax._taylor` / `_slope_energy` / `_curvature_energy`,
-    `constants.mapped_moments` and `activation_norm`.
+    with lead 48fac549): `step_spectrum.SpectralLaw.polynomial` / `band`, `constants.mapped_moments` and
+    `activation_norm`.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two

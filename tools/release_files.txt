@@ -1529,12 +1529,17 @@ formal/TensorEngine/Proofs/Core/Exclusion.lean
 formal/TensorEngine/Proofs/Core/Floor.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
+formal/TensorEngine/Proofs/Core/HermiteDensity.lean
+formal/TensorEngine/Proofs/Core/HermiteDeriv.lean
+formal/TensorEngine/Proofs/Core/HermiteGauss.lean
 formal/TensorEngine/Proofs/Core/Lag.lean
 formal/TensorEngine/Proofs/Core/Lineage.lean
 formal/TensorEngine/Proofs/Core/LineageRows.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Mehler.lean
+formal/TensorEngine/Proofs/Core/MehlerFits.lean
+formal/TensorEngine/Proofs/Core/MehlerFormula.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
@@ -4508,6 +4513,7 @@ tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
 tensor_engine/sinkhorn_defect.py
 tensor_engine/sinkhorn_moments.py
+tensor_engine/softmax_mehler.py
 tensor_engine/softmax_moments.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
@@ -5141,6 +5147,7 @@ tests/test_sign_response.py
 tests/test_sinkhorn_first_step.py
 tests/test_soap_premises.py
 tests/test_soap_spread.py
+tests/test_softmax_mehler.py
 tests/test_softmax_moments.py
 tests/test_solve_lp.py
 tests/test_soundness.py
