@@ -116,16 +116,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
-  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
-  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6).
+  A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
+  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. A claim read
+  with arguments (attend's `mul_delta`) has no role yet, so those replays are refused.
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
-- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
-  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
-  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
-  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
+- The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
+  row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
