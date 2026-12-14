@@ -1,4 +1,5 @@
-/- Parametrised oscillations (P484 (14)-(16)): jet-valued families on a parameter cube, reducing to `Osc` at no parameters. -/
+/- Parametrised oscillations (P484 (14)-(16)): jet-valued families on a parameter cube,
+reducing to `Osc` at no parameters. -/
 import TensorEngine.Proofs.DyckTracking.JetCalc
 import TensorEngine.Proofs.DyckTracking.Kernel
 
@@ -24,7 +25,8 @@ structure POsc (A : ℝ) (q : ℕ) (w : Mask p → ℕ → ℝ) (F : Row k → J
   osc : ∀ j < k, ∀ u v, apart j u v → ∀ a x, inside x →
     |F u a x - F v a x| ≤ A * w a j * (1 + ‖(u,v)‖)^q
 
-/-- The regularity of a parametrised test that the local sampling event reads: measurable, absolutely continuous jets and
+/-- The regularity of a parametrised test that the local sampling event reads: measurable,
+absolutely continuous jets and
 polynomial growth, without oscillation. -/
 structure PFam (A : ℝ) (q : ℕ) (F : Row k → Jet p) : Prop where
   nonneg : 0 ≤ A

@@ -193,7 +193,8 @@ theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Regio
         have e : dom (k := k+1) U outC 1 h = energy (k := k+1) U outC h := funext fun u => one_mul _
         exact e ▸ dom_test (U := U) (k := k) (r := k+1) (A := 1) (q := h) zero_le_one
       obtain ⟨hint, hle⟩ := integral_emp_push_le ht ha hk hlev zero_le_one hg hd hV hv hsl
-        (fun j => ⟨(rowScale_nonneg_le _ t j).1, (rowScale_nonneg_le _ t j).2.trans hsc⟩) (D := emp (⟨i, e⟩ : Sample U K R k) outC (energy (k := k) U outC (d*h)))
+        (fun j => ⟨(rowScale_nonneg_le _ t j).1, (rowScale_nonneg_le _ t j).2.trans hsc⟩) (D := emp (⟨i, e⟩
+          : Sample U K R k) outC (energy (k := k) U outC (d*h)))
         (by rw [one_mul])
       rw [← ofReal_integral_eq_lintegral_ofReal hint (ae_of_all _ fun y => emp_energy_nonneg _ _ _)]
       rw [← ENNReal.ofReal_mul (by linarith)]
@@ -271,7 +272,8 @@ theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
     exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
       (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
 
-/-- The sum of the Gaussian absolute moments up to degree `N`, plus one each: a monotone cap for every smaller degree. -/
+/-- The sum of the Gaussian absolute moments up to degree `N`, plus one each: a monotone cap for every smaller degree.
+-/
 def gaussCap (N : ℕ) : ℝ := ∑ h ∈ range (N + 1), (gaussAbsMoment h + 1)
 
 lemma gaussCap_mono {N N' : ℕ} (h : N ≤ N') : gaussCap N ≤ gaussCap N' :=
@@ -318,7 +320,8 @@ lemma momConst_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {X : ℝ} {δ : ℕ} (
       _ ≤ (X ^ (δ ^ (k+1) * h) * gaussCap (δ ^ (k+1) * h)) * (X ^ (δ ^ (k+1) * h) * gaussCap (δ ^ (k+1) * h)) ^ k :=
         mul_le_mul e1 (e2.trans (pow_le_pow_left₀ (by positivity)
           (mul_le_mul (pow_le_pow_right₀ hX hle) (gaussCap_mono hle) (by linarith) (by positivity)) k))
-          (momConst_nonneg k (fun j hjk => (fun ⟨a, b, c, _⟩ => ⟨a, b, c⟩) (hj j (hjk.trans (Nat.lt_succ_self k)))) _) (by positivity)
+          (momConst_nonneg k (fun j hjk => (fun ⟨a, b, c, _⟩ => ⟨a, b, c⟩) (hj j (hjk.trans (Nat.lt_succ_self k)))) _)
+            (by positivity)
       _ = _ := by ring
 
 /-- Controlled shift, feature and scale constants give a stopped-moment constant polynomial in the size, with exponent
@@ -326,7 +329,8 @@ linear in the degree: the coefficient depends on the degree, the exponent factor
 lemma momConst_pow_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c δ : ℕ} (hρ : 1 ≤ ρ) (hα : 0 ≤ α) (k : ℕ)
     (hj : ∀ j < k, (0 ≤ a j ∧ a j ≤ α * ρ ^ c) ∧ (0 ≤ V j ∧ V j ≤ α * ρ ^ c) ∧ (0 ≤ S j ∧ S j ≤ α * ρ ^ c) ∧
       1 ≤ d j ∧ d j ≤ δ) (h : ℕ) :
-    momConst a V S d k h ≤ ((1 + α + α ^ 2) ^ (δ ^ k * h) * gaussCap (δ ^ k * h)) ^ k * ρ ^ (2 * c * δ ^ k * k * h) := by
+    momConst a V S d k h ≤ ((1 + α + α ^ 2) ^ (δ ^ k * h) * gaussCap (δ ^ k * h)) ^ k * ρ ^ (2 * c * δ ^ k * k * h) :=
+      by
   have hρ0 : 0 ≤ ρ := zero_le_one.trans hρ
   have h1 : 1 ≤ ρ ^ c := one_le_pow₀ hρ
   have h2 : ρ ^ c ≤ ρ ^ (2 * c) := pow_le_pow_right₀ hρ (by omega)

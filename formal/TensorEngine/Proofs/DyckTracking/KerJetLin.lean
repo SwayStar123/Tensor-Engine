@@ -46,7 +46,8 @@ lemma JEq.mulJ {f f' g g' : Jet p} (hf : JEq f f') (hg : JEq g g') : JEq (mulJ f
     · rw [slice_mulJ_false, slice_mulJ_false]
       exact ih (JEq.toSlice hf false ht) (JEq.toSlice hg false ht)
     · rw [slice_mulJ_true, slice_mulJ_true]
-      exact (ih (JEq.toSlice hf true ht) (JEq.toSlice hg false ht)).add (ih (JEq.toSlice hf false ht) (JEq.toSlice hg true ht))
+      exact (ih (JEq.toSlice hf true ht) (JEq.toSlice hg false ht)).add (ih (JEq.toSlice hf false ht)
+        (JEq.toSlice hg true ht))
 
 /-- The kernel jet is additive in the test. -/
 theorem kerJ_sub {φ₁ φ₂ : Mask p → ℝ} {R₁ R₂ V S l : ℝ} {q₁ q₂ : ℕ} {G₁ G₂ : ℝ → Jet p} {M Sj : Jet p}

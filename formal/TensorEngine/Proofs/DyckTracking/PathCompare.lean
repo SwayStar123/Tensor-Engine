@@ -1,4 +1,5 @@
-/- P484 Lemma 3.1a: enlarging the transition weights by a class floor moves the path budget by a program constant times the floor. -/
+/- P484 Lemma 3.1a: enlarging the transition weights by a class floor moves the path budget by a program constant times
+the floor. -/
 import TensorEngine.Proofs.DyckTracking.Bounds
 
 open Finset
@@ -216,7 +217,8 @@ theorem floorSpan_return {k t : ℕ} (ht : U.Opp t k) (hk : k ≤ N)
       ≤ U.edgeRatio k n * (wbudget (transfer U n) k t (touched U k) +
         k * 1 * (k * k * fl (U.skeleton.inputClass k)) * (1 + k * k * S) ^ (2 * k)) :=
         mul_le_mul_of_nonneg_left h (U.edgeRatio_pos k n).le
-    _ = U.refocusSum n k t + (k * k * k * (1 + k * k * S) ^ (2 * k)) * (U.edgeRatio k n * fl (U.skeleton.inputClass k)) := by
+    _ = U.refocusSum n k t + (k * k * k * (1 + k * k * S) ^ (2 * k)) * (U.edgeRatio k n * fl (U.skeleton.inputClass k))
+      := by
         rw [← hb]
         ring
     _ = _ := by rw [hγ]

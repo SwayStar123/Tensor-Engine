@@ -96,7 +96,8 @@ lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Lin
       exact (hS k hkK (S k) (hb k)).choose_spec.2.1
     · simp only [dif_neg hkK, FitData.ChainPkg.ofSlot, FitData.ChainPkg.ofFour, Fin.snoc_last]
 
-/-- The dead steps of the prefix of a sample: zero fitted scale and slope at a dead gate, zero Gram at a dead feature. -/
+/-- The dead steps of the prefix of a sample: zero fitted scale and slope at a dead gate,
+zero Gram at a dead feature. -/
 def Dead (tt : ℕ → ℕ) (y : Sample U K R k) : Prop :=
   (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (tt k) = 0) ∧
     (U.Opp (tt k) k → pivot U y.i.val (tt k) = 0 → empiricalD y (tt k) = 0)
@@ -123,19 +124,22 @@ lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} {En 
   | k+1, x, h => ⟨h.2.1.2.1, Chk.deadFit x.prev h.1⟩
 
 /-- The numerical facts at one profile under which a good sample has a record: smallness, nonnegative local errors
-summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width bound, and the leverage
+summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width bound,
+and the leverage
 gap of every chain at a sample with the checks `En` and a step record. -/
 structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : ℕ → Fin 5 → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) : Prop where
   eps_nonneg : 0 ≤ ε
-  small : ∀ k (hk : k < K), ε * ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm) ≤ 1
+  small : ∀ k (hk : k < K), ε * ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt
+    hk)).csm) ≤ 1
   nonneg : ∀ m a j, 0 ≤ thr m a j + ε' m a j
   sums : ∀ m, m ≤ K → (∀ a, a ≠ 3 → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε) ∧
     U.edgeRatio m i.val * ∑ j ∈ range m, (thr m 3 j + ε' m 3 j) ≤ ε * floorScale i (U.skeleton.outputClass m)
   rho : 1 ≤ E.ρ i.val ∧ size U K i.val ≤ E.ρ i.val
   lev : ∀ k, k < K → E.B k * E.ρ i.val ^ E.c k * ε ≤ 1 / (2 * E.ρ i.val) ∧
     2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
-  gap : ∀ m (hm : m < K + 1) a, ∀ n' < m, testClass U E.cls m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n', En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
+  gap : ∀ m (hm : m < K + 1) a, ∀ n' < m, testClass U E.cls m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n',
+    En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
     StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
       |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
         common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z)| ≤
@@ -353,7 +357,8 @@ theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (E
   have hρ0 : 0 ≤ E.ρ i.val := zero_le_one.trans S.rho.1
   have hs := fun j => mul_nonneg (hB j) (pow_nonneg hρ0 (E.c j))
   have hsub : ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} ⊆
-      ⋃ pr ∈ Ens k, {e | e ∈ stopped i E.tt (fun j => E.B j * E.ρ i.val ^ E.c j) (fun j => E.B j * E.ρ i.val ^ E.c j) k ∧
+      ⋃ pr ∈ Ens k, {e | e ∈ stopped i E.tt (fun j => E.B j * E.ρ i.val ^ E.c j) (fun j => E.B j * E.ρ i.val ^ E.c j)
+        k ∧
         pr.2 < emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
           (energy (k := k) U (U.skeleton.outputClass k) pr.1)} := by
     rintro e ⟨hc, hn⟩
@@ -404,7 +409,8 @@ theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i :
   have h2 : Q ≤ 2 * Q := le_mul_of_one_le_left' (by norm_num)
   by_cases h1 : pivot U i.val k = 0 <;> by_cases h3 : U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0
   · calc _ ≤ seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧
-          slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0)} + seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0} := by
+          slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0)} + seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k)
+            (E.tt k) = 0} := by
           refine le_trans (measure_mono fun e he => ?_) (measure_union_le _ _)
           by_contra hn
           simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_not] at hn he
@@ -424,7 +430,8 @@ theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i :
 
 end Dead
 
-/-- Failure probabilities `q` of the good event and `δ` of its dead checks, with `q k` at most `k` local failures plus the
+/-- Failure probabilities `q` of the good event and `δ` of its dead checks, with `q k` at most `k` local failures plus
+the
 earlier dead failures and `δ k` at most the earlier failures times `2^(k+1)`, are all at most a constant times `β`. -/
 lemma rec_bound (K : ℕ) : ∃ N : ℕ, ∀ (β : ℝ≥0∞) (q δ : ℕ → ℝ≥0∞),
     (∀ k ≤ K, q k ≤ k * β + ∑ j ∈ range k, δ j) → (∀ k < K, δ k ≤ 2 * 2 ^ k * ∑ j ∈ range k, (q j + δ j)) →

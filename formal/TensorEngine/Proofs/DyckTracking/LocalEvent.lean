@@ -64,7 +64,8 @@ lemma fieldAvg_bdd {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ
   have hb (i) : |G i ((projStd P *ᵥ e) i) (base p) w.1 - ∫ y, G i y (base p) w.1 ∂γ| ≤
       D i ((projStd P *ᵥ e) i) + ∫ y, D i y ∂γ := by
     refine (abs_sub _ _).trans (add_le_add ((h i).bound _ _ _ w.2) ?_)
-    exact (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ => abs_nonneg _)
+    exact (abs_integral_le_integral_abs).trans (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ => abs_nonneg
+      _)
       (hi i) (Filter.Eventually.of_forall fun y => (h i).bound y _ _ w.2))
   show |(n : ℝ)⁻¹ * ∑ i, (G i ((projStd P *ᵥ e) i) (base p) w.1 - ∫ y, G i y (base p) w.1 ∂γ)| ≤ _
   rw [abs_mul, abs_of_nonneg (inv_nonneg.mpr (Nat.cast_nonneg n))]
@@ -103,7 +104,8 @@ theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sa
   rw [stdPi_map_castLE]
   exact H
 
-/-- `local_floor` with its moment input supplied by raw bounds on the fitted shift and scale and the empirical energy. -/
+/-- `local_floor` with its moment input supplied by raw bounds on the fitted shift and scale and the empirical energy.
+-/
 theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
     (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
     {s m d : ℕ} (hm : 0 < m) {η V a S E : ℝ} (hη : 0 < η) (hd : 1 ≤ d) (hV : 0 ≤ V)

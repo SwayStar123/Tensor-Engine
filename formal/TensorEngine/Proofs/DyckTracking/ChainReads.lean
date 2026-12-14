@@ -39,7 +39,8 @@ lemma POsc.reads {A : ℝ} {q : ℕ} {w : Mask p → ℕ → ℝ} {F : Row k →
   (h.at a' hy).eq_of_zero (univ.filter fun j : Fin k => U.skeleton.outputClass j ≠ a)
     (fun j hj => hw j j.isLt (mem_filter.mp hj).2) u v fun j hj => huv j (by simpa using hj)
 
-/-- A budget of weights vanishing off a class, started off that class, is zero when the transition weights keep classes. -/
+/-- A budget of weights vanishing off a class, started off that class, is zero when the transition weights keep classes.
+-/
 lemma wbudget_off_class {α : Type} {bw : ℕ → ℕ → ℝ} {cls : ℕ → α} {k t : ℕ} (hn : ∀ k' < k, ∀ j, 0 ≤ bw k' j)
     (hs : ∀ k' < k, ∀ j, 0 < bw k' j → cls j = cls k') {w : ℕ → ℝ} {a : α}
     (hw : ∀ j < k, cls j ≠ a → w j = 0) (ht : cls t ≠ a) : wbudget bw k t w = 0 :=

@@ -1,6 +1,6 @@
-/- Jets of constants and of affine functions of one parameter coordinate, the mean and std of the fitted chain: a feature times
+/- Jets of constants and of affine functions of one parameter coordinate, the mean and std of the fitted chain: a
+feature times
    an affine coordinate is a parametrised oscillation, and an affine coordinate bounded below is a std jet. -/
-import TensorEngine.Proofs.DyckTracking.JetCalc
 import TensorEngine.Proofs.DyckTracking.KernelPOsc
 
 open Set
@@ -121,7 +121,8 @@ lemma JReg.affJ (κ : Fin p) (c r : ℝ) : JReg (affJ κ c r) := by
       refine ⟨fun x _ => ?_, fun b t _ => ?_⟩
       · simp only [slice_affJ_zero_false, slice_affJ_zero_true, constJ_base]
         refine acPair.of_hasDerivAt ?_ (Filter.Eventually.of_forall fun t => ?_)
-        · refine (LipschitzWith.of_dist_le_mul (K := ⟨|r|, abs_nonneg r⟩) fun s t => ?_).lipschitzOnWith.absolutelyContinuousOnInterval
+        · refine (LipschitzWith.of_dist_le_mul (K := ⟨|r|, abs_nonneg r⟩)
+            fun s t => ?_).lipschitzOnWith.absolutelyContinuousOnInterval
           simp only [Real.dist_eq]
           rw [show c + r * s - (c + r * t) = r * (s - t) by ring, abs_mul]
           exact le_rfl

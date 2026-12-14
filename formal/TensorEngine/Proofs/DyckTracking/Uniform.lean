@@ -19,24 +19,6 @@ abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U 
 
 variable {U}
 
-section Finite
-
-variable {R : ℝ}
-
-omit [Fintype C] [Nonempty C] [DecidableEq C] in
-lemma refocus_upper (n : Region U K R) (hk : k < K) (t : ℕ) :
-    U.refocusSum n.val k t ≤ Fintype.card (Refocusing U k t) * max R 0 :=
-  (sum_le_sum fun T _ => (WithTop.coe_le_coe.mp (n.property k hk t T)).trans (le_max_left R 0)).trans_eq (by simp)
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-/-- The refocusing mass is bounded on the region. -/
-lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
-    refocusMass U k n.val ≤ 1 + ∑ j ∈ range k, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0 :=
-  add_le_add le_rfl (sum_le_sum fun _ hj => sum_le_sum fun t _ =>
-    refocus_upper n ((mem_range.mp hj).trans_le hk) t)
-
-end Finite
-
 /-- The population step from prefix `k` to `k+1` is a transition of the region laws. -/
 theorem region_step (h : Admissible U K) (hk : k < K) :
     ∃ (d : ℕ) (V l S : Region U K R → ℝ), Transition (laws U K R k) (laws U K R (k+1)) d V l S
@@ -75,6 +57,19 @@ private lemma size_zero (n : PosProfile C) : size U 0 n = 1 := by
 section Finite
 
 variable {R : ℝ}
+
+
+omit [Fintype C] [Nonempty C] [DecidableEq C] in
+lemma refocus_upper (n : Region U K R) (hk : k < K) (t : ℕ) :
+    U.refocusSum n.val k t ≤ Fintype.card (Refocusing U k t) * max R 0 :=
+  (sum_le_sum fun T _ => (WithTop.coe_le_coe.mp (n.property k hk t T)).trans (le_max_left R 0)).trans_eq (by simp)
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+/-- The refocusing mass is bounded on the region. -/
+lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
+    refocusMass U k n.val ≤ 1 + ∑ j ∈ range k, ∑ t ∈ range j, Fintype.card (Refocusing U j t) * max R 0 :=
+  add_le_add le_rfl (sum_le_sum fun _ hj => sum_le_sum fun t _ =>
+    refocus_upper n ((mem_range.mp hj).trans_le hk) t)
 
 /-- Sizes are bounded on the region, and positive pivots stay uniformly separated from zero. -/
 theorem region_size (h : Admissible U K) (hk : k ≤ K) :

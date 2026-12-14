@@ -18,10 +18,12 @@ lemma primitive.lipschitz {f g : ℝ → ℝ} (h : primitive f g) {Φ : ℝ} (hg
     hI.mono_set (Ioc_subset_Ioc ha hb)
   have e : f t - f t' = ∫ s in Ioc t' t, g s := by
     rw [← sub_sub_sub_cancel_right (f t) (f t') (f 0), hf t ht, hf t' ht', ← Ioc_union_Ioc_eq_Ioc ht'.1 hle,
-      setIntegral_union (Ioc_disjoint_Ioc_of_le le_rfl) measurableSet_Ioc (hsub 0 t' le_rfl ht'.2) (hsub t' t ht'.1 ht.2)]
+      setIntegral_union (Ioc_disjoint_Ioc_of_le le_rfl) measurableSet_Ioc (hsub 0 t' le_rfl ht'.2)
+        (hsub t' t ht'.1 ht.2)]
     ring
   rw [e, ← Real.norm_eq_abs]
-  have := norm_setIntegral_le_of_norm_le_const (C := Φ) (s := Ioc t' t) (f := g) (μ := volume) measure_Ioc_lt_top fun s hs =>
+  have := norm_setIntegral_le_of_norm_le_const (C := Φ) (s := Ioc t' t) (f := g) (μ := volume)
+    measure_Ioc_lt_top fun s hs =>
     (Real.norm_eq_abs _ ▸ hg s ⟨ht'.1.trans hs.1.le, hs.2.trans ht.2⟩)
   rw [Real.volume_real_Ioc_of_le hle] at this
   linarith

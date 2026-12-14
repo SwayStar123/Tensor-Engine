@@ -2,6 +2,7 @@
    gate square and tagged cross moment are within `Q` of their populations, and the fitted slope and scale
    then have relative error `ε` under the smallness `ρ Q ≤ 1/2`. -/
 import TensorEngine.Proofs.DyckTracking.FitArith
+import TensorEngine.Proofs.DyckTracking.FitRecord
 
 open MeasureTheory Finset Real
 
@@ -146,8 +147,8 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
   have h1' : 0 ≤ A4 * Bm4 := mul_nonneg hA40 hBm4
   have h2' : 0 ≤ Bt * (1 + Bs) := mul_nonneg hBt (by linarith)
   have h3' : 0 ≤ Bt * Bs := mul_nonneg hBt hBs
-  obtain ⟨B, hB⟩ : ∃ B : ℝ, B = 3 + Bt + A4 * Bm4 + Bp + 2 * Bs + 2 * (Bt * (1 + Bs)) := ⟨_, rfl⟩
-  obtain ⟨c, hc⟩ : ∃ c : ℕ, c = ct + cm4 + cp + cs + 1 := ⟨_, rfl⟩
+  set B : ℝ := 3 + Bt + A4 * Bm4 + Bp + 2 * Bs + 2 * (Bt * (1 + Bs)) with hB
+  set c : ℕ := ct + cm4 + cp + cs + 1 with hc
   have hBt' : Bt ≤ B := by linarith
   have hB4 : A4 * Bm4 + 1 ≤ B := by linarith
   have hBp' : Bp + 2 ≤ B := by linarith
@@ -157,7 +158,8 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
   refine ⟨B, c, by linarith, fun y ε hε hsm T => ?_⟩
   have hρ := h1 y.i.val
   have hpop4 : pop y.i (fun u => (feature U k t u ^ 2) ^ 2) ≤ A4 * (Bm4 * ρ y.i.val ^ cm4) :=
-    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by positivity) (fun u => (le_abs_self _).trans (hA4.growth u))).trans
+    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by positivity) (fun u => (le_abs_self _).trans (hA4.growth
+      u))).trans
       (mul_le_mul_of_nonneg_left ((le_abs_self _).trans (hm4 y.i.val)) hA40)
   have hpiv : pivot U y.i.val k ≤ Bp * ρ y.i.val ^ cp := (le_abs_self _).trans (hpv y.i.val)
   have hE0 : 0 ≤ emp y inC (fun u => gate U k u ^ 2) := emp_square y _ _
@@ -203,7 +205,8 @@ namespace FitData
 variable (D : FitData U p)
 
 /-- The tagged cross moment of a return, through the chain `T`: at a matching parameter within `d` of the centre, under
-the good local events, it is within the summed local errors and `d` times the read-path budget after the Stein factor. -/
+the good local events, it is within the summed local errors and `d` times the read-path budget after the Stein factor.
+-/
 def CrossClose (K : ℕ) (R : WithTop ℝ) (k : ℕ) (T : TestChain U p D.ρ (U.skeleton.inputClass k) k) : Prop :=
   ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), 0 ≤ d → inside z → (∀ j, |z j - 1 / 2| ≤ d) →
     Matches D.tt D.Mn D.Sd z x → LocalGood (U.skeleton.inputClass k) D.tt (T.G x.i.val) thr ε x →
@@ -233,11 +236,13 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
     (hopp : U.Opp (D.tt k) k) (κ0 : Fin p) :
     ∃ T : TestChain U p D.ρ (U.skeleton.inputClass k) k, D.CrossClose K R k T := by
   obtain ⟨A, q, -, hg⟩ := h.gate_osc hk
-  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := D.cross_test_close (R := R) h htt h1 hρ hB H hk.le q (U.skeleton.inputClass k) κ0
+  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := D.cross_test_close (R := R) h htt h1 hρ hB H hk.le q (U.skeleton.inputClass
+    k) κ0
   have hw : ∀ j < k, U.skeleton.outputClass j ≠ U.skeleton.inputClass k → touched U k j = 0 := fun j _ hc => by
     simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
     exact fun hr => hc (U.causal k j hr).2
-  choose G v hG hR hX using fun n => T n (D.tt k) hopp.1 (partner_first U h.simple hk hopp) (opp_classes hopp).2 A (touched U k)
+  choose G v hG hR hX using fun n => T n (D.tt k) hopp.1 (partner_first U h.simple hk hopp)
+    (opp_classes hopp).2 A (touched U k)
     (gate U k) hg hw
   refine ⟨⟨A * B₁, B * A, c₁, c, r, v, G, mul_nonneg hg.nonneg hB1, mul_nonneg hB0 hg.nonneg, hG, hR⟩,
     fun x thr ε z d hd0 hz hd hm hgood hη => ?_⟩
@@ -255,10 +260,12 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
     have := (zero_le_one.trans (h1 x.i.val))
     positivity
   calc _ ≤ U.edgeRatio k x.i.val * (∑ j ∈ range k, (thr j + ε j) +
-        p * (B * D.ρ x.i.val ^ c * A * wbudget (floorSpan U (profFloor x.i.val) x.i.val) k (D.tt k) (touched U k)) * d) :=
+        p * (B * D.ρ x.i.val ^ c * A * wbudget (floorSpan U (profFloor x.i.val) x.i.val) k (D.tt k) (touched U k)) * d)
+          :=
         mul_le_mul_of_nonneg_left hX' hER
     _ = U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ x.i.val ^ c * A) * d *
-          (U.edgeRatio k x.i.val * wbudget (floorSpan U (profFloor x.i.val) x.i.val) k (D.tt k) (touched U k)) := by ring
+          (U.edgeRatio k x.i.val * wbudget (floorSpan U (profFloor x.i.val) x.i.val) k (D.tt k) (touched U k)) :=
+            by ring
     _ ≤ U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ x.i.val ^ c * A) * d *
           (U.refocusSum x.i.val k (D.tt k) + (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) *
             profFloor x.i.val (U.skeleton.outputClass k)) := add_le_add le_rfl (mul_le_mul_of_nonneg_left hb hc0)
@@ -276,7 +283,8 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
       (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U D.cls k i.castSucc) fun u => G i n j u a' y) ∧
       ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε d : ℝ) (z : Param p), 0 ≤ ε → 0 ≤ d →
         d ≤ ε * (Dd * D.ρ y.i.val ^ cd) → inside z → (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z y →
-        (∀ i, LocalGood (testClass U D.cls k i.castSucc) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j, 0 ≤ thr i j + ε' i j) →
+        (∀ i, LocalGood (testClass U D.cls k i.castSucc) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j,
+          0 ≤ thr i j + ε' i j) →
         (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
         U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
         (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
@@ -305,9 +313,9 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
       rw [e0, e1, e2, sub_zero, mul_zero, abs_zero]
       exact add_nonneg (mul_nonneg hEr hS) (by positivity)
     · exact D.cross_pkg (R := R) h htt h1 hρ hB H hk hopp κ0
-  obtain ⟨Bs, hBsd⟩ : ∃ Bs : ℝ, Bs = T0.Be + T1.Be + T2.Be + T3.Be := ⟨_, rfl⟩
-  obtain ⟨cs, hcsd⟩ : ∃ cs : ℕ, cs = T0.ce + T1.ce + T2.ce + T3.ce := ⟨_, rfl⟩
-  obtain ⟨K1, hK1d⟩ : ∃ K1 : ℝ, K1 = (k : ℝ) * k * k * (1 + 2 * k * k) ^ (2 * k) := ⟨_, rfl⟩
+  set Bs : ℝ := T0.Be + T1.Be + T2.Be + T3.Be with hBsd
+  set cs : ℕ := T0.ce + T1.ce + T2.ce + T3.ce with hcsd
+  set K1 : ℝ := (k : ℝ) * k * k * (1 + 2 * k * k) ^ (2 * k) with hK1d
   have hK1 : 0 ≤ K1 := by
     rw [hK1d]
     positivity
@@ -484,7 +492,8 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
     (D.κ 0) (zero_le_one.trans hDd1) cd
   obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ hBt ct
   refine ⟨Bk, ck, PkgBounds.snoc (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r hBg b, hBk, fun S hSb => ?_⟩
-  refine ⟨ChainPkg.ofFour (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r v G hBg hP hR S, by simp [ChainPkg.ofFour, hSb],
+  refine ⟨ChainPkg.ofFour (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r v G hBg hP hR S,
+    by simp [ChainPkg.ofFour, hSb],
     by simp only [ChainPkg.ofFour, Fin.snoc_last], fun y thr ε' ε hε hsm hrec hdf hgood hη hS hSc hd1 hd2 => ?_⟩
   have hρ1 := h1 y.i.val
   have hρ0 : 0 < D.ρ y.i.val := zero_lt_one.trans_le hρ1
@@ -529,7 +538,8 @@ theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) 
   intro n
   induction n with
   | zero =>
-    exact fun _ => ⟨fun _ => 1, fun _ => 0, fun _ => default, fun _ => one_pos, fun k hk => absurd hk (Nat.not_lt_zero k)⟩
+    exact fun _ => ⟨fun _ => 1, fun _ => 0, fun _ => default, fun _ => one_pos, fun k hk => absurd hk (Nat.not_lt_zero
+      k)⟩
   | succ n ih =>
     intro hn
     obtain ⟨B, c, Q, hB, hS⟩ := ih (Nat.le_of_succ_le hn)

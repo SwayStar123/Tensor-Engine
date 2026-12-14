@@ -1,4 +1,5 @@
-/- P484 §11.4: exact null relations along an empirical prefix, as explicit seed-law bounds. A live step needs leverage at
+/- P484 §11.4: exact null relations along an empirical prefix, as explicit seed-law bounds. A live step needs leverage
+at
    most one half and a positive fitted scale; a dead step (zero pivot) needs nothing and fits exactly zero. -/
 import TensorEngine.Proofs.DyckTracking.Skip
 import TensorEngine.Proofs.DyckTracking.Support
@@ -88,7 +89,8 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
           exact he
         have hgz := gate_ae_zero h hkK i hz0.symm
         have hsub : AvoidBad i (U.skeleton.outputClass k) F ⊆
-            initCol ⁻¹' (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) (gate U k)) := by
+            initCol ⁻¹' (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k)
+              (gate U k)) := by
           rintro e ⟨j, hj, hne'⟩
           by_contra hcon
           have hc1 : initCol e ∉ AvoidBad i (U.skeleton.outputClass k) (drop F) := fun hh => hcon (Or.inl hh)

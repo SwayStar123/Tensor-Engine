@@ -88,7 +88,8 @@ theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, 
         exact mono_pow (h1 n) hBg' (by linarith) (by omega)
 
 /-- The population kernels of Borel tests of the prefix `m`, one per profile with a common growth bound, are the levels
-of a fifth chain of the step `m`, parameter free, whose top level is the test; its constants depend on the bound alone. -/
+of a fifth chain of the step `m`, parameter free, whose top level is the test; its constants depend on the bound alone.
+-/
 theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
     (H : Population U id ρ K) (hm : m ≤ K) {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
     ∃ b : FitData.SlotBounds, ∀ {f : PosProfile C → Row m → ℝ}, (∀ n, Measurable (f n)) → (∀ n, Reads U a (f n)) →
@@ -99,7 +100,8 @@ theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Li
   have hρ0 (n) : 0 ≤ ρ n := zero_le_one.trans (h1 n)
   refine ⟨⟨Bg, cg, r, hBg⟩, fun {f} hf0 hr hg => ?_⟩
   obtain ⟨g, htop, hdown, hprops⟩ := hf f hf0 hr fun n u => by simpa using hg n u
-  refine ⟨⟨⟨Bg, cg, r, hBg⟩, fun n j u => constJ (g n j u), fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, rfl, htop, hdown,
+  refine ⟨⟨⟨Bg, cg, r, hBg⟩, fun n j u => constJ (g n j u), fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, rfl, htop,
+    hdown,
     fun _ _ _ => rfl⟩
   · obtain ⟨hmeas, -, hb⟩ := hprops n j hj
     refine ⟨mul_nonneg hBg (pow_nonneg (hρ0 n) _), fun a => ?_, fun u => JReg.constJ _, fun u a x _ => ?_⟩

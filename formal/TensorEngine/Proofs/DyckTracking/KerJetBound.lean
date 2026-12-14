@@ -49,7 +49,8 @@ lemma amp_alg {Pt Pf Xq Yp V S Y k0 k1 k2 c : ℝ} (hP : Pf ≤ Pt) (hPf : 0 ≤
   have hVY : V ≤ Y^2 := hV.trans (le_self_pow₀ hY two_ne_zero)
   have hSS : S * S ≤ Y^2 := by nlinarith
   have e : Pt * (Xq * (Yp * Y^2 * (k0 + c * k1 + c * c * k2))) =
-      (Pt * (Xq * Yp)) * (Y^2 * k0) + c * ((Pt * (Xq * Yp)) * (Y^2 * k1)) + c * c * ((Pt * (Xq * Yp)) * (Y^2 * k2)) := by
+      (Pt * (Xq * Yp)) * (Y^2 * k0) + c * ((Pt * (Xq * Yp)) * (Y^2 * k1)) + c * c * ((Pt * (Xq * Yp)) * (Y^2 * k2)) :=
+        by
     ring
   rw [e]
   have a1 : Pt * (Xq * (Yp * k0)) ≤ (Pt * (Xq * Yp)) * (Y^2 * k0) := by

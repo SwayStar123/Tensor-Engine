@@ -56,7 +56,8 @@ def PBackward (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k m : ℕ)
         ∫ u, ψ (GenX.restrRow hm u) * F u (base p) x ∂Λ k i x = ∫ u, ψ u * G u (base p) x ∂Λ m i x
 
 variable (ρ bw Mn Sd) in
-/-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised oscillations. -/
+/-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised oscillations.
+-/
 def PChain (k : ℕ) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : Mask p → ℕ → ℝ) (F : Row k → Jet p),
     POsc A q w F → ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ), G k = F ∧
@@ -120,7 +121,8 @@ theorem pchain (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd 
         rw [Function.update_of_ne (by omega : k ≠ k+1), Function.update_self, hGk]
         exact hval x hx u
 
-/-- Integrating the top coordinates of a chain level against a test of a prefix is the integral against that prefix's level. -/
+/-- Integrating the top coordinates of a chain level against a test of a prefix is the integral against that prefix's
+level. -/
 theorem chain_pair {A : ℝ} {r : ℕ → ℕ} {v : ℕ → Mask p → ℕ → ℝ} {G : ∀ j, Row j → Jet p} {i : ι} {x : Param p}
     (hx : inside x) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i, IsProbabilityMeasure (Λ j i x)) (hG : ∀ j ≤ k, POsc A (r j) (v j) (G j))

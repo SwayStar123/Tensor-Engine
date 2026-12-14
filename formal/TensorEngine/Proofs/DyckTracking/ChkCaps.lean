@@ -1,6 +1,5 @@
 /- The capacity constants of the failure rate of the good event and their nonnegativity. -/
 import TensorEngine.Proofs.DyckTracking.Failure
-import TensorEngine.Proofs.DyckTracking.Gap
 
 open MeasureTheory Finset Real
 open scoped ENNReal Classical

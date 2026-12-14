@@ -1,6 +1,6 @@
-/- The row law of the fitted chain: Gaussian steps with mean and std given by jets evaluated at one parameter, and at the
+/- The row law of the fitted chain: Gaussian steps with mean and std given by jets evaluated at one parameter,
+and at the
    cube centre the population. -/
-import TensorEngine.Proofs.DyckTracking.PTransition
 import TensorEngine.Proofs.DyckTracking.Affine
 import TensorEngine.Proofs.DyckTracking.Population
 

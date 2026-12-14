@@ -149,7 +149,8 @@ lemma rowScale_bounds {l S ς : ℝ} (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS
   rw [abs_of_nonpos (sub_nonpos.mpr (mul_le_of_le_one_right hs hy')), neg_sub, ← mul_one_sub]
   exact mul_le_mul hS (by nlinarith [hp j]) (by linarith) (hs.trans hS)
 
-/-- The fitted conditional law against the common scale: leverage times the smoothing Lipschitz constant, from raw bounds. -/
+/-- The fitted conditional law against the common scale: leverage times the smoothing Lipschitz constant,
+from raw bounds. -/
 lemma leverage_gap (ht : Link U k t) (hA : 0 ≤ A) (hf : Test U outC A p f) {d : ℕ} {V α S l ς D : ℝ}
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
     (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2) (hp : ∀ j, proj x t j j ≤ ς)

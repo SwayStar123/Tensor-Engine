@@ -5,7 +5,6 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.Proofs.DyckTracking.Population",
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Source",
@@ -86,10 +85,12 @@ DYCK_PROJECTED_FLOOR = Claim(
 
 DYCK_POPULATION = Claim(
     name="dyck_population",
-    used_by="No rule reads it: per-profile population bounds for moment-free variable-width programs (P479 Lemma 2, P483)",
+    used_by=(
+        "No rule reads it: per-profile population bounds for moment-free variable-width programs (P479 Lemma 2, P483)"),
     statement=(
-        "On a simple executed prefix with polynomially bounded, moment-free Borel gates respecting the declared reads, at the "
-        "exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' size "
+        "On a simple executed prefix with polynomially bounded, moment-free Borel gates respecting the declared reads, "
+        "at the exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' "
+        "size "
         "(one plus the summed refocusing-tree monomials of the first k instructions, over the smallest positive "
         "population pivot among them capped at one): the row laws are mutually absolutely "
         "continuous with moments at most a polynomial in rho. Every pivot is identically zero or everywhere "
@@ -253,7 +254,7 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 )
 
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
-          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE, VARDIM_DYCK_MOMENT_FREE_RATE,
-          DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
+          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
+          VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
 
 __all__ = claim_exports(globals())

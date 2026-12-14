@@ -1,8 +1,8 @@
 /- P483 Theorem 1': the good-event tracking error of an observable at every positive profile, with `c`, `c₀`, `C₀`
    independent of the tolerance exponent and the order. -/
-import TensorEngine.Proofs.DyckTracking.PopRate
-import TensorEngine.Proofs.DyckTracking.PopChain
 import TensorEngine.Proofs.DyckTracking.Matrices
+import TensorEngine.Proofs.DyckTracking.PopChain
+import TensorEngine.Proofs.DyckTracking.PopRate
 
 open MeasureTheory Finset Filter Real
 open scoped ENNReal Classical
@@ -89,7 +89,8 @@ lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProba
     linarith [abs_nonneg K', pow_le_pow_left₀ hν.le (not_le.mp hl).le s]
 
 /-- P483 Theorem 1' on matrix draws, for Borel observables chosen per profile under a common polynomial envelope
-`A (1 + ‖u‖)^q`: for every positive profile with `ν ≥ 2` and `size^c₀ ≤ √ν / C₀` the average is within `ν^(-κ) size^cc` of
+`A (1 + ‖u‖)^q`: for every positive profile with `ν ≥ 2` and `size^c₀ ≤ √ν / C₀` the average is within `ν^(-κ) size^cc`
+of
 its limit except on probability `K' / ν^s`. The constants `cc`, `c₀`, `C₀` depend on the program, the class and the
 envelope, `K'` also on `s`, and none on `κ` or on the observables. -/
 theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) (q : ℕ) :
@@ -105,7 +106,8 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   have hρ : ∀ n, size U K n ≤ (sizeFit U K a tt).ρ n := fun _ => le_rfl
   have H : Population U id (sizeFit U K a tt).ρ K := dyck_population (N := id) h le_rfl hρ
   obtain ⟨hκ, hκ', hκκ'⟩ := sizeFit_distinct (U := U) (K := K) a tt
-  obtain ⟨B, c, σ, hB, hch⟩ := exists_chains_test (R := ⊤) (sizeFit U K a tt) h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
+  obtain ⟨B, c, σ, hB, hch⟩ := exists_chains_test (R := ⊤) (sizeFit U K a tt) h (fun j _ => htt j)
+    h1 hρ H hκ hκ' hκκ' q hA
   have h1' : ∀ n, 1 ≤ ((sizeFit U K a tt).withB B c).ρ n := h1
   obtain ⟨c₀, C₀, V, d, hc₀, hC₀, hV, hd, hv, Hs⟩ := chk_rate h (fun j _ => htt j) h1' hB hρ σ
   obtain ⟨Cp, cp, hCp, hPb⟩ := Ctl.sum h1' (range K) fun j _ => ctl_stepW (V := V) h1' (σ (Fin.last K)) j
@@ -113,7 +115,8 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   obtain ⟨Ks, HK⟩ := Hs s
   refine ⟨|Ks| + ((2 * (1 + Cp)) ^ 6) ^ s, fun κ hκ0 hκ1 F hm hq n hν hsz => ?_⟩
   have htest := fun n => observe_test (U := U) a hA (hm n) (hq n)
-  obtain ⟨ch, g, hσ, hgK, hdown, hG⟩ := hch (fun n => (htest n).meas) (fun n => (htest n).reads) fun n => (htest n).growth
+  obtain ⟨ch, g, hσ, hgK, hdown, hG⟩ := hch (fun n => (htest n).meas) (fun n => (htest n).reads)
+    fun n => (htest n).growth
   have hν0 : (0 : ℝ) < minDim n.val := by linarith
   refine rate_of_large hν0 (by positivity) fun hl => ?_
   let i : Region U K ⊤ := ⟨n, fun _ _ _ _ => le_top⟩

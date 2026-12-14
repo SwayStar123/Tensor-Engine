@@ -23,7 +23,8 @@ lemma StepErr_inactive {x : Sample U K R k} {g : Row (k+1) → ℝ} (hr : Reads 
   unfold StepErr Qn smoothed
   rw [kernel_inactive hr hc, kernel_inactive hr hc, sub_self]
 
-/-- One step of the sample: the change of the average of the population kernels is the local error plus the kernel error. -/
+/-- One step of the sample: the change of the average of the population kernels is the local error plus the kernel
+error. -/
 lemma emp_step {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} {g' : Row k → ℝ} (hg : g' = Qn U y.i.val k g) :
     emp y a g - emp y.prev a g' = localErr a t y g + StepErr a t y.prev g := by
   subst hg

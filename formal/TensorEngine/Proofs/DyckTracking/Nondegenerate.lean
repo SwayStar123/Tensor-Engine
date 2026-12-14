@@ -1,4 +1,5 @@
-/- A common strictly positive density minorant gives uniform floors for positive tests on a bounded Gaussian transition. -/
+/- A common strictly positive density minorant gives uniform floors for positive tests on a bounded Gaussian transition.
+-/
 import TensorEngine.Proofs.DyckTracking.Regular
 
 open MeasureTheory ProbabilityTheory Real Filter

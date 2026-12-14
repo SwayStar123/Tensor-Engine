@@ -1,4 +1,5 @@
-/- P483 §14.1: the induction record on the fitted parameters of every prefix, with relative errors ε(refocusSum + floorScale). -/
+/- P483 §14.1: the induction record on the fitted parameters of every prefix, with relative errors ε(refocusSum +
+floorScale). -/
 import TensorEngine.Proofs.DyckTracking.Feature
 
 open Finset Real
@@ -40,6 +41,7 @@ lemma Record.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {ε ρ : ℝ} {tt :
   | 0, _, _, _ => trivial
   | k+1, x, hj, hr => by
     obtain ⟨hB, hc⟩ := hj k (Nat.lt_succ_self k)
-    exact ⟨by rw [← hB, ← hc]; exact hr.1, Record.congr x.prev (fun j hj' => hj j (hj'.trans (Nat.lt_succ_self k))) hr.2⟩
+    exact ⟨by rw [← hB, ← hc]; exact hr.1, Record.congr x.prev (fun j hj' => hj j (hj'.trans (Nat.lt_succ_self k)))
+      hr.2⟩
 
 end TensorEngine.DyckTracking

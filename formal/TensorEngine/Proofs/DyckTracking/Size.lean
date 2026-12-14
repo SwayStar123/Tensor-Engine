@@ -20,7 +20,7 @@ def refocusMass (k : ℕ) (n : PosProfile C) : ℝ :=
 def pivotFloor (k : ℕ) (n : PosProfile C) : ℝ :=
   (insert 1 (((range k).filter fun j => 0 < pivot U n j).image (pivot U n))).min' (insert_nonempty _ _)
 
-/-- The size `ρ`; the sum over trees and the cap at one agree with P483's `Λ/π` up to program-dependent polynomial factors. -/
+/-- Refocus mass (sum over trees) over the pivot floor (cap at one): P483's `Λ/π` up to polynomial factors. -/
 def size (k : ℕ) (n : PosProfile C) : ℝ := refocusMass U k n / pivotFloor U k n
 
 variable {U} {k j : ℕ} {n : PosProfile C}

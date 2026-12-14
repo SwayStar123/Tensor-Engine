@@ -12,7 +12,8 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M} {E : FitData U p}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M} {E : FitData U
+  p}
 
 /-- The chain of the extra test of the prefix `K`. -/
 abbrev lastPkg (ch : Chains E K R) : FitData.ChainPkg U p E.ρ E.cls K := ch.pkg K (Nat.lt_succ_self K)
@@ -31,7 +32,8 @@ lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ �
   have hm : 0 < E.B j * E.ρ n ^ E.c j := by positivity
   have hA := b.g_nonneg (Fin.last 4)
   have := lipRaw_nonneg (A := b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (by positivity) (hV j)
-    (a := E.B j * E.ρ n ^ E.c j + 1) (S := E.B j * E.ρ n ^ E.c j + 1) (by linarith) (by linarith) (inv_pos.mpr (by positivity) : 0 < (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹)
+    (a := E.B j * E.ρ n ^ E.c j + 1) (S := E.B j * E.ρ n ^ E.c j + 1) (by linarith) (by linarith)
+      (inv_pos.mpr (by positivity) : 0 < (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹)
     (b.r (Fin.last 4) (j + 1))
   exact mul_nonneg this (by positivity)
 
@@ -57,7 +59,8 @@ lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBou
 variable {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {Ens : ℕ → Finset (ℕ × ℝ)}
 
 /-- The kernel errors of the prefixes of a good sample are at most `ε ν^(1/16)` times the step coefficients. -/
-lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
+lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j,
+    0 < E.B j)
     (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
     {g : ∀ j, Row j → ℝ}
@@ -75,12 +78,14 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     have hW := stepW_nonneg h1 hB hV (lastPkg ch).toPkgBounds i.val k
     by_cases hcl : U.skeleton.outputClass k = E.cls
     · have hD := cap K (Nat.lt_succ_self K) (Fin.last 4) k (initCol e) hc.2.1.1
-      have hg : Test U (U.skeleton.outputClass k) ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last 4))
+      have hg : Test U (U.skeleton.outputClass k) ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last
+        4))
           ((lastPkg ch).r (Fin.last 4) (k + 1)) (g (k + 1)) := by
         rw [hcl]
         exact hT k hkK
       have := stepErr_le h hkK (htt k hkK) (y := (⟨i, e⟩ : Sample U K R (k+1)).prev) (hB k) S.rho.2 S.rho.1
-        S.eps_nonneg hr.1 hc.2.1.2.1 (S.lev k hkK).1 (mul_nonneg ((lastPkg ch).g_nonneg _) (pow_nonneg (zero_le_one.trans S.rho.1) _)) hg (hd k) (hV k) (hv k hkK) hD
+        S.eps_nonneg hr.1 hc.2.1.2.1 (S.lev k hkK).1 (mul_nonneg ((lastPkg ch).g_nonneg _)
+          (pow_nonneg (zero_le_one.trans S.rho.1) _)) hg (hd k) (hV k) (hv k hkK) hD
       rw [hcl] at this
       refine this.trans (le_of_eq ?_)
       unfold stepW

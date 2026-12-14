@@ -1,5 +1,7 @@
 /- Real arithmetic of the induction step: monotone constants, ratio and scale errors, and the budget polynomial. -/
-import TensorEngine.Proofs.DyckTracking.FitRecord
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open MeasureTheory Finset Real
 
@@ -7,9 +9,9 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
-open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
+open BorelFeedback Programs.Measurable
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {k : ℕ}
 
 /-- A constant times a power of the size is monotone in the constant and the exponent. -/
 lemma mono_pow {ρ b B : ℝ} {a c : ℕ} (hρ : 1 ≤ ρ) (hb : 0 ≤ b) (hB : b ≤ B) (hc : a ≤ c) :
@@ -44,6 +46,7 @@ lemma integral_le_moment {μ : Measure (Row k)} (hμ : PolyMoments μ) {f : Row 
   rw [← integral_const_mul]
   exact integral_mono_of_nonneg (ae_of_all _ hf0) ((hμ q).const_mul A) (ae_of_all _ hf)
 
+/-- A moment bound with constant `B` and exponent `c` absorbs one with `b`, `c'` and an added 1. -/
 lemma moment_bound {a b B : ℝ} {c c' : ℕ} (ha : 1 ≤ a) (hb : 0 ≤ b) (hB : b + 1 ≤ B) (hc : c' ≤ c) :
     b * a ^ c' + 1 / 2 ≤ B * a ^ c := by
   have h1 : 1 ≤ a ^ c := one_le_pow₀ ha
@@ -54,7 +57,8 @@ lemma moment_bound {a b B : ℝ} {c c' : ℕ} (ha : 1 ≤ a) (hb : 0 ≤ b) (hB 
 /-- The fitted scale, from the closeness of its square to the pivot. -/
 lemma scale_fields {a Q E Pk s B Bp ε : ℝ} {c cp : ℕ} (hρ : 1 ≤ a) (hs0 : 0 ≤ s) (hsc : s ^ 2 = E)
     (hP0 : 0 ≤ Pk) (hEq : |E - Pk| ≤ Q) (hQ0 : 0 ≤ Q) (hsm : a * Q ≤ 1 / 2) (hQB : Q ≤ B * a ^ c * ε)
-    (hone : 0 < Pk → 1 ≤ a * Pk) (hdead : Pk = 0 → s = 0) (hPk : Pk ≤ Bp * a ^ cp) (hBp0 : 0 ≤ Bp) (hBp : Bp + 2 ≤ B) (hcp : cp ≤ c)
+    (hone : 0 < Pk → 1 ≤ a * Pk) (hdead : Pk = 0 → s = 0) (hPk : Pk ≤ Bp * a ^ cp) (hBp0 : 0 ≤ Bp) (hBp : Bp + 2 ≤ B)
+      (hcp : cp ≤ c)
     (hc1 : 1 ≤ c) :
     |s ^ 2 - Pk| ≤ B * a ^ c * ε ∧ (0 < s ↔ 0 < Pk) ∧ s ≤ B * a ^ c ∧ (0 < s → (B * a ^ c)⁻¹ ≤ s) := by
   have hQh : Q ≤ 1 / 2 := by nlinarith

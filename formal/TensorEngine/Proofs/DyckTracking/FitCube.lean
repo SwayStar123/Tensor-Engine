@@ -1,7 +1,6 @@
 /- The slope and scale cubes of the fitted chain (P484 §10, P483 §14): the centre is the population chain, and the
    empirical slope and scale of a record sample sit at a cube parameter close to the centre. -/
 import TensorEngine.Proofs.DyckTracking.Avoid
-import TensorEngine.Proofs.DyckTracking.ChainLaw
 import TensorEngine.Proofs.DyckTracking.FitClose
 import TensorEngine.Proofs.DyckTracking.FitStep
 import TensorEngine.Proofs.DyckTracking.Record
@@ -139,7 +138,8 @@ lemma mean_ctl (H : Population U id D.ρ K) (h1 : ∀ n, 1 ≤ D.ρ n) (hB : ∀
   have e2 : D.ρ n ^ D.c j ≤ D.ρ n ^ max cs (D.c j) := pow_le_pow_right₀ hρ (le_max_right _ _)
   by_cases hp : 0 < pivot U n j
   · simp only [lc, lr, hp, ite_true]
-    have hrad : D.rad j n ≤ D.B j * D.ρ n ^ max cs (D.c j) * (U.refocusSum n j (D.tt j) + profFloor n (U.skeleton.outputClass j)) := by
+    have hrad : D.rad j n ≤ D.B j * D.ρ n ^ max cs (D.c j) * (U.refocusSum n j (D.tt j)
+      + profFloor n (U.skeleton.outputClass j)) := by
       unfold rad
       gcongr
       exact hB j
@@ -229,7 +229,8 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     (hdead : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0)
     (hd1 : ε / 2 ≤ d) (hd2 : D.B k * D.ρ y.i.val ^ D.c k * ε * D.ρ y.i.val ≤ d) :
     ∃ a b : ℝ, |a - 1 / 2| ≤ d ∧ |b - 1 / 2| ≤ d ∧
-      (∀ u, feature U k (D.tt k) u * (D.lc k y.i.val + D.lr k y.i.val * a) = slopeHat y (D.tt k) * feature U k (D.tt k) u) ∧
+      (∀ u, feature U k (D.tt k) u * (D.lc k y.i.val + D.lr k y.i.val * a) = slopeHat y (D.tt k) * feature U k (D.tt k)
+        u) ∧
       scaleLo U k y.i.val + scaleLen U k y.i.val * b = scaleHat y := by
   have hd0 : 0 ≤ d := hd1.trans' (by positivity)
   rcases live_or_dead h hk y.i.val with hp | hz
@@ -243,7 +244,8 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     have hlr : D.lr k y.i.val = 2 * D.rad k y.i.val := by simp only [lr, hp, ite_true]
     have hlc : D.lc k y.i.val = slope U k (D.tt k) y.i.val - D.rad k y.i.val := by simp only [lc, hp, ite_true]
     have hq := sqrt_pos.mpr hp
-    refine ⟨(slopeHat y (D.tt k) - D.lc k y.i.val) / D.lr k y.i.val, (scaleHat y - √(pivot U y.i.val k) / 2) / √(pivot U y.i.val k),
+    refine ⟨(slopeHat y (D.tt k) - D.lc k y.i.val) / D.lr k y.i.val, (scaleHat y - √(pivot U y.i.val k) / 2)
+      / √(pivot U y.i.val k),
       ?_, ?_, fun u => ?_, ?_⟩
     · have e : (slopeHat y (D.tt k) - D.lc k y.i.val) / D.lr k y.i.val - 1 / 2 =
           (slopeHat y (D.tt k) - slope U k (D.tt k) y.i.val) / (2 * D.rad k y.i.val) := by

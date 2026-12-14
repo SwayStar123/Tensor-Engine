@@ -1,4 +1,5 @@
-/- P484 (49)-(50): the leverage gap of a chain at a sample with a step record, from the record and one empirical energy. -/
+/- P484 (49)-(50): the leverage gap of a chain at a sample with a step record, from the record and one empirical energy.
+-/
 import TensorEngine.Proofs.DyckTracking.Good
 
 open Finset Real
@@ -13,7 +14,8 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p q : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- At a dead step the fitted scale and shift vanish, so the fitted law and the common law agree. -/
-lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ} (hr : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) f))
+lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ} (hr : Reads U (U.skeleton.outputClass k)
+    (smoothed U t (slopeHat y t) (scaleHat y) f))
     (h0 : scaleHat y = 0) (h1 : slopeHat y t = 0) : predict y t f = common y t f := by
   rw [predict, common, empirical_focus _ _ hr]
   congr 1
@@ -96,7 +98,8 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   have hrd : Reads U (U.skeleton.outputClass n') fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z := by
     have := (ch.pkg m hm).reads a i.val (n'+1) hn' (base p) z hz
     rwa [hcl] at this
-  exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K) (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
+  exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K)
+    (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
     ((ch.pkg m hm).fam a i.val (n'+1) hn') hz hrd (hd n') (hV n') (hv n' hn'K) hD
 
 end TensorEngine.DyckTracking
