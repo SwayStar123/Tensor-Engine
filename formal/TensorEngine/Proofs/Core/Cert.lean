@@ -97,7 +97,7 @@ def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GO
   | .error _ => Named c rs (nonLazyPremise g)
   | .ok ls => ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
     ∀ l ∈ ls, ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧
-      ((alts = [] ∧ l.own = [] ∧ noChange c rs j g l = .ok ()) ∨
+      ((alts = [] ∧ l.own = [] ∧ (l.reruns.any (·.dropped) ∨ noChange c rs j g l = .ok ())) ∨
         ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
 
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
@@ -299,16 +299,16 @@ private theorem complete_choice {c : Cert} {g : GOp} {why : Option Rejection}
         exact hmem
 
 private theorem loop_noChange {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} :
-    ∀ ls : List Lazy, (forIn ls PUnit.unit fun l _ => if l.own = [] then
+    ∀ ls : List Lazy, (forIn ls PUnit.unit fun l _ => if (l.own.isEmpty && !l.reruns.any (·.dropped)) = true then
           match noChange c rs j g l with
           | Except.error err => Except.error err
           | Except.ok _ => (pure (ForInStep.yield PUnit.unit) : Checked (ForInStep PUnit))
         else pure (ForInStep.yield PUnit.unit)) = .ok v →
-      ∀ l ∈ ls, l.own = [] → noChange c rs j g l = .ok ()
+      ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok ()
   | [] => fun _ l hl => absurd hl List.not_mem_nil
   | a :: ls => fun h l hl ho => by
     simp only [List.forIn_cons] at h
-    by_cases ha : a.own = []
+    by_cases ha : (a.own.isEmpty && !a.reruns.any (·.dropped)) = true
     · simp only [ha, ite_true] at h
       cases hn : noChange c rs j g a with
       | error e => simp [hn, bind, Except.bind] at h
@@ -322,10 +322,11 @@ private theorem loop_noChange {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} 
       · exact absurd ho ha
       · exact loop_noChange ls h l hl ho
 
-/-- Every `Lazy` the op yields is checked: each with no own change has no change at all. -/
+/-- Every `Lazy` the op yields is checked: each with no own change and no dropped part has no change at all. -/
 private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {ls : List Lazy}
     (h : lazyOf c rs (exacts c) j g = .ok ls) :
-    failedHere c g = false ∧ ∀ l ∈ ls, l.own = [] → noChange c rs j g l = .ok () := by
+    failedHere c g = false ∧
+      ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok () := by
   cases hf : failedHere c g with
   | true => simp [lazyOf, hf, throw, bind, Except.bind] at h
   | false =>
@@ -333,7 +334,7 @@ private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {
     cases hd : lazyData c rs (exacts c) j g with
     | error => simp [lazyOf, hf, hd, bind, Except.bind] at h
     | ok data =>
-      simp only [lazyOf, hf, hd, bind, Except.bind, Bool.false_eq_true, ite_false, List.isEmpty_iff] at h
+      simp only [lazyOf, hf, hd, bind, Except.bind, Bool.false_eq_true, ite_false] at h
       split at h
       · cases h
       · rename_i heq
@@ -375,7 +376,9 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
     by_cases empty : alts = []
     · subst alts
       have ho := empty_own ha
-      exact Or.inl ⟨rfl, ho, hc l hl ho⟩
+      by_cases hd : l.reruns.any (·.dropped) = true
+      · exact Or.inl ⟨rfl, ho, Or.inl hd⟩
+      · exact Or.inl ⟨rfl, ho, Or.inr (hc l hl (by simp [ho, hd]))⟩
     · exact Or.inr (choose empty)
 
 private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}

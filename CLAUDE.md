@@ -180,6 +180,7 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
   files whose recorded reads and module-level imports intersect the diff, plus
   `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included); `tests` means all of it.
+  It passes when every failing node also fails on master (`tools/land.py` excepts and reports master's own).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

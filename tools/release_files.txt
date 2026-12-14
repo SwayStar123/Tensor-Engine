@@ -460,6 +460,7 @@ formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Box.lean
+formal/TensorEngine/Core/Carries.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
@@ -478,6 +479,8 @@ formal/TensorEngine/Core/Lazy.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
+formal/TensorEngine/Core/Mehler.lean
+formal/TensorEngine/Core/MehlerApi.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Nest.lean
@@ -1501,6 +1504,7 @@ formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Box.lean
+formal/TensorEngine/Proofs/Core/Carries.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
@@ -1519,6 +1523,7 @@ formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
+formal/TensorEngine/Proofs/Core/Mehler.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean

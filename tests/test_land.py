@@ -1,4 +1,4 @@
-"""tools/land.py lands a branch only on green tests and only while master has not moved."""
+"""tools/land.py lands a branch only when every failing node also fails on master, and only while master has not moved."""
 import os
 import subprocess
 import sys
@@ -86,6 +86,60 @@ def test_red_pushes_nothing(project, tmp_path):
     done = land(clone, tmp_path)
     assert done.returncode != 0
     assert "1 failed" in done.stdout
+    assert git(bare, "rev-parse", "master") == before
+
+
+def test_master_s_own_failures_are_excepted_and_its_result_reused(project, tmp_path):
+    bare, clone = project
+    write(clone, {"tests/test_fake.py": FAILING})
+    git(clone, "push", "origin", "HEAD:master")
+    branch(clone, {"a.txt": "a"})
+    first = land(clone, tmp_path, "--dry-run")
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "excepted (fails on master" in first.stdout and "tests/test_fake.py::test_fake" in first.stdout
+    again = land(clone, tmp_path, "--dry-run")
+    assert again.returncode == 0 and "result for these files is cached" in again.stdout, again.stdout + again.stderr
+    done = land(clone, tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert git(bare, "show", "master:a.txt") == "a"
+
+
+def test_a_failure_master_does_not_share_is_red_beside_excepted_ones(project, tmp_path):
+    bare, clone = project
+    write(clone, {"tests/test_fake.py": FAILING})
+    git(clone, "push", "origin", "HEAD:master")
+    before = git(bare, "rev-parse", "master")
+    branch(clone, {"tests/test_fake.py": FAILING + "\n\ndef test_new():\n    assert False\n"})
+    done = land(clone, tmp_path)
+    assert done.returncode != 0
+    assert "not on master: tests/test_fake.py::test_new" in done.stdout
+    assert "excepted (fails on master" in done.stdout
+    assert git(bare, "rev-parse", "master") == before
+
+
+def test_ids_differing_after_a_dash_are_distinct_nodes(project, tmp_path):
+    bare, clone = project
+    cases = "import pytest\n\n@pytest.mark.parametrize('case', [{}])\ndef test_p(case):\n    assert False\n"
+    write(clone, {"tests/test_fake.py": cases.format("'a - b'")})
+    git(clone, "push", "origin", "HEAD:master")
+    before = git(bare, "rev-parse", "master")
+    branch(clone, {"tests/test_fake.py": cases.format("'a - b', 'a - c'")})
+    done = land(clone, tmp_path)
+    assert done.returncode != 0
+    assert "not on master: tests/test_fake.py::test_p[a - c]" in done.stdout
+    assert git(bare, "rev-parse", "master") == before
+
+
+def test_a_run_crashed_workers_left_unfinished_does_not_land_on_excepted_crashes(project, tmp_path):
+    bare, clone = project
+    crashes = "".join(f"def test_crash{n}():\n    import os\n    os._exit(1)\n\n" for n in range(6))
+    write(clone, {"tests/test_fake.py": crashes + "def test_z():\n    assert True\n"})
+    git(clone, "push", "origin", "HEAD:master")
+    before = git(bare, "rev-parse", "master")
+    branch(clone, {"tests/test_fake.py": crashes + "def test_z():\n    assert False\n"})
+    done = land(clone, tmp_path)
+    assert done.returncode != 0
+    assert "did not finish" in done.stderr and "nodes unreported" in done.stderr
     assert git(bare, "rev-parse", "master") == before
 
 

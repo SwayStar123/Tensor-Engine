@@ -19,6 +19,15 @@ b2 or b1² >= b2: 165 grid cases, no mismatch); its refusal reads (e) on AdEMAMi
 on a one-entry gradient (stated in the message); accepted, their O(1) stays `FACTORED_SECOND_MOMENT` /
 `BLOCK_SECOND_MOMENT`'s. On one clock `adam_clock_bound` (d) covers b2 < b1 with (1 - b1)² < 1 - b2, so the run-length
 premise is gone. Release rules unchanged.
+## 2026-12-14 — Sinkhorn's small-sigma moments do not reduce to interval evaluation of the executed map
+
+A Cauchy-estimate route (Taylor part exact, tail from M = sup |B| on a complex polydisc) would replace P474's majorant
+only with a certified M. Complex interval (acb) evaluation of the executed n = 4 map diverges for T >= 5 at every
+R in [0.05, 0.65] and every eps in {0, 1e-6, 1e-3}; the sub-box half-width keeping it finite shrinks ~10^(-0.65 T)
+(1e-13 at T = 20), so subdivision is out, and a mean-value form fails the same way. The true sup is ~0.6 up to
+R = 0.65 (sampled), so the blow-up is the wrapping of the normalisers' sums, not the map. Even an ideal M reaches only
+sigma ~ 0.05 at 1e-4, P474's range. Sinkhorn moments leave the per-op module only through a contraction-aware complex
+majorant (new theory), not through the generic evaluator. Probe scripts were scratch (not kept).
 
 ## 2026-12-13 — A row-count reading of the readout's sign gain waits on Linear's population part
 
