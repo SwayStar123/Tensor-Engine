@@ -5,7 +5,7 @@ import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
-import TensorEngine.Proofs.Core.Mehler
+import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.Orthogonal
@@ -434,6 +434,12 @@ namespace TensorEngine.Core.Mehler
 #print axioms TensorEngine.Core.Mehler.sound
 
 end TensorEngine.Core.Mehler
+
+namespace TensorEngine.Core.HermiteGauss
+
+#print axioms correlation_mem_enclosure
+
+end TensorEngine.Core.HermiteGauss
 
 namespace TensorEngine.Core.Moment
 
