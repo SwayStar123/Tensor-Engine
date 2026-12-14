@@ -78,7 +78,7 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}
     (hε : ∀ j < K, E.B j * E.ρ i.val ^ E.c j * ε ≤ 1 / (2 * E.ρ i.val))
     (hς : ∀ j < K, 2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
-    (Dg : ℕ → Fin 5 → ℕ → ℝ) {m : ℕ} (hm : m < K) (a : Fin 5) {n' : ℕ} (hn' : n' < m)
+    (Dg : ℕ → Fin 5 → ℕ → ℝ) {m : ℕ} (hm : m < K + 1) (a : Fin 5) {n' : ℕ} (hn' : n' < m)
     (hcl : testClass U E.cls m a = U.skeleton.outputClass n')
     {e : StageSeed i n'}
     (hD : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
@@ -92,7 +92,7 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
         (E.B n' * E.ρ i.val ^ E.c n') ((E.B n' * E.ρ i.val ^ E.c n')⁻¹ / 2) ((ch.pkg m hm).r a (n'+1)) *
         (E.B n' * E.ρ i.val ^ E.c n') * Dg m a n' *
         (2 * E.ρ i.val * √(E.B n' * E.ρ i.val ^ E.c n') / √(width i (U.skeleton.outputClass n'))) := by
-  have hn'K : n' < K := hn'.trans hm
+  have hn'K : n' < K := hn'.trans_le (Nat.lt_succ_iff.mp hm)
   have hrd : Reads U (U.skeleton.outputClass n') fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z := by
     have := (ch.pkg m hm).reads a i.val (n'+1) hn' (base p) z hz
     rwa [hcl] at this

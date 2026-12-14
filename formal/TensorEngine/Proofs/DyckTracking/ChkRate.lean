@@ -201,7 +201,7 @@ def floorThr (c : C) (i : Region U K R) (η : ℝ) (mL : ℕ) (m : ℕ) (a : Fin
 /-- The leverage-gap bound of `gap_of_record` for test `a` of step `m` at step `j` at the energy bound `T`, zero off the
 class read. -/
 def gapErr (ch : Chains E K R) (i : Region U K R) (V : ℕ → ℝ) (T : ℝ) (m : ℕ) (a : Fin 5) (j : ℕ) : ℝ :=
-  if hm : m < K ∧ j < m ∧ testClass U E.cls m a = U.skeleton.outputClass j then
+  if hm : m < K + 1 ∧ j < m ∧ testClass U E.cls m a = U.skeleton.outputClass j then
     lipRaw ((ch.pkg m hm.1).Bg a * E.ρ i.val ^ (ch.pkg m hm.1).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
       (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm.1).r a (j + 1)) *
       (E.B j * E.ρ i.val ^ E.c j) * T *
@@ -210,8 +210,8 @@ def gapErr (ch : Chains E K R) (i : Region U K R) (V : ℕ → ℝ) (T : ℝ) (m
 
 /-- The energy checks of step `k`: the degrees of the local floors at `T`, and the gap degrees times `m₁` at `T`. -/
 def energyChecks (ch : Chains E K R) (d : ℕ → ℕ) (s' m₁ : ℕ) (T : ℝ) (k : ℕ) : Finset (ℕ × ℝ) :=
-  (univ : Finset (Fin K × Fin 5)).image (fun ma : Fin K × Fin 5 => ((4 * s' + 4) * d k * (ch.pkg ma.1 ma.1.2).r ma.2 (k + 1), T)) ∪
-    univ.image (fun ma : Fin K × Fin 5 => (d k * ((ch.pkg ma.1 ma.1.2).r ma.2 (k + 1) + 1) * m₁, T))
+  (univ : Finset (Fin (K + 1) × Fin 5)).image (fun ma : Fin (K + 1) × Fin 5 => ((4 * s' + 4) * d k * (ch.pkg ma.1 ma.1.2).r ma.2 (k + 1), T)) ∪
+    univ.image (fun ma : Fin (K + 1) × Fin 5 => (d k * ((ch.pkg ma.1 ma.1.2).r ma.2 (k + 1) + 1) * m₁, T))
 
 /-- Finitely many controlled constants have a controlled sum. -/
 lemma Ctl.sum {ι κ : Type} {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) (s : Finset κ) {f : κ → ι → ℝ}
@@ -229,18 +229,18 @@ lemma lipRaw_inv {a : ℝ} (ha : a ≠ 0) (A V S : ℝ) (q : ℕ) :
 
 /-- The polynomial in the size bounding the smallness and leverage constants of a step. -/
 def stepPoly (ch : Chains E K R) (k : Fin K) (n : PosProfile C) : ℝ :=
-  (ch.pkg k k.2).Bsm * E.ρ n ^ (ch.pkg k k.2).csm + 2 * E.ρ n * (E.B k * E.ρ n ^ E.c k) +
+  (ch.pkg k (Nat.lt_succ_of_lt k.2)).Bsm * E.ρ n ^ (ch.pkg k (Nat.lt_succ_of_lt k.2)).csm + 2 * E.ρ n * (E.B k * E.ρ n ^ E.c k) +
     4 * E.ρ n * √(E.B k * E.ρ n ^ E.c k)
 
 /-- The polynomial in the size bounding `2 K` times the leverage-gap coefficient of test `a` of step `m` at step `j`. -/
-def gapPoly (ch : Chains E K R) (V : ℕ → ℝ) (m : Fin K) (a : Fin 5) (j : ℕ) (n : PosProfile C) : ℝ :=
+def gapPoly (ch : Chains E K R) (V : ℕ → ℝ) (m : Fin (K + 1)) (a : Fin 5) (j : ℕ) (n : PosProfile C) : ℝ :=
   2 * K * (lipRaw ((ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a) (E.B j * E.ρ n ^ E.c j) (V j)
     (E.B j * E.ρ n ^ E.c j) ((E.B j * E.ρ n ^ E.c j)⁻¹ / 2) ((ch.pkg m m.2).r a (j + 1)) * (E.B j * E.ρ n ^ E.c j) *
     (2 * E.ρ n * √(E.B j * E.ρ n ^ E.c j)))
 
 /-- The sum of the step and gap polynomials. -/
 def polyBound (ch : Chains E K R) (V : ℕ → ℝ) (n : PosProfile C) : ℝ :=
-  ∑ k : Fin K, stepPoly ch k n + ∑ m : Fin K, ∑ a : Fin 5, ∑ j ∈ range m, gapPoly ch V m a j n
+  ∑ k : Fin K, stepPoly ch k n + ∑ m : Fin (K + 1), ∑ a : Fin 5, ∑ j ∈ range m, gapPoly ch V m a j n
 
 variable (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
 include h1 hB
@@ -248,11 +248,11 @@ include h1 hB
 lemma stepPoly_nonneg (ch : Chains E K R) (k : Fin K) (n : PosProfile C) : 0 ≤ stepPoly ch k n := by
   have := h1 n
   have := hB k
-  have := (ch.pkg k k.2).sm_nonneg
+  have := (ch.pkg k (Nat.lt_succ_of_lt k.2)).sm_nonneg
   unfold stepPoly
   positivity
 
-lemma gapPoly_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (m : Fin K) (a : Fin 5) (j : ℕ)
+lemma gapPoly_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (m : Fin (K + 1)) (a : Fin 5) (j : ℕ)
     (n : PosProfile C) : 0 ≤ gapPoly ch V m a j n := by
   have hρ := h1 n
   have hBj := hB j
@@ -274,14 +274,14 @@ lemma stepPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) 
     gapPoly_nonneg h1 hB hV ch m a j n))
   exact single_le_sum (f := fun k : Fin K => stepPoly ch k n) (fun k _ => stepPoly_nonneg h1 hB ch k n) (mem_univ k)
 
-lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (m : Fin K) (a : Fin 5) {j : ℕ} (hj : j < m)
+lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (m : Fin (K + 1)) (a : Fin 5) {j : ℕ} (hj : j < m)
     (n : PosProfile C) : gapPoly ch V m a j n ≤ polyBound ch V n := by
   refine le_trans ?_ (le_add_of_nonneg_left (sum_nonneg fun k _ => stepPoly_nonneg h1 hB ch k n))
   have h3 := single_le_sum (f := fun j => gapPoly ch V m a j n) (fun j _ => gapPoly_nonneg h1 hB hV ch m a j n)
     (mem_range.mpr hj)
   have h2 := single_le_sum (f := fun a => ∑ j ∈ range m, gapPoly ch V m a j n)
     (fun a _ => sum_nonneg fun j _ => gapPoly_nonneg h1 hB hV ch m a j n) (mem_univ a)
-  have h1' := single_le_sum (f := fun m : Fin K => ∑ a : Fin 5, ∑ j ∈ range m, gapPoly ch V m a j n)
+  have h1' := single_le_sum (f := fun m : Fin (K + 1) => ∑ a : Fin 5, ∑ j ∈ range m, gapPoly ch V m a j n)
     (fun m _ => sum_nonneg fun a _ => sum_nonneg fun j _ => gapPoly_nonneg h1 hB hV ch m a j n) (mem_univ m)
   exact h3.trans (h2.trans h1')
 
@@ -321,8 +321,11 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M} {E : FitData U p}
 
-lemma sum_le_of_term {m K : ℕ} (hmK : m ≤ K) (hK : 0 < K) {x : ℕ → ℝ} {b : ℝ} (hb : 0 ≤ b)
+lemma sum_le_of_term {m K : ℕ} (hmK : m ≤ K) {x : ℕ → ℝ} {b : ℝ} (hb : 0 ≤ b)
     (h : ∀ j ∈ range m, x j ≤ b / K) : ∑ j ∈ range m, x j ≤ b := by
+  rcases Nat.eq_zero_or_pos m with rfl | hm0
+  · simpa using hb
+  have hK : 0 < K := hm0.trans_le hmK
   refine (sum_le_sum h).trans ?_
   rw [sum_const, card_range, nsmul_eq_mul]
   have hK' : (0 : ℝ) < K := by exact_mod_cast hK
@@ -346,7 +349,7 @@ lemma gapErr_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ 
 
 /-- On the class read, the floor and the gap bound sum to a coefficient over `√width`. -/
 lemma floorThr_add_gapErr {ch : Chains E K R} {i : Region U K R} {η T : ℝ} {mL m j : ℕ} {a : Fin 5} {V : ℕ → ℝ}
-    (hm : m < K) (hj : j < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass j) :
+    (hm : m < K + 1) (hj : j < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass j) :
     floorThr E.cls i η mL m a j + gapErr ch i V T m a j =
       (η * √(mL : ℝ) + lipRaw ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
         (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm).r a (j + 1)) *
@@ -367,12 +370,12 @@ lemma edgeRatio_mul_div_sqrt (i : Region U K R) (m : ℕ) (c : ℝ) :
 /-- On the class read, the floor and gap bound at `ν^(1/16)` sum to a coefficient at most `ν^(1/8) / K` over `√width`. -/
 lemma floor_gap_coef (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R)
     (i : Region U K R) {mL : ℕ} (hν : 1 ≤ (least i : ℝ)) (hP : polyBound ch V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
-    (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) {m j : ℕ} (hm : m < K) (hj : j < m) {a : Fin 5}
+    (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) {m j : ℕ} (hm : m < K + 1) (hj : j < m) {a : Fin 5}
     (hcl : testClass U E.cls m a = U.skeleton.outputClass j) :
     ∃ c : ℝ, 0 ≤ c ∧ c ≤ (least i : ℝ) ^ (1 / 8 : ℝ) / K ∧
       floorThr E.cls i (1 / (2 * K + 2)) mL m a j + gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)) m a j =
         c / √(width i (U.skeleton.outputClass j)) := by
-  have hK : 0 < K := hj.trans hm |>.trans_le' (Nat.zero_le _)
+  have hK : 0 < K := (Nat.zero_le j).trans_lt (hj.trans_le (Nat.lt_succ_iff.mp hm))
   have hK' : (0 : ℝ) < K := by exact_mod_cast hK
   have hρ := h1 i.val
   have hBj := hB j
@@ -420,7 +423,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
   have hT0 : 0 ≤ ν ^ (1 / 16 : ℝ) := Real.rpow_nonneg hν0.le _
   have hstep (k : ℕ) (hk : k < K) : stepPoly ch ⟨k, hk⟩ i.val ≤ ν ^ (1 / 16 : ℝ) :=
     (stepPoly_le h1 hB hV ch ⟨k, hk⟩ i.val).trans hP
-  have hgap (m : ℕ) (hm : m < K) (a : Fin 5) (j : ℕ) (hj : j < m) : gapPoly ch V ⟨m, hm⟩ a j i.val ≤ ν ^ (1 / 16 : ℝ) :=
+  have hgap (m : ℕ) (hm : m < K + 1) (a : Fin 5) (j : ℕ) (hj : j < m) : gapPoly ch V ⟨m, hm⟩ a j i.val ≤ ν ^ (1 / 16 : ℝ) :=
     (gapPoly_le h1 hB hV ch ⟨m, hm⟩ a hj i.val).trans hP
   have hεν : ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) ≤ 1 := by
     rw [← Real.rpow_add hν0]
@@ -429,18 +432,18 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2 := by
     have hs := hstep k hk
     have hBk := hB k
-    have hsm := (ch.pkg k hk).sm_nonneg
+    have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
     have ha : 0 ≤ E.B k * E.ρ i.val ^ E.c k := by positivity
     have e1 : 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) ≤ ν ^ (1 / 16 : ℝ) := by
       refine le_trans ?_ hs
       unfold stepPoly
-      have : 0 ≤ (ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm := by positivity
+      have : 0 ≤ (ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm := by positivity
       have : 0 ≤ 4 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) := by positivity
       linarith
     have e2 : 4 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) ≤ ν ^ (1 / 16 : ℝ) := by
       refine le_trans ?_ hs
       unfold stepPoly
-      have : 0 ≤ (ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm := by positivity
+      have : 0 ≤ (ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm := by positivity
       have : 0 ≤ 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) := by positivity
       linarith
     constructor
@@ -456,37 +459,38 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
         exact Real.rpow_le_rpow_of_exponent_le hν (by norm_num)
       rw [div_le_iff₀ (Real.sqrt_pos.mpr (width_pos i _))]
       nlinarith
-  have hKpos (m : ℕ) (hm : m < K) : 0 < K := hm.trans_le' (Nat.zero_le _)
-  have hterm (m : ℕ) (hm : m < K) (a : Fin 5) (j : ℕ) (hj : j < m) :
+  have hKpos (m j : ℕ) (hm : m < K + 1) (hj : j < m) : 0 < K :=
+    (Nat.zero_le j).trans_lt (hj.trans_le (Nat.lt_succ_iff.mp hm))
+  have hterm (m : ℕ) (hm : m < K + 1) (a : Fin 5) (j : ℕ) (hj : j < m) :
       floorThr E.cls i (1 / (2 * K + 2)) mL m a j + gapErr ch i V (ν ^ (1 / 16 : ℝ)) m a j ≤ ν ^ (-(3 / 8) : ℝ) / K := by
     by_cases hcl : testClass U E.cls m a = U.skeleton.outputClass j
     · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i hν hP hm1 hm hj hcl
       rw [e]
-      exact coef_div_le (hKpos m hm) hν0 (Nat.cast_le.mpr (minDim_le _ _)) hc0 hc
+      exact coef_div_le (hKpos m j hm hj) hν0 (Nat.cast_le.mpr (minDim_le _ _)) hc0 hc
     · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero]
       exact div_nonneg hε0 (Nat.cast_nonneg _)
   refine ⟨hε0, fun k hk => ?_, fun m a j => ?_, fun m hm => ⟨fun a _ => ?_, ?_⟩, ⟨hρ1, hρ⟩, hlev, ?_⟩
   · have hs := hstep k hk
-    have hsm := (ch.pkg k hk).sm_nonneg
-    have e1 : (ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm ≤ ν ^ (1 / 16 : ℝ) := by
+    have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
+    have e1 : (ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm ≤ ν ^ (1 / 16 : ℝ) := by
       refine le_trans ?_ hs
       unfold stepPoly
       have := hB k
       have : 0 ≤ 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) := by positivity
       have : 0 ≤ 4 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) := by positivity
       linarith
-    calc ν ^ (-(3 / 8) : ℝ) * ((ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm)
+    calc ν ^ (-(3 / 8) : ℝ) * ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm)
         ≤ ν ^ (-(3 / 8) : ℝ) * ν ^ (1 / 16 : ℝ) := mul_le_mul_of_nonneg_left e1 hε0
       _ ≤ 1 := by
         rw [mul_comm]
         exact hεν
   · exact add_nonneg (by unfold floorThr; split_ifs <;> positivity) (gapErr_nonneg h1 hB hV ch i hT0 m a j)
-  · exact sum_le_of_term hm.le (hKpos m hm) hε0 fun j hj => hterm m hm a j (mem_range.mp hj)
+  · exact sum_le_of_term hm hε0 fun j hj => hterm m (Nat.lt_succ_of_le hm) a j (mem_range.mp hj)
   · rw [mul_sum]
-    refine sum_le_of_term hm.le (hKpos m hm) (mul_nonneg hε0 (floor_pos _ _).le) fun j hj => ?_
+    refine sum_le_of_term hm (mul_nonneg hε0 (floor_pos _ _).le) fun j hj => ?_
     have hj' := mem_range.mp hj
     by_cases hcl : testClass U E.cls m 3 = U.skeleton.outputClass j
-    · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i hν hP hm1 hm hj' hcl
+    · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i hν hP hm1 (Nat.lt_succ_of_le hm) hj' hcl
       have hw : width i (U.skeleton.outputClass j) = width i (U.skeleton.inputClass m) := by
         rw [← hcl]
         rfl
@@ -662,7 +666,8 @@ def floorCap (p K s₁ : ℕ) (α : ℝ) (rm : ℕ) : ℝ :=
 
 /-- The constant of the failure rate `failConst / ν^s₁` of the good event. -/
 def failConst (p K s₁ : ℕ) (α : ℝ) (δ rm : ℕ) : ℝ :=
-  recConst K * (K * 10 * momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) + K * 5 * floorCap p K s₁ α rm)
+  recConst K * (((K + 1) * 10 : ℕ) * momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) +
+    ((K + 1) * 5 : ℕ) * floorCap p K s₁ α rm)
 
 end Rates
 
@@ -681,8 +686,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) (hm2 : (least i : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * mL) {α : ℝ} {c δ rm : ℕ}
     (hα : 0 ≤ α) (hδ : 1 ≤ δ)
     (hu : ∀ j < K, E.B j * E.ρ i.val ^ E.c j ≤ α * E.ρ i.val ^ c ∧ V j ≤ α * E.ρ i.val ^ c ∧ d j ≤ δ)
-    (hg : ∀ m : Fin K, ∀ a, (ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a ≤ α * E.ρ i.val ^ c)
-    (hr : ∀ m : Fin K, ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm)
+    (hg : ∀ m : Fin (K + 1), ∀ a, (ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a ≤ α * E.ρ i.val ^ c)
+    (hr : ∀ m : Fin (K + 1), ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm)
     (hsl₁ : E.ρ i.val ^ (2 * c * δ ^ K * K * ((64 * s₁ + 4) * (δ * (rm + 1)))) ≤ (least i : ℝ) ^ s₁)
     (hsl₂ : E.ρ i.val ^ (2 * c * ((4 * (16 * s₁) + 4) * (rm + 1))) ≤ (least i : ℝ) ^ s₁) :
     seedLaw i K (ChkSet i ch (floorThr E.cls i (1 / (2 * K + 2)) mL)
@@ -729,7 +734,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     exact momConst_rate hρ1 hα hδ (fun j hj => ⟨⟨mul_nonneg (hB j).le (pow_nonneg hρ0.le _), (hu j hj).1⟩,
       ⟨hV j, (hu j hj).2.1⟩, ⟨mul_nonneg (hB j).le (pow_nonneg hρ0.le _), (hu j hj).1⟩, hd j, (hu j hj).2.2⟩)
       hk.le hle
-  have hcB : ∀ k < K, ∀ (m : Fin K) (a : Fin 5), floorBound p (16 * s₁) mL (1 / (2 * K + 2))
+  have hcB : ∀ k < K, ∀ (m : Fin (K + 1)) (a : Fin 5), floorBound p (16 * s₁) mL (1 / (2 * K + 2))
       ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a) (E.B k * E.ρ i.val ^ E.c k) (V k)
       (E.B k * E.ρ i.val ^ E.c k) (ν ^ (2 * s₁)) ((ch.pkg m m.2).r a (k + 1)) ≤
       ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁) := by
@@ -768,7 +773,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
       PreSet i (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)))) E k,
       stdPi (Width i.val) {z | snocCol (e, z) ∈ {e : StageSeed i (k + 1) | NoBad ch
         (floorThr E.cls i (1 / (2 * K + 2)) mL) (⟨i, e⟩ : Sample U K R (k + 1))}ᶜ} ≤
-      (K : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
+      ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
     intro k hk e he
     obtain ⟨hc, hEn, hdd⟩ := he
     obtain ⟨hr', hl'⟩ := chk_record h htt S k hk.le e hc
@@ -776,7 +781,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
       (fun _ _ => 1 / (2 * (K : ℝ) + 2)) (fun _ _ => hη) (fun m a hkm hcl => by
         simp only [floorThr, if_pos (And.intro hkm hcl)]) (fun _ _ => ν ^ (2 * s₁))
       (fun m a _ _ => hEn _ (mem_union_left _ (mem_image.mpr ⟨(m, a), mem_univ _, rfl⟩))) hr' hl').trans ?_
-    calc _ ≤ ∑ _m : Fin K, ∑ _a : Fin 5, ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁) :=
+    calc _ ≤ ∑ _m : Fin (K + 1), ∑ _a : Fin 5, ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁) :=
           sum_le_sum fun m _ => sum_le_sum fun a _ => by
             split_ifs
             · exact hcB k hk m a
@@ -787,18 +792,18 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
           ring
   have hβ : ∀ k < K, ∑ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k, ENNReal.ofReal (momConst
       (fun j => E.B j * E.ρ i.val ^ E.c j) V (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 / pr.2) +
-      (K : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) ≤
-      ((K * 10 : ℕ) : ℝ≥0∞) * ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) +
-        (K : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
+      ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) ≤
+      (((K + 1) * 10 : ℕ) : ℝ≥0∞) * ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) +
+        ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
     intro k hk
     refine add_le_add ?_ le_rfl
-    have hcard : (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k).card ≤ K * 10 := by
+    have hcard : (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k).card ≤ (K + 1) * 10 := by
       refine (card_union_le _ _).trans ?_
-      have h4 : ∀ f : Fin K × Fin 5 → ℕ × ℝ, ((univ : Finset (Fin K × Fin 5)).image f).card ≤ K * 5 := fun f =>
+      have h4 : ∀ f : Fin (K + 1) × Fin 5 → ℕ × ℝ, ((univ : Finset (Fin (K + 1) × Fin 5)).image f).card ≤ (K + 1) * 5 := fun f =>
         card_image_le.trans (by simp)
-      have := add_le_add (h4 fun ma : Fin K × Fin 5 => ((4 * (16 * s₁) + 4) * d k *
+      have := add_le_add (h4 fun ma : Fin (K + 1) × Fin 5 => ((4 * (16 * s₁) + 4) * d k *
         (ch.pkg ma.1 ma.1.2).r ma.2 (k + 1), ν ^ (2 * s₁)))
-        (h4 fun ma : Fin K × Fin 5 => (d k * ((ch.pkg ma.1 ma.1.2).r ma.2 (k + 1) + 1) * (32 * s₁), ν ^ (2 * s₁)))
+        (h4 fun ma : Fin (K + 1) × Fin 5 => (d k * ((ch.pkg ma.1 ma.1.2).r ma.2 (k + 1) + 1) * (32 * s₁), ν ^ (2 * s₁)))
       omega
     calc _ ≤ ∑ _pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
           ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) := sum_le_sum (hcE k hk)
@@ -816,8 +821,8 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   have hy : 0 ≤ floorCap p K s₁ α rm / ν ^ s₁ := by
     unfold floorCap
     positivity
-  have e : failConst p K s₁ α δ rm / ν ^ s₁ = recConst K * ((K * 10 : ℕ) * (momCap α δ K ((64 * s₁ + 4) *
-      (δ * (rm + 1))) / ν ^ s₁) + K * (5 * (floorCap p K s₁ α rm / ν ^ s₁))) := by
+  have e : failConst p K s₁ α δ rm / ν ^ s₁ = recConst K * ((((K + 1) * 10 : ℕ) : ℝ) * (momCap α δ K ((64 * s₁ + 4) *
+      (δ * (rm + 1))) / ν ^ s₁) + ((K + 1 : ℕ) : ℝ) * (5 * (floorCap p K s₁ α rm / ν ^ s₁))) := by
     unfold failConst
     push_cast
     ring
@@ -847,31 +852,31 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
     {d : ℕ → ℕ} (ch : Chains E K R) :
     ∃ (α : ℝ) (c δ rm : ℕ), 0 ≤ α ∧ 1 ≤ δ ∧
       (∀ n, (∀ j < K, E.B j * E.ρ n ^ E.c j ≤ α * E.ρ n ^ c ∧ V j ≤ α * E.ρ n ^ c) ∧
-        ∀ m : Fin K, ∀ a, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a ≤ α * E.ρ n ^ c) ∧
-      (∀ j < K, d j ≤ δ) ∧ ∀ m : Fin K, ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm := by
+        ∀ m : Fin (K + 1), ∀ a, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a ≤ α * E.ρ n ^ c) ∧
+      (∀ j < K, d j ≤ δ) ∧ ∀ m : Fin (K + 1), ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
   have hc (j : ℕ) : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
   have hQ : Ctl E.ρ fun n => ∑ j ∈ range K, (E.B j * E.ρ n ^ E.c j + V j) +
-      ∑ m : Fin K, ∑ a : Fin 5, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
+      ∑ m : Fin (K + 1), ∑ a : Fin 5, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
     (Ctl.sum h1 _ fun j _ => (hc j).add h1 (Ctl.const E.ρ (V j))).add h1 (Ctl.sum h1 _ fun m _ => Ctl.sum h1 _ fun a _ =>
       (Ctl.const E.ρ _).mul h1 (hρ.pow h1 _))
   obtain ⟨α, c, hα, hb⟩ := hQ
-  have hg (m : Fin K) (a : Fin 5) (n : PosProfile C) : 0 ≤ (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
+  have hg (m : Fin (K + 1)) (a : Fin 5) (n : PosProfile C) : 0 ≤ (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
     mul_nonneg ((ch.pkg m m.2).g_nonneg a) (pow_nonneg (zero_le_one.trans (h1 n)) _)
   have hj (j : ℕ) (n : PosProfile C) : 0 ≤ E.B j * E.ρ n ^ E.c j + V j :=
     add_nonneg (mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) _)) (hV j)
   have hS1 (n : PosProfile C) : 0 ≤ ∑ j ∈ range K, (E.B j * E.ρ n ^ E.c j + V j) := sum_nonneg fun j _ => hj j n
   have hS2 (n : PosProfile C) :
-      0 ≤ ∑ m : Fin K, ∑ a : Fin 5, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
+      0 ≤ ∑ m : Fin (K + 1), ∑ a : Fin 5, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a :=
     sum_nonneg fun m _ => sum_nonneg fun a _ => hg m a n
-  refine ⟨α, c, 1 + ∑ j ∈ range K, d j, ∑ m : Fin K, ∑ a : Fin 5, ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j, hα,
+  refine ⟨α, c, 1 + ∑ j ∈ range K, d j, ∑ m : Fin (K + 1), ∑ a : Fin 5, ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j, hα,
     le_add_of_nonneg_right (Nat.zero_le _), fun n => ⟨fun j hjK => ?_, fun m a => ?_⟩, fun j hjK => ?_, fun m a j hjK => ?_⟩
   · have := single_le_sum (f := fun j => E.B j * E.ρ n ^ E.c j + V j) (fun j _ => hj j n) (mem_range.mpr hjK)
     have h2 := (this.trans (le_add_of_nonneg_right (hS2 n))).trans ((le_abs_self _).trans (hb n))
     exact ⟨by linarith [hV j], by linarith [mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) (E.c j))]⟩
   · have h3 := single_le_sum (f := fun a : Fin 5 => (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a)
       (fun a _ => hg m a n) (mem_univ a)
-    have h4 := single_le_sum (f := fun m : Fin K => ∑ a : Fin 5, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a)
+    have h4 := single_le_sum (f := fun m : Fin (K + 1) => ∑ a : Fin 5, (ch.pkg m m.2).Bg a * E.ρ n ^ (ch.pkg m m.2).cg a)
       (fun m _ => sum_nonneg fun a _ => hg m a n) (mem_univ m)
     exact (h3.trans h4).trans ((le_add_of_nonneg_left (hS1 n)).trans ((le_abs_self _).trans (hb n)))
   · exact le_add_left (single_le_sum (f := d) (fun j _ => Nat.zero_le _) (mem_range.mpr hjK))
@@ -879,7 +884,7 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
       (mem_range.mpr (Nat.lt_succ_of_le hjK))
     have h4 := single_le_sum (f := fun a : Fin 5 => ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j)
       (fun a _ => Nat.zero_le _) (mem_univ a)
-    have h5 := single_le_sum (f := fun m : Fin K => ∑ a : Fin 5, ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j)
+    have h5 := single_le_sum (f := fun m : Fin (K + 1) => ∑ a : Fin 5, ∑ j ∈ range (K + 1), (ch.pkg m m.2).r a j)
       (fun m _ => Nat.zero_le _) (mem_univ m)
     exact h3.trans (h4.trans h5)
 

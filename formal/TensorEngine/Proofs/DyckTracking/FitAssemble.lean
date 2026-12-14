@@ -578,6 +578,33 @@ def ChainPkg.ofFour {ρ : PosProfile C → ℝ} {c : C} (Bsm : ℝ) (csm : ℕ) 
       exact S.reads n j hj a' y hy
     | cast i => simpa using hR i n j hj a' y hy
 
+/-- The zero family is a parametrised oscillation of amplitude zero. -/
+lemma POsc.zero {A : ℝ} {q : ℕ} {k : ℕ} (hA : A = 0) :
+    POsc A q (fun _ _ => 0) fun (_ : Row k) => (constJ 0 : Jet p) where
+  nonneg := hA ▸ le_rfl
+  weights _ _ := le_rfl
+  mono _ _ _ _ := le_rfl
+  meas a := by
+    by_cases ha : a = base p
+    · simp only [constJ, ha, if_true]
+      exact measurable_const
+    · simp only [constJ, ha, if_false]
+      exact measurable_const
+  reg _ := JReg.constJ 0
+  growth u a x _ := by
+    simp only [constJ, hA, zero_mul]
+    split_ifs <;> simp
+  osc j _ u v _ a x _ := by
+    simp only [constJ, hA, zero_mul]
+    split_ifs <;> simp
+
+/-- The package with zero oscillating chains and the given fifth chain. -/
+def ChainPkg.ofSlot {ρ : PosProfile C → ℝ} {c : C} (S : Slot U p ρ c k) : ChainPkg U p ρ c k :=
+  ChainPkg.ofFour 0 0 le_rfl (fun _ => 0) (fun _ => 0) (fun _ _ => 0) (fun _ _ _ _ _ => 0) (fun _ _ _ _ => constJ 0)
+    (fun _ => le_rfl) (fun i n j hj => by
+      simp only [zero_mul]
+      exact POsc.zero rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl) S
+
 /-- The statement of one step of the induction: chains, with the given fifth one, whose good events give the step
 record. -/
 def StepClaim (K : ℕ) (R : ℝ) (k : ℕ) (S : Slot U p D.ρ D.cls k) (Bk : ℝ) (ck : ℕ) : Prop :=

@@ -60,10 +60,11 @@ lemma StepRecord.proj_le (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link 
 
 variable {p : ℕ}
 
-/-- The chains of the four tests of every step below `K`, each with the claim it proves for the step record. -/
+/-- The chains of every step up to the end `K`, the four tests of each step below `K` with the claim they prove for the
+step record. -/
 structure Chains (E : FitData U p) (K : ℕ) (R : ℝ) where
-  pkg : ∀ k, k < K → FitData.ChainPkg U p E.ρ E.cls k
-  claims : ∀ k (hk : k < K), (pkg k hk).Claims E K R (E.B k) (E.c k)
+  pkg : ∀ k, k < K + 1 → FitData.ChainPkg U p E.ρ E.cls k
+  claims : ∀ k (hk : k < K), (pkg k (Nat.lt_succ_of_lt hk)).Claims E K R (E.B k) (E.c k)
 
 /-- Constants of the first `K` steps and their chains, with the given fifth chain at every step, from the step claims. -/
 lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
@@ -73,8 +74,15 @@ lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Lin
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ ch : Chains (D.withB B c) K R,
       ∀ k hk, (ch.pkg k hk).G (Fin.last 4) = (S k).G := by
   obtain ⟨B, c, hB, hS⟩ := D.exists_consts (R := R) h htt h1 hρ H hκ hκ' hκκ' S K le_rfl
-  exact ⟨B, c, hB, ⟨fun k hk => (hS k hk).choose, fun k hk => (hS k hk).choose_spec.2⟩,
-    fun k hk => (hS k hk).choose_spec.1⟩
+  refine ⟨B, c, hB, ⟨fun k _ => if hk : k < K then (hS k hk).choose else FitData.ChainPkg.ofSlot (S k),
+    fun k hk => ?_⟩, fun k hk => ?_⟩
+  · rw [dif_pos hk]
+    exact (hS k hk).choose_spec.2
+  · dsimp only
+    by_cases hkK : k < K
+    · rw [dif_pos hkK]
+      exact (hS k hkK).choose_spec.1
+    · simp only [dif_neg hkK, FitData.ChainPkg.ofSlot, FitData.ChainPkg.ofFour, Fin.snoc_last]
 
 /-- The dead steps of the prefix of a sample: zero fitted scale and slope at a dead gate, zero Gram at a dead feature. -/
 def Dead (tt : ℕ → ℕ) (y : Sample U K R k) : Prop :=
@@ -86,7 +94,7 @@ variable {E : FitData U p}
 /-- No local sampling failure at step `k` for any chain of a later step reading the class of step `k`: the
 floor `thr` of the step error is not reached, uniformly on the cube. -/
 def NoBad (ch : Chains E K R) (thr : ℕ → Fin 5 → ℕ → ℝ) {k : ℕ} (x : Sample U K R (k+1)) : Prop :=
-  ∀ m (hm : m < K) (i : Fin 5), k < m → testClass U E.cls m i = U.skeleton.outputClass k →
+  ∀ m (hm : m < K + 1) (i : Fin 5), k < m → testClass U E.cls m i = U.skeleton.outputClass k →
     ¬ thr m i k ≤ ⨆ y : {y : Param p // inside y}, |emp x (U.skeleton.outputClass k)
         (fun u => (ch.pkg m hm).G i x.i.val (k+1) u (base p) y) -
       predict x.prev (E.tt k) (fun u => (ch.pkg m hm).G i x.i.val (k+1) u (base p) y)|
@@ -108,14 +116,14 @@ gap of every chain at a sample with the checks `En` and a step record. -/
 structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : ℕ → Fin 5 → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) : Prop where
   eps_nonneg : 0 ≤ ε
-  small : ∀ k (hk : k < K), ε * ((ch.pkg k hk).Bsm * E.ρ i.val ^ (ch.pkg k hk).csm) ≤ 1
+  small : ∀ k (hk : k < K), ε * ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm) ≤ 1
   nonneg : ∀ m a j, 0 ≤ thr m a j + ε' m a j
-  sums : ∀ m, m < K → (∀ a, a ≠ 3 → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε) ∧
+  sums : ∀ m, m ≤ K → (∀ a, a ≠ 3 → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε) ∧
     U.edgeRatio m i.val * ∑ j ∈ range m, (thr m 3 j + ε' m 3 j) ≤ ε * floorScale i (U.skeleton.outputClass m)
   rho : 1 ≤ E.ρ i.val ∧ size U K i.val ≤ E.ρ i.val
   lev : ∀ k, k < K → E.B k * E.ρ i.val ^ E.c k * ε ≤ 1 / (2 * E.ρ i.val) ∧
     2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
-  gap : ∀ m (hm : m < K) a, ∀ n' < m, testClass U E.cls m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n', En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
+  gap : ∀ m (hm : m < K + 1) a, ∀ n' < m, testClass U E.cls m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n', En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
     StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
       |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
         common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z)| ≤
@@ -123,7 +131,7 @@ structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : 
 
 /-- A good sample with a record and leverage conditions has the good local events of every chain of a later step. -/
 lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) {m : ℕ} (hm : m < K) (a : Fin 5) :
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) {m : ℕ} (hm : m < K + 1) (a : Fin 5) :
     ∀ n, n ≤ m → ∀ e : StageSeed i n, Chk ch thr En (⟨i, e⟩ : Sample U K R n) →
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R n) → LevOk E.tt (⟨i, e⟩ : Sample U K R n) →
       LocalGood (testClass U E.cls m a) E.tt ((ch.pkg m hm).G a i.val) (thr m a) (ε' m a) (⟨i, e⟩ : Sample U K R n)
@@ -140,9 +148,9 @@ lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : C
     (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
     StepRecord (E.B k) (E.c k) ε (E.ρ i.val) (E.tt k) (⟨i, e⟩ : Sample U K R k) ∧
       ∀ j, proj (⟨i, e⟩ : Sample U K R k) (E.tt k) j j ≤ 1 / 2 := by
-  have hs := (S.sums k hkK)
+  have hs := (S.sums k hkK.le)
   have hstep := (ch.claims k hkK) (⟨i, e⟩ : Sample U K R k) (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr
-    (Chk.deadFit _ hc) (fun a => localGood_of_chk S hkK a.castSucc k le_rfl e hc hr hl)
+    (Chk.deadFit _ hc) (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) a.castSucc k le_rfl e hc hr hl)
     (fun a j => S.nonneg k a.castSucc j) (fun a ha => hs.1 a.castSucc (by simpa [Fin.ext_iff] using ha)) hs.2 hd.1 hd.2
   exact ⟨hstep, fun j => (StepRecord.proj_le (y := (⟨i, e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1
     hstep hd.2 (S.lev k hkK).1 j).trans (S.lev k hkK).2⟩
@@ -195,7 +203,7 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     MeasurableSet {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} := by
   have hlast : Measurable (lastCol (n := Width i.val) (k := k)) :=
     measurable_pi_iff.2 fun j => (measurable_pi_apply _).comp (measurable_pi_apply j)
-  have hA (m : ℕ) (hm : m < K) (a : Fin 5) (hkm : k < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass k) :
+  have hA (m : ℕ) (hm : m < K + 1) (a : Fin 5) (hkm : k < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass k) :
       MeasurableSet {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
         |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
           (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y) -
@@ -212,7 +220,7 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     simp only [Set.preimage_ofPred_eq, e1] at hJ
     exact hJ
   have e : {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))} =
-      ⋂ m, ⋂ (hm : m < K), ⋂ a : Fin 5, ⋂ (hkm : k < m), ⋂ (hcl : testClass U E.cls m a = U.skeleton.outputClass k),
+      ⋂ m, ⋂ (hm : m < K + 1), ⋂ a : Fin 5, ⋂ (hkm : k < m), ⋂ (hcl : testClass U E.cls m a = U.skeleton.outputClass k),
         {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
           |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
             (fun u => (ch.pkg m hm).G a i.val (k+1) u (base p) y) -
