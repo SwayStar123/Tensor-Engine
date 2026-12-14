@@ -199,13 +199,13 @@ def test_cancelled_source_is_not_a_nonzero_witness(written):
         assert LAYER_NORM_UNCORRELATED in d.stated and BOUNDED_CENTRED_SHARE in d.stated
 
 
-def test_missing_core_leaves_shift_stated(monkeypatch):
+def test_missing_core_refuses_shift_as_unchecked(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(CoreUnavailableWarning):
         d = derive_for(model(shrink=ONE), ADAM)
     assert core.UNAVAILABLE in d.stated
-    assert LAYER_NORM_UNCORRELATED in d.stated
-    assert not d.refuted_premises
+    assert ("y", LAYER_NORM_UNCORRELATED.name) in d.refuted_premises
+    assert all("init lineage unchecked" in str(p.reason) for p in d.decided if p.name == "bounded centred share")
 
 
 def test_equal_scale_remainder_without_a_cross_moment_proof_is_open():
