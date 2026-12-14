@@ -1,6 +1,5 @@
 /- A common Gaussian reference for each positive one-dimensional section propagates exact null relations. -/
 import TensorEngine.Proofs.DyckTracking.Noise
-import TensorEngine.Proofs.DyckTracking.Skip
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -62,43 +61,5 @@ lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ} (ht : Link U
   rw [← stdPi_map_castLE _ _ (le_outerWidth x.i.val.val outC)] at h2
   filter_upwards [ae_of_ae_map (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable h2] with z h
   exact (on_fiber ht ha hk hh hr z j).trans h
-
-lemma live_avoid {R : ℝ} (H : Step U K R k t) (b : Band U K R k t) : Avoids U K R (k+1) outC := by
-  intro F hm hr hz
-  have hn (i) : nullProbe (F i) =ᵐ[laws U K R k i] 0 := by
-    filter_upwards [null_fiber H.adm H.bound i (hz i)] with u h
-    have hs : 0 < scale i k := (mul_pos (by norm_num) b.low).trans_le (b.range i).1
-    have h' := volume_null (u := u) (a := meanAt U i.val k u) (hm i) hs h
-    unfold nullProbe
-    rw [gaussianReal_absolutelyContinuous 0 one_ne_zero h']
-    rfl
-  have ha := H.prev.avoids outC _ (fun i => nullProbe_meas (hm i)) (fun i => nullProbe_reads (hr i)) hn
-  apply high_cond
-  · intro i
-    apply MeasurableSet.compl
-    change MeasurableSet {e : StageSeed i (k+1) | ∀ j : Fin (Width i.val), j.val < width i outC →
-      F i (rows ⟨i,e⟩ j) = 0}
-    rw [Set.ofPred_forall]
-    refine MeasurableSet.iInter fun j => ?_
-    by_cases hj : j.val < width i outC
-    · simp only [hj,true_implies]
-      exact ((hm i).comp ((measurable_pi_apply j).comp
-        (rows_meas H.adm H.bound i))) (MeasurableSet.singleton 0)
-    · simp [hj]
-  intro s
-  refine ⟨0,by simp,?_⟩
-  filter_upwards [ha,H.ready (lt_min (by norm_num : (0:ℝ) < 1/2) b.low)] with x hy hx
-  rw [ENNReal.zero_div]
-  apply le_of_eq
-  apply ae_iff.mp
-  apply ae_all_iff.mpr
-  intro j
-  by_cases hj : j.val < width x.i outC
-  · let i : Fin (width x.i outC) := ⟨j,hj⟩
-    have hu : nullProbe (F x.i) (focus x i) = 0 :=
-      ((nullProbe_reads (hr x.i)).mask _).trans (hy j hj)
-    exact (conditional_null H.link H.adm H.bound (hx.half (min_le_left _ _))
-      (lt_of_lt_of_le (by linarith [b.low]) (hx.band b le_rfl).2.1) (hr x.i) i hu).mono fun _ he _ => he
-  · exact ae_of_all _ fun _ h => (hj h).elim
 
 end TensorEngine.DyckTracking

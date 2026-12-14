@@ -73,10 +73,6 @@ lemma Link.Qn_reads {a : C} (ht : Link U k t) (h : Admissible U K) (hk : k < K) 
     | last => exact absurd hj hc
     | cast i => simpa [append] using huv i hj
 
-lemma Link.Q_reads (ht : Link U k t) (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Reads U outC f) :
-    Reads U outC (Q i f) :=
-  ht.Qn_reads h hk i.val hf
-
 /-- The fitted kernel against the population kernel of a test, from the slope and scale bounds of a live step and
 exact zeros at a dead one. -/
 lemma common_sub_Q (h : Admissible U K) (hk : k < K) (ht : Link U k t) (y : Sample U K R k) {A : ℝ} {q d : ℕ}

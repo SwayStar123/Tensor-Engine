@@ -43,10 +43,6 @@ lemma acPair.sub (hf : acPair f f') (hg : acPair g g') :
     acPair (fun t => f t - g t) (fun t => f' t - g' t) := by
   simpa [sub_eq_add_neg] using hf.add (hg.const_mul (-1))
 
-lemma acPair.congr {h h' : ℝ → ℝ} (hf : acPair f f') (he : ∀ t ∈ Icc (0 : ℝ) 1, f t = h t)
-    (hd : ∀ᵐ t ∂U, HasDerivAt h (h' t) t) : acPair h h' :=
-  acPair.of_hasDerivAt (hf.1.congr fun t ht => by rw [uIcc_of_le zero_le_one] at ht; exact he t ht) hd
-
 lemma AbsolutelyContinuousOnInterval.prodMk {a b : ℝ} {m q : ℝ → ℝ}
     (hm : AbsolutelyContinuousOnInterval m a b) (hq : AbsolutelyContinuousOnInterval q a b) :
     AbsolutelyContinuousOnInterval (fun t => (m t, q t)) a b := by

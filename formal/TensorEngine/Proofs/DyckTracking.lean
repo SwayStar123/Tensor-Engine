@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
 
@@ -19,6 +20,12 @@ theorem dyck_population_identity_holds : dyck_population_identity :=
 
 theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identity :=
   DyckTracking.source_obstruction
+
+theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
+  fun h a F hm hg => DyckTracking.dyck_rate_uniform h a F hm hg
+
+theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
+  fun h a F hm hg _ _ N hν hρ _ hε s => DyckTracking.dyck_rate_subpoly h a F hm hg N hν hρ hε s
 
 theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
   fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s

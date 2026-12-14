@@ -155,10 +155,6 @@ lemma mulJ_zero_right (f : Jet p) : mulJ f 0 = 0 := by
   have := mulJ_sub_right f 0 0
   simpa using this
 
-lemma mulJ_zero_left (f : Jet p) : mulJ 0 f = 0 := by
-  have := mulJ_sub_left 0 0 f
-  simpa using this
-
 /-- Absolute continuity of every section of a jet along its first axis, at every anchor. -/
 def JReg : {p : ℕ} → Jet p → Prop
   | 0, _ => True

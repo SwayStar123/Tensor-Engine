@@ -1,5 +1,5 @@
 /- Projected fluctuations around the row-specific conditional means on an active output window. -/
-import TensorEngine.Proofs.DyckTracking.Band
+import TensorEngine.Proofs.DyckTracking.Feature
 import TensorEngine.Proofs.DyckTracking.Projected
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -18,7 +18,9 @@ open Matrix
 local notation "γ" => gaussianReal 0 1
 
 variable {p : ℕ} {A δ : ℝ} {x : Sample U K R k} {f : Row (k+1) → ℝ}
-  (H : Step U K R k t) (b : Band U K R k t)
+
+def rowScale (x : Sample U K R k) (t : ℕ) (j : Fin (width x.i outC)) :=
+  scaleHat x * √(1 - proj x t j j)
 
 def focus (x : Sample U K R k) (j : Fin (width x.i outC)) :=
   U.skeleton.mask outC (rows x (Fin.castLE (le_outerWidth _ outC) j))
@@ -96,28 +98,15 @@ lemma conditional_moment_raw {V a S : ℝ} {d : ℕ} (hA : 0 ≤ A) (hf : Test U
     (a := slopeHat x t) ((norm_eq_abs _).trans_le ha) (hs j).1 (hs j).2 r (focus x j)
   simpa only [conditional, rawMoment, inner_apply] using he
 
-def momentCost (b : Band U K R k t) (A : ℝ) (p r : ℕ) := rawMoment A (centre b) b.V b.S p r
-
-lemma conditional_moment (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
-    (hd : small b δ) (r : ℕ) {D : ℝ} (hD : emp x outC (energy U outC (r*b.d*p)) ≤ D) :
-    ∑ j, ∫ y, |conditional x t f j y|^r ∂γ ≤ width x.i outC * (momentCost b A p r * D) :=
-  conditional_moment_raw hA hf b.degree b.osc.nonneg (fun u => (b.osc.growth u))
-    (hx.band b hd).1 (fun j => ⟨b.low.le.trans (hx.row b hd j).1, (hx.row b hd j).2.1⟩) r hD
-
 /-- The Lipschitz constant of the smoothing in the fitted shift and scale, from raw bounds. -/
 def lipRaw (A a V S l : ℝ) (p : ℕ) :=
   A * (1 + a * V + S)^p * (V + 1) * gaussAbsMoment (p+2) / l
-
-def lipCost (b : Band U K R k t) (A : ℝ) (p : ℕ) := lipRaw A (centre b) b.V b.S b.l p
 
 lemma lipRaw_nonneg {a V S l : ℝ} (hA : 0 ≤ A) (hV : 0 ≤ V) (ha : 0 ≤ a) (hS : 0 ≤ S) (hl : 0 < l) (p) :
     0 ≤ lipRaw A a V S l p := by
   have := gauss_moment_nonneg (p+2)
   unfold lipRaw
   positivity
-
-lemma lip_nonneg (hA : 0 ≤ A) (p) : 0 ≤ lipCost b A p :=
-  lipRaw_nonneg hA b.osc.nonneg b.centre_pos.le (zero_le_one.trans b.high) b.low p
 
 def smoothed (U : Usage C M) (t : ℕ) (a s : ℝ) (f : Row (k+1) → ℝ) :=
   kernel (fun u => a * feature U k t u) s f
@@ -133,13 +122,6 @@ lemma smooth_gap_raw {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable 
     hd hV (fun u => (norm_eq_abs _).trans_le (hv u))
     ((norm_eq_abs a).trans_le ha) ((norm_eq_abs a').trans_le ha') hl hs hu hs' hu' u
   simpa only [smoothed,kernel,smoothK,inner_apply,norm_eq_abs,lipRaw,div_mul_eq_mul_div] using H
-
-lemma smooth_gap (hA : 0 ≤ A) (hf : Measurable f) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
-    {a a' s s' : ℝ} (ha : |a| ≤ centre b) (ha' : |a'| ≤ centre b)
-    (hs : b.l ≤ s) (hs' : b.l ≤ s') (hu : s ≤ b.S) (hu' : s' ≤ b.S) (u : Row k) :
-    |smoothed U t a s f u - smoothed U t a' s' f u| ≤
-      lipCost b A p * (1 + ‖u‖)^(b.d*(p+1)) * (|a-a'| + |s-s'|) :=
-  smooth_gap_raw hA hf hg b.degree b.osc.nonneg (fun u => b.osc.growth u) ha ha' b.low hs hs' hu hu' u
 
 def common (x : Sample U K R k) (t : ℕ) (f : Row (k+1) → ℝ) :=
   emp x outC (smoothed U t (slopeHat x t) (scaleHat x) f)
@@ -193,19 +175,6 @@ lemma leverage_gap (ht : Link U k t) (hA : 0 ≤ A) (hf : Test U outC A p f) {d 
   rw [← mul_sum]
   unfold c
   ring
-
-include H in
-lemma leverage_error (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
-    (hδ : 0 < δ) (hd : small b δ) {D : ℝ} (hD : emp x outC (energy U outC (b.d*(p+1))) ≤ D) :
-    |predict x t f - common x t f| ≤ lipCost b A p * b.S * D * δ * floorScale x.i outC := by
-  obtain ⟨ha, hs, hu⟩ := hx.band b hd
-  have hF := floor_pos x.i outC
-  have hS := zero_le_one.trans b.high
-  have hς : δ * floorScale x.i outC ≤ 1/2 :=
-    (mul_le_mul_of_nonneg_right (le_min_iff.mp hd).1 hF.le).trans (mul_le_of_le_one_right (by norm_num) (floor_le _ _))
-  have := leverage_gap H.link hA hf b.degree b.osc.nonneg (fun u => b.osc.growth u) ha b.low hs hu hς hx.2.2 hD
-  rw [← mul_assoc] at this
-  exact this
 
 lemma emp_meas (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C)
     {f : Row k → ℝ} (hf : Measurable f) :

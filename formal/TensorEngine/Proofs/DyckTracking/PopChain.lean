@@ -1,6 +1,5 @@
 /- The population kernels of a Borel test down the steps of a profile, as the chain of the extra test of the fit. -/
 import TensorEngine.Proofs.DyckTracking.Good
-import TensorEngine.Proofs.DyckTracking.Smoothing
 
 open MeasureTheory Finset Real
 open scoped Classical
@@ -87,15 +86,14 @@ theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, 
         refine ⟨h1', h2', fun u => (h3' u).trans (mul_le_mul_of_nonneg_right ?_ (by positivity))⟩
         exact mono_pow (h1 n) hBg' (by linarith) (by omega)
 
-/-- The population kernels of a Borel test of the prefix `m` are the levels of a fifth chain of the step `m`, parameter
-free, whose top level is the test. -/
+/-- The population kernels of Borel tests of the prefix `m`, one per profile with a common growth bound, are the levels
+of a fifth chain of the step `m`, parameter free, whose top level is the test. -/
 theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
-    (H : Population U id ρ K) (hm : m ≤ K) {f : Row m → ℝ} (hf : Measurable f) (hr : Reads U a f) {A : ℝ} {q : ℕ}
-    (hA : 0 ≤ A) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖) ^ q) :
-    ∃ (S : FitData.Slot U p ρ a m) (g : PosProfile C → ∀ j, Row j → ℝ), (∀ n, g n m = f) ∧
+    (H : Population U id ρ K) (hm : m ≤ K) {f : PosProfile C → Row m → ℝ} (hf : ∀ n, Measurable (f n))
+    (hr : ∀ n, Reads U a (f n)) {A : ℝ} {q : ℕ} (hA : 0 ≤ A) (hg : ∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) :
+    ∃ (S : FitData.Slot U p ρ a m) (g : PosProfile C → ∀ j, Row j → ℝ), (∀ n, g n m = f n) ∧
       (∀ n, ∀ j < m, g n j = Qn U n j (g n (j+1))) ∧ ∀ n j u, S.G n j u = constJ (g n j u) := by
-  obtain ⟨g, Bg, cg, r, hBg, htop, hdown, hprops⟩ := exists_ladder h htt h1 H m hm (fun _ => f) A 0 q hA (fun _ => hf)
-    (fun _ => hr) fun n u => by simpa using hg u
+  obtain ⟨g, Bg, cg, r, hBg, htop, hdown, hprops⟩ := exists_ladder h htt h1 H m hm f A 0 q hA hf hr fun n u => by simpa using hg n u
   have hρ0 (n) : 0 ≤ ρ n := zero_le_one.trans (h1 n)
   refine ⟨⟨Bg, cg, r, fun n j u => constJ (g n j u), hBg, fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, htop, hdown,
     fun _ _ _ => rfl⟩
@@ -122,14 +120,14 @@ def slotFamily (K : ℕ) (S : FitData.Slot U p ρ a K) (k : ℕ) : FitData.Slot 
 lemma slotFamily_G (S : FitData.Slot U p ρ a K) : (slotFamily K S K).G = S.G := by
   simp [slotFamily]
 
-/-- Chains of every step whose last chain at the end is the population ladder of a Borel test of the prefix `K`. -/
+/-- Chains of every step whose last chain at the end is the population ladder of the Borel tests of the prefix `K`. -/
 theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {f : Row K → ℝ} (hf : Measurable f) (hr : Reads U D.cls f) {A : ℝ}
-    {q : ℕ} (hA : 0 ≤ A) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖) ^ q) :
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {f : PosProfile C → Row K → ℝ} (hf : ∀ n, Measurable (f n))
+    (hr : ∀ n, Reads U D.cls (f n)) {A : ℝ} {q : ℕ} (hA : 0 ≤ A) (hg : ∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) :
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ (ch : Chains (D.withB B c) K R) (g : PosProfile C → ∀ j, Row j → ℝ),
-      (∀ n, g n K = f) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
+      (∀ n, g n K = f n) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
       ∀ n, ∀ j ≤ K, (ch.pkg K (Nat.lt_succ_self K)).G (Fin.last 4) n j = fun u => constJ (g n j u) := by
   obtain ⟨S, g, htop, hdown, hG⟩ := exists_slot (p := p) h htt h1 H le_rfl hf hr hA hg
   obtain ⟨B, c, hB, ch, hch⟩ := exists_chains D (R := R) h htt h1 hρ H hκ hκ' hκκ' (slotFamily K S)

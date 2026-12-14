@@ -123,23 +123,6 @@ lemma pathW_transfer (n : PosProfile C) (t : ℕ) : pathW (transfer U n) t = U.p
 /-- The population budget: the generic budget through `transfer`. -/
 abbrev budget (n : PosProfile C) : ℕ → ℕ → (ℕ → ℝ) → ℝ := wbudget (transfer U n)
 
-lemma budget_eq (n : PosProfile C) (k t : ℕ) (w : ℕ → ℝ) :
-    budget U n k t w = ∑ j ∈ range k, U.pathWeight n t j * w j := by
-  rw [budget, wbudget, pathW_transfer]
-
-lemma path_nonneg (n : PosProfile C) (t j) : 0 ≤ U.pathWeight n t j :=
-  pathW_transfer U n t ▸ pathW_nonneg fun _ _ _ => transfer_nonneg U n _ _
-
-lemma budget_nonneg (n : PosProfile C) (k t) {w : ℕ → ℝ} (hw : ∀ i, 0 ≤ w i) : 0 ≤ budget U n k t w :=
-  wbudget_nonneg (fun _ _ _ => transfer_nonneg U n _ _) hw
-
-lemma budget_step (n : PosProfile C) {t : ℕ} (ht : t < k) (w : ℕ → ℝ) :
-    budget U n k t (fun j => w j + transfer U n k j * w k) = budget U n (k+1) t w :=
-  wbudget_step ht w
-
-lemma budget_last (n : PosProfile C) (k : ℕ) {w : ℕ → ℝ} (hw : ∀ i, 0 ≤ w i) : w k ≤ budget U n (k+1) k w :=
-  wbudget_last (fun _ _ _ => transfer_nonneg U n _ _) hw
-
 /-- An opposite pair shares classes crosswise. -/
 lemma opp_classes {C : Type} {M t k : ℕ} {U : Usage C M} (h : U.Opp t k) :
     U.skeleton.inputClass t = U.skeleton.outputClass k ∧ U.skeleton.outputClass t = U.skeleton.inputClass k := by

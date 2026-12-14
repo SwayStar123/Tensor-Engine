@@ -6,8 +6,9 @@ from .core import Claim, claim_exports
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Backward",
+    "TensorEngine.Proofs.DyckTracking.Fluctuation",
+    "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Source",
-    "TensorEngine.Proofs.DyckTracking.Theorem",
     "TensorEngine.Proofs.DyckTracking.Witness",
 )
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
@@ -124,6 +125,53 @@ Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded
 """,
 )
 
+DYCK_RATE_UNIFORM = Claim(
+    name="dyck_rate_uniform",
+    used_by="No rule reads it: P483 Theorem 1', the quantitative rate at every positive profile",
+    statement=(
+        "Convention II on a simple finite prefix with moment-free Borel gates respecting the declared reads. For "
+        "Borel observables chosen per profile under one polynomial envelope, there are exponents cc, c0 and a "
+        "constant C0 > 0, independent of the tolerance exponent kappa in (0, 1/8) and of the order s, such that "
+        "for every positive profile with minimum width nu >= 2 and size^c0 <= sqrt(nu)/C0 (size: refocusing mass "
+        "over the smallest positive pivot, capped at one) the average deviates from its population centre by "
+        "nu^(-kappa) size^cc or more with probability at most K/nu^s, K depending on kappa and s alone."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
+  Admissible U K → ∀ (a : C) (F : PosProfile C → Observable K),
+  (∀ n, Measurable fun u => F n (u,0)) →
+  (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
+  ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ κ : ℝ, 0 < κ → κ < 1 / 8 → ∀ s : ℕ, ∃ K' : ℝ, ∀ n : PosProfile C,
+    2 ≤ (minDim n.val : ℝ) → size U K n ^ c₀ ≤ Real.sqrt (minDim n.val : ℝ) / C₀ →
+    matsLaw M (Width n) {W | (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cc ≤
+      |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)|} ≤
+      ENNReal.ofReal (K' / (minDim n.val : ℝ) ^ s)
+""",
+)
+
+DYCK_RATE_SUBPOLY = Claim(
+    name="dyck_rate_subpoly",
+    used_by="No rule reads it: P483 section 16.2, every-order tracking when the size is subpolynomial in the width",
+    statement=(
+        "Along any filter of positive profiles whose minimum width tends to infinity and whose size is nu^o(1), "
+        "that is at most nu^delta eventually for every delta > 0, the average of a Borel observable deviates from "
+        "its population centre by a fixed tolerance with probability at most K/nu^s eventually, for every "
+        "tolerance and every order s."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
+  Admissible U K → ∀ (a : C) (F : PosProfile C → Observable K),
+  (∀ n, Measurable fun u => F n (u,0)) →
+  (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
+  ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
+  Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
+  (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) l) →
+  ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ K' : ℝ, Filter.Eventually (fun i => matsLaw M (Width (N i))
+    {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W - U.skeleton.realLimit (moving U (N i)) a (F (N i))|} ≤
+      ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s)) l
+""",
+)
+
 DYCK_PROFILE_RATE = Claim(
     name="dyck_profile_rate",
     used_by="No rule reads it: the family version of P479 Theorem 1 with input normalization",
@@ -198,7 +246,7 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 )
 
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
-          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_PROFILE_RATE, VARDIM_DYCK_MOMENT_FREE_RATE,
+          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE, VARDIM_DYCK_MOMENT_FREE_RATE,
           DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
 
 __all__ = claim_exports(globals())

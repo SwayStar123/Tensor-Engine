@@ -1,5 +1,5 @@
 /- P484 (49)-(50): the leverage of the fitted projection from the empirical fourth moment and Gram value. -/
-import TensorEngine.Proofs.DyckTracking.Coefficients
+import TensorEngine.Proofs.DyckTracking.Feature
 
 open Finset Real
 open scoped Classical

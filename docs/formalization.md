@@ -1233,6 +1233,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_projected_cube` (P479 Lemma 3): uniform fluctuations on a cube with absolutely continuous sections.
       `dyck_projected_floor`: every order at the class-specific CLT floor, without a width ratio bound.
       `dyck_population` (P479 Lemma 2): pivot separation, relative Stein bounds and path-weighted cancellation.
+      `dyck_rate_uniform` (P483 Theorem 1'): rate `ν^-κ size^c` at every positive profile with `size^c₀ ≤ √ν/C₀`;
+      `dyck_rate_subpoly`: every-order tracking when size is `ν^o(1)`. Theorem 1 below is derived from them.
       `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.

@@ -24,9 +24,6 @@ lemma JEq.trans {f g h : Jet p} (h₁ : JEq f g) (h₂ : JEq g h) : JEq f h := f
 lemma JEq.add {f f' g g' : Jet p} (hf : JEq f f') (hg : JEq g g') : JEq (f + g) (f' + g') :=
   fun a x hx => by simp [hf a x hx, hg a x hx]
 
-lemma JEq.sub {f f' g g' : Jet p} (hf : JEq f f') (hg : JEq g g') : JEq (f - g) (f' - g') :=
-  fun a x hx => by simp [hf a x hx, hg a x hx]
-
 lemma JEq.toSlice {f g : Jet (p+1)} (h : JEq f g) (b : Bool) {t : ℝ} (ht : t ∈ Icc (0 : ℝ) 1) :
     JEq (slice f b t) (slice g b t) := fun _ _ hx => h _ _ (inside_front ht hx)
 

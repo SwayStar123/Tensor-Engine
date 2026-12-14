@@ -1,7 +1,6 @@
 /- The supremum of a cube family that is continuous in the parameter reduces to a countable dense subset, so its events are measurable. -/
 import TensorEngine.Proofs.DyckTracking.Stability
 import TensorEngine.Proofs.DyckTracking.LocalEvent
-import TensorEngine.Proofs.DyckTracking.Advance
 
 open MeasureTheory ProbabilityTheory Set Real
 
@@ -94,20 +93,6 @@ lemma predict_continuousOn (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U
   · exact (Real.norm_eq_abs _).trans_le (fam.bound v (base p) y hy)
   · exact memLp_one_iff_integrable.mp (by simpa using conditional_lp (dom_test (q := q) hA) x t j 1)
   · exact hF.continuousOn_row _
-
-/-- For a fixed earlier sample the local bad event of a parametrised test, uniform over the cube, is measurable. -/
-theorem measurableSet_local_bad (h : Admissible U K) (hk : k < K) (hF : PFam A q F)
-    (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (x : Sample U K R k) (t : ℕ) (thr : ℝ) :
-    MeasurableSet {z | thr ≤ ⨆ y : {y : Param p // inside y},
-      |emp (push x z) outC (fun u => F u (base p) y) - predict x t (fun u => F u (base p) y)|} := by
-  refine measurableSet_cubeSup_le (g := fun z y =>
-    |emp (push x z) outC (fun u => F u (base p) y) - predict x t (fun u => F u (base p) y)|) (fun y => ?_)
-    (fun z => ?_) thr
-  · exact (((emp_meas h hk x.i outC (f := fun u => F u (base p) y)
-      ((hF.meas (base p)).comp (measurable_id.prodMk measurable_const))).comp
-      ((measurable_snocCol _ _).comp (measurable_const.prodMk measurable_id))).sub measurable_const).abs
-  · exact continuous_abs.comp_continuousOn
-      ((emp_continuousOn hF (push x z) outC).sub (predict_continuousOn hF hr x t))
 
 section Joint
 

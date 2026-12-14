@@ -1,6 +1,5 @@
-/- P479 H_k induction and Theorem 1 on matrix draws, both on input normalisation. -/
-import TensorEngine.Proofs.DyckTracking.Adaptive
-import TensorEngine.Proofs.DyckTracking.Matrices
+/- P479 Theorem 1 and its schedule corollary, from P483 Theorem 1' and the bounded size on the Dyck region. -/
+import TensorEngine.Proofs.DyckTracking.Prime
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -11,45 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
-local notation "outC" => U.skeleton.outputClass k
-
-private lemma tracks_empty (U : Usage C M) (K : ℕ) (R : ℝ) : Tracks U K R 0 := by
-  have he (i : Region U K R) : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl
-  refine ⟨?_,fun _ _ hj => (Nat.not_lt_zero _ hj).elim,?_⟩
-  · intro a I _ v hv A hA p F hf ε he'
-    refine Eventually.of_forall fun x j => ?_
-    have hrow (i) : rows x i = Fin.elim0 := Subsingleton.elim _ _
-    simp only [follows,emp,pop,he,integral_dirac,hrow,
-      winAvg_const (x.i.val.property a) (le_outerWidth _ _), sub_self,abs_zero]
-    positivity
-  · intro a F hm hr hz
-    refine Eventually.of_forall fun x j _ => ?_
-    have h := hz x.i
-    rw [he] at h
-    rw [Subsingleton.elim (rows x j) Fin.elim0]
-    exact (ae_dirac_iff (measurableSet_eq_fun (hm x.i) measurable_const)).mp h
-
-private lemma advance_all (H : Step U K R k t) (a : C) :
-    Plain U K R (k+1) a ∧ Avoids U K R (k+1) a ∧
-    ∀ j < k+1, U.skeleton.outputClass j = a → U.partners j = ∅ → Signed U K R (k+1) a j := by
-  by_cases hs : Skip U K R k a
-  · exact ⟨skip_plain H hs,skip_avoid H hs,fun _ => skip_signed H hs⟩
-  obtain rfl : a = outC := of_not_not fun h => hs (skip_other h)
-  obtain ⟨b⟩ := H.cases.resolve_right (fun hz => hs (H.skip_zero hz))
-  refine ⟨live_plain H b,live_avoid H b,fun j hj ha h0 => ?_⟩
-  rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | he
-  · exact live_signed H b hj ha h0
-  · subst j
-    exact live_opening H b h0
-
-theorem dyck_tracks (h : Admissible U K) (hk : k ≤ K) : Tracks U K R k := by
-  induction k with
-  | zero => exact tracks_empty U K R
-  | succ k ih =>
-    obtain ⟨t,ht⟩ := Link.exists U k
-    have H := advance_all (show Step U K R k t from ⟨h,ht,hk,ih (Nat.le_of_succ_le hk)⟩)
-    exact ⟨fun a => (H a).1,fun a => (H a).2.2,fun a => (H a).2.1⟩
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M}
 
 variable (h : Admissible U K) (c : C)
 
@@ -64,19 +25,39 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
       {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg
-  have hp := (dyck_tracks h le_rfl).plain c _ unit_tariff A hA p
-    (fun i _ => observe U c (F i.val))
-    (fun i _ => observe_test c hA (hm _ i.property) (hg _ i.property)) _ (half_pos hε)
-  obtain ⟨D,hD,hd⟩ := high_iff.mp hp s
-  refine ⟨D.toReal, ENNReal.toReal_nonneg, fun n hn => ?_⟩
-  let i : Region U K R := ⟨n,hn⟩
-  have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (least_pos i)
-  rw [on_matrices h c i _ (hm n hn), ENNReal.ofReal_div_of_pos (by positivity),
-    ENNReal.ofReal_toReal hD, ENNReal.ofReal_pow hpos.le, ENNReal.ofReal_natCast]
-  refine (measure_mono ?_).trans (eventually_top.mp hd i)
-  intro e he hx
-  have H : |follows (Sample.mk i e) c (observe U c (F n))| ≤ ε/2 := by simpa using hx ()
-  exact (not_le_of_gt (half_lt_self hε)) (le_trans he H)
+  obtain ⟨r, hr⟩ := (region_size (R := R) h le_rfl).1
+  obtain ⟨G, hGF, hG0⟩ : ∃ G : PosProfile C → Observable K, (∀ n ∈ DyckRegion U K R, G n = F n) ∧
+      ∀ n ∉ DyckRegion U K R, G n = fun _ => 0 :=
+    ⟨fun n => if n ∈ DyckRegion U K R then F n else fun _ => 0, fun n hn => by simp [hn], fun n hn => by simp [hn]⟩
+  have hGm : ∀ n, Measurable fun u => G n (u,0) := fun n => by
+    by_cases hn : n ∈ DyckRegion U K R
+    · rw [hGF n hn]
+      exact hm n hn
+    · rw [hG0 n hn]
+      exact measurable_const
+  have hGg : ∀ n u, |G n (u,0)| ≤ A * (1 + ‖u‖)^p := fun n u => by
+    by_cases hn : n ∈ DyckRegion U K R
+    · rw [hGF n hn]
+      exact hg n hn u
+    · rw [hG0 n hn]
+      exact abs_zero.trans_le (mul_nonneg hA (by positivity))
+  have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ)) (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop :=
+    tendsto_comap
+  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h c G hGm ⟨A,hA,p,hGg⟩ (fun i : Region U K R => i.val) hlim
+    (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max r 1))).mono
+      fun i hi => (hr i).trans ((le_max_left _ _).trans hi)) hε s
+  obtain ⟨ν₀, hν₀⟩ := eventually_atTop.mp (eventually_comap.mp hK')
+  refine ⟨|K'| + max ν₀ 1 ^ s, by positivity, fun n hn => ?_⟩
+  have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (minDim_pos n.2)
+  rw [← hGF n hn]
+  by_cases hl : ν₀ ≤ (minDim n.val : ℝ)
+  · exact (hν₀ _ hl ⟨n,hn⟩ rfl).trans (ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right
+      (by linarith [le_abs_self K', pow_nonneg (zero_le_one.trans (le_max_right ν₀ 1)) s]) (by positivity)))
+  · refine prob_le_one.trans (ENNReal.one_le_ofReal.mpr ?_)
+    rw [le_div_iff₀ (by positivity)]
+    have : (minDim n.val : ℝ) ^ s ≤ max ν₀ 1 ^ s :=
+      pow_le_pow_left₀ hpos.le ((not_le.mp hl).le.trans (le_max_left _ _)) s
+    linarith [abs_nonneg K']
 
 /-- P479 Theorem 1: moment-free Borel tracking at the exact Convention II ratios, at every order. -/
 theorem vardim_dyck_moment_free_rate (f : Observable K)

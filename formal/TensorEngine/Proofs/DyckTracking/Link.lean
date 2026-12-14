@@ -65,14 +65,6 @@ lemma Link.mean (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProf
   rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1]
 
 omit [Fintype C] [Nonempty C] in
-lemma Link.transfer (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) (j) :
-    transfer U n k j = U.refocusSum n k t * touched U t j := by
-  rcases ht with ⟨rfl,he⟩ | ht
-  · have : IsEmpty (Refocusing U t t) := ⟨fun T => T.root.1.false⟩
-    simp [DyckTracking.transfer, DyckTracking.transferWith, he, Usage.refocusSum]
-  exact transfer_single n (partner_unique U h.simple hk ht) j
-
-omit [Fintype C] [Nonempty C] in
 lemma Link.unique (ht : Link U k t) (h : Admissible U K) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
   rcases ht with ⟨rfl,he⟩ | ht
   · exact (notMem_empty _ (he ▸ U.mem_partners.mpr hj)).elim

@@ -114,7 +114,6 @@ theorem chain_centre (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {
 
 end FitData
 
-
 lemma slope_ctl {ρ : PosProfile C → ℝ} (H : Population U id ρ K) {j t : ℕ} (hj : j < K) (ht : Link U j t) :
     ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ n : PosProfile C, |slope U j t n| ≤ B * ρ n ^ c * U.refocusSum n j t := by
   rcases ht with ⟨rfl, -⟩ | ht
@@ -184,7 +183,6 @@ theorem psteps (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : �
           linarith)
 
 end FitData
-
 
 lemma scale_dev {s q : ℝ} (hs : 0 ≤ s) (hq : 0 < q) : |(s - √q / 2) / √q - 1 / 2| ≤ |s ^ 2 - q| / q := by
   have h0 := sqrt_pos.mpr hq
@@ -287,7 +285,6 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     · simp [lc, lr, hz, hl]
     · simp [scaleLo, scaleLen, hz, hs]
 
-
 /-- A record sample has a cube parameter within `d` of the centre that reproduces its fitted slopes and scales. -/
 theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C) (hρ : 1 ≤ D.ρ n)
     (hsz : size U K n ≤ D.ρ n) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
@@ -346,18 +343,5 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
       exact hsd
 
 end FitData
-
-/-- Two disjoint families of distinct coordinates of a cube of dimension `2K` for the `K` steps. -/
-lemma exists_coords {K : ℕ} (hK : 0 < K) : ∃ κ κ' : ℕ → Fin (2 * K),
-    (∀ j < K, ∀ j' < K, κ j = κ j' → j = j') ∧ (∀ j < K, ∀ j' < K, κ' j = κ' j' → j = j') ∧
-      ∀ j < K, ∀ j' < K, κ j ≠ κ' j' := by
-  refine ⟨fun j => ⟨j % K, by have := Nat.mod_lt j hK; omega⟩, fun j => ⟨K + j % K, by have := Nat.mod_lt j hK; omega⟩,
-    fun j hj j' hj' e => ?_, fun j hj j' hj' e => ?_, fun j hj j' hj' e => ?_⟩
-  · simpa [Nat.mod_eq_of_lt hj, Nat.mod_eq_of_lt hj'] using congrArg Fin.val e
-  · simpa [Nat.mod_eq_of_lt hj, Nat.mod_eq_of_lt hj'] using congrArg Fin.val e
-  · have := congrArg Fin.val e
-    have := Nat.mod_lt j hK
-    simp only at *
-    omega
 
 end TensorEngine.DyckTracking

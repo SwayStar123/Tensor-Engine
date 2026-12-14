@@ -264,10 +264,6 @@ lemma gapPoly_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K 
     ((ch.pkg m m.2).r a (j + 1))
   positivity
 
-lemma polyBound_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (n : PosProfile C) : 0 ≤ polyBound ch V n :=
-  add_nonneg (sum_nonneg fun k _ => stepPoly_nonneg h1 hB ch k n)
-    (sum_nonneg fun m _ => sum_nonneg fun a _ => sum_nonneg fun j _ => gapPoly_nonneg h1 hB hV ch m a j n)
-
 lemma stepPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R) (k : Fin K) (n : PosProfile C) :
     stepPoly ch k n ≤ polyBound ch V n := by
   refine le_trans ?_ (le_add_of_nonneg_right (sum_nonneg fun m _ => sum_nonneg fun a _ => sum_nonneg fun j _ =>
@@ -542,7 +538,6 @@ end Assembly
 section Rates
 
 open Programs.Measurable
-
 
 /-- The constant of the stopped moment of degrees up to `H`, after `K` steps. -/
 def momCap (α : ℝ) (δ K H : ℕ) : ℝ := ((1 + α + α ^ 2) ^ (δ ^ K * H) * gaussCap (δ ^ K * H)) ^ K

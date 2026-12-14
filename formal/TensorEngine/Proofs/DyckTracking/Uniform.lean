@@ -37,21 +37,6 @@ lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
 
 end Finite
 
-/-- The population invariants on the region, with uniform constants. -/
-structure RegionPopulation (U : Usage C M) (K : ℕ) (R : WithTop ℝ) (k : ℕ) : Prop where
-  poly : ∀ i : Region U K R, PolyMoments (laws U K R k i)
-  moments : ∀ p : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ i : Region U K R, ∫ u, (1 + ‖u‖)^p ∂laws U K R k i ≤ B
-  cancel : ∀ p : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ (i : Region U K R) t, t < k → U.partners t = ∅ →
-    ∀ A w (f : Row k → ℝ), Osc A p w f →
-      |∫ u, eg u t * f u ∂laws U K R k i| ≤ B * A * budget U i.val k t w
-  pivots : ∀ j < k, ∃ l S : ℝ, 0 < l ∧ 0 < S ∧ (∀ i : Region U K R, pivot U i.val j ≤ S) ∧
-    ((∀ i : Region U K R, l ≤ pivot U i.val j) ∨ ∀ i : Region U K R, pivot U i.val j = 0)
-  steins : ∀ j < k, ∀ t, U.Opp t j → ∃ B : ℝ, 0 ≤ B ∧ ∀ i : Region U K R,
-    |stein U i.val j t| ≤ B * U.refocusSum i.val j t
-  steps : ∀ j < k, ∃ (V : ℝ) (d : ℕ) (l S : ℝ), Transition (laws U K R j) (laws U K R (j+1)) d
-    (fun _ => V) (fun _ => l) (fun _ => S) (fun i => transfer U i.val j) (fun i => meanAt U i.val j)
-    (fun i => √(pivot U i.val j))
-
 /-- The population step from prefix `k` to `k+1` is a transition of the region laws. -/
 theorem region_step (h : Admissible U K) (hk : k < K) :
     ∃ (d : ℕ) (V l S : Region U K R → ℝ), Transition (laws U K R k) (laws U K R (k+1)) d V l S
@@ -64,43 +49,6 @@ section Uniform
 
 variable {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} {s : ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ i, ρ i ≤ s)
 include h1 hs
-
-private lemma bdd_pow {B : ℝ} {c : ℕ} (hB : 0 ≤ B) (i : ι) : B * ρ i ^ c ≤ B * max s 1 ^ c :=
-  mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans (h1 i))
-    ((hs i).trans (le_max_left _ _)) c) hB
-
-omit [Fintype C] [Nonempty C] in
-private lemma cancel_uniform {k : ℕ} (hc : PCancellation U ρ (popW U N) (popLaws U N) k) (p : ℕ) :
-    ∃ B : ℝ, 0 ≤ B ∧ ∀ i t, t < k → U.partners t = ∅ → ∀ A w (f : Row k → ℝ), Osc A p w f →
-      |∫ u, eg u t * f u ∂lawAt U (N i) k| ≤ B * A * budget U (N i) k t w := by
-  obtain ⟨B,c,hB,hb⟩ := hc p
-  refine ⟨B * max s 1 ^ c, by positivity, fun i t ht h0 A w f hf => ?_⟩
-  obtain ⟨G, -, hv, hbd⟩ := hb t ht i h0 A w (fun u _ _ => f u) (hf.toPOsc (w := fun _ => w) fun _ => rfl)
-  exact ((congrArg abs (hv 0 inside_zero)).trans_le (hbd _ 0 inside_zero)).trans
-    (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (bdd_pow h1 hs hB i) hf.nonneg)
-      (budget_nonneg U (N i) k t hf.weights))
-
-omit [Fintype C] [Nonempty C] in
-private lemma stein_uniform {k t : ℕ} (hD : SteinBound U N ρ k t) :
-    ∃ B : ℝ, 0 ≤ B ∧ ∀ i, |stein U (N i) k t| ≤ B * U.refocusSum (N i) k t := by
-  obtain ⟨B,c,hB,hb⟩ := hD
-  exact ⟨B * max s 1 ^ c, by positivity, fun i => (hb i).trans
-    (mul_le_mul_of_nonneg_right (bdd_pow h1 hs hB i) (refocus_nonneg U _ _ _))⟩
-
-omit [Fintype C] [Nonempty C] in
-private lemma pivot_uniform {j k : ℕ} (hj : j < k) (hσ : ∀ i, size U k (N i) ≤ ρ i) (hq : PivotBounds U N ρ j) :
-    ∃ l S : ℝ, 0 < l ∧ 0 < S ∧ (∀ i, pivot U (N i) j ≤ S) ∧
-      ((∀ i, l ≤ pivot U (N i) j) ∨ ∀ i, pivot U (N i) j = 0) := by
-  obtain ⟨hz,hpc⟩ := hq
-  obtain ⟨B,hB,hb⟩ := hpc.bdd hs h1
-  have hs1 : 0 < max s 1 := lt_of_lt_of_le one_pos (le_max_right _ _)
-  refine ⟨1 / max s 1, B + 1, by positivity, by positivity,
-    fun i => (le_abs_self _).trans ((hb i).trans (by linarith)), hz.symm.imp (fun hp i => ?_) id⟩
-  rw [div_le_iff₀ hs1]
-  calc 1 ≤ size U k (N i) * pivot U (N i) j := one_le_size_mul_pivot hj (hp i)
-    _ ≤ max s 1 * pivot U (N i) j := mul_le_mul_of_nonneg_right
-        ((hσ i).trans ((hs i).trans (le_max_left _ _))) (hp i).le
-    _ = pivot U (N i) j * max s 1 := mul_comm _ _
 
 omit [Fintype C] [Nonempty C] in
 private lemma step_uniform {k : ℕ} (hb : BoundedStep U N ρ k) :
@@ -168,19 +116,6 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
     exact Hu.lower (fun i => polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)) hlow
-
-/-- The uniform population invariants on the Dyck region. -/
-theorem region_population (h : Admissible U K) (hk : k ≤ K) : RegionPopulation U K R k := by
-  obtain ⟨⟨s,hs⟩,_⟩ := region_size (R := R) h hk
-  have H := dyck_population (N := fun i : Region U K R => i.val)
-    (ρ := fun i : Region U K R => size U k i.val) h hk fun _ => le_rfl
-  have h1 (i : Region U K R) : 1 ≤ size U k i.val := one_le_size
-  refine ⟨H.regular.poly, fun p => ?_, cancel_uniform h1 hs H.cancel,
-    fun j hj => pivot_uniform h1 hs hj (fun _ => le_rfl) (H.pivots j hj),
-    fun j hj t ht => stein_uniform h1 hs (H.steins j hj t ht),
-    fun j hj => step_uniform h1 hs (H.steps j hj)⟩
-  obtain ⟨B,hB,hb⟩ := (H.regular.moments p).bdd hs h1
-  exact ⟨B,hB,fun i => (le_abs_self _).trans (hb i)⟩
 
 end Finite
 

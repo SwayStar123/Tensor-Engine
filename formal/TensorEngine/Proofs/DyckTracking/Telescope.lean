@@ -140,16 +140,4 @@ theorem local_ok {p q : ℕ} {A : ℝ} {F : Row (k+1) → Jet p}
   rw [e]
   exact (abs_add_le _ _).trans (add_le_add h1 (hc y hy))
 
-/-- The leverage gap of a parametrised test, uniformly on the cube, from raw bounds on the fit and the empirical energy. -/
-lemma leverage_gap_cube {p q d : ℕ} {A V α S l ς D : ℝ} {F : Row (k+1) → Jet p}
-    (ht : Link U k t) {x : Sample U K R k} (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
-    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
-    (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2) (hp : ∀ j, proj x t j j ≤ ς)
-    (hD : emp x (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d*(q+1))) ≤ D)
-    (y : Param p) (hy : inside y) :
-    |predict x t (fun u => F u (base p) y) - common x t (fun u => F u (base p) y)| ≤
-      lipRaw A α V S l q * S * D * ς :=
-  leverage_gap ht hF.nonneg ⟨hr _ _ hy, (hF.meas _).comp (measurable_id.prodMk measurable_const),
-    fun u => hF.growth u _ y hy⟩ hd hV hv hsl hl hsc hS hς hp hD
-
 end TensorEngine.DyckTracking

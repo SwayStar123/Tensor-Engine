@@ -1,5 +1,6 @@
 /- P484 §11.4: exact null relations along an empirical prefix, as explicit seed-law bounds. A live step needs leverage at
    most one half and a positive fitted scale; a dead step (zero pivot) needs nothing and fits exactly zero. -/
+import TensorEngine.Proofs.DyckTracking.Skip
 import TensorEngine.Proofs.DyckTracking.Support
 
 open MeasureTheory ProbabilityTheory Finset Filter Real

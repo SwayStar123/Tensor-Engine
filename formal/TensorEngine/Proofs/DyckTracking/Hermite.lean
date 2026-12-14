@@ -94,9 +94,6 @@ lemma hasDerivAt_hn_s {s : ℝ} (hs : 0 < s) (n : ℕ) (m y : ℝ) :
     field_simp
     ring
 
-lemma hn_zero (m s y : ℝ) : hn 0 m s y = gaussDens m s y := by
-  simp [hn, he]
-
 lemma contDiffOn_hn (n : ℕ) (y : ℝ) :
     ContDiffOn ℝ 1 (fun z : ℝ × ℝ => hn n z.1 z.2 y) {z | 0 < z.2} := by
   have hp : ContDiff ℝ 1 fun x : ℝ => (he n).eval x := by
