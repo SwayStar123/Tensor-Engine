@@ -507,6 +507,20 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
       (refocus_nonneg U y.i.val k (D.tt k)) (floor_pos _ _).le hSc (by linarith) (by omega) hK1
       (hK1d ▸ budget_poly hρ1 k) (by positivity)
 
+/-- The fit data with other slope-cube constants. -/
+def withB (B' : ℕ → ℝ) (c' : ℕ → ℕ) : FitData U p := { D with B := B', c := c' }
+
+/-- Matching a parameter only reads the slope-cube constants of the steps the sample covers. -/
+lemma matches_B {B' : ℕ → ℝ} {c' : ℕ → ℕ} :
+    ∀ {k} (x : Sample U K R k) (z : Param p), (∀ j < k, D.B j = B' j ∧ D.c j = c' j) →
+      Matches D.tt D.Mn D.Sd z x → Matches D.tt (D.withB B' c').Mn (D.withB B' c').Sd z x
+  | 0, _, _, _, _ => trivial
+  | k+1, x, z, hj, hm => by
+    obtain ⟨hB, hc⟩ := hj k (Nat.lt_succ_self k)
+    refine ⟨fun u => ?_, hm.2.1, matches_B x.prev z (fun j hj' => hj j (hj'.trans (Nat.lt_succ_self k))) hm.2.2⟩
+    rw [← hm.1 u]
+    simp only [Mn_base, withB, lc, lr, rad, hB, hc]
+
 end FitData
 
 end TensorEngine.DyckTracking
