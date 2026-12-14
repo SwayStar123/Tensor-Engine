@@ -1,0 +1,276 @@
+/- P483 §14.1: the induction record of one step from the closeness of its tests. The empirical Gram, fourth moment,
+   energies, gate square and tagged cross moment are within `Q` of their populations, and the fitted slope and scale
+   then have relative error `ε` under the smallness `ρ Q ≤ 1/2`. -/
+import TensorEngine.Proofs.DyckTracking.FitRecord
+import TensorEngine.Proofs.DyckTracking.Population
+
+open MeasureTheory Finset Real
+
+noncomputable section
+
+namespace TensorEngine.DyckTracking
+
+open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
+
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : ℝ} {U : Usage C M}
+
+local notation "outC" => U.skeleton.outputClass k
+local notation "inC" => U.skeleton.inputClass k
+
+/-- The empirical averages of the tests of one step are within `Q` of their populations (the cross moment after the
+Stein factor, within `Q` of the span), and a dead pivot has exactly zero fit. -/
+structure TestsClose (y : Sample U K R k) (t dm : ℕ) (Q : ℝ) : Prop where
+  gram : |empiricalD y t - pop y.i fun u => feature U k t u ^ 2| ≤ Q
+  fourth : |emp y outC (fun u => (feature U k t u ^ 2) ^ 2) - pop y.i fun u => (feature U k t u ^ 2) ^ 2| ≤ Q
+  moments : ∀ d ≤ dm, |emp y outC (energy (k := k) U outC d) - pop y.i (energy (k := k) U outC d)| ≤ Q
+  scale : |emp y inC (fun u => gate U k u ^ 2) - pop y.i fun u => gate U k u ^ 2| ≤ Q
+  cross : |U.edgeRatio k y.i.val * (emp y inC (tag t (gate U k)) - pop y.i (tag t (gate U k)))| ≤ Q * span y.i k t
+  dead_gate : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0
+  dead_feature : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0
+
+lemma mono_pow {ρ b B : ℝ} {a c : ℕ} (hρ : 1 ≤ ρ) (hb : 0 ≤ b) (hB : b ≤ B) (hc : a ≤ c) :
+    b * ρ ^ a ≤ B * ρ ^ c :=
+  mul_le_mul hB (pow_le_pow_right₀ hρ hc) (by positivity) (hb.trans hB)
+
+lemma sqrt_le_one_add {E : ℝ} (hE : 0 ≤ E) : √E ≤ 1 + E := by
+  nlinarith [sq_sqrt hE, sq_nonneg (√E - 1 / 2), sqrt_nonneg E]
+
+/-- The ratio of two close empirical averages, against a regression coefficient with the population identity. -/
+lemma ratio_err {ER Ne N0 P De s Q m : ℝ} (hP : 0 < P) (hQ : Q ≤ P / 2) (hD : |De - P| ≤ Q)
+    (hs : P * s = ER * N0) (hn : |ER * Ne - ER * N0| ≤ m) :
+    |ER * Ne / De - s| ≤ 2 / P * (m + |s| * Q) := by
+  have hDge : P / 2 ≤ De := by linarith [(abs_le.mp hD).1]
+  have hDp : 0 < De := lt_of_lt_of_le (half_pos hP) hDge
+  have hm : 0 ≤ m := (abs_nonneg _).trans hn
+  have hQ0 : 0 ≤ Q := (abs_nonneg _).trans hD
+  have e : ER * Ne / De - s = ((ER * Ne - ER * N0) + s * (P - De)) / De := by
+    field_simp
+    linear_combination -hs
+  rw [e, abs_div, abs_of_pos hDp]
+  have hnum : |(ER * Ne - ER * N0) + s * (P - De)| ≤ m + |s| * Q := by
+    refine (abs_add_le _ _).trans (add_le_add hn ?_)
+    rw [abs_mul, abs_sub_comm]
+    exact mul_le_mul_of_nonneg_left hD (abs_nonneg _)
+  calc _ ≤ (m + |s| * Q) / De := div_le_div_of_nonneg_right hnum hDp.le
+    _ ≤ (m + |s| * Q) / (P / 2) :=
+        div_le_div_of_nonneg_left (by positivity) (half_pos hP) hDge
+    _ = _ := by field_simp
+
+/-- A nonnegative test bounded by a polynomial has population bounded by the moments. -/
+lemma integral_le_moment {μ : Measure (Row k)} (hμ : PolyMoments μ) {f : Row k → ℝ} {A : ℝ} {q : ℕ}
+    (hf0 : ∀ u, 0 ≤ f u) (hf : ∀ u, f u ≤ A * (1 + ‖u‖) ^ q) :
+    ∫ u, f u ∂μ ≤ A * ∫ u, (1 + ‖u‖) ^ q ∂μ := by
+  rw [← integral_const_mul]
+  exact integral_mono_of_nonneg (ae_of_all _ hf0) ((hμ q).const_mul A) (ae_of_all _ hf)
+
+lemma moment_bound {a b B : ℝ} {c c' : ℕ} (ha : 1 ≤ a) (hb : 0 ≤ b) (hB : b + 1 ≤ B) (hc : c' ≤ c) :
+    b * a ^ c' + 1 / 2 ≤ B * a ^ c := by
+  have h1 : 1 ≤ a ^ c := one_le_pow₀ ha
+  have h2 : b * a ^ c' ≤ b * a ^ c := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ ha hc) hb
+  have h3 := mul_le_mul_of_nonneg_right hB (zero_le_one.trans h1)
+  nlinarith
+
+/-- The fitted slope of one step, relative to the Stein coefficient, from the closeness of its tests. -/
+lemma slope_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
+    (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {dm : ℕ} {Bt Bs B : ℝ} {ct cs c : ℕ} (hBt : 0 ≤ Bt)
+    (hBs : 0 ≤ Bs) (hsl : ∀ n, |slope U k t n| ≤ Bs * ρ n ^ cs * U.refocusSum n k t)
+    (hB1 : 2 * (Bt * (1 + Bs)) ≤ B) (hB2 : 2 * Bs + 2 ≤ B) (hc1 : ct + 1 + cs ≤ c) (hc2 : cs + 1 ≤ c)
+    (y : Sample U K R k) {ε : ℝ} (hε : 0 ≤ ε) (hsm : ρ y.i.val * (ε * (Bt * ρ y.i.val ^ ct)) ≤ 1 / 2)
+    (T : TestsClose y t dm (ε * (Bt * ρ y.i.val ^ ct))) :
+    |slopeHat y t - slope U k t y.i.val| ≤ B * ρ y.i.val ^ c * ε * span y.i k t ∧
+      |slopeHat y t| ≤ B * ρ y.i.val ^ c := by
+  have hρ := h1 y.i.val
+  have hsp0 := span_pos y.i k t
+  have hB0 : 0 ≤ B := by linarith
+  have hacn : 0 ≤ B * ρ y.i.val ^ c := by positivity
+  rcases ht with ⟨he, -⟩ | hopp
+  · have h0 : empiricalD y t = 0 := by simp [empiricalD, emp, feature, winAvg, he]
+    have hz : slopeHat y t = 0 := by simp [slopeHat, h0]
+    have hs0 : slope U k t y.i.val = 0 := by simp [slope, he]
+    rw [hz, hs0]
+    simp only [sub_self, abs_zero]
+    exact ⟨by positivity, hacn⟩
+  have htk := hopp.1
+  have hsT : slope U k t y.i.val = stein U y.i.val k t := by simp [slope, htk]
+  rcases (h.pivot_nonneg (htk.trans hk) y.i.val).lt_or_eq with hP | hP
+  · have hP1 : 1 ≤ ρ y.i.val * pivot U y.i.val t :=
+      (one_le_size_mul_pivot (htk.trans hk) hP).trans (mul_le_mul_of_nonneg_right (hsz _) hP.le)
+    have hgram : pop y.i (fun u => feature U k t u ^ 2) = pivot U y.i.val t := opp_gram hopp h hk y.i
+    have hD := T.gram
+    rw [hgram] at hD
+    have hs : pivot U y.i.val t * slope U k t y.i.val = U.edgeRatio k y.i.val * pop y.i (tag t (gate U k)) := by
+      rw [hsT]
+      exact (h.regression y.i.val hk hopp).2 hP
+    have hn : |U.edgeRatio k y.i.val * emp y inC (tag t (gate U k)) -
+        U.edgeRatio k y.i.val * pop y.i (tag t (gate U k))| ≤
+        ε * (Bt * ρ y.i.val ^ ct) * span y.i k t := by
+      have := T.cross
+      rwa [mul_sub] at this
+    have hrefa : U.refocusSum y.i.val k t ≤ ρ y.i.val :=
+      (refocusSum_le_size hk htk).trans (hsz _)
+    have hrefs : U.refocusSum y.i.val k t ≤ span y.i k t := le_add_of_nonneg_right (floor_pos _ _).le
+    have hspa : span y.i k t ≤ 2 * ρ y.i.val := by
+      have := floor_le y.i (U.skeleton.outputClass k)
+      unfold span
+      linarith
+    have hsl1 := hsl y.i.val
+    set a := ρ y.i.val with ha
+    set Q := ε * (Bt * a ^ ct) with hQd
+    set sp := span y.i k t
+    set P := pivot U y.i.val t
+    set S := |slope U k t y.i.val| with hSd
+    have hQ0 : 0 ≤ Q := by positivity
+    have hQP : Q ≤ P / 2 := by
+      have e1 := mul_le_mul_of_nonneg_left hP1 hQ0
+      have e2 := mul_le_mul_of_nonneg_left hsm hP.le
+      linarith
+    have hS : S ≤ Bs * a ^ cs * sp := hsl1.trans (mul_le_mul_of_nonneg_left hrefs (by positivity))
+    have hS0 : 0 ≤ S := abs_nonneg _
+    have h2P : 2 / P ≤ 2 * a := by
+      rw [div_le_iff₀ hP]
+      linarith
+    have hrs : |slopeHat y t - slope U k t y.i.val| ≤ 2 / P * (Q * sp + S * Q) := ratio_err hP hQP hD hs hn
+    have hr2 : |slopeHat y t - slope U k t y.i.val| ≤ 2 * a * (Q * sp + S * Q) :=
+      hrs.trans (mul_le_mul_of_nonneg_right h2P (by positivity))
+    constructor
+    · refine hr2.trans ?_
+      have hpoly : 2 * a * (Bt * a ^ ct) * (1 + Bs * a ^ cs) ≤ B * a ^ c := by
+        have e1 : a ^ (ct + 1) ≤ a ^ c := pow_le_pow_right₀ hρ (by omega)
+        have e2 : a ^ (ct + 1 + cs) ≤ a ^ c := pow_le_pow_right₀ hρ hc1
+        calc 2 * a * (Bt * a ^ ct) * (1 + Bs * a ^ cs) = 2 * Bt * a ^ (ct + 1) + 2 * (Bt * Bs) * a ^ (ct + 1 + cs) := by
+              ring
+          _ ≤ 2 * Bt * a ^ c + 2 * (Bt * Bs) * a ^ c := by gcongr
+          _ = 2 * (Bt * (1 + Bs)) * a ^ c := by ring
+          _ ≤ B * a ^ c := mul_le_mul_of_nonneg_right hB1 (by positivity)
+      calc 2 * a * (Q * sp + S * Q) ≤ 2 * a * (Q * sp + Bs * a ^ cs * sp * Q) := by gcongr
+        _ = ε * sp * (2 * a * (Bt * a ^ ct) * (1 + Bs * a ^ cs)) := by rw [hQd]; ring
+        _ ≤ ε * sp * (B * a ^ c) := mul_le_mul_of_nonneg_left hpoly (by positivity)
+        _ = B * a ^ c * ε * sp := by ring
+    · have h2aQ : 2 * a * Q ≤ 1 := by linarith
+      have hQ1 : 2 * a * (Q * sp + S * Q) ≤ sp + S := by
+        have : 2 * a * (Q * sp + S * Q) = (2 * a * Q) * (sp + S) := by ring
+        rw [this]
+        exact mul_le_of_le_one_left (by positivity) h2aQ
+      have hS2 : S ≤ Bs * a ^ cs * a := hsl1.trans (mul_le_mul_of_nonneg_left hrefa (by positivity))
+      calc |slopeHat y t| ≤ |slope U k t y.i.val| + |slopeHat y t - slope U k t y.i.val| := by
+            simpa using abs_add_le (slope U k t y.i.val) (slopeHat y t - slope U k t y.i.val)
+        _ ≤ S + (sp + S) := add_le_add le_rfl (hr2.trans hQ1)
+        _ ≤ 2 * (Bs * a ^ cs * a) + 2 * a := by linarith
+        _ = (2 * Bs) * a ^ (cs + 1) + 2 * a := by ring
+        _ ≤ (2 * Bs + 2) * a ^ c := by
+            have e1 : a ^ (cs + 1) ≤ a ^ c := pow_le_pow_right₀ hρ hc2
+            have e2 : a ≤ a ^ c := by
+              calc a = a ^ 1 := (pow_one a).symm
+                _ ≤ a ^ c := pow_le_pow_right₀ hρ (by omega)
+            nlinarith
+        _ ≤ B * a ^ c := mul_le_mul_of_nonneg_right hB2 (by positivity)
+  · have hs0 : slope U k t y.i.val = 0 := by
+      rw [hsT]
+      exact (h.regression y.i.val hk hopp).1 hP.ge
+    have h0 : empiricalD y t = 0 := T.dead_feature hopp hP.symm
+    have hz : slopeHat y t = 0 := by simp [slopeHat, h0]
+    rw [hz, hs0]
+    simp only [sub_self, abs_zero]
+    exact ⟨by positivity, hacn⟩
+
+/-- The fitted scale, from the closeness of its square to the pivot. -/
+lemma scale_fields {a Q E Pk s B Bp ε : ℝ} {c cp : ℕ} (hρ : 1 ≤ a) (hs0 : 0 ≤ s) (hsc : s ^ 2 = E)
+    (hP0 : 0 ≤ Pk) (hEq : |E - Pk| ≤ Q) (hQ0 : 0 ≤ Q) (hsm : a * Q ≤ 1 / 2) (hQB : Q ≤ B * a ^ c * ε)
+    (hone : 0 < Pk → 1 ≤ a * Pk) (hdead : Pk = 0 → s = 0) (hPk : Pk ≤ Bp * a ^ cp) (hBp0 : 0 ≤ Bp) (hBp : Bp + 2 ≤ B) (hcp : cp ≤ c)
+    (hc1 : 1 ≤ c) :
+    |s ^ 2 - Pk| ≤ B * a ^ c * ε ∧ (0 < s ↔ 0 < Pk) ∧ s ≤ B * a ^ c ∧ (0 < s → (B * a ^ c)⁻¹ ≤ s) := by
+  have hQh : Q ≤ 1 / 2 := by nlinarith
+  have hlive : 0 < Pk → 1 / 2 ≤ a * E := fun hp => by
+    have := mul_le_mul_of_nonneg_left (show Pk - Q ≤ E by linarith [(abs_le.mp hEq).1]) (zero_le_one.trans hρ)
+    nlinarith [hone hp]
+  have hpos : 0 < s ↔ 0 < Pk := by
+    refine ⟨fun hs => ?_, fun hp => ?_⟩
+    · by_contra hnp
+      exact hs.ne' (hdead (le_antisymm (not_lt.mp hnp) hP0))
+    · have := hlive hp
+      by_contra hne
+      have h0 : s = 0 := le_antisymm (not_lt.mp hne) hs0
+      rw [h0] at hsc
+      nlinarith
+  have hac : 1 ≤ a ^ c := one_le_pow₀ hρ
+  have hpc : 1 ≤ a ^ cp := one_le_pow₀ hρ
+  have hBc : 2 * a ≤ B * a ^ c := by
+    have e : a ≤ a ^ c := by
+      calc a = a ^ 1 := (pow_one a).symm
+        _ ≤ a ^ c := pow_le_pow_right₀ hρ hc1
+    nlinarith
+  refine ⟨by rw [hsc]; exact hEq.trans hQB, hpos, ?_, fun hs => ?_⟩
+  · have hE : E ≤ Bp * a ^ cp + Q := by linarith [(abs_le.mp hEq).2]
+    have := moment_bound hρ (b := Bp + 1) (B := B) (by linarith) (by linarith) hcp
+    nlinarith [sq_nonneg (s - 1 / 2)]
+  · have hl := hlive (hpos.mp hs)
+    rw [inv_eq_one_div, div_le_iff₀ (by nlinarith)]
+    rcases le_or_gt 1 s with h1 | h1
+    · nlinarith
+    · have : s ^ 2 ≤ s := by nlinarith
+      nlinarith
+
+/-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
+theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
+    (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) (dm : ℕ) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
+    ∃ (B : ℝ) (c : ℕ), 0 < B ∧ ∀ (y : Sample U K R k) (ε : ℝ), 0 ≤ ε →
+      ρ y.i.val * (ε * (Bt * ρ y.i.val ^ ct)) ≤ 1 / 2 →
+      TestsClose y t dm (ε * (Bt * ρ y.i.val ^ ct)) → StepRecord B c dm ε (ρ y.i.val) t y := by
+  have Hk := dyck_population (N := id) h hk.le fun n => (size_mono hk.le).trans (hsz n)
+  have Hk1 := dyck_population (N := id) h (Nat.succ_le_of_lt hk) fun n =>
+    (size_mono (Nat.succ_le_of_lt hk)).trans (hsz n)
+  obtain ⟨Bp, cp, hBp, hpv⟩ := (Hk1.pivots k (Nat.lt_succ_self k)).2
+  obtain ⟨A4, q4, w4, hA4, -⟩ := (ht.feature_classOsc h hk).sq.sq
+  obtain ⟨Bm4, cm4, hBm4, hm4⟩ := Hk.regular.moments q4
+  obtain ⟨Bme, cme, hBme, hme⟩ := Hk.regular.moments dm
+  obtain ⟨Bs, cs, hBs, hsl⟩ := slope_ctl Hk1 (Nat.lt_succ_self k) ht
+  have hA40 := hA4.nonneg
+  have h1' : 0 ≤ A4 * Bm4 := mul_nonneg hA40 hBm4
+  have h2' : 0 ≤ Bt * (1 + Bs) := mul_nonneg hBt (by linarith)
+  have h3' : 0 ≤ Bt * Bs := mul_nonneg hBt hBs
+  obtain ⟨B, hB⟩ : ∃ B : ℝ, B = 3 + Bt + A4 * Bm4 + Bme + Bp + 2 * Bs + 2 * (Bt * (1 + Bs)) := ⟨_, rfl⟩
+  obtain ⟨c, hc⟩ : ∃ c : ℕ, c = ct + cm4 + cme + cp + cs + 1 := ⟨_, rfl⟩
+  have hBt' : Bt ≤ B := by linarith
+  have hB4 : A4 * Bm4 + 1 ≤ B := by linarith
+  have hBe : Bme + 1 ≤ B := by linarith
+  have hBp' : Bp + 2 ≤ B := by linarith
+  have hB2 : 2 ≤ B := by linarith
+  have hBsl : 2 * (Bt * (1 + Bs)) ≤ B := by linarith
+  have hBs' : 2 * Bs + 2 ≤ B := by linarith
+  refine ⟨B, c, by linarith, fun y ε hε hsm T => ?_⟩
+  have hρ := h1 y.i.val
+  have hpop4 : pop y.i (fun u => (feature U k t u ^ 2) ^ 2) ≤ A4 * (Bm4 * ρ y.i.val ^ cm4) :=
+    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by positivity) (fun u => (le_abs_self _).trans (hA4.growth u))).trans
+      (mul_le_mul_of_nonneg_left ((le_abs_self _).trans (hm4 y.i.val)) hA40)
+  have hpope (d : ℕ) (hd : d ≤ dm) : pop y.i (energy (k := k) U outC d) ≤ 1 * (Bme * ρ y.i.val ^ cme) :=
+    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by unfold energy; positivity) (A := 1) (q := dm) (fun u => by
+      unfold energy
+      exact (pow_le_pow_right₀ (by have := norm_nonneg (U.skeleton.mask outC u); linarith) hd).trans
+        (by
+          rw [one_mul]
+          exact pow_le_pow_left₀ (by have := norm_nonneg (U.skeleton.mask outC u); linarith)
+            (add_le_add le_rfl (norm_window_mask_le _ _)) dm))).trans
+      (mul_le_mul_of_nonneg_left ((le_abs_self _).trans (hme y.i.val)) zero_le_one)
+  have hpiv : pivot U y.i.val k ≤ Bp * ρ y.i.val ^ cp := (le_abs_self _).trans (hpv y.i.val)
+  have hE0 : 0 ≤ emp y inC (fun u => gate U k u ^ 2) := emp_square y _ _
+  have hsc : scaleHat y ^ 2 = emp y inC (fun u => gate U k u ^ 2) := sq_sqrt hE0
+  have hpk : pop y.i (fun u => gate U k u ^ 2) = pivot U y.i.val k := (h.pivot_eq y.i.val hk).symm
+  have hEq := T.scale
+  rw [hpk] at hEq
+  have hsl2 := slope_close h hk ht h1 hsz hBt hBs hsl hBsl hBs' (c := c) (by omega) (by omega) y hε hsm T
+  have hQ0 : 0 ≤ ε * (Bt * ρ y.i.val ^ ct) := by positivity
+  have hQB : ε * (Bt * ρ y.i.val ^ ct) ≤ B * ρ y.i.val ^ c * ε := by
+    calc _ = Bt * ρ y.i.val ^ ct * ε := by ring
+      _ ≤ B * ρ y.i.val ^ c * ε := mul_le_mul_of_nonneg_right (mono_pow hρ hBt hBt' (by omega)) hε
+  have hQh : ε * (Bt * ρ y.i.val ^ ct) ≤ 1 / 2 := by nlinarith
+  have hone : 0 < pivot U y.i.val k → 1 ≤ ρ y.i.val * pivot U y.i.val k := fun hp =>
+    (one_le_size_mul_pivot hk hp).trans (mul_le_mul_of_nonneg_right (hsz _) hp.le)
+  obtain ⟨f1, f2, f3, f4⟩ := scale_fields hρ (sqrt_nonneg _) hsc (h.pivot_nonneg hk y.i.val) hEq hQ0 hsm hQB hone
+    (fun hz => (T.dead_gate hz).1) hpiv hBp hBp' (by omega) (by omega)
+  refine ⟨hsl2.1, f1, f2, hsl2.2, f3, f4, T.gram.trans hQB, ?_, fun d hd => ?_⟩
+  · have := moment_bound hρ (mul_nonneg hA40 hBm4) hB4 (show cm4 ≤ c by omega)
+    linarith [(abs_le.mp T.fourth).2]
+  · have := moment_bound hρ hBme hBe (show cme ≤ c by omega)
+    linarith [(abs_le.mp (T.moments d hd)).2, hpope d hd]
+
+end TensorEngine.DyckTracking
