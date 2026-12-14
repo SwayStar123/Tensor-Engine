@@ -172,8 +172,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
     `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); the
     checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
-    "Gaussian init draws", forward calls only). Next:
-    the same for the step-0 backward and the readout (n^-1/2 and `gs=training` reads stay out), proof cleanups the
+    "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
+    `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
+    momentum- and decay-free SGD); pivots of the trained tape; relu `NoKink` at steps >= 1; the engine call site
+    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).

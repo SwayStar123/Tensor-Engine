@@ -2771,6 +2771,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+- O34 stage 2: the SGD tape of a compiled program (`trainCheck`, `train_sound`, `delta_spec`, `train_converge`).
 - O34: at a forward call of a square ungrouped drawn matrix whose compiled init row is a homogeneous relu / linear chain
   of initial columns, the checker replaces the two forward independence premises by the stated "Gaussian init draws":
   `limitOps_sound` (the row's mean square has a positive limit, the master theorem), `limitOps_gauge` (the row scales
