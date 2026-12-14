@@ -47,8 +47,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
-      - Copy-recurrence energy witness (residual, hyper_residual `keeps_energy`): dropped from train 2 under O38, to come
-        back as a Defn-derived rule.
+      - Copy-recurrence energy witness (residual, hyper_residual): restore as a Defn-derived rule.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
