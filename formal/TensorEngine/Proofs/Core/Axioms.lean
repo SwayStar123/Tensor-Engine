@@ -13,6 +13,7 @@ import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.NetsorLimit
 import TensorEngine.Proofs.Core.NetsorTrain
+import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
@@ -224,6 +225,12 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms compile_shaped
+#print axioms compile_gauge
+#print axioms Prog.delta_gauge
+#print axioms Prog.sgd_gauge
+#print axioms Prog.sgd_val
+#print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
 

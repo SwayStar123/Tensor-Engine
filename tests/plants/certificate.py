@@ -315,9 +315,23 @@ UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, un
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
+@cache
+def _tanh_emitted() -> certificate.Emitted:
+    """mlp's certificate with tanh layers: no homogeneous chain, so no op's forward row takes the limit route and
+    `sigma[W_h1]` reads `FORWARD` at W_h1."""
+    return certificate.emit(lambda: derive_for(M.mlp(act="tanh"), ADAM))[1][0]
+
+
 def _forward(how: str = ""):
-    """The certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
-    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True)
+    """The tanh certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
+    lines = _tanh_emitted().text.split("\n")
+    return _checked(lines + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True, of=_tanh_emitted)
+
+
+def _forward_dropped(of):
+    """``of()``'s certificate without `FORWARD` stated for W_h1: only the limit route may leave sigma[W_h1] free of it."""
+    token = f"stated {quote(FORWARD, safe='')} W_h1"
+    return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -753,15 +767,19 @@ PLANTS = {
         Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement (W_out's forward
-        # reads it; W_h1's init forward row is read through the master theorem instead)
+        # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
         Plant(lambda: _forward("failed"), _forward,
-              fired=_uncertified("mu[W_out]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
-              silent=lambda r: FORWARD not in _verdict(r, "mu[W_out]"), core=True),
-        # E2: a premise stated for some ops is not stated for another op's rows
-        Plant(lambda: _premises(drop=f"{FORWARD} @ W_out"), _premises,
-              fired=_uncertified("mu[W_out]", f"{FORWARD}, not stated for W_out (only for other ops)"),
-              silent=lambda r: FORWARD not in _verdict(r, "mu[W_out]"), core=True),
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
+        Plant(lambda: _forward_dropped(_tanh_emitted), _forward,
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # the limit route drops `FORWARD` only where its theorem's hypotheses hold: at relu's homogeneous chain, not
+        # at tanh's
+        Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
+              silent=lambda r: "W_h1" in r.limit and FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
         Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
               silent=lambda r: not _route_flip_refused(r), core=True),

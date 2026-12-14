@@ -16,6 +16,12 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled TensorEngine.Rate TensorEngine.Core.Cert
 
+/-- `μ` with base constants `κ` and learning-rate constants `η`. -/
+def Model.rescale (μ : Model) (κ η : ℕ → ℝ) : Model := { μ with κ := κ, η := η }
+
+/-- The draw with matrix `m` scaled entrywise by `t m`. -/
+def scaleDraw {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) : Idx M n → ℝ := fun x => t x.1 * W x
+
 /-- The factor a homogeneous map picks up when its G-vars scale by `tg` and its columns by `tv`: its atom's. -/
 def Expr.fac (tg tv : ℕ → ℝ) : Expr → ℝ
   | .g j => tg j
@@ -88,8 +94,13 @@ theorem Prog.homog_instr {p : Prog} {j : ℕ} (hj : j < p.forward) (hh : p.homog
 variable {p : Prog} {μ : Model}
 
 theorem linear_blk_scale {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) (w : Fin M) (f : ℝ) (y : Fin n → ℝ) (i : Fin n) :
-    Ops.linear f (blk (fun x : Idx M n => t x.1.val * W x) w) y i = t w.val * Ops.linear f (blk W w) y i := by
-  simp only [Ops.linear_apply, blk, Finset.mul_sum, Finset.sum_mul]
+    Ops.linear f (blk (scaleDraw t W) w) y i = t w.val * Ops.linear f (blk W w) y i := by
+  simp only [Ops.linear_apply, blk, scaleDraw, Finset.mul_sum, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+theorem linearT_blk_scale {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) (w : Fin M) (f : ℝ) (y : Fin n → ℝ) (i : Fin n) :
+    Ops.linearT f (blk (scaleDraw t W) w) y i = t w.val * Ops.linearT f (blk W w) y i := by
+  simp only [Ops.linearT_apply, blk, scaleDraw, Finset.mul_sum, Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
 theorem linear_mul {n : ℕ} (f a : ℝ) (w : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (i : Fin n) :
@@ -97,24 +108,24 @@ theorem linear_mul {n : ℕ} (f a : ℝ) (w : Fin n → Fin n → ℝ) (y : Fin 
   simp only [Ops.linear_apply, Finset.mul_sum, Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
-/-- An initial column scales with its matrix's factor. -/
-theorem Prog.exec_v_scale (t : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
+/-- An initial column scales with its matrix's factor, at any rescaling of the base constants and rates. -/
+theorem Prog.exec_v_scale (κ' η' t : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
     (i : Fin n) :
-    coord (p.exec μ (fun w => t w.1 * W w) i) x = t (p.mats.length + x) * coord (p.exec μ W i) x := by
+    coord (p.exec (μ.rescale κ' η') (scaleDraw t W) i) x = t (p.mats.length + x) * coord (p.exec μ W i) x := by
   have hs := p.stage_vec μ.dOut (a := x) hx
   have hm : p.mats.length + x < (p.tape μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
     simp only [Prog.tape]
     omega
   have h1 := (p.tape μ.dOut).row_vec μ W hs hm i
-  have h2 := (p.tape μ.dOut).row_vec μ (fun w => t w.1 * W w) hs hm i
+  have h2 := (p.tape μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
 /-- **A homogeneous forward G-var scales exactly with its chain**: with each matrix (and each column's) draw scaled
     entrywise by a positive `t`, the G-var is its gain times the unscaled one, at every width and coordinate. -/
 theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : ℕ} (hj : j < p.forward)
     (hh : p.homog j = true) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
-    p.ev μ (fun x => t x.1 * W x) (.g j) i = p.gain t j * p.ev μ W (.g j) i := by
+    p.ev μ (scaleDraw t W) (.g j) i = p.gain t j * p.ev μ W (.g j) i := by
   induction j using Nat.strong_induction_on generalizing i with
   | _ j ih =>
     have hlt : j < p.instrs.length := lt_of_lt_of_le hj hG.fwd
@@ -129,7 +140,7 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
         Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W' ⟨m, hmM⟩) (fun x => p.ev μ W' e x) i := fun W' => by
       rw [Prog.ev_g p μ W' hG hk hmM hb i]
       simp only [hnf, ↓reduceIte]
-    have hev : ∀ x, p.ev μ (fun y => t y.1 * W y) e x =
+    have hev : ∀ x, p.ev μ (scaleDraw t W) e x =
         e.fac (fun i => if h : i < j then p.gain t i else 1) (fun x => t (p.mats.length + x)) * p.ev μ W e x := by
       intro x
       have hb' : e.Below j p.vecs.length false := by rw [hdf] at hb; exact hb
@@ -143,7 +154,7 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
         (fun y hy => by
           simp only [hy, ↓reduceDIte]
           exact ih y hy (lt_trans hy hj) (Prog.homog_le hy.le hh) x)
-        (fun y hy => Prog.exec_v_scale t W (by unfold Prog.vectors; omega) x) e hhom hb'
+        (fun y hy => Prog.exec_v_scale μ.κ μ.η t W (Prog.vecs_lt_vectors hy) x) e hhom hb'
     rw [hge, hge, Prog.gain, hk]
     dsimp only
     simp only [hev, linear_mul]
@@ -249,7 +260,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
 theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
     (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
     ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-      p.val μ (fun w => t w.1 * W w) g.out false x = p.gain t j * p.val μ W g.out false x := by
+      p.val μ (scaleDraw t W) g.out false x = p.gain t j * p.val μ W g.out false x := by
   obtain ⟨-, -, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
   refine ⟨g, j, hg, hj, fun n W x => ?_⟩
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val μ W' g.out false x = p.ev μ W' (.g j) x := fun W' => by
