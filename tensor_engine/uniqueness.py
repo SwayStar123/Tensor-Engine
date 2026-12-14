@@ -657,16 +657,23 @@ def rescaling_problems(graph, assumptions, reads: list[str], base: tuple, alt: t
     every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
     forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
     the output by that amount: the op sees one common rescaling; (c) every other tensor moves as a rescaling by c does:
-    its forward scale and its change by c, its gradient by 1/c (it is read by power-law ops only: linear, gain, norm)."""
+    its forward scale and its change by c, its gradient by 1/c (it is read by power-law ops only: linear, gain, norm);
+    (d) every parameter's init and update scales move together."""
     (before_run, solved_b, factors_b), (after_run, solved_a, factors_a) = base, alt
     problems = []
-    for name in graph.tensors:
+    pinned = dict.fromkeys([*reads, *(t.name for t in graph.loss_inputs)])
+    for name in (name for name in graph.tensors if name not in pinned):
         moves = {kind: sign * (a.get("t") - b.get("t")) for kind, sign in (("forward", 1), ("delta", 1), ("grad", -1))
                  if (b := getattr(before_run, kind).get(name)) is not None
                  and (a := getattr(after_run, kind).get(name)) is not None}
         if len(set(moves.values())) > 1:
             problems.append(f"{name} is not rescaled: forward, change and inverse gradient move by {moves}")
-    for name in dict.fromkeys([*reads, *(t.name for t in graph.loss_inputs)]):
+    for name, b in solved_b.items():
+        a = solved_a[name]
+        if None not in (b.sigma, b.mu, a.sigma, a.mu) and \
+                a.sigma.get("t") - b.sigma.get("t") != a.mu.get("t") - b.mu.get("t"):
+            problems.append(f"{name}'s init and update move apart: {b.sigma}, {b.mu} to {a.sigma}, {a.mu}")
+    for name in pinned:
         for kind in ("forward", "delta", "grad"):
             b, a = getattr(before_run, kind).get(name), getattr(after_run, kind).get(name)
             if b is not None and a is not None and a.get("t") != b.get("t"):

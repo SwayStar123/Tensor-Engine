@@ -1,5 +1,5 @@
-"""The rules derived on separate axes restrict, on every diagonal of their axes, to the rules derived there, up to a gauge,
-or say why not (`tests.ray_restriction_audit`)."""
+"""The scales derived on separate axes restrict, on every diagonal of their axes, to those derived there, up to a
+gauge, or say why not (`tests.ray_restriction_audit`)."""
 import pytest
 
 from tests.derivation_grid import GRAPHS, OPTIMIZERS

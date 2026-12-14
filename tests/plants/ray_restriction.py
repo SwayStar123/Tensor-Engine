@@ -5,6 +5,7 @@ depth) on the ray, as it did."""
 from __future__ import annotations
 
 from fractions import Fraction
+from functools import cache
 from unittest import mock
 
 from tensor_engine import SGD, Mono
@@ -31,6 +32,9 @@ def _audit():
     return audit.check_ray_restriction(_stack(), SGD, RAY)
 
 
+_clean = cache(_audit)     # both plants' clean case
+
+
 def _unstated():
     with mock.patch.object(audit, "coefficient_premises", lambda d: {n: () for n in (*d.source.params, *d.factors)}):
         return _audit()
@@ -52,6 +56,6 @@ def _pinned_multiplier():
 
 PLANTS = {
     "tests.ray_restriction_audit:check_ray_restriction": (
-        Plant(_unstated, _audit, fired=bool, silent=lambda found: not found, core=True),
-        Plant(_pinned_multiplier, _audit, fired=bool, silent=lambda found: not found, core=True)),
+        Plant(_unstated, _clean, fired=bool, silent=lambda found: not found, core=True),
+        Plant(_pinned_multiplier, _clean, fired=bool, silent=lambda found: not found, core=True)),
 }
