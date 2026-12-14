@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.Solver
+import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -102,6 +103,7 @@ namespace TensorEngine.Core.Time
 #print axioms Program.prepare_spec
 #print axioms Program.schedule_trace
 #print axioms Program.clock_bound_spec
+#print axioms Program.certified_clock_bound
 #print axioms Program.law_of_gaussian
 #print axioms Program.varies_depends
 #print axioms Program.follows_live
@@ -161,6 +163,12 @@ namespace TensorEngine.Core.Time
 #print axioms Filter.report_moves
 #print axioms Filter.report_carried
 #print axioms Filter.ema_ratio
+#print axioms stepBound_bounded
+#print axioms stepBound_unsupported
+#print axioms stepBound_growing
+#print axioms stepBound_growing_unbounded
+#print axioms stepBound_unsupported_unbounded
+#print axioms stepBound_adam_unbounded
 
 end TensorEngine.Core.Time
 
