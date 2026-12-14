@@ -753,14 +753,15 @@ PLANTS = {
         Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
+        # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement (W_out's forward
+        # reads it; W_h1's init forward row is read through the master theorem instead)
         Plant(lambda: _forward("failed"), _forward,
-              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
-        # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
-        Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,
-              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+              fired=_uncertified("mu[W_out]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
+              silent=lambda r: FORWARD not in _verdict(r, "mu[W_out]"), core=True),
+        # E2: a premise stated for some ops is not stated for another op's rows
+        Plant(lambda: _premises(drop=f"{FORWARD} @ W_out"), _premises,
+              fired=_uncertified("mu[W_out]", f"{FORWARD}, not stated for W_out (only for other ops)"),
+              silent=lambda r: FORWARD not in _verdict(r, "mu[W_out]"), core=True),
         # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
         Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
               silent=lambda r: not _route_flip_refused(r), core=True),
