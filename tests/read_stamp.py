@@ -9,17 +9,22 @@ same-size edit within one clock tick of a digest taken (digests are memoised on 
 shared by checkouts with different sources rebuilds its entries alternately (sound, slow).
 
 `--record-reads FILE` also writes what `tools/affected.py` selects on: ``{"blobs": {tracked file: git blob}, "unrun":
-[test files with an item that did not pass], "edges": {file: [reads]}}``, a read being a file, a directory listed
-("dir/") or a tree read whole ("dir/**"). Global edges, not per test. Each import statement or `importlib.import_module`
-call (cached or not; relative names resolved) is charged to the repository file executing it, each read open or listing
-to the innermost repository frame (a module's source read by the import machinery is not an open), and the files of a
-stamp consumed by `merge` to the innermost repository frame outside this module and its caller. The digests this module
-takes are not reads. A build child's reads reach the parent through its journal and `merge`. Every descendant records
-(the controller's environment carries the option and a `sitecustomize`; a fork child resets at fork and flushes in
-`os._exit`) and leaves a row beside FILE, which the controller merges: a Python child's reads also go to the files that
-started it (found by ancestry: the pid each process puts in its environment), and a child no recording process answers
-(`-I`, `-S`, an explicit environment, a program that is not Python, a run with its own `--record-reads`) is charged as
-reading the whole repository.
+[test files with an item that did not pass], "session": [reads], "runs": {test file: [reads]}, "edges": {module:
+[reads]}}``, a read being
+a file, a directory listed ("dir/") or a tree read whole ("dir/**"). A read (an open or listing, the module files of
+each import statement or `importlib.import_module` call, cached or not, and the files of a stamp consumed by `merge`)
+is charged to the test file running when it happens ("runs": evidence for that file alone; outside any test file and
+in a session or package fixture, to the session, which every test file reads) and, made while a repository module
+executes its body, to that module ("edges": what importing it reads, for every test file importing it). A read inside
+pytest's own code is no read. Premise: a value cached in memory and served to a later test file is a function of what
+its first computation read, which that test file reads too were it the first. The digests this module takes are not
+reads. A build child's reads reach the parent through its journal and `merge`. Every descendant records (the
+controller's environment carries the option and a `sitecustomize`) and leaves a row beside FILE, which the controller
+merges. A fork child keeps the running test file and leaves its row at each new read, as its parent may kill it.
+Everything a spawned child and its descendants read is charged to the test file running when it started (passed on in
+the environment; else the test files its parent spawned matching children from), found by ancestry (the id each
+process puts in its environment: its pid and a nonce, as pids are reused); a spawn no recording process answers (`-I`, `-S`, an explicit environment, a program that is not Python, a run with its own `--record-reads`) is
+charged as reading the whole repository.
 """
 import atexit
 import builtins
@@ -40,7 +45,9 @@ from pathlib import Path
 JOURNAL = "DISK_CACHE_JOURNAL"
 OPTION = "--record-reads"
 RECORDING = "TE_RECORD_READS"       # the output file, passed on to every process of a recording run
-ANCESTOR = "TE_RECORD_ANCESTOR"     # the pid of the nearest recording process, which a descendant inherits
+ANCESTOR = "TE_RECORD_ANCESTOR"     # the id of the nearest recording process, which a descendant inherits
+TOP = "TE_RECORD_TOP"               # the controller's id: its xdist workers charge test files directly
+TEST = "TE_RECORD_TEST"             # the test file a top process runs ("": the session), which a child inherits
 SPAWNS = ("subprocess.Popen", "os.system", "os.posix_spawn")
 # the audit events `_record` reads (it returns first on any other: `sys._getframe` alone fires per import)
 EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", *SPAWNS})
@@ -120,14 +127,19 @@ class _Recording:
 
     def __init__(self, target: Path, root: Path, controller: bool):
         self.target, self.root, self.controller = target, root, controller
-        self.edges: dict[str, set[str]] = {}     # file -> files ("dir/": listed, "dir/**": read whole)
+        self.runs: dict[str, set[str]] = {}      # test file ("": none) -> reads ("dir/": listed, "dir/**": whole)
+        self.modules: dict[str, set[str]] = {}   # module -> the reads its body made
+        self.current = ""                        # the test file running ("": none, the session; `hooks`)
+        self.test = os.environ.get(TEST)         # the test file a top process ran when this one started
+        self.top = controller                    # the controller, its xdist workers and their fork children
         self.names: dict[str, str | None] = {}
         self.reads: dict[str, str | None] = {}   # path -> its read (`_read`)
         self.sites: dict[tuple, tuple] = {}      # an import call site charged -> (its code, the modules it found)
-        self.parents: set[str] = set()           # the file that forked this process
-        # the nearest recording process above this one (0: none)
-        self.ancestor = int(os.environ.get(ANCESTOR, 0))
-        # (file, working directory, arguments) of each child
+        self.forked = False                      # a fork child: its row is left at each new read or spawn (`_eager`)
+        self.process = _process_id()
+        # the nearest recording process above this one ("": none)
+        self.ancestor = os.environ.get(ANCESTOR, "")
+        # (test file charged, working directory, arguments) of each child; None: started by pytest's own code
         self.spawns: list[tuple[str | None, str, list[str]]] = []
         self.unrun: set[str] = set()             # test files with a skipped, failed, xfailed or deselected item
         self.ran: set[str] = set()
@@ -176,11 +188,29 @@ def _read(target: str) -> str | None:
 
 
 def _charge(frame, targets) -> None:
-    """Charge the repository ``targets`` to the repository file ``_source`` finds above ``frame`` (no stack walk when
-    none is in the repository)."""
+    """Charge the repository ``targets`` read at ``frame`` to the running test file and to the module whose body
+    executes there (no stack walk when none is in the repository); none inside pytest's own code."""
     reads = {read for target in targets if (read := _read(target)) is not None}
-    if reads and (source := _source(frame)) is not None:
-        _recording.edges.setdefault(source, set()).update(reads - {source})
+    if not reads or _source(frame) is None:
+        return
+    known = _recording.runs.setdefault(_recording.current, set())
+    grew = not reads <= known
+    known |= reads
+    if (module := _executing_module(frame)) is not None and not reads - {module} <= _recording.modules.get(module, set()):
+        _recording.modules.setdefault(module, set()).update(reads - {module})
+        grew = True
+    if grew:
+        _eager()
+
+
+def _executing_module(frame) -> str | None:
+    """The innermost repository module executing its body (an import in progress) at ``frame``, else None."""
+    while frame is not None:
+        code = frame.f_code
+        if code.co_name == "<module>" and code.co_filename != __file__ and (module := _relative(code.co_filename)):
+            return module
+        frame = frame.f_back
+    return None
 
 
 def _modules(name: str, fromlist, level: int, package) -> list[str]:
@@ -246,8 +276,10 @@ def _spawned(frame, event: str, args: tuple) -> None:
     if JOURNAL in (os.environ if env is None else env):     # (a build child journals; `merge` charges it)
         return
     command = [argv] if isinstance(argv, (str, bytes)) else list(argv or ())
-    _recording.spawns.append((_source(frame), os.path.realpath(os.fsdecode(cwd) if cwd else os.getcwd()),
+    test = None if _source(frame) is None else _recording.current
+    _recording.spawns.append((test, os.path.realpath(os.fsdecode(cwd) if cwd else os.getcwd()),
                               [os.fsdecode(argument) for argument in command[1:]]))
+    _eager()
 
 
 def requested(argv: list[str]) -> tuple[str, bool] | None:
@@ -284,8 +316,9 @@ def _start(target: str, controller: bool, root: Path) -> None:
     leaves its edges there."""
     global _recording
     _recording = _Recording(Path(target), Path(root).resolve(), controller)
-    os.environ[ANCESTOR] = str(os.getpid())
+    os.environ[ANCESTOR] = _recording.process
     if controller:
+        os.environ[TOP], os.environ[TEST] = _recording.process, ""
         shutil.rmtree(_recording.parts, ignore_errors=True)
         _recording.blobs = _tracked(_recording.root, _recording.target)
         _recording.site.mkdir(parents=True)
@@ -304,13 +337,14 @@ def _start(target: str, controller: bool, root: Path) -> None:
 
 
 def _forked() -> None:
-    """A fork child starts its own row, its edges charged also to the file that forked it."""
+    """A fork child starts its own row, charging the test file that ran at the fork."""
     recording = _recording
-    recording.controller, recording.ancestor = False, os.getppid()
-    os.environ[ANCESTOR] = str(os.getpid())
-    recording.edges, recording.ran, recording.unrun, recording.spawns = {}, set(), set(), []
+    recording.controller, recording.ancestor, recording.process = False, recording.process, _process_id()
+    os.environ[ANCESTOR] = recording.process
+    recording.runs, recording.modules, recording.ran, recording.unrun, recording.spawns = {}, {}, set(), set(), []
     recording.sites = {}        # (its row charges again what the parent's already did)
-    recording.parents = {source} if (source := _source(sys._getframe(1))) else set()
+    recording.forked = True
+    _leave()        # (its row exists from the start: descendants it leaves rows for are found through it)
 
 
 def _flushing(real: Callable) -> Callable:
@@ -328,16 +362,32 @@ def _leave() -> None:
     recording = _recording
     if recording.finished:
         return
-    if not recording.controller and (main := getattr(sys.modules.get("__main__"), "__file__", None)):
+    if not recording.top and (main := getattr(sys.modules.get("__main__"), "__file__", None)):
         if (relative := _relative(main)) is not None:
-            recording.edges.setdefault("", set()).add(relative)
-    row = {"pid": os.getpid(), "ancestor": recording.ancestor, "cwd": os.path.realpath(os.getcwd()),
-           "parents": sorted(recording.parents),
+            recording.runs.setdefault("", set()).add(relative)
+    row = {"process": recording.process, "ancestor": recording.ancestor, "cwd": os.path.realpath(os.getcwd()),
+           "top": recording.top, "forked": recording.forked, "test": recording.test,
            "argv": sys.orig_argv[1:], "spawns": [list(spawn) for spawn in recording.spawns],
            "unrun": sorted(recording.unrun), "ran": sorted(recording.ran),
-           "edges": {file: sorted(reads) for file, reads in recording.edges.items()}}
+           "runs": {file: sorted(reads) for file, reads in recording.runs.items()},
+           "modules": {file: sorted(reads) for file, reads in recording.modules.items()}}
     recording.parts.mkdir(exist_ok=True)
-    (recording.parts / f"{os.getpid()}.json").write_text(json.dumps(row))
+    part = recording.parts / f"{recording.process}.json"
+    temporary = part.with_suffix(".tmp")
+    temporary.write_text(json.dumps(row))
+    os.replace(temporary, part)     # whole or absent: a process killed while leaving it keeps its last row
+
+
+def _process_id() -> str:
+    """This process's id in its row: its pid and a nonce (a pid is reused over a long run)."""
+    return f"{os.getpid()}-{os.urandom(6).hex()}"
+
+
+def _eager() -> None:
+    """A fork child's row left now: the process that forked it may kill it (a budget, a planted crash) past `atexit`
+    and `os._exit`, and its reads so far must stay charged."""
+    if _recording.forked:
+        _leave()
 
 
 def addoption(parser) -> None:
@@ -345,25 +395,72 @@ def addoption(parser) -> None:
                      "(`tools/affected.py` selects on it); the whole suite, from a clean working tree")
 
 
-def note(report) -> None:
-    """A test report: its file ran, and is not covered by the record if an item did not pass."""
-    if _recording is not None:
-        file = report.nodeid.split("::")[0]
-        _recording.ran.add(file)
-        if report.outcome != "passed":
-            _recording.unrun.add(file)
+def configure(config) -> None:
+    """In a recording run, follow the running test file (`hooks`); an xdist worker of the controller charges it
+    directly."""
+    if _recording is None:
+        return
+    if hasattr(config, "workerinput") and _recording.ancestor == os.environ.get(TOP):
+        _recording.top = True
+    config.pluginmanager.register(hooks(), "read_stamp")
 
 
-def deselected(items) -> None:
-    if _recording is not None:
-        _recording.unrun.update(item.nodeid.split("::")[0] for item in items)
+def _running(test: str):
+    """A hook wrapper's body charging ``test`` while the wrapped hook runs."""
+    held = _recording.current
+    try:
+        _follow(test)
+        return (yield)
+    finally:
+        _follow(held)
+
+
+def _follow(test: str) -> None:
+    _recording.current, _recording.sites = test, {}     # (an import site charges each test file afresh)
+    if _recording.top:
+        os.environ[TEST] = test
+
+
+def hooks():
+    """The running test file: a test module while it is collected, an item's file through its setup, call and
+    teardown, the session while a session or package fixture is set up; and the test files that ran (pytest imported
+    here, not in every process this module records)."""
+    import pytest
+
+    class Hooks:
+        @pytest.hookimpl(wrapper=True, tryfirst=True)
+        def pytest_make_collect_report(self, collector):
+            test = collector.nodeid.split("::")[0] if isinstance(collector, pytest.Module) else _recording.current
+            return (yield from _running(test))
+
+        @pytest.hookimpl(wrapper=True, tryfirst=True)
+        def pytest_runtest_protocol(self, item, nextitem):
+            return (yield from _running(item.nodeid.split("::")[0]))
+
+        @pytest.hookimpl(wrapper=True, tryfirst=True)
+        def pytest_fixture_setup(self, fixturedef, request):
+            test = "" if fixturedef.scope in ("session", "package") else _recording.current
+            return (yield from _running(test))
+
+        def pytest_runtest_logreport(self, report):
+            """Its file ran, and is not covered by the record if an item did not pass."""
+            file = report.nodeid.split("::")[0]
+            _recording.ran.add(file)
+            if report.outcome != "passed":
+                _recording.unrun.add(file)
+
+        def pytest_deselected(self, items):
+            _recording.unrun.update(item.nodeid.split("::")[0] for item in items)
+
+        def pytest_sessionfinish(self, session):
+            finish(session)
+
+    return Hooks()
 
 
 def finish(session) -> None:
-    """A process's end of the run: leave its edges; the controller merges every process's into FILE, keeping tracked
+    """A process's end of the run: leave its row; the controller merges every process's into FILE, keeping tracked
     files and their directories, and refuses a run that did not reach every test file."""
-    if _recording is None:
-        return
     _leave()
     if not _recording.controller or hasattr(session.config, "workerinput"):
         return
@@ -373,21 +470,29 @@ def finish(session) -> None:
     blobs = _tracked(root, _recording.target)
     if blobs != _recording.blobs:
         raise RuntimeError("--record-reads: the tracked files changed during the run")
-    ran = {file for row in rows for file in row["ran"]}
+    top = [row for row in rows if row["top"]]
+    ran = {file for row in top for file in row["ran"]}
     missing = sorted(file for file in blobs if re.fullmatch(r"(.*/)?test_[^/]*\.py", file) and file not in ran)
     if missing:
         raise RuntimeError(f"--record-reads needs the whole suite; no item ran of {missing[:5]}")
-    merged = _combine(rows, blobs, root)
-    unrun = {file for row in rows for file in row["unrun"]}
-    edges = {source: sorted(reads) for source, reads in sorted(merged.items()) if reads}
-    _recording.target.write_text(json.dumps({"blobs": blobs, "unrun": sorted(unrun), "edges": edges}, indent=0) + "\n")
+    runs, edges = _combine(rows, blobs, root)
+    unrun = {file for row in top for file in row["unrun"]}
+    _recording.target.write_text(json.dumps({"blobs": blobs, "unrun": sorted(unrun), "session": sorted(runs.pop("", ())),
+                                             "runs": _sorted(runs), "edges": _sorted(edges)}, indent=0) + "\n")
 
 
-def _combine(rows: list[dict], blobs: dict[str, str], root: Path) -> dict[str, set[str]]:
-    """{tracked file: reads}: each process's edges under the file executing them, and with everything its descendants
-    read under the files that started it. A child no recording process answers is charged as reading the whole repo."""
+def _sorted(table: dict[str, set[str]]) -> dict[str, list[str]]:
+    return {key: sorted(reads) for key, reads in sorted(table.items()) if reads}
+
+
+def _combine(rows: list[dict], blobs: dict[str, str], root: Path) -> tuple[dict, dict]:
+    """({test file ("": the session): reads}, {module: reads}): the top processes' reads under the test files they
+    ran, everything another child of theirs and its descendants read under the test file it started in (`TEST`; else
+    the test files of the spawns it matches, of every spawn of its parent, or the session), and every process's module
+    bodies' reads under those modules. A spawn no recording process answers is charged as reading the whole
+    repository."""
     known = set(blobs) | {parent.as_posix() for name in blobs for parent in Path(name).parents}
-    by_pid, merged, flats, answered = {row["pid"]: row for row in rows}, {}, {}, set()
+    runs, modules, flats, answered = {}, {}, {}, set()
 
     def keep(read: str) -> str | None:
         path = read.removesuffix("**").rstrip("/")
@@ -399,44 +504,57 @@ def _combine(rows: list[dict], blobs: dict[str, str], root: Path) -> dict[str, s
                 return "**" if parent.as_posix() == "." else f"{parent.as_posix()}/**"
         return None
 
-    def add(source: str, reads: set[str]) -> None:
-        if source in blobs:
-            merged.setdefault(source, set()).update(reads - {source})
+    def add(table: dict, key: str, reads) -> None:
+        if key == "" or key in blobs:
+            table.setdefault(key, set()).update(kept for read in reads if (kept := keep(read)) and kept != key)
 
-    children: dict[int, list[dict]] = {}
+    children: dict[str, list[dict]] = {}
     for row in rows:
         children.setdefault(row["ancestor"], []).append(row)
+        for module, reads in row["modules"].items():
+            add(modules, module, reads)
 
     def same(row: dict, spawn: list) -> bool:
         return row["argv"] == spawn[2] and row["cwd"] == spawn[1]
 
-    def flat(row: dict) -> set[str]:
-        if row["pid"] in flats:
-            return flats[row["pid"]]
-        own = flats[row["pid"]] = set()
-        for source, reads in row["edges"].items():
-            kept = {read for read in map(keep, reads) if read}
-            own |= kept | ({source} if source else set())
-            add(source, kept)
-        below = [child for child in children.get(row["pid"], ()) if not child["parents"]]
-        for child in children.get(row["pid"], ()):
-            own |= flat(child)
+    def spawned(row: dict) -> tuple[list[dict], list[str]]:
+        """The row's children other than its fork children and the top processes, and the test file of each spawn
+        none answers (one child answering each spawn it matches): a spawn read what it likes."""
+        below = [child for child in children.get(row["process"], ()) if not child["forked"] and not child["top"]]
+        unanswered = []
         for spawn in row["spawns"]:
             if answer := next((child for child in below if same(child, spawn) and id(child) not in answered), None):
                 answered.add(id(answer))
-            elif spawn[0] is not None:        # no process answered it: it read what it likes
-                own.add("**")
-                add(spawn[0], {"**"})
-        return own
+            elif spawn[0] is not None:
+                unanswered.append(spawn[0])
+        return below, unanswered
+
+    def flat(row: dict) -> set[str]:
+        """Everything the process and its descendants read."""
+        if row["process"] not in flats:
+            own = flats[row["process"]] = set()
+            for reads in (*row["runs"].values(), *row["modules"].values()):
+                own.update(reads)
+            below, unanswered = spawned(row)
+            own |= {"**"} if unanswered else set()
+            for child in [*below, *(child for child in children.get(row["process"], ()) if child["forked"])]:
+                own |= flat(child)
+        return flats[row["process"]]
 
     for row in rows:
-        flat(row)
-    for row in rows:
-        spawns = by_pid.get(row["ancestor"], {"spawns": ()})["spawns"]
-        exact = [spawn[0] for spawn in spawns if same(row, spawn)]
-        for starter in row["parents"] or exact or {spawn[0] for spawn in spawns}:
-            add(starter or "", flats[row["pid"]])
-    return merged
+        if not row["top"]:
+            continue
+        for test, reads in row["runs"].items():
+            add(runs, test, reads)
+        below, unanswered = spawned(row)
+        for test in unanswered:
+            add(runs, test, {"**"})
+        spawners = {spawn[0] for spawn in row["spawns"] if spawn[0] is not None}
+        for child in below:
+            matched = {spawn[0] for spawn in row["spawns"] if same(child, spawn) and spawn[0] is not None}
+            for test in [child["test"]] if child["test"] is not None else matched or spawners or {""}:
+                add(runs, test, flat(child))
+    return runs, modules
 
 
 def install(root: Path = REPO) -> None:

@@ -104,6 +104,7 @@ def check_core_built() -> None:
 
 
 def pytest_configure(config):
+    read_stamp.configure(config)
     check_core_built()
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
@@ -290,18 +291,6 @@ def memory_gib() -> float:
             if value != "max":
                 limits.append(int(value) / 2**30)
     return min(limits)
-
-
-def pytest_runtest_logreport(report):
-    read_stamp.note(report)
-
-
-def pytest_deselected(items):
-    read_stamp.deselected(items)
-
-
-def pytest_sessionfinish(session):
-    read_stamp.finish(session)
 
 
 def pytest_unconfigure(config):

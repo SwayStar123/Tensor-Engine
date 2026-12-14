@@ -27,16 +27,8 @@ def pytest_addoption(parser):
     read_stamp.addoption(parser)
 
 
-def pytest_runtest_logreport(report):
-    read_stamp.note(report)
-
-
-def pytest_deselected(items):
-    read_stamp.deselected(items)
-
-
-def pytest_sessionfinish(session):
-    read_stamp.finish(session)
+def pytest_configure(config):
+    read_stamp.configure(config)
 """
 OTHER = {"tests/test_other.py": "def test():\n    pass\n"}
 
@@ -61,16 +53,16 @@ def repo(root, files, edges=None, unrun=()):
     commit(root, {".gitignore": "__pycache__/\n", **files})
     if edges is not None:
         blobs = {path: blob((root / path).read_bytes()) for path in git(root, "ls-files").split()}
-        (root / RECORD).write_text(json.dumps({"blobs": blobs, "unrun": list(unrun), "edges": edges}))
+        (root / RECORD).write_text(json.dumps({"blobs": blobs, "unrun": list(unrun), "session": [], "runs": {}, "edges": edges}))
         git(root, "add", "-A")
         git(root, "commit", "-qm", "record")
     return root
 
 
-def recorded(root, files, env=None):
-    """A repository whose tests ran under `--record-reads` (with ``env`` added to the environment), the record
-    committed."""
-    repo(root, {"conftest.py": CONFTEST.format(root=str(ROOT)), **files})
+def recorded(root, files, env=None, conftest=""):
+    """A repository whose tests ran under `--record-reads` (with ``env`` added to the environment, ``conftest`` to its
+    conftest), the record committed."""
+    repo(root, {"conftest.py": CONFTEST.format(root=str(ROOT)) + conftest, **files})
     run = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--record-reads",
                           str(root / RECORD), "-q", "tests"],
                          cwd=root, capture_output=True, text=True, env={**os.environ, **(env or {})})
@@ -217,6 +209,35 @@ def test_a_change_in_the_core_sources_selects_the_tests_depending_on_its_library
     assert "formal/TensorEngine/Core/Protocol.lean" in __import__("tools.build_core").build_core.inputs()
 
 
+def test_a_run_charges_a_read_to_the_test_file_running_it_alone(tmp_path):
+    shared = "from pathlib import Path\n\ndef read():\n    return (Path(__file__).parents[1] / 'data' / 'x.txt').read_text()\n"
+    calls = "from pkg import shared\n\ndef test():\n    assert shared.read() == 'x'\n"
+    imports = "from pkg import shared\n\ndef test():\n    assert shared.read\n"
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/shared.py": shared, "data/x.txt": "x",
+                               "tests/test_calls.py": calls, "tests/test_imports.py": imports})
+    change(root, "data/x.txt", "y")
+    assert selected("HEAD", None, root) == only("tests/test_calls.py")
+
+
+def test_a_run_charges_what_a_module_reads_on_import_to_every_test_file_importing_it(tmp_path):
+    loads = "from pathlib import Path\n\nX = (Path(__file__).parents[1] / 'data' / 'y.txt').read_text()\n"
+    uses = "from pkg import loads\n\ndef test():\n    assert loads.X == 'y'\n"
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/loads.py": loads, "data/y.txt": "y",
+                               "tests/test_first.py": uses, "tests/test_second.py": uses, **OTHER})
+    change(root, "data/y.txt", "z")
+    assert selected("HEAD", None, root) == only("tests/test_first.py", "tests/test_second.py")
+
+
+def test_a_run_charges_a_session_fixture_s_reads_to_every_test_file(tmp_path):
+    fixture = ("\nimport pytest\n\n@pytest.fixture(scope='session')\ndef z():\n"
+               "    return (Path(__file__).parent / 'data' / 'z.txt').read_text()\n")
+    uses = "def test(z):\n    assert z == 'z'\n"
+    root = recorded(tmp_path, {"data/z.txt": "z", "tests/test_first.py": uses, "tests/test_second.py": uses, **OTHER},
+                    conftest=fixture)
+    change(root, "data/z.txt", "w")
+    assert selected("HEAD", None, root) == ["tests"]
+
+
 def test_a_run_charges_a_child_process_s_imports_to_the_file_that_started_it(tmp_path):
     child = ("import subprocess, sys\n\ndef test():\n"
              "    assert subprocess.run([sys.executable, '-c', {code!r}]).returncode == 0\n")
@@ -271,6 +292,15 @@ def test_a_run_charges_forked_spawned_and_isolated_children_for_what_they_import
         git(root, "checkout", f"pkg/{name}.py")
 
 
+def test_a_run_charges_a_fork_child_killed_past_its_exit_handlers_for_what_it_imported(tmp_path):
+    killed = ("import os, signal\n\ndef test():\n    child = os.fork()\n    if child == 0:\n"
+              "        import pkg.k\n        os.kill(os.getpid(), signal.SIGKILL)\n"
+              "    assert os.waitpid(child, 0)[1] == signal.SIGKILL\n")
+    root = recorded(tmp_path, {"pkg/__init__.py": "", "pkg/k.py": "X = 1\n", "tests/test_killed.py": killed, **OTHER})
+    change(root, "pkg/k.py", "X = 2\n")
+    assert selected("HEAD", None, root) == only("tests/test_killed.py")
+
+
 def test_a_run_charges_children_by_ancestry_and_a_child_nothing_answers_the_whole_repository(tmp_path):
     same = ("import subprocess, sys\nfrom pathlib import Path\nS = 'import sys; exec(sys.stdin.read())'\n\n"
             "def test():\n"
@@ -294,10 +324,11 @@ def test_a_run_charges_children_by_ancestry_and_a_child_nothing_answers_the_whol
              "tests/test_same_b.py": same.format(code="import pkg.f"),
              **OTHER}
     root = recorded(tmp_path, files)
-    for name, expected in (("c", ["isolated"]), ("d", ["wrapped"]),
-                           ("e", ["same_a", "same_b"]), ("f", ["same_a", "same_b"])):
+    for name, expected, unselected in (("c", "isolated", None), ("d", "wrapped", None), ("e", "same_a", "same_b"),
+                                       ("f", "same_b", "same_a")):
         change(root, f"pkg/{name}.py", "X = 1  # edit\n")
-        assert {f"tests/test_{test}.py" for test in expected} <= set(selected("HEAD", None, root))
+        assert f"tests/test_{expected}.py" in selected("HEAD", None, root)
+        assert f"tests/test_{unselected}.py" not in selected("HEAD", None, root)
         git(root, "checkout", f"pkg/{name}.py")
 
 
