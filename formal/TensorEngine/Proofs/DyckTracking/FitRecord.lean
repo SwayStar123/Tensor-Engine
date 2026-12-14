@@ -126,7 +126,40 @@ theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
   subst hx
   exact this
 
-end FitData
+/-- The coordinate of a first use times a parameter-free test of its class, through the fitted chain at the centre. -/
+theorem cross_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+    (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C)
+    (κ0 : Fin p) :
+    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (t : ℕ), t < k → U.partners t = ∅ →
+      U.skeleton.outputClass t = a → ∀ (A : ℝ) (w : ℕ → ℝ) (f : Row k → ℝ), Osc A q w f →
+      (∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0) →
+      ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ),
+        (∀ j ≤ k, POsc (A * B₁ * D.ρ n ^ c₁) (r j) (v j) (G j)) ∧
+        (∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G j u a' y) ∧
+        ∀ (x : Sample U K R k), x.i.val = n → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
+          (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
+          (∀ j, 0 ≤ thr j + ε j) →
+          |emp x a (tag t f) - pop x.i (tag t f)| ≤ ∑ j ∈ range k, (thr j + ε j) +
+            p * (B * D.ρ n ^ c * A * wbudget (fitWeights U id profFloor n) k t w) * d := by
+  have hs := D.psteps h htt h1 hρ hB H K le_rfl
+  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := test_cross (R := R) (Λ := chainLaw D.Mn D.Sd)
+    (bw := fitWeights U id profFloor) h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
+    (fun j hj n x hx => D.isProbability h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
+      rw [chainLaw, Subsingleton.elim (0 : Row 0) Fin.elim0])
+    (fun n k' j hj => floorSpan_class U hj) q a
+  refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun n t htk hu hta A w f hf hw => ?_⟩
+  have hF := (hf.affine κ0 1 0)
+  have e : A * (|(1 : ℝ)| + |(0 : ℝ)|) = A := by simp
+  rw [e] at hF
+  obtain ⟨G, v, hG, hR, T'⟩ := T n t htk hu hta A w _ hF (fun j hj hc => hw j hj hc)
+  refine ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => ?_⟩
+  have hc := chain_centre D h htt hk (fun j hj => H.steps j (hj.trans_le hk)) n
+  have := T' x hx thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη
+  simp only [affJ_base, zero_mul, add_zero, mul_one] at this
+  rw [hc] at this
+  subst hx
+  exact this
 
+end FitData
 
 end TensorEngine.DyckTracking
