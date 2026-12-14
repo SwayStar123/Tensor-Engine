@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
@@ -331,6 +332,8 @@ namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
 #print axioms expectRat_sound
+#print axioms Nest.integrate_sound
+#print axioms Nest.translated_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none

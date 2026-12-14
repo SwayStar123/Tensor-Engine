@@ -1,5 +1,5 @@
 """Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`, `quad_table`) and of
-the engine's activation moments and correlations read from them (`constants._checked`, `constants._kurtosis`,
+the engine's activation moments and correlations read from them (`constants.checked`, `constants._kurtosis`,
 `constants.correlation_midpoint`)."""
 from __future__ import annotations
 
@@ -40,7 +40,15 @@ def _answered(reply: str, run):
         gauss_quad.parities.__wrapped__.cache_clear()
 
 
+def _fresh_grid(scale):
+    """`translated_grid` at level 0, computed afresh."""
+    gauss_quad.translated_grid.cache_clear()
+    return gauss_quad.translated_grid(scale, 0)
+
+
 def _parities(slot: int):
+    """`parities` of tanh(var), computed afresh."""
+    gauss_quad.parities.__wrapped__.cache_clear()
     return gauss_quad.parities(tuple(_tanh_program(slot).instructions), (1,))
 
 
@@ -94,8 +102,27 @@ def _kurtosis(m2, enclosure=None):
         return constants._kurtosis("tanh", 1.0, False)
 
 
+def _nested(*, stop=1):
+    b = Program()
+    x = b.var()
+    slot = b.exp(b.sub(x, b.exp(x)))
+    return gauss_quad.nested([], b, slot, left=0, right=2, grid=0, z_grid=0, start=-1,
+                             blocks=[([], [stop])])
+
+
+def _missing_core():
+    with mock.patch.object(gauss_quad.core, "available", lambda: False):
+        return _nested()
+
+
 PLANTS = {
-    "tensor_engine.constants:_checked": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
+    "tensor_engine.gauss_quad:translated_grid": Plant(lambda: _fresh_grid(0), lambda: _fresh_grid(1.),
+                                                      raises=DerivationError),
+    "tensor_engine.gauss_quad:nested": (
+        Plant(_missing_core, _nested, raises=DerivationError, core=True),
+        Plant(lambda: _nested(stop=-1), _nested, raises=DerivationError, core=True),
+        Plant(lambda: _answered("ok broken", _nested), _nested, raises=gauss_quad.core.CoreError, core=True)),
+    "tensor_engine.constants:checked": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
                                               raises=DerivationError, core=True),
     "tensor_engine.constants:_kurtosis": (
         Plant(lambda: _kurtosis(0.0), lambda: _kurtosis(0.5), raises=DerivationError),
@@ -137,9 +164,6 @@ PLANTS = {
               lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 20), 1), raises=DerivationError, core=True),
         Plant(lambda: _quad_refused(lambda: hermite_coefficients("tanh", Fraction(6, 7), 1)),
               lambda: hermite_coefficients("tanh", Fraction(5, 7), 1), raises=DerivationError, core=True)),
-    "tensor_engine.quad_table:ask": Plant(lambda: _answered("error planted", lambda: quad_table.ask("quad planted")),
-                                          lambda: _answered("ok 1 1 1 1", lambda: quad_table.ask("quad planted")),
-                                          raises=gauss_quad.core.CoreError),
     "tensor_engine.quad_table:generate": Plant(_table_without_core, lambda: quad_table.generate([], 1),
                                                raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (

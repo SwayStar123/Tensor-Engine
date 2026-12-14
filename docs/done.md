@@ -2790,6 +2790,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
   of 9, lookup_mlp 6 of 6); no credit target left.
+- **Nested certified moments** (2026-12-13, O35): core `nest` / `nest-shift` (`Nest.integrate_sound`,
+  `Nest.translated_sound`); softmax row moments (Laplace identity on translated blocks) and `chi2_mean` read its
+  enclosures through signed interval propagation to the final read; float row machinery and scipy path deleted;
+  quad table holds the replies. Goldens unchanged.
 - **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
   read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
   recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto

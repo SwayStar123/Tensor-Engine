@@ -42,7 +42,10 @@ CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 
 def concentrated(monkeypatch):
     """Mutant: the statistic at its mean (the rule before findings 2026-11-12)."""
-    monkeypatch.setattr(step_constants, "chi2_mean", lambda h, ms, dof, eps: h(ms))
+    def at_mean(c, ms, dof, eps):
+        return np.polynomial.polynomial.polyval(ms / (ms + eps), c) / (ms + eps)
+
+    monkeypatch.setattr(step_constants, "chi2_mean", at_mean)
 
 
 def projected_twice(monkeypatch):
@@ -84,26 +87,12 @@ def test_rows_without_a_derived_law_read_the_statistic_at_its_mean_and_say_so():
     assert stated == [NORM_STATISTIC_AT_MEAN]
 
 
-@pytest.mark.parametrize("dof", [1, 2])
-@pytest.mark.parametrize("eps", [1e-16, 1.19e-7, 1e-6, 0.25])
-def test_the_chi2_mean_matches_its_closed_form_at_few_entries(dof, eps):
-    """E 1/(m + eps), m ~ chi^2_dof / dof: one entry sqrt(pi / 2c) erfcx(sqrt(c / 2)), c = eps; two (exponential m)
-    e^eps E1(eps)."""
-    exact = (math.sqrt(math.pi / (2 * eps)) * special.erfcx(math.sqrt(eps / 2)) if dof == 1
-             else math.exp(eps) * special.exp1(eps))
-    assert chi2_mean(lambda m: 1 / (m + eps), 1.0, dof, eps) == pytest.approx(exact, rel=1e-8)
-
-
-@pytest.mark.parametrize("dof", [3, 8, 64, 768, 4096, 1e5, 1e6, 1e9])
-@pytest.mark.parametrize("ms", [1e-12, 4e-4, 1.0, 1e3])
-def test_the_chi2_mean_holds_at_small_mean_squares_and_many_entries(dof, ms):
-    """Without eps E 1/m = dof / (dof - 2) / ms exactly; with eps, at dof >= 1e5, the second-order delta method
-    (1 + 2 ms^2 / (dof (ms + eps)^2)) / (ms + eps), whose next term is O(dof^-2)."""
-    assert chi2_mean(lambda m: 1 / m, ms, dof, 0.0) * ms == pytest.approx(dof / (dof - 2), rel=1e-10)
-    if dof >= 1e5:
-        for eps in (1e-6, 1e-5 * ms, ms):
-            expected = (1 + 2 * ms ** 2 / (dof * (ms + eps) ** 2)) / (ms + eps)
-            assert chi2_mean(lambda m: 1 / (m + eps), ms, dof, eps) == pytest.approx(expected, rel=1e-8)
+def test_chi2_laplace_encloses_the_exponential_law():
+    """For two entries m is exponential: E 1/(m+eps) = exp(eps) E1(eps)."""
+    eps = 1e-6
+    low, high = step_constants._chi2_entry(Fraction(1), Fraction(eps), 0, 0)
+    assert low <= math.exp(eps) * special.exp1(eps) <= high
+    assert chi2_mean((1,), 1.0, 2.0, eps) == float((low + high) / 2)
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-12])
@@ -528,3 +517,27 @@ def test_an_entrywise_op_keeps_a_row_atom(after, eps, mass, optimizer):
     with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + f" with probability {mass}"):
         predicted_gain(row_atom_after(2, after, eps), optimizer, {**MLP_BASE, "hidden": 2})
     assert predicted_gain(row_atom_after(32, after, eps), optimizer, {**MLP_BASE, "hidden": 32}) > 0
+
+
+@pytest.mark.parametrize("dof", [1, 100000000])
+@pytest.mark.parametrize("j", [1, 2])
+def test_chi2_powers_enclose_independent_log_density(dof, j):
+    """The one-entry singularity and a density peak narrower than the Laplace quadrature mesh."""
+    import mpmath as mp
+    k = Fraction(dof, 2)
+    low, high = step_constants._chi2_entry(k, k, j, 0)
+    with mp.workdps(40):
+        shape = mp.mpf(dof) / 2
+
+        def density(x):
+            w = x / mp.sqrt(shape)
+            return mp.exp(shape * (w - mp.expm1(w)))
+
+        def integrand(x):
+            m = mp.exp(x / mp.sqrt(shape))
+            return density(x) * m ** j / (1 + m) ** (j + 1)
+
+        grid = [-160, -12, -3, 0, 3, 12, 24]
+        reference = mp.quad(integrand, grid) / mp.quad(density, grid)
+        assert mp.mpf(low.numerator) / low.denominator <= reference <= mp.mpf(high.numerator) / high.denominator
+    assert chi2_mean([0.] * j + [1.], 1., dof, 1.) == float((low + high) / 2)

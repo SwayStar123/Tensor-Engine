@@ -1,7 +1,7 @@
 import Mathlib.Analysis.Convex.SpecificFunctions.Basic
 import TensorEngine.Core.Gauss
 import TensorEngine.Proofs.Core.Cell
-import TensorEngine.Proofs.Core.Program
+import TensorEngine.Proofs.Core.ProgramMeasurable
 
 /-! Soundness of the Gaussian expectation checker (`Core/Gauss.lean`): `expectMany_sound`. Measurability comes from the
 program's structure, integrability and the tails from the growth bound (`growOps`, a Chernoff bound through the
@@ -15,21 +15,6 @@ noncomputable section
 namespace TensorEngine.Core.Interval
 
 /-! ### Measurability -/
-
-/-- The algebra with one value, total everywhere. -/
-def unitOps : Ops Unit :=
-  ⟨fun _ => (), (), fun _ => (), (), fun _ _ => (), fun _ _ => (), fun _ _ => (), fun _ => (), fun _ => (),
-    fun _ => some (), fun _ => some (), fun _ => (), fun _ => (), fun _ => (), fun _ => some (), fun _ => some (),
-    fun _ => some (), fun _ => some ()⟩
-
-lemma unitOps_run : ∀ (p : List Instr) (st : Slots Unit) (n : ℕ), ∃ st', unitOps.run p st n = some st'
-  | [], st, _ => ⟨st, rfl⟩
-  | ins :: p, st, n => by
-    obtain ⟨a, ha⟩ : ∃ a, unitOps.step st n ins = some a := by cases ins <;> exact ⟨(), rfl⟩
-    simpa only [Ops.run, ha, Option.bind_some] using unitOps_run p (st.push a) (n + 1)
-
-lemma continuous_softplusR : Continuous softplusR :=
-  (continuous_const.add Real.continuous_exp).log fun t => (add_pos one_pos (Real.exp_pos t)).ne'
 
 lemma measurable_sound (ρ : ℕ → ℝ) :
     Ops.Sound (fun (F : ℝ → RJ) (_ : Unit) => Measurable fun z => (F z).v) (jetOps ρ) unitOps where
@@ -45,6 +30,7 @@ lemma measurable_sound (ρ : ℕ → ℝ) :
   inv ha _ := ⟨_, rfl, measurable_inv.comp ha⟩
   sqrt ha _ := ⟨_, rfl, Real.continuous_sqrt.measurable.comp ha⟩
   exp ha := Real.measurable_exp.comp ha
+  log1p ha _ := ⟨_, rfl, Real.measurable_log.comp (measurable_const.add ha)⟩
   tanh ha := continuous_tanh'.measurable.comp ha
   erf ha := continuous_erf.measurable.comp ha
   sin ha _ := ⟨_, rfl, Real.measurable_sin.comp ha⟩
@@ -609,6 +595,26 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     · exact expLow_rel ha Ival.mem_one zero_le_one fun z => by
         rw [one_mul]
         exact Real.exp_le_exp.mpr (neg_abs_le _)
+  log1p {a A B} ha hB := by
+    refine ⟨_, rfl, ?_⟩
+    simp only [growOps] at hB
+    split at hB
+    · rename_i I hi
+      obtain ⟨J, hj, rfl⟩ := Option.map_eq_some_iff.mp hB
+      exact ofIval_rel fun z => (Ival.mem_log1p (ha.cst I hi z) hj).2
+    · obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.mp hB
+      have hp : 0 ≤ l := by
+        by_contra hn
+        simp [guard, hn] at h
+      obtain rfl : Grow.ofBound A.bound (some 0) = B := by simpa [guard, hp] using h
+      have h0 (z) : 0 ≤ (a z).v := (show (0 : ℝ) ≤ l / 2 ^ P by positivity).trans (ha.sides.lo_le l hl z)
+      have h1 (z) : 0 ≤ Real.log (1 + (a z).v) := Real.log_nonneg (by linarith [h0 z])
+      refine ofBound_rel (fun m u he z => ?_) ⟨?_, by simp, by simp [LowRel]⟩
+      · simp only [RJ.comp, abs_of_nonneg (h1 z)]
+        refine le_trans ?_ (ha.bound m u he z)
+        rw [abs_of_nonneg (h0 z)]
+        exact (Real.log_le_sub_one_of_pos (by linarith [h0 z] : 0 < 1 + (a z).v)).trans (by linarith)
+      · simpa [RJ.comp] using h1
   tanh ha := lift1_rel ha (fun _ _ => Ival.mem_tanh) (fun _ => rfl) (unit_rel fun _ => (Real.abs_tanh_lt_one _).le)
   erf ha := lift1_rel ha (fun _ _ => Ival.mem_erf) (fun _ => rfl) (unit_rel fun _ => abs_erf_le_one _)
   sin ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ lift1_rel ha (fun _ _ => Ival.mem_sin) (fun _ => rfl)
