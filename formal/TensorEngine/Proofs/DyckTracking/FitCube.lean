@@ -221,9 +221,9 @@ lemma matches_congr {z z0 : Param p} :
       exact h2
 
 /-- The slope and scale coordinates of one live or dead step of a record sample, within `d` of the centre. -/
-lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {dm : ℕ} {ε d : ℝ}
+lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {ε d : ℝ}
     (hε : 0 ≤ ε) {y : Sample U K R k} (hρ : 1 ≤ D.ρ y.i.val)
-    (hsz : size U K y.i.val ≤ D.ρ y.i.val) (hsr : StepRecord (D.B k) (D.c k) dm ε (D.ρ y.i.val) (D.tt k) y)
+    (hsz : size U K y.i.val ≤ D.ρ y.i.val) (hsr : StepRecord (D.B k) (D.c k) ε (D.ρ y.i.val) (D.tt k) y)
     (hdead : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0)
     (hd1 : ε / 2 ≤ d) (hd2 : D.B k * D.ρ y.i.val ^ D.c k * ε * D.ρ y.i.val ≤ d) :
     ∃ a b : ℝ, |a - 1 / 2| ≤ d ∧ |b - 1 / 2| ≤ d ∧
@@ -288,9 +288,9 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
 theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C) (hρ : 1 ≤ D.ρ n)
     (hsz : size U K n ≤ D.ρ n) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
-    {dm : ℕ} {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) :
+    {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) :
     ∀ {k} (x : Sample U K R k), x.i.val = n → k ≤ K → (∀ j < k, D.B j * D.ρ n ^ D.c j * ε * D.ρ n ≤ d) →
-      Record D.B D.c dm ε (D.ρ n) D.tt x → DeadFit D.tt x →
+      Record D.B D.c ε (D.ρ n) D.tt x → DeadFit D.tt x →
       ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧ Matches D.tt D.Mn D.Sd z x
   | 0, _, _, _, _, _, _ => ⟨fun _ => 1 / 2, fun _ => ⟨by norm_num, by norm_num⟩,
       fun _ => by simpa using hd1.trans' (by positivity), trivial⟩
@@ -299,7 +299,7 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
     have hn' : x.prev.i.val = n := hn
     obtain ⟨z0, hin, hcl, hm⟩ := exists_param h hB n hρ hsz hκ hκ' hκκ' hε hd1 hd x.prev hn'
       (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2
-    have hsr : StepRecord (D.B k) (D.c k) dm ε (D.ρ x.prev.i.val) (D.tt k) x.prev := by
+    have hsr : StepRecord (D.B k) (D.c k) ε (D.ρ x.prev.i.val) (D.tt k) x.prev := by
       rw [hn']
       exact hr.step
     obtain ⟨a, b, ha, hb, hmn, hsd⟩ := D.step_coords h hkK (hB k) hε (by rw [hn']; exact hρ)

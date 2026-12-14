@@ -1,5 +1,5 @@
 /- P483 §14.1: the induction record of one step from the closeness of its tests. The empirical Gram, fourth moment,
-   energies, gate square and tagged cross moment are within `Q` of their populations, and the fitted slope and scale
+   gate square and tagged cross moment are within `Q` of their populations, and the fitted slope and scale
    then have relative error `ε` under the smallness `ρ Q ≤ 1/2`. -/
 import TensorEngine.Proofs.DyckTracking.FitRecord
 import TensorEngine.Proofs.DyckTracking.Population
@@ -17,12 +17,11 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
-/-- The empirical averages of the tests of one step are within `Q` of their populations (the cross moment after the
-Stein factor, within `Q` of the span), and a dead pivot has exactly zero fit. -/
-structure TestsClose (y : Sample U K R k) (t dm : ℕ) (Q : ℝ) : Prop where
+/-- The empirical Gram, fourth moment, gate square and tagged cross moment of one step are within `Q` of their
+populations (the cross moment after the Stein factor, within `Q` of the span), and a dead pivot has exactly zero fit. -/
+structure TestsClose (y : Sample U K R k) (t : ℕ) (Q : ℝ) : Prop where
   gram : |empiricalD y t - pop y.i fun u => feature U k t u ^ 2| ≤ Q
   fourth : |emp y outC (fun u => (feature U k t u ^ 2) ^ 2) - pop y.i fun u => (feature U k t u ^ 2) ^ 2| ≤ Q
-  moment : |emp y outC (energy (k := k) U outC dm) - pop y.i (energy (k := k) U outC dm)| ≤ Q
   scale : |emp y inC (fun u => gate U k u ^ 2) - pop y.i fun u => gate U k u ^ 2| ≤ Q
   cross : |U.edgeRatio k y.i.val * (emp y inC (tag t (gate U k)) - pop y.i (tag t (gate U k)))| ≤ Q * span y.i k t
   dead_gate : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0
@@ -31,9 +30,6 @@ structure TestsClose (y : Sample U K R k) (t dm : ℕ) (Q : ℝ) : Prop where
 lemma mono_pow {ρ b B : ℝ} {a c : ℕ} (hρ : 1 ≤ ρ) (hb : 0 ≤ b) (hB : b ≤ B) (hc : a ≤ c) :
     b * ρ ^ a ≤ B * ρ ^ c :=
   mul_le_mul hB (pow_le_pow_right₀ hρ hc) (by positivity) (hb.trans hB)
-
-lemma sqrt_le_one_add {E : ℝ} (hE : 0 ≤ E) : √E ≤ 1 + E := by
-  nlinarith [sq_sqrt hE, sq_nonneg (√E - 1 / 2), sqrt_nonneg E]
 
 /-- The ratio of two close empirical averages, against a regression coefficient with the population identity. -/
 lemma ratio_err {ER Ne N0 P De s Q m : ℝ} (hP : 0 < P) (hQ : Q ≤ P / 2) (hD : |De - P| ≤ Q)
@@ -72,11 +68,11 @@ lemma moment_bound {a b B : ℝ} {c c' : ℕ} (ha : 1 ≤ a) (hb : 0 ≤ b) (hB 
 
 /-- The fitted slope of one step, relative to the Stein coefficient, from the closeness of its tests. -/
 lemma slope_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
-    (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {dm : ℕ} {Bt Bs B : ℝ} {ct cs c : ℕ} (hBt : 0 ≤ Bt)
+    (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {Bt Bs B : ℝ} {ct cs c : ℕ} (hBt : 0 ≤ Bt)
     (hBs : 0 ≤ Bs) (hsl : ∀ n, |slope U k t n| ≤ Bs * ρ n ^ cs * U.refocusSum n k t)
     (hB1 : 2 * (Bt * (1 + Bs)) ≤ B) (hB2 : 2 * Bs + 2 ≤ B) (hc1 : ct + 1 + cs ≤ c) (hc2 : cs + 1 ≤ c)
     (y : Sample U K R k) {ε : ℝ} (hε : 0 ≤ ε) (hsm : ρ y.i.val * (ε * (Bt * ρ y.i.val ^ ct)) ≤ 1 / 2)
-    (T : TestsClose y t dm (ε * (Bt * ρ y.i.val ^ ct))) :
+    (T : TestsClose y t (ε * (Bt * ρ y.i.val ^ ct))) :
     |slopeHat y t - slope U k t y.i.val| ≤ B * ρ y.i.val ^ c * ε * span y.i k t ∧
       |slopeHat y t| ≤ B * ρ y.i.val ^ c := by
   have hρ := h1 y.i.val
@@ -212,27 +208,25 @@ lemma scale_fields {a Q E Pk s B Bp ε : ℝ} {c cp : ℕ} (hρ : 1 ≤ a) (hs0 
 
 /-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
 theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
-    (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) (dm : ℕ) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
+    (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
     ∃ (B : ℝ) (c : ℕ), 0 < B ∧ ∀ (y : Sample U K R k) (ε : ℝ), 0 ≤ ε →
       ρ y.i.val * (ε * (Bt * ρ y.i.val ^ ct)) ≤ 1 / 2 →
-      TestsClose y t dm (ε * (Bt * ρ y.i.val ^ ct)) → StepRecord B c dm ε (ρ y.i.val) t y := by
+      TestsClose y t (ε * (Bt * ρ y.i.val ^ ct)) → StepRecord B c ε (ρ y.i.val) t y := by
   have Hk := dyck_population (N := id) h hk.le fun n => (size_mono hk.le).trans (hsz n)
   have Hk1 := dyck_population (N := id) h (Nat.succ_le_of_lt hk) fun n =>
     (size_mono (Nat.succ_le_of_lt hk)).trans (hsz n)
   obtain ⟨Bp, cp, hBp, hpv⟩ := (Hk1.pivots k (Nat.lt_succ_self k)).2
   obtain ⟨A4, q4, w4, hA4, -⟩ := (ht.feature_classOsc h hk).sq.sq
   obtain ⟨Bm4, cm4, hBm4, hm4⟩ := Hk.regular.moments q4
-  obtain ⟨Bme, cme, hBme, hme⟩ := Hk.regular.moments dm
   obtain ⟨Bs, cs, hBs, hsl⟩ := slope_ctl Hk1 (Nat.lt_succ_self k) ht
   have hA40 := hA4.nonneg
   have h1' : 0 ≤ A4 * Bm4 := mul_nonneg hA40 hBm4
   have h2' : 0 ≤ Bt * (1 + Bs) := mul_nonneg hBt (by linarith)
   have h3' : 0 ≤ Bt * Bs := mul_nonneg hBt hBs
-  obtain ⟨B, hB⟩ : ∃ B : ℝ, B = 3 + Bt + A4 * Bm4 + Bme + Bp + 2 * Bs + 2 * (Bt * (1 + Bs)) := ⟨_, rfl⟩
-  obtain ⟨c, hc⟩ : ∃ c : ℕ, c = ct + cm4 + cme + cp + cs + 1 := ⟨_, rfl⟩
+  obtain ⟨B, hB⟩ : ∃ B : ℝ, B = 3 + Bt + A4 * Bm4 + Bp + 2 * Bs + 2 * (Bt * (1 + Bs)) := ⟨_, rfl⟩
+  obtain ⟨c, hc⟩ : ∃ c : ℕ, c = ct + cm4 + cp + cs + 1 := ⟨_, rfl⟩
   have hBt' : Bt ≤ B := by linarith
   have hB4 : A4 * Bm4 + 1 ≤ B := by linarith
-  have hBe : Bme + 1 ≤ B := by linarith
   have hBp' : Bp + 2 ≤ B := by linarith
   have hB2 : 2 ≤ B := by linarith
   have hBsl : 2 * (Bt * (1 + Bs)) ≤ B := by linarith
@@ -242,13 +236,6 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
   have hpop4 : pop y.i (fun u => (feature U k t u ^ 2) ^ 2) ≤ A4 * (Bm4 * ρ y.i.val ^ cm4) :=
     (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by positivity) (fun u => (le_abs_self _).trans (hA4.growth u))).trans
       (mul_le_mul_of_nonneg_left ((le_abs_self _).trans (hm4 y.i.val)) hA40)
-  have hpope : pop y.i (energy (k := k) U outC dm) ≤ 1 * (Bme * ρ y.i.val ^ cme) :=
-    (integral_le_moment (Hk.regular.poly y.i.val) (fun u => by unfold energy; positivity) (A := 1) (q := dm) (fun u => by
-      unfold energy
-      rw [one_mul]
-      exact pow_le_pow_left₀ (by have := norm_nonneg (U.skeleton.mask outC u); linarith)
-        (add_le_add le_rfl (norm_window_mask_le _ _)) dm)).trans
-      (mul_le_mul_of_nonneg_left ((le_abs_self _).trans (hme y.i.val)) zero_le_one)
   have hpiv : pivot U y.i.val k ≤ Bp * ρ y.i.val ^ cp := (le_abs_self _).trans (hpv y.i.val)
   have hE0 : 0 ≤ emp y inC (fun u => gate U k u ^ 2) := emp_square y _ _
   have hsc : scaleHat y ^ 2 = emp y inC (fun u => gate U k u ^ 2) := sq_sqrt hE0
@@ -265,14 +252,9 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
     (one_le_size_mul_pivot hk hp).trans (mul_le_mul_of_nonneg_right (hsz _) hp.le)
   obtain ⟨f1, f2, f3, f4⟩ := scale_fields hρ (sqrt_nonneg _) hsc (h.pivot_nonneg hk y.i.val) hEq hQ0 hsm hQB hone
     (fun hz => (T.dead_gate hz).1) hpiv hBp hBp' (by omega) (by omega)
-  refine ⟨hsl2.1, f1, f2, hsl2.2, f3, f4, T.gram.trans hQB, ?_, fun d hd => ?_⟩
-  · have := moment_bound hρ (mul_nonneg hA40 hBm4) hB4 (show cm4 ≤ c by omega)
-    linarith [(abs_le.mp T.fourth).2]
-  · have := moment_bound hρ hBme hBe (show cme ≤ c by omega)
-    have hmono : emp y outC (energy (k := k) U outC d) ≤ emp y outC (energy (k := k) U outC dm) := by
-      unfold emp
-      exact winAvg_mono _ fun j _ => pow_le_pow_right₀ (by have := norm_nonneg (U.skeleton.mask outC (rows y j)); linarith) hd
-    linarith [(abs_le.mp T.moment).2, hpope]
+  refine ⟨hsl2.1, f1, f2, hsl2.2, f3, f4, T.gram.trans hQB, ?_⟩
+  have := moment_bound hρ (mul_nonneg hA40 hBm4) hB4 (show cm4 ≤ c by omega)
+  linarith [(abs_le.mp T.fourth).2]
 
 /-- A local-error budget `S` and a parameter distance `d ≤ ε Dd ρ^cd` bound the test error by a multiple of `ε`. -/
 lemma err_le {a ε d S Be Bs Dd P : ℝ} {ce cd cs : ℕ} (ha : 1 ≤ a) (hP : 0 ≤ P) (hBe : 0 ≤ Be) (hDd : 0 ≤ Dd)
@@ -401,44 +383,41 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
 
 end FitData
 
-/-- The class read by the `i`-th test of a step: gram, fourth moment and energy read the output class, the gate
-square and the cross moment the input class. -/
-def testClass (U : Usage C M) (k : ℕ) : Fin 5 → C :=
-  ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k,
-    U.skeleton.inputClass k]
+/-- The class read by the `i`-th test of a step: gram and fourth moment read the output class, the gate square and the
+cross moment the input class. -/
+def testClass (U : Usage C M) (k : ℕ) : Fin 4 → C :=
+  ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k]
 
 namespace FitData
 
 variable (D : FitData U p)
 
-/-- The five tests of a step, with their backward chains: under the good local events at a matching parameter within
+/-- The four tests of a step, with their backward chains: under the good local events at a matching parameter within
 `d` of the centre, each is within `ε` times a controlled constant of its population. -/
 theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
-    (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k < K) (dm : ℕ)
+    (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k < K)
     (κ0 : Fin p) {Dd : ℝ} (hDd : 0 ≤ Dd) (cd : ℕ) :
-    ∃ (Bt : ℝ) (ct : ℕ) (Bg : Fin 5 → ℝ) (cg : Fin 5 → ℕ) (r : Fin 5 → ℕ → ℕ)
-      (v : Fin 5 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 5 → PosProfile C → ∀ j, Row j → Jet p),
+    ∃ (Bt : ℝ) (ct : ℕ) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ) (r : Fin 4 → ℕ → ℕ)
+      (v : Fin 4 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 4 → PosProfile C → ∀ j, Row j → Jet p),
       0 ≤ Bt ∧ (∀ i, 0 ≤ Bg i) ∧
       (∀ i n, ∀ j ≤ k, POsc (Bg i * D.ρ n ^ cg i) (r i j) (v i n j) (G i n j)) ∧
       (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U k i) fun u => G i n j u a' y) ∧
-      ∀ (y : Sample U K R k) (thr ε' : Fin 5 → ℕ → ℝ) (ε d : ℝ) (z : Param p), 0 ≤ ε → 0 ≤ d →
+      ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε d : ℝ) (z : Param p), 0 ≤ ε → 0 ≤ d →
         d ≤ ε * (Dd * D.ρ y.i.val ^ cd) → inside z → (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z y →
         (∀ i, LocalGood (testClass U k i) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j, 0 ≤ thr i j + ε' i j) →
-        (∀ i, i ≠ 4 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
-        U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 4 j + ε' 4 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
+        (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
+        U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
         (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
         (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
-        TestsClose y (D.tt k) dm (ε * (Bt * D.ρ y.i.val ^ ct)) := by
+        TestsClose y (D.tt k) (ε * (Bt * D.ρ y.i.val ^ ct)) := by
   have ht := htt k hk
   obtain ⟨Bg0, Be0, cg0, ce0, r0, v0, G0, hBg0, hBe0, hP0, hR0, hX0⟩ :=
     D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (ht.feature_classOsc h hk).sq κ0
   obtain ⟨Bg1, Be1, cg1, ce1, r1, v1, G1, hBg1, hBe1, hP1, hR1, hX1⟩ :=
     D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (ht.feature_classOsc h hk).sq.sq κ0
   obtain ⟨Bg2, Be2, cg2, ce2, r2, v2, G2, hBg2, hBe2, hP2, hR2, hX2⟩ :=
-    D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (energy_classOsc (k := k) U (U.skeleton.outputClass k) dm) κ0
-  obtain ⟨Bg3, Be3, cg3, ce3, r3, v3, G3, hBg3, hBe3, hP3, hR3, hX3⟩ :=
     D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (h.gate_classOsc hk).sq κ0
-  obtain ⟨Bg4, Be4, cg4, ce4, r4, v4, G4, hBg4, hBe4, hP4, hR4, hX4⟩ : ∃ (Bg Be : ℝ) (cg ce : ℕ) (r : ℕ → ℕ)
+  obtain ⟨Bg3, Be3, cg3, ce3, r3, v3, G3, hBg3, hBe3, hP3, hR3, hX3⟩ : ∃ (Bg Be : ℝ) (cg ce : ℕ) (r : ℕ → ℕ)
       (v : PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : PosProfile C → ∀ j, Row j → Jet p), 0 ≤ Bg ∧ 0 ≤ Be ∧
       (∀ n, ∀ j ≤ k, POsc (Bg * D.ρ n ^ cg) (r j) (v n j) (G n j)) ∧
       (∀ n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (U.skeleton.inputClass k) fun u => G n j u a' y) ∧
@@ -450,7 +429,7 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
           p * (Be * D.ρ x.i.val ^ ce) * d * (U.refocusSum x.i.val k (D.tt k) +
             (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) * profFloor x.i.val (U.skeleton.outputClass k)) := by
     rcases ht with ⟨he, -⟩ | hopp
-    · refine ⟨Bg3, Be3, cg3, ce3, r3, v3, G3, hBg3, hBe3, hP3, hR3, fun x thr ε z d hd0 hz hd hm hg hη => ?_⟩
+    · refine ⟨Bg2, Be2, cg2, ce2, r2, v2, G2, hBg2, hBe2, hP2, hR2, fun x thr ε z d hd0 hz hd hm hg hη => ?_⟩
       have e0 : tag (D.tt k) (gate U k) = fun _ => 0 := by
         funext u
         simp [tag, eg, he]
@@ -461,31 +440,31 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
       have hf := profFloor_pos x.i.val (U.skeleton.outputClass k)
       have hr := refocus_nonneg U x.i.val k (D.tt k)
       have hr1 := h1 x.i.val
-      have hBe := hBe3
+      have hBe := hBe2
       have e1 : emp x (U.skeleton.inputClass k) (fun _ : Row k => (0 : ℝ)) = 0 := by simp [emp, winAvg]
       have e2 : pop x.i (fun _ : Row k => (0 : ℝ)) = 0 := by simp [pop]
       rw [e0, e1, e2, sub_zero, mul_zero, abs_zero]
       exact add_nonneg (mul_nonneg hEr hS) (by positivity)
     · exact D.cross_pkg (R := R) h htt h1 hρ hB H hk hopp κ0
-  obtain ⟨Bs, hBsd⟩ : ∃ Bs : ℝ, Bs = Be0 + Be1 + Be2 + Be3 + Be4 := ⟨_, rfl⟩
-  obtain ⟨cs, hcsd⟩ : ∃ cs : ℕ, cs = ce0 + ce1 + ce2 + ce3 + ce4 := ⟨_, rfl⟩
+  obtain ⟨Bs, hBsd⟩ : ∃ Bs : ℝ, Bs = Be0 + Be1 + Be2 + Be3 := ⟨_, rfl⟩
+  obtain ⟨cs, hcsd⟩ : ∃ cs : ℕ, cs = ce0 + ce1 + ce2 + ce3 := ⟨_, rfl⟩
   obtain ⟨K1, hK1d⟩ : ∃ K1 : ℝ, K1 = (k : ℝ) * k * k * (1 + 2 * k * k) ^ (2 * k) := ⟨_, rfl⟩
   have hK1 : 0 ≤ K1 := by
     rw [hK1d]
     positivity
   have hBs0 : 0 ≤ Bs := by linarith
   have hP : (0 : ℝ) ≤ p := Nat.cast_nonneg p
-  refine ⟨1 + p * Bs * Dd * (1 + K1), cs + cd + 2 * k, ![Bg0, Bg1, Bg2, Bg3, Bg4], ![cg0, cg1, cg2, cg3, cg4],
-    ![r0, r1, r2, r3, r4], ![v0, v1, v2, v3, v4], ![G0, G1, G2, G3, G4], by positivity, ?_, ?_, ?_, ?_⟩
+  refine ⟨1 + p * Bs * Dd * (1 + K1), cs + cd + 2 * k, ![Bg0, Bg1, Bg2, Bg3], ![cg0, cg1, cg2, cg3],
+    ![r0, r1, r2, r3], ![v0, v1, v2, v3], ![G0, G1, G2, G3], by positivity, ?_, ?_, ?_, ?_⟩
   · intro i
     fin_cases i
-    exacts [hBg0, hBg1, hBg2, hBg3, hBg4]
+    exacts [hBg0, hBg1, hBg2, hBg3]
   · intro i n
     fin_cases i
-    exacts [hP0 n, hP1 n, hP2 n, hP3 n, hP4 n]
+    exacts [hP0 n, hP1 n, hP2 n, hP3 n]
   · intro i n
     fin_cases i
-    exacts [hR0 n, hR1 n, hR2 n, hR3 n, hR4 n]
+    exacts [hR0 n, hR1 n, hR2 n, hR3 n]
   intro y thr ε' ε d z hε hd0 hd hz hdz hm hgood hη hSm hSc hdead1 hdead2
   have hρ1 := h1 y.i.val
   have hBt : ε * ((1 + p * Bs * Dd) * D.ρ y.i.val ^ (cs + cd)) ≤
@@ -493,17 +472,15 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
     refine mul_le_mul_of_nonneg_left ?_ hε
     refine mul_le_mul ?_ (pow_le_pow_right₀ hρ1 (by omega)) (by positivity) (by positivity)
     nlinarith [mul_nonneg (mul_nonneg (mul_nonneg hP hBs0) hDd) hK1]
-  refine ⟨?_, ?_, ?_, ?_, ?_, hdead1, hdead2⟩
+  refine ⟨?_, ?_, ?_, ?_, hdead1, hdead2⟩
   · exact (hX0 y (thr 0) (ε' 0) z d hz hdz hm (hgood 0) (hη 0)).trans ((err_le hρ1 hP hBe0 hDd hε hd
       (hSm 0 (by decide)) (by linarith) (by omega)).trans hBt)
   · exact (hX1 y (thr 1) (ε' 1) z d hz hdz hm (hgood 1) (hη 1)).trans ((err_le hρ1 hP hBe1 hDd hε hd
       (hSm 1 (by decide)) (by linarith) (by omega)).trans hBt)
   · exact (hX2 y (thr 2) (ε' 2) z d hz hdz hm (hgood 2) (hη 2)).trans ((err_le hρ1 hP hBe2 hDd hε hd
       (hSm 2 (by decide)) (by linarith) (by omega)).trans hBt)
-  · exact (hX3 y (thr 3) (ε' 3) z d hz hdz hm (hgood 3) (hη 3)).trans ((err_le hρ1 hP hBe3 hDd hε hd
-      (hSm 3 (by decide)) (by linarith) (by omega)).trans hBt)
-  · refine (hX4 y (thr 4) (ε' 4) z d hd0 hz hdz hm (hgood 4) (hη 4)).trans ?_
-    exact cross_err (f := floorScale y.i (U.skeleton.outputClass k)) hρ1 hP hBe4 hDd hε hd
+  · refine (hX3 y (thr 3) (ε' 3) z d hd0 hz hdz hm (hgood 3) (hη 3)).trans ?_
+    exact cross_err (f := floorScale y.i (U.skeleton.outputClass k)) hρ1 hP hBe3 hDd hε hd
       (refocus_nonneg U y.i.val k (D.tt k)) (floor_pos _ _).le hSc (by linarith) (by omega) hK1
       (hK1d ▸ budget_poly hρ1 k) (by positivity)
 
@@ -521,27 +498,27 @@ lemma matches_B {B' : ℕ → ℝ} {c' : ℕ → ℕ} :
     rw [← hm.1 u]
     simp only [Mn_base, withB, lc, lr, rad, hB, hc]
 
-/-- The statement of one step of the induction: backward chains for the five tests and a smallness bound, under which
+/-- The statement of one step of the induction: backward chains for the four tests and a smallness bound, under which
 the record of the prefix and the good events of the tests give the record of the step with constants `Bk`, `ck`. -/
-def StepClaim (K : ℕ) (R : ℝ) (dm k : ℕ) (Bk : ℝ) (ck : ℕ) : Prop :=
-  ∃ (Bsm : ℝ) (csm : ℕ) (Bg : Fin 5 → ℝ) (cg : Fin 5 → ℕ) (r : Fin 5 → ℕ → ℕ)
-    (v : Fin 5 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 5 → PosProfile C → ∀ j, Row j → Jet p),
+def StepClaim (K : ℕ) (R : ℝ) (k : ℕ) (Bk : ℝ) (ck : ℕ) : Prop :=
+  ∃ (Bsm : ℝ) (csm : ℕ) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ) (r : Fin 4 → ℕ → ℕ)
+    (v : Fin 4 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 4 → PosProfile C → ∀ j, Row j → Jet p),
     0 ≤ Bsm ∧ (∀ i, 0 ≤ Bg i) ∧
     (∀ i n, ∀ j ≤ k, POsc (Bg i * D.ρ n ^ cg i) (r i j) (v i n j) (G i n j)) ∧
     (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U k i) fun u => G i n j u a' y) ∧
-    ∀ (y : Sample U K R k) (thr ε' : Fin 5 → ℕ → ℝ) (ε : ℝ), 0 ≤ ε → ε * (Bsm * D.ρ y.i.val ^ csm) ≤ 1 →
-      Record D.B D.c dm ε (D.ρ y.i.val) D.tt y → DeadFit D.tt y →
+    ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε : ℝ), 0 ≤ ε → ε * (Bsm * D.ρ y.i.val ^ csm) ≤ 1 →
+      Record D.B D.c ε (D.ρ y.i.val) D.tt y → DeadFit D.tt y →
       (∀ i, LocalGood (testClass U k i) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j, 0 ≤ thr i j + ε' i j) →
-      (∀ i, i ≠ 4 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
-      U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 4 j + ε' 4 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
+      (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
+      U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
       (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
       (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
-      StepRecord Bk ck dm ε (D.ρ y.i.val) (D.tt k) y
+      StepRecord Bk ck ε (D.ρ y.i.val) (D.tt k) y
 
 /-- The step claim only reads the links, the size and the constants of the earlier steps. -/
-lemma StepClaim.congr {E E' : FitData U p} {dm k : ℕ} {Bk : ℝ} {ck : ℕ} (htt : E'.tt = E.tt) (hρ : E'.ρ = E.ρ)
-    (hBc : ∀ j < k, E'.B j = E.B j ∧ E'.c j = E.c j) (hE : E.StepClaim K R dm k Bk ck) :
-    E'.StepClaim K R dm k Bk ck := by
+lemma StepClaim.congr {E E' : FitData U p} {k : ℕ} {Bk : ℝ} {ck : ℕ} (htt : E'.tt = E.tt) (hρ : E'.ρ = E.ρ)
+    (hBc : ∀ j < k, E'.B j = E.B j ∧ E'.c j = E.c j) (hE : E.StepClaim K R k Bk ck) :
+    E'.StepClaim K R k Bk ck := by
   obtain ⟨Bsm, csm, Bg, cg, r, v, G, h0, hBg, hP, hR, T⟩ := hE
   rcases E' with ⟨tt', B', c', ρ', κ₁, κ₁'⟩
   simp only at htt hρ hBc
@@ -553,16 +530,16 @@ lemma StepClaim.congr {E E' : FitData U p} {dm k : ℕ} {Bk : ℝ} {ck : ℕ} (h
 theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 < D.B j) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hk : k < K) (dm : ℕ) :
-    ∃ (Bk : ℝ) (ck : ℕ), 0 < Bk ∧ D.StepClaim K R dm k Bk ck := by
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hk : k < K) :
+    ∃ (Bk : ℝ) (ck : ℕ), 0 < Bk ∧ D.StepClaim K R k Bk ck := by
   set Dd : ℝ := 1 + ∑ j ∈ range k, D.B j with hDd
   set cd : ℕ := 1 + ∑ j ∈ range k, D.c j with hcd
   have hDd1 : 1 ≤ Dd := by
     have := sum_nonneg fun j (_ : j ∈ range k) => (hB j).le
     linarith
-  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) h htt h1 hρ (fun j => (hB j).le) H hk dm
+  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) h htt h1 hρ (fun j => (hB j).le) H hk
     (D.κ 0) (zero_le_one.trans hDd1) cd
-  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ dm hBt ct
+  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ hBt ct
   refine ⟨Bk, ck, hBk, 2 * Bt + 2 * Dd, ct + cd + 1, Bg, cg, r, v, G, by linarith, hBg, hP, hR,
     fun y thr ε' ε hε hsm hrec hdf hgood hη hS hSc hd1 hd2 => ?_⟩
   have hρ1 := h1 y.i.val
@@ -599,15 +576,15 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
 theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (dm : ℕ) :
-    ∀ n ≤ K, ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∀ k < n, (D.withB B c).StepClaim K R dm k (B k) (c k) := by
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') :
+    ∀ n ≤ K, ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∀ k < n, (D.withB B c).StepClaim K R k (B k) (c k) := by
   intro n
   induction n with
   | zero => exact fun _ => ⟨fun _ => 1, fun _ => 0, fun _ => one_pos, fun k hk => absurd hk (Nat.not_lt_zero k)⟩
   | succ n ih =>
     intro hn
     obtain ⟨B, c, hB, hS⟩ := ih (Nat.le_of_succ_le hn)
-    obtain ⟨Bk, ck, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) h htt h1 hρ hB H hκ hκ' hκκ' hn dm
+    obtain ⟨Bk, ck, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) h htt h1 hρ hB H hκ hκ' hκκ' hn
     refine ⟨Function.update B n Bk, Function.update c n ck, fun j => ?_, fun k hk => ?_⟩
     · by_cases hj : j = n
       · subst hj

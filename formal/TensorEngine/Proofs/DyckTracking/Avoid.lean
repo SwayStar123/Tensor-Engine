@@ -171,8 +171,8 @@ theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link
   exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩)
 
 /-- The record of a live step gives the leverage and scale conditions of `StepOk` once the Gram floor holds. -/
-lemma StepRecord.stepOk {B ε ρ : ℝ} {c dm : ℕ} {tt : ℕ → ℕ} {y : Sample U K R k}
-    (h : StepRecord B c dm ε ρ (tt k) y)
+lemma StepRecord.stepOk {B ε ρ : ℝ} {c : ℕ} {tt : ℕ → ℕ} {y : Sample U K R k}
+    (h : StepRecord B c ε ρ (tt k) y)
     (hlive : 0 < pivot U y.i.val k → ∃ l, 0 < l ∧ l ≤ pop y.i (fun u => feature U k (tt k) u ^ 2) ∧
       B * ρ ^ c * ε ≤ l / 2 ∧ 4 * (B * ρ ^ c) ≤ (l / 2) ^ 2 * width y.i (U.skeleton.outputClass k)) :
     StepOk tt y := fun hp => by
