@@ -324,7 +324,7 @@ class GraphModel(torch.nn.Module):
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
-                      inputs: Mapping[str, float] | None = None):
+                      inputs: Mapping[str, float] | None = None, with_laws: bool = False):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs or a scalar function of one tensor (`scalar_maps`), a use reading its weight's own rows (`own_rows`),
@@ -338,14 +338,18 @@ class GraphModel(torch.nn.Module):
         use not already set (`unit_op_scales`), so its predicted output is exactly unit (unit scaling's op constants).
         ``batch``: the sequences (needed by a reduction over the batch axis). ``inputs``: the stated mean square of
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
-        Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
-        state: dict[Tensor, Moments] = {}
-        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=state)
+        Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``; with
+        ``with_laws`` return each tensor's law. Its ``stated(dims)`` gives the variance dropped when its energy
+        and Gram over those features are read at their means, under the indicated assumptions."""
+        from .defn.laws import Law, opaque
+        state: dict[Tensor, Law] = {}
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 
         def run(op, layer):
-            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
+            xs = [(1.0, 0.0) if unit_inputs else state[t].moments for t in op.inputs]
+            state.pop(op.output, None)
             if op.output.name in self.unpredicted:
                 raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)
@@ -355,11 +359,12 @@ class GraphModel(torch.nn.Module):
                     raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
                                           "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
-                y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx)
+                y = row.moments(xs[0], c, state[row.source.inputs[0]].moments, self.init_law,
+                                replace(ctx, moments=None))
             elif scalar is None or not self._dependent(op):
                 y = of(op).predict(op, xs, ctx)
             else:
-                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
+                z = (1.0, 0.0) if unit_inputs else state[scalar.source].moments
                 y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
@@ -368,9 +373,9 @@ class GraphModel(torch.nn.Module):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
-            y = (y[0] * factor, y[1])
-            state[op.output] = y
-            out.setdefault(op.output.name, []).append(y if with_rho else y[0])
+            law = state.get(op.output) or opaque(y)
+            state[op.output] = law = law.scaled(factor)
+            out.setdefault(op.output.name, []).append(law if with_laws else law.moments if with_rho else law.rms)
 
         stated = dict(inputs or {})
         for t in self.graph.tensors.values():
@@ -378,9 +383,11 @@ class GraphModel(torch.nn.Module):
                 continue
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
-            state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
-                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho if t.ids is None else
-                                                               self._collision(t, seq_len)))
+            if t.name in stated:
+                state[t] = opaque((math.sqrt(stated.pop(t.name)), 0.0))
+            else:
+                rho = input_rho if t.ids is None else self._collision(t, seq_len)
+                state[t] = opaque(ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), rho))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)

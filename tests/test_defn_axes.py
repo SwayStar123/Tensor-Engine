@@ -1,0 +1,80 @@
+"""Executed axes of statistics, weighted sums and streams."""
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from tensor_engine import Graph, Mono
+from tensor_engine.defn.run import interpret
+from tensor_engine.graph import Count, DENSE, Reduction
+from tensor_engine.primitives import of
+from tests.test_divisor_zeros import _step
+
+
+def _context(dtype):
+    return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={}, buffer=None)
+
+
+def _compare(op, xs, weight=None):
+    ctx = _context(xs[0].dtype)
+    primitive = of(op)
+    actual = primitive.run(op, xs, weight, ctx)
+    y = interpret(primitive.defn(op), op, xs, weight, ctx)
+    torch.testing.assert_close(y, actual, rtol=0, atol=1e-12, equal_nan=True)
+    return actual
+
+
+@pytest.mark.parametrize("other", [(3., 4.), (0., 0.)])
+def test_one_position_row_cannot_certify_another(other):
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, d)
+    over = Reduction.of(g, (Count(Mono(), 2),), "row", ((2,), 4))
+    op = g.norm(x, "row", gain=False, over=over, eps=0.).producer
+    data = torch.tensor([0., 0., *other], dtype=torch.float64).reshape(1, 2, 2, 1)
+    actual = _compare(op, [data])
+    step = _step(op, [data], data.shape)
+    assert torch.isnan(actual[:, 0]).all()
+    assert torch.equal(of(op).divisor_nonzero(op, [False], step), actual.isfinite())
+    assert of(op).constants(op, step).isnan().all()
+
+
+@pytest.mark.parametrize("axis", [None, 2, 3])
+def test_normalization_and_gain_bind_independent_occurrences(axis):
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    over = (d,) if axis is None else Reduction.of(g, (d,), "stat", ((axis,), 4))
+    op = g.norm(x, "norm", over=over, gain_dims=(d,), eps=0.).producer
+    data = torch.tensor([[[[1., 2.], [3., 4.]]]], dtype=torch.float64, requires_grad=True)
+    weight = torch.tensor([1., 2.], dtype=data.dtype)
+    actual = _compare(op, [data], weight)
+    grad, = torch.autograd.grad(actual[0, 0, 0, 0], data)
+    slot = (axis or 3) - 2
+    assert (grad != 0).any(2 + slot).flatten().tolist() == [True, False]
+    square, = of(op).forward_sums(op)
+    assert square.axes == (("in", 0, slot),)
+    assert any(("in", 0, 1) in group and ("param", "out_dims", 0) in group for group in of(op).axis_links(op))
+
+
+def test_equal_head_and_channel_sizes_do_not_collapse_attention_route_or_scan():
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    probs = g.softmax(g.contract(x, x, d, "scores"), "p", mask="none")
+    op = g.attend(probs, x, "attend").producer
+    values = torch.arange(1., 9., dtype=torch.float64).reshape(1, 2, 2, 2)
+    _compare(op, [torch.full_like(values, .5), values])
+    for group in of(op).axis_links(op):
+        assert not {("out", 0), ("out", 1)} <= set(group)
+
+    q, k, v = (g.input(name, (d, d, d), encoding=DENSE) for name in "qkv")
+    data = values.unsqueeze(1)
+    scores = g.input("s", d, encoding=DENSE)
+    op = g.route(scores, v, d, d, "route", normalize=False).producer
+    _compare(op, [torch.ones(1, 1, 2, dtype=data.dtype), data])
+    op = g.delta_rule(q, k, v, None, None, "scan", erase=False).producer
+    seq = torch.cat((data, -data), dim=1)
+    _compare(op, [seq, seq, seq])
+

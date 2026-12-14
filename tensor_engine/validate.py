@@ -67,6 +67,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
+from .defn import memo as structural
 from .input_set import further_uses
 from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank,
                        update_descriptor)
@@ -2058,6 +2059,7 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
     return rests_on(d.graph, own, d.assumptions, d.gradient_sized)
 
 
+@structural.scope()
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
                 step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
@@ -2189,7 +2191,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
     propagation and grown starts), as a first step's are (`first_step_reading`), and carried as its scales."""
-    # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
+    # only a ranking flip reads this flag (`defn.selection.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
         return d
@@ -2230,6 +2232,7 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
             for name, s in d.scales.items()}
 
 
+@structural.scope()
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
     key = ("first step", optimizer, damping)
@@ -2239,6 +2242,7 @@ def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[
     return d.orders_memo[key]
 
 
+@structural.scope()
 def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[tuple[str, str], str]:
     """The first step's change rows whose slope along ``axis`` over ``ratios`` differs between its step-1 updates
     damped by the eps the executed rules size and undamped (`first_step_reading`), why, by row: a step-1 gradient
@@ -4066,6 +4070,7 @@ def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, 
                if tail.crossed_by(axis, ratios, step, held)])
 
 
+@structural.scope()
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios,
                          held: Mapping[str, float] = MappingProxyType({})) -> list:
     """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``, the other axes at ``held``
@@ -4281,6 +4286,7 @@ def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
     return found, frozenset(compared), None if compared else "no tensor's extent is derived at the executed sizes"
 
 
+@structural.scope()
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
@@ -5219,6 +5225,7 @@ class _Planned:
         return {op: "planned" for op in ops}
 
 
+@structural.scope()
 def premise_nodes(run: RunModule) -> set[str]:
     """The nodes of ``run``'s graph whose values `build_readings` reads."""
     planned = _Planned(run)
@@ -5226,6 +5233,7 @@ def premise_nodes(run: RunModule) -> set[str]:
     return run.needed(planned.asked)
 
 
+@structural.scope()
 def run_reader(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                instance: torch.nn.Module, inputs: tuple, scale: Mapping[str, float] | None = None,
                device: str = "cpu", executors: Collection[str] = ()) -> tuple[RunModule, "Observation"]:
@@ -5424,6 +5432,7 @@ def _premised(d: Derivation) -> dict[Op, list[Premise]]:
     return {op: sorted(premises) for op, premises in found.items()}
 
 
+@structural.scope()
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
@@ -5437,6 +5446,7 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 
+@structural.scope()
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked at the build ``model`` executes (`premise_readings` reads it at the
     base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of
@@ -5468,6 +5478,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
+@structural.scope()
 def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.pool_output_floored` checked at the build ``model`` executes (as `sinkhorn_logit_range`): per pool
     it names, its premised output value held as executed (`_premised_values`)."""
@@ -5482,6 +5493,7 @@ PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RAN
                     POOL_OUTPUT_CHECK: (pool_output_floor, True)}
 
 
+@structural.scope()
 def build_readings(model, *, seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
     """Per check a premised location of ``model``'s derivation names (`_premised`), its reading at ``model``'s build
     alone: evidence for that build, not for a base value's premise off the base build (`transferable`)."""
@@ -5512,6 +5524,7 @@ def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, Che
     return out
 
 
+@structural.scope()
 def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
                      seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
     """`transferable` of ``model``'s `build_readings`, a base value's premise also read at ``base`` (the base build;
@@ -6413,6 +6426,7 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
     return out, CheckReading(margins, unmeasured, failures=failures)
 
 
+@structural.scope()
 def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.FIRST_STEP_ALIGNMENT` at the base build: per class stating it (`states_first_step_alignment`), each
     seed's and stored copy's nu over the rows its first update is built from (`_alignment_overlaps`), margin 1 / nu.

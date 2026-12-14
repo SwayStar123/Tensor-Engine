@@ -2,26 +2,31 @@
 derived (`defn.reads`, `defn.counts`), with the kernel it executes as.
 
 A label names one coordinate space; equal labels in one term are the same coordinates. Its sort: `BATCH` (the
-examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `FEATURE` (a graph `Dim`).
+examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack),
+`FEATURE` (a graph `Dim`), `STORAGE` (an executed axis of unknown role).
 ``count``: the terms a sum over it adds (a feature label's dim's size unless bound otherwise: a key's visible keys, a
 recurrence's memory, a routed group's selected members). A value's labels are its axes, in order.
 
 Instructions: `Ein` (product of its operands over the union of their labels, summed over those not in its own),
-`Co` (a coordinatewise function, operands broadcast over the union), `Red` (a sum or mean over some labels), `Sel`
-(a detached top-k indicator along a label), `Window` (a convolution's patches), `Rec` (a recurrence along the
-position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids), `Param` (the op's parameter, each axis its
-slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec` its `Slot`s. ``name``: what a sum is called
+`Co` (a coordinatewise function, operands broadcast over the union), `Red` (sum, mean, max or prod over labels), `Sel`
+(a detached top-k indicator along a label), `Move` (an index map: Aff, Mod, Gat, Cat, Radix, Bc or Drop),
+`Pred` (an index predicate), `Stop` (no gradient), `Draw` (fresh noise), `Fold` (one step along a stream),
+`Rec` (a recurrence along the position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids),
+`Param` (the op's parameter, each axis its slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec`
+its `Slot`s. ``name``: what a sum is called
 (`counts`). ``executes_as``: the kernel `Primitive.run` calls; the term interpreted (`defn.run`) gives the same output
 (`tests/test_defn.py`)."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ..exponents import Mono
+from ..errors import DerivationError
+from .memo import fact
+from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim
 
-BATCH, POSITION, KEY, FEATURE = "b", "p", "k", "f"
+BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
 
 @dataclass(frozen=True)
@@ -30,7 +35,9 @@ class Label:
     sort: str
     dim: Dim | None = None
     count: Mono | None = None
-    shows: tuple | None = None      # a key: ("all",) every key, or ("window", unsure) those its pairs show
+    extent: object = "infer"
+    packed: tuple[Label, ...] = ()
+    attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs
     width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
 
     @property
@@ -38,8 +45,8 @@ class Label:
         return self.dim.size if self.count is None else self.count
 
 
-def feature(dim: Dim, tag: str = "", count: Mono | None = None) -> Label:
-    return Label(dim.name + tag, FEATURE, dim, count)
+def feature(dim: Dim, tag: str = "", count: Mono | None = None, *, extent="infer", attr=()) -> Label:
+    return Label(dim.name + tag, FEATURE, dim, count, extent=extent, attr=attr)
 
 
 def features(dims) -> tuple[Label, ...]:
@@ -49,27 +56,71 @@ def features(dims) -> tuple[Label, ...]:
 
 B = Label("b", BATCH)
 P = Label("p", POSITION)
+UNPLACED = Label("unplaced", POSITION, extent="unplaced")     # runtime axes of unrecorded rank
 
 
 def position(count: Mono | None = None) -> Label:
     return Label("p", POSITION, count=count)
 
 
-def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None,
+def positions(n: int, first: Label = P) -> tuple[Label, ...]:
+    """One position per physical axis, in order."""
+    return tuple(first if i == 0 else Label(f"{first.name}{i}", POSITION, width=1) for i in range(n))
+
+
+def feature_order(dims, placed) -> tuple[int, ...]:
+    """Logical slots of physical feature axes, binding the occurrences of a repeated dimension in order."""
+    if tuple(dims) == tuple(placed):
+        return tuple(range(len(dims)))
+    slots = {(d, dims[:i].count(d)): i for i, d in enumerate(dims)}
+    try:
+        order = tuple(slots[d, placed[:i].count(d)] for i, d in enumerate(placed))
+    except KeyError:
+        raise ValueError(f"physical feature axes {placed} do not match {dims}") from None
+    if len(order) != len(dims):
+        raise ValueError(f"incomplete placement of feature axes {dims} in {placed}")
+    return order
+
+
+def placement(t):
+    """The executed storage roles; traced axes need not include a logical singleton position."""
+    # Tracing can install the executed reshape after construction inferred a provisional placement.
+    if t.producer is not None and "physical_shape" in t.producer.attrs:
+        return t.physical_layout
+    return t.placement if t.placement is not None else t.physical_layout
+
+
+def leading(t, pairwise=False) -> tuple[Label, ...]:
+    """The axes before a trailing feature block."""
+    layout = placement(t)
+    if layout is None:
+        return (B, P, Label("key", KEY)) if pairwise else (B, UNPLACED)
+    end = len(layout) - len(t.dims)
+    if layout[end:] != t.dims:
+        return (UNPLACED,)
+    return bind_axes(layout[:end], (), (), pairwise=pairwise)
+
+
+def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,
              layout: tuple | None = None) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
-    recorded layout places them otherwise (a run of position entries one position label, a later run another; a lead
-    dim the op is applied across, not among ``t``'s dims, a position label of its own). ``axis``: a label per executed
-    position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's); ``layout``: instead of ``t``'s recorded one."""
-    layout = t.physical_layout if layout is None else layout
+    recorded layout places them otherwise (a lead dim the op is applied across, not among ``t``'s dims, a position label
+    of its own). ``axis``: a label per executed position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's), a run
+    of position entries each its own; ``layout``: instead of ``t``'s recorded one."""
+    if layout is None:
+        layout = placement(t)
     if layout is None or len(layout) < 2 or (list(layout[2:]) == list(t.dims) and layout[0] == "batch"
                                              and not isinstance(layout[1], Dim)):
         return (b, p if axis is None else axis(1), *features)
-    spare = iter([p, *(Label(f"p{k}", POSITION) for k in range(1, len(layout)))])
+    if axis is None:
+        labels = bind_axes(layout, t.dims, features, b, p)
+        if len(set(labels)) != len(labels):
+            raise ValueError(f"{t.name} has repeated coordinate labels")
+        return labels
     by_dim: dict[Dim, list[Label]] = {}
     for d, lab in zip(t.dims, features):
         by_dim.setdefault(d, []).append(lab)
-    labels: list[Label] = []
+    labels = []
     for entry in layout:
         if entry == "batch":
             labels.append(b)
@@ -79,12 +130,38 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
             labels.append(by_dim[entry].pop(0))
         elif isinstance(entry, Dim):
             labels.append(Label(f"lead {entry.name}@{len(labels)}", POSITION, entry))
-        elif axis is not None:
+        else:
             labels.append(axis(len(labels)))
-        elif not labels or labels[-1].sort != POSITION or labels[-1].dim is not None:
-            labels.append(next(spare))
     if any(by_dim.values()):
         raise ValueError(f"{t.name}'s layout does not place all of its dims")
+    return tuple(labels)
+
+
+def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
+    """Read each storage axis once, unpacking a packed feature into its ordered factors."""
+    from ..physical_layout import factors
+    placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in dims)
+    slots = iter(feature_order(dims, placed))
+    spare = iter(positions(len(layout), p))
+    labels = []
+    for i, entry in enumerate(layout):
+        if entry == "batch":
+            labels.append(b)
+        elif isinstance(entry, Dim):
+            labels.append(features[next(slots)] if entry in dims else Label(f"lead{i}", POSITION, entry))
+        elif len(parts := factors(entry)) > 1:
+            packed = tuple(features[next(slots)] for _ in parts)
+            labels.append(Label(f"packed{i}{tag}", FEATURE, extent=entry, packed=packed))
+        else:
+            pos = next(spare)
+            if pos != p and (is_mono(entry) or isinstance(entry, int)):
+                pos = Label(pos.name, POSITION, count=entry if is_mono(entry) else ONE,
+                            extent=entry if isinstance(entry, int) else "infer", width=pos.width)
+            if pairwise and i == 2:
+                pos = Label("key", KEY, extent=pos.extent)
+            if tag:
+                pos = Label(pos.name + tag, pos.sort, count=pos.count, extent=pos.extent, width=pos.width)
+            labels.append(pos)
     return tuple(labels)
 
 
@@ -105,7 +182,9 @@ class Input(Term):
 
 @dataclass(frozen=True, eq=False)
 class Param(Term):
+    """Read W, optionally as stop(W) + differential * (W - stop(W))."""
     slots: tuple[tuple[str, int] | None, ...] = ()     # per label its ("param", side, k) axis (None: a broadcast)
+    differential: Term | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -116,7 +195,11 @@ class Fac(Term):
 
 @dataclass(frozen=True, eq=False)
 class Const(Term):
-    value: Callable = None      # ctx -> its value
+    value: object = None        # fixed or ctx -> its value
+    like: Input | None = None   # shape only
+
+    def resolve(self, ctx):
+        return self.value(ctx) if callable(self.value) else self.value
 
 
 @dataclass(frozen=True, eq=False)
@@ -128,7 +211,6 @@ class Buf(Term):
 class Ein(Term):
     args: tuple[Term, ...] = ()
     name: str | None = None
-    grads: tuple[str | None, ...] = ()     # per operand, the name of the sum its gradient adds (`counts`)
 
     @property
     def operands(self):
@@ -137,10 +219,9 @@ class Ein(Term):
 
 @dataclass(frozen=True, eq=False)
 class Co(Term):
-    fn: str = ""                # "mul", "add", "sub", "div", "rsqrt", "sq", "sqrt", "clamp", or an activation's key
+    fn: str = ""                # scalar instruction or activation key; sqrt0 selects zero slope at zero
     args: tuple[Term, ...] = ()
     attr: object = None         # the function's constant (clamp's floor)
-    grads: tuple[str | None, ...] = ()
 
     @property
     def operands(self):
@@ -154,20 +235,172 @@ class Red(Term):
     arg: Term = None
     name: str | None = None
     groups: int = 1             # the first feature label's entries fall in this many contiguous groups (GroupNorm)
+    axes: tuple = ()            # per ``over`` label the executed axis naming it in the input it names (None: none)
+    first: Term | None = None   # max: first eligible winner in axis order; None splits ties
 
     @property
     def operands(self):
         return (self.arg,)
+
+
+@dataclass(frozen=True)
+class ScaledCount:
+    """A count specified by a reference value and a scaling monomial rather than a graph dimension."""
+    size: Mono
+    base_size: int
+
+    def resolve(self, ctx, where="selection"):
+        import math
+        import sys
+        try:
+            v = self.base_size * self.size.value(ctx.ratios)
+            # Each power contributes the errors of pow and of rounding the ratio and exponent.
+            tolerance = sys.float_info.epsilon * abs(v) * sum(
+                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in self.size.powers)
+        except KeyError as e:
+            raise ValueError(f"{where}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > tolerance:
+            raise ValueError(f"{where}: the top count is {v}, not an integer, at this shape")
+        return round(v)
+
+
+def _extent_law(count):
+    if isinstance(count, int):
+        return ONE, count
+    if isinstance(count, (Dim, ScaledCount)):
+        return count.size, count.base_size
+    return None, None
 
 
 @dataclass(frozen=True, eq=False)
 class Sel(Term):
-    """The 0 / 1 indicator of the ``k`` largest entries of ``arg`` along ``along`` (detached; its gradient is none)."""
-    arg: Term = None
-    along: Label = None
-    k: Mono = None
-    executed_k: Callable = None     # ctx -> k
-    every: bool = False             # k is every entry at every size (not just in exponent)
+    """The detached indicator of the largest entries along one axis."""
+    arg: Term
+    along: Label
+    executed_k: Dim | ScaledCount | int
+    finite: bool = field(default=False, kw_only=True)
+
+    @property
+    def k(self):
+        return _extent_law(self.executed_k)[0]
+
+    @property
+    def every(self):
+        """Selecting the whole axis at every size requires equal reference counts as well as equal growth."""
+        extent = self.along.dim if self.along.extent == "infer" else self.along.extent
+        scale, base = _extent_law(extent)
+        return not self.finite and extent is not None and (
+            self.executed_k == extent or base is not None and _extent_law(self.executed_k) == (scale, base))
+
+    def resolve(self, ctx):
+        count = self.executed_k
+        if isinstance(count, ScaledCount):
+            return count.resolve(ctx)
+        return ctx.size(count) if isinstance(count, Dim) else count
+
+    @property
+    def operands(self):
+        return (self.arg,)
+
+
+@dataclass(frozen=True)
+class Aff:
+    """Replace axis by window and tap: stride * window + dilation * tap - lo, filling outside.
+    Negative padding crops. A tuple kernel acts on a run of axes with row-major taps."""
+    axis: Label
+    window: Label
+    tap: Label | None = None
+    lo: object = 0
+    hi: object = 0
+    stride: object = 1
+    dilation: object = 1
+    kernel: object = 1
+    fill: float = 0.
+    mode: str = "zeros"
+    reverse: bool = False
+
+    def frames(self):
+        many = isinstance(self.kernel, tuple) and not isinstance(self.kernel[0], str)
+        n = len(self.kernel) if many else 1
+
+        def repeat(v):
+            return v if many and isinstance(v, tuple) and not isinstance(v[0], str) else (v,) * n
+        return tuple(zip(*map(repeat, (self.lo, self.hi, self.stride, self.dilation, self.kernel)), strict=True))
+
+
+@dataclass(frozen=True)
+class Mod:
+    """Read (out - shift) mod the input size. Default extent: the same size."""
+    axis: Label
+    out: Label
+    shift: object = 0
+    extent: object = None
+
+
+@dataclass(frozen=True)
+class Gat:
+    """Fixed indices along axis. An integer picks one entry and removes the axis."""
+    axis: Label
+    out: Label | None
+    ids: tuple[int, ...] | slice | int
+
+
+@dataclass(frozen=True)
+class Cat:
+    """Join operands along axes (default: out in each operand)."""
+    out: Label
+    axes: tuple[Label, ...] = ()
+
+
+@dataclass(frozen=True)
+class Radix:
+    """Unflatten the row-major index of outs into axes. One extent may be "infer"."""
+    axes: tuple[Label, ...]
+    outs: tuple[Label, ...]
+    extents: tuple = ()
+
+
+@dataclass(frozen=True)
+class Bc:
+    """Every entry along a new axis reads the same coordinate."""
+    axis: Label
+    extent: object
+
+
+@dataclass(frozen=True)
+class Drop:
+    """Remove a singleton axis."""
+    axis: Label
+
+
+Ix = Aff | Mod | Gat | Cat | Radix | Bc | Drop
+
+
+@dataclass(frozen=True, eq=False)
+class Move(Term):
+    args: tuple[Term, ...]
+    ix: Ix
+
+    @property
+    def operands(self):
+        return self.args
+
+
+@dataclass(frozen=True, eq=False)
+class Pred(Term):
+    """Indicator of a relation ("<=", "<", "=", "and") over coordinates, counts, add, mul, floordiv,
+    ("floor32", index, scale) rounding the product in float32, and ("table", values, *indices).
+    ("coord", expr) gives the numeric index, ("size", label) its extent."""
+    pred: tuple
+
+
+@dataclass(frozen=True, eq=False, init=False)
+class Stop(Term):
+    arg: Term
+
+    def __init__(self, arg):
+        super().__init__(arg.labels)
+        object.__setattr__(self, "arg", arg)
 
     @property
     def operands(self):
@@ -175,16 +408,44 @@ class Sel(Term):
 
 
 @dataclass(frozen=True, eq=False)
-class Window(Term):
-    """A convolution's patches: per output position the input's window of ``taps`` (`torch_ops.convolution_patches`)."""
-    arg: Term = None
-    taps: Label = None
-    spatial: Callable = None        # ctx -> the executed spatial attributes
-    covers: bool = False            # every input position lies in some window (stride 1)
+class Draw(Term):
+    """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order."""
+    law: Callable
+
+
+@dataclass(frozen=True, eq=False)
+class Fold(Term):
+    """One step on a stream; count repetitions of the step contribute to the named sum."""
+    step: Term
+    stream: Term
+    count: Mono
+    name: str | None = None
 
     @property
     def operands(self):
-        return (self.arg,)
+        return (self.step,)
+
+
+def move(labels, ix: Ix, *args: Term) -> Move:
+    return Move(tuple(labels), args, ix)
+
+
+def coord(label: Label) -> Pred:
+    return pred(("coord", label))
+
+
+def size(label: Label) -> Pred:
+    return pred(("size", label))
+
+
+def pred(expr: tuple) -> Pred:
+    def free(e):
+        if isinstance(e, Label):
+            yield e
+        elif isinstance(e, tuple) and e[0] != "size":
+            for arg in e[2 if e[0] == "table" else 1:]:
+                yield from free(arg)
+    return Pred(tuple(dict.fromkeys(free(expr))), expr)
 
 
 @dataclass(frozen=True, eq=False)
@@ -203,7 +464,7 @@ class Rec(Term):
     out: Term = None
     memory: Mono = None
     name: str | None = None
-    grad: str | None = None     # the sum the state's gradient adds over the memory
+    reverse: bool = False
 
     @property
     def operands(self):
@@ -213,48 +474,108 @@ class Rec(Term):
 @dataclass(frozen=True)
 class Defn:
     out: Term
-    executes_as: Callable       # (xs, w, ctx) -> the output
+    executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
-               step: Callable, name: str, grad: str) -> Rec:
+               step: Callable, name: str) -> Rec:
     """``step(state, *operands at the position) -> (next state, output there)`` along the position label of ``out``."""
     here = Slot(state)
-    at = tuple(Slot(tuple(lab for lab in a.labels if lab.sort != POSITION)) for a in args)
+    position = next(lab for lab in out if lab.sort == POSITION)
+    at = tuple(Slot(tuple(lab for lab in a.labels if lab != position)) for a in args)
     following, there = step(here, *at)
-    return Rec(out, args, here, at, following, there, memory, name, grad)
+    return Rec(out, args, here, at, following, there, memory, name)
 
 
-def ein(out: tuple[Label, ...], *args: Term, name: str | None = None, grads: tuple = ()) -> Ein:
-    return Ein(out, args, name, grads)
+def ein(out: tuple[Label, ...], *args: Term, name: str | None = None) -> Ein:
+    return Ein(out, args, name)
 
 
-def co(fn: str, *args: Term, attr=None, grads: tuple = ()) -> Co:
+def co(fn: str, *args: Term, attr=None) -> Co:
     labels = tuple(dict.fromkeys(lab for a in args for lab in a.labels))
-    return Co(labels, fn, args, attr, grads)
+    return Co(labels, fn, args, attr)
 
 
-def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1) -> Red:
+def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1,
+        axes: tuple = (), *, first: Term | None = None) -> Red:
     """Grouped (``groups`` > 1), the first reduced feature label stays: each entry holds its group's statistic."""
     kept = next(lab for lab in over if lab.dim is not None) if groups != 1 else None
-    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept), how, over, arg, name, groups)
+    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept),
+               how, over, arg, name, groups, axes, first)
 
 
-def walk(t: Term):
-    """Every term below ``t`` (itself included, a `Rec`'s body too), each once, operands first."""
+def walk(t: Term, *, bodies: bool = True):
+    """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
+    return _walk(t, bodies)
+
+
+@fact
+def _walk(t, bodies):
     seen: dict[int, Term] = {}
 
-    def visit(x: Term):
+    active = set()
+    stack = [(t, False)]
+    while stack:
+        x, done = stack.pop()
         if id(x) in seen:
-            return
-        for y in x.operands:
-            visit(y)
-        if isinstance(x, Rec):
-            visit(x.next)
-            visit(x.out)
-        seen[id(x)] = x
-    visit(t)
-    return list(seen.values())
+            continue
+        if done:
+            active.remove(id(x))
+            seen[id(x)] = x
+            continue
+        if id(x) in active:
+            raise DerivationError("cycle in a definition; use Rec for recurrence")
+        active.add(id(x))
+        stack.append((x, True))
+        if bodies and isinstance(x, Rec):
+            stack.extend(((x.out, False), (x.next, False)))
+        if isinstance(x, Const) and x.like is not None:
+            stack.append((x.like, False))
+        if isinstance(x, Fold):
+            stack.append((x.stream, False))
+        stack.extend((a, False) for a in reversed(x.operands))
+    return tuple(seen.values())
+
+
+def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
+    """Normalise exponentials, optionally with one more logit in the denominator."""
+    shift = red("max", (along,), x)
+    if sink is not None:
+        shift = co("max", shift, sink)
+    e = co("exp", co("sub", x, shift))
+    den = red("sum", (along,), e, name)
+    if sink is not None:
+        den = co("add", den, co("exp", co("sub", sink, shift)))
+    return co("div", e, den)
+
+
+def patches(x: Term, tap: Label, attrs: dict | None) -> Move:
+    """Convolution on the trailing position axes, with one flattened tap label."""
+    if attrs is None:
+        return move((*x.labels, tap), Aff(UNPLACED, UNPLACED, tap, kernel=tap.dim), x)
+    kernel = attrs["kernel_size"]
+    mode = attrs.get("padding_mode", "zeros")
+    lo = hi = attrs.get("padding", 0)
+    dilation = attrs.get("dilation", 1)
+    if mode != "zeros":
+        pads = attrs["pre_padding"]
+        lo, hi = tuple(pads[-2::-2]), tuple(pads[::-2])
+    elif lo == "valid":
+        lo = hi = 0
+    elif lo == "same":
+        ds = (dilation,) * len(kernel) if isinstance(dilation, int) else dilation
+        total = tuple(d * (k - 1) for d, k in zip(ds, kernel))
+        lo, hi = tuple(p // 2 for p in total), tuple((p + 1) // 2 for p in total)
+    ix = Aff(P, P, tap, lo, hi, attrs.get("stride", 1), dilation, kernel, mode=mode)
+    frames = ix.frames()
+    axes = x.labels[-len(frames):]
+    taps = (tap,) if len(frames) == 1 else tuple(
+        Label(f"tap{i}", FEATURE, extent=frame[-1]) for i, frame in enumerate(frames))
+    for axis, slot, frame in zip(axes, taps, frames, strict=True):
+        x = move((*x.labels, slot), Aff(axis, axis, slot, *frame, mode=mode), x)
+    if len(taps) == 1:
+        return x
+    return move((*x.labels[:-len(taps)], tap), Radix(taps, (tap,), ("infer",)), x)

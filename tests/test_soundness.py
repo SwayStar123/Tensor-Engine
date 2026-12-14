@@ -738,7 +738,7 @@ PLANTED = [
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
-    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
+    ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -762,7 +762,7 @@ PLANTED = [
     ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
-    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
+    ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
     ("constant_param", "linear", "constant_param", True),
     ("constant_param", "gain", "constant_param", False),                                      # the default's claim

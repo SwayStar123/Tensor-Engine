@@ -79,7 +79,8 @@ def exactly(index: frozenset | None) -> Reads:
 # "across", "all" every one; "permute", "gather", "regroup" one (a bijection; untracked; an axis order); ("pick", k);
 # ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("table", supports) the
 # positions its row's support holds (a fixed table's nonzero entries per output position); ("window", covers) some, every
-# input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
+# input position in some window where covers ("same": also keeps the position count); ("block", dim) a pool's blocks.
+# "top" not known. KEEPS keep their positions.
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
 # the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped, "all"
@@ -142,7 +143,7 @@ class Map:
     @property
     def keeps(self) -> bool:
         """The output has this input's positions."""
-        return self.kind in KEEPS and self.keys in KEY_KEEPS
+        return (self.kind in KEEPS or self.positions == ("window", True, "same")) and self.keys in KEY_KEEPS
 
 
 class RowSupport(NamedTuple):
@@ -216,14 +217,36 @@ class PositionMap:
 POSITION_WISE = PositionMap(rows=1, keeps=True)
 
 
+def _gathers(op: Op, m: IndexMap) -> bool:
+    """A functional read per input need not be a read from just one input at each position."""
+    from .defn import term
+    from .primitives import of
+    from .primitives.base import term_for
+
+    if not all(x.kind in FUNCTIONAL and x.keys in KEY_FUNCTIONAL for x in m.inputs):
+        return False
+    if len(m.inputs) != 1:
+        # Only disjoint parts of the position axis choose one source for the entire output row.
+        return all(x.kind == "part" for x in m.inputs)
+    if m.inputs[0].kind != "regroup":
+        return True
+    # Permuting intact axes moves whole slots. Splitting a position radix can pack several slots into a row.
+    defn = term_for(of(op), op)
+    if defn is None:
+        return True
+    if op.inputs[0].physical_layout is None:
+        return False
+    out = defn.out
+    return isinstance(out, term.Move) and isinstance(out.ix, term.Radix) and not out.ix.axes and not out.ix.outs
+
+
 def position_map(op: Op) -> PositionMap:
     from .primitives import of
     m = of(op).index_map(op)
     own = all(x.kind == "identity" and x.keys == "identity" for x in m.inputs)
     kept = [i for i, x in enumerate(m.inputs) if x.keeps]
     keeps = bool(kept) and len(kept) == len(m.inputs)
-    return PositionMap(rows=m.rows if own else None,
-                       gathers=not own and all(x.kind in FUNCTIONAL and x.keys in KEY_FUNCTIONAL for x in m.inputs),
+    return PositionMap(rows=m.rows if own else None, gathers=not own and _gathers(op, m),
                        keeps=keeps, of=kept[0] if len(kept) == 1 and not keeps else None)
 
 
@@ -334,8 +357,9 @@ def recorded_index(t: Tensor) -> int | None:
     bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
     else (a channels-first layout) its one entry besides the batch and its features (`physical_layout.holds_features`);
     None where it states none."""
+    from .counts import _example_axis
     layout = t.physical_layout
-    if layout is None or len(layout) < 2 or layout[0] != "batch":
+    if layout is None or len(layout) < 2 or not _example_axis(layout[0]):
         return None
     rest = [i for i in range(1, len(layout)) if not holds_features(layout[i])]
     if len(rest) != 1 and rest[:1] != [1]:
@@ -354,9 +378,11 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     from .counts import broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
-    if "part" in kinds or any(x.keys == "part" for x in m.inputs):
+    if "part" in kinds:
         joined = all(k == "part" for k in kinds) and all(a not in (None, FREE) for a in axes)
-        return ("add", *axes) if joined else _broadcast(axes), largest_count(counts), False
+        return ("add", *axes) if joined else None, largest_count(counts), False
+    if any(x.keys == "part" for x in m.inputs):
+        return _broadcast(axes), largest_count(counts), False
     if "block" in kinds:
         blocks = [i for i, k in enumerate(kinds) if k == "block"]
         (dim,) = {m.inputs[i].positions[1] for i in blocks}
@@ -611,10 +637,55 @@ def lagged(m: Map) -> Map:
     return m
 
 
+def _key_floors(op: Op, spans: dict, floors: dict, at):
+    """The position floors that witness a retained or contracted key. A pair's own span counts queries only."""
+    from .defn import term
+    from .defn.reads import _inputs
+    from .primitives import of
+    from .primitives.base import pairwise_contractions, term_for
+
+    def least(x):
+        count, fitted = floors[x]
+        if fitted and at is not EVENTUALLY:
+            count = _Bound(spans[x]) if spans[x] not in (None, FREE) else 0
+        # A disjoint union contains each part, even if the whole expression has no known lower bound.
+        step = x.producer
+        if step is not None and step.inputs and all(m.kind == "part" for m in of(step).index_map(step).inputs):
+            return ("max", count, *(_Bound(spans[t]) for t in step.inputs if spans[t] not in (None, FREE)))
+        return count
+
+    def sources(step):
+        defn = term_for(of(step), step)
+        return [] if defn is None else [(step.inputs[i], lab, any(l.sort == term.POSITION for l in a.labels))
+                                        for i, a in _inputs(defn).items() for lab in a.labels if lab.sort == term.KEY]
+    axes = sources(op)
+    direct = {lab for _, lab, pair in axes if not pair}
+    for x, lab, pair in axes:
+        if not pair:
+            yield least(x)
+        elif lab not in direct:
+            for origin in pairwise_contractions(x):
+                for key, _, has_queries in sources(origin):
+                    if not has_queries:
+                        yield least(key)
+        if lab.extent not in (None, "infer") and not isinstance(lab.extent, term.Label):
+            yield _Bound(lab.extent)
+
+
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps, demanded=()) -> tuple[list[Reads], tuple]:
+    thresholds = ()
+    # No key means no weight entry and no query gradient. This guard applies to every operand.
+    for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():
+        witness, recorded = _seed(least, at)
+        if not witness.some:
+            maps = tuple(replace(m, unsure=True, positions="top" if m.kind in ("all", "window") else m.positions)
+                         for m in maps)
+            break
+        thresholds += recorded
     inputs = [Input(keyed(lagged(m), i in demanded), spans[x], floors[x][0], x.dims)
               for i, (x, m) in enumerate(zip(op.inputs, maps))]
-    return transfer(inputs, spans[op.output], op.output.dims, out, at)
+    found, recorded = transfer(inputs, spans[op.output], op.output.dims, out, at)
+    return found, thresholds + recorded
 
 
 def _union_unproven(a: Reads, b: Reads) -> Reads:
@@ -799,10 +870,11 @@ def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list[Reads]:
     """One local pull at every length. A masked row needs an explicit whole-key cotangent."""
+    from .defn.reads import with_siblings
     from .primitives import of
     spans = _spans(graph)
     decl = of(op).index_map(op)
-    maps = list(decl.inputs)
+    maps = list(with_siblings(op, spans, decl.inputs))
     if decl.mask is not None and whole_row and core.available():
         # Local VJP with respect to the scores themselves, not either operand.
         maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
@@ -970,8 +1042,9 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         return found
 
     def pull(op, out):
+        from .defn.reads import with_siblings
         y = op.output
-        maps = list(declarations[y].inputs)
+        maps = list(with_siblings(op, spans, declarations[y].inputs))
         managed = set()      # the inputs whose row analysis (`_demand`) governs them: reading a mask's rows
         if track and not out.unread:
             full = out.some and out.must is None and not out.missing and not out.blocks

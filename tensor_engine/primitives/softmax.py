@@ -387,6 +387,9 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The visible pair counts: an implicit causal mask shows at most one key per query index in the longest row."""
+    shown = visible_keys(x)
+    if shown is not None and shown.pairs is None:
+        raise DerivationError(f"softmax of {x.name}: {shown.why}")
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     shown = pairs_of(graph, x, keys, queries, MASKED)

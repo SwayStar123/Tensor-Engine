@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import torch
 
-from tensor_engine.defn import counts, term
-from tensor_engine.exponents import Mono
+from tensor_engine.defn import counts, pointwise, reads, term
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.primitives import of
 from tests.plants import guards
@@ -20,6 +21,25 @@ def _laid_out(order: str):
     return term.laid_out(x, term.features(x.dims))
 
 
+def _duplicate_axis(repeated):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", (d, d), encoding=DENSE)
+    x.layout = ("batch", d, g.seq, d)
+    labels = term.features(x.dims)
+    return term.laid_out(x, labels[:1] * 2 if repeated else labels)
+
+
+def _axis_layout(case: str):
+    """`laid_out` with a label per position axis of a layout placing the dims of an input (d, e) in the order e, d
+    (``case`` "extra": d twice, "missing": e not at all)."""
+    g = Graph()
+    d, e = g.dim("d"), g.dim("e")
+    x = g.input("x", (d, e), encoding=DENSE)
+    x.layout = ("batch", g.seq, *{"ok": (e, d), "extra": (e, d, d), "missing": (d,)}[case])
+    return term.laid_out(x, term.features(x.dims), axis=lambda k: term.Label(f"axis{k}", term.POSITION))
+
+
 def _forward_sums(summed: str):
     """`forward_sums` of a linear op whose stand-in term sums its input's label and that of dim ``summed`` ("d": the
     input's again, "g": a factor's, naming no slot)."""
@@ -30,6 +50,47 @@ def _forward_sums(summed: str):
     out = term.ein((term.B, term.P, labels["e"]), term.Input((term.B, term.P, labels["d"]), 0),
                    term.Fac((labels["e"], labels[summed])), name="forward")
     return counts.forward_sums(op, term.Defn(out, None), ())
+
+
+def _broadcast(channel):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", d, g.seq)
+    return pointwise.parameter_labels(x, (d,), channel, name="gain")
+
+
+def _cycle(loop):
+    x = term.co("relu", term.Input((term.B,), 0))
+    if loop:
+        object.__setattr__(x, "args", (x,))
+    return term.walk(x)
+
+
+def _direction(reverse):
+    from dataclasses import replace
+    g = Graph()
+    d = g.dim("d")
+    op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
+    x = term.Input((term.B, term.P, term.feature(d)), 0)
+    r = term.recurrence((x,), (term.B, term.feature(d)), x.labels, ONE, lambda s, v: (v, s), "memory")
+    out = term.Term(x.labels) if reverse is None else replace(r, reverse=reverse)
+    return reads._encode(op, term.Defn(out))
+
+
+def _undeclared(growing, contraction, name=None):
+    g = Graph()
+    d = g.dim("d", width=int(growing))
+    op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
+    i = term.feature(d)
+    source = term.Input((term.B, term.P, i), 0)
+    value = term.ein((term.B, term.P), source, name=name) if contraction else term.red("sum", (i,), source, name)
+    return counts.forward_sums(op, term.Defn(term.co("add", source, value)), ())
+
+
+def _unknown(known):
+    axis = term.Label("pos", term.POSITION, extent=3 if known else "infer")
+    return counts.length(term.red("sum", (axis,), term.Input((term.B, axis), 0)))
 
 
 def _linear(rank: int):
@@ -71,10 +132,53 @@ def _ranked(rank, axes=(0,)):
     return Reduction((Graph().dim("d"),), axes, 1, rank)
 
 
+def _movement(ix):
+    import torch
+    from tensor_engine.defn.run import interpret
+    source = term.Input((term.P,), 0)
+    out = term.move((term.P,), ix, source)
+    return interpret(term.Defn(out), None, [torch.ones(2)], None, None)
+
+
+def _multiple(width):
+    g = Graph()
+    d = g.dim("features", width=1)
+    g.counts.multiples[d.name] = 4
+    g.counts.check_multiple(d, width)
+
+
+def _extent(known):
+    from tensor_engine.defn.run import _Interpreter
+    axis = term.Label("row", term.POSITION, extent=2 if known else "infer")
+    return _Interpreter(None, [], None, None)._shape(axis)
+
+
+NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
+              "An unresolved extent returns an unknown base count, not a refusal."}
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+PLANTS = {"tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
+          "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
+          "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
+          "tensor_engine.defn.reads:_encode.<locals>.node": guards(
+              _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
+          "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
+          "tensor_engine.defn.run:_Interpreter._move": guards(
+              _movement, (term.Aff(term.P, term.P),),
+              [(term.Aff(term.P, term.P, kernel=(1, 1)),), (term.Aff(term.P, term.P, kernel=2),),
+               (term.Drop(term.P),)]),
+          "tensor_engine.defn.run:_affine": guards(
+              _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
+          "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+          "tensor_engine.defn.term:laid_out": (*guards(_duplicate_axis, (False,), [(True,)]),
+                                               *guards(_axis_layout, ("ok",), [("extra",), ("missing",)])),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
-          "tensor_engine.defn.counts:forward_sums.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
+          "tensor_engine.defn.counts:inventory.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
+          "tensor_engine.defn.counts:_display": guards(
+              _undeclared, (False, False), [(True, True), (True, False), (True, False, "named")],
+              raises=DerivationError),
+          "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ef", "split", "f", None, None),

@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 import torch
 
-from . import kinks
+from . import kinks, rule_memo
 from .counts import position_axes
 from .errors import DerivationError
 from .exponents import ONE
@@ -301,6 +301,7 @@ def _cotangent(y, out_axes, k, g):
         tuple(range(1, len(out_axes) + 1)), out_axes).contiguous()
 
 
+@rule_memo.scope()
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
     row-major order over `grid_axes`; either half or one coordinate of its last feature dim there; one coordinate of the
@@ -491,11 +492,11 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
         if m.keys not in ("all", "prefix") or i not in site.free or lead(op.inputs[i], x) != 3:
             continue
         end = min(x.shape[1], out.shape[1])
-        if m.lag >= end:
+        if m.lag >= end or not out.numel():
             continue
         supported = _supported_key_rows(x, m)
         for q in sorted({m.lag, end - 1}):
-            must = not m.unsure and (supported is None or q in supported)
+            must = not m.detached and not m.unsure and (supported is None or q in supported)
             expected = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
             # Causal outputs beyond the prefix are constants, not reads.
             probes = [(q,)]
@@ -510,7 +511,8 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
                     cotangent = torch.zeros_like(y)
                     selected = cotangent[(slice(None), *at)]
                     selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
-                    grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)
+                    grad = (torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)[0]
+                            if y.requires_grad else None)
                     reached = set() if grad is None else _hit(grad[:, q].unsqueeze(1), 2)
                     if not reached <= expected or must and reached != expected:
                         where = f"query {q}, output key {at[1]}" if pairwise else f"query {q}"

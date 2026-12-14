@@ -205,7 +205,7 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: the rule's branch, gain or gain + x (`primitives.norm.through_floor`), attained "
+               "two). Exponent: the rule's branch, gain or gain + x (`defn.normalise.through_floor`), attained "
                "row by row with constant 1/2; over the rows' law it is attained where E min(1, ms / eps) is of the "
                "order min(1, m / eps) (kappa width-uniform; `assumptions.floor_attained`, stated per op). The "
                "scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: "
@@ -678,7 +678,7 @@ def _several_members(op, init) -> bool:
     return "groups" not in op.attrs and several(op.attrs["over"])
 
 
-# a norm's backward roles on its floor-bound branch (`norm.through_floor`)
+# a norm's backward roles on its floor-bound branch (`defn.normalise.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
 # two-sided for a cotangent not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for
@@ -989,7 +989,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('dropout', 'delta', 'dropout_forward', 1, 'dx0+factor'): 'exact',
     ('dropout', 'delta', 'dropout_noise', 0, 'factor+x0'): 'exact',
     # backward: m g / q, the identity of claims.DROPOUT_FORWARD with g for x, which needs the mask independent of the
-    # output gradient: an approximation in a real backward pass (primitives.dropout.MASK_INDEPENDENT_GRADIENT: g = dL/dy
+    # output gradient: an approximation in a real backward pass (defn.mask.MASK_INDEPENDENT_GRADIENT: g = dL/dy
     # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns their
     # maximum for the one input: factor + g dominates g unless the noise ratio fades (a negative factor exponent)
     ('dropout', 'backward', 'dropout_forward', 0, 'in0: g'): 'upper_only: ' + _MASK_GRADIENT,
@@ -1109,7 +1109,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('backward', 'in0: factor+g+gain+grown'), ('delta', 'dx0+factor+gain+grown'),
         ('delta', 'dx0+factor+gain+sigma'), ('delta', 'emit local: dx0+factor+gain+sigma'),
         ('delta', 'emit prop: dx0+factor+gain+sigma'), ('delta', 'emit prop_grown: dx0+factor+gain+grown'))},
-    # a flat update on a routed output read on its selected members (`linear._forward_gains`)
+    # a flat update on a routed output read on its selected members (`defn.matrix._forward_gains`)
     **{('linear', direction, 'selected_rms', 0, role):
        ("upper_only: selected_rms bounds the selected rows' RMS by sqrt(N / k) times the whole update's, equal only if "
         "the update vanishes off those rows, which polar router rows states and nothing derives")
@@ -1235,7 +1235,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- norm -----
     ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
-    # the floor-bound branch (`norm.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
+    # floor branch (`defn.normalise.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
     # claim stops at eps
     **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
@@ -1281,7 +1281,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
                             ('layer', 'bounded centred share'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
-    # an l2 norm's floor-bound branch reads the vector length size / 2 (`norm.ROOT`)
+    # an l2 norm's floor-bound branch reads the vector length size / 2 (`defn.normalise.ROOT`)
     **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
     # x: the normalised entries, x / sqrt(eps) on the floor-bound branch (role x0)
     **{('norm', 'param_activation', 'gain_param_gradient', 0, role):
@@ -1431,7 +1431,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
 # a score bias runs the bias's rules (`primitives.score_bias`): its terms attain alike
 ATTAINS.update({("score_bias", *key[1:]): how for key, how in list(ATTAINS.items()) if key[0] == "bias"})
 
-# a routed linear use's change terms sent to the other change channel (`primitives.linear.SPLIT_DELTA`): the same terms.
+# a routed linear use's change terms sent to the other change channel (`defn.matrix.SPLIT_DELTA`): the same terms.
 # A sign update's fluctuation goes to "local" on a member-private input (a grouped use's), else stays with the coherent
 # parts in "shared"
 _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_update_action", 0),
