@@ -144,35 +144,6 @@ theorem adamCS_self {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ 
     field_simp
   simp only [this, sum_adamW hb0 hb1 ht, Real.sqrt_one]
 
-/-- **Adam with β₁ = β₂ never steps more than 1 per entry** (every gradient sequence, ε ≥ 0, every step count). -/
-theorem abs_adamDir_le_one_of_eq {b ε : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ}
-    (ht : 1 ≤ t) : |adamDir b b ε g t| ≤ 1 := by
-  have := abs_adamDir_le_cs hb0.le hb1 hb0 hb1 hε g ht
-  rwa [adamCS_self hb0 hb1 ht] at this
-
-/-- At β₁ = β₂ = 0 the step is g / (|g| + ε) of the latest gradient. -/
-theorem adamDir_zero_zero (ε : ℝ) (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) :
-    adamDir 0 0 ε g t = g (t - 1) / (|g (t - 1)| + ε) := by
-  obtain ⟨s, rfl⟩ : ∃ s, t = s + 1 := ⟨t - 1, by omega⟩
-  simp [adamDir, mom1, mom2, Real.sqrt_sq_eq_abs]
-
-/-- … so it is at most 1 (also at t = 0, where Lean reads 0 / 0 as 0). -/
-theorem abs_adamDir_zero_le_one {ε : ℝ} (hε : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) : |adamDir 0 0 ε g t| ≤ 1 := by
-  rcases Nat.eq_zero_or_pos t with rfl | ht
-  · simp [adamDir, mom1]
-  · rw [adamDir_zero_zero ε g ht, abs_div, abs_of_nonneg (add_nonneg (abs_nonneg _) hε)]
-    exact div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg _) hε)
-
-/-- `adamCS` is 1 at β₁ = β₂ = 0. -/
-theorem adamCS_zero_zero {t : ℕ} (ht : 1 ≤ t) : adamCS 0 0 t = 1 := by
-  obtain ⟨s, rfl⟩ : ∃ s, t = s + 1 := ⟨t - 1, by omega⟩
-  unfold adamCS adamW
-  rw [Finset.sum_range_succ, Finset.sum_eq_zero]
-  · simp
-  · intro k hk
-    have : s - k ≠ 0 := by have := Finset.mem_range.1 hk; omega
-    simp [this]
-
 /-- **The actions for any bound `cB` on Adam's steps 1 ≤ s ≤ t** (`actions_of_adam` with the constant a parameter:
     `adamBound`, the sharper `adamCS` per step, 1 for β₁ = β₂, or any other bound). -/
 theorem actions_of_adam_const {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)

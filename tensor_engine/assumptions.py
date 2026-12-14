@@ -730,10 +730,12 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "At a square ungrouped drawn matrix, every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. "
-    "Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero "
-    "base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as identically "
-    "zero. The certificate checker then reads that op's init forward row through the master theorem, and no other call.",
+    "At a drawn matrix that is square (ungrouped), or the readout feeding the loss through zero-law biases only, "
+    "every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: the "
+    "weights, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
+    "certificate checker then reads the square op's init forward row, and the init backward call of both, through the "
+    "master theorem.",
 )
 
 SPLIT_DRAW_LAW = Stated(
@@ -1519,17 +1521,15 @@ def bounded_data(name: str) -> Stated:
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
-    "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
-    "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under the "
-    "separate representable second moment premise), for the gradients training produces. Proved over every gradient "
-    "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base eps > 0 "
-    "given to `parameterize(base=)` (`sde.parameter_schedules`, which `param_groups` must render at), conditional on "
-    "the separate representable second moment premise (at eps = 0 a zero state and gradient step by 0/0); and through "
-    "the run's own steps (`adam_horizon_bound`: |step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas "
-    "run on the step clock 1 - beta ~ B/D from base and rendered betas in [1/2, 1), under the same eps and premise and "
-    "the stated run shape (`run within its declared steps`). Elsewhere the worst case can be unbounded (b1^2 >= b2 "
-    "past the run's steps, different clocks, b1 fixed, a warmup moving b2 alone).",
-    special_cases=("adam_clock_bound", "adam_horizon_bound"),
+    "Every transform whose step is sized by a running second moment keeps its step O(1) when its betas move with the "
+    "duration rules, for the gradients training produces. Proved over every gradient history while the gaps stay at "
+    "most the base's, in the base's ratio, when every beta runs on one clock and the step is a corrected EMA over a "
+    "corrected EMA with a second-moment eps (`adam_clock_bound` (d)), at a base eps > 0 given to `parameterize(base=)` "
+    "(`sde.parameter_schedules`, which `param_groups` must render at), conditional on the separate representable "
+    "second moment premise (at eps = 0 a zero state and gradient step by 0/0). Elsewhere the worst case can be "
+    "unbounded (b1 fixed while b2 moves: the bound grows like 1/(1 - b2); different clocks; a warmup moving b2 "
+    "alone) or is not derived (an uncorrected step, a corrected numerator with several terms, eps inside the root).",
+    special_cases=("adam_clock_bound",),
 )
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
@@ -1540,13 +1540,6 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "beta2, discharges it (tests/test_representable_second_moment.py): float16's v still underflows at twice the floor "
     "(the floor bounds that step instead), above it a bfloat16 step leaves every real history's reach at its step, and "
     "float16's floor (0.78 at b2 = 0.99) swamps the gradients `attained step magnitude` needs above eps.",
-)
-
-RUN_WITHIN_STEPS = Stated(
-    "run within its declared steps",
-    "The run takes at most its declared D/B optimizer steps, at betas constant from its first step (no resumed or "
-    "longer run, no betas changed within it): `adam_horizon_bound` holds only through them, and its step is unbounded "
-    "past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
 )
 
 NORMALISATION_FLOOR = Stated(

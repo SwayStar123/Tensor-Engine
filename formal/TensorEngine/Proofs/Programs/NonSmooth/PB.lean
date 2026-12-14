@@ -143,4 +143,35 @@ lemma outerLim_pl_of_pb {k n : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (h�
 
 end PBcalc
 
+lemma PB.comp_pb {r m : ℕ} {g : (Fin r → ℝ) → ℝ} (hg : PB g) {f : Fin r → (Fin m → ℝ) → ℝ}
+    (hf : ∀ i, PB (f i)) : PB fun ξ => g fun i => f i ξ := by
+  obtain ⟨hgm, Cg, p, hCg, hgb⟩ := hg
+  choose hm C q hC hb using hf
+  set Ca := ∑ i, C i
+  set Q := ∑ i, q i
+  have hCa : 0 ≤ Ca := sum_nonneg fun i _ => hC i
+  refine ⟨hgm.comp (measurable_pi_iff.2 hm), Cg * (1 + Ca) ^ p, Q * p, by positivity, fun ξ => ?_⟩
+  have hv : ‖fun i => f i ξ‖ ≤ Ca * (1 + ‖ξ‖) ^ Q :=
+    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
+      rw [Real.norm_eq_abs]
+      exact (hb i ξ).trans (bnd_mono ξ (hC i) (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
+        (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
+  have h1 : 1 + ‖fun i => f i ξ‖ ≤ (1 + Ca) * (1 + ‖ξ‖) ^ Q := by
+    have : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ Q := one_le_pow₀ (one_le_one_add_norm ξ)
+    nlinarith
+  calc |g fun i => f i ξ| ≤ Cg * (1 + ‖fun i => f i ξ‖) ^ p := hgb _
+    _ ≤ Cg * ((1 + Ca) * (1 + ‖ξ‖) ^ Q) ^ p := by gcongr
+    _ = Cg * (1 + Ca) ^ p * (1 + ‖ξ‖) ^ (Q * p) := by
+      rw [mul_pow, ← pow_mul]
+      ring
+
+lemma PB.comp_fn {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {F : ℝ → ℝ} (hF : Continuous F)
+    (hb : ∀ y, |F y| ≤ 1 + |y|) : PB fun ξ => F (f ξ) := by
+  obtain ⟨hm, C, q, hC, hbd⟩ := hf
+  refine ⟨hF.measurable.comp hm, 1 + C, q, by positivity, fun ξ => ?_⟩
+  have h1 : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ q := one_le_pow₀ (one_le_one_add_norm ξ)
+  calc |F (f ξ)| ≤ 1 + |f ξ| := hb _
+    _ ≤ 1 + C * (1 + ‖ξ‖) ^ q := by linarith [hbd ξ]
+    _ ≤ (1 + C) * (1 + ‖ξ‖) ^ q := by nlinarith
+
 end TensorEngine.Programs.GenX.NonSmooth

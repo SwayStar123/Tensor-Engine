@@ -458,8 +458,12 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``: Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! over `hermite_coefficients`, its tail
     bounded by Parseval (`mehler_tail`; sum_k k^(j) a_k = E (r^j g^(j)(x))^2, the Hermite coefficients of g^(j) being
-    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Those classical facts are cited, not
-    formalised: certified only given them. Exactly 1 at rho = 1, within [-1, 1]."""
+    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Mehler's formula, Parseval and Stein are
+    proved (`HermiteGauss.correlation_mem_enclosure`): Mehler and Parseval need only g in L2; M_j (j >= 1) needs g
+    C^j with derivatives to order j polynomially bounded. Premises not proved: (1) the M_j programs (Python forward-mode
+    `Program.derivative`) denote E (r^j g^(j)(rZ))^2; (2) the He_k programs (Python recursion) denote He_k; (3) each
+    shipped activation's program meets the derivative hypothesis. Uncovered: a total through a derivative kink
+    (bounded_decay's M_1). Exactly 1 at rho = 1, within [-1, 1]."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")

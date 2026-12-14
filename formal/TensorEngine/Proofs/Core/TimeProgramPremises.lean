@@ -83,7 +83,7 @@ def ClockNames (i : Input) (ps : List Premise) : Prop :=
   (i.seen i.clocks.first ≠ [] ∨ i.seen i.clocks.second ≠ [] → .kept ∈ ps) ∧
   (i.gaps.any (·.batch != 0) → .ownBatch ∈ ps) ∧
   (i.sized → i.seen i.clocks.second ≠ [] → .moving ∈ ps ∨
-    .representable ∈ ps ∧ (.clock ∈ ps ∨ .equal ∈ ps ∨ .run ∈ ps ∧ .within ∈ ps))
+    .representable ∈ ps ∧ .clock ∈ ps)
 
 private theorem clock_names (h : Emitted i o r x) : ClockNames i o.rests := by
   have hc := clocks_in h
@@ -138,8 +138,8 @@ def limitNames (i : Input) (r : Reading) (l : Limit) : List Premise :=
     | .fast => [.fast]
     | .slow => whenP (!i.custom) .slow
     | .hybrid => whenP (!i.custom)
-        (if r.g.1 == 1 && i.secondCorrected && i.adamForm && !i.zeroEps && i.dominant == some false &&
-          regime i r.b != .drift then .hybrid else .hybridGeneral)
+        (if r.g.1 == 1 && i.secondCorrected && i.damping == [(0, 1)] && i.emas && i.momentum.any (·.isEma 0) &&
+          !i.zeroEps && i.dominant == some false && regime i r.b != .drift then .hybrid else .hybridGeneral)
 
 private theorem active_tags (i : Input) (r : Reading) (l : Limit) (he : r.limitOf i = l) :
     (limitTags i r).filter limitTag = whenP i.custom .customLimit ++

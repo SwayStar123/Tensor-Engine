@@ -713,7 +713,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   on the weights (`claims/update_actions.py`): `ActionsField` = `LinLayer.Claims.actions`, concluded by
   `actions_of_adam` / `_adam_cs` / `_adam_const` / `_lion` / `_muon` / `_sgd` / `_sign_coherent`; the executed
   `Ops.orthogonalise` has operator norm ≤ 1.21 for every input (`muon_operator_norm`); Adam's direction bound
-  (`adam_direction_bound`, sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
+  (`step_bound` (h), sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
   (`sign_row_action`, `sign_gaussian_model`); `update_gains_cover`. Witnesses (one real Adam / Newton–Schulz step, sizes
   ⌈N⌉) on a growing ray. Not covered: weight decay, retraction, per-group lr rescaling, duration-scaled betas; SGD needs
   an a.s. gradient-scale bound; sign coherence for positions > 1 is a hypothesis (engine finding 6; round 6 meets it with equality in a Gaussian positions model, L2 update response)
@@ -2618,9 +2618,8 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    at step 1 (numeric, torch n = 128..2048; `attention_t_steps_limit`). Not a rule bug (envelopes are upper bounds under
    alignment); alignment is time-dependent.
 10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
-   sup is 1 (`adam_direction_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
-   (`adam_clock_bound`), and (1 + c₁) e^(c₂) through the run's own steps on the step clock, any β1, β2 ≥ ½
-   (`adam_horizon_bound`).
+   sup is 1 (`step_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
+   (`adam_clock_bound`).
 11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
    branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
    a single-matrix branch gets none (its W is lazy). Explained, not a bug (docs/findings.md 2026-09-30, tests/test_depth.py).
@@ -2704,8 +2703,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
-    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
-    step clock from betas in [½, 1));
+    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0);
     product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).
