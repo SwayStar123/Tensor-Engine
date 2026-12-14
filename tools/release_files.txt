@@ -4684,6 +4684,7 @@ tests/plants/gauss_quad.py
 tests/plants/grown.py
 tests/plants/kernel_regularity.py
 tests/plants/kinks.py
+tests/plants/lineage.py
 tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py

@@ -451,7 +451,7 @@ _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
 def hypothetical_zeros() -> frozenset[str]:
     """As-if-zero parameters of an open probe (`slice_facts`); a derivation or evaluation declares its zeros on
     the graph."""
-    return (_memo.get() or {}).get("zero", frozenset())
+    return (_memo.get() or {}).get("zeros", frozenset())
 
 
 def zero_at_init(p: Param) -> bool:
@@ -469,7 +469,7 @@ def scoped(zero=()):
     """Reuse an open memo at these hypothetical zeros (empty for a derivation)."""
     zero = frozenset(zero)
     state = _memo.get()
-    if state is not None and state["zero"] == zero:
+    if state is not None and state["zeros"] == zero:
         yield
         return
     with memoized(zero):
@@ -479,7 +479,7 @@ def scoped(zero=()):
 @contextmanager
 def memoized(zero=()):
     """Memoize provenance while the graph is unchanged; `refreshing` guards writes to already-read attributes."""
-    token = _memo.set({"zero": frozenset(zero)})
+    token = _memo.set({"zeros": frozenset(zero)})
     try:
         yield
     finally:

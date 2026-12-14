@@ -349,7 +349,8 @@ def test_only_gaussian_entries_acquire_an_activation_law():
     w = graph.dim("w", width=1)
     a = graph.input("a", w, encoding="dense")
     ctx = SimpleNamespace(numel=lambda dims: 8 ** len(dims), init_scale=lambda op: 2., multiplier=lambda op: 1.,
-                          factor=lambda op: 3. if op.kind == "scale" else 1., training=True, notes={})
+                          factor=lambda op: 3. if op.kind == "scale" else 1., training=True, notes={},
+                          base_std={})
     context = sc.StepContext(ctx, 2, 1, frozenset())
 
     def apply(t, x):
