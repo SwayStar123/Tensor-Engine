@@ -61,6 +61,64 @@ lemma Link.feature_osc_class (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht :
     simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
     exact fun hr => hc ((U.causal t j hr).2.trans (opp_classes ho).1)
 
+/-- A function of the row that is an oscillation with weights vanishing off the class `a`. -/
+def ClassOsc (U : Usage C M) (a : C) (f : Row k → ℝ) : Prop :=
+  ∃ (A : ℝ) (q : ℕ) (w : ℕ → ℝ), Osc A q w f ∧ ∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0
+
+lemma ClassOsc.mul {a : C} {f g : Row k → ℝ} (hf : ClassOsc U a f) (hg : ClassOsc U a g) :
+    ClassOsc U a fun u => f u * g u := by
+  obtain ⟨A, q, w, hA, hw⟩ := hf
+  obtain ⟨A', q', w', hA', hw'⟩ := hg
+  exact ⟨A * A', q + q', fun j => w j + w' j, hA.mul hA', fun j hj hc => by simp only [hw j hj hc, hw' j hj hc, add_zero]⟩
+
+lemma ClassOsc.sq {a : C} {f : Row k → ℝ} (hf : ClassOsc U a f) : ClassOsc U a fun u => f u ^ 2 := by
+  obtain ⟨A, q, w, hA, hw⟩ := hf.mul hf
+  exact ⟨A, q, w, by simpa only [pow_two] using hA, hw⟩
+
+/-- A link's feature is a test of the output class of its step. -/
+lemma Link.feature_classOsc (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
+    ClassOsc U (U.skeleton.outputClass k) (feature U k t) := by
+  obtain ⟨V, d, w, -, hf, hw⟩ := ht.feature_osc_class h hk
+  exact ⟨V, d, w, hf, hw⟩
+
+/-- The gate of a step is a test of its input class. -/
+lemma Admissible.gate_classOsc (h : Admissible U K) {k : ℕ} (hk : k < K) :
+    ClassOsc U (U.skeleton.inputClass k) (gate U k) := by
+  obtain ⟨A, d, -, hg⟩ := h.gate_osc hk
+  exact ⟨A, d, touched U k, hg, fun j _ hc => by
+    simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
+    exact fun hr => hc (U.causal k j hr).2⟩
+
+/-- The energy of class `a` is a test of class `a`. -/
+lemma energy_classOsc (U : Usage C M) (a : C) (d : ℕ) : ClassOsc U a (energy (k := k) U a d) := by
+  refine ⟨1, d, fun j => if U.skeleton.outputClass j = a then 1 else 0, ⟨?_, zero_le_one, fun j => ?_, fun u => ?_,
+    fun j hj u v huv => ?_⟩, fun j _ hc => by simp [hc]⟩
+  · exact (measurable_const.add (measurable_mask (P := U.skeleton) a).norm).pow_const _
+  · split_ifs <;> norm_num
+  · unfold energy
+    rw [abs_of_nonneg (by positivity), one_mul]
+    exact pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (norm_window_mask_le _ _)) _
+  · have hb (w : Row k) (hw : ‖w‖ ≤ ‖(u, v)‖) : energy U a d w ≤ (1 + ‖(u, v)‖) ^ d :=
+      pow_le_pow_left₀ (by positivity) (add_le_add le_rfl ((norm_window_mask_le _ _).trans hw)) d
+    have h0 (w : Row k) : 0 ≤ energy U a d w := by
+      unfold energy
+      positivity
+    by_cases hc : U.skeleton.outputClass j = a
+    · simp only [hc, ite_true, one_mul]
+      rw [abs_sub_le_iff]
+      have h1 := hb u (norm_fst_le (u, v))
+      have h2 := hb v (norm_snd_le (u, v))
+      have h3 := h0 u
+      have h4 := h0 v
+      constructor <;> linarith
+    · have e : U.skeleton.mask a u = U.skeleton.mask a v := by
+        funext i
+        unfold VarDim.Program.mask
+        split_ifs with hi
+        · exact huv i fun e => hc (e ▸ hi)
+        · rfl
+      simp [hc, energy, e]
+
 /-- P483 (59): the Stein factor carries the input floor to the output floor. -/
 lemma edgeRatio_mul_profFloor (n : PosProfile C) (k : ℕ) :
     U.edgeRatio k n * profFloor n (U.skeleton.inputClass k) = profFloor n (U.skeleton.outputClass k) := by
