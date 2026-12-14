@@ -100,9 +100,8 @@ lemma gapPoly_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1)
     (a : Fin 5) (j : ℕ) (n : PosProfile C) : 0 ≤ gapPoly E σ V m a j n := by
   have hρ := h1 n
   have hBj := hB j
-  have hA := (σ m).g_nonneg a
   unfold gapPoly
-  exact mul_nonneg (by positivity) (gapCoef_nonneg _ (by positivity) (hV j) (by positivity) (by positivity))
+  exact mul_nonneg (by positivity) (gapCoef_nonneg _ ((σ m).gcoef_nonneg a (by positivity)) (hV j) (by positivity) (by positivity))
 
 lemma stepPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) → FitData.PkgBounds) (k : Fin K) (n : PosProfile C) :
     stepPoly E σ k n ≤ polyBound E σ V n := by
@@ -167,9 +166,8 @@ lemma gapErr_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ 
   unfold gapErr
   split_ifs with hm
   · have hρ := h1 i.val
-    have hA := (ch.pkg m hm.1).g_nonneg a
     have := hB j
-    exact div_nonneg (mul_nonneg (gapCoef_nonneg _ (by positivity) (hV j) (by positivity) (by positivity)) hT)
+    exact div_nonneg (mul_nonneg (gapCoef_nonneg _ ((ch.pkg m hm.1).gcoef_nonneg a (by positivity)) (hV j) (by positivity) (by positivity)) hT)
       (Real.sqrt_nonneg _)
   · exact le_rfl
 
@@ -207,8 +205,7 @@ lemma floor_gap_coef (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ
   have hK' : (0 : ℝ) < K := by exact_mod_cast hK
   have hρ := h1 i.val
   have hBj := hB j
-  have hA := (ch.pkg m hm).g_nonneg a
-  have hA0 : 0 ≤ (ch.pkg m hm).gcoef a (E.ρ i.val) := by positivity
+  have hA0 := (ch.pkg m hm).gcoef_nonneg a (by positivity : 0 ≤ E.ρ i.val)
   have hX0 := gapCoef_nonneg ((ch.pkg m hm).r a (j + 1)) hA0 (hV j) (by positivity : 0 < E.coef i.val j)
     (by positivity : 0 ≤ E.ρ i.val)
   have hX : 2 * K * gapCoef ((ch.pkg m hm).gcoef a (E.ρ i.val)) ((ch.pkg m hm).r a (j + 1)) (V j)

@@ -21,7 +21,7 @@ abbrev lastPkg (ch : Chains E K R) : FitData.ChainPkg U p E.ρ E.cls K := ch.pkg
 /-- The coefficient of `ε D` in the kernel error of step `j` of the extra test: the smoothing's Lipschitz constant at
 the record's constants times the shift and scale errors per `ε`. -/
 def stepW (E : FitData U p) (b : FitData.PkgBounds) (V : ℕ → ℝ) (n : PosProfile C) (j : ℕ) : ℝ :=
-  lipRaw (b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (E.coef n j + 1) (V j)
+  lipRaw (b.gcoef (Fin.last 4) (E.ρ n)) (E.coef n j + 1) (V j)
     (E.coef n j + 1) (E.coef n j + E.ρ n)⁻¹ (b.r (Fin.last 4) (j + 1)) *
     (E.coef n j * (2 * E.ρ n) + E.coef n j ^ 2)
 
@@ -30,8 +30,7 @@ lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ �
   have hρ := h1 n
   have hBj := hB j
   have hm : 0 < E.coef n j := by positivity
-  have hA := b.g_nonneg (Fin.last 4)
-  have := lipRaw_nonneg (A := b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (by positivity) (hV j)
+  have := lipRaw_nonneg (A := b.gcoef (Fin.last 4) (E.ρ n)) (b.gcoef_nonneg _ (by positivity)) (hV j)
     (by linarith : 0 ≤ E.coef n j + 1) (by linarith : 0 ≤ E.coef n j + 1)
     (inv_pos.mpr (by positivity) : 0 < (E.coef n j + E.ρ n)⁻¹) (b.r (Fin.last 4) (j + 1))
   exact mul_nonneg this (by positivity)
@@ -45,7 +44,7 @@ lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBou
       (V j + 1) * gaussAbsMoment (b.r (Fin.last 4) (j + 1) + 2) * (E.coef n j + E.ρ n) *
       (E.coef n j * (2 * E.ρ n) + E.coef n j ^ 2) := by
     funext n
-    unfold stepW lipRaw
+    unfold stepW lipRaw FitData.PkgBounds.gcoef
     rw [div_inv_eq_mul]
   rw [e]
   have hm1 : Ctl E.ρ fun n => E.coef n j + 1 := hc.add h1 (Ctl.const E.ρ 1)
@@ -63,7 +62,7 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
     {g : ∀ j, Row j → ℝ}
-    (hT : ∀ j < K, Test U E.cls ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last 4))
+    (hT : ∀ j < K, Test U E.cls ((lastPkg ch).gcoef (Fin.last 4) (E.ρ i.val))
       ((lastPkg ch).r (Fin.last 4) (j + 1)) (g (j + 1))) :
     ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch thr (EnergyOk Ens) (⟨i, e⟩ : Sample U K R k) →
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k) →
@@ -78,13 +77,13 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     by_cases hcl : U.skeleton.outputClass k = E.cls
     · have hD := cap K (Nat.lt_succ_self K) (Fin.last 4) k (initCol e) hc.2.1.1
       have hg : Test U (U.skeleton.outputClass k)
-        ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last 4))
+        ((lastPkg ch).gcoef (Fin.last 4) (E.ρ i.val))
           ((lastPkg ch).r (Fin.last 4) (k + 1)) (g (k + 1)) := by
         rw [hcl]
         exact hT k hkK
       have := stepErr_le h hkK (htt k hkK) (y := (⟨i, e⟩ : Sample U K R (k+1)).prev) (hB k) S.rho.2 S.rho.1
         S.eps_nonneg hr.1 hc.2.1.2.1 (S.lev k hkK).1
-        (mul_nonneg ((lastPkg ch).g_nonneg _) (pow_nonneg (zero_le_one.trans S.rho.1) _)) hg (hd k) (hV k)
+        ((lastPkg ch).gcoef_nonneg _ (zero_le_one.trans S.rho.1)) hg (hd k) (hV k)
         (hv k hkK) hD
       rw [hcl] at this
       refine this.trans (le_of_eq ?_)
@@ -109,7 +108,7 @@ theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1
   have hG0 : ∀ j ≤ K, ∀ u, (lastPkg ch).G (Fin.last 4) i.val j u (base p) (fun _ => 0) = g j u := fun j hj u => by
     rw [hgG j hj]
     simp [constJ]
-  have hTest : ∀ j ≤ K, Test U E.cls ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last 4))
+  have hTest : ∀ j ≤ K, Test U E.cls ((lastPkg ch).gcoef (Fin.last 4) (E.ρ i.val))
       ((lastPkg ch).r (Fin.last 4) j) (g j) := fun j hj => by
     have hF := (lastPkg ch).fam (Fin.last 4) i.val j hj
     have e : (fun u => (lastPkg ch).G (Fin.last 4) i.val j u (base p) (fun _ => 0)) = g j := funext (hG0 j hj)

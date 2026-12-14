@@ -46,7 +46,6 @@ theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sam
   have hρ0 : 0 < ρ := zero_lt_one.trans_le hρ
   have hBρ : 0 < B * ρ ^ c := by positivity
   have hl : 0 < (B * ρ ^ c)⁻¹ / 2 := by positivity
-  have hw := width_pos y.i (U.skeleton.outputClass k)
   have hD0 : 0 ≤ D := (emp_energy_nonneg y _ _).trans hD
   have hRHS : 0 ≤ gapCoef A q V (B * ρ ^ c) ρ * D / √(width y.i (U.skeleton.outputClass k)) :=
     div_nonneg (mul_nonneg (gapCoef_nonneg q hA hV hBρ hρ0.le) hD0) (sqrt_nonneg _)

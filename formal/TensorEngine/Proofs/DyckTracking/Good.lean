@@ -351,10 +351,9 @@ theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (E
     (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j))
     (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
     seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)}) ≤
-      ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef i.val) V
-        (E.coef i.val) d k pr.1 / pr.2) := by
+      ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef i.val) V (E.coef i.val) d k pr.1 / pr.2) := by
   have hρ0 : 0 ≤ E.ρ i.val := zero_le_one.trans S.rho.1
-  have hs := fun j => mul_nonneg (hB j) (pow_nonneg hρ0 (E.c j))
+  have hs : ∀ j, 0 ≤ E.coef i.val j := fun j => mul_nonneg (hB j) (pow_nonneg hρ0 _)
   have hsub : ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} ⊆
       ⋃ pr ∈ Ens k,
         {e | e ∈ stopped i E.tt (E.coef i.val) (E.coef i.val) k ∧
