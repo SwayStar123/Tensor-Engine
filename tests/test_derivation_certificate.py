@@ -967,19 +967,27 @@ def test_a_coherent_average_rests_on_its_stated_premise():
     assert refused([line for line in lines if line != "stated coherent%20averages"], True)
 
 
+def _attend_calls(text):
+    """The `call k` labels of the calls of ops reading a second operand (attend's scores)."""
+    lines = text.split("\n")
+    ops = {line.split()[1] for line in plants._of(lines, "op ") if "reads=-" not in line}
+    return {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in ops}
+
+
 @needs_core
 def test_a_choice_between_agreeing_branches_reads_nothing():
     """`branchesAgree`: an attend over a fixed number of positions with values of their own (no score-value overlap)
-    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached (rows are
-    rejected at its own calls, not upstream). Attention_block's count grows with its positions, its branches disagree,
-    and the decided read is charged. Not `transformer()`: its attend has a core-decided overlap, so its arms differ."""
+    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached.
+    Attention_block's count grows with its positions, its branches disagree, and the decided read is charged. Not
+    `transformer()`: its attend has a core-decided overlap, so its arms differ."""
     _, emitted = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
     reports = certificate.check(emitted)
     whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
-    lines = emitted[0].text.split("\n")
-    attend = {line.split()[1] for line in plants._of(lines, "op ") if " kind=attend " in line}
-    calls = {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in attend}
-    assert any(why.split(":")[0] in calls for r in reports for why in r.rejected.values())   # the replay is reached
+    calls = _attend_calls(emitted[0].text)
+    rejected = [why for r in reports for why in r.rejected.values()]
+    assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
+    # its lowered change reads `mul_delta` and is refused only for the claim's upper-only credit
+    assert any("mul_delta: proved upper only" in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
@@ -1115,21 +1123,31 @@ def test_attends_prune_over_unknowns_replays():
 
 
 @needs_core
-def test_attends_attained_change_reading_mul_deltas_unattained_terms_is_refused():
-    """With its member premises dropped and the downstream norm's supplied, attend's attained change still reads
-    `mul_delta`, whose two first-order terms the table leaves unattained: the lower replay bounding it is refused, so
-    nothing certifies (the way back: docs/todo.md, R0)."""
+def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
+    """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
+    first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
+    noncancellation: it is no longer refused for an unattained reading, only for the claim's upper-only credit. With
+    the premise unstated the replay is refused as unattained."""
     e = plants._attention()
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
+    noncancelling = assumptions.NONCANCELLING_CHANGE_TERMS.name
     drop = (assumptions.non_lazy_tensor("attn").name,
             assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
     add = (*sums, product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
-    report = _members(e, certificate.DECIDED | {"kind M"}, drop=drop, add=add)
-    assert set(drop).isdisjoint(report.stated)
-    assert not report.reads and any(re.search(r"call \d+: mul_delta's reading is not shown attained", why)
-                                    for why in report.rejected.values()), _rejections(report)
+    accept = certificate.DECIDED | {"kind M"}
+    unattained = r"call \d+: mul_delta's reading is not shown attained"
+    report = _members(e, accept, drop=drop, add=add)
+    assert noncancelling in report.stated and set(drop).isdisjoint(report.stated)
+    assert not report.reads and not any(re.search(unattained, why) for why in report.rejected.values()), \
+        _rejections(report)
+    calls = _attend_calls(e.text)
+    assert calls and not any(why.split(":")[0] in calls for why in report.rejected.values()), _rejections(report)
+    assert any("mul_delta: proved upper only" in why for why in report.rejected.values()), _rejections(report)
+    unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
+    assert noncancelling not in unstated.stated
+    assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)
     assert not any("prune" in v for v in _rejections(report))
 
 
