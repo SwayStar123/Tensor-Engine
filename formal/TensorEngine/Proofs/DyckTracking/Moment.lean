@@ -259,11 +259,13 @@ def momConst (a V S : ℕ → ℝ) (d : ℕ → ℕ) : ℕ → ℕ → ℝ
   | 0, _ => 1
   | k+1, h => (rawMoment 1 (a k) (V k) (S k) h 1 + 1) * momConst a V S d k (d k * h)
 
-lemma momConst_nonneg {a V S : ℕ → ℝ} {d : ℕ → ℕ} (ha : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j) :
-    ∀ k h, 0 ≤ momConst a V S d k h
-  | 0, _ => zero_le_one
-  | k+1, h => mul_nonneg (by linarith [rawMoment_nonneg (ha k) (hV k) (hS k) h 1])
-      (momConst_nonneg ha hV hS k _)
+lemma momConst_nonneg {a V S : ℕ → ℝ} {d : ℕ → ℕ} :
+    ∀ k, (∀ j < k, 0 ≤ a j ∧ 0 ≤ V j ∧ 0 ≤ S j) → ∀ h, 0 ≤ momConst a V S d k h
+  | 0, _, _ => zero_le_one
+  | k+1, hj, h => by
+    obtain ⟨ha, hV, hS⟩ := hj k (Nat.lt_succ_self k)
+    exact mul_nonneg (by linarith [rawMoment_nonneg ha hV hS h 1])
+      (momConst_nonneg k (fun j hjk => hj j (hjk.trans (Nat.lt_succ_self k))) _)
 
 /-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
 recursion constant, for every degree at once. -/
@@ -286,6 +288,79 @@ theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
     rw [momConst, ENNReal.ofReal_mul (by linarith [rawMoment_nonneg (ha0 k) (hV k) (hS k) h 1])]
     exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
       (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
+
+/-- The sum of the Gaussian absolute moments up to degree `N`, plus one each: a monotone cap for every smaller degree. -/
+def gaussCap (N : ℕ) : ℝ := ∑ h ∈ range (N + 1), (gaussAbsMoment h + 1)
+
+lemma gaussCap_mono {N N' : ℕ} (h : N ≤ N') : gaussCap N ≤ gaussCap N' :=
+  sum_le_sum_of_subset_of_nonneg (range_mono (by omega)) fun j _ _ => by
+    linarith [gauss_moment_nonneg j]
+
+lemma gaussCap_ge {h N : ℕ} (hN : h ≤ N) : gaussAbsMoment h + 1 ≤ gaussCap N :=
+  single_le_sum (f := fun h => gaussAbsMoment h + 1) (fun j _ => by linarith [gauss_moment_nonneg j])
+    (mem_range.mpr (Nat.lt_succ_of_le hN))
+
+lemma gaussCap_one_le (N : ℕ) : 1 ≤ gaussCap N := by
+  linarith [gaussCap_ge (Nat.zero_le N), gauss_moment_nonneg 0]
+
+/-- One step of `momConst` is at most a power of the size bound `X` times the Gaussian cap, for every degree `h ≤ N`. -/
+lemma rawMoment_succ_le {a V S X : ℝ} (ha : 0 ≤ a) (hV : 0 ≤ V) (hS : 0 ≤ S) (hX : 1 ≤ X)
+    (hb : 1 + a * V + S ≤ X) {h N : ℕ} (hN : h ≤ N) : rawMoment 1 a V S h 1 + 1 ≤ X ^ N * gaussCap N := by
+  have hg := gauss_moment_nonneg h
+  have h0 : 0 ≤ 1 + a * V + S := by positivity
+  have h1 : (1 + a * V + S) ^ h ≤ X ^ N := (pow_le_pow_left₀ h0 hb h).trans (pow_le_pow_right₀ hX hN)
+  have h2 : 1 ≤ X ^ N := one_le_pow₀ hX
+  unfold rawMoment
+  rw [one_pow, one_mul, one_mul]
+  nlinarith [mul_le_mul_of_nonneg_right h1 hg, gaussCap_ge hN]
+
+/-- `momConst` is at most `k` powers of a size bound `X` at the largest degree reached. -/
+lemma momConst_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {X : ℝ} {δ : ℕ} (hX : 1 ≤ X) :
+    ∀ k : ℕ, (∀ j < k, 0 ≤ a j ∧ 0 ≤ V j ∧ 0 ≤ S j ∧ 1 + a j * V j + S j ≤ X ∧ 1 ≤ d j ∧ d j ≤ δ) → ∀ h,
+      momConst a V S d k h ≤ (X ^ (δ ^ k * h) * gaussCap (δ ^ k * h)) ^ k
+  | 0, _, _ => by simp [momConst]
+  | k+1, hj, h => by
+    have hδ : 1 ≤ δ := (hj 0 (Nat.succ_pos k)).2.2.2.2.1.trans (hj 0 (Nat.succ_pos k)).2.2.2.2.2
+    obtain ⟨ha, hV, hS, hb, hd1, hd2⟩ := hj k (Nat.lt_succ_self k)
+    have hδk : 1 ≤ δ ^ k := one_le_pow₀ hδ
+    have hY : 1 ≤ X ^ (δ ^ (k+1) * h) * gaussCap (δ ^ (k+1) * h) :=
+      one_le_mul_of_one_le_of_one_le (one_le_pow₀ hX) (gaussCap_one_le _)
+    have e1 := rawMoment_succ_le ha hV hS hX hb (N := δ ^ (k+1) * h)
+      (Nat.le_mul_of_pos_left h (pow_pos (by omega) _))
+    have hle : δ ^ k * (d k * h) ≤ δ ^ (k+1) * h :=
+      calc δ ^ k * (d k * h) ≤ δ ^ k * (δ * h) := Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ hd2)
+        _ = δ ^ (k+1) * h := by ring
+    have e2 := momConst_le hX k (fun j hjk => hj j (hjk.trans (Nat.lt_succ_self k))) (d k * h)
+    have hg1 := gaussCap_one_le (δ ^ k * (d k * h))
+    calc momConst a V S d (k+1) h = (rawMoment 1 (a k) (V k) (S k) h 1 + 1) * momConst a V S d k (d k * h) := rfl
+      _ ≤ (X ^ (δ ^ (k+1) * h) * gaussCap (δ ^ (k+1) * h)) * (X ^ (δ ^ (k+1) * h) * gaussCap (δ ^ (k+1) * h)) ^ k :=
+        mul_le_mul e1 (e2.trans (pow_le_pow_left₀ (by positivity)
+          (mul_le_mul (pow_le_pow_right₀ hX hle) (gaussCap_mono hle) (by linarith) (by positivity)) k))
+          (momConst_nonneg k (fun j hjk => (fun ⟨a, b, c, _⟩ => ⟨a, b, c⟩) (hj j (hjk.trans (Nat.lt_succ_self k)))) _) (by positivity)
+      _ = _ := by ring
+
+/-- Controlled shift, feature and scale constants give a stopped-moment constant polynomial in the size, with exponent
+linear in the degree: the coefficient depends on the degree, the exponent factor `2 c δ^k k` does not. -/
+lemma momConst_pow_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c δ : ℕ} (hρ : 1 ≤ ρ) (hα : 0 ≤ α) (k : ℕ)
+    (hj : ∀ j < k, (0 ≤ a j ∧ a j ≤ α * ρ ^ c) ∧ (0 ≤ V j ∧ V j ≤ α * ρ ^ c) ∧ (0 ≤ S j ∧ S j ≤ α * ρ ^ c) ∧
+      1 ≤ d j ∧ d j ≤ δ) (h : ℕ) :
+    momConst a V S d k h ≤ ((1 + α + α ^ 2) ^ (δ ^ k * h) * gaussCap (δ ^ k * h)) ^ k * ρ ^ (2 * c * δ ^ k * k * h) := by
+  have hρ0 : 0 ≤ ρ := zero_le_one.trans hρ
+  have h1 : 1 ≤ ρ ^ c := one_le_pow₀ hρ
+  have h2 : ρ ^ c ≤ ρ ^ (2 * c) := pow_le_pow_right₀ hρ (by omega)
+  have h3 : ρ ^ c * ρ ^ c = ρ ^ (2 * c) := by rw [← pow_add]; ring_nf
+  have hβ : 1 ≤ 1 + α + α ^ 2 := by nlinarith [sq_nonneg α]
+  have hX : 1 ≤ (1 + α + α ^ 2) * ρ ^ (2 * c) :=
+    one_le_mul_of_one_le_of_one_le hβ (h1.trans h2)
+  refine (momConst_le (δ := δ) hX k (fun j hjk => ?_) h).trans_eq ?_
+  · obtain ⟨⟨ha0, ha⟩, ⟨hV0, hV⟩, ⟨hS0, hS⟩, hd1, hd2⟩ := hj j hjk
+    refine ⟨ha0, hV0, hS0, ?_, hd1, hd2⟩
+    have hp : a j * V j ≤ α ^ 2 * ρ ^ (2 * c) := by
+      calc a j * V j ≤ (α * ρ ^ c) * (α * ρ ^ c) := mul_le_mul ha hV hV0 (by positivity)
+        _ = α ^ 2 * ρ ^ (2 * c) := by rw [← h3]; ring
+    nlinarith [mul_le_mul_of_nonneg_left h2 hα, h1.trans h2]
+  · rw [mul_pow, mul_pow, ← pow_mul, mul_pow, ← pow_mul]
+    ring
 
 /-- Jensen: the `r`-th power of the average energy is at most the average energy of degree `H r`. -/
 lemma emp_energy_pow_le (y : Sample U K R k) (c : C) (H r : ℕ) :
