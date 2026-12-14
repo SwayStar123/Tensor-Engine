@@ -94,21 +94,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 11 of 355 (`tools/cert_whatif.py --strict`; 15 before rows
-  required their claims' Lean credit, O33).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
+  claim a certified row reads Lean-credited (O33).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
-  Remaining decisions: init coherence beyond parameter-side sums
-  (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
+  attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
+  several draws, the norm of an add), a contraction's share in an
+  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  stated (739046c6).
+  The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
+  Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
 - The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
   kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
@@ -162,21 +166,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
     Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
     carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
-    names); link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (the 4
-    coefficients lost), blocked while the gradient path reads `linear_backward_random` under a `random backward
-    independence` the engine decides failed (every update then unattained, strict 0); retire `credit.BRIDGES` /
-    `Rule.verification`'s separate "conditional" kind for the core's verdict; prove the credit targets
-    (`tools/cert_whatif.py`) in their order.
+    names); retire `credit.BRIDGES` / `Rule.verification`'s separate "conditional" kind for the core's verdict. No
+    credit target is left (`tools/cert_whatif.py`). `propagation_split`'s reading rests on two things no row checks:
+    its share (`provenance.derive_propagation`, uncertified) and E ms(z) where Lean bounds it on the operator-norm
+    event plus that event's tail.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
     `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); the
     checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
-    "Gaussian init draws", forward calls only). Next:
-    the same for the step-0 backward and the readout (n^-1/2 and `gs=training` reads stay out), proof cleanups the
+    "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
+    `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
+    momentum- and decay-free SGD); pivots of the trained tape; relu `NoKink` at steps >= 1; the engine call site
+    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
-    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
+    chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
+    chi^2 log-coordinate identities uncredited, mehler_tail, sinkhorn, key_share, lag_enclosure.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates

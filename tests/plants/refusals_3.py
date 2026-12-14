@@ -299,7 +299,7 @@ def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0
 
 def _profile_floor(groups: int):
     _, op = _normed(groups=groups)
-    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
+    return primitives.of(op)._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda *coefficients: sum(coefficients), 4)
 
 
 def _norm_of(**options):
@@ -917,6 +917,11 @@ def _resolved_assumptions(graph, **fields):
     return solve.resolve_assumptions(graph, tensor_engine.Assumptions(**fields))
 
 
+def _resolved_with_core(graph, fields, built):
+    with mock.patch.object(solve, "core_available", lambda: built):
+        return _resolved_assumptions(graph, **fields)
+
+
 def _dense_values() -> tensor_engine.Graph:
     """Attention over values of a dense input of their own: odd under its sign flip, an average not read coherent."""
     g = tensor_engine.Graph(seq=Mono.of(seq=1))
@@ -1021,11 +1026,11 @@ def _evaluate_returned(refuse: bool, coupled=(), fail: bool = True):
 
 
 EVALUATE = {
-    "tensor_engine.solve:resolve_assumptions": guards(lambda graph, fields: _resolved_assumptions(graph, **fields), (
-        M.mlp(), {}), [(M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}),
-                       (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}),
-                       (_dense_values(), {"across_overlaps": (("attn", Mono()),)})],
-        DerivationError),
+    "tensor_engine.solve:_fill_derived": guards(_resolved_with_core, (M.mlp(), {}, True), [
+        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}, True),
+        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}, True),
+        (_dense_values(), {"across_overlaps": (("attn", Mono()),)}, True),
+        (M.attention_block(), {}, False)], DerivationError),
     "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:_role_terms": guards(_role_terms, (1,), [(9,)], EngineBug),

@@ -93,6 +93,7 @@ def jet4Ops (box : List Ival) (X : Ival) : Ops J4 where
         ((A.v.sqrt.inv.mul A.v.sqrt.inv.sq).mul A.v.sqrt.inv.sq))
     else none
   exp A := A.exp A.v.exp
+  log1p _ := none
   tanh A := A.tanh A.v.tanh A.v.tanh.sq (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq))
   erf A := A.erf (Ival.erfC.mul A.v.sq.neg.exp) A.v.sq (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp))
   sin _ := none
@@ -122,6 +123,7 @@ def jxyOps (box : List Ival) (X Y : Ival) : Ops (J4 × J4) where
           ((A.1.v.sqrt.inv.mul A.1.v.sqrt.inv.sq).mul A.1.v.sqrt.inv.sq))
     else none
   exp A := (A.1.exp A.1.v.exp, A.2.exp A.1.v.exp)
+  log1p _ := none
   tanh A := (A.1.tanh A.1.v.tanh A.1.v.tanh.sq (Ival.one.sub A.1.v.tanh.sq)
       (A.1.v.tanh.mul (Ival.one.sub A.1.v.tanh.sq)),
     A.2.tanh A.1.v.tanh A.1.v.tanh.sq (Ival.one.sub A.1.v.tanh.sq) (A.1.v.tanh.mul (Ival.one.sub A.1.v.tanh.sq)))

@@ -59,6 +59,7 @@ import collections
 import math
 from dataclasses import InitVar, dataclass, field, replace
 from fractions import Fraction
+from functools import lru_cache
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
@@ -571,32 +572,40 @@ def gamma_root(k: float, rms: float, kurt: float) -> float:
     return rms * gamma_root_var(k, kurt - 1.0)
 
 
-def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) -> float:
-    """E h(m) for m ~ ms chi^2_dof / dof (the mean square of dof i.i.d. Gaussian entries of mean square ``ms``) and h
-    varying on the scale of m + eps (as 1 / (m + eps)). Quadrature over w = log(m / ms), whose density is proportional to
-    exp(k (w - e^w + 1)), k = dof / 2: normalised by its own quadrature, split at the peak (w = 0), at +-1 and +-5 of
-    its width 1/sqrt(k) and at m = eps. The limits drop under e^-40 of the density's mass (and, without eps, of E 1/m:
-    w < -40 / (k - 1); m above 1e-300 ms cuts this short only for dof < 2.12). Without eps, E 1/m is infinite for
-    dof <= 2 (refused)."""
-    from scipy import integrate
-    k = dof / 2.0
-    if eps == 0 and k <= 1.0:
+@lru_cache(maxsize=4096)
+def _chi2_entry(k: Fraction, damping: Fraction, j: int, level: int):
+    """For u ~ Gamma(k, rate k), E[u^j/(u + damping/k)^(j+1)]. Laplace variable t = k exp(x)."""
+    from .gauss_quad import Program, integral
+    b = Program()
+    x = b.var()
+    rate = b.scaled(k + j, b.softplus(x))
+    # Keep a tiny coefficient above the dyadic grid until it multiplies exp(x).
+    shift = 1 << max(0, damping.denominator.bit_length() - damping.numerator.bit_length())
+    decay = b.scaled(Fraction(1, shift), b.scaled(damping * shift, b.exp(x)))
+    exponent = b.sub(b.sub(b.scaled(j + 1, x), rate), decay)
+    centre = -math.log(float(k + damping))
+    bits = max(1, math.ceil(-(j + 1) * centre / math.log(2)))
+    slot = b.power(b.scaled(2, b.exp(b.scaled(Fraction(1, bits), exponent))), bits)
+    slope = math.ceil(32 / (damping * shift)) * shift if k <= 1 else 0
+    right = (3 + slope.bit_length() if slope else math.ceil((28 + bits) / (k - 1)))
+    spread = max(0, -math.log(float(damping)) - centre) if k <= 1 else 0
+    low, high = integral(b, slot, centre, spread, right, level, slope)
+    factor = k * math.prod(k + i for i in range(j)) / (math.factorial(j) * 2 ** bits)
+    return low * factor, high * factor
+
+
+def chi2_mean(coefficients: Sequence[float], ms: float, dof: float, eps: float) -> float:
+    """E[sum_j c_j (m/(m+eps))^j / (m+eps)], m ~ ms chi²_dof / dof."""
+    from .gauss_quad import linear_range, refined
+    k = Fraction(dof) / 2
+    if eps == 0 and k <= 1:
         raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
-    width = 1.0 / math.sqrt(k)
-    left = 40.0 / (k - 1.0 if eps == 0 else k) + 40.0 * width
-    low = max(-left, math.log(1e-300))
-    high = math.log1p(40.0 / k + 40.0 * width)
-    cuts = {w for w in (-5 * width, -width, 0.0, width, 5 * width) if low < w < high}
-    if eps > 0 and low < math.log(eps / ms) < high:
-        cuts.add(math.log(eps / ms))
-    bounds = [low, *sorted(cuts), high]
-
-    def density(w):
-        return math.exp(k * (w - math.expm1(w)))
-
-    def integral(f):
-        return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
-    return integral(lambda w: h(ms * math.exp(w)) * density(w)) / integral(density)
+    if eps == 0:
+        return float(sum(map(Fraction, coefficients)) * k / ((k - 1) * Fraction(ms)))
+    damping = k * Fraction(eps) / Fraction(ms)
+    what = f"chi² mean {coefficients} at ms={ms}, dof={dof}, eps={eps}"
+    return refined(what, lambda level: linear_range(
+        (Fraction(c) / Fraction(ms), _chi2_entry(k, damping, j, level)) for j, c in enumerate(coefficients) if c))
 
 
 @dataclass(frozen=True)
