@@ -114,8 +114,6 @@ theorem test_cross (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt
       have hjt : j ≠ t := fun e => hc (e ▸ hta)
       simp [tagWeights, hw j hj hc, hjt])
   refine ⟨G, v, hG, hR, fun x hxi thr ε z z' d hz hz' hm hd hgood hη => ?_⟩
-  calc _ ≤ |emp x a (tag t fun u => F u (base p) z) - ∫ u, eg u t * F u (base p) z ∂Λ k i z| +
-        |∫ u, eg u t * F u (base p) z ∂Λ k i z - ∫ u, eg u t * F u (base p) z' ∂Λ k i z'| := abs_sub_le _ _ _
-    _ ≤ _ := add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i t htk hu A w F hF z z' d hz hz' hd)
+  exact (abs_sub_le _ _ _).trans (add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i t htk hu A w F hF z z' d hz hz' hd))
 
 end TensorEngine.DyckTracking

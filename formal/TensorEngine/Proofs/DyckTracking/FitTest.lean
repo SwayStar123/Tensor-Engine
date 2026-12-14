@@ -61,8 +61,6 @@ theorem test_close (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt
   refine ⟨B, B₁, c, c₁, r, hB, hB₁, fun i A w F hF hw => ?_⟩
   obtain ⟨G, v, hGk, hG, hR, hX⟩ := H i A w F hF hw
   refine ⟨G, v, hGk, hG, hR, fun x hxi thr ε z z' d hz hz' hm hd hgood hη => ?_⟩
-  calc _ ≤ |emp x a (fun u => F u (base p) z) - ∫ u, F u (base p) z ∂Λ k i z| +
-        |∫ u, F u (base p) z ∂Λ k i z - ∫ u, F u (base p) z' ∂Λ k i z'| := abs_sub_le _ _ _
-    _ ≤ _ := add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i A w F hF z z' d hz hz' hd)
+  exact (abs_sub_le _ _ _).trans (add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i A w F hF z z' d hz hz' hd))
 
 end TensorEngine.DyckTracking

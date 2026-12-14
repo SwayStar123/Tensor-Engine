@@ -67,8 +67,6 @@ lemma Channel.relax {V' l' S' : ℝ} (h : Channel V d l S b m s) (hV : V ≤ V')
   high := h.high.trans hS
   branch := h.branch.imp hl.trans id
 
-lemma gauss_moment_nonneg (p : ℕ) : 0 ≤ gaussAbsMoment p := integral_nonneg fun _ => by positivity
-
 def kernelCost (V S : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * gaussAbsMoment p
 
 lemma growth_append (hA : 0 ≤ A) (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p) (u : Row k) (y : ℝ) :

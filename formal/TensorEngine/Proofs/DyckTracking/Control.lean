@@ -55,6 +55,22 @@ lemma Ctl.pow (hq : Ctl ρ q) (n : ℕ) : Ctl ρ fun i => q i ^ n := by
   | zero => simpa using Ctl.const ρ 1
   | succ n ih => simpa only [pow_succ] using ih.mul h1 hq
 
+/-- Finitely many controlled constants have a controlled sum. -/
+lemma Ctl.sum {κ : Type} (s : Finset κ) {f : κ → ι → ℝ} (hf : ∀ j ∈ s, Ctl ρ (f j)) :
+    Ctl ρ fun i => ∑ j ∈ s, f j i := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simpa using Ctl.const ρ 0
+  | insert a s ha ih =>
+    simp only [Finset.sum_insert ha]
+    exact (hf a (Finset.mem_insert_self _ _)).add h1 (ih fun j hj => hf j (Finset.mem_insert_of_mem hj))
+
+/-- The square root of a nonnegative controlled constant is controlled. -/
+lemma Ctl.sqrt (hq : Ctl ρ q) (hn : ∀ i, 0 ≤ q i) : Ctl ρ fun i => √(q i) :=
+  ((Ctl.const ρ 1).add h1 hq).mono fun i => by
+    rw [abs_of_nonneg (Real.sqrt_nonneg _), abs_of_nonneg (by have := hn i; positivity)]
+    nlinarith [Real.sq_sqrt (hn i), sq_nonneg (√(q i) - 1)]
+
 end Closure
 
 /-- Finitely many polynomial bounds merge into one. -/

@@ -1,11 +1,15 @@
-/- Jets of constants and of affine functions of one parameter coordinate: the mean and std of the fitted chain. -/
+/- Jets of constants and of affine functions of one parameter coordinate, the mean and std of the fitted chain: a feature times
+   an affine coordinate is a parametrised oscillation, and an affine coordinate bounded below is a std jet. -/
 import TensorEngine.Proofs.DyckTracking.JetCalc
+import TensorEngine.Proofs.DyckTracking.KernelPOsc
 
 open Set
 
 noncomputable section
 
 namespace TensorEngine.DyckTracking
+
+open BorelFeedback
 
 variable {p : ℕ}
 
@@ -82,6 +86,26 @@ lemma JReg.constJ (c : ℝ) : JReg (constJ c : Jet p) := by
       · rw [slice_constJ_true]
         exact JReg.zero
 
+/-- The zero family is a parametrised oscillation of amplitude zero. -/
+lemma POsc.zero {A : ℝ} {q : ℕ} {k : ℕ} (hA : A = 0) :
+    POsc A q (fun _ _ => 0) fun (_ : Row k) => (constJ 0 : Jet p) where
+  nonneg := hA ▸ le_rfl
+  weights _ _ := le_rfl
+  mono _ _ _ _ := le_rfl
+  meas a := by
+    by_cases ha : a = base p
+    · simp only [constJ, ha, if_true]
+      exact measurable_const
+    · simp only [constJ, ha, if_false]
+      exact measurable_const
+  reg _ := JReg.constJ 0
+  growth u a x _ := by
+    simp only [constJ, hA, zero_mul]
+    split_ifs <;> simp
+  osc j _ u v _ a x _ := by
+    simp only [constJ, hA, zero_mul]
+    split_ifs <;> simp
+
 lemma JReg.smul {J : Jet p} (s : ℝ) (h : JReg J) : JReg fun a x => s * J a x := by
   induction p with
   | zero => trivial
@@ -140,5 +164,47 @@ lemma le_affJ_base {κ : Fin p} {c r l : ℝ} (h0 : l ≤ c) (h1 : l ≤ c + r) 
   have h := hx κ
   rw [affJ_base]
   nlinarith [mul_nonneg (sub_nonneg.mpr h.2) (sub_nonneg.mpr h0), mul_nonneg h.1 (sub_nonneg.mpr h1)]
+
+section Chain
+
+open BorelFeedback
+
+variable {k : ℕ}
+
+/-- A feature times an affine coordinate jet is a parametrised oscillation with the feature's weights. -/
+lemma Osc.affine {V : ℝ} {d : ℕ} {b : ℕ → ℝ} {f : Row k → ℝ} (h : Osc V d b f) (κ : Fin p) (c r : ℝ) :
+    POsc (V * (|c| + |r|)) d (fun _ => b) fun u a x => f u * affJ κ c r a x where
+  nonneg := mul_nonneg h.nonneg (add_nonneg (abs_nonneg c) (abs_nonneg r))
+  weights _ := h.weights
+  mono _ := monotone_const
+  meas a := (h.meas.comp measurable_fst).mul ((measurable_affJ κ c r a).comp measurable_snd)
+  reg u := JReg.smul (f u) (JReg.affJ κ c r)
+  growth u a x hx := by
+    rw [abs_mul]
+    calc |f u| * |affJ κ c r a x| ≤ (V * (1 + ‖u‖) ^ d) * (|c| + |r|) :=
+          mul_le_mul (h.growth u) (abs_affJ_le κ c r a hx) (abs_nonneg _) (by have := h.nonneg; positivity)
+      _ = V * (|c| + |r|) * (1 + ‖u‖) ^ d := by ring
+  osc j hj u v huv a x hx := by
+    rw [← sub_mul, abs_mul]
+    calc |f u - f v| * |affJ κ c r a x| ≤ (V * b j * (1 + ‖(u, v)‖) ^ d) * (|c| + |r|) :=
+          mul_le_mul (h.osc j hj u v huv) (abs_affJ_le κ c r a hx) (abs_nonneg _)
+            (by have := h.nonneg; have := h.weights j; positivity)
+      _ = V * (|c| + |r|) * b j * (1 + ‖(u, v)‖) ^ d := by ring
+
+/-- The feature times the affine coordinate jet `1 + 0 x κ` keeps the feature's constants. -/
+lemma Osc.affine_one {V : ℝ} {d : ℕ} {b : ℕ → ℝ} {f : Row k → ℝ} (h : Osc V d b f) (κ : Fin p) :
+    POsc V d (fun _ => b) fun u a x => f u * affJ κ 1 0 a x := by
+  simpa using h.affine κ 1 0
+
+/-- An affine coordinate jet bounded below on the cube is a std jet. -/
+lemma Std.affine {S l c r : ℝ} (κ : Fin p) (hl : 0 < l) (h0 : l ≤ c) (h1 : l ≤ c + r) (hS : |c| + |r| ≤ S) :
+    Std S l (affJ κ c r) where
+  low_pos := hl
+  bd a x hx := (abs_affJ_le κ c r a hx).trans hS
+  low x hx := le_affJ_base h0 h1 hx
+  reg := JReg.affJ κ c r
+  meas := measurable_affJ κ c r
+
+end Chain
 
 end TensorEngine.DyckTracking

@@ -13,19 +13,11 @@ open Programs.Measurable
 
 local notation "γ" => gaussianReal 0 1
 
-lemma natDegree_he_le (n : ℕ) : (he n).natDegree ≤ n := by
-  induction n with
-  | zero => simp [he]
-  | succ n ih =>
-    refine (natDegree_sub_le _ _).trans (max_le ?_ ?_)
-    · exact (natDegree_mul_le.trans (add_le_add natDegree_X_le ih)).trans (by omega)
-    · exact (natDegree_derivative_le _).trans (by omega)
-
 /-- Absolute coefficient sum, the size of `he n` against `(1 + |x|)^n`. -/
 def hc (n : ℕ) : ℝ := ∑ i ∈ Finset.range (n+1), |(he n).coeff i|
 
 lemma abs_he_le (n : ℕ) (x : ℝ) : |(he n).eval x| ≤ hc n * (1 + |x|)^n := by
-  rw [eval_eq_sum_range' (Nat.lt_succ_of_le (natDegree_he_le n))]
+  rw [eval_eq_sum_range' (Nat.lt_succ_of_le (natDegree_he n))]
   refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
   unfold hc
   rw [Finset.sum_mul]
@@ -41,9 +33,7 @@ lemma hc_nonneg (n : ℕ) : 0 ≤ hc n := Finset.sum_nonneg fun _ _ => abs_nonne
 /-- Cost of testing against the `n`-th mean derivative with a degree `e` polynomial majorant. -/
 def hCost (n e : ℕ) : ℝ := hc n * gaussAbsMoment (e + n)
 
-lemma hCost_nonneg (n e : ℕ) : 0 ≤ hCost n e := mul_nonneg (hc_nonneg n) (gauss_moment_nonneg' _)
-where
-  gauss_moment_nonneg' (p : ℕ) : 0 ≤ gaussAbsMoment p := integral_nonneg fun _ => by positivity
+lemma hCost_nonneg (n e : ℕ) : 0 ≤ hCost n e := mul_nonneg (hc_nonneg n) (gauss_moment_nonneg _)
 
 /-- The test against `hn` as an expectation over a standard Gaussian. -/
 lemma integral_mul_hn {G : ℝ → ℝ} (hG : Measurable G) {s : ℝ} (hs : 0 < s) (n : ℕ) (m : ℝ) :

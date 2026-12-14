@@ -126,6 +126,12 @@ lemma smooth_gap_raw {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable 
 def common (x : Sample U K R k) (t : ℕ) (f : Row (k+1) → ℝ) :=
   emp x outC (smoothed U t (slopeHat x t) (scaleHat x) f)
 
+lemma rowScale_nonneg_le (x : Sample U K R k) (t : ℕ) (j : Fin (width x.i outC)) :
+    0 ≤ rowScale x t j ∧ rowScale x t j ≤ scaleHat x := by
+  have hn := proj_nonneg x t j
+  have hs : 0 ≤ scaleHat x := sqrt_nonneg _
+  exact ⟨mul_nonneg hs (sqrt_nonneg _), mul_le_of_le_one_right hs (sqrt_le_one.mpr (by linarith))⟩
+
 lemma rowScale_bounds {l S ς : ℝ} (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2)
     (hp : ∀ j, proj x t j j ≤ ς) (j) :
     l ≤ rowScale x t j ∧ rowScale x t j ≤ S ∧ |rowScale x t j - scaleHat x| ≤ S * ς := by
@@ -139,7 +145,7 @@ lemma rowScale_bounds {l S ς : ℝ} (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS
   have hy' : y ≤ 1 := by nlinarith
   have hs : 0 ≤ scaleHat x := sqrt_nonneg _
   change l ≤ scaleHat x * y ∧ scaleHat x * y ≤ S ∧ |scaleHat x * y - scaleHat x| ≤ _
-  refine ⟨by nlinarith, (mul_le_of_le_one_right hs hy').trans hS, ?_⟩
+  refine ⟨by nlinarith, (rowScale_nonneg_le x t j).2.trans hS, ?_⟩
   rw [abs_of_nonpos (sub_nonpos.mpr (mul_le_of_le_one_right hs hy')), neg_sub, ← mul_one_sub]
   exact mul_le_mul hS (by nlinarith [hp j]) (by linarith) (hs.trans hS)
 

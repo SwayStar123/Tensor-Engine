@@ -1,8 +1,8 @@
 /- The slope and scale cubes of the fitted chain (P484 §10, P483 §14): the centre is the population chain, and the
    empirical slope and scale of a record sample sit at a cube parameter close to the centre. -/
 import TensorEngine.Proofs.DyckTracking.Avoid
-import TensorEngine.Proofs.DyckTracking.FitCenter
-import TensorEngine.Proofs.DyckTracking.FitMatch
+import TensorEngine.Proofs.DyckTracking.ChainLaw
+import TensorEngine.Proofs.DyckTracking.FitClose
 import TensorEngine.Proofs.DyckTracking.FitStep
 import TensorEngine.Proofs.DyckTracking.Record
 

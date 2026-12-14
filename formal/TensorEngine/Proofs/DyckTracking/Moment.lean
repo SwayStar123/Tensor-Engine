@@ -128,13 +128,6 @@ lemma drop_energy_le {c : C} (hc : outC ≠ c) (h : ℕ) (u : Row k) :
       · simpa [VarDim.Program.mask, append, hj] using norm_nonneg _
   exact pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hn) h
 
-lemma rowScale_bounds' {S : ℝ} (hS : scaleHat x ≤ S) (j) :
-    0 ≤ rowScale x t j ∧ rowScale x t j ≤ S := by
-  have hn := proj_nonneg x t j
-  have hs : 0 ≤ scaleHat x := sqrt_nonneg _
-  refine ⟨mul_nonneg hs (sqrt_nonneg _), le_trans (mul_le_of_le_one_right hs ?_) hS⟩
-  exact sqrt_le_one.mpr (by linarith)
-
 lemma rawMoment_nonneg {a V S : ℝ} (ha : 0 ≤ a) (hV : 0 ≤ V) (hS : 0 ≤ S) (p r : ℕ) :
     0 ≤ rawMoment 1 a V S p r := by
   unfold rawMoment
@@ -200,7 +193,7 @@ theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Regio
         have e : dom (k := k+1) U outC 1 h = energy (k := k+1) U outC h := funext fun u => one_mul _
         exact e ▸ dom_test (U := U) (k := k) (r := k+1) (A := 1) (q := h) zero_le_one
       obtain ⟨hint, hle⟩ := integral_emp_push_le ht ha hk hlev zero_le_one hg hd hV hv hsl
-        (rowScale_bounds' hsc) (D := emp (⟨i, e⟩ : Sample U K R k) outC (energy (k := k) U outC (d*h)))
+        (fun j => ⟨(rowScale_nonneg_le _ t j).1, (rowScale_nonneg_le _ t j).2.trans hsc⟩) (D := emp (⟨i, e⟩ : Sample U K R k) outC (energy (k := k) U outC (d*h)))
         (by rw [one_mul])
       rw [← ofReal_integral_eq_lintegral_ofReal hint (ae_of_all _ fun y => emp_energy_nonneg _ _ _)]
       rw [← ENNReal.ofReal_mul (by linarith)]

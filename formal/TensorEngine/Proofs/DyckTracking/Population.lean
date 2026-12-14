@@ -1,5 +1,6 @@
 /- P479 Lemma 2: induction on the executed prefix, at the exact moving Convention II parameters, with constants
-   polynomial in the size of each profile. -/
+   polynomial in the size of each profile, and Lemma 2(3), the conditional expectation specified by its pairing with
+   every polynomially bounded prefix test. -/
 import TensorEngine.Proofs.DyckTracking.Bounds
 import TensorEngine.Proofs.DyckTracking.Size
 
@@ -26,12 +27,6 @@ structure Population (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ)
   pivots : ∀ j < k, PivotBounds U N ρ j
   steins : ∀ j < k, ∀ t, U.Opp t j → SteinBound U N ρ j t
   steps : ∀ j < k, BoundedStep U N ρ j
-
-/-- The square root of a nonnegative controlled constant is controlled. -/
-lemma Ctl.sqrt (h1 : ∀ i, 1 ≤ ρ i) {q : ι → ℝ} (hq : Ctl ρ q) (hn : ∀ i, 0 ≤ q i) : Ctl ρ fun i => √(q i) :=
-  ((Ctl.const ρ 1).add h1 hq).mono fun i => by
-    rw [abs_of_nonneg (sqrt_nonneg _), abs_of_nonneg (by have := hn i; positivity)]
-    nlinarith [sq_sqrt (hn i), sq_nonneg (√(q i) - 1)]
 
 /-- The inverse square root of the pivot floor is controlled by the size. -/
 lemma ctl_inv_sqrt_pivotFloor {k : ℕ} (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
@@ -117,5 +112,16 @@ theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : 
       exacts [H.pivots j hj, hq]
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.steins j hj, hd]
+
+omit h in
+variable (U N ρ) in
+/-- Backward on the whole prefix down to coordinate `t`, with oscillation at `t` bounded by the path budget. -/
+abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward ρ (popW U N) (popLaws U N) k (t+1) ht
+
+/-- Iterating the transition estimate costs exactly the read-path weights. -/
+theorem dyck_backward (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+    Backward U N ρ k t ht :=
+  pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hk hρ).steps _ hj)
+    fun _ hj _ _ _ => population_probability h.borel (hj.trans hk)
 
 end TensorEngine.DyckTracking

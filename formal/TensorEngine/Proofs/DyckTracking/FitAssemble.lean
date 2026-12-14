@@ -1,7 +1,7 @@
 /- P483 §14.1: the induction record of one step from the closeness of its tests. The empirical Gram, fourth moment,
    gate square and tagged cross moment are within `Q` of their populations, and the fitted slope and scale
    then have relative error `ε` under the smallness `ρ Q ≤ 1/2`. -/
-import TensorEngine.Proofs.DyckTracking.FitRecord
+import TensorEngine.Proofs.DyckTracking.FitArith
 
 open MeasureTheory Finset Real
 
@@ -25,45 +25,6 @@ structure TestsClose (y : Sample U K R k) (t : ℕ) (Q : ℝ) : Prop where
   cross : |U.edgeRatio k y.i.val * (emp y inC (tag t (gate U k)) - pop y.i (tag t (gate U k)))| ≤ Q * span y.i k t
   dead_gate : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0
   dead_feature : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0
-
-lemma mono_pow {ρ b B : ℝ} {a c : ℕ} (hρ : 1 ≤ ρ) (hb : 0 ≤ b) (hB : b ≤ B) (hc : a ≤ c) :
-    b * ρ ^ a ≤ B * ρ ^ c :=
-  mul_le_mul hB (pow_le_pow_right₀ hρ hc) (by positivity) (hb.trans hB)
-
-/-- The ratio of two close empirical averages, against a regression coefficient with the population identity. -/
-lemma ratio_err {ER Ne N0 P De s Q m : ℝ} (hP : 0 < P) (hQ : Q ≤ P / 2) (hD : |De - P| ≤ Q)
-    (hs : P * s = ER * N0) (hn : |ER * Ne - ER * N0| ≤ m) :
-    |ER * Ne / De - s| ≤ 2 / P * (m + |s| * Q) := by
-  have hDge : P / 2 ≤ De := by linarith [(abs_le.mp hD).1]
-  have hDp : 0 < De := lt_of_lt_of_le (half_pos hP) hDge
-  have hm : 0 ≤ m := (abs_nonneg _).trans hn
-  have hQ0 : 0 ≤ Q := (abs_nonneg _).trans hD
-  have e : ER * Ne / De - s = ((ER * Ne - ER * N0) + s * (P - De)) / De := by
-    field_simp
-    linear_combination -hs
-  rw [e, abs_div, abs_of_pos hDp]
-  have hnum : |(ER * Ne - ER * N0) + s * (P - De)| ≤ m + |s| * Q := by
-    refine (abs_add_le _ _).trans (add_le_add hn ?_)
-    rw [abs_mul, abs_sub_comm]
-    exact mul_le_mul_of_nonneg_left hD (abs_nonneg _)
-  calc _ ≤ (m + |s| * Q) / De := div_le_div_of_nonneg_right hnum hDp.le
-    _ ≤ (m + |s| * Q) / (P / 2) :=
-        div_le_div_of_nonneg_left (by positivity) (half_pos hP) hDge
-    _ = _ := by field_simp
-
-/-- A nonnegative test bounded by a polynomial has population bounded by the moments. -/
-lemma integral_le_moment {μ : Measure (Row k)} (hμ : PolyMoments μ) {f : Row k → ℝ} {A : ℝ} {q : ℕ}
-    (hf0 : ∀ u, 0 ≤ f u) (hf : ∀ u, f u ≤ A * (1 + ‖u‖) ^ q) :
-    ∫ u, f u ∂μ ≤ A * ∫ u, (1 + ‖u‖) ^ q ∂μ := by
-  rw [← integral_const_mul]
-  exact integral_mono_of_nonneg (ae_of_all _ hf0) ((hμ q).const_mul A) (ae_of_all _ hf)
-
-lemma moment_bound {a b B : ℝ} {c c' : ℕ} (ha : 1 ≤ a) (hb : 0 ≤ b) (hB : b + 1 ≤ B) (hc : c' ≤ c) :
-    b * a ^ c' + 1 / 2 ≤ B * a ^ c := by
-  have h1 : 1 ≤ a ^ c := one_le_pow₀ ha
-  have h2 : b * a ^ c' ≤ b * a ^ c := mul_le_mul_of_nonneg_left (pow_le_pow_right₀ ha hc) hb
-  have h3 := mul_le_mul_of_nonneg_right hB (zero_le_one.trans h1)
-  nlinarith
 
 /-- The fitted slope of one step, relative to the Stein coefficient, from the closeness of its tests. -/
 lemma slope_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
@@ -168,43 +129,6 @@ lemma slope_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) 
     simp only [sub_self, abs_zero]
     exact ⟨by positivity, hacn⟩
 
-/-- The fitted scale, from the closeness of its square to the pivot. -/
-lemma scale_fields {a Q E Pk s B Bp ε : ℝ} {c cp : ℕ} (hρ : 1 ≤ a) (hs0 : 0 ≤ s) (hsc : s ^ 2 = E)
-    (hP0 : 0 ≤ Pk) (hEq : |E - Pk| ≤ Q) (hQ0 : 0 ≤ Q) (hsm : a * Q ≤ 1 / 2) (hQB : Q ≤ B * a ^ c * ε)
-    (hone : 0 < Pk → 1 ≤ a * Pk) (hdead : Pk = 0 → s = 0) (hPk : Pk ≤ Bp * a ^ cp) (hBp0 : 0 ≤ Bp) (hBp : Bp + 2 ≤ B) (hcp : cp ≤ c)
-    (hc1 : 1 ≤ c) :
-    |s ^ 2 - Pk| ≤ B * a ^ c * ε ∧ (0 < s ↔ 0 < Pk) ∧ s ≤ B * a ^ c ∧ (0 < s → (B * a ^ c)⁻¹ ≤ s) := by
-  have hQh : Q ≤ 1 / 2 := by nlinarith
-  have hlive : 0 < Pk → 1 / 2 ≤ a * E := fun hp => by
-    have := mul_le_mul_of_nonneg_left (show Pk - Q ≤ E by linarith [(abs_le.mp hEq).1]) (zero_le_one.trans hρ)
-    nlinarith [hone hp]
-  have hpos : 0 < s ↔ 0 < Pk := by
-    refine ⟨fun hs => ?_, fun hp => ?_⟩
-    · by_contra hnp
-      exact hs.ne' (hdead (le_antisymm (not_lt.mp hnp) hP0))
-    · have := hlive hp
-      by_contra hne
-      have h0 : s = 0 := le_antisymm (not_lt.mp hne) hs0
-      rw [h0] at hsc
-      nlinarith
-  have hac : 1 ≤ a ^ c := one_le_pow₀ hρ
-  have hpc : 1 ≤ a ^ cp := one_le_pow₀ hρ
-  have hBc : 2 * a ≤ B * a ^ c := by
-    have e : a ≤ a ^ c := by
-      calc a = a ^ 1 := (pow_one a).symm
-        _ ≤ a ^ c := pow_le_pow_right₀ hρ hc1
-    nlinarith
-  refine ⟨by rw [hsc]; exact hEq.trans hQB, hpos, ?_, fun hs => ?_⟩
-  · have hE : E ≤ Bp * a ^ cp + Q := by linarith [(abs_le.mp hEq).2]
-    have := moment_bound hρ (b := Bp + 1) (B := B) (by linarith) (by linarith) hcp
-    nlinarith [sq_nonneg (s - 1 / 2)]
-  · have hl := hlive (hpos.mp hs)
-    rw [inv_eq_one_div, div_le_iff₀ (by nlinarith)]
-    rcases le_or_gt 1 s with h1 | h1
-    · nlinarith
-    · have : s ^ 2 ≤ s := by nlinarith
-      nlinarith
-
 /-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
 theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
     (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
@@ -255,99 +179,59 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
   have := moment_bound hρ (mul_nonneg hA40 hBm4) hB4 (show cm4 ≤ c by omega)
   linarith [(abs_le.mp T.fourth).2]
 
-/-- A local-error budget `S` and a parameter distance `d ≤ ε Dd ρ^cd` bound the test error by a multiple of `ε`. -/
-lemma err_le {a ε d S Be Bs Dd P : ℝ} {ce cd cs : ℕ} (ha : 1 ≤ a) (hP : 0 ≤ P) (hBe : 0 ≤ Be) (hDd : 0 ≤ Dd)
-    (hε : 0 ≤ ε) (hd : d ≤ ε * (Dd * a ^ cd)) (hS : S ≤ ε) (hB : Be ≤ Bs) (hce : ce ≤ cs) :
-    S + P * (Be * a ^ ce) * d ≤ ε * ((1 + P * Bs * Dd) * a ^ (cs + cd)) := by
-  have h0 : 0 ≤ a := zero_le_one.trans ha
-  have h1 : 1 ≤ a ^ (cs + cd) := one_le_pow₀ ha
-  have e1 : a ^ ce * a ^ cd ≤ a ^ (cs + cd) := by
-    rw [← pow_add]
-    exact pow_le_pow_right₀ ha (by omega)
-  have hBs : 0 ≤ Bs := hBe.trans hB
-  calc S + P * (Be * a ^ ce) * d ≤ ε + P * (Be * a ^ ce) * (ε * (Dd * a ^ cd)) :=
-        add_le_add hS (mul_le_mul_of_nonneg_left hd (by positivity))
-    _ = ε + ε * (P * Be * Dd * (a ^ ce * a ^ cd)) := by ring
-    _ ≤ ε + ε * (P * Bs * Dd * a ^ (cs + cd)) := by
-        gcongr
-    _ ≤ ε * ((1 + P * Bs * Dd) * a ^ (cs + cd)) := by nlinarith [mul_nonneg hε (sub_nonneg.mpr h1)]
+/-- The class read by the `i`-th test of a step: gram and fourth moment read the output class, the gate square and the
+cross moment the input class, and the extra test of a Borel observable the class `c`. -/
+def testClass (U : Usage C M) (c : C) (k : ℕ) : Fin 5 → C :=
+  ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k, c]
 
-lemma budget_poly {a : ℝ} (ha : 1 ≤ a) (k : ℕ) :
-    (k : ℝ) * k * k * (1 + k * k * (a + 1)) ^ (2 * k) ≤ (k * k * k * (1 + 2 * k * k) ^ (2 * k)) * a ^ (2 * k) := by
-  have h0 : (0 : ℝ) ≤ (k : ℝ) * k := by positivity
-  have e : 1 + (k : ℝ) * k * (a + 1) ≤ (1 + 2 * k * k) * a := by nlinarith
-  calc (k : ℝ) * k * k * (1 + k * k * (a + 1)) ^ (2 * k) ≤ k * k * k * ((1 + 2 * k * k) * a) ^ (2 * k) := by
-        gcongr
-    _ = _ := by rw [mul_pow]; ring
-
-/-- The cross-moment version of `err_le`, with the floor term of the read-path budget. -/
-lemma cross_err {a ε d Sg ER r0 f Be Bs Dd P K1 W : ℝ} {ce cd cs k2 : ℕ} (ha : 1 ≤ a) (hP : 0 ≤ P) (hBe : 0 ≤ Be)
-    (hDd : 0 ≤ Dd) (hε : 0 ≤ ε) (hd : d ≤ ε * (Dd * a ^ cd)) (hr0 : 0 ≤ r0) (hf : 0 ≤ f) (hS : ER * Sg ≤ ε * f)
-    (hB : Be ≤ Bs) (hce : ce ≤ cs) (hK1 : 0 ≤ K1) (hW : W ≤ K1 * a ^ k2) (hW0 : 0 ≤ W) :
-    ER * Sg + P * (Be * a ^ ce) * d * (r0 + W * f) ≤
-      ε * ((1 + P * Bs * Dd * (1 + K1)) * a ^ (cs + cd + k2)) * (r0 + f) := by
-  have h0 : 0 ≤ a := zero_le_one.trans ha
-  have h1 : 1 ≤ a ^ k2 := one_le_pow₀ ha
-  have hT : 1 ≤ a ^ (cs + cd + k2) := one_le_pow₀ ha
-  have hBs : 0 ≤ Bs := hBe.trans hB
-  have hsum : r0 + W * f ≤ (1 + K1) * a ^ k2 * (r0 + f) := by
-    have e1 : r0 ≤ a ^ k2 * r0 := le_mul_of_one_le_left hr0 h1
-    have e2 : W * f ≤ K1 * a ^ k2 * f := mul_le_mul_of_nonneg_right hW hf
-    nlinarith [mul_nonneg (pow_nonneg h0 k2) hf, mul_nonneg (mul_nonneg hK1 (pow_nonneg h0 k2)) hr0]
-  have e3 : a ^ ce * a ^ cd * a ^ k2 ≤ a ^ (cs + cd + k2) := by
-    rw [← pow_add, ← pow_add]
-    exact pow_le_pow_right₀ ha (by omega)
-  have p2 : P * (Be * a ^ ce) * d * (r0 + W * f) ≤
-      P * (Be * a ^ ce) * (ε * (Dd * a ^ cd)) * ((1 + K1) * a ^ k2 * (r0 + f)) :=
-    mul_le_mul (mul_le_mul_of_nonneg_left hd (by positivity)) hsum (by positivity) (by positivity)
-  have p3 : P * (Be * a ^ ce) * (ε * (Dd * a ^ cd)) * ((1 + K1) * a ^ k2 * (r0 + f)) ≤
-      ε * (P * Bs * Dd * (1 + K1)) * a ^ (cs + cd + k2) * (r0 + f) := by
-    calc _ = ε * (P * Be * Dd * (1 + K1)) * (a ^ ce * a ^ cd * a ^ k2) * (r0 + f) := by ring
-      _ ≤ _ := by gcongr
-  have p1 : ER * Sg ≤ ε * a ^ (cs + cd + k2) * (r0 + f) :=
-    hS.trans (by
-      have : f ≤ a ^ (cs + cd + k2) * (r0 + f) := by nlinarith
-      nlinarith [mul_le_mul_of_nonneg_left this hε])
-  calc _ ≤ ε * a ^ (cs + cd + k2) * (r0 + f) + ε * (P * Bs * Dd * (1 + K1)) * a ^ (cs + cd + k2) * (r0 + f) :=
-        add_le_add p1 (p2.trans p3)
-    _ = _ := by ring
+/-- A backward chain of a test reading the class `c`: controlled constants, jets and read class. -/
+structure TestChain (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) where
+  Bg : ℝ
+  Be : ℝ
+  cg : ℕ
+  ce : ℕ
+  r : ℕ → ℕ
+  v : PosProfile C → ℕ → Mask p → ℕ → ℝ
+  G : PosProfile C → ∀ j, Row j → Jet p
+  Bg_nonneg : 0 ≤ Bg
+  Be_nonneg : 0 ≤ Be
+  osc : ∀ n, ∀ j ≤ k, POsc (Bg * ρ n ^ cg) (r j) (v n j) (G n j)
+  reads : ∀ n, ∀ j ≤ k, ∀ a' y, inside y → Reads U c fun u => G n j u a' y
 
 namespace FitData
 
 variable (D : FitData U p)
 
-/-- One test of a class packaged with its backward chain: closeness at a matching parameter near the cube centre. -/
+/-- The tagged cross moment of a return, through the chain `T`: at a matching parameter within `d` of the centre, under
+the good local events, it is within the summed local errors and `d` times the read-path budget after the Stein factor. -/
+def CrossClose (K : ℕ) (R : WithTop ℝ) (k : ℕ) (T : TestChain U p D.ρ (U.skeleton.inputClass k) k) : Prop :=
+  ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), 0 ≤ d → inside z → (∀ j, |z j - 1 / 2| ≤ d) →
+    Matches D.tt D.Mn D.Sd z x → LocalGood (U.skeleton.inputClass k) D.tt (T.G x.i.val) thr ε x →
+    (∀ j, 0 ≤ thr j + ε j) →
+    |U.edgeRatio k x.i.val * (emp x (U.skeleton.inputClass k) (tag (D.tt k) (gate U k)) -
+      pop x.i (tag (D.tt k) (gate U k)))| ≤ U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) +
+      p * (T.Be * D.ρ x.i.val ^ T.ce) * d * (U.refocusSum x.i.val k (D.tt k) +
+        (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) * profFloor x.i.val (U.skeleton.outputClass k))
+
+/-- One test of a class, through its backward chain: closeness at a matching parameter near the cube centre. -/
 theorem test_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (a : C)
     {f : Row k → ℝ} (hf : ClassOsc U a f) (κ0 : Fin p) :
-    ∃ (Bg Be : ℝ) (cg ce : ℕ) (r : ℕ → ℕ) (v : PosProfile C → ℕ → Mask p → ℕ → ℝ)
-      (G : PosProfile C → ∀ j, Row j → Jet p), 0 ≤ Bg ∧ 0 ≤ Be ∧
-      (∀ n, ∀ j ≤ k, POsc (Bg * D.ρ n ^ cg) (r j) (v n j) (G n j)) ∧
-      (∀ n, ∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G n j u a' y) ∧
-      ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z → (∀ j, |z j - 1 / 2| ≤ d) →
-        Matches D.tt D.Mn D.Sd z x → LocalGood a D.tt (G x.i.val) thr ε x → (∀ j, 0 ≤ thr j + ε j) →
-        |emp x a f - pop x.i f| ≤ ∑ j ∈ range k, (thr j + ε j) + p * (Be * D.ρ x.i.val ^ ce) * d := by
+    ∃ T : TestChain U p D.ρ a k, ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
+      (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z x → LocalGood a D.tt (T.G x.i.val) thr ε x →
+      (∀ j, 0 ≤ thr j + ε j) →
+      |emp x a f - pop x.i f| ≤ ∑ j ∈ range k, (thr j + ε j) + p * (T.Be * D.ρ x.i.val ^ T.ce) * d := by
   obtain ⟨A, q, w, hA, hw⟩ := hf
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := D.const_test_close (R := R) h htt h1 hρ hB H hk q a κ0
   choose G v hG hR hX using fun n => T n A w f hA hw
-  exact ⟨A * B₁, A * B, c₁, c, r, v, G, mul_nonneg hA.nonneg hB1, mul_nonneg hA.nonneg hB0, hG, hR,
+  exact ⟨⟨A * B₁, A * B, c₁, c, r, v, G, mul_nonneg hA.nonneg hB1, mul_nonneg hA.nonneg hB0, hG, hR⟩,
     fun x thr ε z d hz hd hm hg hη => by simpa using hX x.i.val x rfl thr ε z d hz hd hm hg hη⟩
 
-/-- The tagged cross moment of a return, packaged with its backward chain, after the Stein factor. -/
+/-- The tagged cross moment of a return, through its backward chain, after the Stein factor. -/
 theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k < K)
     (hopp : U.Opp (D.tt k) k) (κ0 : Fin p) :
-    ∃ (Bg Be : ℝ) (cg ce : ℕ) (r : ℕ → ℕ) (v : PosProfile C → ℕ → Mask p → ℕ → ℝ)
-      (G : PosProfile C → ∀ j, Row j → Jet p), 0 ≤ Bg ∧ 0 ≤ Be ∧
-      (∀ n, ∀ j ≤ k, POsc (Bg * D.ρ n ^ cg) (r j) (v n j) (G n j)) ∧
-      (∀ n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (U.skeleton.inputClass k) fun u => G n j u a' y) ∧
-      ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), 0 ≤ d → inside z → (∀ j, |z j - 1 / 2| ≤ d) →
-        Matches D.tt D.Mn D.Sd z x → LocalGood (U.skeleton.inputClass k) D.tt (G x.i.val) thr ε x →
-        (∀ j, 0 ≤ thr j + ε j) →
-        |U.edgeRatio k x.i.val * (emp x (U.skeleton.inputClass k) (tag (D.tt k) (gate U k)) -
-          pop x.i (tag (D.tt k) (gate U k)))| ≤ U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) +
-          p * (Be * D.ρ x.i.val ^ ce) * d * (U.refocusSum x.i.val k (D.tt k) +
-            (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) * profFloor x.i.val (U.skeleton.outputClass k)) := by
+    ∃ T : TestChain U p D.ρ (U.skeleton.inputClass k) k, D.CrossClose K R k T := by
   obtain ⟨A, q, -, hg⟩ := h.gate_osc hk
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := D.cross_test_close (R := R) h htt h1 hρ hB H hk.le q (U.skeleton.inputClass k) κ0
   have hw : ∀ j < k, U.skeleton.outputClass j ≠ U.skeleton.inputClass k → touched U k j = 0 := fun j _ hc => by
@@ -355,7 +239,7 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
     exact fun hr => hc (U.causal k j hr).2
   choose G v hG hR hX using fun n => T n (D.tt k) hopp.1 (partner_first U h.simple hk hopp) (opp_classes hopp).2 A (touched U k)
     (gate U k) hg hw
-  refine ⟨A * B₁, B * A, c₁, c, r, v, G, mul_nonneg hg.nonneg hB1, mul_nonneg hB0 hg.nonneg, hG, hR,
+  refine ⟨⟨A * B₁, B * A, c₁, c, r, v, G, mul_nonneg hg.nonneg hB1, mul_nonneg hB0 hg.nonneg, hG, hR⟩,
     fun x thr ε z d hd0 hz hd hm hgood hη => ?_⟩
   have hX' : |emp x (U.skeleton.inputClass k) (tag (D.tt k) (gate U k)) - pop x.i (tag (D.tt k) (gate U k))| ≤
       ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ x.i.val ^ c * A *
@@ -380,17 +264,6 @@ theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
             profFloor x.i.val (U.skeleton.outputClass k)) := add_le_add le_rfl (mul_le_mul_of_nonneg_left hb hc0)
     _ = _ := by ring
 
-end FitData
-
-/-- The class read by the `i`-th test of a step: gram and fourth moment read the output class, the gate square and the
-cross moment the input class, and the extra test of a Borel observable the class `c`. -/
-def testClass (U : Usage C M) (c : C) (k : ℕ) : Fin 5 → C :=
-  ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k, c]
-
-namespace FitData
-
-variable (D : FitData U p)
-
 /-- The four tests of a step, with their backward chains: under the good local events at a matching parameter within
 `d` of the centre, each is within `ε` times a controlled constant of its population. -/
 theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
@@ -410,25 +283,12 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
         (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
         TestsClose y (D.tt k) (ε * (Bt * D.ρ y.i.val ^ ct)) := by
   have ht := htt k hk
-  obtain ⟨Bg0, Be0, cg0, ce0, r0, v0, G0, hBg0, hBe0, hP0, hR0, hX0⟩ :=
-    D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (ht.feature_classOsc h hk).sq κ0
-  obtain ⟨Bg1, Be1, cg1, ce1, r1, v1, G1, hBg1, hBe1, hP1, hR1, hX1⟩ :=
-    D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (ht.feature_classOsc h hk).sq.sq κ0
-  obtain ⟨Bg2, Be2, cg2, ce2, r2, v2, G2, hBg2, hBe2, hP2, hR2, hX2⟩ :=
-    D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (h.gate_classOsc hk).sq κ0
-  obtain ⟨Bg3, Be3, cg3, ce3, r3, v3, G3, hBg3, hBe3, hP3, hR3, hX3⟩ : ∃ (Bg Be : ℝ) (cg ce : ℕ) (r : ℕ → ℕ)
-      (v : PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : PosProfile C → ∀ j, Row j → Jet p), 0 ≤ Bg ∧ 0 ≤ Be ∧
-      (∀ n, ∀ j ≤ k, POsc (Bg * D.ρ n ^ cg) (r j) (v n j) (G n j)) ∧
-      (∀ n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (U.skeleton.inputClass k) fun u => G n j u a' y) ∧
-      ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), 0 ≤ d → inside z → (∀ j, |z j - 1 / 2| ≤ d) →
-        Matches D.tt D.Mn D.Sd z x → LocalGood (U.skeleton.inputClass k) D.tt (G x.i.val) thr ε x →
-        (∀ j, 0 ≤ thr j + ε j) →
-        |U.edgeRatio k x.i.val * (emp x (U.skeleton.inputClass k) (tag (D.tt k) (gate U k)) -
-          pop x.i (tag (D.tt k) (gate U k)))| ≤ U.edgeRatio k x.i.val * ∑ j ∈ range k, (thr j + ε j) +
-          p * (Be * D.ρ x.i.val ^ ce) * d * (U.refocusSum x.i.val k (D.tt k) +
-            (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) * profFloor x.i.val (U.skeleton.outputClass k)) := by
+  obtain ⟨T0, hX0⟩ := D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (ht.feature_classOsc h hk).sq κ0
+  obtain ⟨T1, hX1⟩ := D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (ht.feature_classOsc h hk).sq.sq κ0
+  obtain ⟨T2, hX2⟩ := D.test_pkg (R := R) h htt h1 hρ hB H hk.le _ (h.gate_classOsc hk).sq κ0
+  obtain ⟨T3, hX3⟩ : ∃ T : TestChain U p D.ρ (U.skeleton.inputClass k) k, D.CrossClose K R k T := by
     rcases ht with ⟨he, -⟩ | hopp
-    · refine ⟨Bg2, Be2, cg2, ce2, r2, v2, G2, hBg2, hBe2, hP2, hR2, fun x thr ε z d hd0 hz hd hm hg hη => ?_⟩
+    · refine ⟨T2, fun x thr ε z d hd0 hz hd hm hg hη => ?_⟩
       have e0 : tag (D.tt k) (gate U k) = fun _ => 0 := by
         funext u
         simp [tag, eg, he]
@@ -439,31 +299,35 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
       have hf := profFloor_pos x.i.val (U.skeleton.outputClass k)
       have hr := refocus_nonneg U x.i.val k (D.tt k)
       have hr1 := h1 x.i.val
-      have hBe := hBe2
+      have hBe := T2.Be_nonneg
       have e1 : emp x (U.skeleton.inputClass k) (fun _ : Row k => (0 : ℝ)) = 0 := by simp [emp, winAvg]
       have e2 : pop x.i (fun _ : Row k => (0 : ℝ)) = 0 := by simp [pop]
       rw [e0, e1, e2, sub_zero, mul_zero, abs_zero]
       exact add_nonneg (mul_nonneg hEr hS) (by positivity)
     · exact D.cross_pkg (R := R) h htt h1 hρ hB H hk hopp κ0
-  obtain ⟨Bs, hBsd⟩ : ∃ Bs : ℝ, Bs = Be0 + Be1 + Be2 + Be3 := ⟨_, rfl⟩
-  obtain ⟨cs, hcsd⟩ : ∃ cs : ℕ, cs = ce0 + ce1 + ce2 + ce3 := ⟨_, rfl⟩
+  obtain ⟨Bs, hBsd⟩ : ∃ Bs : ℝ, Bs = T0.Be + T1.Be + T2.Be + T3.Be := ⟨_, rfl⟩
+  obtain ⟨cs, hcsd⟩ : ∃ cs : ℕ, cs = T0.ce + T1.ce + T2.ce + T3.ce := ⟨_, rfl⟩
   obtain ⟨K1, hK1d⟩ : ∃ K1 : ℝ, K1 = (k : ℝ) * k * k * (1 + 2 * k * k) ^ (2 * k) := ⟨_, rfl⟩
   have hK1 : 0 ≤ K1 := by
     rw [hK1d]
     positivity
+  have := T0.Be_nonneg
+  have := T1.Be_nonneg
+  have := T2.Be_nonneg
+  have := T3.Be_nonneg
   have hBs0 : 0 ≤ Bs := by linarith
   have hP : (0 : ℝ) ≤ p := Nat.cast_nonneg p
-  refine ⟨1 + p * Bs * Dd * (1 + K1), cs + cd + 2 * k, ![Bg0, Bg1, Bg2, Bg3], ![cg0, cg1, cg2, cg3],
-    ![r0, r1, r2, r3], ![v0, v1, v2, v3], ![G0, G1, G2, G3], by positivity, ?_, ?_, ?_, ?_⟩
+  refine ⟨1 + p * Bs * Dd * (1 + K1), cs + cd + 2 * k, ![T0.Bg, T1.Bg, T2.Bg, T3.Bg], ![T0.cg, T1.cg, T2.cg, T3.cg],
+    ![T0.r, T1.r, T2.r, T3.r], ![T0.v, T1.v, T2.v, T3.v], ![T0.G, T1.G, T2.G, T3.G], by positivity, ?_, ?_, ?_, ?_⟩
   · intro i
     fin_cases i
-    exacts [hBg0, hBg1, hBg2, hBg3]
+    exacts [T0.Bg_nonneg, T1.Bg_nonneg, T2.Bg_nonneg, T3.Bg_nonneg]
   · intro i n
     fin_cases i
-    exacts [hP0 n, hP1 n, hP2 n, hP3 n]
+    exacts [T0.osc n, T1.osc n, T2.osc n, T3.osc n]
   · intro i n
     fin_cases i
-    exacts [hR0 n, hR1 n, hR2 n, hR3 n]
+    exacts [T0.reads n, T1.reads n, T2.reads n, T3.reads n]
   intro y thr ε' ε d z hε hd0 hd hz hdz hm hgood hη hSm hSc hdead1 hdead2
   have hρ1 := h1 y.i.val
   have hBt : ε * ((1 + p * Bs * Dd) * D.ρ y.i.val ^ (cs + cd)) ≤
@@ -472,14 +336,14 @@ theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h
     refine mul_le_mul ?_ (pow_le_pow_right₀ hρ1 (by omega)) (by positivity) (by positivity)
     nlinarith [mul_nonneg (mul_nonneg (mul_nonneg hP hBs0) hDd) hK1]
   refine ⟨?_, ?_, ?_, ?_, hdead1, hdead2⟩
-  · exact (hX0 y (thr 0) (ε' 0) z d hz hdz hm (hgood 0) (hη 0)).trans ((err_le hρ1 hP hBe0 hDd hε hd
+  · exact (hX0 y (thr 0) (ε' 0) z d hz hdz hm (hgood 0) (hη 0)).trans ((err_le hρ1 hP T0.Be_nonneg hDd hε hd
       (hSm 0 (by decide)) (by linarith) (by omega)).trans hBt)
-  · exact (hX1 y (thr 1) (ε' 1) z d hz hdz hm (hgood 1) (hη 1)).trans ((err_le hρ1 hP hBe1 hDd hε hd
+  · exact (hX1 y (thr 1) (ε' 1) z d hz hdz hm (hgood 1) (hη 1)).trans ((err_le hρ1 hP T1.Be_nonneg hDd hε hd
       (hSm 1 (by decide)) (by linarith) (by omega)).trans hBt)
-  · exact (hX2 y (thr 2) (ε' 2) z d hz hdz hm (hgood 2) (hη 2)).trans ((err_le hρ1 hP hBe2 hDd hε hd
+  · exact (hX2 y (thr 2) (ε' 2) z d hz hdz hm (hgood 2) (hη 2)).trans ((err_le hρ1 hP T2.Be_nonneg hDd hε hd
       (hSm 2 (by decide)) (by linarith) (by omega)).trans hBt)
   · refine (hX3 y (thr 3) (ε' 3) z d hd0 hz hdz hm (hgood 3) (hη 3)).trans ?_
-    exact cross_err (f := floorScale y.i (U.skeleton.outputClass k)) hρ1 hP hBe3 hDd hε hd
+    exact cross_err (f := floorScale y.i (U.skeleton.outputClass k)) hρ1 hP T3.Be_nonneg hDd hε hd
       (refocus_nonneg U y.i.val k (D.tt k)) (floor_pos _ _).le hSc (by linarith) (by omega) hK1
       (hK1d ▸ budget_poly hρ1 k) (by positivity)
 
@@ -583,26 +447,6 @@ def ChainPkg.ofFour {ρ : PosProfile C → ℝ} {c : C} (Bsm : ℝ) (csm : ℕ) 
       simp only [Fin.snoc_last, e]
       exact S.reads n j hj a' y hy
     | cast i => simpa using hR i n j hj a' y hy
-
-/-- The zero family is a parametrised oscillation of amplitude zero. -/
-lemma POsc.zero {A : ℝ} {q : ℕ} {k : ℕ} (hA : A = 0) :
-    POsc A q (fun _ _ => 0) fun (_ : Row k) => (constJ 0 : Jet p) where
-  nonneg := hA ▸ le_rfl
-  weights _ _ := le_rfl
-  mono _ _ _ _ := le_rfl
-  meas a := by
-    by_cases ha : a = base p
-    · simp only [constJ, ha, if_true]
-      exact measurable_const
-    · simp only [constJ, ha, if_false]
-      exact measurable_const
-  reg _ := JReg.constJ 0
-  growth u a x _ := by
-    simp only [constJ, hA, zero_mul]
-    split_ifs <;> simp
-  osc j _ u v _ a x _ := by
-    simp only [constJ, hA, zero_mul]
-    split_ifs <;> simp
 
 /-- The package with zero oscillating chains and the given fifth chain. -/
 def ChainPkg.ofSlot {ρ : PosProfile C → ℝ} {c : C} (S : Slot U p ρ c k) : ChainPkg U p ρ c k :=

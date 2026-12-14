@@ -2,6 +2,7 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
 import Mathlib.Analysis.Calculus.ContDiff.Polynomial
+import Mathlib.RingTheory.Polynomial.Hermite.Basic
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
 open MeasureTheory ProbabilityTheory Real Polynomial Set
@@ -13,19 +14,21 @@ namespace TensorEngine.DyckTracking
 
 open Programs.Measurable
 
-/-- Probabilists' Hermite polynomials. -/
-def he : ℕ → ℝ[X]
-  | 0 => 1
-  | n+1 => X * he n - derivative (he n)
+/-- Probabilists' Hermite polynomials over the reals. -/
+def he (n : ℕ) : ℝ[X] := (hermite n).map (Int.castRingHom ℝ)
+
+lemma he_succ (n : ℕ) : he (n+1) = X * he n - derivative (he n) := by
+  simp [he, hermite_succ, derivative_map]
+
+lemma natDegree_he (n : ℕ) : (he n).natDegree ≤ n :=
+  natDegree_map_le.trans natDegree_hermite.le
 
 lemma derivative_he (n : ℕ) : derivative (he (n+1)) = C ((n : ℝ) + 1) * he n := by
   induction n with
-  | zero => simp [he]
+  | zero => simp [he_succ, he]
   | succ n ih =>
-    have e : he (n+2) = X * he (n+1) - derivative (he (n+1)) := rfl
-    have e1 : he (n+1) = X * he n - derivative (he n) := rfl
-    rw [e, derivative_sub, derivative_mul, derivative_X, ih, derivative_mul, derivative_C, zero_mul, zero_add]
-    simp only [e1, Nat.cast_succ, C_add, C_1]
+    rw [he_succ (n+1), derivative_sub, derivative_mul, derivative_X, ih, derivative_mul, derivative_C, zero_mul, zero_add]
+    simp only [he_succ n, Nat.cast_succ, C_add, C_1]
     ring
 
 /-- The `n`-th mean derivative of the N(m, s²) density. -/
@@ -33,31 +36,21 @@ def hn (n : ℕ) (m s y : ℝ) : ℝ := (he n).eval ((y - m) / s) * gaussDens m 
 
 lemma hasDerivAt_gaussDens_m {s : ℝ} (hs : 0 < s) (m y : ℝ) :
     HasDerivAt (fun m => gaussDens m s y) (gaussDens m s y * ((y - m) / s^2)) m := by
-  have h : HasDerivAt (fun m => (√(2 * π) * s)⁻¹ * exp (-(y - m)^2 / (2 * s^2)))
-      ((√(2 * π) * s)⁻¹ * (exp (-(y - m)^2 / (2 * s^2)) *
-        (-(2 * (y - m)^(2-1) * -1) / (2 * s^2)))) m :=
-    ((((hasDerivAt_id m).const_sub y).pow 2).neg.div_const (2 * s^2)).exp.const_mul ((√(2 * π) * s)⁻¹)
-  unfold gaussDens
+  have h := hasDerivAt_gaussDens (m := 0) (dm := 1) (s := s) (ds := 0) (y := y) (t := m) (by simpa using hs)
+  simp only [zero_add, mul_one, mul_zero, add_zero] at h
   refine h.congr_deriv ?_
   field_simp
-  ring
 
 lemma hasDerivAt_gaussDens_s {s : ℝ} (hs : 0 < s) (m y : ℝ) :
     HasDerivAt (fun s => gaussDens m s y) (gaussDens m s y * ((y - m)^2 / s^3 - 1 / s)) s := by
-  have hc : 0 < √(2 * π) := Real.sqrt_pos.2 (by positivity)
-  have h1 := ((hasDerivAt_id s).const_mul √(2 * π)).fun_inv (mul_pos hc hs).ne'
-  have h2 := ((hasDerivAt_const s (-(y - m)^2)).fun_div ((hasDerivAt_pow 2 s).const_mul 2)
-    (by positivity)).exp
-  have h := h1.fun_mul h2
-  unfold gaussDens
+  have h := hasDerivAt_gaussDens (m := m) (dm := 0) (s := 0) (ds := 1) (y := y) (t := s) (by simpa using hs)
+  simp only [zero_add, mul_one, mul_zero, add_zero] at h
   refine h.congr_deriv ?_
-  simp only [id]
   field_simp
-  ring
 
 lemma eval_he_succ (n : ℕ) (x : ℝ) :
     (he (n+1)).eval x = x * (he n).eval x - (derivative (he n)).eval x := by
-  simp [he]
+  simp [he_succ]
 
 lemma eval_he_succ_succ (n : ℕ) (x : ℝ) :
     (he (n+2)).eval x = (x^2 - 1 - n) * (he n).eval x - x * (derivative (he n)).eval x := by

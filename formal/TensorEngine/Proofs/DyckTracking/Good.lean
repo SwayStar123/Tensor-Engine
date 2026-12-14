@@ -180,12 +180,6 @@ theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch
 
 section Measurable
 
-lemma measurableSet_imp {α : Type*} [MeasurableSpace α] {P : Prop} {S : Set α} (hS : MeasurableSet S) :
-    MeasurableSet {a | P → a ∈ S} := by
-  by_cases hP : P
-  · simpa [hP] using hS
-  · simp [hP]
-
 variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} (i : Region U K R)
 include h
 
@@ -207,8 +201,7 @@ lemma measurableSet_dead (hk : k < K) (ht : Link U k (E.tt k)) :
     ext e
     simp only [Dead, Set.mem_ofPred_eq, Set.mem_inter_iff, and_imp]
   rw [e]
-  exact (measurableSet_imp (S := {e : StageSeed i k | scaleHat (⟨i, e⟩ : Sample U K R k) = 0} ∩
-      {e | slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0}) h1).inter (measurableSet_imp h2)
+  exact ((MeasurableSet.const _).imp h1).inter ((MeasurableSet.const _).imp h2)
 
 /-- The local sampling checks of a step are a measurable set of seeds. -/
 lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :

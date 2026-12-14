@@ -19,6 +19,8 @@ namespace TensorEngine.Programs.Measurable
 /-- m_j = E(1 + |N|)^j. -/
 def gaussAbsMoment (j : ℕ) : ℝ := ∫ x, (1 + |x|) ^ j ∂gaussianReal 0 1
 
+lemma gauss_moment_nonneg (j : ℕ) : 0 ≤ gaussAbsMoment j := integral_nonneg fun _ => by positivity
+
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
 
 /-- The smoothed test K_f(a, s; u) = E f(u, ⟪a, v(u)⟫ + sN) (4.10). -/
