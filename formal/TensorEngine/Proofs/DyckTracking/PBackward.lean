@@ -55,34 +55,91 @@ def PBackward (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k m : ℕ)
       ∀ x, inside x → ∀ ψ : Row m → ℝ, Measurable ψ → PolyBounded ψ →
         ∫ u, ψ (GenX.restrRow hm u) * F u (base p) x ∂Λ k i x = ∫ u, ψ u * G u (base p) x ∂Λ m i x
 
-theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
-    (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x)) : PBackward ρ bw Λ k m hm := by
-  induction k, hm using Nat.le_induction with
-  | base =>
-    refine fun q => ⟨1, 0, q, zero_le_one, fun i A w F hF => ⟨F, w, by simpa using hF,
-      fun a t ht => le_wbudget (steps_nonneg hs i) ht (hF.weights a), fun x _ ψ _ _ => rfl⟩⟩
-  | succ k hmk ih =>
+variable (ρ bw Mn Sd) in
+/-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised oscillations. -/
+def PChain (k : ℕ) : Prop :=
+  ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : Mask p → ℕ → ℝ) (F : Row k → Jet p),
+    POsc A q w F → ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ), G k = F ∧
+      (∀ j ≤ k, POsc (A * B * ρ i ^ c) (r j) (v j) (G j)) ∧
+      (∀ j ≤ k, ∀ a, ∀ t < j, v j a t ≤ wbudget (bw i) k t (w a)) ∧
+      ∀ x, inside x → ∀ j < k, ∀ u, G j u (base p) x =
+        kernel (fun y => Mn j i y (base p) x) (Sd j i (base p) x) (fun z => G (j+1) z (base p) x) u
+
+theorem pchain (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j) : PChain ρ bw Mn Sd k := by
+  induction k with
+  | zero =>
+    refine fun q => ⟨1, 0, fun _ => q, zero_le_one, fun i A w F hF => ?_⟩
+    refine ⟨Function.update (fun _ _ _ _ => 0) 0 F, fun _ => w, Function.update_self _ _ _, fun j hj => ?_,
+      fun j hj a t ht => ?_, fun x _ j hj => (Nat.not_lt_zero _ hj).elim⟩
+    · obtain rfl : j = 0 := Nat.le_zero.mp hj
+      rw [Function.update_self]
+      simpa using hF
+    · exact (Nat.not_lt_zero _ (ht.trans_le hj)).elim
+  | succ k ih =>
     intro q
     obtain ⟨d, V, l, S, hV, hS, hl, _, H⟩ := hs k (Nat.lt_succ_self k)
     obtain ⟨q', c, hc, hstep⟩ := H.step h1 hV hS hl q
-    obtain ⟨B, e, r, hB, hq⟩ := ih (fun j hj => hs j (hj.trans (Nat.lt_succ_self k)))
-      (fun j hj => hp j (hj.trans (Nat.le_succ k))) q'
+    have hsk : ∀ j < k, PStep U ρ bw Λ Mn Sd j := fun j hj => hs j (hj.trans (Nat.lt_succ_self k))
+    obtain ⟨B, e, r, hB, hq⟩ := ih hsk q'
     obtain ⟨C₀, e₀, hC₀, hcc⟩ := hc
-    refine ⟨C₀ * B, e₀ + e, r, by positivity, fun i A w F hF => ?_⟩
+    refine ⟨1 + C₀ * B, e₀ + e, fun j => if j = k+1 then q else r j, by positivity, fun i A w F hF => ?_⟩
     obtain ⟨w', F', hF', hw', hval⟩ := hstep i A w F hF
-    obtain ⟨G, v, hG, hv, hpair⟩ := hq i _ _ _ hF'
+    obtain ⟨G, v, hGk, hG, hv, hrel⟩ := hq i _ _ _ hF'
+    have hA := hF.nonneg
     have hρ : 0 < ρ i := zero_lt_one.trans_le (h1 i)
-    refine ⟨G, v, hG.relax ?_, fun a t ht => ?_, fun x hx ψ hψ hb => ?_⟩
-    · have := hF.nonneg
-      calc A * c i * B * ρ i ^ e ≤ A * (C₀ * ρ i ^ e₀) * B * ρ i ^ e := by
-            gcongr
-            exact (le_abs_self _).trans (hcc i)
-        _ = A * (C₀ * B) * ρ i ^ (e₀ + e) := by ring
-    · refine (hv a t ht).trans ?_
-      rw [← wbudget_step (ht.trans_le hmk) (w a)]
-      exact wbudget_mono (steps_nonneg (fun j hj => hs j (hj.trans (Nat.lt_succ_self k))) i) fun j => hw' a j
-    · have : ∀ i, IsProbabilityMeasure (Λ k i x) := fun i => hp k (Nat.le_succ k) i x hx
-      have hf : Measurable fun z => F z (base p) x := (hF.meas _).comp (measurable_id.prodMk measurable_const)
-      rw [pull_prefix (H.at hx) i hmk hf ⟨_, _, fun u => hF.growth u _ x hx⟩ hψ hb]
-      simp only [← hval x hx]
-      exact hpair x hx ψ hψ hb
+    have hρe : 1 ≤ ρ i ^ (e₀ + e) := one_le_pow₀ (h1 i)
+    have hCB : 0 ≤ C₀ * B := mul_nonneg hC₀ hB
+    refine ⟨Function.update G (k+1) F, Function.update v (k+1) w, Function.update_self _ _ _, fun j hj => ?_,
+      fun j hj a t ht => ?_, fun x hx j hj u => ?_⟩
+    · rcases hj.lt_or_eq with hj | rfl
+      · rw [Function.update_of_ne hj.ne, Function.update_of_ne hj.ne]
+        beta_reduce
+        rw [ite_eq_right hj.ne]
+        refine (hG j (Nat.le_of_lt_succ hj)).relax ?_
+        have hci : c i ≤ C₀ * ρ i ^ e₀ := (le_abs_self _).trans (hcc i)
+        calc A * c i * B * ρ i ^ e ≤ A * (C₀ * ρ i ^ e₀) * B * ρ i ^ e := by gcongr
+          _ = A * (C₀ * B) * ρ i ^ (e₀ + e) := by ring
+          _ ≤ A * (1 + C₀ * B) * ρ i ^ (e₀ + e) := by gcongr; linarith
+      · rw [Function.update_self, Function.update_self]
+        beta_reduce
+        rw [ite_eq_left rfl]
+        refine hF.relax ?_
+        calc A = A * 1 * 1 := by ring
+          _ ≤ A * (1 + C₀ * B) * ρ i ^ (e₀ + e) := by gcongr; linarith
+    · rcases hj.lt_or_eq with hj | rfl
+      · rw [Function.update_of_ne hj.ne]
+        refine (hv j (Nat.le_of_lt_succ hj) a t ht).trans ?_
+        rw [← wbudget_step (ht.trans_le (Nat.le_of_lt_succ hj)) (w a)]
+        exact wbudget_mono (steps_nonneg hsk i) fun j => hw' a j
+      · rw [Function.update_self]
+        exact le_wbudget (steps_nonneg hs i) ht (hF.weights a)
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | hjk
+      · rw [Function.update_of_ne (by omega : j ≠ k+1), Function.update_of_ne (by omega : j+1 ≠ k+1)]
+        exact hrel x hx j hj u
+      · subst j
+        rw [Function.update_of_ne (by omega : k ≠ k+1), Function.update_self, hGk]
+        exact hval x hx u
+
+theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
+    (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x)) : PBackward ρ bw Λ k m hm := by
+  intro q
+  obtain ⟨B, c, r, hB, hq⟩ := pchain h1 hs q
+  refine ⟨B, c, r m, hB, fun i A w F hF => ?_⟩
+  obtain ⟨G, v, hGk, hG, hv, hrel⟩ := hq i A w F hF
+  refine ⟨G m, v m, hG m hm, fun a t ht => hv m hm a t ht, fun x hx ψ hψ hb => ?_⟩
+  have key : ∀ j (hmj : m ≤ j), j ≤ k → ∫ u, ψ (GenX.restrRow hmj u) * G j u (base p) x ∂Λ j i x =
+      ∫ u, ψ u * G m u (base p) x ∂Λ m i x := by
+    intro j hmj
+    induction j, hmj using Nat.le_induction with
+    | base => exact fun _ => rfl
+    | succ j hmj ih =>
+      intro hjk
+      obtain ⟨d, V, l, S, hV, hS, hl, _, H⟩ := hs j hjk
+      have : ∀ i, IsProbabilityMeasure (Λ j i x) := fun i => hp j (Nat.le_of_succ_le hjk) i x hx
+      have hf : Measurable fun z => G (j+1) z (base p) x := ((hG (j+1) hjk).meas _).comp (measurable_id.prodMk measurable_const)
+      rw [pull_prefix (H.at hx) i hmj hf ⟨_, _, fun u => (hG (j+1) hjk).growth u _ x hx⟩ hψ hb]
+      simp only [← hrel x hx j hjk]
+      exact ih (Nat.le_of_succ_le hjk)
+  rw [← hGk]
+  exact key k hm le_rfl
+end TensorEngine.DyckTracking
