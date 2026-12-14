@@ -12,12 +12,14 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, der
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
-from tensor_engine.lp import Polyhedron
+from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
+# Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
+CREDIT = frozenset({"credit propagation_split", "credit add_bound", "credit gain_delta"})
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -28,9 +30,9 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check([emitted], accept)[0]
 
 
-OK = "ok rows 1 1 graph g\nassume %2D\nindep -\ncovered -\n0 0 certified 0 fragment - - -"
+OK = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 certified 0 fragment - - -"
 UNEMITTED = frozenset({"unemitted"})
-BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
+BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
 
 
 def _head(accept: frozenset) -> str:
@@ -65,12 +67,12 @@ def _lookup_row() -> int:
 
 def _lookup_checked(enc: str):
     """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
-    what-if (its decided reads accepted)."""
+    what-if (its decided reads and `CREDIT` accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
-    return certificate.check([emitted], certificate.DECIDED)[0]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 
 def _lines() -> list[str]:
@@ -83,7 +85,8 @@ def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound:
     e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], accept)[0]
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check([emitted], accept | CREDIT if accept else accept)[0]
 
 
 def _index(name: str) -> int:
@@ -176,9 +179,9 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     n, fixed, steps = len(emitted.variables), {}, {}
     poly = Polyhedron(kept, n)
     for t in order:
-        steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
-    point = sc._complete_point(kept, n, fixed)
+        steps[t] = bounding_dual(poly, fixed, {t: Fraction(1)})
+        fixed[t] = dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+    point = complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
     gone = {rows_at[k] for k in drop} | {whys_at[k] for k in drop}
@@ -190,7 +193,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
             line = "point " + " ".join(map(str, point))
         elif line.startswith("step "):
             t = int(line.split()[1])
-            line = f"step {t} {certificate._form(steps[t])}"
+            line = f"step {t} {sc.form_text(steps[t])}"
         out.append(line)
     return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
 
@@ -214,7 +217,7 @@ def _missing(drop: set[int]):
     emitted = _without_rows(drop)
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED)[0]
+    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED | CREDIT)[0]
 
 
 def _emitted_term(report) -> bool:
@@ -330,7 +333,8 @@ def _gate_checked(stated: bool):
     e, token = _gate_emitted(), quote(GATE, safe="")
     lines = [line for line in e.text.split("\n") if stated or line != f"stated {token}"]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], certificate.DECIDED)[0]
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check([emitted], certificate.DECIDED)[0]
 
 
 def _gate_change_refused(report) -> bool:
@@ -347,7 +351,8 @@ def _cropped_change(crop: bool) -> certificate.Report:
     a = g.linear(g.input("x", g.dim("d", base_size=4), encoding="dense"), g.dim("w", width=1), "a")
     b = g.linear(a, g.dim("o", base_size=4), "b")
     g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
-    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED)[0]
+    emitted, = certificate.emit(lambda: derive_for(g, ADAM))[1]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 
 def _crop_refused(report) -> bool:
@@ -743,8 +748,9 @@ PLANTS = {
               silent=lambda r: _certified("mu[a]")(r) and all(
                   {"attained divisors at z", "unbuilt change independence"} <= set(ps) and
                   "attained divisors at b" not in ps for _, ps in r.reads.values()), core=True),
-        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
-        Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained (a what-if,
+        # the strict clean case being credit-blocked)
+        Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement

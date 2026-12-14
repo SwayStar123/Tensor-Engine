@@ -23,8 +23,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
-   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
-   the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
+   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: the TP4 fixture's Solver certificate against a
+   fresh solve; Coefficients as a measured lower bound / band against the executed first step.
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
    Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
    ("bound", "lower": the rules read it as that bound) keeps its bridge.
@@ -111,8 +111,8 @@ ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "c
          "serves demoted", "unresolved", "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
-    ("tools.solver_certificates",
-     ("tests/test_claims_solver.py::test_certified_optima_are_the_engines",)),
+    ("tensor_engine.claims.tp4_fixture",
+     ("tests/test_claims_solver.py::test_tp4_fixture_is_the_engines",)),
     ("tools.coefficient_certificates",
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
@@ -387,6 +387,9 @@ ASSUMPTION_DISPOSITIONS = {
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "summed loss cotangents": "conditional modelling approximation, not proved — two loss inputs' cotangents "
+    "meeting at a tensor add in mean square: targets independent across the losses, the overlap of their population "
+    "parts negligible (exact only as the logits vanish; positive at O(1) logits)",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
@@ -479,6 +482,13 @@ ASSUMPTION_DISPOSITIONS = {
         "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
         "its coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
+    "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
+                                 "target mean follows each use's input, read independent where its coherent part is "
+                                 "not derived; a coupled gradient refuses above its Cauchy-Schwarz bound "
+                                 "(`step_constants.coupled_population`)"),
+    "target mean coherence": ("conditional modelling assumption, measured — Stein's lemma and Wick moments over "
+                              "Gaussian maps, the softmax Jacobian's mean at its init average "
+                              "(`step_constants.Population`)"),
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
@@ -1193,9 +1203,8 @@ ASSUMPTION_DISPOSITIONS = {
         "arb enclosure (`sinkhorn_defect`, n = 4, iters >= 20) under exact arithmetic, read as a zero step for "
         "sub-damping degree >= 1; rounding residue not modelled"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
-        "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
-        "output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits"),
+    "pooled values and logits of one input": ("conditional modelling assumption, the moments certified (P476, P475; "
+        "`gram_softmax`) — see the statement"),
     "auxiliary selector objective": ("conditional modelling assumption — the unit seed is checked under the "
         "cross-entropy reading. Singleton and growing counts fail that check, as do unknown counts or layouts"),
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
@@ -1227,9 +1236,10 @@ RESEARCH_AREA_REASONS = {
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only",
-    "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
+    "Solver": "certificate metatheory; per-derivation certificates are checked by the verified core's `solver` request (Core/Solver.lean, tests/test_claims_solver.py::test_core_accepts_the_certified_derivations), not generated modules",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "DyckRegion": "combinatorics of the Dyck region on refocusing trees (P479 Lemma 1, A15 fix, Lemma Z); no rule reads it",
+    "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
@@ -1322,6 +1332,8 @@ RESEARCH_AREA_REASONS = {
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
+    "DyckConverse": "VarDim transpose reuse: tracking limits under Gaussian init; research, not a shipped rule",
+    "DyckTracking": "Borel variable-width tracking on the Dyck region, not a shipped rule",
 }
 
 

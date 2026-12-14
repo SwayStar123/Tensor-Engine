@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.TP4Class.Classification
 import TensorEngine.Proofs.Solver
+import TensorEngine.Proofs.TP4Class.MlpSgdSolve
 import TensorEngine.Rules.Claims.LinearBackwardAligned
 import TensorEngine.Rules.Claims.LinearBackwardRandom
 import Mathlib.Tactic.FinCases

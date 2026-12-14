@@ -12,12 +12,12 @@ open MeasureTheory
 namespace TensorEngine
 
 /-- The two-hidden-layer SGD MLP solution lexicographically maximizes the certificate's objectives over its feasible union with its pins. The algebraic gradient decoder agrees for all three matrices with the generated backward and parameter rules at the solution. Its c = 0 matrix exponents pass the TP4 pseudostability and maximality tests [TP4:1005–1013].
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
+    Used by: Proofs/TP4Class/MlpSgdSolve (width LP certificate for derive_for(mlp(), SGD), claims.tp4_fixture). -/
 def tp4_certified_optimum_identity : Prop :=
   LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement solution ∧ (readAbc solution 0).FullyMaximal
 
 /-- The certified two-hidden-layer SGD MLP admits a point feasible for the selected LP rows and their feasible union where the matrix decoder agrees with the executed parameter-gradient rules. The c = 0 exponents pass pseudostability and all three maximal update tests while the readout initialization test is slack [TP4:1005–1007]. The witness lowers the readout initialization and its forward bound by δ = 1.
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
+    Used by: Proofs/TP4Class/MlpSgdSolve (width LP certificate for derive_for(mlp(), SGD), claims.tp4_fixture). -/
 def tp4_feasible_without_max_init_identity : Prop :=
   ∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧ GradientAgreement x ∧
     (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit

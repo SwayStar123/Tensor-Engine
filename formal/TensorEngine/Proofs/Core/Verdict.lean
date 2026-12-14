@@ -1,6 +1,7 @@
 /- Soundness of a coefficient's verdict (`Core/Verdict.lean`): a coefficient it certifies is lexicographically maximal,
    in closure order holding the pins read, over the listed rows and over its masked LP, every row of
    which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the recipe's rows). -/
+import TensorEngine.Core.NetsorLimit
 import TensorEngine.Core.Verdict
 import TensorEngine.Proofs.Solver
 
@@ -8,12 +9,52 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Solver
 
-/-- A call keeps every claim premise except the two forward premises at a use shown independent. -/
-theorem restsOn_iff (c : Cert) (op : Nat) (claims : List String) (claim premise : String) :
-    (claim, premise) ∈ restsOn c op claims ↔ (claim, premise) ∈ claimRests c op claims ∧
-      ¬(c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot")) := by
-  simp only [restsOn, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true, Bool.and_eq_true,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false]
+/-- A call keeps every claim premise except the two forward premises at a use shown independent or, at a forward call,
+    read by the master theorem; at the latter it rests on `limitPremise` for each claim that rested on one of them. -/
+theorem restsOn_iff (c : Cert) (op : Nat) (forward : Bool) (claims : List String) (claim premise : String) :
+    (claim, premise) ∈ restsOn c op forward claims ↔
+      ((claim, premise) ∈ claimRests c op claims ∧
+        ¬((c.indep.getD op false = true ∨ (forward && c.limit.getD op false) = true) ∧
+          premise ∈ independentPremises)) ∨
+      ((forward && c.limit.getD op false) = true ∧ premise = limitPremise ∧ claim ∈ claims ∧
+        ∃ q ∈ independentPremises, (claim, q) ∈ claimRests c op claims) := by
+  simp only [restsOn, List.mem_append, List.mem_filter]
+  generalize c.indep.getD op false = i
+  generalize (forward && c.limit.getD op false) = l
+  cases i <;> cases l <;> simp [List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff]
+  all_goals refine or_congr_right ?_
+  all_goals constructor
+  all_goals first
+    | (rintro ⟨⟨h1, b, h2, h3⟩, h4⟩; exact ⟨h4.symm, h1, b, h3, h2⟩)
+    | (rintro ⟨h4, h1, q, h2, h3⟩; exact ⟨⟨h1, q, h3, h2⟩, h4.symm⟩)
+
+/-- The answered certificate's limit mask is `limitOps`, at ops not shown independent. -/
+theorem withLimit_limit {c : Cert} {op : Nat} (h : (Netsor.withLimit c).limit.getD op false = true) :
+    (Netsor.limitOps c)[op]? = some true := by
+  by_cases ho : op < c.ops.length
+  · simp only [Netsor.withLimit, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range ho,
+      Option.map_some, Option.getD_some, Bool.and_eq_true] at h
+    obtain ⟨h1, -⟩ := h
+    cases hl : (Netsor.limitOps c)[op]? with
+    | none => simp [hl] at h1
+    | some b => simpa [hl] using h1
+  · have : (Netsor.withLimit c).limit[op]? = none := by
+      apply List.getElem?_eq_none
+      simp only [Netsor.withLimit, List.length_map, List.length_range]
+      omega
+    simp [List.getD_eq_getElem?_getD, this] at h
+
+/-- A `limitPremise` the answered certificate's `restsOn` adds, not read from the claim table, is at a forward call of
+    an op the master theorem reads. -/
+theorem restsOn_limit {c : Cert} {op : Nat} {forward : Bool} {claims : List String} {claim : String}
+    (h : (claim, limitPremise) ∈ restsOn (Netsor.withLimit c) op forward claims)
+    (hn : (claim, limitPremise) ∉ claimRests (Netsor.withLimit c) op claims) :
+    forward = true ∧ (Netsor.limitOps c)[op]? = some true := by
+  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hl, -⟩
+  · exact absurd h1 hn
+  · cases forward
+    · simp at hl
+    · exact ⟨rfl, withLimit_limit (by simpa using hl)⟩
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)

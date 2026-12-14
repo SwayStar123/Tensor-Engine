@@ -117,7 +117,7 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[1]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[1]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_in
   | 2, _ =>
-    exact nodeHyp_relu (op := ((MlpMuon.net rk muH)[2]'(by rw [MlpMuon.len]; omega)).op) (p := none)
+    exact nodeHyp_relu hr (op := ((MlpMuon.net rk muH)[2]'(by rw [MlpMuon.len]; omega)).op) (p := none)
       (ctx := ((MlpMuon.net rk muH)[2]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl hh0
   | 3, _ =>
     exact nodeHyp_linearInit (op := ((MlpMuon.net rk muH)[3]'(by rw [MlpMuon.len]; omega)).op)
@@ -131,7 +131,7 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[4]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[4]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_h1
   | 5, _ =>
-    exact nodeHyp_relu (op := ((MlpMuon.net rk muH)[5]'(by rw [MlpMuon.len]; omega)).op) (p := none)
+    exact nodeHyp_relu hr (op := ((MlpMuon.net rk muH)[5]'(by rw [MlpMuon.len]; omega)).op) (p := none)
       (ctx := ((MlpMuon.net rk muH)[5]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl hh1
   | 6, _ =>
     exact nodeHyp_linearInit (op := ((MlpMuon.net rk muH)[6]'(by rw [MlpMuon.len]; omega)).op)

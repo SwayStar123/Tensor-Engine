@@ -126,8 +126,9 @@ class Budgeted(LoadFileScheduling):
     projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a unit beside
     no other worker always fits). A refused worker waits on its last item (xdist runs an item once the next one or a
     shutdown arrives); when every worker waits and none is shutting down, one is shut down: one whose only unit is a
-    `FIRST` one not started (its shutdown starts it), else the one holding the most. `READERS` wait for every `FIRST`
-    unit to start, except on the worker holding every unstarted one."""
+    `FIRST` one not started (its shutdown starts it), else the one holding the most. A worker whose own leftover is
+    all that keeps the smallest queued unit out (it fits beside a fresh worker) is shut down too, freeing the memory.
+    `READERS` wait for every `FIRST` unit to start, except on the worker holding every unstarted one."""
 
     def __init__(self, config, log=None, *, budget, times, memory):
         super().__init__(config, log)
@@ -183,8 +184,14 @@ class Budgeted(LoadFileScheduling):
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
         unstarted = self._unstarted()
         elsewhere = unstarted - self.assigned_work[node].keys()      # a reader here runs after this worker's own
-        scope = next((unit for unit in self.workqueue
-                      if self.row(unit)[0] <= limit and not (elsewhere and unit in READERS)), None)
+        eligible = [unit for unit in self.workqueue if not (elsewhere and unit in READERS)]
+        fresh = self.memory["fresh"]
+        smallest = min((self.row(unit)[0] for unit in eligible), default=math.inf)
+        if any(not other.shutting_down for other in self.assigned_work if other is not node) and peak <= room and \
+                room - base < smallest <= room - fresh:
+            node.shutdown()     # its leftover alone blocks the queue: freeing it lets the others run the unit
+            return False
+        scope = next((unit for unit in eligible if self.row(unit)[0] <= limit), None)
         if scope is None:
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
@@ -201,7 +208,7 @@ class Budgeted(LoadFileScheduling):
         return True
 
     def _reschedule(self, node):
-        if node not in self.registered_collections or node.shutting_down:  # A replacement may still be collecting.
+        if node not in self.registered_collections or node.shutting_down:  # A node may still be collecting.
             return
         while self.workqueue and self._pending_of(self.assigned_work[node]) <= 1 and self._assign_work_unit(node):
             pass
