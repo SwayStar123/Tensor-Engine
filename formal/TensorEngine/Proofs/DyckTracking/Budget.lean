@@ -70,18 +70,17 @@ lemma move_gain (H : Step U K R k t) (b : Band U K R k t) (hj : j < k) (hW : 0 �
   refine ⟨2 + 2*W*L, by positivity, fun i w hw hb => ?_⟩
   let ρ := floorScale i outC
   have hρ : 0 ≤ ρ := (floor_pos _ _).le
-  have hcap : budget U i.val k j (touched U t) ≤ L := sum_le_sum fun r hr =>
+  have hcap : budget U i.val k j (touched U t) ≤ L := (budget_eq U _ _ _ _).trans_le <| sum_le_sum fun r hr =>
     (mul_le_of_le_one_right (path_nonneg _ _ _ _) (touched_le _ _ _)).trans (hu i _ (mem_range.mp hr) j)
   have hsum : budget U i.val k j (movedTwice i k t w) ≤
       2 * budget U i.val (k+1) j w + 2 * ρ * w k * budget U i.val k j (touched U t) := by
     rw [← budget_step U i.val hj]
-    unfold budget
+    simp only [budget_eq]
     rw [mul_sum,mul_sum,← sum_add_distrib]
     refine sum_le_sum fun r hr => ?_
     have he : r ≠ k+1 := by
       have := mem_range.mp hr
       omega
-    dsimp only
     rw [movedTwice,moved,moved,H.link.no_later_read,mul_zero,zero_mul,add_zero,
       extendWeight,ite_eq_right he,extendWeight,ite_self,H.link.transfer H.adm H.bound]
     change _ ≤ 2 * (_ * (w r + _)) + _

@@ -10,7 +10,7 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} 
 
 variable (U N ρ) in
 /-- Backward on the whole prefix down to coordinate `t`, with oscillation at `t` bounded by the path budget. -/
-abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward U N ρ (popLaws U N) k (t+1) ht
+abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward ρ (popW U N) (popLaws U N) k (t+1) ht
 
 /-- Iterating the transition estimate costs exactly the read-path weights. -/
 theorem dyck_backward (h : Admissible U K) (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :

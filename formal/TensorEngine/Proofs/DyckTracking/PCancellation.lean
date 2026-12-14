@@ -11,7 +11,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable GenX.NonSmo
 
 local notation "γ" => gaussianReal 0 1
 
-variable {ι C : Type} {M k t : ℕ} {p : ℕ} {U : Usage C M} {N : ι → PosProfile C} {ρ : ι → ℝ}
+variable {ι C : Type} {M k t : ℕ} {p : ℕ} {U : Usage C M} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
   {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- The jet of the Gaussian integration by parts (26): `s² ∫ (G(u,y) - G(u,0)) hn 1 0 s y dy`. -/
@@ -131,29 +131,29 @@ lemma eg_restrRow {n : ℕ} (h : t + 1 ≤ n) (u : Row n) : eg (GenX.restrRow h 
   rw [GenX.eg_fin _ (Nat.lt_succ_self t), GenX.eg_fin _ (Nat.lt_of_succ_le h)]
   rfl
 
-variable (U N) in
+variable (U bw) in
 /-- The cancellation bound at a first use `t` for one index: the cross moment is a regular jet in the parameter. -/
 def CancelAt (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k t q : ℕ) (i : ι) (X : ℝ) : Prop :=
   U.partners t = ∅ → ∀ (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p), POsc A q (fun _ => w) F →
     ∃ G : Jet p, JReg G ∧ (∀ x, inside x → ∫ u, eg u t * F u (base p) x ∂Λ k i x = G (base p) x) ∧
-      ∀ a x, inside x → |G a x| ≤ X * A * budget U (N i) k t w
+      ∀ a x, inside x → |G a x| ≤ X * A * wbudget (bw i) k t w
 
-variable (U N ρ) in
+variable (U ρ bw) in
 /-- Lemma 4.3, uniformly over first uses and indices. -/
 def PCancellation (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k : ℕ) : Prop :=
-  ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ t < k, ∀ i, CancelAt U N Λ k t q i (B * ρ i ^ c)
+  ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ t < k, ∀ i, CancelAt U bw Λ k t q i (B * ρ i ^ c)
 
-theorem pcancel_at (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U N ρ Λ Mn Sd j)
+theorem pcancel_at (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0) (ht : t < k) (q : ℕ) :
-    ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, CancelAt U N Λ k t q i (B * ρ i ^ c) := by
+    ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, CancelAt U bw Λ k t q i (B * ρ i ^ c) := by
   obtain ⟨d, V, l, S, hV, hS, hl, hz, H⟩ := hs t ht
   obtain ⟨B₁, c₁, r₁, hB₁, hq₁⟩ := pbackward h1 (m := t+1) ht hs hp q
-  have hst : ∀ j < t, PStep U N ρ Λ Mn Sd j := fun j hj => hs j (hj.trans ht)
+  have hst : ∀ j < t, PStep U ρ bw Λ Mn Sd j := fun j hj => hs j (hj.trans ht)
   have hpt : ∀ j ≤ t, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x) := fun j hj => hp j (hj.trans ht.le)
   have reduce : ∀ (i : ι) (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p), POsc A q (fun _ => w) F →
       ∃ (G₁ : Row (t+1) → Jet p) (v : Mask p → ℕ → ℝ), POsc (A * B₁ * ρ i ^ c₁) r₁ v G₁ ∧
-        (∀ a, v a t ≤ budget U (N i) k t w) ∧ ∀ x, inside x →
+        (∀ a, v a t ≤ wbudget (bw i) k t w) ∧ ∀ x, inside x →
           ∫ u, eg u t * F u (base p) x ∂Λ k i x = ∫ u, eg u t * G₁ u (base p) x ∂Λ (t+1) i x := by
     intro i A w F hF
     obtain ⟨G₁, v, hG₁, hv, hpair⟩ := hq₁ i A _ F hF
@@ -174,7 +174,7 @@ theorem pcancel_at (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U N ρ Λ Mn 
     obtain ⟨G₁, v, hG₁, hW, hval⟩ := reduce i A w F hF
     obtain ⟨G₂, v₂, hG₂, -, hpair₂⟩ := hq₂ i _ _ (firstJ G₁ (Sd t i)) (firstJ_posc hG₁ (hstd i) hW)
     have hρ := zero_le_one.trans (h1 i)
-    have hWt : 0 ≤ budget U (N i) k t w := budget_nonneg U (N i) k t fun j => hF.weights (base p) j
+    have hWt : 0 ≤ wbudget (bw i) k t w := wbudget_nonneg (steps_nonneg hs i) fun j => hF.weights (base p) j
     refine ⟨G₂ Fin.elim0, hG₂.reg _, fun x hx => ?_, fun a x hx => ?_⟩
     · have hm : (fun v => Mn t i v (base p) x) = fun _ => 0 := funext fun v => hz hu i v _ x
       rw [hval x hx, cross hG₁ hx, hm]
@@ -189,22 +189,22 @@ theorem pcancel_at (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U N ρ Λ Mn 
       have hFF := (le_abs_self _).trans (hc₃ i)
       have hff := firstFactor_nonneg (hstd i).nonneg (hstd i).low_pos r₁ p
       have hA := hF.nonneg
-      calc A * B₁ * ρ i ^ c₁ * budget U (N i) k t w * firstFactor (S i) (l i) r₁ p * B₂ * ρ i ^ c₂
-          ≤ A * B₁ * ρ i ^ c₁ * budget U (N i) k t w * (C₃ * ρ i ^ e₃) * B₂ * ρ i ^ c₂ := by gcongr
-        _ = B₁ * B₂ * C₃ * ρ i ^ (c₁ + c₂ + e₃) * A * budget U (N i) k t w := by ring
+      calc A * B₁ * ρ i ^ c₁ * wbudget (bw i) k t w * firstFactor (S i) (l i) r₁ p * B₂ * ρ i ^ c₂
+          ≤ A * B₁ * ρ i ^ c₁ * wbudget (bw i) k t w * (C₃ * ρ i ^ e₃) * B₂ * ρ i ^ c₂ := by gcongr
+        _ = B₁ * B₂ * C₃ * ρ i ^ (c₁ + c₂ + e₃) * A * wbudget (bw i) k t w := by ring
   · refine ⟨0, 0, le_rfl, fun i hu A w F hF => ⟨fun _ _ => 0, JReg.zero, fun x hx => ?_, fun a x hx => by simp⟩⟩
     obtain ⟨G₁, v, hG₁, hW, hval⟩ := reduce i A w F hF
     rw [hval x hx, cross hG₁ hx]
     simp [kernel, hm0, hs0, append, eg_snoc_last]
 
-theorem pcancellation (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U N ρ Λ Mn Sd j)
+theorem pcancellation (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
-    (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0) : PCancellation U N ρ Λ k := fun q =>
-  exists_uniform h1 (P := fun t i X => CancelAt U N Λ k t q i X)
+    (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0) : PCancellation U ρ bw Λ k := fun q =>
+  exists_uniform h1 (P := fun t i X => CancelAt U bw Λ k t q i X)
     (fun t i X X' hX hP hu A w F hF => by
       obtain ⟨G, hG, hv, hb⟩ := hP hu A w F hF
       exact ⟨G, hG, hv, fun a x hx => (hb a x hx).trans (mul_le_mul_of_nonneg_right
-        (mul_le_mul_of_nonneg_right hX hF.nonneg) (budget_nonneg U (N i) k t fun j => hF.weights (base p) j))⟩)
+        (mul_le_mul_of_nonneg_right hX hF.nonneg) (wbudget_nonneg (steps_nonneg hs i) fun j => hF.weights (base p) j))⟩)
     fun t ht => pcancel_at h1 hs hp hΛ0 ht q
 
 end TensorEngine.DyckTracking

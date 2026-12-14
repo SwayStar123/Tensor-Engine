@@ -17,12 +17,12 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} 
 
 /-- One Gaussian step whose channel constants are controlled by the size: the parametrised step with no parameters. -/
 abbrev BoundedStep (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
-  PStep U N ρ (popLaws U N) (popMean U N) (popStd U N) k
+  PStep U ρ (popW U N) (popLaws U N) (popMean U N) (popStd U N) k
 
 /-- Population invariants, indexed by the prefix length. -/
 structure Population (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop where
   regular : RegularLaws ρ (lawsAt U N k)
-  cancel : PCancellation U N ρ (popLaws U N) k
+  cancel : PCancellation U ρ (popW U N) (popLaws U N) k
   pivots : ∀ j < k, PivotBounds U N ρ j
   steins : ∀ j < k, ∀ t, U.Opp t j → SteinBound U N ρ j t
   steps : ∀ j < k, BoundedStep U N ρ j

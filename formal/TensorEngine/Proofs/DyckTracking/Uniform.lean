@@ -56,7 +56,7 @@ private lemma bdd_pow {B : ℝ} {c : ℕ} (hB : 0 ≤ B) (i : ι) : B * ρ i ^ c
     ((hs i).trans (le_max_left _ _)) c) hB
 
 omit [Fintype C] [Nonempty C] in
-private lemma cancel_uniform {k : ℕ} (hc : PCancellation U N ρ (popLaws U N) k) (p : ℕ) :
+private lemma cancel_uniform {k : ℕ} (hc : PCancellation U ρ (popW U N) (popLaws U N) k) (p : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ i t, t < k → U.partners t = ∅ → ∀ A w (f : Row k → ℝ), Osc A p w f →
       |∫ u, eg u t * f u ∂lawAt U (N i) k| ≤ B * A * budget U (N i) k t w := by
   obtain ⟨B,c,hB,hb⟩ := hc p

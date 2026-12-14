@@ -23,6 +23,9 @@ def popMean (k : ℕ) : ι → Row k → Jet 0 := fun i u _ _ => meanAt U (N i) 
 
 def popStd (k : ℕ) : ι → Jet 0 := fun i _ _ => √(pivot U (N i) k)
 
+/-- The population transition weights, one family per profile. -/
+abbrev popW : ι → ℕ → ℕ → ℝ := fun i => transfer U (N i)
+
 /-- The gate is null at all profiles or at none, and its second moment is controlled. -/
 def PivotBounds (k : ℕ) : Prop :=
   ((∀ i, pivot U (N i) k = 0) ∨ ∀ i, 0 < pivot U (N i) k) ∧ Ctl ρ fun i => pivot U (N i) k
@@ -73,7 +76,7 @@ include ht
 omit h hk [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma budget_close (n : PosProfile C) :
   U.edgeRatio k n * budget U n k t (touched U k) = U.refocusSum n k t := by
-  rw [Usage.refocusSum, ← refocusing_path_sum U ht, budget]
+  rw [Usage.refocusSum, ← refocusing_path_sum U ht, budget, wbudget, pathW_transfer]
   apply congrArg (U.edgeRatio k n * ·)
   have hs : U.reads k ⊆ range k := fun j hj => mem_range.mpr (U.causal _ _ hj).1
   rw [← sum_subset hs]
@@ -81,7 +84,7 @@ lemma budget_close (n : PosProfile C) :
   · exact fun j _ hj => by simp [touched, hj]
 
 include ht in
-lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hu : PCancellation U N ρ (popLaws U N) k)
+lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hu : PCancellation U ρ (popW U N) (popLaws U N) k)
     (hπ : ∀ i, 0 < pivot U (N i) t → 1 ≤ ρ i * pivot U (N i) t) : SteinBound U N ρ k t := by
   obtain ⟨A,p,_,hg⟩ := h.gate_osc hk
   obtain ⟨B,c,hB,hb⟩ := hu p

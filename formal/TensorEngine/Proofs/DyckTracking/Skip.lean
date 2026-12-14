@@ -176,7 +176,7 @@ lemma skip_signed {j : ℕ} (hj : j < k+1) (ha : U.skeleton.outputClass j = a)
     rw [h _ hg.reads hg.meas ⟨_,_,hg.growth⟩,drop_tag hj]
     refine (hx l).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
     change gain x.i k j a (w x.i l) ≤ _
-    rw [gain,gain,budget,budget,sum_range_succ]
+    rw [gain,gain,budget_eq,budget_eq,sum_range_succ]
     exact add_le_add (le_add_of_nonneg_right (mul_nonneg (path_nonneg _ _ _ _) ((hf x.i l).weights _))) le_rfl
   · subst j
     filter_upwards [hpair] with x h l

@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {ι C : Type} {M k m : ℕ} {p : ℕ} {U : Usage C M} {N : ι → PosProfile C} {ρ : ι → ℝ}
+variable {ι C : Type} {M k m : ℕ} {p : ℕ} {U : Usage C M} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
   {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 lemma norm_restrRow_le {n : ℕ} (h : n ≤ k) (u : Row k) : ‖GenX.restrRow h u‖ ≤ ‖u‖ :=
@@ -31,29 +31,36 @@ lemma pull_prefix {d : ℕ} {V l S : ι → ℝ} {b : ι → ℕ → ℝ} {mu : 
   rw [H.integral i (f := fun u => G u * f u) ((hψ.comp (GenX.measurable_restrRow _)).mul hf) (hG.mul hg)]
   simp only [kernel, he, integral_const_mul]
 
-variable (U N ρ) in
+variable (U ρ bw) in
 /-- The Gaussian step from prefix `k` to `k+1`: constants controlled by the size, mean zero at a first use. -/
 def PStep (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (Mn : ∀ k : ℕ, ι → Row k → Jet p)
     (Sd : ℕ → ι → Jet p) (k : ℕ) : Prop :=
   ∃ (d : ℕ) (V l S : ι → ℝ), Ctl ρ V ∧ Ctl ρ S ∧ (Ctl ρ fun i => (l i)⁻¹) ∧
     (U.partners k = ∅ → ∀ i u a x, Mn k i u a x = 0) ∧
-    PTransition (Λ k) (Λ (k+1)) d V l S (fun i => transfer U (N i) k) (Mn k) (Sd k)
+    PTransition (Λ k) (Λ (k+1)) d V l S (fun i => bw i k) (Mn k) (Sd k)
 
-variable (U N ρ) in
-/-- Eliminating the last `k - m` coordinates of a parametrised test costs the read-path weights. -/
+lemma PStep.nonneg (H : PStep U ρ bw Λ Mn Sd k) (i : ι) (j : ℕ) : 0 ≤ bw i k j := by
+  obtain ⟨_, _, _, _, _, _, _, _, H⟩ := H
+  exact (H.mean i).weights (base p) j
+
+lemma steps_nonneg (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j) (i : ι) : ∀ k' < k, ∀ j, 0 ≤ bw i k' j :=
+  fun k' hk' => (hs k' hk').nonneg i
+
+variable (ρ bw) in
+/-- Eliminating the last `k - m` coordinates of a parametrised test costs the path weights of `bw`. -/
 def PBackward (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k m : ℕ) (hm : m ≤ k) : Prop :=
   ∀ q : ℕ, ∃ (B : ℝ) (c r : ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : Mask p → ℕ → ℝ) (F : Row k → Jet p),
     POsc A q w F → ∃ (G : Row m → Jet p) (v : Mask p → ℕ → ℝ), POsc (A * B * ρ i ^ c) r v G ∧
-      (∀ a, ∀ t < m, v a t ≤ budget U (N i) k t (w a)) ∧
+      (∀ a, ∀ t < m, v a t ≤ wbudget (bw i) k t (w a)) ∧
       ∀ x, inside x → ∀ ψ : Row m → ℝ, Measurable ψ → PolyBounded ψ →
         ∫ u, ψ (GenX.restrRow hm u) * F u (base p) x ∂Λ k i x = ∫ u, ψ u * G u (base p) x ∂Λ m i x
 
-theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep U N ρ Λ Mn Sd j)
-    (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x)) : PBackward U N ρ Λ k m hm := by
+theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
+    (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x)) : PBackward ρ bw Λ k m hm := by
   induction k, hm using Nat.le_induction with
   | base =>
     refine fun q => ⟨1, 0, q, zero_le_one, fun i A w F hF => ⟨F, w, by simpa using hF,
-      fun a t ht => le_budget U (N i) ht (hF.weights a), fun x _ ψ _ _ => rfl⟩⟩
+      fun a t ht => le_wbudget (steps_nonneg hs i) ht (hF.weights a), fun x _ ψ _ _ => rfl⟩⟩
   | succ k hmk ih =>
     intro q
     obtain ⟨d, V, l, S, hV, hS, hl, _, H⟩ := hs k (Nat.lt_succ_self k)
@@ -72,8 +79,8 @@ theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep
             exact (le_abs_self _).trans (hcc i)
         _ = A * (C₀ * B) * ρ i ^ (e₀ + e) := by ring
     · refine (hv a t ht).trans ?_
-      rw [← budget_step U (N i) (ht.trans_le hmk) (w a)]
-      exact budget_mono U (N i) k t fun j => hw' a j
+      rw [← wbudget_step (ht.trans_le hmk) (w a)]
+      exact wbudget_mono (steps_nonneg (fun j hj => hs j (hj.trans (Nat.lt_succ_self k))) i) fun j => hw' a j
     · have : ∀ i, IsProbabilityMeasure (Λ k i x) := fun i => hp k (Nat.le_succ k) i x hx
       have hf : Measurable fun z => F z (base p) x := (hF.meas _).comp (measurable_id.prodMk measurable_const)
       rw [pull_prefix (H.at hx) i hmk hf ⟨_, _, fun u => hF.growth u _ x hx⟩ hψ hb]
