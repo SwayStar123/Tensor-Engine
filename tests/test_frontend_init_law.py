@@ -196,35 +196,43 @@ def test_a_dependent_zero_mean_draw_is_read_by_its_own_law():
     assert abs(kept - expected) < bands.proportion(trials, expected), (kept, expected)
 
 
-
 class Gated(nn.Module):
     def __init__(self, width):
         super().__init__()
         self.lin = nn.Linear(width, width)
         nn.init.constant_(self.lin.bias, 0.5)
+        self.out = nn.Linear(width, width, bias=False)
+        nn.init.constant_(self.out.weight, -0.3)
         self.alpha = nn.Parameter(torch.full((1,), 0.01))
 
     def forward(self, x):
-        return torch.sigmoid(self.lin(x) * self.alpha)
+        return self.out(torch.sigmoid(self.lin(x) * self.alpha))
+
+
+CONSTANTS = {"alpha": 0.01, "lin.bias": 0.5, "out.weight": -0.3}
 
 
 @pytest.mark.parametrize("width", [16, 64])
-def test_constant_inits_reach_the_engine_executor_as_the_module_keeps_them(width):
-    """A gain's constant 0.01 and a bias's constant 0.5 (an op that otherwise draws) start in the engine's executor as
-    `Traced.init_` keeps them in the user's module, at the base and a scaled build; the first-step reading
-    (`init_gain`) sees the gain's."""
+def test_constant_inits_reach_every_engine_executor_as_the_module_keeps_them(width):
+    """A gain's 0.01, a bias's 0.5 and a weight's -0.3 (ops that otherwise draw) start in the engine's executor as
+    `Traced.init_` keeps them in the user's module, at the base and a scaled build, whether or not the build passes the
+    trace's base stds; the first-step reading (`init_gain`) sees the gain's."""
     from tensor_engine.primitives.base import init_gain
+    from tensor_engine.torch_model import GraphModel, Shape
     traced = trace(Gated, lambda m: (torch.randn(4, m.lin.in_features),), (16, 32), {"x": "BF"},
                    objective=CROSS_ENTROPY)
-    assert traced.base_init["alpha"] == ("const", pytest.approx(0.01))
-    assert traced.base_init["lin.bias"] == ("const", 0.5)
+    assert {name: traced.base_init[name] for name in CONSTANTS} == {
+        name: ("const", pytest.approx(value)) for name, value in CONSTANTS.items()}
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     module = Gated(width)
     traced.init_(module, rules, {"width": width})
-    engine = traced.engine_model({"width": width}, rules, derivation)
-    for name, kept in (("alpha", module.alpha), ("lin.bias", module.lin.bias)):
-        executed = engine.params[f"{name}__0"].detach()
-        assert torch.equal(executed, kept.detach().double()), (name, executed, kept)
-    gain = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "alpha")
-    assert init_gain(gain, engine.ctx) == pytest.approx(float(module.alpha))
+    kept = dict(module.named_parameters())
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    plain = GraphModel(traced.graph, derivation, rules, Shape(base, traced.ratios({"width": width}), {}))
+    for engine in (traced.engine_model({"width": width}, rules, derivation), plain):
+        for name in CONSTANTS:
+            executed = engine.params[f"{name}__0"].detach().to(kept[name].dtype)
+            assert torch.equal(executed, kept[name].detach()), (name, executed, kept[name])
+        gain = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "alpha")
+        assert init_gain(gain, engine.ctx) == pytest.approx(float(kept["alpha"]))

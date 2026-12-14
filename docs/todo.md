@@ -464,9 +464,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
     own and a unit gauge the CLT gain: make the base values read the recorded init `GraphModel` executes before placing
-    locations from them (findings 2026-12-01). `GraphModel` executes a traced constant since 2026-12-14 (it had run
-    V4.1's 0.01 gate gains at 1, a constant bias as a draw); a kept module table ("rescaled") still runs as a draw at
-    the base gain.
+    locations from them (findings 2026-12-01). Every executor starts a traced constant as that constant since 2026-12-14
+    (`Param.init_constant`; it had run V4.1's 0.01 gate gains at 1, a constant bias as a draw); a kept module table
+    ("rescaled") still runs as a draw at the base gain.
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the

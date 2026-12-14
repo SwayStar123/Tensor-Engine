@@ -713,11 +713,6 @@ def _singleton_placements(blocks, extents: Sequence[int], stored: Sequence[int],
     return placements
 
 
-def _kept_constant(kind: str, value: float) -> bool:
-    """A non-zero constant base init (a zero one is the graph's `zero_init`)."""
-    return kind == "const" and value != 0
-
-
 @dataclass
 class Traced:
     """What `trace` returns: the engine graph of a torch model, its traced bases and the bridge that applies rules to
@@ -1171,16 +1166,16 @@ class Traced:
         return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
                        "its module init is kept, rescaled (not a zero-mean draw)")
                 for name, (kind, value) in self.base_init.items()
-                if _kept_constant(kind, value) or kind == "rescaled"}
+                if (kind == "const" and value != 0) or kind == "rescaled"}
 
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
                      confirmed: frozenset[str] = frozenset()):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
         derived factors); one base block, the scale's depth sets the layers. At the base init the trace recorded (a
-        draw's std, a constant), or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at
-        ``seq_len``. Refused where the build may lie off the branch its init, multipliers or factors rest on
-        (``confirmed``: as `parameterization.require_branch`); measurement builds unchecked (`_engine_model`)."""
+        draw's std, a constant: `start_value`), or, for a unit gauge's rules (`unit_rules`), unit scaling with its op
+        constants at ``seq_len``. Refused where the build may lie off the branch its init, multipliers or factors rest
+        on (``confirmed``: as `parameterization.require_branch`); measurement builds unchecked (`_engine_model`)."""
         ratios = self.ratios(scale)
         for rule in rules.values():
             require_branch(rule, ratios, ("init_std", "multiplier"), confirmed)
@@ -1203,8 +1198,7 @@ class Traced:
         base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
         blocks = {stream: 1 for stream in roles.blocks(self.graph)}
         unit = unit_rules(rules)
-        base_std = {} if unit else {name: value for name, (kind, value) in self.base_init.items()
-                                    if kind == "normal" or _kept_constant(kind, value)}     # a draw's std, a constant
+        base_std = {} if unit else {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
         return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
                           seq_len=seq_len, init_law=init_law)
 
