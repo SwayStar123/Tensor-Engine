@@ -27,7 +27,7 @@ from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulat
                    finite_keys, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .base import ForwardSum
-from ..softmax_moments import KEY, coefficients, mobius, set_partitions
+from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, score_axes
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -279,8 +279,8 @@ def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
     score_rms, mask = sc.ctx.notes[op.output]
     visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
     classes = xs[0].score_classes
-    row_rms, constant = classified(op, classes, score_rms, visible)
-    rows = build_score_rows(visible, row_rms, row_energy, constant, mask.sink)
+    row_rms, constant, scale, common = classified(op, classes, score_rms, visible, mask.sink)
+    rows = build_score_rows(visible, row_rms, row_energy, constant, mask.sink, scale, common)
     return None if rows is None else replace(rows, classes=classes)
 
 
@@ -470,16 +470,21 @@ def _read_rows(enclose):
 
 
 @lru_cache(maxsize=8192)
-def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None, level) -> dict:
-    """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of Gaussian positions into blocks of
-    ``sizes``: the weight `RowLaw.expect` gives the sum with sigma's equalities and no distinctness."""
-    m = softmax_moments.row_moments(gaussian, constant, score_rms, degree, sink)
+def _pattern_coefficients(classes: tuple, constant: int, common: float, degree: int, sink: float | None, level) -> dict:
+    """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of each class's Gaussian positions
+    into blocks of ``sizes`` (one tuple per class): the weight `RowLaw.expect` gives the sum with sigma's equalities and no
+    distinctness."""
+    m = class_moments(classes, constant, degree, sink, common)
     result = {}
     for sizes, e in m.keys():
+        blocks = [(k, size) for k, class_sizes in enumerate(sizes) for size in class_sizes]
         terms = {}
-        for split in itertools.product(*(tuple(set_partitions(tuple(range(s)))) for s in sizes)):
-            parts = tuple(sorted((len(b) for r in split for b in r), reverse=True))
-            terms[parts, e] = terms.get((parts, e), 0) + mobius(split)
+        for split in itertools.product(*(tuple(set_partitions(tuple(range(size)))) for _, size in blocks)):
+            parts = [[] for _ in sizes]
+            for (k, _), refined in zip(blocks, split):
+                parts[k].extend(len(b) for b in refined)
+            key = tuple(tuple(sorted(p, reverse=True)) for p in parts), e
+            terms[key] = terms.get(key, 0) + mobius(split)
         low, high = m.bounds(terms, level)
         result[sizes, e] = low if low == high else _Band(low, high)
     return result
@@ -492,8 +497,9 @@ def _mean_row_energy(law, row_energy) -> float:
     poly = row_energy(KEY)
     if not poly.terms:
         return 0.0
-    rows = [(Fraction(count, len(law.visible)), softmax_moments.row_moments(g, c, s, law.degree, law.sink),
-             coefficients(poly, g, c)) for (g, c, s), count in Counter(law.compositions).items()]
+    rows = [(Fraction(count, len(law.visible)), class_moments(classes, c, law.degree, law.sink, common),
+             coefficients(poly, tuple(n for n, _ in classes), c))
+            for (classes, c, common), count in Counter(law.rows).items()]
     bounds = {}
 
     def enclosure(level):
@@ -528,14 +534,17 @@ def _union(pairs):
 
 @dataclass(frozen=True, eq=False)
 class RowLaw:
-    """Independent rows over visible keys in two exchangeable classes: Gaussian keys (scores
-    i.i.d. N(0, score_rms_t^2)) and constant keys (score exactly 0, so one common weight); a sink logit's weight is
-    dropped. Pattern intervals carry through all Möbius sums and contractions. Built by `row_law`."""
+    """Independent rows over visible keys in exchangeable classes: Gaussian keys (scores i.i.d. N(0, (score_rms_t scale_k)^2)
+    in the class of their ``scale`` k, plus a part N(0, common_t^2) shared by the row's Gaussian keys) and constant keys
+    (score exactly 0, so one common weight); a sink logit's weight is dropped. Pattern intervals carry through all Möbius
+    sums and contractions. Built by `row_law`."""
     visible: np.ndarray             # (rows, keys) bool
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool
     degree: int                     # the most weights of one row an expectation reads
     sink: float | None = None
+    scale: np.ndarray | None = None     # (keys,) each Gaussian key's score RMS over its row's (None: all 1)
+    common: tuple | None = None         # per row: the RMS of the part its Gaussian keys share (None: none)
 
     @cached_property
     def compositions(self) -> tuple:
@@ -545,25 +554,44 @@ class RowLaw:
         return tuple(zip(map(int, gaussian), map(int, constant), self.score_rms))
 
     @cached_property
+    def _scales(self) -> tuple:
+        """The distinct Gaussian key scales."""
+        return tuple(np.unique(self.scale[~self.constant])) if self.scale is not None else (1.0,)
+
+    @cached_property
+    def _classes(self) -> list:
+        """Per Gaussian scale the visible keys at it, then the constant keys: the key masks the patterns sum over."""
+        scale = np.ones(self.visible.shape[1]) if self.scale is None else self.scale
+        return [self.visible & ~self.constant & (scale == s) for s in self._scales] + [self.visible & self.constant]
+
+    @cached_property
+    def rows(self) -> tuple:
+        """Per row its ((keys, score RMS) per Gaussian scale, constant keys, shared RMS)."""
+        counts = np.array([mask.sum(axis=1) for mask in self._classes]).T
+        common = self.common or (0.0,) * len(self.visible)
+        return tuple((tuple((int(n), rms * s) for n, s in zip(row[:-1], self._scales)), int(row[-1]), shared)
+                     for row, rms, shared in zip(counts, self.score_rms, common))
+
+    @cached_property
     def _masks(self) -> dict:
-        masks = {False: self.visible & ~self.constant, True: self.visible & self.constant}
-        return {key: mask.astype(object) for key, mask in masks.items() if mask.any()}
+        return {k: mask.astype(object) for k, mask in enumerate(self._classes) if mask.any()}
 
     def _coefficients(self, level) -> dict:
-        tables = {row: _pattern_coefficients(*row, self.degree, self.sink, level) for row in set(self.compositions)}
-        return {key: np.array([tables[row][key] for row in self.compositions]) for key in tables[self.compositions[0]]}
+        tables = {row: _pattern_coefficients(*row, self.degree, self.sink, level) for row in set(self.rows)}
+        return {key: np.array([tables[row][key] for row in self.rows]) for key in tables[self.rows[0]]}
 
     def _patterns(self, row: str, keys: str, coefficients):
-        """Per class assignment of ``keys`` and partition sigma of its Gaussian positions: the einsum factors (coefficient,
-        class masks) and the letters sigma merges."""
-        for constant in itertools.product(list(self._masks), repeat=len(keys)):
-            gaussian = tuple(i for i, c in enumerate(constant) if not c)
-            for blocks in set_partitions(gaussian):
-                sizes = tuple(sorted(map(len, blocks), reverse=True))
-                factors = [(coefficients[sizes, sum(constant)], row)]
-                factors += [(self._masks[False], row + keys[b[0]]) for b in blocks]
-                factors += [(self._masks[True], row + keys[i]) for i, c in enumerate(constant) if c]
-                yield factors, [(keys[b[0]], keys[i]) for b in blocks for i in b[1:]]
+        """Per class assignment of ``keys`` and partition sigma of each Gaussian class's positions: the einsum factors
+        (coefficient, class masks) and the letters sigma merges."""
+        last = len(self._classes) - 1
+        for assignment in itertools.product(list(self._masks), repeat=len(keys)):
+            per_class = [list(set_partitions(tuple(i for i, c in enumerate(assignment) if c == k))) for k in range(last)]
+            for split in itertools.product(*per_class):
+                sizes = tuple(tuple(sorted(map(len, class_blocks), reverse=True)) for class_blocks in split)
+                factors = [(coefficients[sizes, assignment.count(last)], row)]
+                factors += [(self._masks[k], row + keys[b[0]]) for k, class_blocks in enumerate(split) for b in class_blocks]
+                factors += [(self._masks[last], row + keys[i]) for i, c in enumerate(assignment) if c == last]
+                yield factors, [(keys[b[0]], keys[i]) for class_blocks in split for b in class_blocks for i in b[1:]]
 
     def expect(self, groups, operands, out: str) -> np.ndarray:
         """Sum over the letters not in ``out`` of prod ``operands`` (array, einsum letters) times E[prod p]: each group
@@ -611,10 +639,10 @@ class RowLaw:
 
 
 def row_law(visible: np.ndarray, score_rms, degree: int, constant: np.ndarray | None = None,
-            sink: float | None = None) -> RowLaw:
+            sink: float | None = None, scale: np.ndarray | None = None, common=None) -> RowLaw:
     """The `RowLaw` of the (rows, keys) ``visible`` keys for expectations of up to ``degree`` weights of one row (the
     moment tables are built to it); ``score_rms`` a scalar or one per row, ``constant`` a bool per key (True: score exactly
-    0) or None."""
+    0) or None, ``scale`` each Gaussian key's score RMS over its row's, ``common`` each row's shared score RMS."""
     visible = np.asarray(visible, dtype=bool)
     if visible.ndim != 2:
         raise ValueError(f"visible keys must be (rows, keys), not {visible.shape}")
@@ -624,7 +652,8 @@ def row_law(visible: np.ndarray, score_rms, degree: int, constant: np.ndarray | 
     constant = np.zeros(visible.shape[1], dtype=bool) if constant is None else np.asarray(constant, dtype=bool)
     if constant.shape != visible.shape[1:]:
         raise ValueError(f"constant keys {constant.shape} against {visible.shape[1]} keys")
-    return RowLaw(visible, tuple(map(float, rms)), constant, degree, sink)
+    common = None if common is None else tuple(map(float, np.broadcast_to(common, visible.shape[:1])))
+    return RowLaw(visible, tuple(map(float, rms)), constant, degree, sink, scale, common)
 
 
 # (A V A')_ij = Sum_ab A_ia V_ab A'_bj, A_ia = p_i delta_ia - p_i p_a: per term its sign, A's and A''s weights, V's letters
@@ -689,7 +718,9 @@ class ScoreRows:
         v = np.eye(n) if self.values is None else np.diag(np.diag(self.values))
         k = np.eye(n)
         operands = [(weights, "tu")]
-        if self.classes is not None:
+        if self.classes is not None and any(self.law.common or ()):
+            k = self.classes.keys       # shared parts against constant mass: the keys' correlations are not centred away
+        elif self.classes is not None:
             share = np.sqrt(self.classes.centred(self.visible))
             operands.extend([(share, "t"), (share, "u")])
             k = np.diag(np.diag(self.classes.keys))
@@ -725,10 +756,10 @@ class ScoreRows:
 
 
 def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.ndarray | None = None,
-                     sink: float | None = None) -> ScoreRows | None:
+                     sink: float | None = None, scale: np.ndarray | None = None, common=None) -> ScoreRows | None:
     """The `ScoreRows` of `row_law`'s rows (``row_energy``: the claim's row energy of fixed weights); None if no row's
     weights move with its scores (two visible keys, or one beside a sink)."""
-    law = row_law(visible, score_rms, DEGREE, constant, sink)
+    law = row_law(visible, score_rms, DEGREE, constant, sink, scale, common)
     if not (law.visible.sum(axis=1) > (0 if sink is not None else 1)).any():
         return None
     uniform = sink is None and not np.any(score_rms)
@@ -772,31 +803,69 @@ def centred_share(visible: np.ndarray, cov: np.ndarray) -> np.ndarray:
                      where=denominator > 0)
 
 
-def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.ndarray) -> tuple:
-    """(each query row's score RMS, the constant keys) of rows with the predicted ``score_rms`` under ``classes`` (None:
-    every key Gaussian at ``score_rms``)."""
+def _key_scales(share: np.ndarray, constant: np.ndarray) -> np.ndarray:
+    """Each Gaussian key's score RMS over the mean one, keys of equal variance (to 1e-9 relative) sharing one value."""
+    scale = np.ones(len(share))
+    nonzero = share[~constant]
+    if not nonzero.size or np.allclose(nonzero, nonzero.mean(), rtol=1e-9, atol=0.0):
+        return scale
+    groups = []
+    for value in np.sort(nonzero):
+        if groups and np.isclose(value, groups[-1][0], rtol=1e-9, atol=0.0):
+            groups[-1].append(value)
+        else:
+            groups.append([value])
+    for group in groups:
+        scale[~constant & np.isclose(share, group[0], rtol=1e-9, atol=0.0)] = np.sqrt(np.mean(group) / nonzero.mean())
+    return scale
+
+
+def _require_equicorrelated(op, keys: np.ndarray, active: np.ndarray, row: int) -> float:
+    """The row's visible Gaussian keys' one correlation rho >= 0, so their scores are a + w_i, the shared part a
+    ~ N(0, rho s^2) and the w_i i.i.d.; rejects any other keys."""
+    sub = keys[np.ix_(active, active)]
+    off = sub[~np.eye(len(sub), dtype=bool)]
+    scale = np.diag(sub).mean()
+    if not np.allclose(off, off[0], rtol=0.0, atol=1e-9 * scale):
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"query row {row} sees nonzero keys that are not equicorrelated (pairwise correlations "
+                         f"{off.min() / scale:.3g} to {off.max() / scale:.3g}): their common score part against the "
+                         "constant mass (zero keys, a sink) is one Gaussian only for equicorrelated keys")
+    if off[0] < -1e-9 * scale:
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"query row {row} sees anticorrelated nonzero keys (correlation {off[0] / scale:.3g}): their "
+                         "common score part has a negative variance")
+    return float(off[0] / scale)
+
+
+def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.ndarray,
+               sink: float | None = None) -> tuple:
+    """(each query row's score RMS, the constant keys, each Gaussian key's score RMS over its row's, each row's shared
+    score RMS) of rows with the predicted ``score_rms`` under ``classes`` (None: every key Gaussian at ``score_rms``). The
+    softmax sees each row's key-centred scores: where a row also has constant mass (a zero key, a sink) the shared part
+    does not cancel and is its own Gaussian, for equicorrelated keys."""
     if classes is None:
-        return score_rms, None
+        return score_rms, None, None, None
     if (len(classes.row_scale), len(classes.constant)) != visible.shape:
         raise ValueError(f"score classes of {len(classes.row_scale)} rows and {len(classes.constant)} keys against "
                          f"visible keys {visible.shape}")
     share = np.diag(classes.keys)
-    nonzero = share[~classes.constant]
-    if nonzero.size and not np.allclose(nonzero, nonzero.mean(), rtol=1e-9, atol=0.0):
+    scale = _key_scales(share, classes.constant)
+    gaussian = visible & ~classes.constant
+    coupled = np.einsum("ta,ab,tb->t", gaussian.astype(float), np.abs(classes.keys - np.diag(share)) > 1e-12,
+                        gaussian.astype(float)) > 0
+    coupled &= classes.row_scale > 0
+    if coupled.any() and np.any(scale != 1.0):
         raise UnsupportedFirstStepError(
-            op.kind, op, f"heterogeneous nonzero per-position variances of the keys ({share.round(3).tolist()} of "
-                         "their mean): per-key score scales are not exchangeable")
-    # against a zero key's score 0, the Gaussian keys' common score part does not cancel: their mean score is a random
-    # offset the two-class law has no class for
-    gaussian = (visible & ~classes.constant).astype(float)
-    coupled = np.einsum("ta,ab,tb->t", gaussian, np.abs(classes.keys - np.diag(share)) > 1e-12, gaussian) > 0
-    mixed = np.flatnonzero(coupled & (visible & classes.constant).any(axis=1) & (classes.row_scale > 0))
-    if mixed.size:
-        raise UnsupportedFirstStepError(
-            op.kind, op, f"query row {mixed[0]} sees zero keys and correlated nonzero keys: their common score part "
-                         "does not cancel against the zero keys' score 0, so the two-class row law does not hold")
-    # the softmax sees each row's key-centred scores: their variance is the centred share of the keys' energy
-    return score_rms * classes.row_scale * np.sqrt(classes.centred(visible)), classes.constant
+            op.kind, op, f"nonzero keys of unequal per-position variances ({share.round(3).tolist()}) and correlated: "
+                         "the classes' scores have no common shared part")
+    rms = score_rms * classes.row_scale
+    centred = classes.centred(visible).copy()
+    shared = coupled & ((visible & classes.constant).any(axis=1) | (sink is not None))
+    for row in np.flatnonzero(shared):
+        centred[row] = 1.0 - _require_equicorrelated(op, classes.keys, gaussian[row], row)
+    common = np.where(shared, rms * np.sqrt(1.0 - centred), 0.0)
+    return rms * np.sqrt(centred), classes.constant, scale, common
 
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:

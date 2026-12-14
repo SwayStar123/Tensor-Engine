@@ -168,7 +168,7 @@ def test_a_part_shared_by_every_key_cancels(mask):
                 + (1 - rho) ** 0.5 * torch.randn(SAMPLES, keys, c, generator=gen, dtype=torch.float64))
     dq = _gram(torch.einsum("nts,nsc->ntc", scores.grad, key_draw))
     classes = ScoreClasses(np.ones(queries), np.zeros(keys, dtype=bool), (1 - rho) * np.eye(keys) + rho)
-    row_rms, constant = classified(_softmax_op(), classes, sigma, visible)
+    row_rms, constant, _, _ = classified(_softmax_op(), classes, sigma, visible)
     np.testing.assert_allclose(row_rms[visible.sum(axis=1) > 1], sigma * (1 - rho) ** 0.5, rtol=1e-12)
     centred = dataclasses.replace(build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant),
                                   classes=classes)
@@ -215,6 +215,39 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, tests)[off])
 
 
+# name: (keys, key RMS, constant keys, sink, key scales over the RMS, shared-part RMS): keys of two
+# score scales; keys sharing a part of this RMS beside a zero key; the same beside a sink logit
+CORRELATED_ROWS = {
+    "two_scales": (4, 1.0, np.zeros(4, dtype=bool), None, [1.0, 1.0, 0.5, 0.5], None),
+    "shared_part_zero_key": (4, 0.8, np.arange(4) == 3, None, None, 0.6),
+    "shared_part_sink": (3, 0.8, np.zeros(3, dtype=bool), 0.0, None, 0.6),
+}
+
+
+@pytest.mark.parametrize("name", CORRELATED_ROWS)
+def test_the_row_law_with_keys_of_several_scales_or_a_shared_part_matches_the_executed_weights(name):
+    """E[p_a p_b] of one softmax row read through `row_law`'s certified enclosures (keys of two score scales, or Gaussian
+    keys sharing a score part beside constant mass: scores a + w_i against a zero key or a sink) against the executed
+    softmax weights, every entry within the sample mean's band."""
+    keys, rms, constant, sink, scale, common = CORRELATED_ROWS[name]
+    law = row_law(np.ones((1, keys), dtype=bool), rms, 2, constant, sink, scale, None if common is None else [common])
+    predicted = np.array(law.expect((("t", "ab"),), [], "ab"), dtype=float)
+    gen = torch.Generator().manual_seed(5)
+    own = np.ones(keys) if scale is None else np.array(scale)
+    spread = rms * torch.tensor(own) * torch.randn(SAMPLES, keys, generator=gen, dtype=torch.float64)
+    if common is not None:
+        spread = spread + common * torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
+    scores = spread.masked_fill(torch.tensor(constant), 0.0)
+    if sink is None:
+        p = softmax(scores[:, None, :, None], "none").squeeze(-1).squeeze(1)
+    else:
+        p = sink_softmax(scores[:, None, :], torch.tensor(sink, dtype=torch.float64)).squeeze(1)
+    products = (p[:, :, None] * p[:, None, :]).numpy()
+    rtol = np.array([[bands.mean_rel(products[:, a, b], products[:, a, b].mean(), keys * keys) for b in range(keys)]
+                     for a in range(keys)])
+    _within(predicted, products.mean(0), rtol + _rounding(SAMPLES, keys))
+
+
 def test_a_sink_is_a_dropped_constant_slot():
     """`weight_moments` with a sink logit reads the same moment tables (a constant slot of logit c whose weight is
     dropped): E Sum p^2 and the overlaps of the visible weights against the executed sink softmax."""
@@ -234,8 +267,7 @@ def test_contract_classifies_operand_positions_by_their_variance():
     """A zero key is a constant key, a zero query a row of score RMS 0; the predicted score RMS averages over every position
     pair, so a row's Gaussian keys sit at sqrt(query share x the nonzero keys' share) of it (here sqrt(4/3 x 5/4), the zero
     query's 0). Equal variances of independent keys note nothing, correlated ones their covariance (one law: their
-    key-centred part is `classified`'s); unequal nonzero key variances are one law for the independent rows but reject
-    where the softmax law reads them."""
+    key-centred part is `classified`'s); unequal nonzero key variances give each position its own scale."""
     from tensor_engine.primitives.base import UnsupportedFirstStepError
     from tensor_engine.primitives.contract import _score_classes
 
@@ -246,34 +278,47 @@ def test_contract_classifies_operand_positions_by_their_variance():
     correlated = 0.7 * np.eye(5) + 0.3
     shared = _score_classes(np.ones(4), correlated)
     assert shared.one_law and shared.keys is correlated
-    unequal = _score_classes(np.ones(4), np.diag([0.5, 1.5, 1.25, 1.25, 0.5]))
+    variances = np.array([0.5, 1.5, 1.25, 1.25, 0.5])
+    unequal = _score_classes(np.ones(4), np.diag(variances))
     assert unequal.one_law
-    with pytest.raises(UnsupportedFirstStepError, match=r"heterogeneous nonzero per-position variances of the keys "
-                                                        r"\(\[0\.5, 1\.5, 1\.25, 1\.25, 0\.5\] of their mean\): per-key "
-                                                        "score scales are not exchangeable"):
-        classified(_softmax_op(), unequal, 1.0, np.ones((4, 5), dtype=bool))
+    scales = classified(_softmax_op(), unequal, 1.0, np.ones((4, 5), dtype=bool))[2]
+    np.testing.assert_allclose(scales, np.sqrt(variances / variances.mean()), rtol=1e-12)
 
 
-def test_zero_keys_with_correlated_keys_reject():
-    """Against a zero key's score 0 the correlated keys' common score part does not cancel (scores relative to it:
-    i.i.d. centred parts plus a random common offset), which the two-class law has no class for: `classified` rejects a
-    row that sees zero keys and two correlated nonzero keys, but not a row with one nonzero key, a zero query's row or
-    correlated keys without zero keys; end to end, a random key bias with an appended zero slot rejects."""
-    from tensor_engine import ADAM
+def test_unequal_variances_that_are_correlated_reject():
+    """Heterogeneous nonzero key variances with correlated keys have no common shared part."""
     from tensor_engine.primitives.base import UnsupportedFirstStepError
-    from tests.step_constants_cases import ATTENTION_BASE, predict
+
+    keys = np.diag([1.0, 2.0, 1.0, 1.0])
+    keys[0, 1] = keys[1, 0] = 0.3
+    classes = ScoreClasses(np.ones(4), np.zeros(4, dtype=bool), keys)
+    with pytest.raises(UnsupportedFirstStepError, match=r"unequal per-position variances .* and correlated"):
+        classified(_softmax_op(), classes, 1.0, np.ones((4, 4), dtype=bool))
+
+
+def test_a_shared_part_against_zero_keys_is_a_gaussian_of_its_own():
+    """Against a zero key's score 0 the correlated keys' common score part does not cancel: `classified` hands it to the
+    row law as its own RMS sigma sqrt(rho) beside the keys' sigma sqrt(1 - rho), for equicorrelated keys; a row with one
+    nonzero key, a zero query's row, and correlated keys without constant mass have none. Non-equicorrelated or
+    anticorrelated nonzero keys reject with their pairwise correlations."""
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
 
     op, constant = _softmax_op(), np.arange(5) == 4
     keys = np.where(np.outer(~constant, ~constant), 0.4 + 0.6 * np.eye(5), 0.0)
     visible = np.c_[Visibility("causal").mask(4, 4), np.ones(4, dtype=bool)]
-    one_key = ScoreClasses(np.r_[1.0, np.zeros(3)], constant, keys)        # only row 0 (one nonzero key) has scores
-    assert classified(op, one_key, 2.0, visible)[0][0] == pytest.approx(2.0, rel=1e-12)
+    rms, _, _, common = classified(op, ScoreClasses(np.ones(4), constant, keys), 2.0, visible)
+    np.testing.assert_allclose(rms[1:], 2.0 * 0.6 ** 0.5, rtol=1e-12)
+    np.testing.assert_allclose(common[1:], 2.0 * 0.4 ** 0.5, rtol=1e-12)
+    assert common[0] == 0.0
     unslotted = ScoreClasses(np.ones(4), np.zeros(5, dtype=bool), 0.4 + 0.6 * np.eye(5))
-    np.testing.assert_allclose(classified(op, unslotted, 2.0, visible)[0], 2.0 * 0.6 ** 0.5, rtol=1e-12)
-    with pytest.raises(UnsupportedFirstStepError, match=r"query row 1 sees zero keys and correlated nonzero keys"):
-        classified(op, ScoreClasses(np.ones(4), constant, keys), 2.0, visible)
-    with pytest.raises(UnsupportedFirstStepError, match=r"sees zero keys and correlated nonzero keys"):
-        predict(_attention_graph(mask="none", zero_slot=True, key_bias=True), ADAM, ATTENTION_BASE, {}, 4, 4)
+    assert not classified(op, unslotted, 2.0, visible)[3].any()
+    bent = keys.copy()
+    bent[0, 1] = bent[1, 0] = 0.1
+    with pytest.raises(UnsupportedFirstStepError, match=r"query row 2 sees nonzero keys that are not equicorrelated"):
+        classified(op, ScoreClasses(np.ones(4), constant, bent), 2.0, visible)
+    with pytest.raises(UnsupportedFirstStepError, match=r"query row 1 sees anticorrelated nonzero keys"):
+        classified(op, ScoreClasses(np.ones(4), constant, np.where(np.outer(~constant, ~constant),
+                                                                   -0.3 + 1.3 * np.eye(5), 0.0)), 2.0, visible)
 
 
 def test_independent_rows_take_unequal_key_variances():

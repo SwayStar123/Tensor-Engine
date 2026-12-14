@@ -214,11 +214,10 @@ class SinkSoftmax(Primitive):
         from ..step_constants import Column, GradientLaw, Stat, StepRule, population_gradient
         from ..claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
         if not op.param.zero_init:
-            raise UnsupportedFirstStepError(op.kind, op, "a drawn sink logit enters every row's normaliser at its own "
-                                                         "value per head; the row law reads one sink logit, 0")
-        classes = xs[0].score_classes
-        if classes is not None and _correlated(classes.keys):
-            raise UnsupportedFirstStepError(op.kind, op, CORRELATED_KEYS)
+            raise UnsupportedFirstStepError(op.kind, op, "a drawn sink logit is shared by every row of a head, so the "
+                                                         "rows' weights are dependent through it (their cross-row "
+                                                         "moments are two-fold integrals over it); the independent "
+                                                         "row law reads the sink logit 0")
         sc.state(SINK_ROWS)
         rows = softmax.first_step_rows(op, xs, sc, SINK_SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
         scores = softmax.score_backward(sc, op.inputs[0], rows)
@@ -241,7 +240,7 @@ class SinkSoftmax(Primitive):
             mean = population_gradient(g, energy, sc.ctx.multiplier(op))
             return GradientLaw(heads, (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op), u, uses, False, ones,
                                coherence=sc.coherence(op, ones, u), mean=mean)
-        return StepRule(backward, gradient=gradient, classes=classes)
+        return StepRule(backward, gradient=gradient, classes=xs[0].score_classes)
 
     def init(self, op, shape, scale, ctx):
         import torch
@@ -296,12 +295,10 @@ class SinkSoftmax(Primitive):
 SINK_ROWS = Stated(
     "sink rows",
     "first-step sink attention: `SCORE_ROWS` with a sink slot at the sink's init logit 0 in every row's normaliser, "
-    "keys and values uncorrelated across positions (checked); the sink logit's gradient -p_sink <p, dP> per use read "
-    "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
+    "keys at most equicorrelated across positions and values uncorrelated (checked); the sink logit's gradient "
+    "-p_sink <p, dP> per use read Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
     "(`sink_shrink` through `step_constants.population_gradient`: derived, its linearised softmax and isotropic "
     "Jacobian not proved; no claim), its spread over the init not read")
-CORRELATED_KEYS = ("keys correlated across positions: their common score part shifts every key against the sink logit, "
-                   "which the row law (key-centred scores) does not carry")
 
 
 def _correlated(cov: np.ndarray) -> bool:
