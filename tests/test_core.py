@@ -519,7 +519,6 @@ def test_without_the_core_a_non_norm_kind_with_a_radial_term_has_no_floor(monkey
     start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
                      "stream", depth=Mono.of(depth=1))
     normed, activated = g.norm(start, "ln"), g.act(start, "relu")
-    g.loss(g.linear(g.add(normed, activated), g.dim("out", base_size=8), "head"))
     radial = of(normed.producer).defn(normed.producer)
     core.clear_cache()
     index_maps.ask.cache_clear()
