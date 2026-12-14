@@ -223,9 +223,7 @@ _OVERLAP_CARRY = ("the overlap carries the core decides from: the protocol carri
                   "carries (test_mean_collision_is_decided_by_the_core_and_the_lean_rule_uses_it); tests/test_sequence.py::"
                   "test_overlap_carries_refuse_outside_their_exact_cases asserts each arm")
 
-_COHERENT_ENTRY = ("`rules.coherent_entry` serves the protocol's `ic` field for every entry (a linear use's, with a "
-                   "parameter); the rules reading `coherent_size` (contract, mix, feature_reduce, position_reduce) have "
-                   "none, and a name of no dim is refused before any rule runs (`solve._check_coherent_tensors`; "
+_COHERENT_ENTRY = ("a name of no dim is refused before any rule runs (`solve._check_coherent_tensors`; "
                    "tests/test_lineage.py::test_a_supplied_init_coherent_names_distinct_summed_dims)")
 
 _HIDDEN_DIAGONAL = ("the structural walk behind the `hidden_diagonal` field: the protocol carries the field, not the walk "
@@ -233,7 +231,6 @@ _HIDDEN_DIAGONAL = ("the structural walk behind the `hidden_diagonal` field: the
                     "tests/test_keymask_diagonal.py asserts each arm (an empty window, scores past an undeclared op)")
 
 UNEXERCISED_BRANCHES = {
-    ("tensor_engine/rules.py", "coherent_entry", "ifexp", "op.param", "true"): _COHERENT_ENTRY,
     ("tensor_engine/rules.py", "coherent_entry", "if", "unknown", "true"): _COHERENT_ENTRY,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part not in ("whole", "built", "clt")', "true"):
@@ -255,13 +252,10 @@ UNEXERCISED_BRANCHES = {
          "over.groups != 1 or len(set(dims)) != len(dims) or executed != over.extents", "true"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "false"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"),
-        ("softmax.py", "Softmax.overlap_carry", "ifexp", "plain_rows(op.inputs[0])", "false"))},
+        ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"))},
     ("tensor_engine/primitives/mix.py", "Mix.axis_links", "ifexp", '"copy_axis" in op.attrs', "false"):
         "the rules enter a mix's axis links only through `vocabulary.fixes_sums`, which answers false before reading "
         "them where the op records no copy axis; the solver reads a copy-free mix's (`rules.summed_links`)",
-    ("tensor_engine/primitives/keymask.py", "Keymask.own_position", "ifexp", "isinstance(count, Dim) or count >= 1",
-     "false"): _HIDDEN_DIAGONAL,
     ("tensor_engine/primitives/keymask.py", "_behind", "ifexp", "pairs is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/primitives/keymask.py", "_hiding", "if", "behind is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):

@@ -247,7 +247,8 @@ def spatial(op, ctx) -> dict:
 
 def _convolve(op, x, w, ctx):
     from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
-    return torch_ops.convolution(x, w, ctx.factor(op), **spatial(op, ctx))
+    attrs = spatial(op, ctx)
+    return torch_ops.convolution(x, w, ctx.factor(op), **attrs)
 
 
 def _matmul(op, x, w, ctx):
