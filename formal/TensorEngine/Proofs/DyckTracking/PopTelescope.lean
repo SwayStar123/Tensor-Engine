@@ -31,26 +31,26 @@ lemma emp_step {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} {g' : Row k → 
   simp only [Sample.prev]
   ring
 
-/-- Every prefix of a sample has local error at most `η` and kernel error at most `e` for the chain `g`. -/
-def PopBounded (a : C) (tt : ℕ → ℕ) (g : ∀ j, Row j → ℝ) (η e : ℕ → ℝ) : ∀ {k}, Sample U K R k → Prop
+/-- Every prefix of a sample has kernel error at most `e` for the chain `g`. -/
+def KernBounded (a : C) (tt : ℕ → ℕ) (g : ∀ j, Row j → ℝ) (e : ℕ → ℝ) : ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
-  | k+1, x => |localErr a (tt k) x (g (k+1))| ≤ η k ∧ |StepErr a (tt k) x.prev (g (k+1))| ≤ e k ∧
-      PopBounded a tt g η e x.prev
+  | k+1, x => |StepErr a (tt k) x.prev (g (k+1))| ≤ e k ∧ KernBounded a tt g e x.prev
 
 /-- The average of the terminal test of the population kernel chain is its population up to the sum of the local and
-kernel errors of the prefixes. -/
-theorem telescope_pop (h : Admissible U K) {tt : ℕ → ℕ} {g : ∀ j, Row j → ℝ} {η e : ℕ → ℝ}
+kernel errors of the prefixes, the chain `g` being the parameter `z` of a jet chain `G`. -/
+theorem telescope_pop (h : Admissible U K) {p : ℕ} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} {g : ∀ j, Row j → ℝ}
+    {η e : ℕ → ℝ} {z : Param p} (hz : inside z) (hG : ∀ j ≤ K, ∀ u, G j u (base p) z = g j u)
     (hm : ∀ j ≤ K, Measurable (g j)) (hp : ∀ j ≤ K, PolyBounded (g j)) :
-    ∀ {k}, k ≤ K → ∀ x : Sample U K R k, (∀ j < K, g j = Qn U x.i.val j (g (j+1))) → PopBounded a tt g η e x →
-      |emp x a (g k) - pop x.i (g k)| ≤ ∑ j ∈ range k, (η j + e j) := by
+    ∀ {k}, k ≤ K → ∀ x : Sample U K R k, (∀ j < K, g j = Qn U x.i.val j (g (j+1))) → Bounded a tt G η x →
+      KernBounded a tt g e x → |emp x a (g k) - pop x.i (g k)| ≤ ∑ j ∈ range k, (η j + e j) := by
   intro k
   induction k with
   | zero =>
-    intro _ x _ _
+    intro _ x _ _ _
     rw [emp_zero, pop_zero]
     simp
   | succ k ih =>
-    intro hk x hc hb
+    intro hk x hc hb hs
     have hkK : k < K := hk
     have hq : pop x.i (g (k+1)) = pop x.i (g k) := by
       rw [pop_Q h hkK x.i (hm _ hk) (hp _ hk), Q, ← hc k hkK]
@@ -62,8 +62,11 @@ theorem telescope_pop (h : Admissible U K) {tt : ℕ → ℕ} {g : ∀ j, Row j 
       ring
     rw [e2]
     refine (abs_add_le _ _).trans ?_
-    have h3 : |emp x.prev a (g k) - pop x.i (g k)| ≤ ∑ j ∈ range k, (η j + e j) := ih hkK.le x.prev hc hb.2.2
-    have h4 := (abs_add_le _ _).trans (add_le_add hb.1 hb.2.1)
+    have h3 : |emp x.prev a (g k) - pop x.i (g k)| ≤ ∑ j ∈ range k, (η j + e j) :=
+      ih hkK.le x.prev hc hb.2 hs.2
+    have hl := hb.1 z hz
+    rw [show (fun u => G (k+1) u (base p) z) = g (k+1) from funext (hG (k+1) hk)] at hl
+    have h4 := (abs_add_le _ _).trans (add_le_add hl hs.1)
     linarith
 
 end TensorEngine.DyckTracking
