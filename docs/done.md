@@ -2835,3 +2835,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   g C^j with polynomially bounded derivatives. An accepted `Mehler.answer` then brackets E g(X) g(Y) (`mehler`'s proved
   table names it). Premises: the M_j and He_k programs denote their quantities; each activation's program meets the
   derivative hypothesis. Uncovered: bounded_decay's M_1 (derivative kink), `softmax_mehler`'s multivariate Parseval.
+- **L2 norm first step** (2026-12-14, O35): an L2 norm derives as an RMS norm at eps/n with a 1/sqrt(n) gain
+  (`Norm._rms_form`); a clamped one (every traced `F.normalize`) reads unclamped when a closed-form chi^2 tail bound puts
+  its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
+  Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
+  certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
