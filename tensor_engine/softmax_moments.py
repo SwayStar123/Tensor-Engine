@@ -410,7 +410,15 @@ def _log_mass(c, sink):
     else:
         lo, hi = map(Fraction, arithmetic.exp(arithmetic.value(Fraction(sink))))
         lo, hi = c + lo, c + hi
-    return Fraction(arithmetic.ln(lo)[0]), Fraction(arithmetic.ln(hi)[1])
+    return _outward(arithmetic.ln(lo)[0], -1), _outward(arithmetic.ln(hi)[1], 1)
+
+
+def _outward(x, side: int) -> Fraction:
+    """``x`` as a Fraction; a Decimal beyond 2^-200 of 0 (ln 1's widening, whose exact value has 10^18 digits) rounds
+    outward to 0 or +-2^-200 on ``side``."""
+    if x.is_zero() or x.adjusted() > -60:
+        return Fraction(x)
+    return Fraction(0) if (x > 0) == (side < 0) else Fraction(side, 1 << 200)
 
 
 def _class_program(classes, c, sink, common, parts, e, ref):
