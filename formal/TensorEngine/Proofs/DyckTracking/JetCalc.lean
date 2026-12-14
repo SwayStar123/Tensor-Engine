@@ -32,11 +32,24 @@ lemma front_inj {α : Type} {a b : α} {x y : Fin p → α} (h : front a x = fro
   have h1 := congrArg Fin.tail h
   simpa [front] using ⟨h0, h1⟩
 
-/-- Bounded on the cube, for every mask. -/
-def JBd (B : ℝ) (J : Jet p) : Prop := ∀ a x, inside x → |J a x| ≤ B
+lemma front_le_front {b b' : Bool} {a a' : Mask p} (hb : b ≤ b') (ha : a ≤ a') : front b a ≤ front b' a' := by
+  intro i
+  cases i using Fin.cases
+  · simpa [front] using hb
+  · simpa [front] using ha _
 
-lemma JBd.slice {B : ℝ} {J : Jet (p+1)} (h : JBd B J) (b : Bool) {t : ℝ} (ht : t ∈ Icc (0 : ℝ) 1) :
-    JBd B (slice J b t) := fun _ _ hx => h _ _ (inside_front ht hx)
+/-- Bounded on the cube by a mask-dependent constant. -/
+def JBd (φ : Mask p → ℝ) (J : Jet p) : Prop := ∀ a x, inside x → |J a x| ≤ φ a
+
+lemma JBd.slice {φ : Mask (p+1) → ℝ} {J : Jet (p+1)} (h : JBd φ J) (b : Bool) {t : ℝ}
+    (ht : t ∈ Icc (0 : ℝ) 1) : JBd (fun a => φ (front b a)) (slice J b t) :=
+  fun _ _ hx => h _ _ (inside_front ht hx)
+
+lemma jet_ext {J K : Jet (p+1)} (h : ∀ b t, slice J b t = slice K b t) : J = K := by
+  rw [← glue_slice J, ← glue_slice K]
+  congr 1
+  funext b t
+  exact h b t
 
 /-- Joint Borel measurability of a family of jets in the family and the parameter. -/
 def JM {Ω : Type} [MeasurableSpace Ω] (J : Ω → Jet p) : Prop :=
@@ -70,33 +83,81 @@ lemma mulJ_base (f g : Jet p) (x : Param p) : mulJ f g (base p) x = f (base p) x
     rw [← front_base, this, ih]
     simp [slice, front_base]
 
-lemma mulJ_bound {B C : ℝ} {f g : Jet p} (hf : JBd B f) (hg : JBd C g) (hB : 0 ≤ B) (hC : 0 ≤ C) :
-    JBd (2 ^ p * (B * C)) (mulJ f g) := by
+lemma mulJ_bound {φ ψ : Mask p → ℝ} {f g : Jet p} (hφ : Monotone φ) (hψ : Monotone ψ) (hφ0 : ∀ a, 0 ≤ φ a)
+    (hψ0 : ∀ a, 0 ≤ ψ a) (hf : JBd φ f) (hg : JBd ψ g) : JBd (fun a => 2 ^ p * (φ a * ψ a)) (mulJ f g) := by
   induction p with
   | zero =>
     intro a x hx
-    simpa [mulJ, abs_mul] using mul_le_mul (hf a x hx) (hg a x hx) (abs_nonneg _) hB
+    simpa [mulJ, abs_mul] using mul_le_mul (hf a x hx) (hg a x hx) (abs_nonneg _) (hφ0 a)
   | succ p ih =>
     intro a x hx
     obtain ⟨b, a', rfl⟩ := exists_front a
     obtain ⟨t, x', rfl⟩ := exists_front x
     obtain ⟨ht, hx'⟩ := inside_front_iff.mp hx
-    have h00 := ih (hf.slice false ht) (hg.slice false ht) a' x' hx'
-    have h10 := ih (hf.slice true ht) (hg.slice false ht) a' x' hx'
-    have h01 := ih (hf.slice false ht) (hg.slice true ht) a' x' hx'
+    have hm (c : Bool) {χ : Mask (p+1) → ℝ} (h : Monotone χ) : Monotone fun a => χ (front c a) :=
+      fun _ _ h' => h (front_le_front le_rfl h')
+    have h0 (c : Bool) {χ : Mask (p+1) → ℝ} (h : ∀ a, 0 ≤ χ a) (a) : 0 ≤ χ (front c a) := h _
+    have hle (χ : Mask (p+1) → ℝ) (h : Monotone χ) (a) : χ (front false a) ≤ χ (front true a) :=
+      h (front_le_front (by decide) le_rfl)
+    have I (c d : Bool) := ih (hm c hφ) (hm d hψ) (h0 c hφ0) (h0 d hψ0) (hf.slice c ht) (hg.slice d ht) a' x' hx'
+    have p2 : (0 : ℝ) ≤ 2 ^ p := by positivity
     cases b
     · have := congrFun (congrFun (slice_mulJ_false f g t) a') x'
       simp only [slice] at this
       rw [this]
-      refine h00.trans ?_
+      refine (I false false).trans ?_
       rw [pow_succ]
-      nlinarith [mul_nonneg hB hC, pow_nonneg (zero_le_two : (0 : ℝ) ≤ 2) p]
+      nlinarith [mul_nonneg (hφ0 (front false a')) (hψ0 (front false a')), p2]
     · have := congrFun (congrFun (slice_mulJ_true f g t) a') x'
       simp only [slice, Pi.add_apply] at this
       rw [this]
-      refine (abs_add_le _ _).trans ((add_le_add h10 h01).trans ?_)
+      refine (abs_add_le _ _).trans ((add_le_add (I true false) (I false true)).trans ?_)
+      have h1 : φ (front true a') * ψ (front false a') ≤ φ (front true a') * ψ (front true a') :=
+        mul_le_mul_of_nonneg_left (hle ψ hψ a') (hφ0 _)
+      have h2 : φ (front false a') * ψ (front true a') ≤ φ (front true a') * ψ (front true a') :=
+        mul_le_mul_of_nonneg_right (hle φ hφ a') (hψ0 _)
       rw [pow_succ]
       nlinarith
+
+lemma mulJ_sub_left (f g h : Jet p) : mulJ (f - g) h = mulJ f h - mulJ g h := by
+  induction p with
+  | zero =>
+    funext a x
+    simp [mulJ, sub_mul]
+  | succ p ih =>
+    refine jet_ext fun b t => ?_
+    cases b
+    · simp only [slice_mulJ_false]
+      exact ih _ _ _
+    · simp only [slice_mulJ_true]
+      have e (c) : slice (f - g) c t = slice f c t - slice g c t := rfl
+      have e' (c) : slice (mulJ f h - mulJ g h) c t = slice (mulJ f h) c t - slice (mulJ g h) c t := rfl
+      rw [e', slice_mulJ_true, slice_mulJ_true, e, e, ih, ih]
+      abel
+
+lemma mulJ_sub_right (f g h : Jet p) : mulJ f (g - h) = mulJ f g - mulJ f h := by
+  induction p with
+  | zero =>
+    funext a x
+    simp [mulJ, mul_sub]
+  | succ p ih =>
+    refine jet_ext fun b t => ?_
+    cases b
+    · simp only [slice_mulJ_false]
+      exact ih _ _ _
+    · simp only [slice_mulJ_true]
+      have e (c) : slice (g - h) c t = slice g c t - slice h c t := rfl
+      have e' (c) : slice (mulJ f g - mulJ f h) c t = slice (mulJ f g) c t - slice (mulJ f h) c t := rfl
+      rw [e', slice_mulJ_true, slice_mulJ_true, e, e, ih, ih]
+      abel
+
+lemma mulJ_zero_right (f : Jet p) : mulJ f 0 = 0 := by
+  have := mulJ_sub_right f 0 0
+  simpa using this
+
+lemma mulJ_zero_left (f : Jet p) : mulJ 0 f = 0 := by
+  have := mulJ_sub_left 0 0 f
+  simpa using this
 
 /-- Absolute continuity of every section of a jet along its first axis, at every anchor. -/
 def JReg : {p : ℕ} → Jet p → Prop
@@ -132,6 +193,49 @@ lemma JReg.mulJ {f g : Jet p} (hf : JReg f) (hg : JReg g) : JReg (mulJ f g) := b
         exact ih (hf.2 _ t ht) (hg.2 _ t ht)
       · rw [slice_mulJ_true]
         exact (ih (hf.2 true t ht) (hg.2 false t ht)).add (ih (hf.2 false t ht) (hg.2 true t ht))
+
+lemma JM.toSlice {Ω : Type} [MeasurableSpace Ω] {J : Ω → Jet (p+1)} (h : JM J) (b : Bool) :
+    JM fun w : Ω × ℝ => slice (J w.1) b w.2 :=
+  fun a => (h (front b a)).comp (measurable_fst.comp measurable_fst |>.prodMk
+    (measurable_front (measurable_snd.comp measurable_fst) measurable_snd))
+
+lemma JM.of_slice {Ω : Type} [MeasurableSpace Ω] {J : Ω → Jet (p+1)}
+    (h : ∀ b, JM fun w : Ω × ℝ => slice (J w.1) b w.2) : JM J := by
+  intro a
+  obtain ⟨b, a', rfl⟩ := exists_front a
+  have := (h b a').comp (((measurable_fst).prodMk ((measurable_pi_apply 0).comp measurable_snd)).prodMk
+    (measurable_pi_iff.mpr fun j => (measurable_pi_apply j.succ).comp measurable_snd) :
+      Measurable fun z : Ω × Param (p+1) => ((z.1, z.2 0), Fin.tail z.2))
+  convert this using 1
+  funext z
+  simp only [Function.comp, slice]
+  rw [show front (z.2 0) (Fin.tail z.2) = z.2 from Fin.cons_self_tail _]
+
+lemma JM.add {Ω : Type} [MeasurableSpace Ω] {f g : Ω → Jet p} (hf : JM f) (hg : JM g) :
+    JM fun w => f w + g w :=
+  fun a => (hf a).add (hg a)
+
+lemma JM.sub {Ω : Type} [MeasurableSpace Ω] {f g : Ω → Jet p} (hf : JM f) (hg : JM g) :
+    JM fun w => f w - g w :=
+  fun a => (hf a).sub (hg a)
+
+lemma JM.mulJ {Ω : Type} [MeasurableSpace Ω] {f g : Ω → Jet p} (hf : JM f) (hg : JM g) :
+    JM fun w => mulJ (f w) (g w) := by
+  induction p generalizing Ω with
+  | zero => exact fun a => (hf a).mul (hg a)
+  | succ p ih =>
+    refine JM.of_slice fun b => ?_
+    cases b
+    · simp only [slice_mulJ_false]
+      exact ih (JM.toSlice hf false) (JM.toSlice hg false)
+    · simp only [slice_mulJ_true]
+      exact (ih (JM.toSlice hf true) (JM.toSlice hg false)).add (ih (JM.toSlice hf false) (JM.toSlice hg true))
+
+lemma JReg.sub {f g : Jet p} (hf : JReg f) (hg : JReg g) : JReg (f - g) := by
+  induction p with
+  | zero => trivial
+  | succ p ih =>
+    exact ⟨fun x hx => (hf.1 x hx).sub (hg.1 x hx), fun b t ht => ih (hf.2 b t ht) (hg.2 b t ht)⟩
 
 end Product
 

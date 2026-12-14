@@ -66,16 +66,27 @@ lemma AbsolutelyContinuousOnInterval.prodMk {a b : ℝ} {m q : ℝ → ℝ}
         linarith
 
 /-- A C¹ function of two absolutely continuous coordinates, staying in a compact convex set inside its domain. -/
-lemma acPair.comp2 {Φ : ℝ × ℝ → ℝ} {O K : Set (ℝ × ℝ)} {m m' q q' : ℝ → ℝ} (hO : IsOpen O)
-    (hΦ : ContDiffOn ℝ 1 Φ O) (hK : IsCompact K) (hc : Convex ℝ K) (hKO : K ⊆ O)
-    (hr : ∀ t ∈ Icc (0 : ℝ) 1, (m t, q t) ∈ K) (hm : acPair m m') (hq : acPair q q') :
-    acPair (fun t => Φ (m t, q t)) (fun t => fderiv ℝ Φ (m t, q t) (m' t, q' t)) := by
+lemma acPair.comp2 {Φ Φ₁ Φ₂ : ℝ × ℝ → ℝ} {O K : Set (ℝ × ℝ)} {m m' q q' : ℝ → ℝ} (hO : IsOpen O)
+    (hΦ : ContDiffOn ℝ 1 Φ O) (h1 : ∀ z ∈ O, HasDerivAt (fun a => Φ (a, z.2)) (Φ₁ z) z.1)
+    (h2 : ∀ z ∈ O, HasDerivAt (fun b => Φ (z.1, b)) (Φ₂ z) z.2) (hK : IsCompact K) (hc : Convex ℝ K)
+    (hKO : K ⊆ O) (hr : ∀ t ∈ Icc (0 : ℝ) 1, (m t, q t) ∈ K) (hm : acPair m m') (hq : acPair q q') :
+    acPair (fun t => Φ (m t, q t)) (fun t => Φ₁ (m t, q t) * m' t + Φ₂ (m t, q t) * q' t) := by
   obtain ⟨L, hL⟩ := (hΦ.mono hKO).exists_lipschitzOnWith one_ne_zero hc hK
   refine acPair.of_hasDerivAt (hL.comp_absolutelyContinuousOnInterval (g := fun t => (m t, q t))
     (fun t ht => hr t (by rwa [uIcc_of_le zero_le_one] at ht)) (AbsolutelyContinuousOnInterval.prodMk hm.1 hq.1)) ?_
-  filter_upwards [hm.hasDerivAt, hq.hasDerivAt, ae_restrict_mem measurableSet_Ioc] with t h1 h2 h3
-  have hd := ((hΦ.differentiableOn one_ne_zero).differentiableAt (hO.mem_nhds (hKO (hr t (Ioc_subset_Icc_self h3)))))
-  exact hd.hasFDerivAt.comp_hasDerivAt t (h1.prodMk h2)
+  filter_upwards [hm.hasDerivAt, hq.hasDerivAt, ae_restrict_mem measurableSet_Ioc] with t ht1 ht2 ht3
+  have hzO := hKO (hr t (Ioc_subset_Icc_self ht3))
+  have hd := ((hΦ.differentiableOn one_ne_zero).differentiableAt (hO.mem_nhds hzO)).hasFDerivAt
+  have e1 : HasDerivAt (fun a => Φ (a, q t)) (fderiv ℝ Φ (m t, q t) (1, 0)) (m t) :=
+    hd.comp_hasDerivAt (m t) ((hasDerivAt_id (m t)).prodMk (hasDerivAt_const (m t) (q t)))
+  have e2 : HasDerivAt (fun b => Φ (m t, b)) (fderiv ℝ Φ (m t, q t) (0, 1)) (q t) :=
+    hd.comp_hasDerivAt (q t) ((hasDerivAt_const (q t) (m t)).prodMk (hasDerivAt_id (q t)))
+  have e3 : (m' t, q' t) = m' t • ((1 : ℝ), (0 : ℝ)) + q' t • ((0 : ℝ), (1 : ℝ)) := by
+    ext <;> simp
+  have hc : HasDerivAt (fun t => Φ (m t, q t)) (fderiv ℝ Φ (m t, q t) (m' t, q' t)) t :=
+    hd.comp_hasDerivAt t (ht1.prodMk ht2)
+  rwa [e3, map_add, map_smul, map_smul, e1.unique (h1 _ hzO), e2.unique (h2 _ hzO), smul_eq_mul, smul_eq_mul,
+    mul_comm (m' t), mul_comm (q' t)] at hc
 
 /-- A function with an integrable derivative on the interval is absolutely continuous with that derivative. -/
 lemma primitive.acPair {f g : ℝ → ℝ} (h : primitive f g) : acPair f g := by
