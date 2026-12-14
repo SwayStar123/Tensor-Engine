@@ -1,5 +1,4 @@
 /- A test reading one class has levels reading that class: zero weights off the class survive the backward chain. -/
-import TensorEngine.Proofs.DyckTracking.PBackward
 import TensorEngine.Proofs.DyckTracking.PathCompare
 import TensorEngine.Proofs.DyckTracking.Tracking
 

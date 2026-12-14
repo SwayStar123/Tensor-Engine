@@ -2,7 +2,6 @@
    earlier seeds satisfying the moment, scale and leverage conditions. -/
 import TensorEngine.Proofs.DyckTracking.CubeSup
 import TensorEngine.Proofs.DyckTracking.Telescope
-import TensorEngine.Proofs.DyckTracking.LocalEvent
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

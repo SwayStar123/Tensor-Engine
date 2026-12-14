@@ -1,6 +1,5 @@
 /- P479 H_k induction and Theorem 1 on matrix draws, both on input normalisation. -/
 import TensorEngine.Proofs.DyckTracking.Adaptive
-import TensorEngine.Proofs.DyckTracking.Support
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

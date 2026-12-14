@@ -1,5 +1,5 @@
 /- P483 §14.1: the induction record on the fitted parameters of every prefix, with relative errors ε(refocusSum + floorScale). -/
-import TensorEngine.Proofs.DyckTracking.Telescope
+import TensorEngine.Proofs.DyckTracking.Feature
 
 open Finset Real
 open scoped Classical

@@ -1,8 +1,7 @@
 /- A test independent of the parameter, read through the fitted chain: its empirical average of one class is its
    population average up to the summed local errors and the parameter distance of the sample to the cube centre. -/
-import TensorEngine.Proofs.DyckTracking.FitCube
-import TensorEngine.Proofs.DyckTracking.FitTest
 import TensorEngine.Proofs.DyckTracking.FitCross
+import TensorEngine.Proofs.DyckTracking.FitCube
 
 open MeasureTheory Finset Real
 

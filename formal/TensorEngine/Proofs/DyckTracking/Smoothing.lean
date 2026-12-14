@@ -1,6 +1,4 @@
 /- The population kernel of one step, and the smoothing error between the fitted and the population kernel of a test. -/
-import TensorEngine.Proofs.DyckTracking.Noise
-import TensorEngine.Proofs.DyckTracking.Tracking
 import TensorEngine.Proofs.DyckTracking.Avoid
 
 open MeasureTheory ProbabilityTheory Finset Filter Real

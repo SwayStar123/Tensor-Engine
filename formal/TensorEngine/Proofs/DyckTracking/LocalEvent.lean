@@ -1,7 +1,6 @@
 /- P484 (48): the local sampling event, uniform over the whole parameter cube of a parametrised test. -/
-import TensorEngine.Proofs.DyckTracking.Noise
 import TensorEngine.Proofs.DyckTracking.Fluctuation
-import TensorEngine.Proofs.DyckTracking.POsc
+import TensorEngine.Proofs.DyckTracking.Noise
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

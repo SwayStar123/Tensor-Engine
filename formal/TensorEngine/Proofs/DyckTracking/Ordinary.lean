@@ -1,6 +1,5 @@
 /- Ordinary averages: a fixed population kernel plus an unweighted smoothing error. -/
 import TensorEngine.Proofs.DyckTracking.Advance
-import TensorEngine.Proofs.DyckTracking.Skip
 import TensorEngine.Proofs.DyckTracking.Smoothing
 
 open MeasureTheory ProbabilityTheory Finset Filter Real

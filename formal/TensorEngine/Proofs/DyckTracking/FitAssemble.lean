@@ -2,7 +2,6 @@
    gate square and tagged cross moment are within `Q` of their populations, and the fitted slope and scale
    then have relative error `ε` under the smallness `ρ Q ≤ 1/2`. -/
 import TensorEngine.Proofs.DyckTracking.FitRecord
-import TensorEngine.Proofs.DyckTracking.Population
 
 open MeasureTheory Finset Real
 

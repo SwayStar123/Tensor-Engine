@@ -1,12 +1,7 @@
 /- P484 (66): the expectation of a test over the new column is its prediction, bounded by the earlier energy. -/
-import TensorEngine.Proofs.DyckTracking.Noise
-import TensorEngine.Proofs.DyckTracking.Smoothing
-import TensorEngine.Proofs.DyckTracking.Fluctuation
-import TensorEngine.Proofs.DyckTracking.LocalEvent
-import TensorEngine.Proofs.DyckTracking.Advance
-import TensorEngine.Proofs.DyckTracking.Telescope
-import TensorEngine.Proofs.DyckTracking.Skip
 import TensorEngine.Proofs.DyckTracking.CubeSup
+import TensorEngine.Proofs.DyckTracking.Smoothing
+import TensorEngine.Proofs.DyckTracking.Telescope
 
 open MeasureTheory ProbabilityTheory Matrix Finset Real
 open scoped ENNReal Classical

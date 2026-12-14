@@ -1,6 +1,5 @@
 /- A cube parameter that reproduces the fitted shift and scale of every prefix of a sample makes the chain of
    kernel steps fit the sample (the hypothesis `Fits` of the telescoping lemma). -/
-import TensorEngine.Proofs.DyckTracking.FitStep
 import TensorEngine.Proofs.DyckTracking.Telescope
 
 open MeasureTheory

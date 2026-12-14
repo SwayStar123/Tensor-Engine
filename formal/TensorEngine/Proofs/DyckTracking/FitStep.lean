@@ -1,9 +1,8 @@
 /- One fitted step: the mean is the feature times an affine cube coordinate and the std an affine cube coordinate, with
    transition weights the floor span of P484 (10). -/
 import TensorEngine.Proofs.DyckTracking.ChainLaw
-import TensorEngine.Proofs.DyckTracking.PBackward
-import TensorEngine.Proofs.DyckTracking.PathCompare
 import TensorEngine.Proofs.DyckTracking.Feature
+import TensorEngine.Proofs.DyckTracking.PathCompare
 
 open MeasureTheory Finset Real
 

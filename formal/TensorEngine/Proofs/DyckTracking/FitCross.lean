@@ -1,7 +1,7 @@
 /- A first-use coordinate times a parametrised test: the coordinate weighs only its own oscillation, so the tagged test
    is a parametrised oscillation and its cross moment moves with the parameter by the budget of the untagged weights. -/
+import TensorEngine.Proofs.DyckTracking.Affine
 import TensorEngine.Proofs.DyckTracking.FitTest
-import TensorEngine.Proofs.DyckTracking.Tracking
 
 open MeasureTheory Finset Real
 
