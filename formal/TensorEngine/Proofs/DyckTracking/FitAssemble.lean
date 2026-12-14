@@ -521,6 +521,65 @@ lemma matches_B {B' : ℕ → ℝ} {c' : ℕ → ℕ} :
     rw [← hm.1 u]
     simp only [Mn_base, withB, lc, lr, rad, hB, hc]
 
+/-- One step of the induction: the record of the prefix and the good events of the five tests give the record of the
+step, with constants fixed by the earlier steps and the smallness `ε Bsm ρ^csm ≤ 1`. -/
+theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+    (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 < D.B j) (H : Population U id D.ρ K)
+    (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hk : k < K) (dm : ℕ) :
+    ∃ (Bk Bsm : ℝ) (ck csm : ℕ) (Bg : Fin 5 → ℝ) (cg : Fin 5 → ℕ) (r : Fin 5 → ℕ → ℕ)
+      (v : Fin 5 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 5 → PosProfile C → ∀ j, Row j → Jet p),
+      0 < Bk ∧ 0 ≤ Bsm ∧ (∀ i, 0 ≤ Bg i) ∧
+      (∀ i n, ∀ j ≤ k, POsc (Bg i * D.ρ n ^ cg i) (r i j) (v i n j) (G i n j)) ∧
+      (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U k i) fun u => G i n j u a' y) ∧
+      ∀ (y : Sample U K R k) (thr ε' : Fin 5 → ℕ → ℝ) (ε : ℝ), 0 ≤ ε → ε * (Bsm * D.ρ y.i.val ^ csm) ≤ 1 →
+        Record D.B D.c dm ε (D.ρ y.i.val) D.tt y → DeadFit D.tt y →
+        (∀ i, LocalGood (testClass U k i) D.tt (G i y.i.val) (thr i) (ε' i) y) → (∀ i j, 0 ≤ thr i j + ε' i j) →
+        (∀ i, i ≠ 4 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
+        U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 4 j + ε' 4 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →
+        (pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0) →
+        (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
+        StepRecord Bk ck dm ε (D.ρ y.i.val) (D.tt k) y := by
+  set Dd : ℝ := 1 + ∑ j ∈ range k, D.B j with hDd
+  set cd : ℕ := 1 + ∑ j ∈ range k, D.c j with hcd
+  have hDd1 : 1 ≤ Dd := by
+    have := sum_nonneg fun j (_ : j ∈ range k) => (hB j).le
+    linarith
+  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) h htt h1 hρ (fun j => (hB j).le) H hk dm
+    (D.κ 0) (zero_le_one.trans hDd1) cd
+  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ dm hBt ct
+  refine ⟨Bk, 2 * Bt + 2 * Dd, ck, ct + cd + 1, Bg, cg, r, v, G, hBk, by linarith, hBg, hP, hR,
+    fun y thr ε' ε hε hsm hrec hdf hgood hη hS hSc hd1 hd2 => ?_⟩
+  have hρ1 := h1 y.i.val
+  have hρ0 : 0 < D.ρ y.i.val := zero_lt_one.trans_le hρ1
+  have hsm' : ε * (2 * Bt * D.ρ y.i.val ^ (ct + 1)) ≤ 1 := by
+    refine le_trans (mul_le_mul_of_nonneg_left ?_ hε) hsm
+    have := pow_le_pow_right₀ hρ1 (show ct + 1 ≤ ct + cd + 1 by omega)
+    nlinarith [mul_nonneg hBt (sub_nonneg.mpr this), mul_nonneg (zero_le_one.trans hDd1) (sub_nonneg.mpr this),
+      pow_nonneg hρ0.le (ct + 1), pow_nonneg hρ0.le (ct + cd + 1)]
+  have hρcd : 1 ≤ D.ρ y.i.val ^ cd := one_le_pow₀ hρ1
+  have hDρ : 1 ≤ Dd * D.ρ y.i.val ^ cd := one_le_mul_of_one_le_of_one_le hDd1 hρcd
+  have hd0 : 0 ≤ ε * (Dd * D.ρ y.i.val ^ cd) := by positivity
+  have hdle : ε * (Dd * D.ρ y.i.val ^ cd) ≤ 1 / 2 := by
+    have := mul_le_mul_of_nonneg_left (mono_pow hρ1 (a := cd) (c := ct + cd + 1) (b := 2 * Dd) (B := 2 * Bt + 2 * Dd)
+      (by linarith) (by linarith) (by omega)) hε
+    nlinarith
+  have hdl : ε / 2 ≤ ε * (Dd * D.ρ y.i.val ^ cd) := by nlinarith
+  have hd2' : ∀ j < k, D.B j * D.ρ y.i.val ^ D.c j * ε * D.ρ y.i.val ≤ ε * (Dd * D.ρ y.i.val ^ cd) := by
+    intro j hj
+    have hBj : D.B j ≤ Dd := by
+      have := single_le_sum (f := D.B) (fun i _ => (hB i).le) (mem_range.mpr hj)
+      linarith
+    have hcj : D.c j + 1 ≤ cd := by
+      have := single_le_sum (f := D.c) (fun i _ => Nat.zero_le _) (mem_range.mpr hj)
+      omega
+    calc D.B j * D.ρ y.i.val ^ D.c j * ε * D.ρ y.i.val = ε * (D.B j * D.ρ y.i.val ^ (D.c j + 1)) := by ring
+      _ ≤ ε * (Dd * D.ρ y.i.val ^ cd) := mul_le_mul_of_nonneg_left (mono_pow hρ1 (hB j).le hBj hcj) hε
+  obtain ⟨z, hin, hz, hm⟩ := D.exists_param h hB y.i.val hρ1 (hρ _) hκ hκ' hκκ' hε hdl hdle y rfl hk.le hd2' hrec hdf
+  have TC := T y thr ε' ε _ z hε hd0 le_rfl hin hz hm hgood hη hS hSc hd1 hd2
+  have e : D.ρ y.i.val * (ε * (Bt * D.ρ y.i.val ^ ct)) * 2 = ε * (2 * Bt * D.ρ y.i.val ^ (ct + 1)) := by ring
+  exact Hs y ε hε (by linarith) TC
+
 end FitData
 
 end TensorEngine.DyckTracking
