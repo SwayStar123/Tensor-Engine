@@ -113,7 +113,7 @@ structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : 
   rho : 1 ≤ E.ρ i.val ∧ size U K i.val ≤ E.ρ i.val
   lev : ∀ k, k < K → E.B k * E.ρ i.val ^ E.c k * ε ≤ 1 / (2 * E.ρ i.val) ∧
     2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
-  gap : ∀ m (hm : m < K) a, ∀ n' < m, ∀ e : StageSeed i n', En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
+  gap : ∀ m (hm : m < K) a, ∀ n' < m, testClass U m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n', En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
     StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
       |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
         common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z)| ≤
@@ -127,7 +127,7 @@ lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε
       LocalGood (testClass U m a) E.tt ((ch.pkg m hm).G a i.val) (thr m a) (ε' m a) (⟨i, e⟩ : Sample U K R n)
   | 0, _, _, _, _, _ => trivial
   | n+1, hn, e, hc, hr, hl => ⟨fun hcl => ⟨hl.1, hc.2.2 m hm a (Nat.lt_of_succ_le hn) hcl.symm,
-      S.gap m hm a n (Nat.lt_of_succ_le hn) (initCol e) hc.2.1.1 hc.2.1.2 hr.step⟩,
+      S.gap m hm a n (Nat.lt_of_succ_le hn) hcl.symm (initCol e) hc.2.1.1 hc.2.1.2 hr.step⟩,
     localGood_of_chk S hm a n (Nat.le_of_succ_le hn) (initCol e) hc.1 hr.prev hl.2⟩
 
 /-- A good sample with a record, leverage conditions and dead steps has the record of its next step and its leverage. -/
