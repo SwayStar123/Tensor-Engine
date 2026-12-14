@@ -429,7 +429,7 @@ end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler
 
-#print axioms sound
+#print axioms TensorEngine.Core.Mehler.sound
 
 end TensorEngine.Core.Mehler
 
