@@ -348,6 +348,11 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _lost_keys(through: str):
+    g, scores, _ = _masked()
+    return softmax_pairs(g, g.act(scores, through, "a"), "none", None, None)
+
+
 def _causal_key_count(explicit: bool):
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d")
@@ -467,6 +472,8 @@ ATTENTION = {
         Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
               lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
         Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+        Plant(lambda: _lost_keys("tanh"), lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None),
+              raises=DerivationError),
     ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),

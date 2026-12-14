@@ -530,7 +530,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "the members is summed aligned, an upper bound; their cross-correlation is not "
                                "derived (its c is fitted, pending derivation)"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
-    "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
+    "per-block grown action": (
+        "conditional modelling assumption — a grown part's top singular directions need not spread over its row "
+        "blocks; read by `defn.matrix.routed_grown`, carried by the parameters upstream "
+        "(`provenance.backward_regimes`)"),
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "limiting member tail": ("conditional modelling assumption — the Chernoff and union bound on the least member's "
                              "count over the run's steps is standard over balanced exposure; delta and eta are "
