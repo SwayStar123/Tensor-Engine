@@ -3043,6 +3043,8 @@ formal/TensorEngine/Proofs/RuleCheck/GenRulesDelta.lean
 formal/TensorEngine/Proofs/RuleCheck/Graph.lean
 formal/TensorEngine/Proofs/RuleCheck/GrownBridge.lean
 formal/TensorEngine/Proofs/RuleCheck/Homogeneity.lean
+formal/TensorEngine/Proofs/RuleCheck/LangAct.lean
+formal/TensorEngine/Proofs/RuleCheck/LangReads.lean
 formal/TensorEngine/Proofs/RuleCheck/LangSound.lean
 formal/TensorEngine/Proofs/RuleCheck/Link.lean
 formal/TensorEngine/Proofs/RuleCheck/Link2.lean
