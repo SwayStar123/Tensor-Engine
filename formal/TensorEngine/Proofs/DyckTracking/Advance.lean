@@ -62,7 +62,7 @@ private lemma noise_cut (hv : Tariff I v) (hA : 0 ≤ A) (p) (he : 0 < ε) (s : 
     (fun j => conditional_moment b hA (hf j) h le_rfl _ hx)
   refine (measure_mono ?_).trans hc
   rintro z ⟨j,hj⟩
-  exact ⟨j,hj.trans_eq (congrArg abs (centered_fiber H hh (hf j).reads z))⟩
+  exact ⟨j,hj.trans_eq (congrArg abs (centered_fiber H.link H.adm H.bound hh (hf j).reads z))⟩
 
 /-- Only the common empirical shift and scale remain to be handled in the preceding prefix. -/
 theorem Step.advance (hv : Tariff I v) (hA : 0 ≤ A)

@@ -58,7 +58,7 @@ private lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ}
   have h2 := ae_of_ae_map (measurable_innovation _).aemeasurable h1
   rw [← stdPi_map_castLE _ _ (le_outerWidth x.i.val.val outC)] at h2
   filter_upwards [ae_of_ae_map (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable h2] with z h
-  exact (on_fiber H hh hr z j).trans h
+  exact (on_fiber H.link H.adm H.bound hh hr z j).trans h
 
 lemma live_avoid (H : Step U K R k t) (b : Band U K R k t) : Avoids U K R (k+1) outC := by
   intro F hm hr hz

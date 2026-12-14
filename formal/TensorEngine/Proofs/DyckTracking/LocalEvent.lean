@@ -1,0 +1,91 @@
+/- P484 (48): the local sampling event, uniform over the whole parameter cube of a parametrised test. -/
+import TensorEngine.Proofs.DyckTracking.Noise
+import TensorEngine.Proofs.DyckTracking.Fluctuation
+import TensorEngine.Proofs.DyckTracking.POsc
+
+open MeasureTheory ProbabilityTheory Finset Filter Real
+open scoped ENNReal Topology Classical
+
+noncomputable section
+
+namespace TensorEngine.DyckTracking
+
+open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix
+
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+local notation "outC" => U.skeleton.outputClass k
+local notation "γ" => gaussianReal 0 1
+
+variable {p q : ℕ} {A : ℝ} {w : Mask p → ℕ → ℝ} {F : Row (k+1) → Jet p}
+
+/-- The test jet on the fresh Gaussian of one active row, at the fitted mean and the row scale. -/
+def branch (x : Sample U K R k) (t : ℕ) (F : Row (k+1) → Jet p) (j : Fin (width x.i outC)) (y : ℝ) : Jet p :=
+  F (append (focus x j) (slopeHat x t * feature U k t (focus x j) + rowScale x t j * y))
+
+/-- The pointwise majorant of every mask of a parametrised test reading class `a`. -/
+def dom (U : Usage C M) (a : C) (A : ℝ) (q : ℕ) (u : Row k) : ℝ := A * energy U a q u
+
+lemma dom_test {r : ℕ} (hA : 0 ≤ A) : Test (k := r) U outC A q (dom (k := r) U outC A q) := by
+  refine ⟨fun u v h => ?_, ?_, fun u => ?_⟩
+  · have e : U.skeleton.mask outC u = U.skeleton.mask outC v := by
+      funext i
+      unfold VarDim.Program.mask
+      split_ifs with hi
+      exacts [h i hi, rfl]
+    simp only [dom, DyckTracking.energy, e]
+  · exact measurable_const.mul ((measurable_const.add (measurable_mask (P := U.skeleton) outC).norm).pow_const _)
+  · unfold dom DyckTracking.energy
+    rw [abs_of_nonneg (by positivity)]
+    exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+      (add_le_add le_rfl (norm_window_mask_le _ _)) _) hA
+
+lemma family_branch (x : Sample U K R k) (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y)
+    (j : Fin (width x.i outC)) :
+    Family (branch x t F j) (conditional x t (dom U outC A q) j) where
+  meas a := by
+    have h1 : Measurable fun z : ℝ × Param p => append (focus x j)
+        (slopeHat x t * feature U k t (focus x j) + rowScale x t j * z.1) :=
+      (measurable_snoc k).comp ((measurable_const (a := focus x j)).prodMk
+        ((measurable_const (a := slopeHat x t * feature U k t (focus x j))).add
+          ((measurable_const (a := rowScale x t j)).mul measurable_fst)))
+    exact (hF.meas a).comp (h1.prodMk measurable_snd)
+  ac y := (hF.reg _).along
+  bound y a z hz := by
+    have h := hF.growth (U.skeleton.mask outC (append (focus x j) (slopeHat x t * feature U k t (focus x j) +
+      rowScale x t j * y))) a z hz
+    rw [(hr a z).mask] at h
+    exact h
+
+/-- (48) at one step: the empirical step error of a parametrised test is at most `η` times the CLT floor,
+uniformly on the cube, off an event of probability `(boundedCost/η^(4s) + tailCost M/η²)/m^s`. -/
+theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
+    (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
+    {s m : ℕ} (hm : 0 < m) {η Mo : ℝ} (hη : 0 < η)
+    (hM : ∑ j, ∫ y, conditional x t (dom U outC A q) j y ^ (4*s+4) ∂γ ≤ width x.i outC * Mo) :
+    stdPi (Width x.i.val) {z | η * √((m : ℝ) / width x.i outC) ≤
+        ⨆ y : {y : Param p // inside y}, |emp (push x z) outC (fun u => F u (base p) y) -
+          predict x t (fun u => F u (base p) y)|} ≤
+      ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) + tailCost p * Mo / η^2) / m^s) := by
+  have hn : 0 < width x.i outC := x.i.val.property outC
+  have hN := le_outerWidth x.i.val.val outC
+  have hA := hF.nonneg
+  have fam := fun j => family_branch (t := t) x hF hr j
+  have H := projected_floor (P := proj x t) (project_symm _) (project_idem _) hlev hn hm
+    (G := branch x t F) (D := conditional x t (dom U outC A q)) (M := Mo)
+    fam (fun j => conditional_meas (dom_test hA).meas x t j) s
+    (fun j => conditional_lp (dom_test hA) x t j _) hM hη
+  have hset : {z | η * √((m : ℝ) / width x.i outC) ≤
+        ⨆ y : {y : Param p // inside y}, |emp (push x z) outC (fun u => F u (base p) y) -
+          predict x t (fun u => F u (base p) y)|} =
+      (fun z i => z (Fin.castLE hN i)) ⁻¹' {e | η * √((m : ℝ) / width x.i outC) ≤
+        ⨆ y : {y : Param p // inside y}, |fieldAvg (proj x t) (branch x t F) e (base p) y|} := by
+    ext z
+    simp only [Set.mem_setOf_eq, Set.mem_preimage]
+    refine Iff.of_eq (congrArg _ (congrArg iSup (funext fun y => ?_)))
+    exact congrArg abs (centered_fiber ht ha hk hlev (hr (base p) y) z)
+  rw [hset]
+  refine (Measure.le_map_apply (measurable_pi_iff.mpr fun _ => measurable_pi_apply _).aemeasurable _).trans ?_
+  rw [stdPi_map_castLE]
+  exact H
+
+end TensorEngine.DyckTracking

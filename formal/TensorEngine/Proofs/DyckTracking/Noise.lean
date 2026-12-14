@@ -37,14 +37,13 @@ lemma focus_energy (x : Sample U K R k) (p : ℕ) :
     emp x outC (energy U outC p) = (width x.i outC : ℝ)⁻¹ * ∑ j, (1+‖focus x j‖)^p :=
   winAvg_eq (le_outerWidth _ _) _
 
-include H in
-lemma on_fiber (h : ∀ j, proj x t j j ≤ 1/2) (hr : Reads U outC f)
-    (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
+lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+    (hr : Reads U outC f) (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
     f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) =
       conditional x t f j ((projStd (proj x t) *ᵥ trim (le_outerWidth _ _) z) j) := by
-  erw [active_link H.link H.adm H.bound x z j]
+  erw [active_link ht ha hk x z j]
   unfold conditional focus rowScale
-  rw [H.link.read.mask,projStd_row_scale ((h j).trans_lt (by norm_num)),mul_assoc]
+  rw [ht.read.mask,projStd_row_scale ((h j).trans_lt (by norm_num)),mul_assoc]
   apply hr
   intro l
   cases l using Fin.lastCases with
@@ -54,15 +53,14 @@ lemma on_fiber (h : ∀ j, proj x t j j ≤ 1/2) (hr : Reads U outC f)
     change U.skeleton.outputClass i = outC at hi
     simp [append,VarDim.Program.mask,hi]
 
-include H in
-lemma centered_fiber (h : ∀ j, proj x t j j ≤ 1/2) (hr : Reads U outC f)
-    (z : Row (Width x.i.val)) :
+lemma centered_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+    (hr : Reads U outC f) (z : Row (Width x.i.val)) :
     emp (push x z) outC f - predict x t f =
       deviation (proj x t) (conditional x t f) (trim (le_outerWidth _ _) z) := by
   unfold emp predict deviation
   erw [winAvg_eq (le_outerWidth x.i.val.val outC),sum_sub_distrib,mul_sub]
   exact congrArg (· - _) (congrArg ((width x.i outC : ℝ)⁻¹ * ·)
-    (sum_congr rfl fun j _ => on_fiber H h hr z j))
+    (sum_congr rfl fun j _ => on_fiber ht ha hk h hr z j))
 
 lemma conditional_meas (hf : Measurable f) (x : Sample U K R k) (t j) :
     Measurable (conditional x t f j) :=
