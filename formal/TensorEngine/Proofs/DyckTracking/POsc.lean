@@ -24,6 +24,16 @@ structure POsc (A : ℝ) (q : ℕ) (w : Mask p → ℕ → ℝ) (F : Row k → J
   osc : ∀ j < k, ∀ u v, apart j u v → ∀ a x, inside x →
     |F u a x - F v a x| ≤ A * w a j * (1 + ‖(u,v)‖)^q
 
+lemma POsc.relax {A' : ℝ} (h : POsc A q w F) (hA : A ≤ A') : POsc A' q w F where
+  nonneg := h.nonneg.trans hA
+  weights := h.weights
+  mono := h.mono
+  meas := h.meas
+  reg := h.reg
+  growth u a x hx := (h.growth u a x hx).trans (mul_le_mul_of_nonneg_right hA (by positivity))
+  osc j hj u v huv a x hx := (h.osc j hj u v huv a x hx).trans
+    (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hA (h.weights a j)) (by positivity))
+
 /-- One mask and one parameter of a parametrised family is an `Osc`. -/
 lemma POsc.at (h : POsc A q w F) (a : Mask p) {x : Param p} (hx : inside x) :
     Osc A q (w a) fun u => F u a x where

@@ -57,4 +57,22 @@ lemma Ctl.pow (hq : Ctl ρ q) (n : ℕ) : Ctl ρ fun i => q i ^ n := by
 
 end Closure
 
+/-- Finitely many polynomial bounds merge into one. -/
+lemma exists_uniform (h1 : ∀ i, 1 ≤ ρ i) {k : ℕ} {P : ℕ → ι → ℝ → Prop}
+    (hP : ∀ t i X X', X ≤ X' → P t i X → P t i X')
+    (h : ∀ t < k, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, P t i (B * ρ i ^ c)) :
+    ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ t < k, ∀ i, P t i (B * ρ i ^ c) := by
+  induction k with
+  | zero => exact ⟨0, 0, le_rfl, fun t ht => absurd ht (Nat.not_lt_zero t)⟩
+  | succ k ih =>
+    obtain ⟨B, c, hB, hb⟩ := ih fun t ht => h t (ht.trans (Nat.lt_succ_self k))
+    obtain ⟨B', c', hB', hb'⟩ := h k (Nat.lt_succ_self k)
+    refine ⟨B + B', c + c', add_nonneg hB hB', fun t ht i => ?_⟩
+    have hρ := zero_le_one.trans (h1 i)
+    rcases Nat.lt_succ_iff_lt_or_eq.mp ht with ht | rfl
+    · exact hP _ _ _ _ (mul_le_mul (by linarith) (pow_le_pow_right₀ (h1 i) (by omega)) (by positivity)
+        (by linarith)) (hb t ht i)
+    · exact hP _ _ _ _ (mul_le_mul (by linarith) (pow_le_pow_right₀ (h1 i) (by omega)) (by positivity)
+        (by linarith)) (hb' i)
+
 end TensorEngine.DyckTracking

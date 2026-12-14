@@ -42,6 +42,10 @@ lemma budget_nonneg (n : PosProfile C) (k t) {w : ℕ → ℝ} (hw : ∀ i, 0 �
     0 ≤ budget U n k t w :=
   sum_nonneg fun i _ => mul_nonneg (path_nonneg _ _ _ _) (hw i)
 
+lemma budget_mono (n : PosProfile C) (k t) {w w' : ℕ → ℝ} (h : ∀ j, w j ≤ w' j) :
+    budget U n k t w ≤ budget U n k t w' :=
+  sum_le_sum fun j _ => mul_le_mul_of_nonneg_left (h j) (path_nonneg _ _ _ _)
+
 lemma budget_step (n : PosProfile C) {t : ℕ} (ht : t < k) (w : ℕ → ℝ) :
     budget U n k t (fun j => w j + transfer U n k j * w k) = budget U n (k+1) t w := by
   have he : ∑ j ∈ range k, U.pathWeight n t j * transfer U n k j = U.pathWeight n t k := by
@@ -66,6 +70,11 @@ lemma budget_last (n : PosProfile C) (k : ℕ) {w : ℕ → ℝ} (hw : ∀ i, 0 
   refine le_add_of_nonneg_of_le (budget_nonneg U n k k hw) (le_mul_of_one_le_left (hw _) ?_)
   exact le_add_of_nonneg_right (sum_nonneg fun i _ => mul_nonneg (refocus_nonneg _ _ _ _)
     (sum_nonneg fun _ _ => path_nonneg _ _ _ _))
+
+lemma le_budget (n : PosProfile C) {k t : ℕ} (ht : t < k) {w : ℕ → ℝ} (hw : ∀ i, 0 ≤ w i) :
+    w t ≤ budget U n k t w :=
+  (budget_last U n t hw).trans (sum_le_sum_of_subset_of_nonneg (range_mono ht)
+    fun j _ _ => mul_nonneg (path_nonneg _ _ _ _) (hw j))
 
 lemma partner_unique (h : simplePrefix U K) (hk : k < K) {t : ℕ} (ht : U.Opp t k) :
     U.partners k = {t} := by
