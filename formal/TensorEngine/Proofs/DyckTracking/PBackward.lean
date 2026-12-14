@@ -120,6 +120,28 @@ theorem pchain (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd 
         rw [Function.update_of_ne (by omega : k ≠ k+1), Function.update_self, hGk]
         exact hval x hx u
 
+/-- Integrating the top coordinates of a chain level against a test of a prefix is the integral against that prefix's level. -/
+theorem chain_pair {A : ℝ} {r : ℕ → ℕ} {v : ℕ → Mask p → ℕ → ℝ} {G : ∀ j, Row j → Jet p} {i : ι} {x : Param p}
+    (hx : inside x) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
+    (hp : ∀ j ≤ k, ∀ i, IsProbabilityMeasure (Λ j i x)) (hG : ∀ j ≤ k, POsc A (r j) (v j) (G j))
+    (hrel : ∀ j < k, ∀ u, G j u (base p) x =
+      kernel (fun y => Mn j i y (base p) x) (Sd j i (base p) x) (fun z => G (j+1) z (base p) x) u)
+    {ψ : Row m → ℝ} (hψ : Measurable ψ) (hb : PolyBounded ψ) :
+    ∀ j (hmj : m ≤ j), j ≤ k → ∫ u, ψ (GenX.restrRow hmj u) * G j u (base p) x ∂Λ j i x =
+      ∫ u, ψ u * G m u (base p) x ∂Λ m i x := by
+  intro j hmj
+  induction j, hmj using Nat.le_induction with
+  | base => exact fun _ => rfl
+  | succ j hmj ih =>
+    intro hjk
+    obtain ⟨d, V, l, S, hV, hS, hl, _, H⟩ := hs j hjk
+    have : ∀ i, IsProbabilityMeasure (Λ j i x) := hp j (Nat.le_of_succ_le hjk)
+    have hf : Measurable fun z => G (j+1) z (base p) x :=
+      ((hG (j+1) hjk).meas _).comp (measurable_id.prodMk measurable_const)
+    rw [pull_prefix (H.at hx) i hmj hf ⟨_, _, fun u => (hG (j+1) hjk).growth u _ x hx⟩ hψ hb]
+    simp only [← hrel j hjk]
+    exact ih (Nat.le_of_succ_le hjk)
+
 theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x)) : PBackward ρ bw Λ k m hm := by
   intro q
@@ -127,19 +149,6 @@ theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep
   refine ⟨B, c, r m, hB, fun i A w F hF => ?_⟩
   obtain ⟨G, v, hGk, hG, hv, hrel⟩ := hq i A w F hF
   refine ⟨G m, v m, hG m hm, fun a t ht => hv m hm a t ht, fun x hx ψ hψ hb => ?_⟩
-  have key : ∀ j (hmj : m ≤ j), j ≤ k → ∫ u, ψ (GenX.restrRow hmj u) * G j u (base p) x ∂Λ j i x =
-      ∫ u, ψ u * G m u (base p) x ∂Λ m i x := by
-    intro j hmj
-    induction j, hmj using Nat.le_induction with
-    | base => exact fun _ => rfl
-    | succ j hmj ih =>
-      intro hjk
-      obtain ⟨d, V, l, S, hV, hS, hl, _, H⟩ := hs j hjk
-      have : ∀ i, IsProbabilityMeasure (Λ j i x) := fun i => hp j (Nat.le_of_succ_le hjk) i x hx
-      have hf : Measurable fun z => G (j+1) z (base p) x := ((hG (j+1) hjk).meas _).comp (measurable_id.prodMk measurable_const)
-      rw [pull_prefix (H.at hx) i hmj hf ⟨_, _, fun u => (hG (j+1) hjk).growth u _ x hx⟩ hψ hb]
-      simp only [← hrel x hx j hjk]
-      exact ih (Nat.le_of_succ_le hjk)
   rw [← hGk]
-  exact key k hm le_rfl
+  exact chain_pair hx hs (fun j hj i' => hp j hj i' x hx) hG (hrel x hx) hψ hb k hm le_rfl
 end TensorEngine.DyckTracking
