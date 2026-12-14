@@ -543,6 +543,9 @@ class LimitModel:
         grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
         if of(op).applies_matrix(op) and grows_out and grows_in and (not group_grows or stacked):
+            if init is not None and p.init_law == "const":
+                raise LimitRefusal(f"{p.name}: a growing matrix of a traced constant init (rank one, not a Gaussian "
+                                   "matrix): its limit is not modelled")
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
                 _, base_in, growing = self.layout.space(p.in_dims)
