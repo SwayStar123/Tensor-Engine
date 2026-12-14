@@ -101,7 +101,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
     premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
     `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
-    the Mehler tail bound is a certified core op (`Mehler.sound`); Mehler's formula and Parseval stay cited premises.
+    the Mehler tail bound is a certified core op (`Mehler.sound`); the Mehler status is in (h) below.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
@@ -194,7 +194,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
     chi^2 log-coordinate identities uncredited, sinkhorn, key_share, lag_enclosure. The Mehler tail bound is a certified
-    core op (`Mehler.sound`); Mehler's formula and Parseval stay cited premises of its callers.
+    core op (`Mehler.sound`); the Mehler status is in (h) below.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
@@ -392,11 +392,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
     conditional expectation given the common draw is derived. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
-    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the
-    Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
-    (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
-    degree 20 is the core's limit).
+    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); univariate Mehler /
+    Parseval / Stein proved (`correlation_mem_enclosure`); premises: the M_j and He_k programs denote their
+    quantities, each activation's program is C^j with polynomially bounded derivatives; cited: bounded_decay's M_1
+    (derivative kink) and the softmax rows' multivariate Mehler / Parseval; `act_corr` refuses where
+    `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the Mehler tails read the Parseval totals
+    M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid (r = 2) certify their derivative maps at
+    rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide: degree 20 is the core's limit).
     (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
     negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
     (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments: 1.32x high at V = 64, K = 8

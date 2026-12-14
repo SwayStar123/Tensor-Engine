@@ -2828,3 +2828,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
   on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
   Parseval stay the callers' cited premises. Enclosures equal or tighter (lambda 30, rho = 1 - 1e-6: 1.5e-6 -> 1e-13).
+- **Mehler / Parseval / Stein proved for activations** (2026-12-14): `HermiteGauss.correlation_mem_enclosure`
+  (`Proofs/Core/{HermiteGauss,HermiteDensity,MehlerFormula,HermiteDeriv,MehlerFits}.lean`): Hermite orthogonality,
+  the Ornstein-Uhlenbeck diagonal action, polynomial density in L2(gamma), Parseval, Mehler's formula and
+  c_k(g^(j)) = c_(k+j)(g). For g in L2 the coefficients, M_0 and the Mehler sum are proved; the totals M_j, j >= 1, need
+  g C^j with polynomially bounded derivatives. An accepted `Mehler.answer` then brackets E g(X) g(Y) (`mehler`'s proved
+  table names it). Premises: the M_j and He_k programs denote their quantities; each activation's program meets the
+  derivative hypothesis. Uncovered: bounded_decay's M_1 (derivative kink), `softmax_mehler`'s multivariate Parseval.

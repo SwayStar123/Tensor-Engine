@@ -6,7 +6,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
-import TensorEngine.Proofs.Core.Mehler
+import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -429,6 +429,12 @@ namespace TensorEngine.Core.Mehler
 #print axioms sound
 
 end TensorEngine.Core.Mehler
+
+namespace TensorEngine.Core.HermiteGauss
+
+#print axioms correlation_mem_enclosure
+
+end TensorEngine.Core.HermiteGauss
 
 namespace TensorEngine.Core.Moment
 
