@@ -109,6 +109,89 @@ theorem measurableSet_local_bad (h : Admissible U K) (hk : k < K) (hF : POsc A q
   · exact continuous_abs.comp_continuousOn
       ((emp_continuousOn hF (push x z) outC).sub (predict_continuousOn hF hr x t))
 
+section Joint
+
+variable (h : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R)
+include h hk ht
+
+lemma measurable_rows (j : Fin (Width i.val)) : Measurable fun e : StageSeed i k => rows (⟨i, e⟩ : Sample U K R k) j :=
+  (measurable_pi_apply j).comp (rows_meas h hk.le i)
+
+lemma measurable_feature : Measurable (feature U k t) := by
+  obtain ⟨V, d, _, ho⟩ := ht.feature_osc h hk
+  exact ho.meas
+
+lemma measurable_slopeHat : Measurable fun e : StageSeed i k => slopeHat (⟨i, e⟩ : Sample U K R k) t := by
+  obtain ⟨A, p, _, hg⟩ := h.gate_osc hk
+  have hf := measurable_feature h hk ht
+  unfold slopeHat empiricalD
+  have h1 := emp_meas h hk.le i (U.skeleton.inputClass k) (f := tag t (gate U k)) ((measurable_eg k t).mul hg.meas)
+  have h2 := emp_meas h hk.le i (U.skeleton.outputClass k) (f := fun u => feature U k t u ^ 2) (hf.pow_const 2)
+  exact (h1.const_mul (U.edgeRatio k i.val)).div h2
+
+lemma measurable_scaleHat : Measurable fun e : StageSeed i k => scaleHat (⟨i, e⟩ : Sample U K R k) := by
+  obtain ⟨A, p, _, hg⟩ := h.gate_osc hk
+  unfold scaleHat
+  exact (emp_meas h hk.le i _ (hg.meas.pow_const 2)).sqrt
+
+lemma measurable_projDiag (j : Fin (width i outC)) :
+    Measurable fun e : StageSeed i k => proj (⟨i, e⟩ : Sample U K R k) t j j := by
+  have hf := measurable_feature h hk ht
+  have hg (a : Fin (Width i.val)) : Measurable fun e : StageSeed i k =>
+      feature U k t (rows (⟨i, e⟩ : Sample U K R k) a) := hf.comp (measurable_rows h hk ht i a)
+  unfold proj project trim
+  simp only [Matrix.of_apply]
+  have hj := hg (Fin.castLE (le_outerWidth _ _) j)
+  exact (hj.mul hj).div (Finset.measurable_sum Finset.univ fun a _ => (hg (Fin.castLE (le_outerWidth _ _) a)).pow_const 2)
+
+lemma measurable_rowScale (j : Fin (width i outC)) :
+    Measurable fun e : StageSeed i k => rowScale (⟨i, e⟩ : Sample U K R k) t j :=
+  (measurable_scaleHat h hk ht i).mul ((measurable_const.sub (measurable_projDiag h hk ht i j)).sqrt)
+
+lemma measurable_focus (j : Fin (width i outC)) :
+    Measurable fun e : StageSeed i k => focus (⟨i, e⟩ : Sample U K R k) j :=
+  (measurable_mask (P := U.skeleton) outC).comp (measurable_rows h hk ht i (Fin.castLE (le_outerWidth _ _) j))
+
+/-- For a measurable test the fitted prediction is measurable in the earlier sample. -/
+lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
+    Measurable fun e : StageSeed i k => predict (⟨i, e⟩ : Sample U K R k) t f := by
+  have hj (j : Fin (width i outC)) : Measurable fun e : StageSeed i k =>
+      ∫ y, conditional (⟨i, e⟩ : Sample U K R k) t f j y ∂γ := by
+    refine (StronglyMeasurable.integral_prod_right' (f := fun ey : StageSeed i k × ℝ =>
+      conditional (⟨i, ey.1⟩ : Sample U K R k) t f j ey.2) ?_).measurable
+    have hfs : Measurable (Prod.fst : StageSeed i k × ℝ → StageSeed i k) := measurable_fst
+    have hfo := (measurable_focus h hk ht i j).comp hfs
+    have h1 := ((measurable_slopeHat h hk ht i).comp hfs).mul ((measurable_feature h hk ht).comp hfo)
+    have h2 := ((measurable_rowScale h hk ht i j).comp hfs).mul
+      (measurable_snd (α := StageSeed i k) (β := ℝ))
+    have hmean := h1.add h2
+    exact (hf.comp ((measurable_snoc k).comp (hfo.prodMk hmean))).stronglyMeasurable
+  unfold predict
+  exact (Finset.measurable_sum Finset.univ fun j _ => hj j).const_mul ((width i outC : ℝ)⁻¹)
+
+/-- The cube event of `local_floor` is jointly measurable in the earlier seeds and the new column. -/
+theorem measurableSet_local_bad_joint (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (thr : ℝ) :
+    MeasurableSet {ez : StageSeed i k × Row (Width i.val) | thr ≤ ⨆ y : {y : Param p // inside y},
+      |emp (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC (fun u => F u (base p) y) -
+        predict (⟨i, ez.1⟩ : Sample U K R k) t (fun u => F u (base p) y)|} := by
+  have hy (y : Param p) : Measurable fun u : Row (k+1) => F u (base p) y :=
+    (hF.meas (base p)).comp (measurable_id.prodMk measurable_const)
+  have h1 (y : Param p) : Measurable fun ez : StageSeed i k × Row (Width i.val) =>
+      emp (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC (fun u => F u (base p) y) :=
+    (emp_meas h hk i outC (hy y)).comp (measurable_snocCol _ _)
+  have h2 (y : Param p) : Measurable fun ez : StageSeed i k × Row (Width i.val) =>
+      predict (⟨i, ez.1⟩ : Sample U K R k) t (fun u => F u (base p) y) :=
+    (measurable_predict h hk ht i (hy y)).comp measurable_fst
+  have hc (ez : StageSeed i k × Row (Width i.val)) : ContinuousOn (fun y : Param p =>
+      |emp (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC (fun u => F u (base p) y) -
+        predict (⟨i, ez.1⟩ : Sample U K R k) t (fun u => F u (base p) y)|) {y | inside y} :=
+    continuous_abs.comp_continuousOn
+      ((emp_continuousOn hF (push (⟨i, ez.1⟩ : Sample U K R k) ez.2) outC).sub
+        (predict_continuousOn hF hr (⟨i, ez.1⟩ : Sample U K R k) t))
+  exact measurableSet_cubeSup_le (Z := StageSeed i k × Row (Width i.val)) (fun y => ((h1 y).sub (h2 y)).abs) hc thr
+
+end Joint
+
 end Local
 
 end TensorEngine.DyckTracking
