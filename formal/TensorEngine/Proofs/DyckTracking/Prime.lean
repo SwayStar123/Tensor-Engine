@@ -69,83 +69,85 @@ lemma rate_numeric {ν ρ Cp P κ : ℝ} {cp : ℕ} (hν : 1 ≤ ν) (hρ : 1 �
       rw [hsplit]
       ring
 
-/-- P483 Theorem 1' on matrix draws, for Borel observables chosen per profile under a common polynomial envelope: for
-every positive profile with `ν ≥ 2` and `size^c₀ ≤ √ν / C₀` the average is within `ν^(-κ) size^cc` of its limit except
-on probability `K' / ν^s`, the constants `cc`, `c₀`, `C₀` depending on the program and on the envelope alone. -/
-theorem dyck_rate_uniform (h : Admissible U K) (a : C) (F : PosProfile C → Observable K)
-    (hm : ∀ n, Measurable fun u => F n (u, 0))
-    (hg : ∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ p) :
-    ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ κ : ℝ, 0 < κ → κ < 1 / 8 → ∀ s : ℕ, ∃ K' : ℝ, ∀ n : PosProfile C,
+omit [Fintype C] [Nonempty C] in
+/-- The pairwise distinctness of the cube coordinates of `sizeFit`. -/
+lemma sizeFit_distinct (a : C) (tt : ℕ → ℕ) :
+    (∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ j = (sizeFit U K a tt).κ j' → j = j') ∧
+    (∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ' j = (sizeFit U K a tt).κ' j' → j = j') ∧
+    ∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ j ≠ (sizeFit U K a tt).κ' j' := by
+  refine ⟨?_, ?_, ?_⟩ <;> intro j hj j' hj' he <;> have := congrArg Fin.val he <;> simp only [sizeFit] at this <;> omega
+
+/-- A bound `K' / ν^s` on a probability from `ν₀ ≤ ν` on holds for every `ν > 0` with `|K'| + ν₀^s`. -/
+lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ] {S : Set α} {ν ν₀ K' : ℝ}
+    {s : ℕ} (hν : 0 < ν) (hν₀ : 0 ≤ ν₀) (h : ν₀ ≤ ν → μ S ≤ ENNReal.ofReal (K' / ν ^ s)) :
+    μ S ≤ ENNReal.ofReal ((|K'| + ν₀ ^ s) / ν ^ s) := by
+  by_cases hl : ν₀ ≤ ν
+  · exact (h hl).trans (ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right
+      (by linarith [le_abs_self K', pow_nonneg hν₀ s]) (by positivity)))
+  · refine prob_le_one.trans (ENNReal.one_le_ofReal.mpr ?_)
+    rw [le_div_iff₀ (by positivity)]
+    linarith [abs_nonneg K', pow_le_pow_left₀ hν.le (not_le.mp hl).le s]
+
+/-- P483 Theorem 1' on matrix draws, for Borel observables chosen per profile under a common polynomial envelope
+`A (1 + ‖u‖)^q`: for every positive profile with `ν ≥ 2` and `size^c₀ ≤ √ν / C₀` the average is within `ν^(-κ) size^cc` of
+its limit except on probability `K' / ν^s`. The constants `cc`, `c₀`, `C₀` depend on the program, the class and the
+envelope, `K'` also on `s`, and none on `κ` or on the observables. -/
+theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) (q : ℕ) :
+    ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
+      ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u, 0)) →
+      (∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ q) → ∀ n : PosProfile C,
       2 ≤ (minDim n.val : ℝ) → size U K n ^ c₀ ≤ √(minDim n.val : ℝ) / C₀ →
       matsLaw M (Width n) {W | (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cc ≤
         |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)|} ≤
         ENNReal.ofReal (K' / (minDim n.val : ℝ) ^ s) := by
-  obtain ⟨A, hA, q, hq⟩ := hg
-  have htest := fun n => observe_test (U := U) a hA (hm n) (hq n)
   choose! tt htt using fun j : ℕ => Link.exists U j
   have h1 : ∀ n, 1 ≤ (sizeFit U K a tt).ρ n := fun n => one_le_size
   have hρ : ∀ n, size U K n ≤ (sizeFit U K a tt).ρ n := fun _ => le_rfl
   have H : Population U id (sizeFit U K a tt).ρ K := dyck_population (N := id) h le_rfl hρ
-  obtain ⟨B, c, hB, ch, g, hgK, hdown, hG⟩ := exists_chains_test (R := ⊤) (sizeFit U K a tt) h (fun j _ => htt j) h1 hρ H
-    (fun j hj j' hj' he => by
-      have := congrArg Fin.val he
-      simp only [sizeFit] at this
-      omega)
-    (fun j hj j' hj' he => by
-      have := congrArg Fin.val he
-      simp only [sizeFit] at this
-      omega)
-    (fun j hj j' hj' he => by
-      have := congrArg Fin.val he
-      simp only [sizeFit] at this
-      omega)
-    (fun n => (htest n).meas) (fun n => (htest n).reads) hA fun n => (htest n).growth
+  obtain ⟨hκ, hκ', hκκ'⟩ := sizeFit_distinct (U := U) (K := K) a tt
+  obtain ⟨B, c, σ, hB, hch⟩ := exists_chains_test (R := ⊤) (sizeFit U K a tt) h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
   have h1' : ∀ n, 1 ≤ ((sizeFit U K a tt).withB B c).ρ n := h1
-  obtain ⟨c₀, C₀, V, d, hc₀, hC₀, hV, hd, hv, Hs⟩ := chk_rate h (fun j _ => htt j) h1' hB hρ ch
-  obtain ⟨Cp, cp, hCp, hPb⟩ := Ctl.sum h1' (range K) fun j _ => ctl_stepW (V := V) h1' ch j
-  refine ⟨cp, c₀, C₀, by linarith, fun κ hκ0 hκ1 s => ?_⟩
+  obtain ⟨c₀, C₀, V, d, hc₀, hC₀, hV, hd, hv, Hs⟩ := chk_rate h (fun j _ => htt j) h1' hB hρ σ
+  obtain ⟨Cp, cp, hCp, hPb⟩ := Ctl.sum h1' (range K) fun j _ => ctl_stepW (V := V) h1' (σ (Fin.last K)) j
+  refine ⟨cp, c₀, C₀, by linarith, fun s => ?_⟩
   obtain ⟨Ks, HK⟩ := Hs s
-  refine ⟨|Ks| + ((2 * (1 + Cp)) ^ 6) ^ s, fun n hν hsz => ?_⟩
+  refine ⟨|Ks| + ((2 * (1 + Cp)) ^ 6) ^ s, fun κ hκ0 hκ1 F hm hq n hν hsz => ?_⟩
+  have htest := fun n => observe_test (U := U) a hA (hm n) (hq n)
+  obtain ⟨ch, g, hσ, hgK, hdown, hG⟩ := hch (fun n => (htest n).meas) (fun n => (htest n).reads) fun n => (htest n).growth
   have hν0 : (0 : ℝ) < minDim n.val := by linarith
-  by_cases hl : (2 * (1 + Cp)) ^ 6 ≤ (minDim n.val : ℝ)
-  · let i : Region U K ⊤ := ⟨n, fun _ _ _ _ => le_top⟩
-    obtain ⟨thr, ε', Ens, S, hprob, cap⟩ := HK i hν hsz
-    rw [on_matrices h a i (F n) (hm n)]
-    refine (measure_mono ?_).trans (hprob.trans (ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right
-      (by linarith [le_abs_self Ks, pow_nonneg (pow_nonneg (by linarith : (0 : ℝ) ≤ 2 * (1 + Cp)) 6) s]) (by positivity))))
-    intro e he hc
-    have hgd := good_error h (fun j _ => htt j) h1' hB S hd hV hv cap (g := g n) (hdown n) (hG n) e hc
-    rw [hgK n] at hgd
-    have hP : ∑ j ∈ range K, stepW ch V n j ≤ Cp * size U K n ^ cp := (le_abs_self _).trans (hPb n)
-    have hlt := rate_numeric (cp := cp) (by linarith) one_le_size hCp hP hκ1 hl
-    have he' : (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cp ≤
-        |emp (⟨i, e⟩ : Sample U K ⊤ K) a (observe U a (F n)) - pop i (observe U a (F n))| := he
-    exact lt_irrefl _ ((he'.trans hgd).trans_lt hlt)
-  · refine (prob_le_one).trans (ENNReal.one_le_ofReal.mpr ?_)
-    rw [le_div_iff₀ (by positivity)]
-    have : (minDim n.val : ℝ) ^ s ≤ ((2 * (1 + Cp)) ^ 6) ^ s := pow_le_pow_left₀ hν0.le (not_le.mp hl).le s
-    linarith [abs_nonneg Ks]
+  refine rate_of_large hν0 (by positivity) fun hl => ?_
+  let i : Region U K ⊤ := ⟨n, fun _ _ _ _ => le_top⟩
+  obtain ⟨thr, ε', Ens, S, hprob, cap⟩ := HK ch hσ i hν hsz
+  rw [on_matrices h a i (F n) (hm n)]
+  refine (measure_mono ?_).trans hprob
+  intro e he hc
+  have hgd := good_error h (fun j _ => htt j) h1' hB S hd hV hv cap (g := g n) (hdown n) (hG n) e hc
+  rw [hgK n, show (lastPkg ch).toPkgBounds = σ (Fin.last K) from congrFun hσ (Fin.last K)] at hgd
+  have hP : ∑ j ∈ range K, stepW _ (σ (Fin.last K)) V n j ≤ Cp * size U K n ^ cp := (le_abs_self _).trans (hPb n)
+  have hlt := rate_numeric (cp := cp) (by linarith) one_le_size hCp hP hκ1 hl
+  have he' : (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cp ≤
+      |emp (⟨i, e⟩ : Sample U K ⊤ K) a (observe U a (F n)) - pop i (observe U a (F n))| := he
+  exact lt_irrefl _ ((he'.trans hgd).trans_lt hlt)
 
-/-- Along profiles with `ν → ∞` and size `ν^o(1)` the average tracks at every tolerance and order (P483 §16.2). -/
-theorem dyck_rate_subpoly (h : Admissible U K) (a : C) (F : PosProfile C → Observable K)
-    (hm : ∀ n, Measurable fun u => F n (u, 0))
-    (hg : ∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ p) {ι : Type} {l : Filter ι}
-    (N : ι → PosProfile C) (hν : Tendsto (fun i => (minDim (N i).val : ℝ)) l atTop)
-    (hρ : ∀ δ : ℝ, 0 < δ → ∀ᶠ i in l, size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ∃ K' : ℝ, ∀ᶠ i in l, matsLaw M (Width (N i))
-      {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W -
-        U.skeleton.realLimit (moving U (N i)) a (F (N i))|} ≤
-        ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
-  obtain ⟨cc, c₀, C₀, hC₀, H⟩ := dyck_rate_uniform h a F hm hg
-  obtain ⟨K', hK'⟩ := H (1 / 16) (by norm_num) (by norm_num) s
-  refine ⟨K', ?_⟩
-  obtain ⟨δ, hδ⟩ : ∃ δ : ℝ, δ = 1 / (32 * ((c₀ + cc : ℕ) + 1)) := ⟨_, rfl⟩
-  have hδ0 : 0 < δ := by
-    rw [hδ]
-    positivity
+/-- Along profiles with `ν → ∞` and size `ν^o(1)` the average of every observable under the envelope tracks at every
+tolerance and order, with `K'` depending on the program, the class, the envelope and the order alone (P483 §16.2). -/
+theorem dyck_rate_subpoly (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) (q s : ℕ) :
+    ∃ K' : ℝ, ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
+      Tendsto (fun i => (minDim (N i).val : ℝ)) l atTop →
+      (∀ δ : ℝ, 0 < δ → ∀ᶠ i in l, size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) → ∀ {ε : ℝ}, 0 < ε →
+      ∀ᶠ i in l, ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u, 0)) →
+        (∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ q) → matsLaw M (Width (N i))
+          {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W -
+            U.skeleton.realLimit (moving U (N i)) a (F (N i))|} ≤
+          ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s) := by
+  obtain ⟨cc, c₀, C₀, hC₀, H⟩ := dyck_rate_uniform h a hA q
+  obtain ⟨K', hK'⟩ := H s
+  refine ⟨K', fun {ι l} N hν hρ {ε} hε => ?_⟩
+  set δ : ℝ := 1 / (32 * ((c₀ + cc : ℕ) + 1)) with hδ
+  have hδ0 : 0 < δ := by positivity
   have ha := ((tendsto_rpow_atTop (by norm_num : (0 : ℝ) < 15 / 32)).comp hν).eventually_ge_atTop C₀
   have hb := ((tendsto_rpow_atTop (by norm_num : (0 : ℝ) < 1 / 32)).comp hν).eventually_gt_atTop ε⁻¹
-  filter_upwards [hν.eventually_ge_atTop 2, ha, hb, hρ δ hδ0] with i hi2 hia hib hsz
+  filter_upwards [hν.eventually_ge_atTop 2, ha, hb, hρ δ hδ0] with i hi2 hia hib hsz F hm hq
   have hν1 : 1 ≤ (minDim (N i).val : ℝ) := by linarith
   have hs1 : 1 ≤ size U K (N i) := one_le_size
   have hpow : ∀ c : ℕ, c ≤ c₀ + cc → size U K (N i) ^ c ≤ (minDim (N i).val : ℝ) ^ (1 / 32 : ℝ) := by
@@ -158,7 +160,7 @@ theorem dyck_rate_subpoly (h : Admissible U K) (a : C) (F : PosProfile C → Obs
             _ = 1 / 32 := by
               rw [hδ]
               field_simp)
-  refine (measure_mono fun W hW => ?_).trans (hK' (N i) hi2 ?_)
+  refine (measure_mono fun W hW => ?_).trans (hK' (1 / 16) (by norm_num) (by norm_num) F hm hq (N i) hi2 ?_)
   · have hlt : (minDim (N i).val : ℝ) ^ (-(1 / 16) : ℝ) * size U K (N i) ^ cc < ε := by
       calc _ ≤ (minDim (N i).val : ℝ) ^ (-(1 / 16) : ℝ) * (minDim (N i).val : ℝ) ^ (1 / 32 : ℝ) :=
             mul_le_mul_of_nonneg_left (hpow cc (Nat.le_add_left _ _)) (Real.rpow_nonneg (by linarith) _)

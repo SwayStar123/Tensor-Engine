@@ -34,33 +34,36 @@ lemma lift_ne {f : Row m → ℝ} (g : ∀ j, Row j → ℝ) (h : j ≠ m) : lif
   simp [lift, h]
 
 /-- The population kernels of a Borel test of the prefix `m`, down every prefix: measurable, reading the class of the
-test, and polynomially bounded with constants controlled by the size. -/
+test, and polynomially bounded with constants controlled by the size and independent of the test. -/
 theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
     (H : Population U id ρ K) :
-    ∀ m ≤ K, ∀ (f : PosProfile C → Row m → ℝ) (B0 : ℝ) (c0 q : ℕ), 0 ≤ B0 → (∀ n, Measurable (f n)) →
+    ∀ m ≤ K, ∀ (B0 : ℝ) (c0 q : ℕ), 0 ≤ B0 →
+      ∃ (Bg : ℝ) (cg : ℕ) (r : ℕ → ℕ), 0 ≤ Bg ∧ ∀ (f : PosProfile C → Row m → ℝ), (∀ n, Measurable (f n)) →
       (∀ n, Reads U a (f n)) → (∀ n u, |f n u| ≤ B0 * ρ n ^ c0 * (1 + ‖u‖) ^ q) →
-      ∃ (g : PosProfile C → ∀ j, Row j → ℝ) (Bg : ℝ) (cg : ℕ) (r : ℕ → ℕ), 0 ≤ Bg ∧ (∀ n, g n m = f n) ∧
+      ∃ g : PosProfile C → ∀ j, Row j → ℝ, (∀ n, g n m = f n) ∧
         (∀ n, ∀ j < m, g n j = Qn U n j (g n (j+1))) ∧
         ∀ n, ∀ j ≤ m, Measurable (g n j) ∧ Reads U a (g n j) ∧
           ∀ u, |g n j u| ≤ Bg * ρ n ^ cg * (1 + ‖u‖) ^ (r j) := by
   intro m
   induction m with
   | zero =>
-    intro _ f B0 c0 q hB0 hm hr hg
-    refine ⟨fun n => lift 0 (f n) fun _ _ => 0, B0, c0, fun _ => q, hB0, fun n => lift_self _ _,
-      fun n j hj => absurd hj (Nat.not_lt_zero _), fun n j hj => ?_⟩
+    intro _ B0 c0 q hB0
+    refine ⟨B0, c0, fun _ => q, hB0, fun f hm hr hg => ⟨fun n => lift 0 (f n) fun _ _ => 0, fun n => lift_self _ _,
+      fun n j hj => absurd hj (Nat.not_lt_zero _), fun n j hj => ?_⟩⟩
     obtain rfl : j = 0 := Nat.le_zero.mp hj
     beta_reduce
     rw [lift_self]
     exact ⟨hm n, hr n, hg n⟩
   | succ m ih =>
-    intro hm1 f B0 c0 q hB0 hmeas hreads hg
+    intro hm1 B0 c0 q hB0
     have hmK : m < K := hm1
     obtain ⟨d, V, S, hV, hS, hQ⟩ := H.growth_Qn hmK
     obtain ⟨Bk, ck, hBk, hk⟩ := ctl_kernelCost h1 hV hS q
     have hρ0 (n) : 0 ≤ ρ n := zero_le_one.trans (h1 n)
-    obtain ⟨g', Bg', cg', r', hBg', htop, hdown, hprops⟩ := ih (Nat.le_of_succ_le hm1) (fun n => Qn U n m (f n))
-      (B0 * Bk) (c0 + ck) (d * q) (mul_nonneg hB0 hBk) (fun n => kernel_meas (hQ n).1 _ (hmeas n))
+    obtain ⟨Bg', cg', r', hBg', hf'⟩ := ih (Nat.le_of_succ_le hm1) (B0 * Bk) (c0 + ck) (d * q) (mul_nonneg hB0 hBk)
+    have hne (j) (hj : j ≤ m) : j ≠ m + 1 := by omega
+    refine ⟨Bg' + B0, cg' + c0, fun j => if j = m + 1 then q else r' j, by positivity, fun f hmeas hreads hg => ?_⟩
+    obtain ⟨g', htop, hdown, hprops⟩ := hf' (fun n => Qn U n m (f n)) (fun n => kernel_meas (hQ n).1 _ (hmeas n))
       (fun n => (htt m hmK).Qn_reads h hmK n (hreads n)) fun n u => by
         have hA : 0 ≤ B0 * ρ n ^ c0 := mul_nonneg hB0 (pow_nonneg (hρ0 n) _)
         refine ((hQ n).2 hA (hg n) u).trans ?_
@@ -68,9 +71,7 @@ theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, 
         calc _ ≤ B0 * ρ n ^ c0 * (Bk * ρ n ^ ck) * (1 + ‖u‖) ^ (d * q) :=
               mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hkc hA) (by positivity)
           _ = _ := by ring
-    have hne (j) (hj : j ≤ m) : j ≠ m + 1 := by omega
-    refine ⟨fun n => lift (m + 1) (f n) (g' n), Bg' + B0, cg' + c0, fun j => if j = m + 1 then q else r' j,
-      by positivity, fun n => lift_self _ _, fun n j hj => ?_, fun n j hj => ?_⟩
+    refine ⟨fun n => lift (m + 1) (f n) (g' n), fun n => lift_self _ _, fun n j hj => ?_, fun n j hj => ?_⟩
     · beta_reduce
       rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       · rw [lift_ne _ (hne j hj.le), lift_ne _ (hne (j + 1) hj), hdown n j hj]
@@ -87,15 +88,18 @@ theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, 
         exact mono_pow (h1 n) hBg' (by linarith) (by omega)
 
 /-- The population kernels of Borel tests of the prefix `m`, one per profile with a common growth bound, are the levels
-of a fifth chain of the step `m`, parameter free, whose top level is the test. -/
+of a fifth chain of the step `m`, parameter free, whose top level is the test; its constants depend on the bound alone. -/
 theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
-    (H : Population U id ρ K) (hm : m ≤ K) {f : PosProfile C → Row m → ℝ} (hf : ∀ n, Measurable (f n))
-    (hr : ∀ n, Reads U a (f n)) {A : ℝ} {q : ℕ} (hA : 0 ≤ A) (hg : ∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) :
-    ∃ (S : FitData.Slot U p ρ a m) (g : PosProfile C → ∀ j, Row j → ℝ), (∀ n, g n m = f n) ∧
-      (∀ n, ∀ j < m, g n j = Qn U n j (g n (j+1))) ∧ ∀ n j u, S.G n j u = constJ (g n j u) := by
-  obtain ⟨g, Bg, cg, r, hBg, htop, hdown, hprops⟩ := exists_ladder h htt h1 H m hm f A 0 q hA hf hr fun n u => by simpa using hg n u
+    (H : Population U id ρ K) (hm : m ≤ K) {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
+    ∃ b : FitData.SlotBounds, ∀ {f : PosProfile C → Row m → ℝ}, (∀ n, Measurable (f n)) → (∀ n, Reads U a (f n)) →
+      (∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) →
+      ∃ (S : FitData.Slot U p ρ a m) (g : PosProfile C → ∀ j, Row j → ℝ), S.toSlotBounds = b ∧ (∀ n, g n m = f n) ∧
+        (∀ n, ∀ j < m, g n j = Qn U n j (g n (j+1))) ∧ ∀ n j u, S.G n j u = constJ (g n j u) := by
+  obtain ⟨Bg, cg, r, hBg, hf⟩ := exists_ladder (a := a) h htt h1 H m hm A 0 q hA
   have hρ0 (n) : 0 ≤ ρ n := zero_le_one.trans (h1 n)
-  refine ⟨⟨Bg, cg, r, fun n j u => constJ (g n j u), hBg, fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, htop, hdown,
+  refine ⟨⟨Bg, cg, r, hBg⟩, fun {f} hf0 hr hg => ?_⟩
+  obtain ⟨g, htop, hdown, hprops⟩ := hf f hf0 hr fun n u => by simpa using hg n u
+  refine ⟨⟨⟨Bg, cg, r, hBg⟩, fun n j u => constJ (g n j u), fun n j hj => ?_, fun n j hj a' y _ => ?_⟩, g, rfl, htop, hdown,
     fun _ _ _ => rfl⟩
   · obtain ⟨hmeas, -, hb⟩ := hprops n j hj
     refine ⟨mul_nonneg hBg (pow_nonneg (hρ0 n) _), fun a => ?_, fun u => JReg.constJ _, fun u a x _ => ?_⟩
@@ -120,19 +124,37 @@ def slotFamily (K : ℕ) (S : FitData.Slot U p ρ a K) (k : ℕ) : FitData.Slot 
 lemma slotFamily_G (S : FitData.Slot U p ρ a K) : (slotFamily K S K).G = S.G := by
   simp [slotFamily]
 
-/-- Chains of every step whose last chain at the end is the population ladder of the Borel tests of the prefix `K`. -/
+lemma slotFamily_bounds (S : FitData.Slot U p ρ a K) (k : ℕ) :
+    (slotFamily K S k).toSlotBounds = if k = K then S.toSlotBounds else (FitData.Slot.zero U p ρ a k).toSlotBounds := by
+  by_cases h : k = K
+  · subst h
+    simp [slotFamily]
+  · simp [slotFamily, h]
+
+/-- Chains of every step whose last chain at the end is the population ladder of any Borel tests of the prefix `K` under
+the polynomial envelope: the constants of the chains do not depend on the tests. -/
 theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {f : PosProfile C → Row K → ℝ} (hf : ∀ n, Measurable (f n))
-    (hr : ∀ n, Reads U D.cls (f n)) {A : ℝ} {q : ℕ} (hA : 0 ≤ A) (hg : ∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) :
-    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ (ch : Chains (D.withB B c) K R) (g : PosProfile C → ∀ j, Row j → ℝ),
-      (∀ n, g n K = f n) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
-      ∀ n, ∀ j ≤ K, (ch.pkg K (Nat.lt_succ_self K)).G (Fin.last 4) n j = fun u => constJ (g n j u) := by
-  obtain ⟨S, g, htop, hdown, hG⟩ := exists_slot (p := p) h htt h1 H le_rfl hf hr hA hg
-  obtain ⟨B, c, hB, ch, hch⟩ := exists_chains D (R := R) h htt h1 hρ H hκ hκ' hκκ' (slotFamily K S)
-  refine ⟨B, c, hB, ch, g, htop, hdown, fun n j _ => ?_⟩
-  rw [hch K (Nat.lt_succ_self K), slotFamily_G]
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
+    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (σ : Fin (K + 1) → FitData.PkgBounds), (∀ j, 0 < B j) ∧
+      ∀ {f : PosProfile C → Row K → ℝ}, (∀ n, Measurable (f n)) → (∀ n, Reads U D.cls (f n)) →
+      (∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) →
+      ∃ (ch : Chains (D.withB B c) K R) (g : PosProfile C → ∀ j, Row j → ℝ), ch.bounds = σ ∧
+        (∀ n, g n K = f n) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
+        ∀ n, ∀ j ≤ K, (ch.pkg K (Nat.lt_succ_self K)).G (Fin.last 4) n j = fun u => constJ (g n j u) := by
+  obtain ⟨b, hb⟩ := exists_slot (p := p) (a := D.cls) h htt h1 H (le_refl K) q hA
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) h htt h1 hρ H hκ hκ' hκκ'
+    fun k => if k = K then b else (FitData.Slot.zero U p D.ρ D.cls k).toSlotBounds
+  refine ⟨B, c, σ, hB, fun {f} hf hr hg => ?_⟩
+  obtain ⟨S, g, hSb, htop, hdown, hG⟩ := hb hf hr hg
+  obtain ⟨ch, hσ, hchG⟩ := hch (slotFamily K S) fun k => by
+    rw [slotFamily_bounds]
+    split_ifs with hk
+    · exact hSb
+    · rfl
+  refine ⟨ch, g, hσ, htop, hdown, fun n j _ => ?_⟩
+  rw [hchG K (Nat.lt_succ_self K), slotFamily_G]
   funext u
   exact hG n j u
 

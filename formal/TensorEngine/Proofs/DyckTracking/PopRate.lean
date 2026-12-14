@@ -19,29 +19,29 @@ abbrev lastPkg (ch : Chains E K R) : FitData.ChainPkg U p E.ρ E.cls K := ch.pkg
 
 /-- The coefficient of `ε D` in the kernel error of step `j` of the extra test: the smoothing's Lipschitz constant at
 the record's constants times the shift and scale errors per `ε`. -/
-def stepW (ch : Chains E K R) (V : ℕ → ℝ) (n : PosProfile C) (j : ℕ) : ℝ :=
-  lipRaw ((lastPkg ch).Bg (Fin.last 4) * E.ρ n ^ (lastPkg ch).cg (Fin.last 4)) (E.B j * E.ρ n ^ E.c j + 1) (V j)
-    (E.B j * E.ρ n ^ E.c j + 1) (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹ ((lastPkg ch).r (Fin.last 4) (j + 1)) *
+def stepW (E : FitData U p) (b : FitData.PkgBounds) (V : ℕ → ℝ) (n : PosProfile C) (j : ℕ) : ℝ :=
+  lipRaw (b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (E.B j * E.ρ n ^ E.c j + 1) (V j)
+    (E.B j * E.ρ n ^ E.c j + 1) (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹ (b.r (Fin.last 4) (j + 1)) *
     (E.B j * E.ρ n ^ E.c j * (2 * E.ρ n) + (E.B j * E.ρ n ^ E.c j) ^ 2)
 
-lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R)
-    (n : PosProfile C) (j : ℕ) : 0 ≤ stepW ch V n j := by
+lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (b : FitData.PkgBounds)
+    (n : PosProfile C) (j : ℕ) : 0 ≤ stepW E b V n j := by
   have hρ := h1 n
   have hBj := hB j
   have hm : 0 < E.B j * E.ρ n ^ E.c j := by positivity
-  have hA := (lastPkg ch).g_nonneg (Fin.last 4)
-  have := lipRaw_nonneg (A := (lastPkg ch).Bg (Fin.last 4) * E.ρ n ^ (lastPkg ch).cg (Fin.last 4)) (by positivity) (hV j)
+  have hA := b.g_nonneg (Fin.last 4)
+  have := lipRaw_nonneg (A := b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (by positivity) (hV j)
     (a := E.B j * E.ρ n ^ E.c j + 1) (S := E.B j * E.ρ n ^ E.c j + 1) (by linarith) (by linarith) (inv_pos.mpr (by positivity) : 0 < (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹)
-    ((lastPkg ch).r (Fin.last 4) (j + 1))
+    (b.r (Fin.last 4) (j + 1))
   exact mul_nonneg this (by positivity)
 
-lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (ch : Chains E K R) (j : ℕ) :
-    Ctl E.ρ fun n => stepW ch V n j := by
+lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBounds) (j : ℕ) :
+    Ctl E.ρ fun n => stepW E b V n j := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
   have hc : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
-  have e : (fun n => stepW ch V n j) = fun n => (lastPkg ch).Bg (Fin.last 4) * E.ρ n ^ (lastPkg ch).cg (Fin.last 4) *
-      (1 + (E.B j * E.ρ n ^ E.c j + 1) * V j + (E.B j * E.ρ n ^ E.c j + 1)) ^ (lastPkg ch).r (Fin.last 4) (j + 1) *
-      (V j + 1) * gaussAbsMoment ((lastPkg ch).r (Fin.last 4) (j + 1) + 2) * (E.B j * E.ρ n ^ E.c j + E.ρ n) *
+  have e : (fun n => stepW E b V n j) = fun n => b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4) *
+      (1 + (E.B j * E.ρ n ^ E.c j + 1) * V j + (E.B j * E.ρ n ^ E.c j + 1)) ^ b.r (Fin.last 4) (j + 1) *
+      (V j + 1) * gaussAbsMoment (b.r (Fin.last 4) (j + 1) + 2) * (E.B j * E.ρ n ^ E.c j + E.ρ n) *
       (E.B j * E.ρ n ^ E.c j * (2 * E.ρ n) + (E.B j * E.ρ n ^ E.c j) ^ 2) := by
     funext n
     unfold stepW lipRaw
@@ -49,7 +49,7 @@ lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (ch : Chains E K R)
   rw [e]
   have hm1 : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j + 1 := hc.add h1 (Ctl.const E.ρ 1)
   have hX : Ctl E.ρ fun n => (1 + (E.B j * E.ρ n ^ E.c j + 1) * V j + (E.B j * E.ρ n ^ E.c j + 1)) ^
-      (lastPkg ch).r (Fin.last 4) (j + 1) :=
+      b.r (Fin.last 4) (j + 1) :=
     (((Ctl.const E.ρ 1).add h1 (hm1.mul h1 (Ctl.const E.ρ (V j)))).add h1 hm1).pow h1 _
   exact (((((((Ctl.const E.ρ _).mul h1 (hρ.pow h1 _)).mul h1 hX).mul h1 (Ctl.const E.ρ (V j + 1))).mul h1
     (Ctl.const E.ρ _)).mul h1 (hc.add h1 hρ)).mul h1 ((hc.mul h1 ((Ctl.const E.ρ 2).mul h1 hρ)).add h1 (hc.pow h1 2)))
@@ -65,14 +65,14 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       ((lastPkg ch).r (Fin.last 4) (j + 1)) (g (j + 1))) :
     ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch thr (EnergyOk Ens) (⟨i, e⟩ : Sample U K R k) →
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k) →
-      KernBounded E.cls E.tt g (fun j => ε * (least i : ℝ) ^ (1 / 16 : ℝ) * stepW ch V i.val j)
+      KernBounded E.cls E.tt g (fun j => ε * (least i : ℝ) ^ (1 / 16 : ℝ) * stepW E (lastPkg ch).toPkgBounds V i.val j)
         (⟨i, e⟩ : Sample U K R k)
   | 0, _, _, _, _ => trivial
   | k+1, hk, e, hc, hr => by
     have hkK : k < K := hk
     refine ⟨?_, kernBounded_of_chk h htt h1 hB S hd hV hv cap hT k (Nat.le_of_succ_le hk) (initCol e) hc.1 hr.2⟩
     have hν0 : 0 < (least i : ℝ) := Nat.cast_pos.mpr (least_pos i)
-    have hW := stepW_nonneg h1 hB hV ch i.val k
+    have hW := stepW_nonneg h1 hB hV (lastPkg ch).toPkgBounds i.val k
     by_cases hcl : U.skeleton.outputClass k = E.cls
     · have hD := cap K (Nat.lt_succ_self K) (Fin.last 4) k (initCol e) hc.2.1.1
       have hg : Test U (U.skeleton.outputClass k) ((lastPkg ch).Bg (Fin.last 4) * E.ρ i.val ^ (lastPkg ch).cg (Fin.last 4))
@@ -99,7 +99,7 @@ theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1
     (hgG : ∀ j ≤ K, (lastPkg ch).G (Fin.last 4) i.val j = fun u => constJ (g j u)) (e : StageSeed i K)
     (hc : Chk ch thr (EnergyOk Ens) (⟨i, e⟩ : Sample U K R K)) :
     |emp (⟨i, e⟩ : Sample U K R K) E.cls (g K) - pop i (g K)| ≤
-      ε + ε * (least i : ℝ) ^ (1 / 16 : ℝ) * ∑ j ∈ range K, stepW ch V i.val j := by
+      ε + ε * (least i : ℝ) ^ (1 / 16 : ℝ) * ∑ j ∈ range K, stepW E (lastPkg ch).toPkgBounds V i.val j := by
   have hz0 : inside (fun _ : Fin p => (0 : ℝ)) := fun _ => ⟨le_rfl, zero_le_one⟩
   have hG0 : ∀ j ≤ K, ∀ u, (lastPkg ch).G (Fin.last 4) i.val j u (base p) (fun _ => 0) = g j u := fun j hj u => by
     rw [hgG j hj]

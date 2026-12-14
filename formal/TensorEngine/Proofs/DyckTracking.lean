@@ -22,10 +22,10 @@ theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identit
   DyckTracking.source_obstruction
 
 theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
-  fun h a F hm hg => DyckTracking.dyck_rate_uniform h a F hm hg
+  fun h a _ hA q => DyckTracking.dyck_rate_uniform h a hA q
 
 theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
-  fun h a F hm hg _ _ N hν hρ _ hε s => DyckTracking.dyck_rate_subpoly h a F hm hg N hν hρ hε s
+  fun h a _ hA q s => DyckTracking.dyck_rate_subpoly h a hA q s
 
 theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
   fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s

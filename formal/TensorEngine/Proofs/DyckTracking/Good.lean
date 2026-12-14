@@ -66,22 +66,34 @@ structure Chains (E : FitData U p) (K : ℕ) (R : WithTop ℝ) where
   pkg : ∀ k, k < K + 1 → FitData.ChainPkg U p E.ρ E.cls k
   claims : ∀ k (hk : k < K), (pkg k (Nat.lt_succ_of_lt hk)).Claims E K R (E.B k) (E.c k)
 
-/-- Constants of the first `K` steps and their chains, with the given fifth chain at every step, from the step claims. -/
+/-- The controlled constants of the chains of every step. -/
+abbrev Chains.bounds {E : FitData U p} (ch : Chains E K R) : Fin (K + 1) → FitData.PkgBounds :=
+  fun m => (ch.pkg m m.2).toPkgBounds
+
+/-- Constants of the first `K` steps and the constants of their chains, which depend on the fifth chain only through its
+constants: for every fifth chain of the given constants, chains with the given fifth chain at every step. -/
 lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (S : ∀ k, FitData.Slot U p D.ρ D.cls k) :
-    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ ch : Chains (D.withB B c) K R,
-      ∀ k hk, (ch.pkg k hk).G (Fin.last 4) = (S k).G := by
-  obtain ⟨B, c, hB, hS⟩ := D.exists_consts (R := R) h htt h1 hρ H hκ hκ' hκκ' S K le_rfl
-  refine ⟨B, c, hB, ⟨fun k _ => if hk : k < K then (hS k hk).choose else FitData.ChainPkg.ofSlot (S k),
-    fun k hk => ?_⟩, fun k hk => ?_⟩
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : ℕ → FitData.SlotBounds) :
+    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ σ : Fin (K + 1) → FitData.PkgBounds,
+      ∀ S : ∀ k, FitData.Slot U p D.ρ D.cls k, (∀ k, (S k).toSlotBounds = b k) →
+        ∃ ch : Chains (D.withB B c) K R, ch.bounds = σ ∧ ∀ k hk, (ch.pkg k hk).G (Fin.last 4) = (S k).G := by
+  obtain ⟨B, c, Q, hB, hS⟩ := D.exists_consts (R := R) h htt h1 hρ H hκ hκ' hκκ' b K le_rfl
+  refine ⟨B, c, hB, fun m => if m.1 < K then Q m else FitData.PkgBounds.ofSlot (b m), fun S hb => ?_⟩
+  refine ⟨⟨fun k _ => if hk : k < K then (hS k hk (S k) (hb k)).choose else FitData.ChainPkg.ofSlot (S k),
+    fun k hk => ?_⟩, funext fun m => ?_, fun k hk => ?_⟩
   · rw [dif_pos hk]
-    exact (hS k hk).choose_spec.2
+    exact (hS k hk (S k) (hb k)).choose_spec.2.2
+  · by_cases hm : m.1 < K
+    · simp only [Chains.bounds, dif_pos hm, if_pos hm]
+      exact (hS m hm (S m) (hb m)).choose_spec.1
+    · simp only [Chains.bounds, dif_neg hm, if_neg hm, FitData.ChainPkg.ofSlot, FitData.ChainPkg.ofFour, hb]
+      rfl
   · dsimp only
     by_cases hkK : k < K
     · rw [dif_pos hkK]
-      exact (hS k hkK).choose_spec.1
+      exact (hS k hkK (S k) (hb k)).choose_spec.2.1
     · simp only [dif_neg hkK, FitData.ChainPkg.ofSlot, FitData.ChainPkg.ofFour, Fin.snoc_last]
 
 /-- The dead steps of the prefix of a sample: zero fitted scale and slope at a dead gate, zero Gram at a dead feature. -/

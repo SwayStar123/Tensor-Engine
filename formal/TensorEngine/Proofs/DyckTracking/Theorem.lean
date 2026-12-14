@@ -43,21 +43,16 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
       exact abs_zero.trans_le (mul_nonneg hA (by positivity))
   have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ)) (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop :=
     tendsto_comap
-  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h c G hGm ⟨A,hA,p,hGg⟩ (fun i : Region U K R => i.val) hlim
+  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h c hA p s
+  have hev := hK' (fun i : Region U K R => i.val) hlim
     (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max r 1))).mono
-      fun i hi => (hr i).trans ((le_max_left _ _).trans hi)) hε s
-  obtain ⟨ν₀, hν₀⟩ := eventually_atTop.mp (eventually_comap.mp hK')
+      fun i hi => (hr i).trans ((le_max_left _ _).trans hi)) hε
+  obtain ⟨ν₀, hν₀⟩ := eventually_atTop.mp (eventually_comap.mp hev)
   refine ⟨|K'| + max ν₀ 1 ^ s, by positivity, fun n hn => ?_⟩
   have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (minDim_pos n.2)
   rw [← hGF n hn]
-  by_cases hl : ν₀ ≤ (minDim n.val : ℝ)
-  · exact (hν₀ _ hl ⟨n,hn⟩ rfl).trans (ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right
-      (by linarith [le_abs_self K', pow_nonneg (zero_le_one.trans (le_max_right ν₀ 1)) s]) (by positivity)))
-  · refine prob_le_one.trans (ENNReal.one_le_ofReal.mpr ?_)
-    rw [le_div_iff₀ (by positivity)]
-    have : (minDim n.val : ℝ) ^ s ≤ max ν₀ 1 ^ s :=
-      pow_le_pow_left₀ hpos.le ((not_le.mp hl).le.trans (le_max_left _ _)) s
-    linarith [abs_nonneg K']
+  exact rate_of_large hpos (zero_le_one.trans (le_max_right ν₀ 1)) fun hl =>
+    hν₀ _ ((le_max_left _ _).trans hl) ⟨n, hn⟩ rfl G hGm hGg
 
 /-- P479 Theorem 1: moment-free Borel tracking at the exact Convention II ratios, at every order. -/
 theorem vardim_dyck_moment_free_rate (f : Observable K)
