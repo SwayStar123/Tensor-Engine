@@ -712,10 +712,25 @@ def _rule_window():
                 sink |= taken
 
 
+_OP_FIELDS: dict | None = None     # while `_record` runs: (op id, assumptions id) -> (op, assumptions, `rf.op_fields`)
+
+
+def _op_fields(op, a) -> dict:
+    """`rf.op_fields`, once per (op, assumptions) of a `_record` run: it reads them, the graph reachable from the op and
+    `vocabulary.FLAGS`, all fixed while a run evaluates (the memo keeps the objects, so their ids stay theirs)."""
+    memo = _OP_FIELDS
+    if memo is None:
+        return rf.op_fields(op, a)
+    key = id(op), id(a)
+    if key not in memo:
+        memo[key] = op, a, rf.op_fields(op, a)
+    return memo[key][2]
+
+
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
-    fields = {**rf.op_fields(op, a), **rf.assumption_fields(a, op), "aa": rules.activation_alignment(op, a),
+    fields = {**_op_fields(op, a), **rf.assumption_fields(a, op), "aa": rules.activation_alignment(op, a),
               "xs": rf.monos(xs)}
     if fn in ("forward", "delta"):
         fields.update(rf.param_fields(p), channel=channel,
@@ -986,13 +1001,16 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         return out
 
     wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}
+    global _OP_FIELDS
     try:
+        _OP_FIELDS = {}
         for name, fn in wrapped.items():
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
         solve._propagate = propagate
         solve._evaluated(*args, unsettled=True)     # its rule calls are recorded, settled or not
     finally:
+        _OP_FIELDS = None
         for name, fn in real.items():
             setattr(rules, name, fn)
         solve._delta_terms = real_terms
@@ -1674,7 +1692,7 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
     module = importlib.import_module(__name__)
     real_call, real_flags = _call, dict(vocabulary.FLAGS)
     read: dict = {}
-    calling = [False]       # only a query's own rule call records (the derivation's calls do not)
+    calling = [False]       # only the rule's own reads record (neither the derivation's calls nor field computation do)
     queries: dict = {}
 
     def reading(name):
@@ -1686,11 +1704,17 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
 
     def call(impl, fn, *args):
         read.clear()
-        calling[0] = True
+
+        def rule(*rule_args):
+            calling[0] = True
+            try:
+                return impl[fn](*rule_args)
+            finally:
+                calling[0] = False
+
         try:
-            return real_call(impl, fn, *args)
+            return real_call({**impl, fn: rule}, fn, *args)
         finally:
-            calling[0] = False
             if read and fn in ("forward", "delta", "backward"):
                 names = sorted(read)
                 fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}

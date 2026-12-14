@@ -322,18 +322,24 @@ def exact(payloads):
             canonical(payloads)[-1])
 
 
-@pytest.mark.parametrize("graphs, builtin", [(["frontier_pool", "frontier_keymask"], False),
-                                             (["frontier_mix", "frontier_delta_rule"], True)])
-def test_a_build_in_runs_equals_one_run(graphs, builtin):
-    """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
-    units = shared._units(graphs, builtin)
-    assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
-    assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, per_task=2))
-    assert len(units) > 2 * 2          # several runs
-    assert exact(parallel) == exact(serial)
-    assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])
+def test_the_builtin_sweeps_and_helper_grid_are_units_only_when_built():
+    extras = {*shared._BUILTIN_SWEEPS, "helper_queries"}
+    graphs = ["frontier_delta_rule", "frontier_hyper_residual"]
+    assert not extras & set(shared._units(graphs, False)) and extras <= set(shared._units(graphs, True))
+
+
+def test_a_build_in_runs_equals_one_run():
+    """Building one task per unit equals building one run, over: the `(default, adam)` cell of two graphs, every cell of
+    one cheap `FULL` graph (the other assumption sets and optimizers), the frontier variants, the builtin sweeps and the
+    helper grid. Other graphs' cells are not built here."""
+    graphs = ["frontier_delta_rule", "frontier_hyper_residual", "frontier_sink_softmax_growing_random"]
+    assert "frontier_sink_softmax_growing_random" in shared.FULL
+    assert len(shared._units(graphs, True)) > 2 * 2          # several runs
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, True, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, True, per_task=1))
+    whole = exact(serial)
+    assert exact(parallel) == whole
+    assert len(whole[0]) > 1000 and any(taken for _, taken in whole[2])
 
     def sources(payloads):
         return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[1])}
