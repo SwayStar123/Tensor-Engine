@@ -36,8 +36,8 @@ theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : 
     (hN : ∀ k < K, ∀ e ∈ ChkSet i ch thr (EnergyOk Ens) k ∩ PreSet i (EnergyOk Ens) E k,
       stdPi (Width i.val) {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
         bN k) {β : ℝ≥0∞}
-    (hβ : ∀ k < K, ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (fun j => E.B j * E.ρ i.val ^ E.c j) V
-      (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 / pr.2) + bN k ≤ β) :
+    (hβ : ∀ k < K, ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef i.val) V
+      (E.coef i.val) d k pr.1 / pr.2) + bN k ≤ β) :
     seedLaw i K (ChkSet i ch thr (EnergyOk Ens) K)ᶜ ≤ recConst K * β := by
   set q : ℕ → ℝ≥0∞ := fun k => seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k)ᶜ with hq
   set δ : ℕ → ℝ≥0∞ := fun k => seedLaw i k {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)} with hδ
@@ -53,8 +53,8 @@ theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : 
   have hprob := chk_prob i h htt hEn hE hD hN
   have hq1 (k : ℕ) (hk : k ≤ K) : q k ≤ k * β + ∑ j ∈ range k, δ j := by
     refine (hprob k hk).trans ?_
-    calc _ = ∑ j ∈ range k, (∑ pr ∈ Ens j, ENNReal.ofReal (momConst (fun j => E.B j * E.ρ i.val ^ E.c j) V
-          (fun j => E.B j * E.ρ i.val ^ E.c j) d j pr.1 / pr.2) + bN j) + ∑ j ∈ range k, δ j := by
+    calc _ = ∑ j ∈ range k, (∑ pr ∈ Ens j, ENNReal.ofReal (momConst (E.coef i.val) V
+          (E.coef i.val) d j pr.1 / pr.2) + bN j) + ∑ j ∈ range k, δ j := by
           rw [← sum_add_distrib]
           exact sum_congr rfl fun j _ => by ring
       _ ≤ k * β + ∑ j ∈ range k, δ j := by
@@ -99,7 +99,7 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
         {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
       ∑ m : Fin (K + 1), ∑ a : Fin 5, if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
         floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a)
-          (E.B k * E.ρ i.val ^ E.c k) V (E.B k * E.ρ i.val ^ E.c k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
+          (E.coef i.val k) V (E.coef i.val k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
   obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr hl
   set T : Fin (K + 1) → Fin 5 → Set (Row (Width i.val)) := fun m a =>
     if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then

@@ -135,8 +135,8 @@ structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ε : ℝ) (thr ε' : 
   sums : ∀ m, m ≤ K → (∀ a, a ≠ 3 → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε) ∧
     U.edgeRatio m i.val * ∑ j ∈ range m, (thr m 3 j + ε' m 3 j) ≤ ε * floorScale i (U.skeleton.outputClass m)
   rho : 1 ≤ E.ρ i.val ∧ size U K i.val ≤ E.ρ i.val
-  lev : ∀ k, k < K → E.B k * E.ρ i.val ^ E.c k * ε ≤ 1 / (2 * E.ρ i.val) ∧
-    2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
+  lev : ∀ k, k < K → E.coef i.val k * ε ≤ 1 / (2 * E.ρ i.val) ∧
+    2 * E.ρ i.val * √(E.coef i.val k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
   gap : ∀ m (hm : m < K + 1) a, ∀ n' < m, testClass U E.cls m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n',
     En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
     StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
@@ -351,13 +351,13 @@ theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (E
     (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j))
     (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
     seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)}) ≤
-      ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (fun j => E.B j * E.ρ i.val ^ E.c j) V
-        (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 / pr.2) := by
+      ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef i.val) V
+        (E.coef i.val) d k pr.1 / pr.2) := by
   have hρ0 : 0 ≤ E.ρ i.val := zero_le_one.trans S.rho.1
   have hs := fun j => mul_nonneg (hB j) (pow_nonneg hρ0 (E.c j))
   have hsub : ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} ⊆
       ⋃ pr ∈ Ens k,
-        {e | e ∈ stopped i E.tt (fun j => E.B j * E.ρ i.val ^ E.c j) (fun j => E.B j * E.ρ i.val ^ E.c j) k ∧
+        {e | e ∈ stopped i E.tt (E.coef i.val) (E.coef i.val) k ∧
         pr.2 < emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
           (energy (k := k) U (U.skeleton.outputClass k) pr.1)} := by
     rintro e ⟨hc, hn⟩

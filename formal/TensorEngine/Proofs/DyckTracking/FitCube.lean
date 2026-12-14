@@ -35,6 +35,9 @@ structure FitData (U : Usage C M) (p : ℕ) where
   κ : ℕ → Fin p
   κ' : ℕ → Fin p
 
+/-- The slope-cube coefficient `B_j ρ^c_j` of step `j` at a profile. -/
+abbrev FitData.coef (D : FitData U p) (n : PosProfile C) (j : ℕ) : ℝ := D.B j * D.ρ n ^ D.c j
+
 /-- Lower end of the scale cube: `√pivot / 2`, zero at a dead step. -/
 def scaleLo (U : Usage C M) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) / 2 else 0
 
@@ -47,7 +50,7 @@ variable (D : FitData U p)
 
 /-- The slope cube radius `R_j = B_j ρ^c_j span_j` of step `j` at a profile. -/
 def rad (j : ℕ) (n : PosProfile C) : ℝ :=
-  D.B j * D.ρ n ^ D.c j * (U.refocusSum n j (D.tt j) + profFloor n (U.skeleton.outputClass j))
+  D.coef n j * (U.refocusSum n j (D.tt j) + profFloor n (U.skeleton.outputClass j))
 
 /-- Lower end of the slope cube: `slope - R`, zero at a dead step. -/
 def lc (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then slope U j (D.tt j) n - D.rad j n else 0
@@ -140,7 +143,7 @@ lemma mean_ctl (H : Population U id D.ρ K) (h1 : ∀ n, 1 ≤ D.ρ n) (hB : ∀
   · simp only [lc, lr, hp, ite_true]
     have hrad : D.rad j n ≤ D.B j * D.ρ n ^ max cs (D.c j) *
       (U.refocusSum n j (D.tt j) + profFloor n (U.skeleton.outputClass j)) := by
-      unfold rad
+      unfold rad FitData.coef
       gcongr
       exact hB j
     calc |slope U j (D.tt j) n - D.rad j n| + |2 * D.rad j n| ≤ |slope U j (D.tt j) n| + D.rad j n + 2 * D.rad j n := by
@@ -227,7 +230,7 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     (hε : 0 ≤ ε) {y : Sample U K R k} (hρ : 1 ≤ D.ρ y.i.val)
     (hsz : size U K y.i.val ≤ D.ρ y.i.val) (hsr : StepRecord (D.B k) (D.c k) ε (D.ρ y.i.val) (D.tt k) y)
     (hdead : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0)
-    (hd1 : ε / 2 ≤ d) (hd2 : D.B k * D.ρ y.i.val ^ D.c k * ε * D.ρ y.i.val ≤ d) :
+    (hd1 : ε / 2 ≤ d) (hd2 : D.coef y.i.val k * ε * D.ρ y.i.val ≤ d) :
     ∃ a b : ℝ, |a - 1 / 2| ≤ d ∧ |b - 1 / 2| ≤ d ∧
       (∀ u, feature U k (D.tt k) u * (D.lc k y.i.val + D.lr k y.i.val * a) = slopeHat y (D.tt k) *
         feature U k (D.tt k) u) ∧
@@ -253,7 +256,7 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
         field_simp
         ring
       rw [e, abs_div, abs_of_pos (by positivity : 0 < 2 * D.rad k y.i.val), div_le_iff₀ (by positivity)]
-      have h3 : |slopeHat y (D.tt k) - slope U k (D.tt k) y.i.val| ≤ D.B k * D.ρ y.i.val ^ D.c k * ε *
+      have h3 : |slopeHat y (D.tt k) - slope U k (D.tt k) y.i.val| ≤ D.coef y.i.val k * ε *
           (U.refocusSum y.i.val k (D.tt k) + profFloor y.i.val (U.skeleton.outputClass k)) := hsr.slope
       unfold rad at hrad ⊢
       have h4 := mul_le_mul_of_nonneg_right hd1 hrad.le
@@ -263,13 +266,13 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
         (one_le_size_mul_pivot hk hp).trans (mul_le_mul_of_nonneg_right hsz hp.le)
       rw [div_le_iff₀ hp]
       refine hsr.scale.trans ?_
-      have h0 : 0 ≤ D.B k * D.ρ y.i.val ^ D.c k * ε := by
+      have h0 : 0 ≤ D.coef y.i.val k * ε := by
         have : 0 < D.ρ y.i.val := zero_lt_one.trans_le hρ
         have := hB
         positivity
-      calc D.B k * D.ρ y.i.val ^ D.c k * ε ≤ D.B k * D.ρ y.i.val ^ D.c k * ε * (D.ρ y.i.val * pivot U y.i.val k) :=
+      calc D.coef y.i.val k * ε ≤ D.coef y.i.val k * ε * (D.ρ y.i.val * pivot U y.i.val k) :=
             le_mul_of_one_le_right h0 hρp
-        _ = D.B k * D.ρ y.i.val ^ D.c k * ε * D.ρ y.i.val * pivot U y.i.val k := by ring
+        _ = D.coef y.i.val k * ε * D.ρ y.i.val * pivot U y.i.val k := by ring
         _ ≤ d * pivot U y.i.val k := mul_le_mul_of_nonneg_right hd2 hp.le
     · have hl0 : D.lr k y.i.val ≠ 0 := by
         rw [hlr]
@@ -292,7 +295,7 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
     (hsz : size U K n ≤ D.ρ n) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
     {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) :
-    ∀ {k} (x : Sample U K R k), x.i.val = n → k ≤ K → (∀ j < k, D.B j * D.ρ n ^ D.c j * ε * D.ρ n ≤ d) →
+    ∀ {k} (x : Sample U K R k), x.i.val = n → k ≤ K → (∀ j < k, D.coef n j * ε * D.ρ n ≤ d) →
       Record D.B D.c ε (D.ρ n) D.tt x → DeadFit D.tt x →
       ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧ Matches D.tt D.Mn D.Sd z x
   | 0, _, _, _, _, _, _ => ⟨fun _ => 1 / 2, fun _ => ⟨by norm_num, by norm_num⟩,

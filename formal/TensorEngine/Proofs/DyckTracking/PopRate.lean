@@ -21,36 +21,36 @@ abbrev lastPkg (ch : Chains E K R) : FitData.ChainPkg U p E.ρ E.cls K := ch.pkg
 /-- The coefficient of `ε D` in the kernel error of step `j` of the extra test: the smoothing's Lipschitz constant at
 the record's constants times the shift and scale errors per `ε`. -/
 def stepW (E : FitData U p) (b : FitData.PkgBounds) (V : ℕ → ℝ) (n : PosProfile C) (j : ℕ) : ℝ :=
-  lipRaw (b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (E.B j * E.ρ n ^ E.c j + 1) (V j)
-    (E.B j * E.ρ n ^ E.c j + 1) (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹ (b.r (Fin.last 4) (j + 1)) *
-    (E.B j * E.ρ n ^ E.c j * (2 * E.ρ n) + (E.B j * E.ρ n ^ E.c j) ^ 2)
+  lipRaw (b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (E.coef n j + 1) (V j)
+    (E.coef n j + 1) (E.coef n j + E.ρ n)⁻¹ (b.r (Fin.last 4) (j + 1)) *
+    (E.coef n j * (2 * E.ρ n) + (E.coef n j) ^ 2)
 
 lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (b : FitData.PkgBounds)
     (n : PosProfile C) (j : ℕ) : 0 ≤ stepW E b V n j := by
   have hρ := h1 n
   have hBj := hB j
-  have hm : 0 < E.B j * E.ρ n ^ E.c j := by positivity
+  have hm : 0 < E.coef n j := by positivity
   have hA := b.g_nonneg (Fin.last 4)
   have := lipRaw_nonneg (A := b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4)) (by positivity) (hV j)
-    (a := E.B j * E.ρ n ^ E.c j + 1) (S := E.B j * E.ρ n ^ E.c j + 1) (by linarith) (by linarith)
-      (inv_pos.mpr (by positivity) : 0 < (E.B j * E.ρ n ^ E.c j + E.ρ n)⁻¹)
+    (a := E.coef n j + 1) (S := E.coef n j + 1) (by linarith) (by linarith)
+      (inv_pos.mpr (by positivity) : 0 < (E.coef n j + E.ρ n)⁻¹)
     (b.r (Fin.last 4) (j + 1))
   exact mul_nonneg this (by positivity)
 
 lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBounds) (j : ℕ) :
     Ctl E.ρ fun n => stepW E b V n j := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
-  have hc : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
+  have hc : Ctl E.ρ fun n => E.coef n j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
   have e : (fun n => stepW E b V n j) = fun n => b.Bg (Fin.last 4) * E.ρ n ^ b.cg (Fin.last 4) *
-      (1 + (E.B j * E.ρ n ^ E.c j + 1) * V j + (E.B j * E.ρ n ^ E.c j + 1)) ^ b.r (Fin.last 4) (j + 1) *
-      (V j + 1) * gaussAbsMoment (b.r (Fin.last 4) (j + 1) + 2) * (E.B j * E.ρ n ^ E.c j + E.ρ n) *
-      (E.B j * E.ρ n ^ E.c j * (2 * E.ρ n) + (E.B j * E.ρ n ^ E.c j) ^ 2) := by
+      (1 + (E.coef n j + 1) * V j + (E.coef n j + 1)) ^ b.r (Fin.last 4) (j + 1) *
+      (V j + 1) * gaussAbsMoment (b.r (Fin.last 4) (j + 1) + 2) * (E.coef n j + E.ρ n) *
+      (E.coef n j * (2 * E.ρ n) + (E.coef n j) ^ 2) := by
     funext n
     unfold stepW lipRaw
     rw [div_inv_eq_mul]
   rw [e]
-  have hm1 : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j + 1 := hc.add h1 (Ctl.const E.ρ 1)
-  have hX : Ctl E.ρ fun n => (1 + (E.B j * E.ρ n ^ E.c j + 1) * V j + (E.B j * E.ρ n ^ E.c j + 1)) ^
+  have hm1 : Ctl E.ρ fun n => E.coef n j + 1 := hc.add h1 (Ctl.const E.ρ 1)
+  have hX : Ctl E.ρ fun n => (1 + (E.coef n j + 1) * V j + (E.coef n j + 1)) ^
       b.r (Fin.last 4) (j + 1) :=
     (((Ctl.const E.ρ 1).add h1 (hm1.mul h1 (Ctl.const E.ρ (V j)))).add h1 hm1).pow h1 _
   exact (((((((Ctl.const E.ρ _).mul h1 (hρ.pow h1 _)).mul h1 hX).mul h1 (Ctl.const E.ρ (V j + 1))).mul h1

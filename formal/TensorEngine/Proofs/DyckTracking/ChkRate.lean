@@ -52,14 +52,22 @@ def floorThr (c : C) (i : Region U K R) (η : ℝ) (mL : ℕ) (m : ℕ) (a : Fin
   if j < m ∧ testClass U c m a = U.skeleton.outputClass j then
     η * √((mL : ℝ) / width i (U.skeleton.outputClass j)) else 0
 
+/-- The leverage-gap coefficient of a chain test with constant `A`, degree `q` and feature bound `V`, at slope-cube
+coefficient `c` and size `ρ`. -/
+def gapCoef (A : ℝ) (q : ℕ) (V c ρ : ℝ) : ℝ := lipRaw A c V c (c⁻¹ / 2) q * c * (2 * ρ * √c)
+
+lemma gapCoef_nonneg {A V c ρ : ℝ} (q : ℕ) (hA : 0 ≤ A) (hV : 0 ≤ V) (hc : 0 < c) (hρ : 0 ≤ ρ) :
+    0 ≤ gapCoef A q V c ρ := by
+  have := lipRaw_nonneg hA hV hc.le hc.le (by positivity : 0 < c⁻¹ / 2) q
+  unfold gapCoef
+  positivity
+
 /-- The leverage-gap bound of `gap_of_record` for test `a` of step `m` at step `j` at the energy bound `T`, zero off the
 class read. -/
 def gapErr (ch : Chains E K R) (i : Region U K R) (V : ℕ → ℝ) (T : ℝ) (m : ℕ) (a : Fin 5) (j : ℕ) : ℝ :=
   if hm : m < K + 1 ∧ j < m ∧ testClass U E.cls m a = U.skeleton.outputClass j then
-    lipRaw ((ch.pkg m hm.1).Bg a * E.ρ i.val ^ (ch.pkg m hm.1).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
-      (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm.1).r a (j + 1)) *
-      (E.B j * E.ρ i.val ^ E.c j) * T *
-      (2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j) / √(width i (U.skeleton.outputClass j)))
+    gapCoef ((ch.pkg m hm.1).Bg a * E.ρ i.val ^ (ch.pkg m hm.1).cg a) ((ch.pkg m hm.1).r a (j + 1)) (V j)
+      (E.coef i.val j) (E.ρ i.val) * T / √(width i (U.skeleton.outputClass j))
   else 0
 
 /-- The energy checks of step `k`: the degrees of the local floors at `T`, and the gap degrees times `m₁` at `T`. -/
@@ -75,15 +83,13 @@ lemma lipRaw_inv {a : ℝ} (ha : a ≠ 0) (A V S : ℝ) (q : ℕ) :
 
 /-- The polynomial in the size bounding the smallness and leverage constants of a step. -/
 def stepPoly (E : FitData U p) (σ : Fin (K + 1) → FitData.PkgBounds) (k : Fin K) (n : PosProfile C) : ℝ :=
-  (σ k.castSucc).Bsm * E.ρ n ^ (σ k.castSucc).csm + 2 * E.ρ n * (E.B k * E.ρ n ^ E.c k) +
-    4 * E.ρ n * √(E.B k * E.ρ n ^ E.c k)
+  (σ k.castSucc).Bsm * E.ρ n ^ (σ k.castSucc).csm + 2 * E.ρ n * (E.coef n k) +
+    4 * E.ρ n * √(E.coef n k)
 
 /-- The polynomial in the size bounding `2 K` times the leverage-gap coefficient of test `a` of step `m` at step `j`. -/
 def gapPoly (E : FitData U p) (σ : Fin (K + 1) → FitData.PkgBounds) (V : ℕ → ℝ) (m : Fin (K + 1)) (a : Fin 5) (j : ℕ)
     (n : PosProfile C) : ℝ :=
-  2 * K * (lipRaw ((σ m).Bg a * E.ρ n ^ (σ m).cg a) (E.B j * E.ρ n ^ E.c j) (V j)
-    (E.B j * E.ρ n ^ E.c j) ((E.B j * E.ρ n ^ E.c j)⁻¹ / 2) ((σ m).r a (j + 1)) * (E.B j * E.ρ n ^ E.c j) *
-    (2 * E.ρ n * √(E.B j * E.ρ n ^ E.c j)))
+  2 * K * gapCoef ((σ m).Bg a * E.ρ n ^ (σ m).cg a) ((σ m).r a (j + 1)) (V j) (E.coef n j) (E.ρ n)
 
 /-- The sum of the step and gap polynomials. -/
 def polyBound (E : FitData U p) (σ : Fin (K + 1) → FitData.PkgBounds) (V : ℕ → ℝ) (n : PosProfile C) : ℝ :=
@@ -102,17 +108,12 @@ lemma stepPoly_nonneg (σ : Fin (K + 1) → FitData.PkgBounds) (k : Fin K) (n : 
   positivity
 
 lemma gapPoly_nonneg {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) → FitData.PkgBounds) (m : Fin (K + 1))
-    (a : Fin 5) (j : ℕ)
-    (n : PosProfile C) : 0 ≤ gapPoly E σ V m a j n := by
+    (a : Fin 5) (j : ℕ) (n : PosProfile C) : 0 ≤ gapPoly E σ V m a j n := by
   have hρ := h1 n
   have hBj := hB j
   have hA := (σ m).g_nonneg a
-  have ha : 0 < E.B j * E.ρ n ^ E.c j := by positivity
-  have hl : 0 < (E.B j * E.ρ n ^ E.c j)⁻¹ / 2 := by positivity
   unfold gapPoly
-  have := lipRaw_nonneg (A := (σ m).Bg a * E.ρ n ^ (σ m).cg a) (by positivity) (hV j) ha.le ha.le hl
-    ((σ m).r a (j + 1))
-  positivity
+  exact mul_nonneg (by positivity) (gapCoef_nonneg _ (by positivity) (hV j) (by positivity) (by positivity))
 
 lemma stepPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) → FitData.PkgBounds) (k : Fin K) (n : PosProfile C) :
     stepPoly E σ k n ≤ polyBound E σ V n := by
@@ -134,8 +135,8 @@ lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) →
 
 lemma ctl_polyBound {V : ℕ → ℝ} (σ : Fin (K + 1) → FitData.PkgBounds) : Ctl E.ρ (polyBound E σ V) := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
-  have hc (j : ℕ) : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
-  have hs (j : ℕ) : Ctl E.ρ fun n => √(E.B j * E.ρ n ^ E.c j) :=
+  have hc (j : ℕ) : Ctl E.ρ fun n => E.coef n j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
+  have hs (j : ℕ) : Ctl E.ρ fun n => √(E.coef n j) :=
     Ctl.sqrt h1 (hc j) fun n => by
       have := h1 n
       have := hB j
@@ -145,15 +146,15 @@ lemma ctl_polyBound {V : ℕ → ℝ} (σ : Fin (K + 1) → FitData.PkgBounds) :
   · exact (((Ctl.const E.ρ _).mul h1 (hρ.pow h1 _)).add h1 (((Ctl.const E.ρ 2).mul h1 hρ).mul h1 (hc k))).add h1
       (((Ctl.const E.ρ 4).mul h1 hρ).mul h1 (hs k))
   · have e : gapPoly E σ V m a j = fun n => 2 * K * ((((σ m).Bg a * E.ρ n ^ (σ m).cg a) *
-        (1 + (E.B j * E.ρ n ^ E.c j) * V j + E.B j * E.ρ n ^ E.c j) ^ (σ m).r a (j + 1) * (V j + 1) *
-        gaussAbsMoment ((σ m).r a (j + 1) + 2) * (2 * (E.B j * E.ρ n ^ E.c j))) * (E.B j * E.ρ n ^ E.c j) *
-        (2 * E.ρ n * √(E.B j * E.ρ n ^ E.c j))) := by
+        (1 + (E.coef n j) * V j + E.coef n j) ^ (σ m).r a (j + 1) * (V j + 1) *
+        gaussAbsMoment ((σ m).r a (j + 1) + 2) * (2 * (E.coef n j))) * (E.coef n j) *
+        (2 * E.ρ n * √(E.coef n j))) := by
       funext n
       have := h1 n
       have := hB j
-      rw [gapPoly, lipRaw_inv (by positivity)]
+      rw [gapPoly, gapCoef, lipRaw_inv (by positivity)]
     rw [e]
-    have hX : Ctl E.ρ fun n => (1 + (E.B j * E.ρ n ^ E.c j) * V j + E.B j * E.ρ n ^ E.c j) ^
+    have hX : Ctl E.ρ fun n => (1 + (E.coef n j) * V j + E.coef n j) ^
         (σ m).r a (j + 1) :=
       (((Ctl.const E.ρ 1).add h1 ((hc j).mul h1 (Ctl.const E.ρ (V j)))).add h1 (hc j)).pow h1 _
     have hL := ((((((Ctl.const E.ρ ((σ m).Bg a)).mul h1 (hρ.pow h1 ((σ m).cg a))).mul h1 hX).mul h1
@@ -180,23 +181,17 @@ lemma gapErr_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ 
   split_ifs with hm
   · have hρ := h1 i.val
     have hA := (ch.pkg m hm.1).g_nonneg a
-    have ha : 0 < E.B j * E.ρ i.val ^ E.c j := by
-      have := hB j
-      positivity
-    have hl : 0 < (E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2 := by positivity
-    have := lipRaw_nonneg (A := (ch.pkg m hm.1).Bg a * E.ρ i.val ^ (ch.pkg m hm.1).cg a) (by positivity) (hV j) ha.le
-      ha.le hl ((ch.pkg m hm.1).r a (j + 1))
-    positivity
+    have := hB j
+    exact div_nonneg (mul_nonneg (gapCoef_nonneg _ (by positivity) (hV j) (by positivity) (by positivity)) hT)
+      (Real.sqrt_nonneg _)
   · exact le_rfl
 
 /-- On the class read, the floor and the gap bound sum to a coefficient over `√width`. -/
 lemma floorThr_add_gapErr {ch : Chains E K R} {i : Region U K R} {η T : ℝ} {mL m j : ℕ} {a : Fin 5} {V : ℕ → ℝ}
     (hm : m < K + 1) (hj : j < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass j) :
     floorThr E.cls i η mL m a j + gapErr ch i V T m a j =
-      (η * √(mL : ℝ) + lipRaw ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
-        (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm).r a (j + 1)) *
-        (E.B j * E.ρ i.val ^ E.c j) * T * (2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j))) /
-        √(width i (U.skeleton.outputClass j)) := by
+      (η * √(mL : ℝ) + gapCoef ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) ((ch.pkg m hm).r a (j + 1)) (V j)
+        (E.coef i.val j) (E.ρ i.val) * T) / √(width i (U.skeleton.outputClass j)) := by
   rw [floorThr, gapErr, if_pos ⟨hj, hcl⟩, dif_pos ⟨hm, hj, hcl⟩, Real.sqrt_div (Nat.cast_nonneg _)]
   ring
 
@@ -225,24 +220,15 @@ lemma floor_gap_coef (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ
   have hK' : (0 : ℝ) < K := by exact_mod_cast hK
   have hρ := h1 i.val
   have hBj := hB j
-  have ha : 0 < E.B j * E.ρ i.val ^ E.c j := by positivity
-  have hl : 0 < (E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2 := by positivity
   have hA := (ch.pkg m hm).g_nonneg a
-  have hL :=
-    lipRaw_nonneg (A := (ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) (by positivity) (hV j) ha.le ha.le hl
-    ((ch.pkg m hm).r a (j + 1))
-  set X := lipRaw ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
-    (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm).r a (j + 1)) *
-    (E.B j * E.ρ i.val ^ E.c j) * (2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j)) with hXd
-  have hX0 : 0 ≤ X := by positivity
-  have hX : 2 * K * X ≤ (least i : ℝ) ^ (1 / 16 : ℝ) := (gapPoly_le h1 hB hV ch.bounds ⟨m, hm⟩ a hj i.val).trans hP
-  refine ⟨1 / (2 * K + 2) * √(mL : ℝ) + X * (least i : ℝ) ^ (1 / 16 : ℝ), by positivity, coef_bound hK
-    (by linarith) ?_ hm1 hX, ?_⟩
-  · exact one_div_le_one_div_of_le (by positivity) (by linarith)
-  · rw [floorThr_add_gapErr hm hj hcl]
-    congr 1
-    rw [hXd]
-    ring
+  have hX0 := gapCoef_nonneg ((ch.pkg m hm).r a (j + 1)) (by positivity : 0 ≤ (ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a)
+    (hV j) (by positivity : 0 < E.coef i.val j) (by positivity : 0 ≤ E.ρ i.val)
+  have hX : 2 * K * gapCoef ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) ((ch.pkg m hm).r a (j + 1)) (V j)
+      (E.coef i.val j) (E.ρ i.val) ≤ (least i : ℝ) ^ (1 / 16 : ℝ) :=
+    (gapPoly_le h1 hB hV ch.bounds ⟨m, hm⟩ a hj i.val).trans hP
+  refine ⟨1 / (2 * K + 2) * √(mL : ℝ) + _ * (least i : ℝ) ^ (1 / 16 : ℝ), by positivity, coef_bound hK
+    (by linarith) ?_ hm1 hX, floorThr_add_gapErr hm hj hcl⟩
+  exact one_div_le_one_div_of_le (by positivity) (by linarith)
 
 /-- The energy checks of a prefix bound the energy of the degree the chain of any test needs by `ν^(1/16)`. -/
 lemma energy_cap {ch : Chains E K R} {i : Region U K R} {d : ℕ → ℕ} {s₁ : ℕ} (hs : 1 ≤ s₁)
@@ -297,30 +283,30 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
   have hεν : ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) ≤ 1 := by
     rw [← Real.rpow_add hν0]
     exact Real.rpow_le_one_of_one_le_of_nonpos hν (by norm_num)
-  have hlev (k : ℕ) (hk : k < K) : E.B k * E.ρ i.val ^ E.c k * ν ^ (-(3 / 8) : ℝ) ≤ 1 / (2 * E.ρ i.val) ∧
-      2 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2 := by
+  have hlev (k : ℕ) (hk : k < K) : E.coef i.val k * ν ^ (-(3 / 8) : ℝ) ≤ 1 / (2 * E.ρ i.val) ∧
+      2 * E.ρ i.val * √(E.coef i.val k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2 := by
     have hs := hstep k hk
     have hBk := hB k
     have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
-    have ha : 0 ≤ E.B k * E.ρ i.val ^ E.c k := by positivity
-    have e1 : 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) ≤ ν ^ (1 / 16 : ℝ) := by
+    have ha : 0 ≤ E.coef i.val k := by positivity
+    have e1 : 2 * E.ρ i.val * (E.coef i.val k) ≤ ν ^ (1 / 16 : ℝ) := by
       refine le_trans ?_ hs
       unfold stepPoly
       have : 0 ≤ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).Bsm * E.ρ i.val ^ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).csm :=
         by positivity
-      have : 0 ≤ 4 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) := by positivity
+      have : 0 ≤ 4 * E.ρ i.val * √(E.coef i.val k) := by positivity
       linarith
-    have e2 : 4 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) ≤ ν ^ (1 / 16 : ℝ) := by
+    have e2 : 4 * E.ρ i.val * √(E.coef i.val k) ≤ ν ^ (1 / 16 : ℝ) := by
       refine le_trans ?_ hs
       unfold stepPoly
       have : 0 ≤ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).Bsm * E.ρ i.val ^ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).csm :=
         by positivity
-      have : 0 ≤ 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) := by positivity
+      have : 0 ≤ 2 * E.ρ i.val * (E.coef i.val k) := by positivity
       linarith
     constructor
     · rw [le_div_iff₀ (by positivity)]
-      calc E.B k * E.ρ i.val ^ E.c k * ν ^ (-(3 / 8) : ℝ) * (2 * E.ρ i.val)
-          = 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) * ν ^ (-(3 / 8) : ℝ) := by ring
+      calc E.coef i.val k * ν ^ (-(3 / 8) : ℝ) * (2 * E.ρ i.val)
+          = 2 * E.ρ i.val * (E.coef i.val k) * ν ^ (-(3 / 8) : ℝ) := by ring
         _ ≤ ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) := mul_le_mul_of_nonneg_right e1 hε0
         _ ≤ 1 := hεν
     · have hw : √ν ≤ √(width i (U.skeleton.outputClass k) : ℝ) :=
@@ -349,8 +335,8 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       refine le_trans ?_ hs
       unfold stepPoly
       have := hB k
-      have : 0 ≤ 2 * E.ρ i.val * (E.B k * E.ρ i.val ^ E.c k) := by positivity
-      have : 0 ≤ 4 * E.ρ i.val * √(E.B k * E.ρ i.val ^ E.c k) := by positivity
+      have : 0 ≤ 2 * E.ρ i.val * (E.coef i.val k) := by positivity
+      have : 0 ≤ 4 * E.ρ i.val * √(E.coef i.val k) := by positivity
       linarith
     calc ν ^ (-(3 / 8) : ℝ) *
       ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ i.val ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm)
@@ -382,7 +368,9 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     have hD := energy_cap hs hν hm a n' e hEn
     have := gap_of_energy h htt hd hV hv hB hρ hρ1 (fun j hj => (hlev j hj).1) (fun j hj => (hlev j hj).2)
       (fun _ _ _ => ν ^ (1 / 16 : ℝ)) hm a hn' hcl hD hdd hr hz
-    rw [gapErr, dif_pos ⟨hm, hn', hcl⟩]
-    exact this
+    rw [gapErr, dif_pos ⟨hm, hn', hcl⟩, gapCoef]
+    convert this using 1
+    simp only [FitData.coef]
+    ring
 
 end TensorEngine.DyckTracking

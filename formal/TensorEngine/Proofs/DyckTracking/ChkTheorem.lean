@@ -22,7 +22,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hν : 1 ≤ (least i : ℝ)) (hP : polyBound E ch.bounds V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
     (hmL : 0 < mL) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) (hm2 : (least i : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * mL) {α : ℝ} {c δ rm : ℕ}
     (hα : 0 ≤ α) (hδ : 1 ≤ δ)
-    (hu : ∀ j < K, E.B j * E.ρ i.val ^ E.c j ≤ α * E.ρ i.val ^ c ∧ V j ≤ α * E.ρ i.val ^ c ∧ d j ≤ δ)
+    (hu : ∀ j < K, E.coef i.val j ≤ α * E.ρ i.val ^ c ∧ V j ≤ α * E.ρ i.val ^ c ∧ d j ≤ δ)
     (hg : ∀ m : Fin (K + 1), ∀ a, (ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a ≤ α * E.ρ i.val ^ c)
     (hr : ∀ m : Fin (K + 1), ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm)
     (hsl₁ : E.ρ i.val ^ (2 * c * δ ^ K * K * ((64 * s₁ + 4) * (δ * (rm + 1)))) ≤ (least i : ℝ) ^ s₁)
@@ -41,7 +41,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   have hrc := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
   have hmc := momCap_nonneg hα δ K ((64 * s₁ + 4) * (δ * (rm + 1)))
   have hcE : ∀ k < K, ∀ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
-      ENNReal.ofReal (momConst (fun j => E.B j * E.ρ i.val ^ E.c j) V (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 /
+      ENNReal.ofReal (momConst (E.coef i.val) V (E.coef i.val) d k pr.1 /
         pr.2) ≤ ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) := by
     intro k hk pr hpr
     have hdk : d k ≤ δ := (hu k hk).2.2
@@ -65,13 +65,13 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
       ⟨hV j, (hu j hj).2.1⟩, ⟨mul_nonneg (hB j).le (pow_nonneg hρ0.le _), (hu j hj).1⟩, hd j, (hu j hj).2.2⟩)
       hk.le hle
   have hcB : ∀ k < K, ∀ (m : Fin (K + 1)) (a : Fin 5), floorBound p (16 * s₁) mL (1 / (2 * K + 2))
-      ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a) (E.B k * E.ρ i.val ^ E.c k) (V k)
-      (E.B k * E.ρ i.val ^ E.c k) (ν ^ (2 * s₁)) ((ch.pkg m m.2).r a (k + 1)) ≤
+      ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a) (E.coef i.val k) (V k)
+      (E.coef i.val k) (ν ^ (2 * s₁)) ((ch.pkg m m.2).r a (k + 1)) ≤
       ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁) := by
     intro k hk m a
     unfold floorBound
     refine ENNReal.ofReal_le_ofReal ?_
-    have hak : 0 ≤ E.B k * E.ρ i.val ^ E.c k := mul_nonneg (hB k).le (pow_nonneg hρ0.le _)
+    have hak : 0 ≤ E.coef i.val k := mul_nonneg (hB k).le (pow_nonneg hρ0.le _)
     have hraw := rawMoment_rate (c := c) (R := 4 * (16 * s₁) + 4) hρ1 hα
       ⟨mul_nonneg ((ch.pkg m m.2).g_nonneg a) (pow_nonneg hρ0.le _), hg m a⟩ ⟨hak, (hu k hk).1⟩
       ⟨hV k, (hu k hk).2.1⟩ ⟨hak, (hu k hk).1⟩ (hr m a (k + 1) hk)
@@ -82,7 +82,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     have hD1 : 0 ≤ boundedCost p (2 * (16 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ (4 * (16 * s₁)) := by positivity
     have hD2 : 0 ≤ tailCost p * rawCap α (4 * (16 * s₁) + 4) rm / (1 / (2 * (K : ℝ) + 2)) ^ 2 := by positivity
     have hnum : tailCost p * (rawMoment ((ch.pkg m m.2).Bg a * E.ρ i.val ^ (ch.pkg m m.2).cg a)
-        (E.B k * E.ρ i.val ^ E.c k) (V k) (E.B k * E.ρ i.val ^ E.c k) ((ch.pkg m m.2).r a (k + 1)) (4 * (16 * s₁) + 4) *
+        (E.coef i.val k) (V k) (E.coef i.val k) ((ch.pkg m m.2).r a (k + 1)) (4 * (16 * s₁) + 4) *
         ν ^ (2 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ 2 ≤
         tailCost p * rawCap α (4 * (16 * s₁) + 4) rm / (1 / (2 * (K : ℝ) + 2)) ^ 2 * y * ν ^ (2 * s₁) := by
       calc _ ≤ tailCost p * (rawCap α (4 * (16 * s₁) + 4) rm * y * ν ^ (2 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ 2 := by
@@ -121,7 +121,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
           push_cast
           ring
   have hβ : ∀ k < K, ∑ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k, ENNReal.ofReal (momConst
-      (fun j => E.B j * E.ρ i.val ^ E.c j) V (fun j => E.B j * E.ρ i.val ^ E.c j) d k pr.1 / pr.2) +
+      (E.coef i.val) V (E.coef i.val) d k pr.1 / pr.2) +
       ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) ≤
       (((K + 1) * 10 : ℕ) : ℝ≥0∞) * ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) +
         ((K + 1 : ℕ) : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
@@ -166,12 +166,12 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
 lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
     {d : ℕ → ℕ} (σ : Fin (K + 1) → FitData.PkgBounds) :
     ∃ (α : ℝ) (c δ rm : ℕ), 0 ≤ α ∧ 1 ≤ δ ∧
-      (∀ n, (∀ j < K, E.B j * E.ρ n ^ E.c j ≤ α * E.ρ n ^ c ∧ V j ≤ α * E.ρ n ^ c) ∧
+      (∀ n, (∀ j < K, E.coef n j ≤ α * E.ρ n ^ c ∧ V j ≤ α * E.ρ n ^ c) ∧
         ∀ m : Fin (K + 1), ∀ a, (σ m).Bg a * E.ρ n ^ (σ m).cg a ≤ α * E.ρ n ^ c) ∧
       (∀ j < K, d j ≤ δ) ∧ ∀ m : Fin (K + 1), ∀ a, ∀ j ≤ K, (σ m).r a j ≤ rm := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
-  have hc (j : ℕ) : Ctl E.ρ fun n => E.B j * E.ρ n ^ E.c j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
-  have hQ : Ctl E.ρ fun n => ∑ j ∈ range K, (E.B j * E.ρ n ^ E.c j + V j) +
+  have hc (j : ℕ) : Ctl E.ρ fun n => E.coef n j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
+  have hQ : Ctl E.ρ fun n => ∑ j ∈ range K, (E.coef n j + V j) +
       ∑ m : Fin (K + 1), ∑ a : Fin 5, (σ m).Bg a * E.ρ n ^ (σ m).cg a :=
     (Ctl.sum h1 _ fun j _ => (hc j).add h1 (Ctl.const E.ρ (V j))).add h1
       (Ctl.sum h1 _ fun m _ => Ctl.sum h1 _ fun a _ =>
@@ -179,16 +179,16 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
   obtain ⟨α, c, hα, hb⟩ := hQ
   have hg (m : Fin (K + 1)) (a : Fin 5) (n : PosProfile C) : 0 ≤ (σ m).Bg a * E.ρ n ^ (σ m).cg a :=
     mul_nonneg ((σ m).g_nonneg a) (pow_nonneg (zero_le_one.trans (h1 n)) _)
-  have hj (j : ℕ) (n : PosProfile C) : 0 ≤ E.B j * E.ρ n ^ E.c j + V j :=
+  have hj (j : ℕ) (n : PosProfile C) : 0 ≤ E.coef n j + V j :=
     add_nonneg (mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) _)) (hV j)
-  have hS1 (n : PosProfile C) : 0 ≤ ∑ j ∈ range K, (E.B j * E.ρ n ^ E.c j + V j) := sum_nonneg fun j _ => hj j n
+  have hS1 (n : PosProfile C) : 0 ≤ ∑ j ∈ range K, (E.coef n j + V j) := sum_nonneg fun j _ => hj j n
   have hS2 (n : PosProfile C) :
       0 ≤ ∑ m : Fin (K + 1), ∑ a : Fin 5, (σ m).Bg a * E.ρ n ^ (σ m).cg a :=
     sum_nonneg fun m _ => sum_nonneg fun a _ => hg m a n
   refine ⟨α, c, 1 + ∑ j ∈ range K, d j, ∑ m : Fin (K + 1), ∑ a : Fin 5, ∑ j ∈ range (K + 1), (σ m).r a j, hα,
     le_add_of_nonneg_right (Nat.zero_le _), fun n => ⟨fun j hjK => ?_, fun m a => ?_⟩, fun j hjK => ?_,
       fun m a j hjK => ?_⟩
-  · have := single_le_sum (f := fun j => E.B j * E.ρ n ^ E.c j + V j) (fun j _ => hj j n) (mem_range.mpr hjK)
+  · have := single_le_sum (f := fun j => E.coef n j + V j) (fun j _ => hj j n) (mem_range.mpr hjK)
     have h2 := (this.trans (le_add_of_nonneg_right (hS2 n))).trans ((le_abs_self _).trans (hb n))
     exact ⟨by linarith [hV j], by linarith [mul_nonneg (hB j).le (pow_nonneg (zero_le_one.trans (h1 n)) (E.c j))]⟩
   · have h3 := single_le_sum (f := fun a : Fin 5 => (σ m).Bg a * E.ρ n ^ (σ m).cg a)

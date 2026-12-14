@@ -78,8 +78,8 @@ theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 < E.B j)
     (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}
-    (hε : ∀ j < K, E.B j * E.ρ i.val ^ E.c j * ε ≤ 1 / (2 * E.ρ i.val))
-    (hς : ∀ j < K, 2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
+    (hε : ∀ j < K, E.coef i.val j * ε ≤ 1 / (2 * E.ρ i.val))
+    (hς : ∀ j < K, 2 * E.ρ i.val * √(E.coef i.val j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
     (Dg : ℕ → Fin 5 → ℕ → ℝ) {m : ℕ} (hm : m < K + 1) (a : Fin 5) {n' : ℕ} (hn' : n' < m)
     (hcl : testClass U E.cls m a = U.skeleton.outputClass n')
     {e : StageSeed i n'}
