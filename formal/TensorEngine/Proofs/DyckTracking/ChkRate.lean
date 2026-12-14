@@ -194,14 +194,14 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M} {E : FitData U p}
 
 /-- The local-sampling floor `η √(mL / width)` of test `a` of step `m` at a step `j` whose class it reads, zero off it. -/
-def floorThr (i : Region U K R) (η : ℝ) (mL : ℕ) (m : ℕ) (a : Fin 5) (j : ℕ) : ℝ :=
-  if j < m ∧ testClass U m a = U.skeleton.outputClass j then
+def floorThr (c : C) (i : Region U K R) (η : ℝ) (mL : ℕ) (m : ℕ) (a : Fin 5) (j : ℕ) : ℝ :=
+  if j < m ∧ testClass U c m a = U.skeleton.outputClass j then
     η * √((mL : ℝ) / width i (U.skeleton.outputClass j)) else 0
 
 /-- The leverage-gap bound of `gap_of_record` for test `a` of step `m` at step `j` at the energy bound `T`, zero off the
 class read. -/
 def gapErr (ch : Chains E K R) (i : Region U K R) (V : ℕ → ℝ) (T : ℝ) (m : ℕ) (a : Fin 5) (j : ℕ) : ℝ :=
-  if hm : m < K ∧ j < m ∧ testClass U m a = U.skeleton.outputClass j then
+  if hm : m < K ∧ j < m ∧ testClass U E.cls m a = U.skeleton.outputClass j then
     lipRaw ((ch.pkg m hm.1).Bg a * E.ρ i.val ^ (ch.pkg m hm.1).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
       (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm.1).r a (j + 1)) *
       (E.B j * E.ρ i.val ^ E.c j) * T *
@@ -346,8 +346,8 @@ lemma gapErr_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ 
 
 /-- On the class read, the floor and the gap bound sum to a coefficient over `√width`. -/
 lemma floorThr_add_gapErr {ch : Chains E K R} {i : Region U K R} {η T : ℝ} {mL m j : ℕ} {a : Fin 5} {V : ℕ → ℝ}
-    (hm : m < K) (hj : j < m) (hcl : testClass U m a = U.skeleton.outputClass j) :
-    floorThr i η mL m a j + gapErr ch i V T m a j =
+    (hm : m < K) (hj : j < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass j) :
+    floorThr E.cls i η mL m a j + gapErr ch i V T m a j =
       (η * √(mL : ℝ) + lipRaw ((ch.pkg m hm).Bg a * E.ρ i.val ^ (ch.pkg m hm).cg a) (E.B j * E.ρ i.val ^ E.c j) (V j)
         (E.B j * E.ρ i.val ^ E.c j) ((E.B j * E.ρ i.val ^ E.c j)⁻¹ / 2) ((ch.pkg m hm).r a (j + 1)) *
         (E.B j * E.ρ i.val ^ E.c j) * T * (2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j))) /
@@ -368,9 +368,9 @@ lemma edgeRatio_mul_div_sqrt (i : Region U K R) (m : ℕ) (c : ℝ) :
 lemma floor_gap_coef (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (ch : Chains E K R)
     (i : Region U K R) {mL : ℕ} (hν : 1 ≤ (least i : ℝ)) (hP : polyBound ch V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
     (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) {m j : ℕ} (hm : m < K) (hj : j < m) {a : Fin 5}
-    (hcl : testClass U m a = U.skeleton.outputClass j) :
+    (hcl : testClass U E.cls m a = U.skeleton.outputClass j) :
     ∃ c : ℝ, 0 ≤ c ∧ c ≤ (least i : ℝ) ^ (1 / 8 : ℝ) / K ∧
-      floorThr i (1 / (2 * K + 2)) mL m a j + gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)) m a j =
+      floorThr E.cls i (1 / (2 * K + 2)) mL m a j + gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)) m a j =
         c / √(width i (U.skeleton.outputClass j)) := by
   have hK : 0 < K := hj.trans hm |>.trans_le' (Nat.zero_le _)
   have hK' : (0 : ℝ) < K := by exact_mod_cast hK
@@ -408,7 +408,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (hρ : size U K i.val ≤ E.ρ i.val) {s₁ mL : ℕ} (hs : 1 ≤ s₁) (hν : 1 ≤ (least i : ℝ))
     (hP : polyBound ch V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) :
-    ChkSetup ch i ((least i : ℝ) ^ (-(3 / 8) : ℝ)) (floorThr i (1 / (2 * K + 2)) mL)
+    ChkSetup ch i ((least i : ℝ) ^ (-(3 / 8) : ℝ)) (floorThr E.cls i (1 / (2 * K + 2)) mL)
       (gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)))
       (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) ((least i : ℝ) ^ (2 * s₁)))) := by
   set ν : ℝ := (least i : ℝ) with hνd
@@ -458,8 +458,8 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       nlinarith
   have hKpos (m : ℕ) (hm : m < K) : 0 < K := hm.trans_le' (Nat.zero_le _)
   have hterm (m : ℕ) (hm : m < K) (a : Fin 5) (j : ℕ) (hj : j < m) :
-      floorThr i (1 / (2 * K + 2)) mL m a j + gapErr ch i V (ν ^ (1 / 16 : ℝ)) m a j ≤ ν ^ (-(3 / 8) : ℝ) / K := by
-    by_cases hcl : testClass U m a = U.skeleton.outputClass j
+      floorThr E.cls i (1 / (2 * K + 2)) mL m a j + gapErr ch i V (ν ^ (1 / 16 : ℝ)) m a j ≤ ν ^ (-(3 / 8) : ℝ) / K := by
+    by_cases hcl : testClass U E.cls m a = U.skeleton.outputClass j
     · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i hν hP hm1 hm hj hcl
       rw [e]
       exact coef_div_le (hKpos m hm) hν0 (Nat.cast_le.mpr (minDim_le _ _)) hc0 hc
@@ -485,7 +485,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
   · rw [mul_sum]
     refine sum_le_of_term hm.le (hKpos m hm) (mul_nonneg hε0 (floor_pos _ _).le) fun j hj => ?_
     have hj' := mem_range.mp hj
-    by_cases hcl : testClass U m 3 = U.skeleton.outputClass j
+    by_cases hcl : testClass U E.cls m 3 = U.skeleton.outputClass j
     · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i hν hP hm1 hm hj' hcl
       have hw : width i (U.skeleton.outputClass j) = width i (U.skeleton.inputClass m) := by
         rw [← hcl]
@@ -685,7 +685,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
     (hr : ∀ m : Fin K, ∀ a, ∀ j ≤ K, (ch.pkg m m.2).r a j ≤ rm)
     (hsl₁ : E.ρ i.val ^ (2 * c * δ ^ K * K * ((64 * s₁ + 4) * (δ * (rm + 1)))) ≤ (least i : ℝ) ^ s₁)
     (hsl₂ : E.ρ i.val ^ (2 * c * ((4 * (16 * s₁) + 4) * (rm + 1))) ≤ (least i : ℝ) ^ s₁) :
-    seedLaw i K (ChkSet i ch (floorThr i (1 / (2 * K + 2)) mL)
+    seedLaw i K (ChkSet i ch (floorThr E.cls i (1 / (2 * K + 2)) mL)
       (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) ((least i : ℝ) ^ (2 * s₁)))) K)ᶜ ≤
       ENNReal.ofReal (failConst p K s₁ α δ rm / (least i : ℝ) ^ s₁) := by
   set ν : ℝ := (least i : ℝ) with hνd
@@ -763,11 +763,11 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
       _ = _ := by
           unfold floorCap
           ring
-  have hbN : ∀ k < K, ∀ e ∈ ChkSet i ch (floorThr i (1 / (2 * K + 2)) mL)
+  have hbN : ∀ k < K, ∀ e ∈ ChkSet i ch (floorThr E.cls i (1 / (2 * K + 2)) mL)
       (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)))) k ∩
       PreSet i (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)))) E k,
       stdPi (Width i.val) {z | snocCol (e, z) ∈ {e : StageSeed i (k + 1) | NoBad ch
-        (floorThr i (1 / (2 * K + 2)) mL) (⟨i, e⟩ : Sample U K R (k + 1))}ᶜ} ≤
+        (floorThr E.cls i (1 / (2 * K + 2)) mL) (⟨i, e⟩ : Sample U K R (k + 1))}ᶜ} ≤
       (K : ℝ≥0∞) * (5 * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
     intro k hk e he
     obtain ⟨hc, hEn, hdd⟩ := he
@@ -917,7 +917,7 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
   have hpoly : ∀ k < K, PolyMoments (laws U K R k i) := fun k hk =>
     (dyck_population (N := fun i : Region U K R => i.val) (ρ := fun i => E.ρ i.val) h hk.le
       (fun i => (size_mono hk.le).trans (hρ i.val))).regular.poly i
-  refine ⟨floorThr i (1 / (2 * K + 2)) mL, gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)),
+  refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))),
     chkSetup_of_poly h htt h1 hB hd hV hv ch i (hρ i.val) (by omega) hν hP hm1, ?_⟩
   refine (chk_prob_rate h htt h1 hB hd hV hv ch i (hρ i.val) hpoly (s₁ := s + 1) (by omega) hν hP hm1 hm2 hα hδ

@@ -25,8 +25,10 @@ lemma profFloor_pos (n : PosProfile C) (c : C) : 0 < profFloor n c :=
 lemma profFloor_le_one (n : PosProfile C) (c : C) : profFloor n c ≤ 1 :=
   sqrt_le_one.mpr ((div_le_one (Nat.cast_pos.mpr (n.property c))).mpr (Nat.cast_le.mpr (minDim_le _ _)))
 
-/-- The data of the fitted cube: the links, the per-step constants, the size, and the two cube coordinates of each step. -/
+/-- The data of the fitted cube: the links, the per-step constants, the size, the two cube coordinates of each step and
+the class read by the extra Borel test of every step. -/
 structure FitData (U : Usage C M) (p : ℕ) where
+  cls : C
   tt : ℕ → ℕ
   B : ℕ → ℝ
   c : ℕ → ℕ
