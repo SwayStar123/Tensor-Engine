@@ -177,6 +177,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+    Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
+    executed; each refusal reached past the earlier ones in a scratch probe):
+    (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
+        a_j = phi(alpha z_j) of the norm's backward moments. Out of reach: the gate law (phi, its slope bound, z's
+        Gaussian law from a fresh map) is not carried to the norm (`Stat.gated` is a flag), nor a per-use bound
+        kappa = max_j |u_j| / |x| on the streams' deviation after block 0 (only second moments are). P480 (refereed):
+        the at-mean error is <= 2.9e-7 at copies, alpha <= 0.05; near copies need kappa.
+    (b) Indexer cross-entropy over masked keys (`keymask_1`, `keymask_4`): the per-row power sums E sum p^j (j = 2..4)
+        of a softmax over n_t keys of scores sum_h w_th ReLU(q_th . k_s / sqrt m). Out of reach: the row-conditional
+        score law (shared w_t, q_t; key inputs' cosines from token collisions, rho > 0) is not carried. P481 (refereed):
+        exact at rho = 0 under a projection model by a 6-d quadrature; two-row correlations only bounded
+        (Cauchy-Schwarz); rho > 0 by simulation only; nested lengths' sign at rho = 0 open. The pair-values `mix`
+        behind it refuses as well (weights shared over the keys).
+    (c) Compressor pool on the gated norm's output (`enc.0.attn.body` pool): the softmax-pooled shared-Gram moments of
+        a source that is a normalised mix of token-embedding streams with correlated positions. Out of reach: P476
+        covers i.i.d. Gaussian sources through fresh Gaussian maps and uncorrelated outputs only.
+    (d) `c_norm` (RMS over a fixed 16 features of the pool's output): the statistic's law over a fixed-size group of
+        gated rows (Theta(1) Jensen gap). Out of reach: no law of the pool's output rows.
+    (e) By inspection, not yet reached: the CSA attention's top-k key mask (`keymask` refuses top-k: the selected keys'
+        law given the indexer's scores).
+    (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
   - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
