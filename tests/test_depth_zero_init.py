@@ -4,16 +4,19 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, onset, parameterize, primitives, rules, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
-from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tensor_engine.model_zoo.models import prenorm_mlp_stack, readout_into_stack, two_stage_stack
 from tensor_engine.primitives import depth_read, residual
+from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
 from tests.patching import patch_claim, patch_depth_coherence
+
+WIDTH_RAYS = ((), ("inner",), ("outer",), ("inner", "outer"))
 
 
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
@@ -607,3 +610,21 @@ def test_a_failed_near_identity_check_keeps_the_grown_response_unchecked(monkeyp
     assert any(issue.startswith("violated: ") for issue in derivation.issues)
     assert "grown response unchecked" not in {o.name for o in derivation.decided}
     assert "grown response unchecked" in {s.name for s in derivation.stated}
+
+
+@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+def test_zero_init_writes_add_coherently_over_depth(graph):
+    """A zero-init block's write is what its updates build, and a step's writes all follow the stream's gradient: L of
+    them add as L, not as a CLT sum of independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis), so on every ray
+    the coherent sum of the trained writes stays within the stream they are added to."""
+    g = graph()
+    d = derive_for(g, SGD)
+    zeros = onset.zero_at_init(g)[1]
+    updates = [op for op in g.ops if primitives.of(op).stream_role == "update" and zeros[op.inputs[1].name]]
+    assert updates
+    for op in updates:
+        depth = op.attrs["depth"]
+        for rates in ({a: Fraction(1) for a in axes} for axes in ((*depth.axes, *w) for w in WIDTH_RAYS)):
+            summed = (derived_factor(op, d).at(rates) + depth.at(rates)
+                      + d.exponent_at("forward", op.inputs[1].name, rates))
+            assert summed <= d.exponent_at("forward", op.inputs[0].name, rates), (op.output.name, rates)

@@ -72,7 +72,7 @@ import highspy
 import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               index_maps, kernel_regularity, measurable, parts,
+               index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, rule_memo, rules)
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
@@ -10124,12 +10124,14 @@ def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = Fal
 
 def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:
     """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
-    identical in every block (`_mean_parts`: tensors computed outside the block or from nothing that differs across
-    blocks, or the mean an op adds, `roles._Mean.adds`, carried by exact linear own rules, `Primitive.own_gains`, read
-    on exponents at ``fwd``). None: no such part."""
+    added coherently over depth: identical in every block (`_mean_parts`: tensors computed outside the block or from
+    nothing that differs across blocks, or the mean an op adds, `roles._Mean.adds`, carried by exact linear own rules,
+    `Primitive.own_gains`, read on exponents at ``fwd``), or built from zero by the blocks' own updates
+    (`_built_writes`). None: no such part."""
     from . import roles
+    built = _built_writes(graph, op, fwd, algebra.ctx.assumptions)
     if (found := _mean_parts(graph, op, algebra.ctx.assumptions, buffers_differ)) is None:
-        return None
+        return {i: built.get(i, (fwd[op.inputs[i]],)) for i in roles.summed_writes(op)} if built else None
     indices = roles.summed_writes(op)
     scales: dict[Tensor, tuple] = {}
     for o in graph.ops[:graph.ops.index(op)]:
@@ -10143,7 +10145,22 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
         if mean.adds:
             terms.append(fwd[o.output])          # an added term at the output's scale (`roles._Mean.adds`)
         scales[o.output] = tuple(dict.fromkeys(terms))
-    return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
+    return {i: built.get(i, scales.get(op.inputs[i], (fwd[op.inputs[i]],))) for i in indices}
+
+
+def _built_writes(graph: Graph, op: Op, fwd: dict, a: Assumptions) -> dict[int, tuple]:
+    """The summed writes of the stream update ``op`` exactly zero at init, at their scale: what they write is what the
+    blocks' own updates build, which adds over depth as those updates do (`rules.depth_coherence`; a step's writes all
+    follow the stream's gradient), not as independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis). The coherent
+    sum bounds it whatever their Gram ratio (claims.RESIDUAL_DEPTH_SUMS (2)); none where it is stated independent or
+    the writes are read as one vector already (`Assumptions.depth_tied`)."""
+    from . import roles
+    from .onset import zero_at_init       # (imports solve)
+    if rules.stream_depth_tied(op, a) or rules.depth_coherence(Channel.SHARED, op, a) == Coherence.INDEPENDENT:
+        return {}
+    zeros = provenance._cached("zero tensors", graph, None,
+                               lambda init: zero_at_init(graph, [k for k, v in init.items() if v == "zero"])[1])
+    return {i: (fwd[op.inputs[i]],) for i in roles.summed_writes(op) if zeros[op.inputs[i].name]}
 
 
 def _substituted(xs: list, means: dict):
