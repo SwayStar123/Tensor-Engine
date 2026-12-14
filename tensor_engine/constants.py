@@ -144,7 +144,7 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
-MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments the engine reads (`act_moment_range`)
+MOMENT_TOLERANCE = 1e-4     # relative width of certified Gaussian moments read by the engine
 
 
 def checked(what: str | Callable[[], str], low: Fraction, high: Fraction, unit,
