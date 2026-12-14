@@ -88,7 +88,8 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
     {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) u| ≤ V * (1 + ‖u‖)^dk)
     (s : ℕ → Fin 4 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → Fin 4 → ℝ) (hη : ∀ m a, 0 < η m a)
-    (hthr : ∀ m a, thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 4 → ℝ)
+    (hthr : ∀ m a, k < m → testClass U m a = U.skeleton.outputClass k →
+      thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 4 → ℝ)
     (hE : ∀ m : Fin K, ∀ a, k < m.val → testClass U m a = U.skeleton.outputClass k →
       emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
         (energy U (U.skeleton.outputClass k) ((4 * s m a + 4) * dk * (ch.pkg m m.2).r a (k+1))) ≤ Eg m a)
@@ -127,7 +128,7 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
       fun a' y hy => hcond.2 ▸ (ch.pkg m m.2).reads a i.val (k+1) hcond.1 a' y hy
     have H := local_floor_energy (htt k hk) h hk (x := (⟨i, e⟩ : Sample U K R k)) hF hR hlev hmL (hη m a) hdk hV hv
       hstep.slope_ctl (rowScale_le hstep.scale_ctl) (hE m a hcond.1 hcond.2)
-    rw [hthr m a]
+    rw [hthr m a hcond.1 hcond.2]
     exact H
   · simp [hT, hcond]
 

@@ -58,18 +58,20 @@ theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : S
 
 variable {E : FitData U p} {ch : Chains E K R}
 
-/-- The leverage gap field of `ChkSetup`: on seeds with the energy checks, the dead steps and a step record, the gap of
-every chain reading the class of a step is at most the bound of `gap_of_record` at the energy threshold of the check. -/
-theorem gap_of_energyOk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    (Ens : ℕ → Finset (ℕ × ℝ)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
+/-- The leverage gap field of `ChkSetup`: on seeds with the dead steps, a step record and the energy bound `Dg`, the gap
+of every chain reading the class of a step is at most the bound of `gap_of_record` at `Dg`. -/
+theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
+    {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 < E.B j)
     (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}
     (hε : ∀ j < K, E.B j * E.ρ i.val ^ E.c j * ε ≤ 1 / (2 * E.ρ i.val))
     (hς : ∀ j < K, 2 * E.ρ i.val * √(E.B j * E.ρ i.val ^ E.c j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
     (Dg : ℕ → Fin 4 → ℕ → ℝ) {m : ℕ} (hm : m < K) (a : Fin 4) {n' : ℕ} (hn' : n' < m)
     (hcl : testClass U m a = U.skeleton.outputClass n')
-    (hEns : (d n' * ((ch.pkg m hm).r a (n'+1) + 1), Dg m a n') ∈ Ens n') {e : StageSeed i n'}
-    (hEn : EnergyOk Ens n' (⟨i, e⟩ : Sample U K R n')) (hdd : Dead E.tt (⟨i, e⟩ : Sample U K R n'))
+    {e : StageSeed i n'}
+    (hD : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
+      (energy U (U.skeleton.outputClass n') (d n' * ((ch.pkg m hm).r a (n'+1) + 1))) ≤ Dg m a n')
+    (hdd : Dead E.tt (⟨i, e⟩ : Sample U K R n'))
     (hr : StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n')) {z : Param p}
     (hz : inside z) :
     |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
@@ -82,9 +84,6 @@ theorem gap_of_energyOk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)
   have hrd : Reads U (U.skeleton.outputClass n') fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z := by
     have := (ch.pkg m hm).reads a i.val (n'+1) hn' (base p) z hz
     rwa [hcl] at this
-  have hD : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
-      (energy U (U.skeleton.outputClass n') (d n' * ((ch.pkg m hm).r a (n'+1) + 1))) ≤ Dg m a n' :=
-    hEn _ hEns
   exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K) (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
     ((ch.pkg m hm).posc a i.val (n'+1) hn') hz hrd (hd n') (hV n') (hv n' hn'K) hD
 
