@@ -6579,7 +6579,8 @@ class _Builder:
                 raise FrontendError(f"{path}: normalized trailing axis count differs between builds")
             if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                 raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
-            over = gain_dims = self.feat_dims(x.axes)[-count:]
+            gain_dims = self.feat_dims(x.axes)[-count:]
+            over = Reduction.of(self.g, gain_dims, path, rank=len(x.axes))
             affine = mod.elementwise_affine
         if batch_norm and not uses_batch_statistics:
             epses = [m[path].eps for m in self.modules]
@@ -7300,7 +7301,8 @@ class _Builder:
                     raise FrontendError(f"{n1.name}: a fixed {label} gain varies with a scaling axis")
                 constant_gain = constants[0]
             over = self.feat_dims(x.axes)[-count:]
-            output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain, over=over,
+            output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain,
+                                 over=Reduction.of(self.g, over, n1.name, rank=len(x.axes)),
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
@@ -8505,13 +8507,13 @@ class _Builder:
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
-    def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, tuple[Dim, ...] | Reduction]:
+    def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, Reduction]:
         """``x`` as executed and what an l2 norm over its axis ``dim`` reduces: the trailing feature dim in place, else
         that axis where it is executed (materialising a metadata-only layout first)."""
         roles = [axis.role for axis in x.axes]
         axis = x.axes[dim]
         if axis.role == "feat" and dim == len(roles) - 1 and x.physical_axes in (None, roles):
-            return x, (axis.dim,)
+            return x, Reduction.of(self.g, (axis.dim,), n.name, rank=len(roles))
         if x.physical_axes is None and tuple(roles) != x.storage_axes:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
