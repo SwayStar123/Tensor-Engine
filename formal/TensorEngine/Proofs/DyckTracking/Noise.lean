@@ -71,31 +71,38 @@ lemma conditional_lp (hf : Test U outC A p f) (x : Sample U K R k) (t j) (r : �
     MemLp (conditional x t f j) r γ :=
   affine_snoc_test_memLp hf.meas ⟨_,_,hf.growth⟩ _ _ _ r
 
-def momentCost (b : Band U K R k t) (A : ℝ) (p r : ℕ) :=
-  A^r * (1 + centre b * b.V + b.S)^(r*p) * gaussAbsMoment (r*p)
+def rawMoment (A a V S : ℝ) (p r : ℕ) := A^r * (1 + a * V + S)^(r*p) * gaussAbsMoment (r*p)
 
-lemma conditional_moment (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
-    (hd : small b δ) (r : ℕ) {D : ℝ} (hD : emp x outC (energy U outC (r*b.d*p)) ≤ D) :
-    ∑ j, ∫ y, |conditional x t f j y|^r ∂γ ≤ width x.i outC * (momentCost b A p r * D) := by
+/-- The conditional r-th moments on the active window, from raw bounds on the fitted shift, scale and feature. -/
+lemma conditional_moment_raw {V a S : ℝ} {d : ℕ} (hA : 0 ≤ A) (hf : Test U outC A p f) (hd : 1 ≤ d) (hV : 0 ≤ V)
+    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (ha : |slopeHat x t| ≤ a)
+    (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S) (r : ℕ) {D : ℝ}
+    (hD : emp x outC (energy U outC (r*d*p)) ≤ D) :
+    ∑ j, ∫ y, |conditional x t f j y|^r ∂γ ≤ width x.i outC * (rawMoment A a V S p r * D) := by
   have hn := width_pos x.i outC
-  have hv := b.osc.nonneg
-  have hc := b.centre_pos
-  have hs := zero_le_one.trans b.high
   have hm := gauss_moment_nonneg (r*p)
-  have hc' : 0 ≤ momentCost b A p r := by
-    unfold momentCost
+  have ha0 : 0 ≤ a := (abs_nonneg _).trans ha
+  have hc' : 0 ≤ rawMoment A a V S p r := by
+    have hS : 0 ≤ S := (hs ⟨0, x.i.val.property outC⟩).1.trans (hs _).2
+    unfold rawMoment
     positivity
   rw [focus_energy, inv_mul_le_iff₀ hn] at hD
   rw [mul_left_comm]
   refine le_trans ?_ (mul_le_mul_of_nonneg_left hD hc')
   rw [mul_sum]
   refine sum_le_sum fun j _ => ?_
-  have h := hx.row b hd j
   have he := smoothing_moment_le (f := fun u y => f (append u y)) (v := feature U k t)
-    (growth_append hA hf.growth) b.degree hv (fun u => (norm_eq_abs _).trans_le (b.osc.growth u))
-    (a := slopeHat x t) ((norm_eq_abs _).trans_le (hx.band b hd).1)
-    (b.low.le.trans h.1) h.2.1 r (focus x j)
-  simpa only [conditional,momentCost,inner_apply] using he
+    (growth_append hA hf.growth) hd hV (fun u => (norm_eq_abs _).trans_le (hv u))
+    (a := slopeHat x t) ((norm_eq_abs _).trans_le ha) (hs j).1 (hs j).2 r (focus x j)
+  simpa only [conditional, rawMoment, inner_apply] using he
+
+def momentCost (b : Band U K R k t) (A : ℝ) (p r : ℕ) := rawMoment A (centre b) b.V b.S p r
+
+lemma conditional_moment (hA : 0 ≤ A) (hf : Test U outC A p f) (hx : Ready x t δ)
+    (hd : small b δ) (r : ℕ) {D : ℝ} (hD : emp x outC (energy U outC (r*b.d*p)) ≤ D) :
+    ∑ j, ∫ y, |conditional x t f j y|^r ∂γ ≤ width x.i outC * (momentCost b A p r * D) :=
+  conditional_moment_raw hA hf b.degree b.osc.nonneg (fun u => (b.osc.growth u))
+    (hx.band b hd).1 (fun j => ⟨b.low.le.trans (hx.row b hd j).1, (hx.row b hd j).2.1⟩) r hD
 
 def lipCost (b : Band U K R k t) (A : ℝ) (p : ℕ) :=
   A * (1 + centre b * b.V + b.S)^p * (b.V + 1) * gaussAbsMoment (p+2) / b.l

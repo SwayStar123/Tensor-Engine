@@ -88,4 +88,26 @@ theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sa
   rw [stdPi_map_castLE]
   exact H
 
+/-- `local_floor` with its moment input supplied by raw bounds on the fitted shift and scale and the empirical energy. -/
+theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
+    (hF : POsc A q w F) (hr : ∀ a y, Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
+    {s m d : ℕ} (hm : 0 < m) {η V a S E : ℝ} (hη : 0 < η) (hd : 1 ≤ d) (hV : 0 ≤ V)
+    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
+    (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S)
+    (hE : emp x outC (energy U outC ((4*s+4)*d*q)) ≤ E) :
+    stdPi (Width x.i.val) {z | η * √((m : ℝ) / width x.i outC) ≤
+        ⨆ y : {y : Param p // inside y}, |emp (push x z) outC (fun u => F u (base p) y) -
+          predict x t (fun u => F u (base p) y)|} ≤
+      ENNReal.ofReal ((boundedCost p (2*s) / η^(4*s) +
+        tailCost p * (rawMoment A a V S q (4*s+4) * E) / η^2) / m^s) := by
+  have hA := hF.nonneg
+  refine local_floor ht ha hk hF hr hlev hm hη ?_
+  refine le_trans (le_of_eq (sum_congr rfl fun j _ => integral_congr_ae (Filter.Eventually.of_forall fun y => ?_)))
+    (conditional_moment_raw (p := q) hA (dom_test hA) hd hV hv hsl hs (4*s+4) hE)
+  have h0 : 0 ≤ conditional x t (dom U outC A q) j y := by
+    unfold conditional dom DyckTracking.energy
+    positivity
+  show conditional x t (dom U outC A q) j y ^ (4*s+4) = _
+  rw [abs_of_nonneg h0]
+
 end TensorEngine.DyckTracking
