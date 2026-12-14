@@ -405,6 +405,32 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : ℝ} {U : Usage C M} {E : FitData U p}
 
+/-- The energy checks of a prefix bound the energy of the degree the chain of any test needs by `ν^(1/16)`. -/
+lemma energy_cap {ch : Chains E K R} {i : Region U K R} {d : ℕ → ℕ} {s₁ : ℕ} (hs : 1 ≤ s₁) (hν : 1 ≤ (least i : ℝ)) {m : ℕ}
+    (hm : m < K + 1) (a : Fin 5) (n' : ℕ) (e : StageSeed i n')
+    (hEn : EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) ((least i : ℝ) ^ (2 * s₁))) n' (⟨i, e⟩ : Sample U K R n')) :
+    emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
+      (energy U (U.skeleton.outputClass n') (d n' * ((ch.pkg m hm).r a (n' + 1) + 1))) ≤ (least i : ℝ) ^ (1 / 16 : ℝ) := by
+  have hν0 : 0 < (least i : ℝ) := by linarith
+  have hT0 : 0 ≤ (least i : ℝ) ^ (1 / 16 : ℝ) := Real.rpow_nonneg hν0.le _
+  have hmem : (d n' * ((ch.pkg m hm).r a (n' + 1) + 1) * (32 * s₁), (least i : ℝ) ^ (2 * s₁)) ∈
+      energyChecks ch d (16 * s₁) (32 * s₁) ((least i : ℝ) ^ (2 * s₁)) n' :=
+    mem_union_right _ (mem_image.mpr ⟨(⟨m, hm⟩, a), mem_univ _, rfl⟩)
+  have hJ := emp_energy_pow_le (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
+    (d n' * ((ch.pkg m hm).r a (n' + 1) + 1)) (32 * s₁)
+  refine le_of_pow_le_pow_left₀ (n := 32 * s₁) (by omega) hT0 (hJ.trans ((hEn _ hmem).trans_eq ?_))
+  rw [← Real.rpow_natCast ((least i : ℝ) ^ (1 / 16 : ℝ)) (32 * s₁), ← Real.rpow_mul hν0.le,
+    ← Real.rpow_natCast (least i : ℝ) (2 * s₁)]
+  congr 1
+  push_cast
+  ring
+
+/-- The checks `Ens` of a prefix bound the energy at the degree every chain needs by `ν^(1/16)`. -/
+def EnergyCap (ch : Chains E K R) (d : ℕ → ℕ) (i : Region U K R) (Ens : ℕ → Finset (ℕ × ℝ)) : Prop :=
+  ∀ m (hm : m < K + 1) (a : Fin 5) (k : ℕ) (e : StageSeed i k), EnergyOk Ens k (⟨i, e⟩ : Sample U K R k) →
+    emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
+      (energy U (U.skeleton.outputClass k) (d k * ((ch.pkg m hm).r a (k + 1) + 1))) ≤ (least i : ℝ) ^ (1 / 16 : ℝ)
+
 /-- The facts of `ChkSetup` at `ε = ν^(-3/8)` follow from the polynomial bound `ν^(1/16)` on the step and gap constants. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
@@ -505,21 +531,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero, mul_zero]
       exact div_nonneg (mul_nonneg hε0 (floor_pos _ _).le) (Nat.cast_nonneg _)
   · intro m hm a n' hn' hcl e hEn hdd hr z hz
-    have hmem : (d n' * ((ch.pkg m hm).r a (n' + 1) + 1) * (32 * s₁), ν ^ (2 * s₁)) ∈
-        energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) n' :=
-      mem_union_right _ (mem_image.mpr ⟨(⟨m, hm⟩, a), mem_univ _, rfl⟩)
-    have hE : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
-        (energy U (U.skeleton.outputClass n') (d n' * ((ch.pkg m hm).r a (n' + 1) + 1) * (32 * s₁))) ≤ ν ^ (2 * s₁) :=
-      hEn _ hmem
-    have hJ := emp_energy_pow_le (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
-      (d n' * ((ch.pkg m hm).r a (n' + 1) + 1)) (32 * s₁)
-    have hD : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
-        (energy U (U.skeleton.outputClass n') (d n' * ((ch.pkg m hm).r a (n' + 1) + 1))) ≤ ν ^ (1 / 16 : ℝ) := by
-      refine le_of_pow_le_pow_left₀ (n := 32 * s₁) (by omega) hT0 (hJ.trans (hE.trans_eq ?_))
-      rw [← Real.rpow_natCast (ν ^ (1 / 16 : ℝ)) (32 * s₁), ← Real.rpow_mul hν0.le, ← Real.rpow_natCast ν (2 * s₁)]
-      congr 1
-      push_cast
-      ring
+    have hD := energy_cap hs hν hm a n' e hEn
     have := gap_of_energy h htt hd hV hv hB hρ hρ1 (fun j hj => (hlev j hj).1) (fun j hj => (hlev j hj).2)
       (fun _ _ _ => ν ^ (1 / 16 : ℝ)) hm a hn' hcl hD hdd hr hz
     rw [gapErr, dif_pos ⟨hm, hn', hcl⟩]
@@ -889,21 +901,24 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
     exact h3.trans (h4.trans h5)
 
 /-- With `c₀`, `C₀` independent of `s`: at every profile with `ν ≥ 2` and `ρ^c₀ ≤ √ν / C₀` the `ChkSetup` facts hold at
-`ε = ν^(-3/8)` and their good event fails with probability at most `K_s / ν^s`. -/
+`ε = ν^(-3/8)`, the energy cap `ν^(1/16)` holds on the checks, and the good event fails with probability at most
+`K_s / ν^s`; the feature growth constants `V`, `d` are those of the energy cap. -/
 theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
     (hρ : ∀ n, size U K n ≤ E.ρ n) (ch : Chains E K R) :
-    ∃ (c₀ : ℕ) (C₀ : ℝ), 0 < c₀ ∧ 1 ≤ C₀ ∧ ∀ s : ℕ, ∃ Ks : ℝ, ∀ i : Region U K R, 2 ≤ (least i : ℝ) →
-      E.ρ i.val ^ c₀ ≤ √(least i : ℝ) / C₀ →
-      ∃ (thr ε' : ℕ → Fin 5 → ℕ → ℝ) (Ens : ℕ → Finset (ℕ × ℝ)),
-        ChkSetup ch i ((least i : ℝ) ^ (-(3 / 8) : ℝ)) thr ε' (EnergyOk Ens) ∧
-        seedLaw i K (ChkSet i ch thr (EnergyOk Ens) K)ᶜ ≤ ENNReal.ofReal (Ks / (least i : ℝ) ^ s) := by
+    ∃ (c₀ : ℕ) (C₀ : ℝ) (V : ℕ → ℝ) (d : ℕ → ℕ), 0 < c₀ ∧ 1 ≤ C₀ ∧ (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
+      (∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) ∧
+      ∀ s : ℕ, ∃ Ks : ℝ, ∀ i : Region U K R, 2 ≤ (least i : ℝ) → E.ρ i.val ^ c₀ ≤ √(least i : ℝ) / C₀ →
+        ∃ (thr ε' : ℕ → Fin 5 → ℕ → ℝ) (Ens : ℕ → Finset (ℕ × ℝ)),
+          ChkSetup ch i ((least i : ℝ) ^ (-(3 / 8) : ℝ)) thr ε' (EnergyOk Ens) ∧
+          seedLaw i K (ChkSet i ch thr (EnergyOk Ens) K)ᶜ ≤ ENNReal.ofReal (Ks / (least i : ℝ) ^ s) ∧
+          EnergyCap ch d i Ens := by
   obtain ⟨V, d, hV, hd, hv⟩ := exists_growth h htt
   obtain ⟨Zc, Ze, hZ0, hZ⟩ := ctl_polyBound h1 hB ch
   obtain ⟨α, c, δ, rm, hα, hδ, hu, hdδ, hr⟩ := exists_uniform_consts h1 hB hV (d := d) ch
   obtain ⟨E₂, hE₂⟩ : ∃ E₂ : ℕ, E₂ = 2 * c * δ ^ K * K * (δ * (rm + 1)) := ⟨_, rfl⟩
   obtain ⟨E₃, hE₃⟩ : ∃ E₃ : ℕ, E₃ = 2 * c * (rm + 1) := ⟨_, rfl⟩
   have hc0 : 0 < 512 * (E₂ + E₃ + Ze + 1) := Nat.mul_pos (by norm_num) (Nat.succ_pos _)
-  refine ⟨512 * (E₂ + E₃ + Ze + 1), max 1 (Zc ^ 32), hc0, le_max_left _ _, fun s => ⟨failConst p K (s + 1) α δ rm,
+  refine ⟨512 * (E₂ + E₃ + Ze + 1), max 1 (Zc ^ 32), V, d, hc0, le_max_left _ _, hV, hd, hv, fun s => ⟨failConst p K (s + 1) α δ rm,
     fun i hν2 hsize => ?_⟩⟩
   have hν : 1 ≤ (least i : ℝ) := by linarith
   have hν0 : 0 < (least i : ℝ) := by linarith
@@ -924,7 +939,8 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
       (fun i => (size_mono hk.le).trans (hρ i.val))).regular.poly i
   refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))),
-    chkSetup_of_poly h htt h1 hB hd hV hv ch i (hρ i.val) (by omega) hν hP hm1, ?_⟩
+    chkSetup_of_poly h htt h1 hB hd hV hv ch i (hρ i.val) (by omega) hν hP hm1, ?_,
+    fun m hm a k e hEn => energy_cap (by omega) hν hm a k e hEn⟩
   refine (chk_prob_rate h htt h1 hB hd hV hv ch i (hρ i.val) hpoly (s₁ := s + 1) (by omega) hν hP hm1 hm2 hα hδ
     (fun j hj => ⟨((hu i.val).1 j hj).1, ((hu i.val).1 j hj).2, hdδ j hj⟩) (hu i.val).2 hr hsl₁ hsl₂).trans
     (ENNReal.ofReal_le_ofReal ?_)

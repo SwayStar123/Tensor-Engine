@@ -1,5 +1,5 @@
 /- The population kernels of a Borel test down the steps of a profile, as the chain of the extra test of the fit. -/
-import TensorEngine.Proofs.DyckTracking.FitAssemble
+import TensorEngine.Proofs.DyckTracking.Good
 import TensorEngine.Proofs.DyckTracking.Smoothing
 
 open MeasureTheory Finset Real
@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j m p : ℕ} {U : Usage C M} {ρ : PosProfile C → ℝ}
-  {a : C}
+  {a : C} {R : ℝ}
 
 /-- The population kernel of a step is measurable in the mean and bounded by the controlled channel constants. -/
 lemma Population.growth_Qn (H : Population U id ρ K) (hj : j < K) :
@@ -114,5 +114,28 @@ theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Li
   · obtain ⟨-, hrd, -⟩ := hprops n j hj
     intro u v huv
     simp only [constJ, hrd u v huv]
+
+/-- The slots of every step: the population ladder of the test at the end `K`, zero elsewhere. -/
+def slotFamily (K : ℕ) (S : FitData.Slot U p ρ a K) (k : ℕ) : FitData.Slot U p ρ a k :=
+  if h : k = K then h ▸ S else FitData.Slot.zero U p ρ a k
+
+lemma slotFamily_G (S : FitData.Slot U p ρ a K) : (slotFamily K S K).G = S.G := by
+  simp [slotFamily]
+
+/-- Chains of every step whose last chain at the end is the population ladder of a Borel test of the prefix `K`. -/
+theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
+    (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
+    (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {f : Row K → ℝ} (hf : Measurable f) (hr : Reads U D.cls f) {A : ℝ}
+    {q : ℕ} (hA : 0 ≤ A) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖) ^ q) :
+    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ (ch : Chains (D.withB B c) K R) (g : PosProfile C → ∀ j, Row j → ℝ),
+      (∀ n, g n K = f) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
+      ∀ n, ∀ j ≤ K, (ch.pkg K (Nat.lt_succ_self K)).G (Fin.last 4) n j = fun u => constJ (g n j u) := by
+  obtain ⟨S, g, htop, hdown, hG⟩ := exists_slot (p := p) h htt h1 H le_rfl hf hr hA hg
+  obtain ⟨B, c, hB, ch, hch⟩ := exists_chains D (R := R) h htt h1 hρ H hκ hκ' hκκ' (slotFamily K S)
+  refine ⟨B, c, hB, ch, g, htop, hdown, fun n j _ => ?_⟩
+  rw [hch K (Nat.lt_succ_self K), slotFamily_G]
+  funext u
+  exact hG n j u
 
 end TensorEngine.DyckTracking
