@@ -120,8 +120,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
-  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. A claim read
-  with arguments (attend's `mul_delta`) has no role yet, so those replays are refused.
+  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. Attend's
+  lowered replay keeps `dx0·dx1` and ends at `mul_delta`'s upper-only credit (a lower credit conditional on
+  noncancellation is next).
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
