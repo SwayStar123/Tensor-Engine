@@ -1543,7 +1543,9 @@ class Primitive:
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale."""
+        scaling, else the op's base gain) x scale; a traced constant starts as that constant (`constant_start`)."""
+        if op.param.init_law == "const":
+            return constant_start(op, shape, scale, ctx)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -2339,9 +2341,9 @@ MOVES_COORDINATES = "its output's coordinates are not its input's, which the own
 
 def init_gain(op: Op, ctx) -> float | None:
     """A constant-init parameter's stored entries at init before its parameter map: the rule's scale times its traced
-    base value (`base_std`'s override, else 1) times its multiplier; None at a zero init."""
+    base value (`start_value`) times its multiplier; None at a zero init."""
     value = ctx.init_scale(op)
-    return None if value is None else value * ctx.base_std.get(op.param.name, 1.0) * ctx.multiplier(op)
+    return None if value is None else value * start_value(op, ctx) * ctx.multiplier(op)
 
 
 def init_value(op: Op, ctx) -> float:
@@ -2510,11 +2512,20 @@ def refuse_unknown_gain(op: Op) -> None:
                                f"{unknown} at init, read as a known value")
 
 
+def start_value(op: Op, ctx) -> float:
+    """A constant-param op's entries per unit init scale: a traced constant (`Param.init_constant`, as `Traced.init_plan`
+    keeps it: unit scaling keeps only whether it is zero), a traced draw's std (`base_std`'s override), else 1."""
+    p = op.param
+    if p.init_law == "const" and (p.init_constant == 0 or not ctx.unit):
+        return p.init_constant
+    return 1.0 if ctx.unit else ctx.base_std.get(p.name, 1.0)
+
+
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale`` times its base value (`base_std`'s override, else 1),
-    or, under a traced "normal" law, `draw`n at that RMS."""
+    """A constant-param primitive's start: ones times ``scale`` times its `start_value`, or, under a traced "normal"
+    law, `draw`n at that RMS."""
     import torch
-    scale *= ctx.base_std.get(op.param.name, 1.0)
+    scale *= start_value(op, ctx)
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
@@ -2527,9 +2538,12 @@ def unit_start(op: Op) -> bool:
 
 
 def base_std(op: Op, ctx) -> float:
-    """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
-    initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""
+    """Base entry RMS of the op's parameter: a traced constant's |value| (`start_value`), an override, 1 for unit
+    scaling, else the base gain of the use it is initialised at (`Context.init_op`; a shared weight's later uses read
+    the same entries)."""
     from . import of
+    if op.param.init_law == "const":
+        return abs(start_value(op, ctx))
     first = ctx.init_op(op) if ctx.init_op is not None else op
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
