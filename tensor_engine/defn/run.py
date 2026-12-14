@@ -151,9 +151,11 @@ class _Interpreter:
 def _spread(tensor, labels) -> _Value:
     """``tensor`` read with ``labels``: one axis each but a run of positions (a position label with no dim), which
     holds what the others leave."""
-    run = [lab.sort == POSITION and lab.dim is None for lab in labels]
-    rest = tensor.dim() - (len(labels) - sum(run))
-    return _Value(tensor, [(lab, rest if r else 1) for lab, r in zip(labels, run)])
+    run = [lab.sort == POSITION and lab.dim is None and lab.width is None for lab in labels]
+    rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
+    if rest < 0 or sum(run) > 1 or rest and not any(run):
+        raise ValueError(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
+    return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
 
 
 def _flat(x: _Value) -> list:

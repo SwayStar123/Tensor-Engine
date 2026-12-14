@@ -535,6 +535,16 @@ def _variants(builder: str, args: dict) -> dict[str, dict]:
     return out
 
 
+def _as_tokens(g: Graph, x: Tensor) -> Tensor:
+    """``x``, where it has a physical layout, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes
+    of the executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
+    if x.physical_layout is None:
+        return x
+    tokens = g.reshape(x, x.dims, x.name + "_divisor_tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, *x.dims), source_batch_axis=0)
+    return tokens
+
+
 def _with_divisor(make, builder: str, overrides: dict) -> Graph:
     """``make()`` with ``builder``'s first call given ``overrides`` and its output also read through a norm and a
     readout; a tensor the overrides leave unread feeds a loss of its own (no dead branch)."""
@@ -549,7 +559,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
                                 if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
-        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
+        g.loss(g.linear(g.norm(_as_tokens(g, out), "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
         return out
 
     with _patched(builder, call):
