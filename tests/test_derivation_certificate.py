@@ -197,10 +197,10 @@ def test_a_strict_step_reading_no_decided_fact_certifies():
 @needs_core
 def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
     """`redual`: these strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a rejected
-    row."""
+    row. (`sigma[W_out]`'s rows read the conditional relu change: see the clean test.)"""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check([emitted])[0], certificate.check([plants._emitted()])[0]
-    for name in ("mu[b_in]", "mu[b_out]", "sigma[W_out]"):
+    for name in ("mu[b_in]", "mu[b_out]"):
         v = emitted.variables[plants._index(name)]
         assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
@@ -551,10 +551,13 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
-    # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; its update, read off W_h1's other calls,
-    # still needs them
+    # sigma[W_h1] needs W_h1's Gaussian init draws, not its forward premises; W_h1's other forward call still needs
+    # them (whether a certified update weighs its rows is the LP's tie-break)
     without = _unstated(e, forward, "W_h1")
-    assert _verdict(without, "sigma[W_h1]") == "certified" and _verdict(without, "mu[W_h1]") != "certified"
+    assert _verdict(without, "sigma[W_h1]") == "certified"
+    lost = {why for row, why in without.rejected.items() if report.rejected.get(row) != why}
+    assert lost and all("linear_init_forward rests on random forward independence, not stated for W_h1" in why
+                        for why in lost), lost
     assert _verdict(_unstated(e, {law}, "W_h1"), "sigma[W_h1]") != "certified"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
