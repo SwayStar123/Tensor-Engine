@@ -101,14 +101,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
-  Remaining decisions: init coherence beyond parameter-side sums
-  (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
+  attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
+  several draws, the norm of an add), a contraction's share in an
+  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  stated (739046c6).
+  The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
+  Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
 - The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
   kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated

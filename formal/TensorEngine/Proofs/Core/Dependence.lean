@@ -32,7 +32,7 @@ inductive FromZero (ns : List Node) (cs : List Carry) : String → Prop
   | read {n : Node} {t : String} : n ∈ ns → t ∈ n.ins → FromZero ns cs t → FromZero ns cs n.out
   | carry {c : Carry} : c ∈ cs → FromZero ns cs c.output → FromZero ns cs c.start
 
-private theorem zero_mem (h : zeros ns cs = some ts) {t : String} (hz : FromZero ns cs t) : t ∈ ts := by
+theorem zero_mem (h : zeros ns cs = some ts) {t : String} (hz : FromZero ns cs t) : t ∈ ts := by
   have hc := closure_closed h
   induction hz with
   | zero hn hz =>

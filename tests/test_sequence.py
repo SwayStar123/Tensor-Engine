@@ -12,8 +12,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import AVERAGED, Count, Reduction, along_scale
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
-from tensor_engine.provenance import across_overlaps, along_ray
-from tensor_engine.overlap import mean_collision
+from tensor_engine.provenance import across_overlaps, along_ray, core_overlaps
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import Check
@@ -63,7 +62,7 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
     """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
     part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P ~ max(1 / vocab, 1 / d_model) over the
-    lookup's rows (P36 3(b), `overlap.overlap`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
+    lookup's rows (P36 3(b), `overlap.decide`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
     Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent level (no issue)."""
     d = derive(attention_block(vocab=N(1)), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
@@ -87,22 +86,24 @@ def test_lookup_collisions_floor_the_mean_even_when_scores_shrink(vocab, mean):
     """m includes pi, independently of lambda: o/v ~ max(T^-1/2, sqrt(pi), sd(scores) sqrt(P))."""
     g = attention_block(grow="head_dim", seq=N(1), vocab=vocab)
     d = derive(g)
-    assert mean_collision(g.tensors["attn"].producer) == -(vocab or Mono())
+    assert core_overlaps(g)["attn"][1] == -(vocab or Mono())
     assert d.forward["scores"] == N("-1/2")
     assert d.forward["attn"] - d.forward["W_v"] == mean
     assert d.issues == []
 
 
 @requires_lean
-def test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it():
+def test_mean_collision_is_decided_by_the_core_and_the_lean_rule_uses_it():
     from tensor_engine import rules
     from .rulecheck_differential_shared import _call, _mismatches
     g = attention_block(grow="head_dim", seq=N(1))
     op = g.tensors["attn"].producer
-    a = Assumptions(init_coherent=((g.tensors["attn"], (AVERAGED,)),), across_overlaps=(("attn", Mono()),))
     queries = {}
     for law, collision in ((None, "1"), ("rescaled", "_")):
         g.params["ln"].init_law = law
+        floors = tuple((name, floor) for name, (_, floor) in core_overlaps(g).items() if floor is not None)
+        a = Assumptions(init_coherent=((g.tensors["attn"], (AVERAGED,)),), across_overlaps=(("attn", Mono()),),
+                        mean_collisions=floors)
         query, expected = _call({"forward": rules.forward}, "forward", op,
                                 [N(-1), Mono(), N("-1/2")], [], None, None, None, None, a, "shared")
         assert f" mean_collision={collision} " in query
@@ -289,8 +290,7 @@ def test_executed_growing_vocabulary_reads_its_score_value_covariance(design, mo
     assert read(d) == pytest.approx(executed, abs=1e-12)
     assert read(derive_for(g, ADAM, Assumptions(across_overlaps=()))) != pytest.approx(executed, abs=1e-12)
     if case["capped"]:      # the read is the collision-capped common part: without the cap it is under-sized
-        monkeypatch.setattr("tensor_engine.overlap.mean_collision", lambda op: None)
-        assert read(derive_for(case["build"](), ADAM)) < executed
+        assert read(derive_for(case["build"](), ADAM, Assumptions(mean_collisions=()))) < executed
 
 
 def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
@@ -674,7 +674,7 @@ def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitt
 
 
 def test_overlap_carries_refuse_outside_their_exact_cases():
-    """Each `overlap_carry` arm the Lean differential sees only through the `mean_collision` field
+    """Each `overlap_carry` arm the core decides the overlap from
     (tests.test_rulecheck.UNEXERCISED_BRANCHES): a zero-init map, a lookup over part of its ids, a norm whose
     executed axes are unverified (no layout) or another axis than its named one, and a softmax over upstream-masked
     keys refuse; their exact counterparts carry."""
@@ -703,7 +703,7 @@ def test_a_nonconstant_norm_gain_executes_a_rank_one_lookup_and_refuses_the_isot
     torch.manual_seed(105)
     g = attention_block(grow="head_dim", seq=N(2), vocab=N(3))
     g.params["ln"].init_law = "rescaled"
-    assert across_overlaps(g) == () and mean_collision(g.tensors["attn"].producer) is None
+    assert across_overlaps(g) == () and core_overlaps(g).get("attn", (None, None))[1] is None
     d = derive_for(g, ADAM)
     assert d.forward["scores"] == N("-1/2")
     assert d.forward["attn"] == d.forward["W_v"]
@@ -799,7 +799,7 @@ def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
-# keeps the maps' overlap, var(scores) max(1 / vocab, 1 / d_model) (`overlap.overlap`): along seq at a fixed vocabulary
+# keeps the maps' overlap, var(scores) max(1 / vocab, 1 / d_model) (`overlap.decide`): along seq at a fixed vocabulary
 # Theta(1); on the joint ray the vocabulary grows like the width (4096 d_model / 16), so the overlap is d_model^-1/2
 TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
 # the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit

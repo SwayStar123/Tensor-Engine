@@ -1,8 +1,12 @@
 /- Soundness of the lookup-input fact checker (`Core/Lookup.lean`): `selects` holds exactly where the op's input 0 is a
    graph input (no op of the bound graph produces it) of a lookup encoding, the hypothesis of claim `linear_lookup`
    (a one-hot input, which the declared encoding states); and every rule call the certificate checker replays
-   (`Core/CertData.lean`'s `fieldsOf`) reads that decision, whatever the op line, the assumptions or the call set. -/
+   (`Core/CertData.lean`'s `fieldsOf`) reads that decision, whatever the op line, the assumptions or the call set.
+   A sign update acts on a one-hot input by one term (`sign_update_onehot`), the fact `Core/Attained.lean`'s
+   `oneHotUpdate` reads. -/
 import TensorEngine.Core.CertData
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Basic.Real.Sign
 
 namespace TensorEngine.Core.Lookup
 
@@ -10,6 +14,21 @@ theorem selects_iff (produced : String → Bool) (ins encs : List String) :
     selects produced ins encs = true ↔
       ∃ t e, ins.head? = some t ∧ encs.head? = some e ∧ produced t = false ∧ e ∈ encodings := by
   cases ins <;> cases encs <;> simp [selects]
+
+/-- A sign update `dW = rho * sign G` acting on the one-hot input `e_J` is output `i`'s update `rho * sign (G i J)`:
+    one term, nothing to cancel. -/
+theorem sign_update_onehot {m n : Nat} (G : Fin m → Fin n → ℝ) (rho : ℝ) (J : Fin n) (i : Fin m) :
+    ∑ j, rho * Real.sign (G i j) * (if j = J then 1 else 0) = rho * Real.sign (G i J) := by
+  simp
+
+/-- Its magnitude is exactly `|rho|` wherever the gradient entry is nonzero. -/
+theorem sign_update_onehot_abs {m n : Nat} (G : Fin m → Fin n → ℝ) (rho : ℝ) (J : Fin n) (i : Fin m)
+    (h : G i J ≠ 0) :
+    |∑ j, rho * Real.sign (G i j) * (if j = J then 1 else 0)| = |rho| := by
+  rw [sign_update_onehot]
+  rcases lt_or_gt_of_ne h with h | h
+  · simp [Real.sign_of_neg h]
+  · simp [Real.sign_of_pos h]
 
 end TensorEngine.Core.Lookup
 

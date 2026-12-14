@@ -404,7 +404,7 @@ def _score_ratio(zero_query: bool, n: int, seeds: range):
 def test_a_grown_operand_keeps_the_contraction_product_law_stated():
     """A zero-init query is read at the size it grows to, built through the key's weights, so the scores are not the
     product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~n / 8. The premise stays stated there
-    (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
+    (`Core/Product.lean` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
     from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
     (d, *small), (_, *large) = (_score_ratio(True, n, range(PLANTED_SEEDS)) for n in (32, 256))
     assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}

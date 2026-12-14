@@ -167,10 +167,9 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["stack_depth"] = opt(vocabulary.VARS["stack_depth"](env), enc)
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = opt(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None, enc)
-    from tensor_engine.overlap import mean_collision
-    f["mean_collision"] = opt(mean_collision(op), enc)
+    f["mean_collision"] = opt(dict(a.mean_collisions or ()).get(op.output.name), enc)
     masked = op.kind == "keymask"
-    f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None, enc)
+    f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](env) if masked else None, enc)
     f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
     f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"
     f["group"] = opt(p.group if p else None, enc)

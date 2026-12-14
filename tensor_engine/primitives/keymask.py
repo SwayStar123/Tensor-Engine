@@ -41,7 +41,7 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
-from ..overlap import Role, contracted, gram, positions, producer, through
+from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
@@ -150,8 +150,9 @@ class Keymask(Primitive):
     def own_stated(self, op, assumptions=None):
         if op.attrs["mode"] == "topk":
             return self.assumes                 # both are about the top-k selection
-        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived; counts it read, typical
-        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
+        # its maps' law and its input's Gram magnitude (`Assumptions.hidden_diagonals`) are stated, not derived; counts
+        # it read, typical
+        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
         return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
 
     def post_solve_premises(self, op, d, readers):
@@ -474,17 +475,21 @@ def _hiding(op: Op) -> Op | None:
     return pairs if a is b and masks == (op,) and Keymask.own_position(op) is False else None
 
 
-def _gram(pairs: Op) -> Mono | None:
-    """The exponent of P^1/2 of a self-contraction's operand (`overlap.gram` over the dims `overlap.contracted`)."""
-    dims = contracted(pairs)
-    return None if dims is None else gram(pairs.inputs[0], dims)
-
-
-def hidden_diagonal(op: Op) -> Mono | None:
+def hidden_diagonal(op: Op, assumptions) -> Mono | None:
     """The exponent of P^1/2 where ``op`` hides a self-contraction's coherent diagonal (`_hiding`;
-    claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the Gram is underived."""
+    claims.CONTRACT_SELF_DIAGONAL), its Gram's the core's (`Assumptions.hidden_diagonals`); None where it hides none or
+    the Gram is underived."""
     pairs = _hiding(op)
-    return None if pairs is None else _gram(pairs)
+    if pairs is None or assumptions is None:
+        return None
+    return dict(assumptions.hidden_diagonals or ()).get(pairs.output.name)
+
+
+def derived_diagonals(graph: Graph, decided: dict) -> tuple[tuple[str, Mono], ...]:
+    """`Assumptions.hidden_diagonals` from the core's overlap decisions ``decided`` (`provenance.core_overlaps`): the
+    Gram exponent of each contraction a keymask of ``graph`` hides the diagonal of."""
+    hidden = {pairs.output.name for op in graph.ops if op.kind == Keymask.kind and (pairs := _hiding(op)) is not None}
+    return tuple(sorted((name, decided[name][0]) for name in hidden if decided.get(name, (None,))[0] is not None))
 
 
 def keeps_input_scale(op: Op, assumptions) -> bool:
@@ -507,7 +512,7 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
         return True
     if windows:                         # the coherent entries on k = q
         return op.attrs["keys"] == ONE and positions(a) is positions(b)
-    return blocks and len(masks) > 1 and hidden_diagonal(masks[0]) is not None
+    return blocks and len(masks) > 1 and hidden_diagonal(masks[0], assumptions) is not None
 
 
 def conformance_graph() -> Graph:
