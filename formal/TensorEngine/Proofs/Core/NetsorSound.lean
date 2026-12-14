@@ -283,11 +283,6 @@ theorem good_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c
       exact (hf.below u e hm).mono hi.le.instrs.length_le le_rfl fun _ => rfl
     · exact hi.bwBelow u e hm
 
-theorem Prog.good_of_compile {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Good := by
-  obtain ⟨-, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
-  rw [hp]
-  exact good_of hf hro hB
-
 theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {r' : ℕ}
     (hr' : r' < μ.dOut) :
     coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) (p.yStage μ.dOut r') =
@@ -572,6 +567,12 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
     have : g = g₀ := Option.some.inj (hj.symm.trans hg₀)
     exact ⟨Or.inr (Or.inl this), fun _ => Or.inl this⟩
 
+/-- A compiled program's instructions are well formed (`Prog.Good`). -/
+theorem compile_good (hc : compile c = .ok p) : p.Good := by
+  obtain ⟨-, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
+  rw [hp]
+  exact good_of hf hro hB
+
 /-- **`compile` is sound**: at every width and draw, each forward row solves its op's `Ops` equation and each
     gradient row is the sum of its consumers' VJPs, seeded at the readout. Every op is plain (no stopped gradient,
     stream, mapped, split or unit op), and is a forward row, the readout or the readout's zero bias; only the latter
@@ -592,7 +593,7 @@ theorem compile_sound (hc : compile c = .ok p) :
   have hma : p.mats = s.prog.mats := by rw [hp]
   have hvec : p.vecs = s.prog.vecs := by rw [hp]
   have hins' : p.instrs = s.prog.instrs := by rw [hp]
-  have hG := Prog.good_of_compile hc
+  have hG : p.Good := compile_good c p hc
   have hfwS : ∀ {j g}, Done c j sF g → Done c j s g := fun hd =>
     hd.mono hi0.le fun h => by rwa [hi0.fw]
   obtain ⟨g, hg, hrN, hrd⟩ := hf.readout r t0 hro

@@ -41,10 +41,19 @@ def chainGate (chain : List ℕ) (k : ℕ) (u : Row k) : ℝ :=
 def chainProgram (chain : List ℕ) : Program C M 0 :=
   {U.skeleton with toProgram := {U.skeleton.toProgram with φ := fun k x => chainGate chain k x.1}}
 
+/-- The class power test at the terminal instruction of the witness chain. -/
+def chainPower (chain : List ℕ) (k p : ℕ) (n : PosProfile C) (W : Draw M n) : ℝ :=
+  (chainProgram U chain).average .input n (U.skeleton.outputClass k)
+    (fun x : Row (k+1) × Row 0 => x.1 (Fin.last k) ^ p) W
+
 /-- The class mean at the terminal instruction of the witness chain. -/
 def chainMean (chain : List ℕ) (k : ℕ) (n : PosProfile C) (W : Draw M n) : ℝ :=
-  (chainProgram U chain).average .input n (U.skeleton.outputClass k)
-    (fun x : Row (k+1) × Row 0 => x.1 (Fin.last k)) W
+  chainPower U chain k 1 n W
+
+lemma chainMean_apply (chain : List ℕ) (k : ℕ) (n : PosProfile C) (W : Draw M n) :
+    chainMean U chain k n W = (chainProgram U chain).average .input n (U.skeleton.outputClass k)
+      (fun x : Row (k+1) × Row 0 => x.1 (Fin.last k)) W := by
+  simp only [chainMean, chainPower, pow_one]
 
 /-- The witness lies inside the moment-free sufficient class at every edge parameter. -/
 def ChainAdmissible (chain : List ℕ) (k : ℕ) : Prop :=

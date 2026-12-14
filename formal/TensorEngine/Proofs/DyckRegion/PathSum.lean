@@ -51,6 +51,20 @@ lemma Refocusing.monomial_eq {k r : ℕ} (T : Refocusing U k r) (n : PosProfile 
     List.map_append, List.map_singleton, List.prod_append, List.prod_singleton]
   ring
 
+lemma Usage.edgeRatio_pos (j : ℕ) (n : PosProfile C) : 0 < U.edgeRatio j n :=
+  Real.sqrt_pos.2 (div_pos (Nat.cast_pos.2 (n.2 _)) (Nat.cast_pos.2 (n.2 _)))
+
+lemma Derivation.weight_pos {k r : ℕ} (D : Derivation U k r) (n : PosProfile C) : 0 < D.weight U n := by
+  apply List.prod_pos
+  intro x hx
+  obtain ⟨j,_,rfl⟩ := List.mem_map.1 hx
+  exact U.edgeRatio_pos j n
+
+lemma Refocusing.monomial_pos {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
+    0 < T.monomial U n := by
+  rw [T.monomial_eq]
+  exact mul_pos (U.edgeRatio_pos k n) (T.derive.weight_pos U n)
+
 /-- With the root in place, refocusing trees are derivations. -/
 def Refocusing.equiv {k r : ℕ} (h : U.Opp r k) : Refocusing U k r ≃ Derivation U k r where
   toFun := Refocusing.derive

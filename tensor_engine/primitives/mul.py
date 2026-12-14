@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 
 from .. import provenance, rulelang, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
@@ -37,7 +38,14 @@ class Mul(Primitive):
     sums = Sums.NONE  # elementwise
 
     def index_map(self, op):
-        return position_wise(op)
+        from . import of
+        # a gate with a structurally zero part (a `zero` below it) reads nothing of the other factor there: no read
+        # through either operand is certain
+        decl = position_wise(op)
+        if not any(of(o).forward_zero(o, [False] * len(o.inputs), None if o.param is None else False)
+                   for o in Graph.upstream_ops(op.inputs)):      # an op that is zero whatever its inputs
+            return decl
+        return replace(decl, inputs=tuple(replace(m, passes=False, unsure=True) for m in decl.inputs))
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

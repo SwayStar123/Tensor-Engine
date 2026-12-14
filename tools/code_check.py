@@ -52,6 +52,7 @@ DYNAMIC_TARGETS = NUMERIC_ROOTS | INEXACT_ROOTS | {"math", "builtins", "importli
 EXECUTION_MODULES = re.compile(r"tensor_engine\.(torch_\w+|validate|probes|fused_reference)(\.|$)")
 MEASURING = re.compile(r"(^|\.)(autograd|func|distributions|rand\w*|bernoulli|multinomial|normal_?|poisson|Generator|"
                        r"manual_seed|seed|backward|uniform_|exponential_|geometric_|cauchy_|log_normal_)(\.|$)")
+NUMPY_RNG_STATE = {"numpy.random.get_state", "numpy.random.set_state"}
 MATH_EXACT = {"gcd", "lcm", "comb", "perm", "isqrt", "factorial", "prod", "floor", "ceil"}
 MATH_CONSTANTS = {"math.pi", "math.e", "math.tau", "math.inf", "math.nan"}
 ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
@@ -1037,9 +1038,10 @@ def rule_methods(sources, theory: set[str]) -> list:
 
 
 def measuring(q: str) -> bool:
-    """Autograd, a random draw or a seed: torch's, ``numpy.random``'s, a ``scipy.stats`` sampler's."""
+    """Autograd, a random draw or a seed: torch's, ``numpy.random``'s, a ``scipy.stats`` sampler's. Reading and restoring
+    numpy's global state draws nothing (torch's ``get_rng_state`` / ``set_rng_state`` do not match either)."""
     return q.split(".")[0] == "torch" and bool(MEASURING.search(q)) or q.startswith("numpy.random") \
-        or q.startswith("scipy.stats.") and q.endswith(".rvs")
+        and q not in NUMPY_RNG_STATE or q.startswith("scipy.stats.") and q.endswith(".rvs")
 
 
 def measured(project: Project, fn):

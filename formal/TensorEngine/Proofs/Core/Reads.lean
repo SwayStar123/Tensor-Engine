@@ -1,30 +1,15 @@
-/- Soundness of the verified core's read analysis (`Core/Reads.lean`, `tensor_engine/index_maps.py`'s transfer).
+/- The model of the verified core's read analysis (`Core/Reads.lean`, `tensor_engine/index_maps.py`'s transfer) and what a
+   record says of it. Soundness: `Proofs/Core/ReadsLevels.lean`.
 
-   The model. A shape gives each free count a value (`Shape.ρ`) and each count expression the extent it stands for
-   (`Shape.E`), agreeing with `ρ` wherever the expression has a value; a tensor's extent is its span's (`Shape.Has`;
-   a position-free tensor has one position). An entry of a tensor is a position and a point of each of its dims'
-   fraction [0, 1) (`Entry`); keys and other untracked axes are not modelled, so no claim names them. An op reads input
-   entry `e` for output entry `o` when `D o e` (`Dep`). `Allowed` states what an input's `Map` says of `D`: its
-   positions through the relation's family (`Rel.Pos`: identity reads its own position or broadcasts one, prefix every one up to its own, a gather
-   exactly one unknown position, ...), none before `lag`, its feature points through `Map.Feat`; unless the map is
-   `unsure` or `top`, each pair the relation and features relate is read, a dim the features do not relate whole.
-
-   A read set's meaning (`Reads.Covers`): every entry read is possible (`Upper`: a possible position, a point in the
-   box of listed parts); every certain position is read at every point of the box (`Lower`: the read is a product)
-   and `anyRead`, unless proven unread, means every point of the box is read at some position. A blocked read is the
-   union of its blocks, each a product; its own fields are then projections (`LowerSome`). No read with `anyRead`
-   describes a tensor of no positions.
-
-   The theorems: `pullAt_sound` (at floors `fl`, sound at every shape whose free counts are at least their floors:
-   possible ⊇ actual, certain ⊆ actual), `pullEventually_sound` (the eventual transfer, at the floors its thresholds
-   propose), `join_sound`, `combine_sound`, `seedAt_sound` / `seedEventually_sound`, `atLeastAt_sound`, and the count
-   arithmetic beneath them. They are per call. The graph walk composing them stays in Python (`index_maps.reads`):
-   each edge's read is a transfer of its consumer's joined reads, seeded at the loss inputs, so by induction over the
-   ops every record is sound at every shape at least every call's floors: floor 1 for `may`, the per-leaf maximum of
-   the eventual thresholds (all at least L0 = `certified_from`) for the certain fields, combined by `combine`. Not
-   covered: that walk, `extents` and `_floors` (their results enter as `Extents`), the primitives' `index_map`
-   (`Allowed`, checked against execution by `soundness.py`), and the text protocol. That the run at the proposed
-   floors equals Python's eventual run (precision, not soundness) is checked by `tools/core_reads_differential.py`. -/
+   A shape gives each free count a value (`Shape.ρ`) and each count expression the extent it stands for (`Shape.E`),
+   agreeing with `ρ` wherever the expression has a value; a tensor's extent is its span's (`Shape.Has`; a position-free
+   tensor has one position). An `Entry` is a position and a point of each dim's fraction [0, 1); keys and other untracked
+   axes are not modelled. `Rel.Pos` is the family of position relations a map's `rel` allows, `Map.Feat` its feature
+   links, `Map.Regrouped` its row-major regroups of feature dims, `Extents` what Python tells the transfer (spans,
+   floors, well-formed maps). The meaning of a record is `View` / `Flat.Holds` / `Reads.Holds`; what a declared map
+   says of an op's actual support is `Declared`, a masked read's visibility `Shows` (`ReadsLevels.lean` states the
+   theorems). Not covered: the graph walk, `extents`, `_floors` and the primitives' `index_map`s (their results enter
+   as `Extents` / `Declared`), and the text protocol. -/
 import Mathlib.Algebra.Order.Ring.Nat
 import Mathlib.Algebra.Ring.Int.Defs
 import Mathlib.Data.Nat.SuccPred
@@ -87,41 +72,7 @@ def Flat.Certain (r : Flat) (n q : Nat) : Prop :=
 def Flat.InBox (r : Flat) (dims : List String) (y : String → Rat) : Prop :=
   (∀ d ∈ dims, 0 ≤ y d ∧ y d < 1) ∧ ∀ dp ∈ r.features, inParts dp.2 (y dp.1) ∧ 0 ≤ y dp.1 ∧ y dp.1 < 1
 
-/-- The entry at position `q` and point `y` (on the tensor's dims) is read. -/
-def ReadAt (dims : List String) (E : Set Entry) (q : Nat) (y : String → Rat) : Prop :=
-  ∃ y', (∀ d ∈ dims, y' d = y d) ∧ (q, y') ∈ E
-
-/-- Every entry read is possible: a possible position, a point in the box. -/
-def Flat.Upper (r : Flat) (dims : List String) (n : Nat) (E : Set Entry) : Prop :=
-  ∀ e ∈ E, r.Possible n e.1 ∧ r.InBox dims e.2
-
-/-- Every certain position is read at every point of the box (listed parts, the rest of each dim whole); `anyRead`:
-    unless proven unread, every point of the box is read at some position. -/
-def Flat.Lower (r : Flat) (dims : List String) (n : Nat) (E : Set Entry) : Prop :=
-  (∀ q, r.Certain n q → ∀ y, r.InBox dims y → ReadAt dims E q y) ∧
-  (r.anyRead → r.unread = false → ∀ y, r.InBox dims y → ∃ q, ReadAt dims E q y)
-
-/-- Every certain position is read at some point; `anyRead`: some entry is, unless proven unread (a blocked read's
-    own fields, projections of its blocks). -/
-def Flat.LowerSome (r : Flat) (n : Nat) (E : Set Entry) : Prop :=
-  (∀ q, r.Certain n q → ∃ y, (q, y) ∈ E) ∧ (r.anyRead → r.unread = false → E.Nonempty)
-
-def Flat.Covers (r : Flat) (dims : List String) (n : Nat) (E : Set Entry) : Prop := r.Upper dims n E ∧ r.Lower dims n E
-
-/-- `r` describes the read `E` of a tensor of dims `dims` and extent `n`: unblocked, a product; blocked, the union of
-    its blocks' products, its own fields their projections. -/
-def Reads.Covers (r : Reads) (dims : List String) (n : Nat) (E : Set Entry) : Prop :=
-  if r.blocks = [] then r.toFlat.Covers dims n E else
-    r.toFlat.Upper dims n E ∧ r.toFlat.LowerSome n E ∧
-    ∃ Es : List (Set Entry), E = {e | ∃ B ∈ Es, e ∈ B} ∧ List.Forall₂ (fun b B => b.Covers dims n B) r.blocks Es
-
 /-! ### What a map says of the dependence -/
-
-/-- Output entry `o` reads input entry `e`. -/
-abbrev Dep := Entry → Entry → Prop
-
-/-- The input entries read for the output entries `E`. -/
-def pullSet (D : Dep) (E : Set Entry) : Set Entry := {e | ∃ o ∈ E, D o e}
 
 /-- Every output position reads input position 0 (a broadcast one, or a position-free tensor's). -/
 def Broadcast (nIn nOut : Nat) (R : Nat → Nat → Prop) : Prop := nIn = 1 ∧ ∀ p < nOut, ∀ q, R p q ↔ q = 0
@@ -185,22 +136,6 @@ def Map.WF (mp : Map) : Prop :=
   (∀ f ∈ mp.features, 0 ≤ f.lo ∧ f.lo < f.hi ∧ f.hi ≤ 1) ∧ (mp.features.map (·.inDim)).Nodup ∧
     (mp.features.map (·.outDim)).Nodup ∧ (∀ f ∈ mp.features, f.kind = "rotate" → mp.rel = .identity)
 
-/-- What input `j`'s map says of its dependence `D`: none if detached; else, for some relation `R` of its family
-    (every output position reading position 0 where the input is position-free), every read pair is related, at or
-    after `lag`, at a point of the input's dims related through the features; and, unless `unsure` or `top`, each
-    related pair at or after `lag` is read at every such point (a dim the features do not relate is read whole). -/
-def Allowed (ins : List Input) (ns : List Nat) (nOut : Nat) (yDims : List String) (j : Nat) (D : Dep) : Prop :=
-  ∀ (x : Input), ins[j]? = some x → ∀ nIn, ns[j]? = some nIn →
-  if x.map.detached then ∀ o e, ¬ D o e else
-  ∃ R : Nat → Nat → Prop,
-    (∀ p q, R p q → p < nOut ∧ q < nIn) ∧
-    (if (x.span == .free && x.map.rel != .top) = true then Broadcast nIn nOut R else x.map.rel.Pos ns nIn nOut R) ∧
-    (∀ p xo q y, D (p, xo) (q, y) →
-      R p q ∧ x.map.lag ≤ q ∧ (∀ d ∈ x.dims, 0 ≤ y d ∧ y d < 1) ∧ x.map.Feat x.dims yDims p xo y) ∧
-    (x.map.rel ≠ .top → x.map.unsure = false → ∀ p xo q, R p q → x.map.lag ≤ q → ∀ y,
-      (∀ d ∈ x.dims, 0 ≤ y d ∧ y d < 1) → x.map.Feat x.dims yDims p xo y →
-      ∃ y', (∀ d ∈ x.dims, y' d = y d) ∧ D (p, xo) (q, y'))
-
 /-- A floor `_floors` gives input `x`: at most its extent at the shape; none only for a position-free one. -/
 def Floored (sh : Shape) (x : Input) (n : Nat) : Prop :=
   match x.floor with
@@ -213,8 +148,9 @@ def Span.Plain : Span → Prop
   | _ => True
 
 /-- What the transfer is told agrees with the shape (`extents`, `_floors`, the primitives' `index_map`s): each input's
-    and the output's span, each floor, each map well formed, and an identity or prefix input that is the only
-    positioned one has the output's positions. -/
+    and the output's span, each floor, each map well formed, an identity or prefix input that is the only
+    positioned one has the output's positions, and only an identity or prefix map has a lag (its input positions from
+    the lag on are read by output positions from it on). -/
 structure Extents (sh : Shape) (ins : List Input) (outSpan : Span) (ns : List Nat) (nOut : Nat) : Prop where
   length : ns.length = ins.length
   span : ∀ j (h : j < ins.length), sh.Has ins[j].span (ns[j]'(by omega)) ∧ ins[j].span.Plain
@@ -223,5 +159,104 @@ structure Extents (sh : Shape) (ins : List Input) (outSpan : Span) (ns : List Na
   wf : ∀ j (h : j < ins.length), ins[j].map.WF
   alone : (ins.filter (·.span != .free)).length = 1 → ∀ j (h : j < ins.length), ins[j].span ≠ .free →
     (ins[j].map.rel = .identity ∨ ins[j].map.rel = .pfx) → ns[j]'(by omega) = nOut
+  lagged : ∀ j (h : j < ins.length), ins[j].map.lag ≠ 0 → ins[j].map.rel = .identity ∨ ins[j].map.rel = .pfx
+
+/-! ### What a record says of the entries an op reads -/
+
+/-- A tensor of dims `dims` and extent `n` as entries `α`: each covers points at its one position, in range, some
+    point, and every point in range is covered. -/
+structure View (α : Type) (dims : List String) (n : Nat) where
+  V : α → Entry → Prop
+  pos : α → Nat
+  at_pos : ∀ a e, V a e → e.1 = pos a
+  in_range : ∀ a e, V a e → e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1
+  some_point : ∀ a, ∃ e, V a e
+  total : ∀ e : Entry, e.1 < n → (∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1) → ∃ a, V a e
+
+/-- Some entry of `A` covers point `y` (on `dims`) at position `q`. -/
+def View.ReadAt {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (A : Set α) (q : Nat)
+    (y : String → Rat) : Prop :=
+  ∃ a ∈ A, ∃ y', (∀ d ∈ dims, y' d = y d) ∧ v.V a (q, y')
+
+/-- `r` describes the read entries `A`: each meets the box at a possible position; EVERY or SOMEWHERE below it. -/
+def Flat.Holds (r : Flat) {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (A : Set α) : Prop :=
+  (∀ a ∈ A, ∃ e, v.V a e ∧ r.Possible n e.1 ∧ r.InBox dims e.2) ∧
+  if r.every then
+    (∀ q, r.Certain n q → ∀ y, r.InBox dims y → v.ReadAt A q y) ∧
+    (r.anyRead → r.unread = false → ∀ y, r.InBox dims y → ∃ q, v.ReadAt A q y)
+  else
+    (∀ q, r.Certain n q → ∃ a ∈ A, v.pos a = q) ∧ (r.anyRead → r.unread = false → A.Nonempty)
+
+/-- Every read entry meets the box at a possible position (the first half of `Holds`). -/
+def Flat.Meets (r : Flat) {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (A : Set α) : Prop :=
+  ∀ a ∈ A, ∃ e, v.V a e ∧ r.Possible n e.1 ∧ r.InBox dims e.2
+
+/-- SOMEWHERE (the second half of `Holds` where not `every`). -/
+def Flat.Somewhere (r : Flat) {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (A : Set α) : Prop :=
+  (∀ q, r.Certain n q → ∃ a ∈ A, v.pos a = q) ∧ (r.anyRead → r.unread = false → A.Nonempty)
+
+/-- `r` describes `A`: unblocked, its flat; blocked, the union of its blocks', its own fields their projections. -/
+def Reads.Holds (r : Reads) {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (A : Set α) : Prop :=
+  if r.blocks = [] then r.toFlat.Holds v A else
+    ({ r.toFlat with every := false } : Flat).Holds v A ∧
+    ∃ As : List (Set α), A = {a | ∃ B ∈ As, a ∈ B} ∧ List.Forall₂ (fun b B => b.Holds v B) r.blocks As
+
+/-- Output point `x` reads input point `y` through regroup `g`: the merged point's cell (of `g.cells`) is the major
+    point's, and the minor point is where in that cell the merged one lies. -/
+def Regroup.Links (g : Regroup) (x y : String → Rat) : Prop :=
+  let n : Rat := g.cells
+  let (m, a, b) := if g.split then (y g.joint, x g.major, x g.minor) else (x g.joint, y g.major, y g.minor)
+  floorQ (n * m) = floorQ (n * a) ∧ b = n * m - floorQ (n * m)
+
+/-- Output point `x` reads input point `y` through every regroup the map applies, regroup `g` at `c g` cells. -/
+def Map.Regrouped (mp : Map) (xDims yDims : List String) (c : Regroup → Nat) (x y : String → Rat) : Prop :=
+  ∀ g ∈ mp.regrouped xDims yDims, ({ g with cells := c g } : Regroup).Links x y
+
+/-- Each visible input point has an output point in the range of `Shows` where every shown entry
+    reads the input point. Only the named dimensions of a point are visible on either side. -/
+def PointCovers {β α : Type} (xd yd : List String) (nIn nOut lag : Nat)
+    (vo : β → Entry → Prop) (vi : α → Entry → Prop) (shown : β → Prop) (D : β → α → Prop) : Prop :=
+  ∀ p < nIn, ∀ y : String → Rat, (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) →
+    ∃ q < nOut, lag ≤ q ∧ ∃ x : String → Rat, (∀ d ∈ yd, 0 ≤ x d ∧ x d < 1) ∧
+      ∀ o, shown o → ∀ x' : String → Rat, (∀ d ∈ yd, x' d = x d) → vo o (q, x') →
+        ∃ i, D o i ∧ ∃ y' : String → Rat, (∀ d ∈ xd, y' d = y d) ∧ vi i (p, y')
+
+/-- What input `j`'s declared map says of the op's actual support `D`, through the output's points `vo` and the
+    input's `vi`, its shown output entries `shown`: true of the executed op wherever the declaration is. -/
+def Declared (ins : List Input) (ns : List Nat) (nOut : Nat) (yDims : List String) (j : Nat) {β α : Type}
+    (vo : β → Entry → Prop) (vi : α → Entry → Prop) (shown : β → Prop) (D : β → α → Prop) : Prop :=
+  ∀ (x : Input), ins[j]? = some x → ∀ nIn, ns[j]? = some nIn →
+  if x.map.detached then ∀ o i, ¬ D o i else
+  (∀ o i, D o i → shown o) ∧
+  (x.map.covers = true → PointCovers x.dims yDims nIn nOut x.map.lag vo vi shown D) ∧
+  -- each regroup's cell count at this shape: its `cells`, or a positive multiple of them where `scaled`
+  ∃ c : Regroup → Nat,
+    (∀ g ∈ x.map.regrouped x.dims yDims, 0 < c g ∧ g.cells ∣ c g ∧ (g.scaled = false → c g = g.cells)) ∧
+  ∃ R : Nat → Nat → Prop,
+    (∀ p q, R p q → p < nOut ∧ q < nIn) ∧
+    (if (x.span == .free && x.map.rel != .top) = true then Broadcast nIn nOut R else x.map.rel.Pos ns nIn nOut R) ∧
+    (∀ o i, D o i → ∀ eo, vo o eo → ∃ ei, vi i ei ∧ R eo.1 ei.1 ∧ x.map.lag ≤ ei.1 ∧
+      x.map.Feat x.dims yDims eo.1 eo.2 ei.2 ∧ x.map.Regrouped x.dims yDims c eo.2 ei.2) ∧
+    (x.map.rel ≠ .top → x.map.unsure = false → ∀ o, shown o → ∀ eo, vo o eo →
+      if x.map.moves then (∃ q y, R eo.1 q ∧ x.map.lag ≤ q ∧ (∀ d ∈ x.dims, 0 ≤ y d ∧ y d < 1) ∧
+        x.map.Feat x.dims yDims eo.1 eo.2 y ∧ x.map.Regrouped x.dims yDims c eo.2 y) → ∃ i, D o i else
+      ∀ q, R eo.1 q → x.map.lag ≤ q → ∀ y, (∀ d ∈ x.dims, 0 ≤ y d ∧ y d < 1) →
+        x.map.Feat x.dims yDims eo.1 eo.2 y → x.map.Regrouped x.dims yDims c eo.2 y →
+          ∃ i, D o i ∧ ∃ y', vi i (q, y') ∧ ∀ d ∈ x.dims, x.map.placed x.dims yDims d = true → y' d = y d)
+
+/-- Every read output entry at a position from `lag` on shares each of its points with a shown read entry. -/
+def Shows {β : Type} {yDims : List String} {nOut : Nat} (vo : View β yDims nOut) (A : Set β) (shown : β → Prop)
+    (lag : Nat) : Prop :=
+  ∀ o ∈ A, lag ≤ vo.pos o → ∀ e, vo.V o e → ∃ o' ∈ A, shown o' ∧ vo.V o' e
+
+/-- `Shows` per product: unblocked, of `A`; blocked, of a decomposition of `A` into reads its blocks describe. -/
+def ShowsBy {β : Type} {yDims : List String} {nOut : Nat} (out : Reads) (vo : View β yDims nOut) (A : Set β)
+    (shown : β → Prop) (lag : Nat) : Prop :=
+  if out.blocks = [] then Shows vo A shown lag else
+    ∃ As : List (Set β), A = {a | ∃ B ∈ As, a ∈ B} ∧
+      List.Forall₂ (fun b B => b.Holds vo B ∧ Shows vo B shown lag) out.blocks As
+
+/-- The input entries an op reads for the output entries `A`. -/
+def readBy {β α : Type} (D : β → α → Prop) (A : Set β) : Set α := {i | ∃ o ∈ A, D o i}
 
 end TensorEngine.Core.Reads

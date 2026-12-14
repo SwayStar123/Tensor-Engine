@@ -1002,13 +1002,13 @@ variable {c}
 theorem train_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) {row : Row} (hrow : row ∈ p.rows) (i : Fin n) :
     (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t row.expr) i = p.ev μ (p.sgd μ W t) row.expr i := by
-  have hg := Prog.good_of_compile hc
+  have hg := compile_good c p hc
   exact ((p.train_agrees hg (fun k hk' => trainCheck_first hk hk') t htT).2 _ (hg.rows row hrow)) i 0
 
 /-- The trained tape's readout moments at step `t < T` are the network's outputs at the t-th SGD iterate. -/
 theorem train_out_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) : p.OutAgrees T W t :=
-  (p.train_agrees (Prog.good_of_compile hc) (fun k hk' => trainCheck_first hk hk') t htT).1
+  (p.train_agrees (compile_good c p hc) (fun k hk' => trainCheck_first hk hk') t htT).1
 
 /-- No map the trained tape reads hits a relu VJP's kink under the limit law: its terms and each row at each step. -/
 def Prog.TrainNoKink (p : Prog) (μ : Model) (T : ℕ) : Prop :=
