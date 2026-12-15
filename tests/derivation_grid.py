@@ -149,12 +149,14 @@ class DefaultCase(NamedTuple):
     carried_terms_dominated: bool
     has_exchange_certificates: bool
     stated: tuple
+    unlogged: list[str]         # the derived premises it states no row's read logged (`premise_audit.check_unlogged`)
 
 
 def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     """What the readers of grid case (``name``, ``optimizer``, default assumptions) check, derived on ``graph``."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.claims.core import claims_computed
+    from tests.premise_audit import check_unlogged
 
     opt = OPTIMIZERS[optimizer]
     with claims_computed() as computed:
@@ -164,7 +166,8 @@ def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     dominated = all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
                     for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
     text = format_derivation_case(f"{name} / {optimizer} / default", d, rules)
-    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated)
+    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated,
+                       check_unlogged(d))
 
 
 def build_default_cases(name: str) -> bytes:

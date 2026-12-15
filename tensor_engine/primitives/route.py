@@ -50,7 +50,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GR
                            NORMALIZER_EPS, NotDerived, PRODUCT_CHANGE_MOMENTS,
                            RESCALED_ROUTED_UPDATE, RESONANT_BASE_CONSTANTS,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT,
-                           ROUTE_CROSSING, ROUTE_MARGIN, SELECTION_BIAS, SPREAD_ROUTING,
+                           ROUTE_CROSSING, SELECTION_BIAS, SPREAD_ROUTING,
                            SUMMED_ROUTER_UPDATE, Stated, Structure, TAIL_CHANCE,
                            TAIL_SHORTFALL, TWO_SCALE_SELECTION, UNCORRELATED_MEMBERS,
                            UNCORRELATED_OWN_CHANGES, UNSPLIT_ROUTED_UPDATE,
@@ -501,7 +501,6 @@ class Route(Primitive):
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
-                + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
