@@ -1,10 +1,13 @@
-"""Land a branch on origin/master: squash it onto the current master in a temporary worktree, build the core, run the
-change-based tests (`tools/affected.py`) on the combined tree and push only when no node fails there that passes on
-master, and master has not moved (never force). Master's own failures are excepted and reported: the files holding a
-failure also run on master, their result cached per master commit (under the git directory). A new node that fails is
-red; a node failing on master for another reason, or flakily, is excepted. Outcomes come from a reporting plugin, not
-pytest's text; a run that leaves a collected node unreported (crashed workers) stops the landing. Retries on a moved
-master. Exits non-zero on a conflict, red tests or exhausted retries, pushing nothing.
+"""Merge train: land ready branches on origin/master. `python tools/land.py BRANCH [BRANCH ...]` squashes each branch,
+in order, onto the current master in a temporary worktree (one commit per branch; a conflicting branch is rejected and
+the train goes on), builds the core and runs the whole suite once on the combined tree. Only nodes that fail there and
+pass on master block; master's own failures are excepted and reported (the files holding a failure also run on master,
+their result cached per master commit under the git directory). A blocking failure is bisected: the failing nodes'
+files run on prefix trees (master plus the first k squashes), the first k where one fails names the culprit, which is
+dropped and reported, and the train is rebuilt and fully rerun until green or empty. The pushed tree is the one that
+passed a full run, pushed (never forced) only while master has not moved, else rebuilt and rerun on the new master.
+Outcomes come from a reporting plugin, not pytest's text; a run that leaves a collected node unreported (crashed
+workers) stops the landing. Exits non-zero if a branch was rejected or dropped or nothing landed.
 Heavy: run it in a sandbox or cloud session, never on the Windows PC."""
 from __future__ import annotations
 
@@ -128,14 +131,8 @@ def base_failures(caller: Path, base: str, files: set[str], workers: int, log: P
 
 
 def run_tests(caller: Path, worktree: Path, base: str, workers: int, log: Path, scratch: Path) -> set[str]:
-    """The nodes that fail on the combined tree and not on master."""
-    env = environment(worktree)
-    affected = run([sys.executable, "tools/affected.py", base, "HEAD"], worktree, env)
-    selected = affected.stdout.splitlines()
-    if affected.returncode or not selected:
-        sys.exit(f"land: tools/affected.py selected nothing or failed ({affected.returncode}): {affected.stderr}")
-    stage(f"selected {'the whole suite' if selected == ['tests'] else f'{len(selected)} test files'}")
-    failed = pytest(worktree, env, selected, workers, log, scratch)
+    """The nodes that fail on the whole suite of the combined tree and not on master."""
+    failed = pytest(worktree, environment(worktree), ["tests"], workers, log, scratch)
     if not failed:
         return set()
     excepted = failed & base_failures(caller, base, {node.split("::")[0] for node in failed}, workers, log, scratch)
@@ -144,41 +141,83 @@ def run_tests(caller: Path, worktree: Path, base: str, workers: int, log: Path, 
     return failed - excepted
 
 
-def attempt(args: argparse.Namespace, caller: Path, log: Path) -> str:
-    """One landing attempt: 'landed', 'moved' (master advanced under us) or the reason it stopped."""
-    git("fetch", REMOTE, "master", args.branch, cwd=caller)
+def squash_train(caller: Path, worktree: Path, scratch: Path, base: str, tips: dict[str, str],
+                 dropped: dict[str, str]) -> list[tuple[str, str]]:
+    """Squash each branch not dropped onto ``base``, in order; a conflicting or empty one is dropped. The (branch,
+    commit) pairs of the train."""
+    git("checkout", "--detach", base, cwd=worktree)
+    train = []
+    for branch, tip in tips.items():
+        if branch in dropped:
+            continue
+        squash = run(["git", "merge", "--squash", tip], worktree)
+        if squash.returncode:
+            paths = git("diff", "--name-only", "--diff-filter=U", cwd=worktree).split()
+            dropped[branch] = f"conflict with {base[:10]} in: {' '.join(paths)}" if paths else squash.stderr.strip()
+            git("reset", "--hard", "HEAD", cwd=worktree)
+        elif run(["git", "diff", "--cached", "--quiet"], worktree).returncode == 0:
+            dropped[branch] = f"adds nothing to {base[:10]}"
+        else:
+            message = scratch / "message.txt"
+            message.write_text(commit_message(caller, base, tip, branch), encoding="utf-8")
+            git("commit", "-F", str(message), cwd=worktree)
+            train.append((branch, git("rev-parse", "HEAD", cwd=worktree)))
+            stage(f"squashed {branch} ({tip[:10]}) onto {base[:10]} as {train[-1][1][:10]}")
+    return train
+
+
+def culprit(worktree: Path, train: list[tuple[str, str]], red: set[str], workers: int, log: Path,
+            scratch: Path) -> str:
+    """The first branch whose prefix tree (master plus its squashes) fails a node of ``red``, else the last."""
+    files = sorted({node.split("::")[0] for node in red})
+    for k, (branch, sha) in enumerate(train[:-1], 1):
+        git("checkout", "--detach", sha, cwd=worktree)
+        present = [file for file in files if (worktree / file).exists()]
+        stage(f"bisect: {len(present)} file(s) on the first {k} squash(es), up to {branch}")
+        failed = pytest(worktree, environment(worktree), present, workers,
+                        log.with_name(f"{log.stem}-prefix{k}.log"), scratch) if present else set()
+        if failed & red:
+            return branch
+    return train[-1][0]
+
+
+def attempt(args: argparse.Namespace, caller: Path, log: Path,
+            dropped: dict[str, str]) -> tuple[str, list[tuple[str, str]]]:
+    """One landing attempt: ('landed' | 'dry' | 'empty' | 'moved', the train that passed). Branches rejected or
+    dropped as culprits are added to ``dropped``."""
+    git("fetch", REMOTE, "master", *args.branches, cwd=caller)
     base = git("rev-parse", f"{REMOTE}/master", cwd=caller)
-    tip = git("rev-parse", f"{REMOTE}/{args.branch}", cwd=caller)
-    local = run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{args.branch}"], caller).stdout.strip()
-    if local and local != tip:
-        sys.exit(f"land: local {args.branch} ({local[:10]}) differs from {REMOTE}/{args.branch} ({tip[:10]}): push it")
+    tips = {}
+    for branch in args.branches:
+        tips[branch] = git("rev-parse", f"{REMOTE}/{branch}", cwd=caller)
+        local = run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{branch}"], caller).stdout.strip()
+        if local and local != tips[branch]:
+            sys.exit(f"land: local {branch} ({local[:10]}) differs from {REMOTE}/{branch} ({tips[branch][:10]}): push it")
     with tempfile.TemporaryDirectory(prefix="land-") as tmp:
         scratch = Path(tmp)
         worktree = scratch / "worktree"
         git("worktree", "add", "--detach", str(worktree), base, cwd=caller)
         try:
-            squash = run(["git", "merge", "--squash", tip], worktree)
-            if squash.returncode:
-                paths = git("diff", "--name-only", "--diff-filter=U", cwd=worktree).split()
-                return f"conflict with master {base[:10]} in: {' '.join(paths)}" if paths else squash.stderr.strip()
-            if run(["git", "diff", "--cached", "--quiet"], worktree).returncode == 0:
-                return f"{args.branch} adds nothing to master {base[:10]}"
-            message = scratch / "message.txt"
-            message.write_text(commit_message(caller, base, tip, args.branch), encoding="utf-8")
-            git("commit", "-F", str(message), cwd=worktree)
-            sha = git("rev-parse", "HEAD", cwd=worktree)
-            stage(f"squashed {args.branch} ({tip[:10]}) onto master {base[:10]} as {sha[:10]}")
-            if red := run_tests(caller, worktree, base, args.workers, log, scratch):
-                return "red, nothing pushed; failing here and not on master: " + ", ".join(sorted(red))
+            while train := squash_train(caller, worktree, scratch, base, tips, dropped):
+                if not (red := run_tests(caller, worktree, base, args.workers, log, scratch)):
+                    break
+                bad = culprit(worktree, train, red, args.workers, log, scratch)
+                dropped[bad] = "red; failing here and not on master: " + ", ".join(sorted(red))
+                stage(f"dropped {bad}, rebuilding the train")
+            else:
+                return "empty", []
+            sha = train[-1][1]
+            stage(f"full run green on {sha[:10]}")
             if args.dry_run:
-                return "dry run: no new failure, nothing pushed"
+                return "dry", train
             pushed = run(["git", "push", REMOTE, f"{sha}:refs/heads/master"], worktree)
             if pushed.returncode:
                 git("fetch", REMOTE, "master", cwd=caller)
-                moved = git("rev-parse", f"{REMOTE}/master", cwd=caller) != base
-                return "moved" if moved else f"push refused with master unmoved: {pushed.stderr.strip()}"
+                if git("rev-parse", f"{REMOTE}/master", cwd=caller) != base:
+                    return "moved", []
+                sys.exit(f"land: push refused with master unmoved: {pushed.stderr.strip()}")
             stage(f"pushed {sha[:10]} to {REMOTE}/master")
-            return "landed"
+            return "landed", train
         finally:
             removed = run(["git", "worktree", "remove", "--force", str(worktree)], caller)
             if removed.returncode:
@@ -194,7 +233,7 @@ def positive(text: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("branch")
+    parser.add_argument("branches", nargs="+", metavar="BRANCH")
     parser.add_argument("--retries", type=positive, default=3)
     parser.add_argument("--workers", type=positive, default=max(1, (os.cpu_count() or 1) - 2))
     parser.add_argument("--dry-run", action="store_true")
@@ -202,16 +241,20 @@ def main() -> int:
     caller = Path(git("rev-parse", "--show-toplevel"))
     handle, name = tempfile.mkstemp(prefix="land-", suffix=".log")
     os.close(handle)
+    dropped, train = {}, []
     for tries in range(1, args.retries + 1):
-        result = attempt(args, caller, Path(name))
-        if result == "landed":
-            return 0
-        if result != "moved":
-            stage(result)
-            return 0 if result.startswith("dry run") else 1
+        status, train = attempt(args, caller, Path(name), dropped)
+        if status != "moved":
+            break
         stage(f"master moved (attempt {tries}/{args.retries}), retrying on the new master")
-    stage("master kept moving; nothing landed")
-    return 1
+    else:
+        stage("master kept moving; nothing landed")
+    verb = "would land" if args.dry_run else "landed"
+    for branch, sha in train:
+        stage(f"{verb}: {branch} as {sha[:10]}")
+    for branch, reason in dropped.items():
+        stage(f"not landed: {branch}: {reason}")
+    return 0 if train and not dropped else 1
 
 
 if __name__ == "__main__":

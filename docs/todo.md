@@ -220,8 +220,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
   - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
-    files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
-    the static import closure) and `tools/land.py`. Open: `Generated/` stays committed (the verified core compiles
+    files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
+    a failure bisected to its branch). Open: `Generated/` stays committed (the verified core compiles
     three of its files; every commit since 12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.

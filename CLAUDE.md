@@ -127,7 +127,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), land only with `python tools/land.py <branch>` in a sandbox or cloud session (see its
+  (`git commit -- <paths>`), land only with `python tools/land.py <branches...>` in a sandbox or cloud session (see its
   docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
@@ -177,12 +177,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
   projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
-  A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
-  files whose static import closure reaches a changed `.py` under `tensor_engine/`, `tools/` or `tests/` (a dynamic import
-  selects what it can reach), plus `tests/test_behaviour_dump.py` (every derivation golden, the release replicas'
-  included); any other change, and a change in the closure of a `conftest.py` or `tests/__init__.py`, selects `tests`,
-  all of it.
-  It passes when every failing node also fails on master (`tools/land.py` excepts and reports master's own).
+  A change is verified by the full suite on a merge train: `python tools/land.py <branches...>` lands a batch after
+  one full run of the combined tree, baseline-relative (it passes when every failing node also fails on master, and
+  reports master's own), and bisects a failure to its branch.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

@@ -66,8 +66,8 @@ transfer, reached by keeping the engine general and principled.
    >    the smallest sizes that exercise the same path and assertion, no unbounded caches. Report the times of the
    >    heaviest new tests.
    > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun
-   >    `python tools/affected.py`'s test files at the final head (a train reruns the full suite); if nothing
-   >    changed since your last run, that run stands. If Lean is touched, build the touched modules, their importers
+   >    the full suite at the final head; if nothing changed since your last run, that run stands. If Lean is
+   >    touched, build the touched modules, their importers
    >    and `rulecheck`. Against master: no newly failing, skipped or markedly
    >    slower tests; no golden line changes except the ones you predict and explain; every generated file
    >    regenerated and committed.
@@ -84,7 +84,7 @@ transfer, reached by keeping the engine general and principled.
    - Anything else blocks the merge.
 2. **Overlapping PRs land through one integration train,** like tasks 9 and 19: one cloud lead merges them in order
    onto one train branch, integrates them semantically, runs the full suite and the Lean build once, and lands the branch
-   with `python tools/land.py <branch>` (its selection always includes `tests/test_behaviour_dump.py`). Per-PR merges of
+   with `python tools/land.py <branch>`. Per-PR merges of
    overlapping work have broken master before.
    Its last step, on the verified head with a clean tree, is
    `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a
