@@ -57,6 +57,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.claims import core as claims_core
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
                            rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
@@ -891,8 +892,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
-        if only is not None and only != (fn, op.kind):
-            return
+        if only is not None and only != (fn, op.kind) or claims_core.attribution() is not None:
+            return      # (a symbolic re-run's rule calls are the analysis', not the derivation's: `attainment.Symbolic`)
 
         def compute():
             piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
@@ -2122,6 +2123,12 @@ def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, mon
     assert _mismatches(_direct_pool_queries(dxs, p, assumptions))
 
 
+@cached.cache
+def _grown(graph: Graph, rates: tuple) -> Graph:
+    """``graph`` grown along ``rates`` (`Graph.along`), once per graph and ray: direct queries of one graph share it."""
+    return graph.along(dict(rates))
+
+
 def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared",
                   deviation_axis="", deviations=None, expected_error=False, name=None, tied=False) -> dict:
     """One nondegenerate primitive query, without relying on the solver's selected scales (``name``: the op's output,
@@ -2135,7 +2142,7 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
         calls = []
         for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
                                  *(t for d in deviations or () for t in d or ()))):
-            h = graph.along(rates)
+            h = _grown(graph, tuple(sorted(rates.items())))
             calls.append(_call(impl, fn, h.ops[graph.ops.index(op)], [_along(x, rates) for x in xs],
                                dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
                                _along(factor, rates), None, solve._along_assumptions(a, rates, graph, h), channel,
@@ -2287,17 +2294,19 @@ def _coherent_param_queries() -> dict:
     Theta(1) mean, which applies at init too: its sum read coherent along its copies."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
-    for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
-                        ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
-                        ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
-                        ("hdit", "skip")):
-        graph = graphs[gname]()
-        op = graph.tensors[name].producer
-        xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        for a in (Assumptions(), Assumptions(gradient_scale="init"),
-                  Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
-            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
-                                         assumptions=solve.resolve_assumptions(graph, a)))
+    built = {}      # a graph's uses share its rays' grown graphs (`_grown`) and, in the scope, their copy sums
+    with provenance.memoized({}):
+        for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
+                            ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
+                            ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
+                            ("hdit", "skip")):
+            graph = built[gname] = built.get(gname) or graphs[gname]()
+            op = graph.tensors[name].producer
+            xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
+            for a in (Assumptions(), Assumptions(gradient_scale="init"),
+                      Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
+                queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                             assumptions=solve.resolve_assumptions(graph, a)))
     return queries
 
 
