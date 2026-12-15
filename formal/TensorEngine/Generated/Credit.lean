@@ -59,6 +59,7 @@ def credits : List Credit := [
   ⟨"adam_step_bound", .exact, [], [("TensorEngine.adam_step_bound_identity_holds", "TensorEngine.adam_step_bound_identity"), ("TensorEngine.adam_step_bound_scaling_holds", "TensorEngine.adam_step_bound_scaling")]⟩,
   ⟨"add_backward", .exact, [], [("TensorEngine.add_backward_identity_holds", "TensorEngine.add_backward_identity"), ("TensorEngine.add_backward_scaling_holds", "TensorEngine.add_backward_scaling")]⟩,
   ⟨"add_bound", .upper, [], [("TensorEngine.add_bound_identity_holds", "TensorEngine.add_bound_identity"), ("TensorEngine.add_bound_scaling_holds", "TensorEngine.add_bound_scaling")]⟩,
+  ⟨"add_bound", .lower, ["change terms not anticorrelated"], [("TensorEngine.add_bound_lower_holds", "TensorEngine.add_bound_lower")]⟩,
   ⟨"add_forward", .exact, [], [("TensorEngine.add_forward_identity_holds", "TensorEngine.add_forward_identity"), ("TensorEngine.add_forward_scaling_holds", "TensorEngine.add_forward_scaling")]⟩,
   ⟨"aligned_update_action", .exact, [], [("TensorEngine.aligned_update_action_identity_holds", "TensorEngine.aligned_update_action_identity"), ("TensorEngine.aligned_update_action_scaling_holds", "TensorEngine.aligned_update_action_scaling")]⟩,
   ⟨"attend_backward_probs", .upper, [], [("TensorEngine.attend_backward_probs_identity_holds", "TensorEngine.attend_backward_probs_identity"), ("TensorEngine.attend_backward_probs_scaling_holds", "TensorEngine.attend_backward_probs_scaling")]⟩,

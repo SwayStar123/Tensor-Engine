@@ -57,17 +57,14 @@ lemma polyMoments_chainLaw (i : ι) : ∀ k, (∀ j < k, Measurable fun u => Mn 
       (polyMoments_chainLaw i k (fun j hj => hm j (hlt j hj)) (fun j hj => hb j (hlt j hj))
       fun j hj => hs j (hlt j hj)) hmeas hA (hs k (Nat.lt_succ_self k)) hbk
 
-/-- A live step of the chain with an affine mean and an affine std is a parametrised transition. -/
+/-- A live step of the chain with a parametrised-oscillation mean and an affine std is a parametrised transition. -/
 theorem PTransition.affine {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p} {d : ℕ} {V l S : ι → ℝ}
-    {b : ι → ℕ → ℝ} {f : ι → Row k → ℝ} {κ κ' : Fin p} {c r cs rs : ι → ℝ}
-    (hd : 1 ≤ d) (hf : ∀ i, Osc (V i) d (b i) (f i))
-    (hMn : ∀ i, Mn k i = fun u a x => f i u * affJ κ (c i) (r i) a x) (hSd : ∀ i, Sd k i = affJ κ' (cs i) (rs i))
+    {b : ι → ℕ → ℝ} {κ' : Fin p} {cs rs : ι → ℝ}
+    (hd : 1 ≤ d) (hMn : ∀ i, POsc (V i) d (fun _ => b i) (Mn k i)) (hSd : ∀ i, Sd k i = affJ κ' (cs i) (rs i))
     (hl : ∀ i, 0 < l i) (h0 : ∀ i, l i ≤ cs i) (h1 : ∀ i, l i ≤ cs i + rs i) (hS : ∀ i, |cs i| + |rs i| ≤ S i)
     (hpoly : ∀ i x, inside x → PolyMoments (chainLaw Mn Sd (k+1) i x)) :
-    PTransition (chainLaw Mn Sd k) (chainLaw Mn Sd (k+1)) d (fun i => V i * (|c i| + |r i|)) l S b (Mn k) (Sd k) where
-  mean i := by
-    rw [hMn i]
-    exact (hf i).affine κ (c i) (r i)
+    PTransition (chainLaw Mn Sd k) (chainLaw Mn Sd (k+1)) d V l S b (Mn k) (Sd k) where
+  mean := hMn
   degree := hd
   low_pos := hl
   scale_nonneg i := (Std.affine κ' (hl i) (h0 i) (h1 i) (hS i)).nonneg
@@ -83,7 +80,7 @@ section Centre
 
 open BorelFeedback.VarDim VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} {U : Usage C M 0} {N : ι → PosProfile C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L : ℕ} {U : Usage C M L} {N : ι → PosProfile C}
   {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- A parameter giving every step the population mean and std makes the chain the population law. -/

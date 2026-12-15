@@ -35,7 +35,7 @@ from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_
 from .provenance import drawn, limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
+from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
@@ -143,7 +143,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
             "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
                               for k, srcs in measurable.joint_carries(op)) or "-",
-            **overlap.fields(op, enc)}
+            "grp": group(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:
@@ -238,8 +238,8 @@ class Report:
     give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
-    init forward rows, or whose ops' init backward calls, the core reads through the master theorem
-    (`Core/NetsorLimit.lean`), and why none is, when none is."""
+    init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
+    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), and why none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str

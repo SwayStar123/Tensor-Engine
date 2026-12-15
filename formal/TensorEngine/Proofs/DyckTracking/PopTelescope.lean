@@ -13,9 +13,17 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C}
 
+/-- The population law of the longer prefix integrates a Borel test as its population kernel does. -/
+lemma pop_Q {f : Row (k+1) → ℝ} (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Measurable f) (hg : PolyBounded f) :
+    pop i f = pop i (Q i f) := by
+  obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)
+  have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
+    fun i => population_probability h.borel hk.le
+  exact hs.integral inside_zero i hf hg
+
 /-- The error of replacing the fitted kernel of a step by its population kernel under the empirical average. -/
 def StepErr (a : C) (t : ℕ) (x : Sample U K R k) (g : Row (k+1) → ℝ) : ℝ :=
-  emp x a (smoothed U t (slopeHat x t) (scaleHat x) g) - emp x a (Qn U x.i.val k g)
+  emp x a (smoothed U t (thetaHat x) (slopeHat x t) (scaleHat x) g) - emp x a (Qn U x.i.val k g)
 
 /-- A step of another class has no kernel error. -/
 lemma StepErr_inactive {x : Sample U K R k} {g : Row (k+1) → ℝ} (hr : Reads U a g)

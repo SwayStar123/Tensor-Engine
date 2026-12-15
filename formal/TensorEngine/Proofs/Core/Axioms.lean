@@ -206,6 +206,9 @@ namespace TensorEngine.Core.Cert
 #print axioms discharged_iff
 #print axioms withLimit_limit
 #print axioms restsOn_route
+#print axioms relabel_iff
+#print axioms relabel_empty
+#print axioms bwdLift_mask_nil
 #print axioms verdict_none_lexMax
 #print axioms ubVerdict_none_bound
 #print axioms masked_row
@@ -336,6 +339,7 @@ end TensorEngine.Rules
 
 namespace TensorEngine.Core.Gradient
 
+#print axioms grows_iff
 #print axioms attained_sound
 #print axioms updateAttained_sound
 

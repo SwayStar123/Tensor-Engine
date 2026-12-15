@@ -65,6 +65,7 @@ namespace TensorEngine
 #print axioms add_forward_scaling_holds
 #print axioms add_bound_identity_holds
 #print axioms add_bound_scaling_holds
+#print axioms add_bound_lower_holds
 #print axioms add_backward_identity_holds
 #print axioms add_backward_scaling_holds
 #print axioms gain_forward_identity_holds

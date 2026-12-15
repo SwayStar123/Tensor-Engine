@@ -29,9 +29,10 @@ def Accepted (c : Cert) : Prop :=
 /-- The same bound graph at exponent point `y`. -/
 def atPoint (c : Cert) (y : List ℚ) : Cert := { c with lp := { c.lp with point := y } }
 
-/-- The premises the certified coefficients rest on, as `Chain.report` prints them: the solve's and each row's. -/
+/-- The premises the certified coefficients rest on, the solve's and each row's, before `Chain.report` relabels them. -/
 def premises (c : Cert) : List String :=
-  (List.range c.lp.steps.length).flatMap fun k => (readsOf c (replays c) (solvePremises c (replays c)) k).2.1
+  (List.range c.lp.steps.length).flatMap fun k =>
+    (readsOf c (replays c) (solvePremises c (replays c)) k).2.1.map (·.premise)
 
 /-- A stated premise's meaning on the compiled network (trusted). `Gaussian init draws` (`assumptions.py`): the draws
     are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise is `True`: in scope it is

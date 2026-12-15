@@ -100,6 +100,9 @@ def kernelCost (V S : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * gaussAbsMoment p
 /-- The map `(u, z) ↦ (u, m u + s z)` from the row and a standard normal coordinate to the longer row. -/
 def extend (m : Row k → ℝ) (s : ℝ) (z : Row k × ℝ) := append z.1 (m z.1 + s*z.2)
 
+lemma measurable_extend (hm : Measurable m) (s : ℝ) : Measurable (extend m s) :=
+  (measurable_snoc k).comp (measurable_fst.prodMk ((hm.comp measurable_fst).add (measurable_const.mul measurable_snd)))
+
 lemma ctl_kernelCost {ι : Type} {ρ V S : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ S) (p : ℕ) :
     Ctl ρ fun i => kernelCost (V i) (S i) p :=
   (((Ctl.const ρ 1).add h1 hV).add h1 hS |>.pow h1 p).mul h1 (Ctl.const ρ (gaussAbsMoment p))
@@ -124,23 +127,6 @@ lemma Osc.growth_kernel (h : Osc V d b m) (hd : 1 ≤ d)
     hd h.nonneg (fun x => (norm_eq_abs _).trans_le (h.growth x))
     (a := 1) (B := 1) (by simp) hs hS u
   simpa only [smoothK, inner_apply, kernel, one_mul, kernelCost, mul_assoc] using H
-
-lemma fiber_integrable (hf : Measurable f) (hg : PolyBounded f) (u : Row k) (a s : ℝ) :
-    Integrable (fun z => f (append u (a + s*z))) (gaussianReal 0 1) := by
-  obtain ⟨A, hA, p, hb⟩ := hg.exists_nonneg
-  have H := abs_smoothing_integrand_le (f := fun u y => f (append u y)) (v := fun _ => a)
-    (growth_append hA hb) (d := 1) le_rfl (norm_nonneg a)
-    (fun u => by simp [mul_add, mul_nonneg (abs_nonneg a) (norm_nonneg u)])
-    (a := 1) (B := 1) (by simp) (s := |s|) (abs_nonneg _) le_rfl u
-  have hm : Measurable fun z => f (append u (a+s*z)) :=
-    hf.comp ((measurable_snoc _).comp (measurable_const.prodMk (by fun_prop)))
-  refine ((Limits.integrable_one_add_abs_pow p 1).const_mul
-    (A * (1 + 1 * ‖a‖ + |s|)^p * (1 + ‖u‖)^(1*p))).mono' hm.aestronglyMeasurable ?_
-  refine Eventually.of_forall fun z => ?_
-  rw [norm_eq_abs]
-  by_cases hs : 0 ≤ s
-  · simpa only [inner_apply, one_mul, abs_of_nonneg hs] using H z
-  · simpa only [inner_apply, one_mul, abs_of_neg (not_le.mp hs), neg_mul_neg, abs_neg] using H (-z)
 
 lemma snoc_pair (u v : Row k) {y z : ℝ} (hz : |z| ≤ |y|) :
     ‖(append u y, append v z)‖ ≤ ‖(u,v)‖ + |y| := by

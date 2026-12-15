@@ -531,19 +531,37 @@ def _gain_emitted():
     return certificate.emit(lambda: derive_for(g, ADAM, a))[1][0]
 
 
-def _gain_row(old="", new="", stated=True):
+def _gain_row(old="", new=""):
     lines = _gain_emitted().text.splitlines()
     if old:
         lines = [line.replace(old, new) if line.startswith(("op 0 ", "assume ")) else line for line in lines]
-    if stated:
-        lines.append("stated non-lazy%20tensor%20at%20w")
     return _checked(lines, rebound=True, of=_gain_emitted)
 
 
-def _missing_gain_premise(report) -> bool:
-    """The listed gain row lacks its own premise even though another member is stated."""
-    why = report.rejected.get(_desideratum_row(), "")
-    return "rests on non-lazy tensor at w, not stated" in why
+RESIDUAL_PREMISES = ("per-layer buffers differ", "writes mean zero over depth")
+
+
+@cache
+def _stack_emitted():
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][2]
+
+
+def _residual_depth_bound(drop: str = ""):
+    """The pre-norm stack's third solve with the other forward premises and the residual claims' premises stated, but
+    ``drop``: its require rows (`residual_depth_bound`'s `.require` arm) rest on both."""
+    gone = rulecheck_fields.token(drop)
+    lines = [line for line in _stack_emitted().text.splitlines()
+             if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] == gone)]
+    for name in (*RESIDUAL_PREMISES, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
+        if name != drop and f"stated {rulecheck_fields.token(name)}" not in lines:
+            lines.append(f"stated {rulecheck_fields.token(name)}")
+    return _checked(lines, certificate.DECIDED | {"kind M", "decided premise"}, rebound=True, of=_stack_emitted)
+
+
+def _require_unstated(report) -> bool:
+    """A listed row (not the rebuild of the recipe's rows) is refused for it."""
+    return any(f"residual_depth_bound rests on {p}, not stated" in t
+               for t in report.rejected.values() for p in RESIDUAL_PREMISES)
 
 
 def _new_row() -> int:
@@ -919,16 +937,17 @@ PLANTS = {
         # the recipe's calls read every operand the op line binds: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
-        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, of an op the
+        # M3: a desideratum row only where the derivation enables it, at its op's budget, of an op the
         # core shows covered, and in the strict check only where its op's calls replay
         Plant(lambda: _gain_row("ds=non_lazy|", "ds="), _gain_row,
               fired=_rejected(_desideratum_row, "does not enable"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
-        Plant(lambda: _gain_row(stated=False), _gain_row, fired=_missing_gain_premise,
-              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         Plant(lambda: _gain_row("budget=1", "budget=width:1"), _gain_row,
               fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
+        # a require row reads the claims its requirement expression reads (`usedExpr`), not only its bound's
+        Plant(lambda: _residual_depth_bound(RESIDUAL_PREMISES[1]), _residual_depth_bound,
+              fired=_require_unstated, silent=lambda r: not _require_unstated(r), core=True),
         # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
         Plant(lambda: _contraction(True), lambda: _contraction(False),
               fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),
