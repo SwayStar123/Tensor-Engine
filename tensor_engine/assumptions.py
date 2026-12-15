@@ -1423,7 +1423,6 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do "
     "(this makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but "
     "the operands typically share kept axes (batch), and the mean over them is this assumption.",
-    consequence=("mul_delta",),
 )
 
 def per_op(family: str, op: str, statement: str, consequence: tuple[str, ...], check: str = "") -> Stated:

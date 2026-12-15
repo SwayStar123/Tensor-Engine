@@ -1127,7 +1127,7 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
     noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
-    refused as resting on an unstated premise; with noncancellation unstated, as unattained."""
+    refused for that conditional credit; with noncancellation unstated, as unattained."""
     e = plants._attention()
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
@@ -1147,7 +1147,7 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _members(e, accept, drop=(*drop, moments), add=add)
-    assert any(f"mul_delta rests on {moments}, not stated" in why for why in without.rejected.values()), \
+    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values()), \
         _rejections(without)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated
