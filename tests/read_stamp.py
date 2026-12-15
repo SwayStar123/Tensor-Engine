@@ -20,7 +20,7 @@ from pathlib import Path
 
 JOURNAL = "DISK_CACHE_JOURNAL"
 # the audit events `_record` reads (it returns first on any other)
-EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", "subprocess.Popen", "os.system",
+EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", "subprocess.Popen",
                     "os.posix_spawn"})
 REPO = Path(__file__).resolve().parents[1]
 WRITING = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC

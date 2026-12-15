@@ -179,8 +179,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
   A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
   files whose static import closure reaches a changed `.py` under `tensor_engine/`, `tools/` or `tests/` (a dynamic import
-  selects its package), plus `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included);
-  any other change selects `tests`, all of it.
+  selects what it can reach), plus `tests/test_behaviour_dump.py` (every derivation golden, the release replicas'
+  included); any other change, and a change in the closure of a `conftest.py` or `tests/__init__.py`, selects `tests`,
+  all of it.
   It passes when every failing node also fails on master (`tools/land.py` excepts and reports master's own).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
