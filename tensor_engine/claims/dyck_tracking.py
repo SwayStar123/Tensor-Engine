@@ -116,17 +116,17 @@ DYCK_REUSE_POPULATION = Claim(
         "reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot positive; the "
         "zero-pivot terms of P479's W-circle are not covered; positive pivots exclude a reused matrix seeing an input "
         "already in the span of its earlier same-orientation inputs, e.g. a literally repeated input, that zero-pivot "
-        "case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of "
-        "positive profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row "
+        "case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of positive "
+        "profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row "
         "law; the absolute Yang link from each earlier position t to each step j < k is at most B rho^c times the "
         "refocusing sum of the pair (t, j), for one B >= 0 and c; at every level j < k the pivots, the regression "
         "coefficient sums and the absolute Yang link sums are at most a polynomial in rho, and at every level j <= k so "
-        "is every polynomial moment of the hats and of the row (constants depending on j and the moment order); and for every degree q there are B >= 0 and c such that, for every "
-        "position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q (||u|| = max_i |u_i|, "
+        "is every polynomial moment of the hats and of the row (constants depending on j and the moment order); and for every degree q there are B >= 0 and c such "
+        "that, for every position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q (||u|| = max_i |u_i|, "
         "A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over "
         "the Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the "
-        "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; the uniform form on the "
-        "Dyck region needs Corollary 2*(2)'s pivot floor, not given here."),
+        "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; "
+        "the uniform form on the Dyck region needs Corollary 2*(2)'s pivot floor, not given here."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
