@@ -571,7 +571,7 @@ def _unrebuilt(moved: bool):
     def make(dual, row, new, d):
         first = next(iter(dual))
         weights = {new if moved and i == first else i: q for i, q in dual.items()}
-        return f"S {d} 1 L {certificate._form(weights)}", [f"disj {row}"]
+        return f"S {d} 1 L {sc.form_text(weights)}", [f"disj {row}"]
     return _split(make)
 
 
