@@ -1117,7 +1117,7 @@ theorem mul_delta_lower_holds : mul_delta_lower := by
   simp only [hid]
   have h := meanSquare_add3_ge (fun i => Ops.mulElem (da i) (b i)) (fun i => Ops.mulElem (a i) (db i))
     (fun i => Ops.mulElem (da i) (db i)) hpq hpr hqr
-  exact ⟨h, fun κ _ hκ => hκ.trans h.2.2⟩
+  exact ⟨h, fun κ _ hκ => hκ.trans h.1, fun κ _ hκ => hκ.trans h.2.1, fun κ _ hκ => hκ.trans h.2.2⟩
 
 /-! ### Sums -/
 

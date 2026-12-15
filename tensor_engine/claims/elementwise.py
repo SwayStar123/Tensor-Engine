@@ -774,9 +774,8 @@ MUL_DELTA = Claim(
                "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
                "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
                "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
-               "index does not suffice). Below, on `change terms not anticorrelated` (the three terms' pairwise "
-               "inner products are nonnegative) ms(change) >= ms of each term, and with `product change moments`' "
-               "ms(da db) >= kappa ms(da) ms(db) it is >= kappa ms(da) ms(db): the change's scale is attained."),
+               "index does not suffice). Below, on `change terms not anticorrelated` and `product change moments` the "
+               "change's mean square is at least each term's, so the scale is attained."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
     terms_kind="bound",
@@ -808,6 +807,14 @@ MUL_DELTA = Claim(
     Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
       ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
     Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n b
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)) →
+    κ * Ops.meanSquare n da * Ops.meanSquare n b
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n a * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)) →
+    κ * Ops.meanSquare n a * Ops.meanSquare n db
       ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
   ∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n db
       ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)) →
