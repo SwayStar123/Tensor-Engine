@@ -35,10 +35,11 @@ def premises (c : Cert) : List String :=
   (List.range c.lp.steps.length).flatMap fun k => (readsOf c (replays c) (solvePremises c (replays c)) k).2.1
 
 /-- A stated premise's meaning on the compiled network (trusted). `Gaussian init draws` (`assumptions.py`): the draws
-    are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise has no Lean meaning yet,
-    so none holds: each meaning the premises calculus adds strengthens the statement. -/
+    are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise is `True`: in scope it is
+    an obligation the proof discharges, not an assumption; a premise with content beyond the compiled run gets its
+    meaning here, as a hypothesis. -/
 def Premise.holds (s : String) (p : Prog) (μ : Model) : Prop :=
-  s = "Gaussian init draws" ∧ ∀ q < p.params.length, μ.κ q ≠ 0
+  s = "Gaussian init draws" → ∀ q < p.params.length, μ.κ q ≠ 0
 
 /-- The stored SGD learning-rate exponent the rule table emits for parameter `q` (`calculus.Optimizer.lr`, Python).
     Opaque until it is a verified-core function the engine calls: clause (4) is its open bridge. -/
@@ -138,6 +139,8 @@ structure Scope (c : Cert) : Prop where
   given : c.given = []
   /-- Every certified coefficient is an init scale or an update size (alpha is a gauge direction). -/
   targets : ∀ st ∈ c.lp.steps, ∃ q, c.vars[st.target]? = some ("sigma", q) ∨ c.vars[st.target]? = some ("mu", q)
+  /-- Every parameter's op passes it a gradient (a parameter off the loss's path never moves). -/
+  live : ∀ g ∈ c.ops, g.param.isSome → g.live = true
   /-- Plain SGD for every trained parameter (the optimizer calculus's semantics for the other descriptors). -/
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
   /-- The graph lies in NETSOR's class at some exponent point (the O34 compiler's reach extends it). -/
@@ -148,7 +151,8 @@ structure Scope (c : Cert) : Prop where
 /-- **End to end, width first.** A certificate the checker accepts (its text parsed, every coefficient certified,
     strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
     step (`trainCheck`), and for every model with nonzero base constants and learning rates, a proved loss law and
-    every premise the coefficients rest on holding (`Premise.holds`), at every rate ideal:
+    every premise the coefficients rest on holding (`Premise.holds`), at every rate ideal under which the two-step
+    tape meets `train_converge`'s premises:
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
@@ -164,6 +168,8 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
       (∀ s ∈ premises c, Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
+      -- the trained tape's open premises (`train_converge`): no relu kink hit, positive pivots
+      p.TrainNoKink μ 2 → ((p.train μ.dOut 2).denote μ).pivots I ((p.train μ.dOut 2).denote μ).K →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
       ((∀ r ∈ p.rows, Theta1 I law fun n W => ms (p.ev μ W r.expr)) ∧
