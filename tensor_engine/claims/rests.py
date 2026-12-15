@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from functools import cache
 
-from ..assumptions import ROUTE_MARGIN, SCORE_REMAINDER
+from ..assumptions import ROUTE_MARGIN, SCORE_REMAINDER, SOFTPLUS_RARE_STRADDLE
 
 # the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
 # sites (O36)
-DERIVED: frozenset[str] = frozenset({ROUTE_MARGIN.name, SCORE_REMAINDER.name})
+DERIVED: frozenset[str] = frozenset({ROUTE_MARGIN.name, SCORE_REMAINDER.name, SOFTPLUS_RARE_STRADDLE.name})
 
 
 @cache

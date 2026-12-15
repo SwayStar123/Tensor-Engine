@@ -363,8 +363,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
-        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
-        own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
+        own = super().own_stated(op, assumptions)
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
