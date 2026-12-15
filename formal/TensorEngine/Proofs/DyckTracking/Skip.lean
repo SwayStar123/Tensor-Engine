@@ -40,15 +40,21 @@ lemma reads_append_eq (hne : a ≠ outC) (hf : Reads U a f) (u : Row k) (y : ℝ
   | last => exact fun hc => (hne hc.symm).elim
   | cast j => simp [append]
 
+/-- The population step at one profile, as a step of the one-profile family. -/
+lemma point_step (h : Admissible U K) (hk : k < K) (n : PosProfile C) :
+    ∃ ρ, BoundedStep U (fun _ : Unit => n) ρ k := by
+  have hbr : ∀ j < K, Branched U (fun _ : Unit => n) (fun _ => size U (k+1) n) j := fun j hj _ =>
+    (h.pivot_nonneg hj n).eq_or_lt.imp (fun hz _ => hz.symm) fun hp _ => hp
+  exact ⟨_, (dyck_population h hbr (Nat.succ_le_of_lt hk) fun _ => le_rfl).steps k (Nat.lt_succ_self k)⟩
+
 /-- A population step with zero pivot appends the zero coordinate. -/
-lemma dead_extend {ρ : Region U K R → ℝ} (hb : BoundedStep U (fun i : Region U K R => i.val) ρ k)
-    (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k) (z : ℝ) :
-    extend (meanAt U i.val k) (scale i k) (u, z) = append u 0 := by
-  obtain ⟨_,_,l,_,-,-,-,-,hs⟩ := hb
-  have hc : l i ≤ √(pivot U i.val k) ∨ (√(pivot U i.val k) = 0 ∧ meanAt U i.val k = 0) :=
-    hs.branch_at inside_zero i
+lemma dead_extend (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k)
+    (z : ℝ) : extend (meanAt U i.val k) (scale i k) (u, z) = append u 0 := by
+  obtain ⟨_,_,_,l,_,-,-,-,-,hs⟩ := point_step h hk i.val
+  have hc : l () ≤ √(pivot U i.val k) ∨ (√(pivot U i.val k) = 0 ∧ meanAt U i.val k = 0) :=
+    hs.branch_at inside_zero ()
   rw [hz, sqrt_zero] at hc
-  have hm := (hc.resolve_left (not_le_of_gt (hs.low_pos i))).2
+  have hm := (hc.resolve_left (not_le_of_gt (hs.low_pos ()))).2
   simp [extend, scale, hz, hm]
 
 /-- A population step with zero pivot has a gate that vanishes almost everywhere at the population scalars. -/
@@ -84,13 +90,12 @@ lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U
   rw [← hi, hh]
   simp
 
-lemma null_fiber (h : Admissible U K) (hk : k < K) {ρ : Region U K R → ℝ}
-    (hb : BoundedStep U (fun i : Region U K R => i.val) ρ k) (i : Region U K R) {f : Row (k+1) → ℝ}
+lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) {f : Row (k+1) → ℝ}
     (hz : f =ᵐ[laws U K R (k+1) i] 0) :
     ∀ᵐ u ∂laws U K R k i, ∀ᵐ z ∂γ, f (extend (meanAt U i.val k) (scale i k) (u,z)) = 0 := by
-  obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := hb
+  obtain ⟨_,_,_,_,_,-,-,-,-,hs⟩ := point_step h hk i.val
   have hn : laws U K R (k+1) i = ((laws U K R k i).prod γ).map (extend (meanAt U i.val k) (scale i k)) :=
-    hs.next i 0 inside_zero
+    hs.next () 0 inside_zero
   rw [hn] at hz
   have hm : Measurable (extend (meanAt U i.val k) (scale i k)) :=
     measurable_population_step (p := moving U i.val) h.borel hk
