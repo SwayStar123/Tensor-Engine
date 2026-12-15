@@ -70,19 +70,19 @@ moment, ψ at ℓ = 0, does not depend on θ and the observable is constant in `
 through the gate and the observable, not through a θ-dependent moment. -/
 theorem rms_fb_chains {ι : Type} {R : WithTop ℝ} (N : ι → PosProfile Bool) {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i)
     (hρ : ∀ i, size rmsUsage 2 (N i) ≤ ρ i) :
-    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (ch : Chains ((rmsFit N ρ).withB B c) 2 R) (Cm : Fin 1 → ℝ) (cm : Fin 1 → ℕ) (Mf : ℝ)
-      (cf : ℕ), (∀ j, 0 < B j) ∧ ∀ ix, MomentSlot 2 R ((rmsFit N ρ).withB B c) ch ix Cm cm ∧
-        ObservableSlot 2 R ((rmsFit N ρ).withB B c) ch ix (fun _ θ => 1 * rmsScale (θ 0)) Mf cf :=
-  (rmsFit N ρ).exists_fb_chains (rms_fitted N h1) h1 hρ
+    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (Cm : Fin 1 → ℝ) (cm : Fin 1 → ℕ) (Mf : ℝ) (cf : ℕ), (∀ j, 0 < B j) ∧
+      ∃ ch : Chains ((rmsFit N ρ).withB B c) 2 R, ∀ ix, MomentSlot 2 R ((rmsFit N ρ).withB B c) ch ix Cm cm ∧
+        ObservableSlot 2 R ((rmsFit N ρ).withB B c) ch ix (fun _ θ => 1 * rmsScale (θ 0)) Mf cf := by
+  have hJ : PolyJet fun (_ : Row 2) (θ : Row 1) => 1 * rmsScale (θ 0) :=
+    polyJet_mul (k := 2) (α := fun _ => 1) (G := rmsScale) (G' := rmsDeriv) measurable_const
+      (PolyBounded.const 1) rmsScale_continuous.measurable measurable_rmsDeriv
+      (fun s => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
+      fun b r hr => acPair_rmsScale b hr
+  obtain ⟨A, d, e, hJ⟩ := hJ.exists_by
+  obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, H⟩ := (rmsFit N ρ).exists_fb_chains (R := R) (rms_fitted N h1) h1 hρ
     (dyck_population rms_admissible (fun k hk => rms_branched N ρ hk) le_rfl hρ)
-    (fun k hk => rms_branched N ρ hk)
-    (f := fun (_ : Row 2) (θ : Row 1) => 1 * rmsScale (θ 0))
-    (by
-      have := polyJet_mul (k := 2) (α := fun _ => 1) (G := rmsScale) (G' := rmsDeriv) measurable_const
-        (PolyBounded.const 1) rmsScale_continuous.measurable measurable_rmsDeriv
-        (fun s => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
-        fun b r hr => acPair_rmsScale b hr
-      exact this)
-    fun _ _ _ _ => rfl
+    (fun k hk => rms_branched N ρ hk) A d e
+  obtain ⟨ch, -, hch⟩ := H hJ fun _ _ _ _ => rfl
+  exact ⟨B, c, Cm, cm, Mf, cf, hB, ch, hch⟩
 
 end TensorEngine.DyckTracking
