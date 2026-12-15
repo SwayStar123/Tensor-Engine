@@ -33,8 +33,8 @@ from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, PO
 FN = Str("fn")
 NON_GAUSSIAN_ACT = Stated(
     "first-step non-Gaussian activation input",
-    "An activation's first-step marginals over a non-Gaussian input are read at a centred Gaussian of the input's RMS "
-    "(todo O35: the entry-law port).")
+    "An activation's first-step marginals, derivative factors and correlation maps over a non-Gaussian input are read "
+    "at a centred Gaussian of the input's RMS (todo O35: the entry-law port).")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 NONPOSITIVE_INPUT = rulelang.Flag("nonpositive_input")     # `nonpositive_read`
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`

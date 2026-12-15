@@ -180,7 +180,7 @@ def test_position_concat_keeps_the_live_moments_and_an_activation_over_it_is_ref
 
 @pytest.mark.parametrize("case", ["select", "prefix"])
 def test_position_parts_through_a_selection_and_a_convolution_window(case):
-    """A position selection (repeats and order kept) regroups the live and zero parts' laws; a shortconv's tap `j` reads
+    """A position selection (with repeats) regroups the live and zero parts' laws; a shortconv's tap `j` reads
     the first `n - j` positions, so each tap's energy is that prefix's."""
     graph = Graph()
     w = graph.dim("w", width=1)

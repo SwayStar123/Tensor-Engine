@@ -372,8 +372,9 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step matched energy": "approximation — Gamma moment matching without a summed energy law",
-    "first-step non-Gaussian activation input": "approximation — an activation's marginals over a non-Gaussian input "
-                                                "are read at a centred Gaussian of its RMS (todo O35)",
+    "first-step non-Gaussian activation input": "approximation — an activation's marginals, derivative factors and "
+                                                "correlation maps over a non-Gaussian input are read at a centred "
+                                                "Gaussian of its RMS (todo O35)",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
