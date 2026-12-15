@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
@@ -183,11 +183,11 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
 
 /-- The class read by the `i`-th test of a step: gram and fourth moment read the output class, the gate square and the
 cross moment the input class, and the extra test of a Borel observable the class `c`. -/
-def testClass (U : Usage C M) (c : C) (k : ℕ) : Fin 5 → C :=
+def testClass (U : Usage C M 0) (c : C) (k : ℕ) : Fin 5 → C :=
   ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k, c]
 
 /-- A backward chain of a test reading the class `c`: controlled constants, jets and read class. -/
-structure TestChain (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) where
+structure TestChain (U : Usage C M 0) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) where
   Bg : ℝ
   Be : ℝ
   cg : ℕ
