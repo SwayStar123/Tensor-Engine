@@ -128,9 +128,10 @@ def bwdRefusal : String :=
     hold. Empty until a certified `ub` is tied to the gain form: `bwdRefusal`. -/
 def bwdLift (r : Except Refusal Prog) : Lift := { limit := ⟨[], (outside r).getD bwdRefusal⟩ }
 
-/-- `c` with its forward limit mask and its backward lift, from one compile. -/
-def withLimit (c : Cert) : Cert :=
+/-- `c` with its forward limit mask, and beside it (never inside it, so no check reads it) its backward lift: one
+    compile. -/
+def withLimit (c : Cert) : Cert × Lift :=
   let r := compile c
-  { c with limit := limitOf c r, lift := bwdLift r }
+  ({ c with limit := limitOf c r }, bwdLift r)
 
 end TensorEngine.Core.Netsor

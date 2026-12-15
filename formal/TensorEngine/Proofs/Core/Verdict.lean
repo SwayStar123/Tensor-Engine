@@ -39,7 +39,7 @@ theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (
 /-- An op in the answered certificate's forward mask is marked by `limitOps` (the mask also drops the ops the core shows
     independent). -/
 theorem withLimit_limit {c : Cert} {op : Nat}
-    (h : (Netsor.withLimit c).limit.mask.getD op false = true) : (Netsor.limitOps c .forward)[op]? = some true := by
+    (h : (Netsor.withLimit c).1.limit.mask.getD op false = true) : (Netsor.limitOps c .forward)[op]? = some true := by
   simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
   cases hc : Netsor.compile c with
   | error e => simp [hc] at h
