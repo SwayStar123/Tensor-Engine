@@ -618,18 +618,28 @@ def solvePremises (c : Cert) (rs : List Replay) : List String :=
 /-- The disjunctions a proof may split on (`splits`). -/
 def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ => lazyOf c rs (exacts c)) c rs
 
-/-- The claims coefficient `k`'s rows read (those its steps' duals weigh and the disjunctions its proofs split on) and
-the stated premises they rest on. -/
-def readsOf (c : Cert) (rs : List Replay) (solve : List String) (k : Nat) : List String × List String × Bool :=
-  let ds := splitsOf c rs
-  let steps := closure c ds k
-  let rows := steps.flatMap (c.stepRows ds)
+/-- The claims the rows `rows` read (with the disjunctions `used` their proofs split on) and the stated premises they
+rest on. -/
+def readsFrom (c : Cert) (rs : List Replay) (solve : List String) (rows used : List Nat) :
+    List String × List String × Bool :=
   let read := rows.filterMap fun i => match c.lp.rows[i]?, c.whys[i]? with
     | some r, some w => (checkRow c rs r w).toOption
     | _, _ => Option.none
-  let unions := (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2))).eraseDups.filterMap
+  let unions := used.eraseDups.filterMap
     fun d => ((matched (fun _ => lazyOf c rs (exacts c)) c rs).getD d Option.none).map (·.2)
   let read := read ++ unions
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
+
+/-- Coefficient `k`'s reads: those of the rows its steps' duals weigh and the disjunctions its proofs split on. -/
+def readsOf (c : Cert) (rs : List Replay) (solve : List String) (k : Nat) : List String × List String × Bool :=
+  let ds := splitsOf c rs
+  let steps := closure c ds k
+  readsFrom c rs solve (steps.flatMap (c.stepRows ds))
+    (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2)))
+
+/-- Bound `j`'s reads: those of the rows its multipliers weigh and the disjunctions its proof splits on. -/
+def readsOfUb (c : Cert) (rs : List Replay) (solve : List String) (j : Nat) : List String × List String × Bool :=
+  let ds := splitsOf c rs
+  readsFrom c rs solve (c.ubRows ds j) (((c.ubs[j]?).map fun (_, p) => p.used (ds.length + 2)).getD [])
 
 end TensorEngine.Core.Cert

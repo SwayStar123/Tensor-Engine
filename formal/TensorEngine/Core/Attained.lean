@@ -7,8 +7,8 @@
    reading the change of an operand with none is absent. Every claim a replay reads is checked, exact ones too.
    Every classified role needs an attainment witness, even for an exact claim, but the roles a lower change replay
    drops (`Cert.replay`'s `lowered`: `skip`). A witness matches the kind,
-   direction, variant and result slot, names only the operands and has no unresolved structural gate
-   (`Generated/Readings.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
+   direction, variant and result slot, names only the operands and meets its structural conditions
+   (`Generated/Readings.lean`, `structuralHolds`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
    call (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the
    claim `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is
    this op's parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term
@@ -279,9 +279,18 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
     Generated.readings.any (fun s => s.kind == r.kind && s.claim == Claims.LINEAR_LOOKUP.name) &&
     factors.contains "mu" && factors.contains input && factors.all (["factor", "gain", "mu", input].contains)
 
-/-- Row `r` is attained for op `g` on premises each stated for it and not decided by the engine. -/
+/-- The structural condition `name` (`positivity.STRUCTURAL`) holds at op `g`. A norm has room for a tangential gradient
+    where its statistic's group of entries grows on some axis and shrinks on none (its `group`, the size on every axis,
+    as `Norm.backward_entries` reads it); no other condition is decided. -/
+def structuralHolds (g : GOp) : String → Bool
+  | "two entries" | "three centred entries" => g.group.any Gradient.grows
+  | _ => false
+
+/-- Row `r` is attained for op `g` on structural conditions it meets and premises each stated for it and not decided by
+    the engine. -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
-  (r.attained && r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
+  (r.attained && r.structural.all (structuralHolds g) &&
+    r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
 
 /-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the
@@ -303,13 +312,13 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
   pure (used.flatMap (·.premises))
 
 /-- Claim `claim`'s attained rows at this use and the roles of its listed rows (those reading no absent change)
-    that some variant has no attained row for (`none`: the use needs a decision this does not make). The op's own
-    unattainment decision is not discharged here. An upper bound additionally needs a row for every term. Only where
+    that some variant has no attained row for (`none`: the use needs a decision this does not make). A claim the op
+    decides (`Claim.unattained`) is read only where the structural conditions the op's decision comes to hold. An upper bound additionally needs a row for every term. Only where
     this use has no rows do we rely on an exact or lower claim alone: its bound already supplies the lower reading under
     the claim's premises, with no role-specific gate. -/
 def attainment (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat) (unchanged : List Nat) :
     Option (List Generated.Reading × List String) := do
-  guard (!Generated.unattainedClaims.contains claim)
+  guard ((Generated.unattainedClaims.lookup claim).all fun gates => !gates.isEmpty && gates.all (structuralHolds g))
   let listed := claimRows g direction claim
   let table := listed.filter (!readsChange g unchanged ·.role)
   let required := (Generated.upperClaims.lookup claim).getD 0

@@ -7,7 +7,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- (1) For vectors a_1..a_k: k sum_e |a_e|^2 - |sum_e a_e|^2 = sum_(e < f) |a_e - a_f|^2. (2) For square-integrable member terms X_1..X_k in R^D (k >= 1, any joint law) with Q = E sum_e |X_e|^2 > 0 and S = E |sum_e X_e|^2, the count S / Q lies in [0, k] and equals k iff X_e = X_f almost surely for all e, f; for k >= 2, with rho the ratio of the cross moment E sum_(e != f) <X_e, X_f> to (k - 1) Q, S / Q = 1 + (k - 1) rho and -1/(k - 1) <= rho <= 1. Exact.
-    Used by: route.PRODUCT (the changes' product over the k selected members read as adding aligned, gain k: `primitives.route.ALIGNED_ROUTED_PRODUCT`'s upper bound; P78 (96)-(97), P117 Theorem 1). -/
+    Used by: defn.selection.PRODUCT (the changes' product over the k selected members read as adding aligned, gain k: `primitives.route.ALIGNED_ROUTED_PRODUCT`'s upper bound; P78 (96)-(97), P117 Theorem 1). -/
 def routed_count_bounds_identity : Prop :=
   (∀ {k D : ℕ} (a : Fin k → Fin D → ℝ),
     (k : ℝ) * ∑ e, a e ⬝ᵥ a e - (∑ e, a e) ⬝ᵥ (∑ e, a e)

@@ -8,6 +8,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, roles, solve, trace
+from tensor_engine.assumptions import RELU_CHANGE_UNMASKED
 from tensor_engine.claims.attainment import Unattained
 from tensor_engine.primitives import of
 from tests.test_frontend_postnorm import PostNorm, example as post_norm_example
@@ -176,17 +177,21 @@ def carried_kinds(body):
 
 
 @pytest.mark.parametrize("body, kinds", [
-    # a relu's change is its Lipschitz upper bound (`act_lipschitz`, upper-typed): the chain ends before it
-    ("chain", []),                                        # a relu, then a roll (its layout and its shift)
-    ("parameterised", []),                                # the relu after `inner` reads no start change
+    # a relu's change is attained (`act_relu_change`, given its unmasked premise): the chain passes it
+    ("chain", ["act", "reshape", "spatial_transform"]),   # a relu, then a roll (its layout and its shift)
+    ("parameterised", ["act"]),                           # the relu before `inner`; the one after reads no start change
     ("masked", ["scale"]),                                # a fixed mask: a scale of the start's change
     ("concat", ["concat"]),                               # both copies, in disjoint slots
     # two copies of one start's change meet at the difference (they can cancel: ``h - h``), which reads none
     ("difference", ["reshape", "scale", "spatial_transform"]),
-    ("relu_difference", ["scale"]),
+    ("relu_difference", ["act", "scale"]),
 ])
 def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_meeting(body, kinds):
     assert carried_kinds(body) == (kinds, ["blocks.stream"] if kinds else [])
+
+
+def test_a_carried_relu_change_states_its_unmasked_premise():
+    assert RELU_CHANGE_UNMASKED in derive_for(stack(body="chain"), ADAM).stated
 
 
 def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
@@ -246,7 +251,7 @@ MEETINGS = {
     ("none", "square", "last"): {"mul": (STREAM, EMBED)},
     ("none", "views", "last"): {"sub": (STREAM, EMBED)},
     ("difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
-    ("relu_difference", "norm", "last"): {},    # the relu's copy carries nothing (upper-typed): no row reads a meeting
+    ("relu_difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},   # the relu's copy carries
     ("tied", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
     ("none", "norm", "skip"): {"sub": (EMBED,)},
     ("none", "concat", "last"): {},

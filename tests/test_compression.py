@@ -882,7 +882,7 @@ def test_given_keys_do_not_stand_in_for_an_underived_restriction(join, builder):
     # `test_a_window_joined_with_unmasked_keys_counts_both`)
     g, _, joined = _joined_window(join)
     with pytest.raises(DerivationError, match=f"the keys of joined are needed: {join} joined "):
-        getattr(g, builder)(joined, "probs", mask="none", keys=g.seq)
+        getattr(g, builder)(joined, "probs", mask="none", keys=g.counts.seq)
 
 
 @pytest.mark.parametrize("join,kept", [("concat", False), ("mul", False), ("gain", False), ("bias", True),
@@ -1365,7 +1365,7 @@ def test_the_selector_loss_reports_an_underived_visible_count(pairwise):
     g = Graph()
     scores = g.input("selector", (), encoding="dense")
     if pairwise:
-        scores.layout = ("batch", g.seq, "infer")
+        scores.layout = ("batch", g.counts.seq, "infer")
     g.loss(scores)
     d = SimpleNamespace(graph=g, stated=(), decided=())
     _auxiliary_loss_premises(d)

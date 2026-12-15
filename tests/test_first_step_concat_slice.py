@@ -198,7 +198,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     (`REPEATED_SELECTION`), read off the table, rather than crediting the injective identity."""
     import torch
 
-    from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.assumptions import INJECTIVE_SELECTION, REPEATED_SELECTION
     graph = Graph()
     width, out = graph.dim("width", width=1), graph.dim("out")
     h = graph.linear(graph.input("x", graph.dim("feats"), encoding="dense"), width, "W_in")
@@ -207,6 +207,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     d = derive_for(graph, SGD)
     distinct = len({i % 3 for i in index}) == len(index)
     assert (REPEATED_SELECTION in d.stated) == (not distinct)
+    assert (INJECTIVE_SELECTION in PRIMITIVES["reshape"].own_stated(picked.producer)) == distinct
     rules = parameterize(d, SGD)
     assert (REPEATED_SELECTION in rules["W_in"].assumes) == (not distinct)     # its gradient passes the scatter
     model = GraphModel(graph, d, rules, Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
@@ -231,11 +232,12 @@ def _selection_graph(folded: bool = False, **slice_args):
 @pytest.mark.parametrize("slice_args, repeats", [
     ({"select": {0: (Fraction(0), Fraction(1, 3))}}, False), ({"position_index": (1, [0, 2])}, False),
     ({"position_index": (1, [0, 0])}, True), ({"position_index": (1, None)}, False), ({}, False),
-    ({"folded": True}, True)], ids=["range", "distinct", "repeated", "no table", "identity", "unrecorded fold"])
+    ({"folded": True}, False)], ids=["range", "distinct", "repeated", "no table", "identity", "fold"])
 def test_a_selection_states_that_its_kept_entries_are_representative(slice_args, repeats):
     """A selection reads `select_forward` ([x], not the selected entries' own mean square): it states
     `REPRESENTATIVE_SELECTION`, and `REPEATED_SELECTION` unless its index map takes each entry once (a slice keeping its
-    dims is the identity; one changing them with no recorded map may repeat); a plain reshape states neither."""
+    dims is the identity; one changing them regroups positions into features row-major, a bijection); a plain
+    reshape states neither."""
     from tensor_engine import derive_for
     from tensor_engine.assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
     d = derive_for(_selection_graph(**slice_args), SGD)

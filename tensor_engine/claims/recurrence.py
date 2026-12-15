@@ -832,7 +832,7 @@ def _without_beta(role: str) -> str | None:
 
 def _per_head_decay(role: str) -> str:
     """A delta-rule role with one decay per head: the decay's gradient also sums over the key channels
-    (`delta_rule.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
+    (`defn.scan.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
     prefix, terms = _terms(role)
     if not prefix.startswith("in_decay"):
         return role

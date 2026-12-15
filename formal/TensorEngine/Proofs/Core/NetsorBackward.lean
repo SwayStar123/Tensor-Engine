@@ -274,7 +274,8 @@ theorem Prog.bwdHom_ok {j : ℕ} (h : p.bwdHom j = true) : p.bwdOk j = true := b
 
 /-- A marked op's input tensor and the row its backward call returns. -/
 theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
-    p.homog p.forward = true ∧ p.readout.homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧ p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
+    p.homog p.forward = true ∧ p.readout.homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧
+      p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
       ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
   unfold Prog.bwdMarked at h
   rw [Bool.and_eq_true, Bool.and_eq_true] at h
@@ -391,29 +392,5 @@ theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : �
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W t true x ^ 2) / n) L :=
   let ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
   bwdLimitOps_cv hc hi μ hℓ (hne _) hκ hI
-
-/-- **The step-0 abc rescaling of a marked op's backward call** (kept: it needs no logits hypothesis, since the value is
-    unchanged): at the rescaled model
-    (base constants `κ' n q = κ q / τ n q`, learning rates `η' n q = τ n q ^ 2 η q`) and the draw scaled by each matrix's factor, SGD at step zero
-    leaves the compiled gradient unchanged (`Prog.sgd_val`), so its mean square converges to the same positive limit as at `μ`. -/
-theorem bwdLimitOps_abc {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
-    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
-    {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) (κ' η' τ : ℕ → ℕ → ℝ)
-    (hκ' : ∀ n q, κ' n q * τ n q = μ.κ q) (hη : ∀ n q, η' n q = τ n q ^ 2 * μ.η q) :
-    ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
-      CvI I (matsLaw (p.matrices μ)) (fun n W =>
-        (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) / n) L := by
-  obtain ⟨g, t, hg, hins, L, hL, cv⟩ := bwdLimitOps_sound hc hi μ hμ hκ hI
-  refine ⟨g, t, hg, hins, L, hL, ?_⟩
-  have key : (fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) =>
-      (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) / n) =
-        fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) => (∑ x, p.val μ W t true x ^ 2) / n := by
-    funext n W
-    have h : ∀ x : Fin n, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x =
-        p.val μ W t true x := fun x => Prog.sgd_val hc (τ n) (hκ' n) (hη n) W 0 t true x
-    simp only [h]
-  rw [key]
-  exact cv
 
 end TensorEngine.Core.Netsor

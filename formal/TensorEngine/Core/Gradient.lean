@@ -3,8 +3,14 @@
    (`solve.unattained_gradients`' strong set) where one of its uses lies on a chain of attained gradient edges from a
    loss input: each edge an input the op sends a gradient to, outside a bounded copy sum, whose backward rule reads
    only attained claims there. Trusted: the nodes' fields (`gradNode`). Lean core only. -/
+import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Core.Gradient
+
+open TensorEngine.Rules
+
+/-- A group of `e` entries grows: some exponent is positive and none negative, so it has three entries from some scale on (`positivity.STRUCTURAL`'s `two entries`, `three centred entries`). -/
+def grows (e : Exp) : Bool := e.any (fun p => decide (0 < p.2)) && e.all (fun p => decide (0 ≤ p.2))
 
 /-- What the decision reads of an op: the tensors its rules read, its output, its parameter, whether its output is a
     loss input, per input whether its gradient edge is attained, and whether it attains its parameter's update from an
