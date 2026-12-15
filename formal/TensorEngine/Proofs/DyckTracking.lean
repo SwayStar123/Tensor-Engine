@@ -1,5 +1,4 @@
 import TensorEngine.Generated.DyckTracking
-import TensorEngine.Proofs.DyckTracking.FbWitness
 import TensorEngine.Proofs.DyckTracking.NullSet
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
