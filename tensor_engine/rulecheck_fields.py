@@ -130,6 +130,11 @@ def _str(at: dict, key: str) -> str:
     return "-" if at.get(key) is None else at[key]
 
 
+def group(op) -> str:
+    """The size of the group ``op``'s reduction runs over on every axis (`_`: it has none), the core's `GOp.group`."""
+    return "_" if op.attrs.get("over") is None else mono(total_size(_dims(op.attrs["over"])))
+
+
 def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""

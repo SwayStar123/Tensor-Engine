@@ -280,11 +280,10 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
     factors.contains "mu" && factors.contains input && factors.all (["factor", "gain", "mu", input].contains)
 
 /-- The structural condition `name` (`positivity.STRUCTURAL`) holds at op `g`. A norm has room for a tangential gradient
-    where its statistic's group of entries grows on the axis (its `over`, the group's size on the certificate's axis);
-    no other condition is decided. -/
+    where its statistic's group of entries grows on some axis and shrinks on none (its `group`, the size on every axis,
+    as `Norm.backward_entries` reads it); no other condition is decided. -/
 def structuralHolds (g : GOp) : String → Bool
-  | "two entries" | "three centred entries" =>
-    ((Protocol.parseMono (Protocol.str g.fields "over" "_")).toOption).any Gradient.grows
+  | "two entries" | "three centred entries" => g.group.any Gradient.grows
   | _ => false
 
 /-- Row `r` is attained for op `g` on structural conditions it meets and premises each stated for it and not decided by

@@ -9,8 +9,7 @@ namespace TensorEngine.Core.Gradient
 
 open TensorEngine.Rules
 
-/-- A group of `e` entries grows on the certificate's axis: some exponent is positive and none negative, so it has
-    three entries from some scale on (`positivity.STRUCTURAL`'s `two entries`, `three centred entries`). -/
+/-- A group of `e` entries grows: some exponent is positive and none negative, so it has three entries from some scale on (`positivity.STRUCTURAL`'s `two entries`, `three centred entries`). -/
 def grows (e : Exp) : Bool := e.any (fun p => decide (0 < p.2)) && e.all (fun p => decide (0 ≤ p.2))
 
 /-- What the decision reads of an op: the tensors its rules read, its output, its parameter, whether its output is a
