@@ -248,7 +248,8 @@ class Stated:
     premise on the sums of such vectors that a stored gradient upstream reads, stated with it there
     (`provenance._gradient_flow`); not part of its identity. ``family``: a premise stated per op (`per_op`), its name
     the family's at the op; not part of its identity. ``at``: the ops, tensors or parameters it is stated at, so
-    ``statement`` reads the same at each (`format_stated` lists them). ``reasons``: why the engine states it there
+    ``statement`` reads the same at each (`format_stated` lists them). ``kinds``: the op kinds whose reading of the
+    ``consequence`` claims rests on it (`claims.rests`); empty: every op reading them. ``reasons``: why the engine states it there
     (e.g. a verdict per parameter), free text shown after the statement. ``convention``: engine bookkeeping, not a
     premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
     and a rule never rests on it; not part of its identity."""
@@ -268,6 +269,7 @@ class Stated:
     check: str = ""
     irreducible: Irreducible | None = None
     at: tuple[str, ...] = ()
+    kinds: tuple[str, ...] = ()
     reasons: tuple[str, ...] = ()
     family: str | None = field(default=None, compare=False, repr=False)
     convention: bool = field(default=False, compare=False, repr=False)

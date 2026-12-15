@@ -499,19 +499,45 @@ def _attention():
 @needs_core
 def test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated():
     """W_q and W_k reach the loss through the softmax's backward, attained under `spread attention beyond the sample`
-    (trained attention need not stay spread, P49) and the sums over positions the path reads
-    (`INDEPENDENT_POSITIONS`, which no op here states); without the first no path passes the softmax, and W_v, which
-    bypasses it, keeps its path."""
+    (trained attention need not stay spread, P49) and the attend / contract backward rows' own premises
+    (`ALIGNED_MEAN_READINGS`), with no position premise: `INDEPENDENT_POSITIONS` is position_reduce's
+    (`Stated.kinds`), which no op here states. Without any one of the three no path passes (planted); W_v, which
+    bypasses the softmax, keeps its path, and loses it without its own values-gradient independence."""
     from tensor_engine.rulecheck_fields import token
 
     _, (e,) = certificate.emit(lambda: derive_for(_attention(), ADAM, Assumptions(desiderata=())))
-    lines = [*e.text.splitlines(), f"stated {token(INDEPENDENT_POSITIONS.name)}"]
-    spread = token(assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE.name)
-    clean = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
-    unstated = plants._checked([line for line in lines if line.split()[:2] != ["stated", spread]], frozenset(),
-                               rebound=True, of=lambda: e)
-    assert _unreached(e, clean) == set()
-    assert _unreached(e, unstated) == {"W_q", "W_k"}
+    assert INDEPENDENT_POSITIONS.name not in e.text
+
+    def unreached(premise):
+        lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise.name)]]
+        return _unreached(e, plants._checked(lines, frozenset(), rebound=True, of=lambda: e))
+
+    assert _unreached(e, plants._checked(e.text.splitlines(), frozenset(), rebound=True, of=lambda: e)) == set()
+    for premise in (assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE, assumptions.CONTRACT_GRADIENT_INDEPENDENCE,
+                    assumptions.COEFFICIENT_GRADIENT_INDEPENDENCE):
+        assert unreached(premise) == {"W_q", "W_k"}
+    assert unreached(assumptions.VALUES_GRADIENT_INDEPENDENCE) == {"W_v"}
+
+
+@needs_core
+def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind():
+    """`equicorrelated_sum` is an identity: a position_reduce row reading it is refused without
+    `INDEPENDENT_POSITIONS` (`Stated.kinds`), while the attend / contract rows reading it are not
+    (`test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated`)."""
+    g = Graph()
+    d, w = g.dim("d", base_size=4), g.dim("w", width=1)
+    z = g.position_reduce(g.linear(g.input("x", d, encoding="dense"), w, "a"), "z", keepdim=True)
+    g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
+    accept = certificate.DECIDED | {"kind M"}
+    refused = f"equicorrelated_sum rests on {INDEPENDENT_POSITIONS.name}, not stated"
+    member = assumptions.nondegenerate_read("z", "n", 0, "input").name
+
+    def reasons(drop):
+        return _members(e, accept, drop=drop, add=(member,)).rejected.values()
+
+    assert not any(refused in why for why in reasons(()))
+    assert any(refused in why for why in reasons((INDEPENDENT_POSITIONS.name,)))
 
 
 @needs_core
@@ -1288,13 +1314,12 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
     planted (the engine drops it: softmax's change is unattained)."""
     e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
-    sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
     noncancelling = assumptions.NONCANCELLING_CHANGE_TERMS.name
     drop = (assumptions.non_lazy_tensor("attn").name,
             assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
-    add = (*sums, product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
+    add = (product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
     accept = certificate.DECIDED | {"kind M"}
     unattained = r"call \d+: mul_delta's reading is not shown attained"
     report = _members(e, accept, drop=drop, add=add)

@@ -440,12 +440,15 @@ def relabel (marked : List Bool) (adds : List String) (ps : List Source) : List 
   let names := ps.map (·.premise)
   (if !rbi.isEmpty && rbi.all (·.lifted marked) then names.filter (· != bwdPremise) ++ adds else names).eraseDups
 
-/-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
-    per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
-    carries: `<family> at <op's output>`). -/
+/-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), those of
+    the op's kind (`Generated.restsByKind`), and each per-op family's premise at the op (`Generated.restsAt`, and
+    `Generated.readingsAt` for a rule reading no claim carries: `<family> at <op's output>`). -/
 def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
+  let kind := ((c.ops[op]?).map (Protocol.str ·.fields "kind" "")).getD ""
   (Generated.rests.filter (claims.contains ·.1)) ++
+    (Generated.restsByKind.filterMap fun (k, claim, premise) =>
+      if k == kind && claims.contains claim then some (claim, premise) else Option.none) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
