@@ -909,9 +909,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
+            # a row's atom is not a regrouped or selected row's: its mean-square floor need not hold on the new rows
             return replace(source.pass_entries(), backward=backward,
                            along=None if structured(source.along) else source.along,
-                           row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
+                           row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None, row_atom=None)
         axis, index = position_pick(op.attrs)
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")

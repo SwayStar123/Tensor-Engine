@@ -1562,6 +1562,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`
 - **26 Platform-sensitive execution golden.** Float round-off on another OS / torch changes thousands of rows, so
   cloud workers can't validate it; consider tolerance-based comparison for float rows.
+- **Defn memo over shared declarations.** `defn/memo.py` follows `param.init_use`, not `Graph.init_use`: with shared
+  declarations it can walk and retain a foreign graph (memory only; the readings are right).
 
 ## Open questions (not tasks yet)
 
