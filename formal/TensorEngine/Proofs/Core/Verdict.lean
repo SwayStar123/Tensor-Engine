@@ -120,7 +120,7 @@ lemma stepsOkP_sound (ds : List (List Row)) (rows : List Row) (q : ℕ → ℚ) 
       | none => exact stepOk_sound rows fixed q s h.1 x hx hf
       | some proof =>
         have := proofOk_sound ds q fixed [(s.target, 1)] (ds.length + 2) rows proof h.1 x hx hd hf
-        simpa [evalR, eval] using this
+        simpa [evalR, Solver.eval] using this
     | succ k =>
       have hk' : k < rest.length := by simpa using hk
       refine ih (fixed ++ [s.target]) h.2 k hk' x hx hd (fun j hj => hfix j ?_)
