@@ -121,8 +121,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
   the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. Attend's
-  lowered replay keeps `dx0·dx1` and ends at `mul_delta`'s upper-only credit (a lower credit conditional on
-  noncancellation is next).
+  lowered replay keeps `dx0·dx1`, credited by `mul_delta`'s lower credit on noncancellation and product change
+  moments. Open: `Credit.rowOps` drops a call with no op (refuse it, or prove `checkRow` does) and its nonemptiness for a
+  row reading a conditional claim rests on `checkRow`, not a lemma; no test of a lower replay missing a condition.
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
