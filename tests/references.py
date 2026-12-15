@@ -607,8 +607,7 @@ KNOWN_DISAGREEMENTS.update({
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
-# papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
-# `python -m experiments.fuzz.optim cases`.
+# papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check).
 
 
 def P16_LR(gamma: Fraction) -> Mono:
@@ -665,10 +664,9 @@ KNOWN_DISAGREEMENTS.update({
         "no-momentum cap (`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1, "
         "with Lion's own bias band: on frozen quadratics the engine's B / D is consistent in its weak-force family "
         "(K^-1.02), and neither clock holds in a fixed problem (~ B^1/2 K^-1/2 at B = 1; T^0.18 on the BST ray, "
-        "rejecting the paper's T^0 and T^-2/9 forms and the engine's T^-1/3). The slow undamped sign step skips "
-        "`_filter_gain` (output (0, 0), no damping), so it is derived unchecked: its Lion filter's tail rate is beta2, "
-        "not beta1 (geometric in the emitted clock only at beta1 = beta2, as measured; todo SCG, "
-        "`docs/research/scg_batch.md` M9). Slow Muon and slow `Dual` execute beta1 and meet the same record. p17 "
+        "rejecting the paper's T^0 and T^-2/9 forms and the engine's T^-1/3). The slow sign step reads "
+        "a tail on beta2 with a head on beta1, both on the same clock here. Slow Muon and slow `Dual` "
+        "execute beta1. p17 "
         "(unverified): the lower-bound question is ill-posed (a minimiser outside the ball gives e(a) = 0 for every a), "
         "so the paper's alpha has no lower-bound support."),
     ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): (

@@ -18,6 +18,8 @@ from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_ru
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tests.beta_domains import domain_betas
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
@@ -27,6 +29,8 @@ from tensor_engine.errors import FrontendError, OpenBranchConstants, Unsupported
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 from tensor_engine.solve import QUALIFYING_KINDS
+
+pytestmark = pytest.mark.usefixtures("isolated_markers")
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 from tests.cached import cache
@@ -59,6 +63,10 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
+    if derivation is not None:
+        traced.set_multipliers(derivation.factors, {"width": width, **depths}, factor_branches(derivation))
+    traced.apply_multipliers(model, rules, {"width": width, **depths}, factors,
+                             branches=derivation and factor_branches(derivation), derivation=derivation)
 
     # init: the same tensors, bit for bit (same RNG calls in the same order)
     told = []
@@ -67,6 +75,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     factored = tuple(s for s in dict.fromkeys(s for name in (*code.multipliers, *code.factors) for s in premises[name])
                      if s not in told)
     assert code.stated == tuple(told) + factored        # what init_ returns, then the rendered factors' premises
+    generated["set_multipliers"]({})        # the markers' values, which the generated init_ requires written
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()
     for k in engine:
@@ -146,14 +155,14 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
                   premises=coefficient_premises(d))
     kept = code.load()["QUALIFIED_BY"]
     assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
-    assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
+    assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept (at ") and "injected" in premises[0]
                for premises in kept.values())
     assert f"premises qualifying its coefficients above\n# ({MAXIMALITY_UNCHECKED})" in code.source()
     # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
     premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in QUALIFYING_KINDS]
     assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
     assert set(premises) == {s for r in rules.values() for s in r.qualified_by}
-    assert all("injected" in s.statement for s in premises)
+    assert all("injected" in s.line for s in premises)
     assert [s for s in code.stated if s.name in QUALIFYING_KINDS] == premises
 
 
@@ -225,14 +234,14 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     eager = build(**target)
     generated = build(**target)
     torch.manual_seed(123)
+    traced.apply_multipliers(eager, rules, target)
     traced.init_(eager, rules, target)
     torch.manual_seed(123)
     runtime = generate(traced, generated, rules, target, 1e-3, 1e-8,
                        premises=coefficient_premises(d), base_betas=(0.9, 0.99),
                        reference=traced.bases).load()
-    runtime["init_"](generated)
-    traced.apply_multipliers(eager, rules, target)
     runtime["apply_multipliers"](generated)
+    runtime["init_"](generated)
 
     eager_inputs = tuple(value.requires_grad_() for value in example(16, 24, 32))
     generated_inputs = tuple(value.detach().clone().requires_grad_() for value in eager_inputs)
@@ -278,14 +287,14 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
             runtime = generate(traced, model, rules, {"width": width}, 2e-3, 1e-8,
                                premises=coefficient_premises(derivation), base_betas=(0.9, 0.99), **unit,
                                reference=traced.bases).load()
+            runtime["apply_multipliers"](model)
             runtime["init_"](model)
             groups = runtime["param_groups"](model)
-            runtime["apply_multipliers"](model)
         else:
+            traced.apply_multipliers(model, rules, {"width": width}, **unit)
             traced.init_(model, rules, {"width": width})
             groups = traced.param_groups(model, rules, {"width": width}, 2e-3, 1e-8, base_betas=(0.9, 0.99),
                                          reference=traced.bases, stock=True)
-            traced.apply_multipliers(model, rules, {"width": width}, **unit)
         return model, torch.optim.Adam(groups)
 
     models = [prepared(False), prepared(True)]
@@ -343,11 +352,19 @@ def test_generated_groups_render_the_given_base_betas():
                        premises=coefficient_premises(d), base_betas=(0.9, 0.99),
                        reference=traced.bases)
     other = generate(traced, MLP(128), rules, scale, 3e-3, 1e-8,
-                     premises=coefficient_premises(d), base_betas=(0.8, 0.6), reference=traced.bases)
+                     premises=coefficient_premises(d), base_betas=(0.8, 0.7), reference=traced.bases)
     assert [g["betas"] for g in other.groups] == [
-        g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.6),
+        g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.7),
                                                 reference=traced.bases, stock=True)]
     assert [g["betas"] for g in other.groups] != [g["betas"] for g in default.groups]
+
+
+def test_stock_groups_refuse_betas_outside_the_rules_update_domain():
+    """A stock group checks its rendered betas against the claims its class's transform reads."""
+    traced, _, rules = _mlp_setup()
+    with pytest.raises(DerivationError, match="claim step_bound"):
+        traced.param_groups(MLP(128), rules, {"width": 128}, 3e-3, 1e-8, base_betas=(0.9, 0.5),
+                            reference=traced.bases, stock=True)
 
 
 def test_generated_groups_state_no_decay_and_require_eps():
@@ -374,13 +391,14 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     traced = _mlp_trace()
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
+    betas = domain_betas(ADEMAMIX.transform) if optimizer is ADEMAMIX else (0.9, 0.99)
     with pytest.raises(UnsupportedMeasurementError, match="no torch.optim class executes"):
         generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
-                 premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases)
+                 premises=coefficient_premises(d), base_betas=betas, reference=traced.bases)
 
 
 @pytest.mark.parametrize("generated", [False, True])
-def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
+def test_init_and_groups_refuse_before_apply_multipliers_and_apply_runs_only_once(generated):
     traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, gauge=UnitInit())
@@ -398,6 +416,10 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
                                                              stock=True),
                        "apply": lambda: traced.apply_multipliers(model, rules, {"width": 128}, derivation=d,
                                                                  seq_len=1)})
+        if order[0] != "apply":     # both refuse a model whose multipliers are not applied
+            with pytest.raises(ValueError, match="call apply_multipliers first"):
+                operations[order[0]]()
+            continue
         for operation in order:
             operations[operation]()
         with pytest.raises(ValueError, match="apply multipliers only once"):
@@ -742,7 +764,7 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert {name: rules[name].status.value for name in rules} == {
         "wte.weight": "stepped", "out.weight": "stepped", "fc.weight": "frozen", "gate.weight": "unstepped"}
     assert set(d.factors) == {"live_marker", "lm_head"} and set(premises) == set(rules) | set(d.factors)
-    injected = {name: [s for s in kept if "injected" in s.statement] for name, kept in premises.items()}
+    injected = {name: [s for s in kept if "injected" in s.line] for name, kept in premises.items()}
     assert {name for name, kept in injected.items() if kept} == set(owners)
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
     loaded = load_rules(data)
@@ -753,18 +775,21 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     for name in premises:           # every owner, those the note qualifies and the others
         noted = name in owners
         stored = data["parameters"][name] if name in rules else data["factors"][name]
-        assert any("injected" in item["statement"] for item in stored["premises"]) == noted, name
+        assert any("injected" in " ".join(item["reasons"]) for item in stored["premises"]) == noted, name
         assert any("injected" in premise for premise in kept.get(name, ())) == noted, name
         if name in rules:
-            assert any("injected" in s.statement for s in rules[name].qualified_by) == noted, name
+            assert any("injected" in s.line for s in rules[name].qualified_by) == noted, name
             entries = stored["entries"]
             assert (entries["init_std"]["status"] == entries["multiplier"]["status"] == "qualified") == noted
     noted = {injected[owner][0] for owner in owners}
-    assert {s for s in code.stated if "injected" in s.statement} == noted
+    assert {s for s in code.stated if "injected" in s.line} == noted
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
     # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
-    told = traced.init_(_Kinds(64), rules, {"width": 64})
-    assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
+    model = _Kinds(64)
+    traced.set_multipliers(d.factors, {"width": 64}, factor_branches(d))
+    traced.apply_multipliers(model, rules, {"width": 64}, d.factors, branches=factor_branches(d))
+    told = traced.init_(model, rules, {"width": 64})
+    assert {s for s in told if "injected" in s.line} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
         generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                  premises={name: kept for name, kept in premises.items() if name not in owners},
@@ -800,7 +825,7 @@ def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatc
     owners = {"w_in.weight", "w_h.weight", "main.weight", "mid"}
     assert set(pin.owners) == owners and set(d.factors) == {"mid"}
     rules, premises = parameterize(d, ADAM), coefficient_premises(d)
-    assert {name for name, kept in premises.items() if any(pin.reason in s.statement for s in kept)} == owners
+    assert {name for name, kept in premises.items() if any(pin.reason in s.line for s in kept)} == owners
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
     assert {name: data["parameters"][name]["entries"]["lr"]["status"] for name in rules} == {
         name: "qualified" if name in owners else "exponent" for name in rules}
@@ -808,7 +833,7 @@ def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatc
     code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                     premises=premises, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kept in code.load()["QUALIFIED_BY"].items() if any(pin.reason in k for k in kept)} == owners
-    assert any(pin.reason in s.statement for s in code.stated)
+    assert any(pin.reason in s.line for s in code.stated)
 
 
 class _Grams(nn.Module):

@@ -8,7 +8,7 @@ from tensor_engine.claims.core import Bounds
 from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
-from tools.solver_certificates import CERTIFIED
+from tensor_engine.claims.tp4_fixture import CERTIFIED
 import pytest
 
 NO_TOTAL = frozenset()
@@ -52,7 +52,7 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
 
 def test_declared_certificate_bridges_exist_and_cover_every_certified_name():
     assert fm.uncovered_certificates() == []
-    expected = {f"TensorEngine.Proofs.{area}.{name}" for area, names in (("Solver", CERTIFIED), ("Coefficients", COEFFICIENTS))
+    expected = {f"TensorEngine.Proofs.{area}.{name}" for area, names in (("TP4Class", CERTIFIED), ("Coefficients", COEFFICIENTS))
                 for name in names}
     assert fm.certificate_modules() == expected
 
@@ -64,12 +64,12 @@ def test_a_renamed_or_missing_declared_test_is_reported():
 
 
 def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
-    import tools.solver_certificates as generator
+    import tensor_engine.claims.tp4_fixture as generator
     monkeypatch.setattr(generator, "CERTIFIED", (*CERTIFIED, "Uncovered"))
     collected = {fm.CERTIFICATE_BRIDGES[0][1][0]: set(CERTIFIED)}
     problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1], collected)
     assert [p for p in problems if "has no declared test" in p] == [
-        f"tools.solver_certificates: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
+        f"tensor_engine.claims.tp4_fixture: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
 
 
 def test_claims_read_by_rules_are_rule_bridged():
@@ -291,11 +291,11 @@ def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_
 
 def test_a_claim_resting_on_a_stated_is_conditional():
     """`stated_conditions` from the `Stated` calls: no evidence discharges; claims it ``references`` (not checked to
-    cover the use), ``irreducible`` or a ``check`` leave the claims they name (and a regime) conditional."""
+    cover the use), ``irreducible`` or a ``check`` leave the claims they name conditional; a regime does too
+    (`lean_credit.own_conditions`)."""
     import ast
     from dataclasses import replace
     from types import SimpleNamespace
-    from tensor_engine.assumptions import Stated
     from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
     visitor = fm._StatedCalls("m", {})
     visitor.visit(ast.parse('''
@@ -303,14 +303,9 @@ A = Stated("referenced", "s", consequence=("c_referenced",), references=("p",))
 B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible=supplied(source, x))
 D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
 '''))
-    fakes = [SimpleNamespace(name=n, regime=None, identity_under=None)
-             for n in ("c_referenced", "c_irreducible", "c_checked")]
-    fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s"), identity_under=None),
-              SimpleNamespace(name="r_referenced", regime=Stated("referenced regime", "s", references=("p",)),
-                              identity_under=None)]
+    fakes = [SimpleNamespace(name=n) for n in ("c_referenced", "c_irreducible", "c_checked")]
     assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
-        "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",),
-        "r_open": ("open regime",), "r_referenced": ("referenced regime",)}
+        "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",)}
     # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
@@ -360,7 +355,8 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
 def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
     from types import SimpleNamespace
     claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: ["A.t", "A.s"],   # research
-                            conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
+                            conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False, regime=None,
+                            identity_under=None)
     areas = {"P": "A", "Q": "A", "C": "Common"}
 
     def credit(theorems, applies=None):
@@ -414,6 +410,8 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
     for area in fm.RESEARCH_AREA_REASONS:
         assert f"- **{area}** (" in published and fm.RESEARCH_AREA_REASONS[area] in published
+    for module, (theorem, what) in fm.OPEN_STATEMENTS.items():
+        assert f"- `{module}.{theorem}` — {what}" in published
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
     assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
@@ -423,20 +421,18 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
 
 
 def test_feature_reduction_init_mean_has_an_audited_generated_flag():
-    """The coherent init reading's assumption is published in group (a): its audited disposition, the rule claim proving
-    its consequence (with its bridge: undeclared, no declared bounds) and the constant that states it."""
+    """The coherent init reading's assumptions back no claim (their rows are upper_only), so they are published in group
+    (c), each with its audited disposition and the constant that states it."""
     from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES, INIT_MEAN_READING
 
-    flags = "\n".join(fm.flags(lambda *_: fm.UNDECLARED))     # the Sums area's bridge, as the map reads it
-    published = flags.split("*(a) Explicit assumption, its consequence proved")[1]
-    group_a = published.split("*(b) Explicit assumption, only a special case proved*")[0]
-    (line,) = [line for line in group_a.splitlines() if line.startswith(f"- {ALIGNED_CHANGES.name} — ")]
-    assert line == (f"- {ALIGNED_CHANGES.name} — {fm.ASSUMPTION_DISPOSITIONS[ALIGNED_CHANGES.name]}; consequence "
-                    "proved: `Sums.equicorrelated_sum` (undeclared). At `primitives.feature_reduce.ALIGNED_CHANGES`, "
-                    "`primitives.feature_reduce.FeatureReduce.assumes`")
-    (line,) = [line for line in group_a.splitlines() if line.startswith(f"- {INIT_MEAN_READING.name} — ")]
-    assert line == (f"- {INIT_MEAN_READING.name} — {fm.ASSUMPTION_DISPOSITIONS[INIT_MEAN_READING.name]}; consequence "
-                    "proved: `Sums.equicorrelated_sum` (undeclared). At `primitives.feature_reduce.INIT_MEAN_READING`")
+    flags = "\n".join(fm.flags(lambda *_: fm.UNDECLARED))
+    group_c = flags.split("*(c) Explicit assumption, nothing proved*")[1].split("\n*(")[0]
+    (line,) = [line for line in group_c.splitlines() if line.startswith(f"- {ALIGNED_CHANGES.name} — ")]
+    assert line == (f"- {ALIGNED_CHANGES.name} — {fm.ASSUMPTION_DISPOSITIONS[ALIGNED_CHANGES.name]}. At "
+                    "`primitives.feature_reduce.ALIGNED_CHANGES`, `primitives.feature_reduce.FeatureReduce.assumes`")
+    (line,) = [line for line in group_c.splitlines() if line.startswith(f"- {INIT_MEAN_READING.name} — ")]
+    assert line == (f"- {INIT_MEAN_READING.name} — {fm.ASSUMPTION_DISPOSITIONS[INIT_MEAN_READING.name]}. At "
+                    "`primitives.feature_reduce.INIT_MEAN_READING`")
 
 
 def test_demoted_areas_report_the_missing_certification_without_name_exceptions():
@@ -692,7 +688,8 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
 
     def bridge(holds):
         claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: [f"Rules.{holds}"],
-                                conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
+                                conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False, regime=None,
+                                identity_under=None)
         return fm.claim_bridge(claim, "Fixtures", set(), set(), uses, total=NO_TOTAL)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it

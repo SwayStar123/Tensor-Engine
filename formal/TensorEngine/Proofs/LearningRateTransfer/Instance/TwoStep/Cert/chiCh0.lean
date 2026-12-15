@@ -6,6 +6,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def chiCh_0 : Chunk where
   start := 0

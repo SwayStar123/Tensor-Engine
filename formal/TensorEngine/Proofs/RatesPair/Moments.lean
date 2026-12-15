@@ -5,7 +5,9 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Rates.Gaussian
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.RatesPair.Row
 
 open MeasureTheory ProbabilityTheory
@@ -104,7 +106,7 @@ lemma integrable_abs_pow_coord (p : ℕ) (c : Fin K) :
 lemma integral_abs_sq_coord (c : Fin K) : ∫ z, |z c| ^ 2 ∂(stdK K) = 1 := by
   rw [integral_coord_comp (fun x => |x| ^ 2) (by fun_prop) c]
   simp only [sq_abs]
-  rw [Rates.integral_sq_gaussian]
+  rw [integral_sq_gaussianReal_zero]
   simp
 
 lemma integral_abs_four_coord (c : Fin K) : ∫ z, |z c| ^ 4 ∂(stdK K) = 3 := by

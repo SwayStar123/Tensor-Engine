@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, exponents, parameterize, validate, verification
-from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
@@ -29,9 +29,10 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
+                                    SweepRun, _row_hits, fixed_id_law, row_step_hits, spread_attention, stale,
+                                    use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
-from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
+from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
@@ -70,7 +71,7 @@ def _gated(checks) -> bool:
 
 
 def _measure(kwargs: dict) -> tuple:
-    """`validate.measure` of `test_conformance`'s MLP width run at ``kwargs``: (d, rules, data, executed)."""
+    """`validate.measure` of the MLP width run at ``kwargs``: (d, rules, data, executed)."""
     kwargs = dict(kwargs)
     return validate.measure(M.mlp(), ADAM, "width", kwargs.pop("ratios"), kwargs.pop("base"), {}, step=1, **kwargs)
 
@@ -140,7 +141,7 @@ def _own(undetermined: bool) -> tuple:
 
 @contextmanager
 def _shifted(mutated: bool, edit=lambda data: data):
-    """`validate.measure` replaced by `test_conformance`'s MLP width run (`MLP_KWARGS`, cached), its data through
+    """`validate.measure` replaced by the MLP width run (`MLP_KWARGS`, cached), its data through
     ``edit``; with ``mutated``, act's forward rule raised by width^1/2 throughout."""
     with pytest.MonkeyPatch.context() as patch:
         if mutated:
@@ -339,7 +340,20 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                       raises=TimeoutError))}
 
 
+def _fewest_deciding(required: int, missing: int, rate: float) -> int:
+    """The fewest seeds at which as many as ``missing`` of ``required`` coordinates zero at every seed by chance at
+    ``rate`` is below ERROR_RATE: the binomial tail in closed form."""
+    def tail(seeds):
+        p = rate ** seeds
+        return 1 - sum(math.comb(required, k) * p ** k * (1 - p) ** (required - k) for k in range(missing))
+    return next(seeds for seeds in range(1, 100) if tail(seeds) < ERROR_RATE)
+
+
 PLANTS = {
+    "tensor_engine.validate:_decides": tuple(
+        Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
+              lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
+        for missing in (1, 2)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
                                               lambda: _unplaced(lambda sweep: sweep.ratios)),
     "tensor_engine.validate:_decoded": Plant(
@@ -427,11 +441,24 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
-    "tensor_engine.validate:uniform_ids": (
-        Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
-              lambda: uniform_ids(ids._shipped())),
-        Plant(lambda: uniform_ids(ids._shipped(), seeds=0), lambda: uniform_ids(ids._shipped(), seeds=1),
-              raises=ValueError)),
+    "tensor_engine.validate:fixed_id_law": (
+        Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.UNIFORM}),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF})),
+        Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF}),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}), raises=ValueError)),
+    "tensor_engine.validate:row_memory": (
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(8, 0.5, 10 ** 6),)),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),))),
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 16),)),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),)))),
+    "tensor_engine.validate:_row_hits": (
+        # one step at 64 tokens misses the rarest row; v's memory at beta2 0.999 holds it
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=lambda m, r: _row_hits(m, r, True)),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),),
+                                  check=lambda m, r: _row_hits(m, r, False))),),
+    "tensor_engine.validate:row_step_hits": (
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
@@ -475,6 +502,7 @@ PLANTS = {
 } | (OWN_ROWS if FORKS else {})
 
 NOT_CHECKS = {
+    "tensor_engine.validate:_domain_checks": "formats the refusal already decided by the graph-wide domain",
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",

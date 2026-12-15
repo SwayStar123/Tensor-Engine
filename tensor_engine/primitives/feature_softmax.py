@@ -11,11 +11,10 @@ a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (at
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
-predicted RMS (`LOGIT_LAW`), by quadrature.
+predicted RMS (`LOGIT_LAW`), using row moment enclosures.
 """
 from __future__ import annotations
 
-import itertools
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -26,17 +25,22 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_envelope, is_mono
-from ..graph import Dim, Graph, Tensor
+from ..exponents import is_mono
+from ..graph import SUMMED, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from ..constants import checked, midpoint, correlation_midpoint
+from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
+from ..softmax_moments import KEY, expect, row_moments
+from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
+PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
+ROOT_DEGREES = (8, 12, 16)         # degrees of the polynomial brackets (`_root`)
 
 
 class FeatureSoftmax(Primitive):
@@ -75,8 +79,7 @@ class FeatureSoftmax(Primitive):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
         if "groups" in op.attrs:
             return coupled_examples(op)
-        joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
-        return super().own_stated(op, assumptions) + ((JOINT_RAY_READING,) if joint else ())
+        return super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -134,7 +137,13 @@ class FeatureSoftmax(Primitive):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(OVER, op))
+        axes = None if "groups" in op.attrs else (("attr", "over", 0),)
+        logits = None if "groups" in op.attrs else op.inputs[0]
+        denominator, = softmax_forward(semantics.quantity(OVER, op), axes)
+        return (replace(denominator, fixed_sums_of=logits),)
+
+    def count_dims(self, op):
+        return (Dim(SUMMED, semantics.quantity(OVER, op)),) if "groups" in op.attrs else ()
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
@@ -150,7 +159,7 @@ class FeatureSoftmax(Primitive):
         return ()                           # weights over the entries, not the logits' coordinates
 
     def dependence(self, op):
-        # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
+        # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
@@ -217,8 +226,7 @@ class FeatureSoftmax(Primitive):
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        same = mean_sum_p2(n, round(x, 3))
-        return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
+        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
 
     limit_masked = True
 
@@ -301,80 +309,19 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def _growing_sums(x: Tensor):
-    """(op, its unbounded declared forward sums) for each op computing the logits ``x``; sums None where it declares
-    none (`Primitive.forward_sums`)."""
-    from . import of
-    for op in Graph.upstream_ops((x,)):
-        try:
-            yield op, [s for s in of(op).forward_sums(op) if not s.bounded]
-        except UndeclaredSums:
-            yield op, None
-
-
 def joint_growth(x: Tensor, over: Dim) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
-    size changes on, given it grows on one (docs/research/feature_softmax_joint_growth.md). A dim merely carried is
-    none; a ray mixing axes no one of which does is `JOINT_RAY_READING`'s."""
-    if not any(p > 0 for _, p in over.size.powers):
-        return None
-    for op, sums in _growing_sums(x):
-        if sums is None:
-            return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
-        for s in sums:
-            axis = next((a for a, p in over.size.powers if p != 0 and any(m.get(a) > 0 for m in _terms(s.length))),
-                        None)
-            if axis is not None:
-                return (f"a sum of {s.length} terms computing its logits ({op.kind} {op.output.name}'s {s.what}) "
-                        f"grows along {axis}, on which its size changes")
+    size changes on, given it grows on one. A dim merely carried is not a sum."""
+    from ..solve import _sum_ray_limits, check_ray_domain
+    for limit, op, source in _sum_ray_limits(x, over.size, x.name, "denominator", "feature_softmax", builder=True):
+        for axis, _ in over.size.powers:
+            if check_ray_domain((limit,), {axis: Fraction(1)}):
+                if source is None:
+                    return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
+                return (f"a sum of {source.length} terms computing its logits "
+                        f"({op.kind} {op.output.name}'s {source.what}) grows along {axis}, on which its size changes")
     return None
-
-
-def joint_ray(x: Tensor, over: Dim) -> dict | None:
-    """A ray (axis -> rate) on which ``over`` grows together with a sum computing the logits ``x``, or None; where
-    `joint_growth` passes, one mixing axes."""
-    for _, sums in _growing_sums(x):
-        for s in sums or ():
-            if (ray := _common_ray(over.size, s.length)) is not None:
-                return ray
-    return None
-
-
-def _terms(x) -> list:
-    """A monomial, or an envelope's every monomial (one grows wherever the envelope does)."""
-    return [m for g in x.groups for m in g] if is_envelope(x) else [x]
-
-
-def _common_ray(a, b) -> dict | None:
-    """A ray on which a monomial of ``a`` and one of ``b`` both grow: two strict linear conditions on the nonnegative
-    orthant hold on some ray iff on one of at most two axes, so each axis and pair of axes is tried, exactly."""
-    for m, n in itertools.product(_terms(a), _terms(b)):
-        axes = sorted(m.axes | n.axes)
-        for i, first in enumerate(axes):
-            for second in axes[i:]:
-                low, high = Fraction(0), Fraction(1)       # s on the ray first: s, second: 1 - s
-                for x in (m, n):
-                    start, slope = x.get(second), x.get(first) - x.get(second)
-                    if slope > 0:
-                        low = max(low, -start / slope)
-                    elif slope < 0:
-                        high = min(high, -start / slope)
-                    elif start <= 0:
-                        low, high = Fraction(1), Fraction(0)
-                s = (low + high) / 2
-                if low <= high and all(x.get(second) + (x.get(first) - x.get(second)) * s > 0 for x in (m, n)):
-                    return {first: s, second: 1 - s} if first != second else {first: Fraction(1)}
-    return None
-
-
-JOINT_RAY_READING = Stated(
-    "feature softmax joint-ray reading",
-    "on a ray mixing an axis the softmax's size N grows on with one a sum computing its logits grows on (a router's "
-    "experts and its fan-in's width), which the derivation's sampled directions read, its rules are read as each "
-    "axis's added. Not validated and partly contradicted: that ray is the guard's refusal projected to one axis, "
-    "where the measured router departs beyond its N-alone value under Muon (0.17 +- 0.07; Adam within noise; "
-    "docs/research/feature_softmax_joint_growth.md)")
 
 
 LOGIT_LAW = Stated(
@@ -382,7 +329,10 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments by fixed-seed quadrature over that law (`member_moments`, `pair_moments`)")
+    "Row moments by the Gamma/Laplace identity (DLMF 5.2.1) or small-variance heat expansion; "
+    "E Sum sqrt(w) by polynomial brackets, pair correlations by Mehler with a Parseval tail. "
+    "These classical identities are not formalised; integral enclosures are checked by the core. "
+    "Readings wider than their tolerance are refused.")
 
 
 @dataclass(frozen=True)
@@ -397,16 +347,158 @@ class MemberMoments:
     energy_sq: float
 
 
+def _bernstein(intervals, degree, offsets):
+    """Integer numerators and denominators of the Bernstein coefficients of ∏(x-offset).
+
+    On [a/d,b/d], multiply each linear factor's endpoint pair as a polynomial, padding by
+    (1,1) to elevate the degree. The k-th coefficient divides by binom(degree,k).
+    """
+    columns, scales = [], []
+    for a, b, d in intervals:
+        poly = np.array([1], dtype=object)
+        for offset in offsets:
+            poly = np.convolve(poly, [a - d * offset, b - d * offset])
+        for _ in range(degree - len(offsets)):
+            poly = np.convolve(poly, [d, d])
+        columns.extend(poly)
+        scales.extend(d ** degree * math.comb(degree, i) for i in range(degree + 1))
+    return np.array(columns, dtype=object), np.array(scales, dtype=object)
+
+
+def _root_basis(n, degree):
+    """Bernstein columns on a partition of [0,1] × [sqrt(1+1/(n-1)), sqrt(2)] rounded out."""
+    elevated = degree == ROOT_DEGREES[-1]
+    count, order = (12 if elevated else 5), 4
+    xs = [(count ** 2 - i ** 2, count ** 2 - (i - 1) ** 2, count ** 2) for i in range(count, 0, -1)]
+    unit = 1 << 16
+    left, right = math.isqrt(n * unit ** 2 // (n - 1)), math.isqrt(2 * unit ** 2) + 1
+    edges = [left * (count - i) + right * i for i in range(count + 1)]
+    zs = [(a, b, unit * count) for a, b in zip(edges, edges[1:])]
+    x, dx = _bernstein(xs, degree, (1,))
+    z, dz = _bernstein(zs, 2 * order, (0,))
+    target = -np.outer(x, z).ravel()
+    denominators = np.outer(dx, dz).ravel()
+    basis = {}
+    for j in range(order + 1):
+        z, _ = _bernstein(zs, 2 * order, (-1, 1) * j)
+        for i in range(degree + 1 - 2 * j):
+            # At high degree use the positive Bernstein basis, not cancelling powers of p.
+            k = degree - i - 2 * j if elevated else 0
+            x, _ = _bernstein(xs, degree, (0,) * i + (1,) * (2 * j + k))
+            basis[i, j, k] = np.outer(x * (-1) ** k, z).ravel()
+    return tuple(basis), np.stack(list(basis.values()), axis=1), target, denominators
+
+
+def _root_terms(n, i, j, k):
+    """E Sum p^(i+1) r^j (1-p)^k. Expand the sums over other keys, grouping distinct-key powers."""
+    terms = {(): n}
+    for size in (2,) * j + (1,) * k:
+        following = {}
+        for parts, c in terms.items():
+            for a, power in enumerate(parts):
+                key = tuple(sorted(parts[:a] + (power + size,) + parts[a + 1:], reverse=True))
+                following[key] = following.get(key, 0) + c
+            if len(parts) < n - 1:
+                key = tuple(sorted(parts + (size,), reverse=True))
+                following[key] = following.get(key, 0) + c * (n - 1 - len(parts))
+        terms = following
+    return {(tuple(sorted((i + 1,) + p, reverse=True)), 0): c for p, c in terms.items()}
+
+
+def _root_enclosure(n, logit_rms, degree, level):
+    """Lower bounds for both signs of E Sum p (1-p) z, z = sqrt(1+r/(1-p)^2).
+
+    Cauchy gives 1/(n-1) ≤ r/(1-p)^2 ≤ 1. Bracket (1-p)z on the resulting rectangle
+    by polynomials in p,r. The LP only proposes coefficients. Substituting r=(1-p)^2(z²-1)
+    gives an exact polynomial residual, bounded below by its least Bernstein coefficient
+    (the basis functions are nonnegative and sum to one). Sum p = 1 pays that shift once.
+    """
+    from scipy.optimize import linprog
+    keys, basis, target, denominators = _root_basis(n, degree)
+    moments = row_moments(n, 0, logit_rms, degree + 1)
+    terms = [_root_terms(n, *key) for key in keys]
+    means = [moments.bounds(m, level) for m in terms]
+    lower, upper = np.asarray(means, dtype=float).T
+    columns = np.asarray(basis / denominators[:, None], dtype=float)
+    units = 1 / np.maximum(columns.max(axis=0), 1e-12)
+    matrix = np.column_stack((columns * units, -columns * units))
+    rhs = np.asarray(target / denominators, dtype=float)
+
+    scale = 1 << 40
+
+    def bound(sign):
+        solution = linprog(1e4 * np.r_[-lower * units, upper * units], A_ub=matrix, b_ub=sign * rhs,
+                           options={"primal_feasibility_tolerance": 1e-9})
+        if not solution.success:
+            return {((), 0): -2}  # trivial lower bound for either sign
+        weights = [round(scale * (x - y) * u) for x, y, u in zip(*np.split(solution.x, 2), units)]
+        residual = sign * scale * target - basis @ weights
+        shift = min(Fraction(a, b) for a, b in zip(residual, denominators))
+        combined = {((), 0): shift / scale}
+        for w, monomials in zip(weights, terms):
+            for key, count in monomials.items():
+                combined[key] = combined.get(key, 0) + Fraction(w * count, scale)
+        return combined
+
+    below, above = bound(1), bound(-1)
+    lo, _ = moments.bounds(below, level)
+    neg_hi, _ = moments.bounds(above, level)
+    # Even perfect quadrature cannot remove the intrinsic polynomial gap. Cancel shared terms first.
+    gap = {key: -below.get(key, 0) - above.get(key, 0) for key in below.keys() | above.keys()}
+    return (lo, -neg_hi), moments.bounds(gap, level)[0]
+
+
+def _root(n: int, logit_rms: float) -> float:
+    """Refine the polynomial degree, then its moments if those still limit the read."""
+    from ..certified import Arithmetic, START
+    from ..constants import MOMENT_TOLERANCE
+    from ..gauss_quad import refined
+    what = f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g}"
+    if n == 1:
+        return 0.0
+    if not logit_rms or n == 2:
+        arith = Arithmetic(START)
+        square = Fraction(n - 1, n) if not logit_rms else Fraction(8)
+        a, b = map(Fraction, arith.sqrt(arith.value(square)))
+        if not logit_rms:
+            return midpoint(checked(what, a, b, 0))
+        # Two keys: Sum sqrt(w) = 2 sqrt(2) p_1 p_2.
+        moments = row_moments(n, 0, logit_rms, 2)
+
+        def pair(level):
+            lo, hi = moments.bounds({((1, 1), 0): 1}, level)
+            return a * lo, b * hi
+
+        return refined(what, pair)
+    for degree in ROOT_DEGREES:
+        bounds, gap = _root_enclosure(n, logit_rms, degree, 1)
+        try:
+            return midpoint(checked(what, *bounds, 0))
+        except DerivationError as error:
+            refused = error
+    # Even perfect moments cannot close an intrinsic gap between these polynomials.
+    if gap <= MOMENT_TOLERANCE * max(map(abs, bounds)):
+        bounds, _ = _root_enclosure(n, logit_rms, degree, 2)
+        try:
+            return midpoint(checked(what, *bounds, 0))
+        except DerivationError as error:
+            refused = error
+    raise FirstStepRefused(str(refused)) from refused
+
+
 @lru_cache(maxsize=None)
-def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMoments:
-    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits (fixed-seed quadrature on `softmax.softmax_draws`)."""
+def member_moments(n: int, logit_rms: float) -> MemberMoments:
+    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: midpoint reads of row moments and the polynomial
+    enclosure of E Sum sqrt(w) (`_root`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
-    p = softmax_draws(n, logit_rms, samples=samples)
+
+    def average(poly):
+        return expect(poly, n, 0, logit_rms)
+    p = KEY
     w = softmax_backward_energies(p)
-    return MemberMoments(float((p ** 2).sum(1).mean()), float((p ** 4).sum(1).mean()),
-                         float(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), float(np.sqrt(w).sum(1).mean()),
-                         float((w ** 2).sum(1).mean()))
+    return MemberMoments(average((p ** 2).sum()), average((p ** 4).sum()), average(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
+                         _root(n, logit_rms), average((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -445,31 +537,50 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
                       derived=True, rests_on=SPREAD_MEMBERS),)
 
 
+@cache
+def _series(n: int, logit_rms: float, backward: bool, level: int) -> MehlerSeries:
+    return MehlerSeries(n, logit_rms, BACKWARD if backward else FORWARD, level)
+
+
 @lru_cache(maxsize=None)
-def pair_moments(n: int, logit_rms: float, rho: float, samples: int = SAMPLES) -> tuple[float, float]:
-    """(E Sum_e p_e q_e, E Sum_e p_e q_e (1 - p_e - q_e + <p, q>)) for the weights p, q of two rows of n i.i.d. Gaussian
-    logits of RMS ``logit_rms``, correlated ``rho`` entry by entry (fixed-seed quadrature on `softmax.softmax_draws`): the
-    forward overlap, and the cross moment of their backward maps for weight gradients correlated alike at every entry
-    (E dx_e dx'_e = c sigma^2 p_e q_e (1 - p_e - q_e + <p, q>), dx = p (g - <p, g>))."""
-    p = softmax_draws(n, logit_rms, samples=samples)
-    # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
-    z = np.random.default_rng(1).standard_normal(p.shape) * logit_rms
-    t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z
-    q = np.exp(t - t.max(axis=1, keepdims=True))
-    q /= q.sum(axis=1, keepdims=True)
-    overlap = p * q
-    cross = overlap * (1.0 - p - q + overlap.sum(axis=1, keepdims=True))
-    return float(overlap.sum(axis=1).mean()), float(cross.sum(axis=1).mean())
+def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
+    """E <F(s), F(t)> / E |F(s)|^2 for the weights p, q of two rows of n i.i.d. N(0, logit_rms^2) logits correlated
+    ``rho`` entry by entry, F = p (the forward overlap) or ``backward`` diag(p) - p p^T (E tr(J(s) J(t)) =
+    E Sum p_e q_e (1 - p_e - q_e + <p, q>): the cross moment of the backward maps for weight gradients correlated alike at
+    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over row moment intervals (`softmax_mehler`), its
+    degree raised through `PAIR_DEGREES` until `correlation_midpoint` accepts it, else refused."""
+    what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
+    from ..gauss_quad import refined
+    if not backward and rho == 0:
+        # Independent rows overlap by n(E p_1)^2 = 1/n. No series coefficients needed.
+        m = row_moments(n, 0, logit_rms, 2)
 
+        def independent(level):
+            low, high = m.bounds({((2,), 0): n ** 2}, level)
+            # Sum p² ≥ 1/n pointwise.
+            return 1 / max(1, high), 1 / max(1, low)
 
-def member_overlap(n: int, logit_rms: float, rho: float) -> float:
-    """E sum_e p_e p'_e for two rows correlated ``rho`` (`pair_moments`)."""
-    return pair_moments(n, logit_rms, rho)[0]
+        return refined(what, independent, read=lambda label, bounds: correlation_midpoint(label, *bounds))
+
+    def read(label, series):
+        if rho == 1:
+            return 1.0
+        if 0.9 < rho < 1:
+            try:
+                return correlation_midpoint(label, *series.at_one(Fraction(rho)))
+            except DerivationError:
+                pass
+        for degree in PAIR_DEGREES[:-1]:
+            try:
+                return correlation_midpoint(label, *series.correlation(Fraction(rho), degree))
+            except DerivationError:
+                pass
+        return correlation_midpoint(label, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
+
+    return refined(what, lambda level: _series(n, logit_rms, backward, level), levels=(1, 2), read=read)
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):
-    """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors) from
-    their logits' correlation rho, each rounded to 3 decimals (`pair_moments` over its value at rho = 1)."""
-    i = int(backward)
-    unit = pair_moments(n, logit_rms, 1.0)[i]
-    return np.vectorize(lambda rho: pair_moments(n, logit_rms, round(float(rho), 3))[i] / unit, otypes=[float])
+    """The vectorised map rho -> the correlation of two uses' weights (``backward``: of their backward maps' factors)
+    from their logits' correlation rho (`pair_correlation`)."""
+    return np.vectorize(lambda rho: pair_correlation(n, logit_rms, float(rho), backward), otypes=[float])

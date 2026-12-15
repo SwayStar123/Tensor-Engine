@@ -16,7 +16,11 @@ A depth stack's zero-query read is its state over n: zero-query Block AttnRes an
 factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
 asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
 drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
-norm depth-free. It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
+norm depth-free. Once a parameter's own change over own init differs
+between the law's two ends (a graph-fixed branch multiplier), every ρ-dependent factor is undetermined: there ρ_T falls with depth
+while the learned writes' ρ_V stays Θ(1)
+([log](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)).
+It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
 (solvable models, pre-norm stacks under Adam included); without
 it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2, which fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20 (makeup ×1.3 at 4L_0, from 1 + (L − 1)ρ; ρ_1 compared with Theorem A's recursion at finite width) ([log](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)). The horizon floor ρ_t ≥ ρ_1 is proved only at branch strength a ≤ 2·10⁻⁵ (engine builds: 1.26); executed ρ_T rose with T in every cell, unproved ([log](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)). The push's per-step summed
 change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
@@ -316,7 +320,9 @@ A fixed offset (ALiBi) or scalar scale between the scores and the softmax passes
 The TP limit's series window is per coordinate, so a coordinate zero at the top order keeps its leading terms; no verdict changed ([log](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)).
 The TP limit reads dims per index space (`spaces.split`), not per name: spaces come from each primitive's positional axis links (`Primitive.axis_links`) ([log](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)).
 A sharp feature softmax's change factor under its logits' own step agrees along the width and on the (width, experts) ray with a conditional model whose cotangent premise a cross-entropy readout breaks (an empirical comparison, no gate); the whole step's gap is unexplained ([log](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)).
-A depth read over one source has an exactly zero query gradient (a softmax over one entry); the engine and onset read its update nonzero (open, [log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)).
+Onset's upper reading is the interval recurrence: each rule read at the corners of its falling inputs' [init order, upper order] box (the two-bracket reading under-read by n^1/2, Model C) ([log](findings_log.md#2026-12-09--the-two-bracket-upper-reading-was-unsound-now-the-interval-recurrence)). A box read states its premises (init attainment, no cancellation, corner peak); a box no stream solve gets through is dropped under `NORMALISER_ATTAINED`; a falling step's cap is an upper reading; no release coefficient changed ([log](findings_log.md#2026-12-10--the-interval-reads-premise-splits-corners-reach-forward-changes-and-earliest-layers)). A one-source depth read's query takes no step and is held at init ([log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)). In the staircase class the box's peak reaches no coefficient; the box stays for the run's upper readers, which need it (Model C under Adam, n^1/2), and its lower edge's premises stay on eps ([log](findings_log.md#2026-12-12--in-the-staircase-class-the-boxs-peak-is-read-by-the-runs-upper-readers-not-by-its-coefficients)).
+A degree-0 step (a gradient filter over the root of a running second moment) is refused exactly where the core proves its Cauchy-Schwarz constant infinite, for every transform: Adam at b1^2 >= b2, AdEMAMix at beta3^2 >= beta2 (the paper's defaults included) ([log](findings_log.md#2026-12-13--one-step-bound-decides-every-degree-0-optimizer-step)); Shampoo at total exponent e != 1/2 at b1 >= b2^min(e, 1/2) ([log](findings_log.md#2026-12-13--shampoos-and-ademamixs-beta-domains)).
+A box's lower corner rises to the input's attained change behind a structural filter (no dense input or growing ids upstream) and the stated update-input alignment: a readout norm's input moved to Θ(1) no longer reads its Jacobian at the init order; a fresh dense input keeps the init corner (Model C) ([log](findings_log.md#2026-12-12--the-interval-boxs-lower-corner-rises-to-the-attained-change-where-the-rows-recur)).
 F11's hyper-connection deficit is an init copy deviation (r^-1/2) the transient orders read as trained, open ([log](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)).
 The engine reads a feature reduction's coherence for all summed dims at once: a copied centred sum is LLN (n^0, truth n^-1/2) ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
 Normalised top-1 routing (k fixed at 1) gives the router an exactly zero gradient for any expert count: it is now held at its init like a frozen parameter (as is any parameter no gradient reaches, e.g. gpt's key biases); a reference k = 1 is an issue, refused where k is fixed on some axis; the zoo's `topk_moe` had this dead router and now uses unnormalised gates ([log](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)).
@@ -357,8 +363,10 @@ update its transform's own assumptions do not entail. Muon's capture does not en
 rules A and B need the executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does not.
 Grafts onto a non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment;
 NorMuon and AdaMuon rest on it for their own post-moment eps. Attainment carries the damping floor
-(`attained_damping_floor`). A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
-large where eps is a guard (`step falling with the gradient`).
+(`attained_damping_floor`). A step falling with the gradient (Shampoo2) is capped by its damping only under matched
+memory (root refreshed every step, β₁ = 0 or β₂ > 0; onset Thm O10.1), at a constant large where eps is a guard
+(`step falling with the gradient`); otherwise by its window's largest gradient over eps, which over-steps behind a
+normaliser: default Shampoo2 (`every` = 10) is unsettled there.
 Step-one entry attainment is tr(A B_x) > 0, not a nonzero gradient ([log](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)). Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
 premise fails for trained weights
@@ -473,7 +481,11 @@ before they are relied on.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
     regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
-    its exact reference constant in numeric certificates. A metric-weighted B_noise for Adam is an unproved extension.
+    its exact reference constant in numeric certificates. With fixed displacement and token noise an expert on its
+    matched family gets the dense schedule in the static gradient's units. Coherent sums along the exposure leave
+    gradient-dependent coefficients undetermined. Open evidence: late sqrt(v) in the MoE toy falls faster than
+    N^-1/2 (findings_log 2026-11-30).
+    A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** the default reading holds one horizon c = lr·wd·steps for every group; along batch /
     duration it agrees with the equilibrium radius, and a sphere's radius replaces decay. Where one copy's step is a
     share X^-ρ < 1 of what it stores (`Rule.step_share`: α < 1 block matrices and pre-norm gains) the horizon, the box
@@ -726,6 +738,49 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-joint-ray-rules-lazy-by-the-stream-gradients-miss)
+- [The attained re-run's dropped roles move non-lazy members to stated (open)](findings_log.md#2026-12-14--the-attained-re-runs-dropped-roles-move-non-lazy-members-to-stated-open)
+- [A stream's start change capped by its init where outer outgrows inner (open)](findings_log.md#2026-12-14--a-streams-start-change-capped-by-its-init-where-outer-outgrows-inner-open)
+- (refined by the zero-init entry above: both arms are one network, lazy by the stream gradient) [readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's](findings_log.md#2026-12-14--readout_stacksgd-the-per-axis-product-of-a-zero-init-writers-step-is-n_o12-below-the-rays)
+- [One step bound decides every degree-0 optimizer step](findings_log.md#2026-12-13--one-step-bound-decides-every-degree-0-optimizer-step)
+- [A row-count reading of the readout's sign gain waits on Linear's population part](findings_log.md#2026-12-13--a-row-count-reading-of-the-readouts-sign-gain-waits-on-linears-population-part)
+- [The readout's sign gain misreads a one-hot cotangent summed over few uses](findings_log.md#2026-12-13--the-readouts-sign-gain-misreads-a-one-hot-cotangent-summed-over-few-uses)
+- [At random logits the loss gradient's target mean sums coherently over the uses](findings_log.md#2026-12-13--at-random-logits-the-loss-gradients-target-mean-sums-coherently-over-the-uses)
+- [Shampoo's and AdEMAMix's beta domains](findings_log.md#2026-12-13--shampoos-and-ademamixs-beta-domains)
+- [mlp's sigma[W_out] certifies: the gate change premise was charged on every activation](findings_log.md#2026-12-12--mlps-sigmaw_out-certifies-the-gate-change-premise-was-charged-on-every-activation)
+- [The interval box's lower corner rises to the attained change where the rows recur](findings_log.md#2026-12-12--the-interval-boxs-lower-corner-rises-to-the-attained-change-where-the-rows-recur)
+- [Eight smaller Adam eps in V4.1](findings_log.md#2026-12-12--eight-smaller-adam-eps-in-v41)
+- [An asserted duration exponent speaks of the gain the step transmits](findings_log.md#2026-12-12--an-asserted-duration-exponent-speaks-of-the-gain-the-step-transmits)
+- [The fixed-grid attention test's moved eps reading matches execution](findings_log.md#2026-12-12--the-fixed-grid-attention-tests-moved-eps-reading-matches-execution)
+- [Channels-first index maps fixed at the root: positions are the layout's grid, row-major](findings_log.md#2026-12-12--channels-first-index-maps-fixed-at-the-root-positions-are-the-layouts-grid-row-major)
+- [Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores](findings_log.md#2026-12-12--floor-bound-and-norms-saturate-are-the-cores-the-next-blocker-is-init-coherence-at-attention-scores)
+- [Channels-first index maps read the channel axis as positions; probed over the grid, pool, crop and roll are refuted](findings_log.md#2026-12-11--channels-first-index-maps-read-the-channel-axis-as-positions-probed-over-the-grid-pool-crop-and-roll-are-refuted)
+- [First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)](findings_log.md#2026-12-11--first-strict-certifications-9-of-355-mlps-six-mu-lookup_mlps-three)
+- [Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences](findings_log.md#2026-12-11--unit-scaling-divided-the-delta-rules-gates-off-their-facts-rope-and-contract-carry-rho-attend-misses-two-dependences)
+- [Certificate premises: helper claims and op-scoped premises were unchecked; the over-statement is in broad export](findings_log.md#2026-12-11--certificate-premises-helper-claims-and-op-scoped-premises-were-unchecked-the-over-statement-is-in-broad-export)
+- [A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c](findings_log.md#2026-12-10--a-sums-mean-is-read-given-the-other-sources-wt-w-hs-z-dot-part-and-two-maps-over-a-fixed-side-along-c)
+- [Init coherence: a sum no decision covers is read coherent, never CLT by default](findings_log.md#2026-12-11--init-coherence-a-sum-no-decision-covers-is-read-coherent-never-clt-by-default)
+- [A shared position mean reaches attend's init moment only through an input law's rho](findings_log.md#2026-12-11--a-shared-position-mean-reaches-attends-init-moment-only-through-an-input-laws-rho)
+- [Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them](findings_log.md#2026-12-10--audit-e14e15-a-key-restrictions-empty-rows-were-claimed-shown-through-an-earlier-mask-a-queries-join-or-a-zeroing-op-probes-now-check-them)
+- [`EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading](findings_log.md#2026-12-10--eps_damped_onset-is-an-allowlist-a-regressions-vanishing-seed-damps-an-eps-sized-at-its-reading)
+- [The interval read's premise splits; corners reach forward changes and earliest layers](findings_log.md#2026-12-10--the-interval-reads-premise-splits-corners-reach-forward-changes-and-earliest-layers)
+- [constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72](findings_log.md#2026-12-10--constantsact_moment-misses-exps-high-moments-e-exp3z4-reads-42e29-not-e72)
+- [Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent](findings_log.md#2026-12-10--audit-e1e3-a-sum-read-clt-keeps-its-terms-parity-an-average-over-an-undecided-position-mean-is-read-coherent)
+- [F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)
+- [A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there](findings_log.md#2026-12-10--a-skewed-token-law-moves-no-exponent-at-a-fixed-vocabulary-uniform-ids-were-never-needed-there)
+- [A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2](findings_log.md#2026-12-10--a-bare-relu-write-into-the-stream-needs-l-1-its-mean-compounds-as-coshsqrtl2pi-at-l-12)
+- [A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack](findings_log.md#2026-12-10--a-copy-sums-dropped-stein-terms-stay-clt-sized-at-any-count-641s-reader-control-was-slack)
+- [Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53](findings_log.md#2026-12-10--per-family-what-if-coherence-desideratum-coverage-and-four-updatepropagation-reads-gate-every-coefficient-8-families-reach-53)
+- [Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes](findings_log.md#2026-12-10--adams-step-bound-holds-for-b2--0-unless-b1--0-soaps-holds-before-its-first-basis-refresh-and-at-b1--0-across-refreshes)
+- [C2 certifies a sum flip-odd at every size; the limit step stays P450's](findings_log.md#2026-12-10--c2-certifies-a-sum-flip-odd-at-every-size-the-limit-step-stays-p450s)
+- [P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate](findings_log.md#2026-12-09--p450-refines-p448-8-k_s-is-a-set-k_s--needs-a-certificate)
+- [The two-bracket upper reading was unsound, now the interval recurrence](findings_log.md#2026-12-09--the-two-bracket-upper-reading-was-unsound-now-the-interval-recurrence)
+- [Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law](findings_log.md#2026-12-09--beyond-tier-1-a-non-pl-kernel-refutes-bounded-moments-a-norm-then-relu-puts-sign-type-steps-in-law)
+- [Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if](findings_log.md#2026-12-09--op-lines-bind-the-operands-past-the-inputs-norms-saturated-change-now-blocks-every-attention-what-if)
+- [The core decides lookup input; init coherence absent from `ic` is still a decision](findings_log.md#2026-12-09--the-core-decides-lookup-input-init-coherence-absent-from-ic-is-still-a-decision)
+- [Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355](findings_log.md#2026-12-09--duals-over-the-rows-the-strict-check-accepts-check-18-lps-the-recipe-gate-keeps-0-of-355)
+- [A batch sum's global B was read at an expert's exposed batch](findings_log.md#2026-12-02--a-batch-sums-global-b-was-read-at-an-experts-exposed-batch)
+- [DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)](findings_log.md#2026-12-02--deepseek-v41s-router-eps-slopes-sit-below-the-experts--12-open)
 - [A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too](findings_log.md#2026-12-09--a-sharp-softmaxs-own-step-change-factor-agrees-with-its-conditional-model-on-the-mixed-ray-too)
 - [The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp](findings_log.md#2026-12-09--the-checker-rebuilds-the-recipes-rows-what-ifs-drop-to-mlp-and-lookup_mlp)
 - [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)
@@ -753,6 +808,7 @@ before they are relied on.
 - [A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser](findings_log.md#2026-12-01--a-depth-reads-p_eff-lies-between-1-and-uses-x-sources---1-behind-its-normaliser)
 - [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
 - [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)
+- [A routed parameter's schedule double-counted its exposure in gradient units](findings_log.md#2026-11-30--a-routed-parameters-schedule-double-counted-its-exposure-in-gradient-units)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)
@@ -1173,7 +1229,7 @@ before they are relied on.
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional) (refined by findings_log 2026-10-29 init transport and trained transport)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
-- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
+- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock) (refined by findings_log 2026-11-30)
 - [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
 - [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
 - [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)

@@ -1,0 +1,232 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionFeedback
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledFeedback
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
+import TensorEngine.Proofs.BorelFeedback.VarDim.NontrivialRank
+import TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing
+import TensorEngine.Proofs.BorelFeedback.VarDim.ReorderingWitness
+
+open Set Finset Filter MeasureTheory
+open scoped ENNReal Topology Classical
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback.VarDim
+
+open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
+
+/-- Freeze the rectangular exact witness to get an explicitly nonzero moment-free instance. -/
+abbrev momentFreeWitness := rectWitness.frozen (rectWitness.balanced 1)
+
+/-- The same frozen gates certify the positive and zero pivots in the two-scale null theorem. -/
+lemma instance_momentfree :
+    MomentFreeRegular momentFreeWitness 3 ∧
+    0 < momentFreeWitness.pivot unitScales 0 ∧ momentFreeWitness.pivot unitScales 1 = 0 := by
+  let P := momentFreeWitness
+  let f := P.freeze unitScales
+  have hgate (k : ℕ) (u : Row k) :
+      P.gate k u 0 =
+        if 2 ≤ k then (1 + (rectWitness.pop (rectWitness.balanced 1) k).θ 0) *
+          eg (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) 0
+        else 1 := by
+    change rectWitness.gate k (P.mask (P.inputClass k) u) ((rectWitness.pop (rectWitness.balanced 1) k).θ) = _
+    unfold Program.gate BorelFeedback.Program.input
+    by_cases hk : 2 ≤ k
+    · simp [rectWitness, hk]
+    · simp [rectWitness, hk, BorelFeedback.c1]
+  have hmask {j : ℕ} (Q : Program (Fin 2) 1 j) (a : Fin 2) (k : ℕ) :
+      Measurable (Q.mask a : Row k → Row k) := by
+    apply measurable_pi_iff.2
+    intro i
+    change Measurable fun u : Row k => if Q.outputClass i = a then u i else (0 : ℝ)
+    split_ifs
+    · exact measurable_pi_apply i
+    · exact measurable_const
+  have hnorm {j k : ℕ} (Q : Program (Fin 2) 1 j) (a : Fin 2) (u : Row k) :
+      ‖Q.mask a u‖ ≤ ‖u‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => ?_
+    change ‖(if Q.outputClass i = a then u i else (0 : ℝ))‖ ≤ ‖u‖
+    split_ifs
+    · exact norm_le_pi_norm u i
+    · simp
+  have hm (k : ℕ) : Measurable (fun u => P.gate k u 0) := by
+    simp only [hgate]
+    split_ifs
+    · exact measurable_const.mul ((measurable_eg k 0).comp
+        ((hmask rectWitness (rectWitness.inputClass k) k).comp (hmask P (P.inputClass k) k)))
+    · exact measurable_const
+  have hb (k : ℕ) : PolyBounded (fun u => P.gate k u 0) := by
+    by_cases hk : 2 ≤ k
+    · let a : ℝ := 1 + (rectWitness.pop (rectWitness.balanced 1) k).θ 0
+      refine ⟨|a|, 1, fun u => ?_⟩
+      change |P.gate k u 0| ≤ |a| * (1 + ‖u‖) ^ 1
+      rw [hgate, ite_eq_left hk, abs_mul, pow_one]
+      apply mul_le_mul_of_nonneg_left _ (abs_nonneg a)
+      have h : |eg (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) 0| ≤ ‖u‖ := by
+        unfold eg
+        split_ifs with hz
+        · exact (by simpa [Real.norm_eq_abs] using
+            norm_le_pi_norm (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) ⟨0, hz⟩ :
+            |rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u) ⟨0, hz⟩| ≤
+            ‖rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)‖).trans
+            ((hnorm rectWitness _ _).trans (hnorm P _ _))
+        · simp
+      linarith
+    · refine ⟨1, 0, fun u => ?_⟩
+      change |P.gate k u 0| ≤ 1 * (1 + ‖u‖) ^ 0
+      rw [hgate, ite_eq_right hk, abs_one, pow_zero, mul_one]
+  have hf (k : ℕ) : f k = fun u => P.gate k u 0 := by
+    funext u
+    change P.gate k u (P.pop unitScales k).θ = P.gate k u 0
+    rw [Subsingleton.elim (P.pop unitScales k).θ 0]
+  have h0 (u : Row 0) : f 0 u = 1 := by
+    rw [hf]
+    exact (hgate 0 u).trans (ite_eq_right (by decide))
+  have h1 (u : Row 1) : f 1 u = 1 := by
+    rw [hf]
+    exact (hgate 1 u).trans (ite_eq_right (by decide))
+  let ν := (P.pop unitScales 1).law
+  have hf_meas (k : ℕ) : Measurable (f k) := by rw [hf]; exact hm k
+  have hν : ν = limLaw P.mat P.tr unitScales.σ f unitScales.γ 1 :=
+    pop_law_of_frozen P _ f (fun _ _ => rfl)
+  have : IsProbabilityMeasure ν := by
+    rw [hν]
+    exact isProbabilityMeasure_limLaw hf_meas 1
+  obtain ⟨hp0,hp1,_,_⟩ := repeat_unit P unitScales rfl rfl rfl h0 h1
+  exact ⟨⟨fun i _ => hm i, fun i _ => hb i⟩, hp0, hp1⟩
+
+/-- A seeded Gaussian column whose scale actually uses the deterministic initial scalar. -/
+def seededWitness : Program (Fin 2) 1 1 :=
+  {controlledWitness with toProgram := {controlledWitness.toProgram with
+    time := fun _ => 0
+    ordered := fun _ _ _ => le_rfl
+    scalar := fun _ => .map fun _ => 1
+    φ := fun _ x => x.2 ⟨0, Nat.zero_le _⟩}}
+
+lemma instance_initial_scalars :
+    let η := fun n : PosProfile (Fin 2) => fun _ : Fin 1 => some (1 + (minDim n.1 : ℝ)⁻¹)
+    let p := unitScales
+    let F := comap (fun n : PosProfile (Fin 2) => minDim n.1) atTop
+    InitialScalars seededWitness η (fun _ => some 1) F ∧ ActiveLimits seededWitness .input p F 1 ∧
+      ExactHyp (seededWitness.seeded (fun _ => some 1)) p 1 1 (energyRead 0) ∧
+      1 ≤ (seededWitness.seeded (fun _ => some 1)).realLimit p 1 (energyRead (0 : Fin 1)) ∧
+      0 < (seededWitness.seeded (fun _ => some 1)).pivot p 0 := by
+  let Q := seededWitness.seeded (fun _ => some 1)
+  let F := comap (fun n : PosProfile (Fin 2) => minDim n.1) atTop
+  have hθ : (Q.pop unitScales 0).θ 0 = 1 := by
+    rw [windowPopulation_instruction (P := Q) unitScales 0 (k := 0) rfl]
+    rfl
+  have h0 (u : Row 0) : Q.freeze unitScales 0 u = 1 := hθ
+  have hp : 0 < Q.pivot unitScales 0 := by
+    change 0 < qStar Q.mat Q.tr unitScales.σ (Q.freeze unitScales) (Measure.dirac Fin.elim0)
+    simp only [qStar, resStar, retained, Finset.range_zero, Finset.filter_empty, Finset.sum_empty, sub_zero]
+    simp only [inp, h0, dite_eq_left le_rfl]
+    simp [unitScales]
+  refine ⟨⟨fun _ _ => rfl, fun _ _ => rfl, ?_⟩, ⟨fun _ _ => one_pos, fun _ _ _ _ _ => rfl, ?_, ?_⟩,
+    ?_⟩
+  · intro j
+    have hm : Tendsto (fun n : PosProfile (Fin 2) => minDim n.1) F atTop := tendsto_comap
+    have ht : Tendsto (fun n : PosProfile (Fin 2) => (minDim n.1 : ℝ)⁻¹) F (𝓝 0) :=
+      tendsto_inv_atTop_zero.comp (tendsto_natCast_atTop_atTop.comp hm)
+    change Tendsto (fun n : PosProfile (Fin 2) => 1 + (minDim n.1 : ℝ)⁻¹) F (𝓝 1)
+    simpa only [add_zero] using ht.const_add 1
+  · intro k _
+    have he (n : PosProfile (Fin 2)) : gramScale seededWitness .input unitScales n k = 1 := by
+      simp [gramScale, Program.normalizer, unitScales,
+        (Nat.cast_pos.2 (n.2 (seededWitness.inputClass k)) :
+          (0 : ℝ) < n.1 (seededWitness.inputClass k)).ne']
+    simp only [he]
+    exact tendsto_const_nhds
+  · intro k hk j hj
+    omega
+  · suffices h : ExactHyp Q unitScales 1 1 (energyRead 0) from
+      ⟨h, exact_energy_limit h rfl, hp⟩
+    apply constant_to_exact
+    · refine ⟨⟨1, fun _ => one_ne_zero, rfl⟩,
+        ⟨fun _ => Nat.zero_le _, fun _ => And.intro measurable_const continuousAt_const⟩,
+        ⟨?_, fun _ => trivial⟩, ?_⟩
+      · intro k hk
+        have he : k = 0 := by omega
+        subst k
+        change H1 (Measure.dirac (Fin.elim0 : Row 0)) (Q.pop unitScales 0).θ (fun x => x.2 0)
+        exact h1_parameter_coord _ _ _
+      · intro k hk hz
+        have he : k = 0 := by omega
+        subst k
+        exact (hp.ne' hz).elim
+    · exact energy_h1 rfl
+
+/-- A two-use usage graph contains a direct Stein edge and its smallest refocusing tree. -/
+def directUsage : Usage (Fin 2) 1 0 where
+  skeleton := {momentFreeWitness with toProgram := {momentFreeWitness.toProgram with tr := fun k => decide (k = 1)}}
+  reads k := if k = 1 then {0} else ∅
+  causal := by
+    intro k j hj
+    by_cases hk : k = 1
+    · subst k
+      simp at hj
+      subst j
+      exact ⟨Nat.zero_lt_one, rfl⟩
+    · simp [hk] at hj
+
+lemma instance_necessity :
+    directUsage.Opp 0 1 ∧ 0 ∈ directUsage.reads 1 ∧ Nonempty (Refocusing directUsage 1 0) := by
+  have hr : directUsage.Opp 0 1 := ⟨Nat.zero_lt_one, rfl⟩
+  have hread : 0 ∈ directUsage.reads 1 := Finset.mem_singleton_self _
+  exact ⟨hr, hread, ⟨⟨hr, .leaf hread⟩⟩⟩
+
+/-- Matrix-orientation diagram A, B, C, Cᵀ, D, Dᵀ, Bᵀ, Aᵀ on classes a=0, x=1. -/
+def selfLoopProgram : Program (Fin 2) 4 0 where
+  mat k := if k = 0 ∨ k = 7 then 0 else if k = 1 ∨ k = 6 then 1
+    else if k = 2 ∨ k = 3 then 2 else 3
+  tr k := decide (k = 3 ∨ k = 5 ∨ k = 6 ∨ k = 7)
+  source m := if m = 2 ∨ m = 3 then 1 else 0
+  target m := if m = 1 then 1 else 0
+  time := Fin.elim0
+  ordered := fun i => Fin.elim0 i
+  scalar := fun i => Fin.elim0 i
+  φ := fun k x => if k = 0 then 1 else eg x.1 (k-1)
+  momentClass := Fin.elim0
+
+/-- A positive refocusing exponent need not make its own edge ratio diverge. -/
+theorem refocusing_self_loop :
+    ∃ (U : Usage (Fin 2) 4 0) (T : Refocusing U 7 0),
+      U.skeleton = selfLoopProgram ∧ U.skeleton.edge 7 = (0,0) ∧
+      Refocusing.exponent U T 0 = 1 ∧
+      (∀ j, Refocusing.monomial U T (wideClass 0 j) = √((j : ℝ)+1)) ∧
+      (∀ j, ((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0 = 1) := by
+  let U : Usage (Fin 2) 4 0 :=
+    { skeleton := selfLoopProgram
+      reads := fun j => if j ∈ Finset.Icc (1 : ℕ) 7 then {j-1} else ∅
+      causal := by
+        intro j i hi
+        by_cases hj : j ∈ Finset.Icc (1 : ℕ) 7
+        · have he : i = j - 1 := by simpa [hj] using hi
+          subst i
+          obtain ⟨hlo, hhi⟩ := Finset.mem_Icc.1 hj
+          interval_cases j <;> exact ⟨by decide, rfl⟩
+        · simp [hj] at hi }
+  let T : Refocusing U 7 0 :=
+    ⟨⟨by decide, rfl⟩,
+      .node (s := 6) (t := 1) (Finset.mem_singleton_self _) ⟨by decide, rfl⟩
+        (.node (s := 5) (t := 4) (Finset.mem_singleton_self _) ⟨by decide, rfl⟩
+          (.leaf (Finset.mem_singleton_self _))
+          (.node (s := 3) (t := 2) (Finset.mem_singleton_self _) ⟨by decide, rfl⟩
+            (.leaf (Finset.mem_singleton_self _)) (.leaf (Finset.mem_singleton_self _))))
+        (.leaf (Finset.mem_singleton_self _))⟩
+  refine ⟨U, T, rfl, rfl, rfl, ?_, ?_⟩
+  · intro j
+    let x := (j : ℝ) + 1
+    have hx : 0 < x := by dsimp [x]; positivity
+    have h0 : ((wideClass (0 : Fin 2) j).1 0 : ℝ) = x ^ 2 := by simp [wideClass, x]
+    have h1 : ((wideClass (0 : Fin 2) j).1 1 : ℝ) = x := by simp [wideClass, x]
+    change √(((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 1) *
+      (√(((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 1) *
+      (√(((wideClass (0 : Fin 2) j).1 1 : ℝ) / (wideClass (0 : Fin 2) j).1 0) *
+      (√(((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0) * 1))) = √x
+    rw [h0, h1, show x ^ 2 / x = x by field_simp, show x / x ^ 2 = x⁻¹ by field_simp,
+      div_self (pow_ne_zero _ hx.ne'), Real.sqrt_one, Real.sqrt_inv]
+    field_simp [Real.sqrt_ne_zero'.2 hx]
+  · intro j
+    exact div_self (by exact_mod_cast ((wideClass (0 : Fin 2) j).2 0).ne')
+
+end TensorEngine.BorelFeedback.VarDim

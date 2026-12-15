@@ -2,7 +2,8 @@
    itself (`zG_enc_init`: a fresh matrix on the input 1 has limit pivot 1 and no other use of its classes), so
    the limit row of the initial vectors is μ + A ξ_(<d), ξ ~ N(0, I) (`zV_init`), and the limit row reads ξ_(<d)
    only through it (`zV_congr`). The terminal moment is E ψ_K(θ̊_(<K); Z) (`momLimV_top`, TP4 ZMoment). -/
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.General.RowBasic
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 import TensorEngine.Proofs.Programs.Initial.Encode
 
 open MeasureTheory Finset Matrix
@@ -69,7 +70,7 @@ lemma zG_enc_init (K : ℕ) : ∀ k (e : Fin k → ℝ) (s : Fin k), (s : ℕ) <
         simp only [GenX.zG, GenX.stG, Fin.snoc_last, Matrix.cons_val_zero, GenX.newG, GenX.aRow]
         rw [Finset.sum_eq_zero fun (t : Fin k) _ => if_neg (hne t t.isLt).1,
           Finset.sum_eq_zero fun (t : Fin k) _ => if_neg (hne t t.isLt).2,
-          Finset.sum_eq_zero fun (t : Fin k) _ => if_neg (hne t t.isLt).2, hpiv, GenX.eg_last]
+          Finset.sum_eq_zero fun (t : Fin k) _ => if_neg (hne t t.isLt).2, hpiv, eg_last]
         ring
 
 /-- **The limit of the initial vectors.** The limit row's first d coordinates are μ + A ξ_(<d). -/
@@ -108,13 +109,13 @@ lemma stG_enc_congr (K : ℕ) : ∀ k (e e' : Fin k → ℝ), (∀ s, d ≤ s �
         GenX.restP_growP _ _
       have hi : ∀ s, d ≤ s → eg (Fin.init e) s = eg (Fin.init e') s := fun s hs => by
         by_cases hsk : s < k
-        · rw [GenX.eg_init e hsk, GenX.eg_init e' hsk]
+        · rw [eg_init e hsk, eg_init e' hsk]
           exact he s hs
         · simp [eg, hsk]
       have hAi : d ≤ k → ∀ i : Fin d, ∑ l, A i l * eg (Fin.init e) l = ∑ l, A i l * eg (Fin.init e') l :=
         fun hk i => by
-          have h1 : ∀ l : Fin d, eg (Fin.init e) l = eg e l := fun l => GenX.eg_init e (by omega)
-          have h2 : ∀ l : Fin d, eg (Fin.init e') l = eg e' l := fun l => GenX.eg_init e' (by omega)
+          have h1 : ∀ l : Fin d, eg (Fin.init e) l = eg e l := fun l => eg_init e (by omega)
+          have h2 : ∀ l : Fin d, eg (Fin.init e') l = eg e' l := fun l => eg_init e' (by omega)
           simp only [h1, h2]
           exact hA (by omega) i
       obtain ⟨ih1, ih0⟩ := stG_enc_congr K k (Fin.init e) (Fin.init e') hi hAi
@@ -190,15 +191,15 @@ lemma stG_enc_congr (K : ℕ) : ∀ k (e e' : Fin k → ℝ), (∀ s, d ≤ s �
       rw [hst e, hst e']
       refine ⟨fun t => ?_, fun t ht => ?_⟩
       · rcases lt_trichotomy t k with h | rfl | h
-        · rw [GenX.sg_snoc_lt _ _ _ h, GenX.sg_snoc_lt _ _ _ h]
+        · rw [sg_snoc_lt _ _ _ h, sg_snoc_lt _ _ _ h]
           exact ih1 t
-        · rw [GenX.sg_snoc_last, GenX.sg_snoc_last]
+        · rw [sg_snoc_last, sg_snoc_last]
           simpa using hnew1
         · simp [sg, show ¬ t < k + 1 by omega]
       · rcases lt_trichotomy t k with h | rfl | h
-        · rw [GenX.sg_snoc_lt _ _ _ h, GenX.sg_snoc_lt _ _ _ h]
+        · rw [sg_snoc_lt _ _ _ h, sg_snoc_lt _ _ _ h]
           exact ih0 t ht
-        · rw [GenX.sg_snoc_last, GenX.sg_snoc_last]
+        · rw [sg_snoc_last, sg_snoc_last]
           simpa using hnew0 ht
         · simp [sg, show ¬ t < k + 1 by omega]
 

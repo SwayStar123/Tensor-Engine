@@ -1,0 +1,159 @@
+"""Which blocker families stand between the derivation certificates and coverage (what-ifs, never verdicts). Per
+coefficient of each model's certificates under Adam, its stack: the families it needs, found by accepting its blocker's
+family (`Cert.Rejection`) and re-checking until it is certified or its blocker is one no what-if accepts. Then the
+smallest family sets (over those stacks; greedy, and marked so, past `SEARCH` candidates) whose stacks certify at least
+each target count, each pruned by joint re-checks (the core's `cert-whatif`, duals re-solved over the rows it accepts:
+`certificate.redual`): a stack is one coefficient's path, and a joint set's re-solved duals can need fewer families.
+Last, the credit targets: the claims whose Lean credit the stacks need, ranked by the coefficients they unblock.
+
+    python -m tools.cert_whatif [--models m ...] [--targets 1 10 50] [--strict]"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from functools import cache
+from itertools import combinations
+
+from tensor_engine import ADAM, certificate, derive_for
+from tools.derivation_certificate import ZOO, checked, plain
+
+MODELS = ("llama-dense", *ZOO)
+SEARCH = 200_000        # family sets tried per size before the search falls back to greedy
+CREDIT = "credit "       # a claim's credit blocker family (`Core/Credit.lean`)
+
+
+def stacks(emitted: dict) -> dict:
+    """Per coefficient ``(model, solve, variable)``: its stack and the family that ends it (``None``: certified)."""
+    need = {(m, k, e.variables[i]): frozenset() for m, es in emitted.items() for k, e in enumerate(es)
+            for i in e.solution}
+    done = {}
+    while need:
+        groups = {}
+        for (m, k, v), accept in need.items():
+            groups.setdefault((m, accept), []).append((k, v))
+        need = {}
+        for (m, accept), names in groups.items():
+            reports = checked(emitted[m], accept)
+            for k, v in names:
+                report = reports[k]
+                family, open_ = (None, False) if report.verdicts[v] == "certified" else report.blockers[v]
+                if open_ and family not in accept:
+                    need[m, k, v] = accept | {family}
+                else:
+                    done[m, k, v] = (accept, family)
+    return done
+
+
+def smallest(sets: list[frozenset], target: int) -> tuple[frozenset | None, bool]:
+    """A smallest family set containing at least ``target`` of ``sets``, and whether it is exact (else greedy, past
+    `SEARCH` candidates)."""
+    universe = sorted(frozenset().union(*sets))
+    tried = 0
+    for size in range(len(universe) + 1):
+        for combo in combinations(universe, size):
+            chosen = frozenset(combo)
+            if sum(s <= chosen for s in sets) >= target:
+                return chosen, True
+            tried += 1
+            if tried > SEARCH:
+                return greedy(sets, target), False
+    return None, True
+
+
+def greedy(sets: list[frozenset], target: int) -> frozenset | None:
+    """Add the stack that costs the fewest new families per newly covered stack until ``target`` are covered."""
+    chosen = frozenset()
+    while sum(s <= chosen for s in sets) < target:
+        left = [s for s in sets if not s <= chosen]
+        if not left:
+            return None
+        chosen |= min(left, key=lambda s: len(s - chosen) / sum(t <= chosen | s for t in left))
+    return chosen
+
+
+def prune(chosen: frozenset, target: int, joint) -> frozenset:
+    """``chosen`` less each family whose removal keeps ``joint`` (the coefficients a set certifies) at ``target``."""
+    for family in sorted(chosen):
+        if joint(chosen - {family}) >= target:
+            return prune(chosen - {family}, target, joint)
+    return chosen
+
+
+def credit_targets(done: dict) -> list[tuple[str, tuple[int, int, int]]]:
+    """Per claim whose credit (`Core/Credit.lean`: family ``credit <claim>``) some stack needs: (stacks that certify,
+    of which it is the only family, stacks ending in a refused family), most unblocked first."""
+    counts = {}
+    for accept, family in done.values():
+        for f in accept:
+            if f.startswith(CREDIT):
+                row = counts.setdefault(f.removeprefix(CREDIT), [0, 0, 0])
+                row[0 if family is None else 2] += 1
+                row[1] += family is None and accept == {f}
+    return sorted(((c, tuple(r)) for c, r in counts.items()), key=lambda cr: (-cr[1][0], -cr[1][2], cr[0]))
+
+
+def emit(model: str) -> list[certificate.Emitted]:
+    g = plain(model).graph
+    return certificate.emit(lambda: derive_for(g, ADAM))[1]
+
+
+def strict(model: str) -> Counter:
+    """First blockers for one derivation, or certified."""
+    return Counter("given" if report.justified.get(v) == "given" else report.blockers.get(v, (verdict,))[0]
+                   for report in certificate.check(emit(model)) for v, verdict in report.verdicts.items())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--models", nargs="+", choices=MODELS, default=MODELS)
+    parser.add_argument("--targets", nargs="+", type=int, default=[1, 10, 50])
+    parser.add_argument("--strict", action="store_true", help="only count strict verdicts and first blockers")
+    args = parser.parse_args()
+    if args.strict:
+        with ProcessPoolExecutor(max_workers=4) as pool:
+            counts = sum(pool.map(strict, args.models), Counter())
+        print(f"coefficients {sum(counts.values())}, certified strictly {counts['certified']}")
+        for family, n in counts.most_common():
+            print(f"  {n:4d}  {family}")
+        return
+    emitted = {}
+    for m in args.models:
+        emitted[m] = emit(m)
+        print(f"emitted {m}", flush=True)
+    done = stacks(emitted)
+    print(f"coefficients {len(done)}, certified strictly {sum(not s and f is None for s, f in done.values())}")
+    print("stacks (families accepted, then the family that ends it; - certified):")
+    for (m, k, v), (accept, family) in sorted(done.items(), key=lambda kv: (kv[0][0], kv[0][1], str(kv[0][2]))):
+        print(f"  {m}.{k} {v}: {'|'.join(sorted(accept)) or '-'} -> {family or '-'}")
+    print("ending families:")
+    for family, n in Counter(f for _, f in done.values() if f).most_common():
+        print(f"  {n:4d}  {family}")
+    reachable = [accept for accept, family in done.values() if family is None]
+    print(f"reachable by accepting families: {len(reachable)}")
+    for family, n in Counter(f for s in reachable for f in s).most_common():
+        print(f"  {n:4d}  {family}")
+    print("credit targets: coefficients whose stack needs the claim's credit, certified with every family accepted, "
+          "of which it is the only family; on stacks ending in a refused family")
+    for claim, row in credit_targets(done):
+        print(f"  {row[0]:4d} {row[1]:4d} {row[2]:4d}  {claim}")
+
+    @cache
+    def joint(accept: frozenset) -> int:
+        return sum(r == "certified" for es in emitted.values() for report in checked(es, accept)
+                   for r in report.verdicts.values())
+
+    for target in dict.fromkeys([*args.targets, len(reachable)]):
+        chosen, exact = smallest(reachable, target)
+        if chosen is None:
+            print(f">= {target}: none")
+            continue
+        predicted = sum(s <= chosen for s in reachable)
+        pruned = prune(chosen, target, joint)
+        print(f">= {target}: stacks {len(chosen)} families{'' if exact else ' (greedy)'} "
+              f"{'|'.join(sorted(chosen)) or '-'} (predict {predicted}, jointly {joint(chosen)}); pruned jointly "
+              f"{len(pruned)} families {'|'.join(sorted(pruned)) or '-'}: {joint(pruned)}")
+
+
+if __name__ == "__main__":
+    main()

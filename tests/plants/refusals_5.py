@@ -60,7 +60,7 @@ from tests.step_constants_cases import ATTENTION_BASE, _attention_graph, _expand
 from tests.test_capture import RANK_ONE, _block as _capture_block
 from tests.test_dual_max_norm import ATOMS, THIRDS, _packed
 from tests.test_rules_data import _hand_graph
-from tests.test_tp_primitives import _extents, _physical_layout_cases, _stored
+from tests.tp_primitive_cases import _extents, _physical_layout_cases, _stored
 from tests.test_uniqueness import A, B, _lp as _uniqueness_lp
 
 NAN = float("nan")
@@ -148,10 +148,6 @@ PROBES = {
     "tensor_engine.probes:_metric_diagonal": guards(_metric, ({"metric": "identity"},), (
         ({"metric": "muon"},), ({"metric": "fisher"},), ({"transform": Orthogonal()},), ({}, torch.optim.RMSprop)),
         (UnsupportedMeasurementError, ValueError, UnsupportedMeasurementError, UnsupportedMeasurementError)),
-    "tensor_engine.probes:_inverse_coherence": guards(probes._inverse_coherence, (torch.tensor(0.5),),
-                                                      {(torch.tensor(-1.0),): ValueError}),
-    "tensor_engine.probes:_linear_coherence_terms": guards(probes._linear_coherence_terms, _use(), (
-        _use(rows=3)[:1] + _use()[1:], _use(rows=0), (*_use(), _ones(3, 3)))),
     "tensor_engine.probes:_participation_ratio": guards(probes._participation_ratio, (_ones(3),),
                                                         {(torch.zeros(3),): UnsupportedMeasurementError}),
     "tensor_engine.probes:_decay": guards(probes._decay, (torch.tensor([3.0, 2.0, 1.0]),),
@@ -170,14 +166,6 @@ PROBES = {
         probes.tested_use_noncancellation, (_ones(2, 3), _ones(3), 2.0),
         {(_ones(3), _ones(3), 2.0): ValueError, (_ones(2, 3), _ones(3), NAN): UnsupportedMeasurementError,
          (_ones(2, 3), _ones(3), 0.5): ValueError, (torch.zeros(2, 3), _ones(3), 2.0): UnsupportedMeasurementError}),
-    "tensor_engine.probes:linear_lookup_use": guards(
-        probes.linear_lookup_use, (torch.tensor([0, 1]), _ones(2, 3), 2),
-        ((_ones(2), _ones(2, 3), 2), (torch.tensor([0, 1, 1]), _ones(2, 3), 2))),
-    "tensor_engine.probes:linear_effective_positions": guards(
-        probes.linear_effective_positions, ([[_use()]],),
-        {((),): ValueError, (((),),): ValueError, (((_use(rows=3)[:1] + _use()[1:],),),): ValueError,
-         (((_use(), _use(fan_in=5)),),): ValueError, (((_use(),), (_use(), _use())),): ValueError,
-         (((_use(fill=torch.zeros),),),): UnsupportedMeasurementError}),
     "tensor_engine.probes:optimizer_response_fraction": (
         *guards(_response, (RESPONSE,), {
             ((),): ValueError, (RESPONSE, Identity(), ((), ())): ValueError,
@@ -195,7 +183,7 @@ PROBES = {
 def _item(name="planted", irreducible=None) -> dict:
     """A serialised stated premise (`rules_data._stated`)."""
     return {"name": name, "statement": "s", "check": "", "consequence": [], "special_cases": [], "references": [],
-            "irreducible": irreducible}
+            "at": [], "reasons": [], "family": None, "convention": False, "irreducible": irreducible}
 
 
 def _declared_law(tokens=(0.5, 0.5)):
@@ -285,7 +273,7 @@ RULES_DATA = {
         (({"name": "n", "outcome": "derived"}, "d"),)),
     "tensor_engine.rules_data:_load_stated": guards(rules_data._load_stated, (_declared_law(), "s"), (
         ({**_item(), "check": None}, "s"), (_item(irreducible={"owner": "Nobody"}), "s"),
-        (_declared_law(None), "s"))),
+        (_declared_law(None), "s"), ({k: v for k, v in _item().items() if k != "family"}, "s"))),
     "tensor_engine.rules_data:_load_premises": guards(
         rules_data._load_premises, (json.loads(premised_json())["parameters"]["fc1.weight"], "p"),
         (({"premises": None}, "p"), ({"premises": [_item()]}, "p"))),
@@ -587,7 +575,7 @@ def _physical(index: int):
 
 @functools.cache
 def _physical_tensors():
-    """`tests.test_tp_primitives`' stored grid and unrecorded tensor of one feature, and its sizes."""
+    """`tests.tp_primitive_cases`' stored grid and unrecorded tensor of one feature, and its sizes."""
     graph = Graph()
     feature = graph.dim("feature")
     return _stored(("batch", feature, 3, 5), feature), _stored(None, feature), _extents(feature=2, taps=3), feature

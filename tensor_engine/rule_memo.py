@@ -1,6 +1,6 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve.derive_for`, `solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes
-inside; the routed-support refresh precedes every rule evaluation). `delta_terms` and `typed_delta` serve the sweeps,
+inside; the graph is refreshed before the scope reads it: `solve.unstepped_graph`). `delta_terms` and `typed_delta` serve the sweeps,
 `recorded` also `provenance.built_parts`, `forward_terms` the forward rules, `once` other rule evaluations that read
 only their key (and the graph and claims, which nothing changes inside a scope). Assumptions are keyed by
 representation (`token`)."""
@@ -150,12 +150,13 @@ class _View:
     """The context a recorded rule call sees: records the values it reads (multipliers, copy deviations, saturations,
     soundness) and the effects it has (issues, regimes; in order); using anything else of the context makes the call
     unrecordable."""
-    __slots__ = ("ctx", "assumptions", "deviation_axis", "channel", "emitted", "reads", "effects", "complete")
+    __slots__ = ("ctx", "assumptions", "deviation_axis", "tied", "channel", "emitted", "reads", "effects", "complete")
 
     def __init__(self, ctx):
         self.ctx = ctx
         self.assumptions = ctx.assumptions
         self.deviation_axis = ctx.deviation_axis
+        self.tied = ctx.tied
         self.channel = ctx.channel
         self.emitted = None             # set by the rule's caller (`solve._delta_terms`)
         self.reads: list = []
@@ -365,7 +366,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
 
 
 def _delta_key(op, held, ctx, xs: list, change: dict, live, frozen) -> tuple:
-    return (op, id(held), ctx.deviation_axis, exact_key(xs),
+    return (op, id(held), ctx.deviation_axis, ctx.tied, exact_key(xs),
             tuple(exact_key(change[t][c]) for t in operands(op) for c in CHANGE_CHANNELS), param_key(live),
             param_key(frozen))
 
@@ -397,7 +398,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     if memo is None or must_run():
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
-    key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
+    key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, ctx.tied, exact_key(xs), param_key(p))
     hit, terms = _call(key, held, ctx, lambda view: compute(op, xs, p, view),
                        lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
     return list(terms) if hit else terms

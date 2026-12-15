@@ -9,6 +9,7 @@
    R_α as parameter the convergence holds in mean square over α (`ms_vstat`). `vlim` is the integral against the
    product of r copies of the row law (`vlim_eq_integral_pi`). -/
 import TensorEngine.Proofs.Programs.Outer.Kernel
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -100,9 +101,7 @@ lemma _root_.TensorEngine.Limits.PLn.lip_param (hQ : PLn Q L p) {ρ : ℝ} {v t 
 
 lemma avg_sub_le_mul {n : ℕ} (f g : Fin n → ℝ) {c : ℝ} (w : Fin n → ℝ) (h : ∀ i, |f i - g i| ≤ c * w i) :
     |(∑ i, f i) / n - (∑ i, g i) / n| ≤ c * ((∑ i, w i) / n) := by
-  rw [← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast, mul_div_assoc', mul_sum]
-  exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => h i))
-    (Nat.cast_nonneg n)
+  simpa only [← mul_sum, mul_div_assoc] using abs_avg_sub_le h
 
 /-- A section z ↦ Q(t, z) is pseudo-Lipschitz. -/
 lemma _root_.TensorEngine.Limits.PLn.section (hQ : PLn Q L p) (t : E) : PseudoLipschitz (fun z => Q (t, z)) (|L| * (1 + 2 * ‖t‖) ^ p) p :=

@@ -2,8 +2,7 @@
    when U (n × d), W (n × n), v (n) have iid N(0, 1) entries and zero Adam moments (`netLawD`, `networkStateD`), not
    only when read from the program's arrays (`init`): `init` is the network read from blocks 0, 1, ..., d + 1
    (`init_eq`), the run is measurable (`measurable_run`), and `GenX.netLawD_tendsto_std` transports. -/
-import TensorEngine.Proofs.AdamBatch.Limit
-import TensorEngine.Proofs.NetLaw.Transport
+import TensorEngine.Proofs.AdamBatch.NetLimit
 
 open MeasureTheory Filter Topology Finset
 
@@ -68,27 +67,19 @@ lemma o_lt_K : d + 1 < K c.B d T + 1 := by unfold K; have := c.Bpos; nlinarith
 /-- `init` is the network read from blocks 0 (W), 1, ..., d (U's columns), d + 1 (v), with zero moments. -/
 lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
     init c T Ws = networkStateD (stdNetworkD (o_lt_K c T) Ws) := by
-  have hK := o_lt_K c T
-  have hcol : ∀ k (hk : k ≤ d), (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by omega⟩ := fun k hk => by
-    funext i
-    have hW : ¬ IsW d k := by unfold IsW; omega
-    have hmat : aMat c.B d T k = ⟨k + 1, by omega⟩ := by
-      unfold aMat
-      simp only [hW, ↓reduceIte]
-      exact Fin.ext (by simp; omega)
-    have htr : aTr d k = false := by unfold aTr; simp; omega
-    have hphi : ∀ u z : ℕ → ℝ, phiRow c k u z = 1 := fun u z => by
-      unfold phiRow
-      simp only [show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 0) by omega,
-        show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2) by omega, ↓reduceIte]
-    rw [aA_col c T Ws (by omega) i]
-    simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
   simp only [init, networkStateD, stdNetworkD, blockNetworkD, Net.mk.injEq, and_true]
-  exact ⟨funext fun i => funext fun j => congrFun (hcol j j.isLt.le) i, rfl, funext fun i => congrFun (hcol d le_rfl) i⟩
+  exact ⟨funext fun i => funext fun j => rfl, rfl, funext fun i => rfl⟩
 
 section Limit
 
 variable {c T}
+
+/-- An observable of the network read from the program arrays is measurable in the arrays. -/
+lemma measurable_init_obs {F : ∀ n, Net n d → ℝ} (hF : ∀ n, Measurable fun θ : (Fin n → Fin d → ℝ) ×
+    (Fin n → Fin n → ℝ) × (Fin n → ℝ) => F n (networkStateD θ)) (n : ℕ) :
+    Measurable fun Ws : Idx (K c.B d T + 1) n → ℝ => F n (init c T Ws) := by
+  simp only [init_eq]
+  exact (hF n).comp (measurable_blockNetworkD _ _ _)
 
 /-- A program-array limit of an observable of the run from `init` holds for the run from iid N(0, 1) weights. -/
 lemma netLawD_of {F : ∀ n, Net n d → ℝ} (hF : ∀ n, Measurable fun θ : (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) ×
@@ -103,30 +94,31 @@ section Gen
 variable (ha : Measurable c.act) (hd : Measurable c.dact) (hl : ∀ b < c.B, Measurable (c.dl b))
 include ha hd hl
 
+/-- The executed output on a training input after t steps is a measurable function of the initial weights. -/
+lemma measurable_netOut (t b : ℕ) :
+    Measurable fun θ : (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+      BatchLimit.netOut c.act (run c (networkStateD θ) t).W (run c (networkStateD θ) t).U
+        (run c (networkStateD θ) t).v (c.xs b) := by
+  obtain ⟨hU, hW, hv, -⟩ := measurable_run ha hd hl (n := n) t
+  simp only [BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
+  fun_prop
+
 /-- **iid network law from the program-array limit**: the executed output on a training input after t batch Adam
     steps converges in probability to the limit Lim of the output of the run from the program arrays. -/
 theorem adam_batch_out_netLaw_of {t b : ℕ} {Lim : ℝ}
     (h : ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b)) Lim) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD d n {θ | ε ≤ |BatchLimit.netOut c.act (run c (networkStateD θ) t).W
-        (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b) - Lim|}) atTop (𝓝 0) := by
-  refine netLawD_of (F := fun n S => BatchLimit.netOut c.act (run c S t).W (run c S t).U (run c S t).v (c.xs b))
-    (fun n => ?_) h
-  obtain ⟨hU, hW, hv, -⟩ := measurable_run ha hd hl (n := n) t
-  simp only [BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
-  fun_prop
+        (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b) - Lim|}) atTop (𝓝 0) :=
+  netLawD_of (F := fun _ S => BatchLimit.netOut c.act (run c S t).W (run c S t).U (run c S t).v (c.xs b))
+    (fun _ => measurable_netOut ha hd hl t b) h
 
-/-- **iid network law from the program-array limit**: a degree-1 pseudo-Lipschitz average of the trained quantities
-    converges in probability to the limit Lim of the average from the program arrays. -/
-theorem adam_batch_avg_netLaw_of {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hselB : ∀ e, (sel e).2.2 < c.B)
-    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) {Lim : ℝ}
-    (h : ToConst (M := K c.B d T + 1)
-      (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n) Lim) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |(∑ i, f fun e =>
-        netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n - Lim|}) atTop (𝓝 0) := by
-  refine netLawD_of
-    (F := fun n S => (∑ i, f fun e => netQState c (run c S (sel e).2.1) (sel e).1 (sel e).2.2 i) / n)
-    (fun n => ?_) h
+/-- A degree-1 pseudo-Lipschitz average of the trained quantities is a measurable function of the initial
+    weights. -/
+lemma measurable_netAvg {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hselB : ∀ e, (sel e).2.2 < c.B)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    Measurable fun θ : (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+      (∑ i, f fun e => netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n := by
   refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
   refine hf.continuous.measurable.comp (measurable_pi_iff.2 fun e => ?_)
   obtain ⟨hU, hW, hv, -⟩ := measurable_run ha hd hl (n := n) (sel e).2.1
@@ -135,6 +127,18 @@ theorem adam_batch_avg_netLaw_of {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   fin_cases k <;>
     simp only [netQState, BatchLimit.netDelta2, BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear,
       Ops.dot, Ops.sumFin_eq_sum] <;> fun_prop
+
+/-- **iid network law from the program-array limit**: a degree-1 pseudo-Lipschitz average of the trained quantities
+    converges in probability to the limit Lim of the average from the program arrays. -/
+theorem adam_batch_avg_netLaw_of {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hselB : ∀ e, (sel e).2.2 < c.B)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) {Lim : ℝ}
+    (h : ToConst (M := K c.B d T + 1)
+      (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n) Lim) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |(∑ i, f fun e =>
+        netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n - Lim|}) atTop (𝓝 0) :=
+  netLawD_of
+    (F := fun n S => (∑ i, f fun e => netQState c (run c S (sel e).2.1) (sel e).1 (sel e).2.2 i) / n)
+    (fun _ => measurable_netAvg ha hd hl sel hselB hf) h
 
 end Gen
 

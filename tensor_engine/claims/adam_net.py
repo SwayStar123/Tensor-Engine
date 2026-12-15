@@ -31,9 +31,15 @@ _IR = ("An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type
        "(W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of "
        + _ADAM + " per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, "
        "with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). ")
-_REG = ("`Net.Reg`: 0 ≤ β₁ < 1, 0 < β₂ < 1, every group epsilon positive and every map of every row expression "
-        "regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); the lrs are "
-        "arbitrary")
+_REG_MAPS = ("0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, "
+             "outside the shipped range), every group epsilon positive and every map of every row expression regular "
+             "(Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings)")
+_LRS = "; the lrs are arbitrary"
+_REG = "`Net.Reg`: " + _REG_MAPS + _LRS
+_REG_PW = ("`Net.RegPW` (" + _REG_MAPS + ", except that a `bmul` kernel may be piecewise with unit steps, e.g. relu'"
+           + _LRS + ") and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, for every step 1[κ > 0] of "
+           "every `bmul` kernel of the net's instructions at steps ≤ T and of its gradients at steps < T, "
+           "κ(argument) = 0 has probability 0)")
 _LAW = "the program's arrays iid N(0, 1), n → ∞"
 
 ADAM_NET_EXEC_EQ = Claim(
@@ -46,8 +52,9 @@ ADAM_NET_EXEC_EQ = Claim(
                "program's arrays (`Net.W0`, `Net.g0`) is the executed program: after t ≤ T steps, at every "
                "coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the "
                "program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are "
-               "the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. The "
-               "match with the shipped Adam needs β₁, β₂ < 1 (part of `Reg`)."),
+               "the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. It is "
+               "the shipped Adam for 0 ≤ β₁ < 1, 0 ≤ β₂ < 1, ε > 0; outside that range Lean's x/0 = 0 and √ of a "
+               "negative = 0 give junk values where torch gives NaN or rejects the betas."),
     terms=(),
     lean_identity=f"""
 ∀ {{Tag Mat Vec : Type}} [Fintype Tag] [Fintype Vec] [Fintype Mat] {{net : {N}.Net Tag Mat Vec}},
@@ -63,15 +70,16 @@ ADAM_NET_MOM_LIMIT = Claim(
     name="adam_net_mom_limit",
     used_by=("the infinite-width limit of the executed Adam run of any AdamNet (the limit moments m* of the frozen "
              "ideal program): its instance is `transformer_adam_limit_program`"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", every horizon T, step t ≤ T and instruction a, "
-               "the executed moment of `adam_net_exec_eq` converges in probability (" + _LAW + ") to the limit "
+    statement=("Probabilistic. For every horizon T and a well-formed net under " + _REG_PW + ", step t ≤ T and "
+               "instruction a, the executed moment of `adam_net_exec_eq` "
+               "converges in probability (" + _LAW + ") to the limit "
                "moment `momR (mStar T (Ostar T)) t a`. No pivot or rank hypothesis: the executed program is compared "
                "with the frozen ideal program of the consistent Lipschitz outer functions `Ostar`, whose inputs read "
                "the limit moments (`attention_adam_limit`'s route for the general IR)."),
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t ≤ T → ∀ a : Tag,
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t ≤ T → ∀ a : Tag,
     {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
       (net.momR (net.mStar T (net.Ostar T)) t a)
 """,
@@ -81,15 +89,15 @@ ADAM_NET_AVG_LIMIT = Claim(
     name="adam_net_avg_limit",
     used_by=("the infinite-width limit of the executed Adam run of any AdamNet, beyond the moments: every degree-1 "
              "average of the trained rows (the feature changes); its instance is `transformer_adam_limit_program`"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", every horizon T and every finite family of "
-               "regular row expressions at steps ≤ T, each degree-1 pseudo-Lipschitz average (1/n) Σ_i f(row "
-               "expressions at i) of the executed run converges in probability (" + _LAW + ") to its expectation over "
-               "the limit rows (`reR` at `uStar`, `zStar` of `Ostar`, ξ ~ N(0, I_K)). Not covered: test functions of "
-               "degree > 1."),
+    statement=("Probabilistic. For every horizon T and a well-formed net under " + _REG_PW + ", every finite family "
+               "of step-free regular (`RE.Reg`) row expressions at steps ≤ T, each degree-1 pseudo-Lipschitz average "
+               "(1/n) Σ_i f(row expressions at i) of the executed run converges in probability (" + _LAW + ") to its "
+               "expectation over the limit rows (`reR` at `uStar`, `zStar` of `Ostar`, ξ ~ N(0, I_K)). Not covered: "
+               "test functions of degree > 1."),
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{D : ℕ}} (sel : Fin D → {N}.RE Tag Vec × ℕ),
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{D : ℕ}} (sel : Fin D → {N}.RE Tag Vec × ℕ),
     (∀ d : Fin D, {N}.RE.Reg net.Bdd (sel d).1 ∧ (sel d).2 ≤ T) →
     ∀ {{f : (Fin D → ℝ) → ℝ}} {{L : ℝ}}, Limits.PseudoLipschitz f L 1 →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, f fun d : Fin D =>
@@ -108,15 +116,17 @@ ADAM_NET_OWN_LIMIT = Claim(
     used_by=("the engine's maximal-update desideratum (recipe step 3: each update moves its layer's output by Θ(1)): "
              "the limit of the own-update size of a matrix use exists and is `ownStar`; positivity is a separate "
              "statement (`adam_net_step_alignment` reduces it to a Gram sum)"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", t + 1 ≤ T and a forward use of matrix k on the "
-               "row expression e (instruction a), the mean square (1/n) Σ_i (ΔW e/√n)_i² of the executed own update "
+    statement=("Probabilistic. For every horizon T and a well-formed net under " + _REG_PW + ", t + 1 ≤ T and a "
+               "forward use of matrix k on the row expression e (instruction a), "
+               "the mean square (1/n) Σ_i (ΔW e/√n)_i² of the executed own update "
                "of Adam step t + 1 (ΔW = W_(t+1) − W_t, e read at step t + 1) converges in probability (" + _LAW +
                ") to `ownStar`, the second moment of lr_k times the limit outer average of the own kernel at the ideal "
                "row. That the limit is nonzero is not stated here."),
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t + 1 ≤ T →
+    ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
     net.ins a = {N}.Ins.fwd k e →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, ({_MS_OWN}) ^ 2) / n) (net.ownStar T k e t)
 """,
@@ -129,15 +139,16 @@ ADAM_NET_VOWN_LIMIT = Claim(
     name="adam_net_vown_limit",
     used_by=("the engine's maximal-update desideratum (recipe step 3) for vector parameters (embedding, gains, "
              "readout): the limits of their own-update size and mean exist"),
-    statement=("Probabilistic. For a well-formed net under " + _REG + ", t + 1 ≤ T, vector parameters v_d and regular "
-               "row expressions r_d (d < D): the mean square over i of "
+    statement=("Probabilistic. For every horizon T and a well-formed net under " + _REG_PW + ", t + 1 ≤ T, vector "
+               "parameters v_d and step-free regular (`RE.Reg`) row expressions r_d (d < D): the mean square over i of "
                "Σ_d Δw_(v_d,i) r_d,i (Δw the change of Adam step t + 1, r_d read at step t + 1) converges in "
                "probability (" + _LAW + ") to `vownStar`, and its mean over i to `vownMean`. That the limits are "
                "nonzero is not stated here."),
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T → ∀ {{D : ℕ}} (vs : Fin D → Vec) {{rs : Fin D → {N}.RE Tag Vec}},
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t + 1 ≤ T →
+    ∀ {{D : ℕ}} (vs : Fin D → Vec) {{rs : Fin D → {N}.RE Tag Vec}},
     (∀ d : Fin D, {N}.RE.Reg net.Bdd (rs d)) →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, (∑ d : Fin D, {_VOWN}) ^ 2) / n)
         (net.vownStar T vs rs t) ∧
@@ -188,10 +199,11 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
              "with every lr 0 the limit is static and a use's limit event grows as t times the step-1 direction"),
     statement=("Probabilistic limit, a.e. identities. Take outer functions Of (Lipschitz, `OuterPL`) whose averaged "
                "limit holds (`AvgLimit`: the conclusion of `adam_net_avg_limit` for Of) and every group lr 0 "
-               "(`ZeroLr`), under " + _REG + ". The limit moments are the same at every step t ≤ T. If Of is also "
-               "consistent (`Net.Consistent`: each is the limit of its use's outer average), the limit "
-               "event of a forward or transposed use at step t is, ξ-almost everywhere, t times the step-1 direction "
-               "`Net.dir` (Adam's step-1 update of the step-0 gradient entry, averaged against the step-0 input). "
+               "(`ZeroLr`), under " + _REG + ". The limit moments are the same at every step t ≤ T. If also "
+               "0 ≤ β₁ < 1 (with `Net.Reg`, `adam_net_const_history`'s `StepReg`) and Of is consistent "
+               "(`Net.Consistent`: each is the limit of its use's outer average), the limit event of a forward or "
+               "transposed use at step t is, ξ-almost everywhere, t times the step-1 direction `Net.dir` (Adam's "
+               "step-1 update of the step-0 gradient entry, averaged against the step-0 input). "
                "`AvgLimit` and consistency hold for `Ostar`; the statement is about the lr-0 net, not a bound at "
                "lr > 0."),
     terms=(),
@@ -199,7 +211,7 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
 {_NET_TAG} {{T t : ℕ}} {{Of : net.OuterFns}},
   net.Reg → net.OuterPL Of → net.ZeroLr → net.AvgLimit T Of →
     (t ≤ T → ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
-    (net.Consistent T Of →
+    (0 ≤ net.β₁ ∧ net.β₁ < 1 → net.Consistent T Of →
       ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}} {{tr : Bool}},
         net.ins a = {N}.Ins.fwd k e ∧ tr = false ∨ net.ins a = {N}.Ins.bwd k e ∧ tr = true →
         t ≤ T → ∀ᵐ ξ ∂Programs.stdPi (net.K T),
@@ -268,18 +280,19 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
              "static net gives a positive own update at every small lr scale; instance `transformer_adam_feature_"
              "learning`"),
     statement=("Probabilistic limits, positivity below a threshold η₁ that depends on T and the whole net. For a "
-               "well-formed net under " + _REG + " and t + 1 ≤ T: (matrix) for a forward use of matrix k with lr_k ≠ 0 "
-               "on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, the limit own update "
-               "`ownStar` of the scaled net is positive for every η ∈ (0, η₁); (vector) for vector parameters v_d "
-               "and regular rows r_d with `vownDir` > 0 at η = 0, `vownStar` is positive for every η ∈ (0, η₁); "
-               "(mean) with `vownDirMean` ≠ 0 at η = 0, `vownMean` is nonzero for all small η > 0. By "
-               "`adam_net_lr_continuity`. The hypotheses at η = 0 are not checked here (a Gram sum, "
+               "well-formed net under " + _REG + " and t + 1 ≤ T: (matrix, if 0 ≤ β₁ < 1) for a forward use of "
+               "matrix k with lr_k ≠ 0 on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, "
+               "the limit own update `ownStar` of the scaled net is positive for every η ∈ (0, η₁); (vector) for "
+               "vector parameters v_d and regular rows r_d with `vownDir` > 0 at η = 0, `vownStar` is positive for "
+               "every η ∈ (0, η₁); (mean) with `vownDirMean` ≠ 0 at η = 0, `vownMean` is nonzero for all small "
+               "η > 0. By `adam_net_lr_continuity`. The hypotheses at η = 0 are not checked here (a Gram sum, "
                "`adam_net_step_alignment`); not covered: η ≥ η₁, where positivity can fail at isolated η."),
     terms=(),
     lean_identity=f"""
 {_NET},
   net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T →
-    (∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e → net.mlr k ≠ 0 →
+    (0 ≤ net.β₁ ∧ net.β₁ < 1 → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e →
+      net.mlr k ≠ 0 →
       0 < ∫ ξ : Fin ({_SCALE0}.K T) → ℝ,
         {N}.Net.dir T ({_SCALE0}.Ostar T) k false e ξ ^ 2
           ∂Programs.stdPi ({_SCALE0}.K T) →

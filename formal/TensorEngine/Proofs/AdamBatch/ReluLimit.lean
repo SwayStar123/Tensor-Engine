@@ -15,7 +15,7 @@
      β₂ = 0.999, ε = 10⁻⁸) of the hypotheses of C. -/
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.AdamBatch.ReluNull
-import TensorEngine.Proofs.AdamBatch.Limit
+import TensorEngine.Proofs.AdamBatch.NetLimit
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -69,14 +69,23 @@ theorem adam_batch_relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) 
   exact ⟨fun t ht b hb => adam_pw_out_limit (e := .step (.var 0)) hc hdb trivial (eval_step_var hdact) hk ht hb,
     fun sel hsel hselB f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc hdb trivial (eval_step_var hdact) hk sel hsel hselB hf⟩
 
-/-- **`NullTop` from disjoint supports** (B2), when ℓ'_b is nonzero at the limit outputs f*_(t,b). -/
-theorem adam_batch_relu_nullTop (R : ReluDisj c)
-    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : NullTop c T := by
-  have hO := outerPL_star (e := .step (.var 0)) R.regA trivial (eval_step_var R.dact) T
+/-- **No atoms from disjoint supports** (B2): h1*_(b,r), r ≤ T, and h2*_(b,t), t ≤ T, when ℓ'_b is nonzero at the
+    limit outputs f*_(t,b). -/
+theorem adam_batch_relu_null (R : ReluDisj c)
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) {b : ℕ} (hb : b < c.B) :
+    (∀ r ≤ T, stdPi (K c.B d T)
+      {ξ | h1 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) r b = 0} = 0) ∧
+    ∀ t ≤ T, stdPi (K c.B d T)
+      {ξ | h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b = 0} = 0 := by
+  have hO := outerPL_star (e := .step (.var 0)) R.regA ⟨1, fun x => R.dact ▸ abs_heav_le x⟩ trivial (eval_step_var R.dact) (T := T)
   have H := R.pair hO.1 hO.2
   have hne' := dl_fLim_pair H hne
-  exact fun b hb => ⟨fun r hr => null_h1 R H hb hne' hr,
-    fun t ht => null_h2 H ht hb (relu_piv_all R H hne' t ht b hb).1⟩
+  exact ⟨fun r hr => null_h1 R H hb hne' hr, fun t ht => null_h2 H ht hb (relu_piv_all R H hne' t ht b hb).1⟩
+
+/-- **`NullTop` from disjoint supports** (B2). -/
+theorem adam_batch_relu_nullTop (R : ReluDisj c)
+    (hne : ∀ t < T, ∀ b < c.B, c.dl b (outStar c T (Fstar c T) (Gstar c T) t b) ≠ 0) : NullTop c T :=
+  fun _ hb => ⟨fun r hr => (adam_batch_relu_null R hne hb).1 r hr.le, (adam_batch_relu_null R hne hb).2⟩
 
 /-- **The relu batch Adam limit under disjoint input supports** (C). -/
 theorem adam_batch_relu_limit_disjoint (R : ReluDisj c)

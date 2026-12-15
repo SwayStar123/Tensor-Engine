@@ -61,7 +61,8 @@ class Uses:
 
     def owner(self, c: str) -> str:
         """The declaration a constant stands for: realized and auxiliary constants follow their parent (also when
-        realized elsewhere or under a private prefix), structure parts their structure."""
+        realized elsewhere or under a private prefix), as does any other generated (lineless) child of a project
+        declaration, wherever it was realized (a structure's parts, a matcher's `congr_eq_<i>`)."""
         if c not in self._owner:
             o = c
             m = REALIZED.search(c) or SHARED.search(c)
@@ -73,7 +74,7 @@ class Uses:
                         break
             elif "." in c and self.lines[c] == (0, 0):
                 parent = c.rsplit(".", 1)[0]
-                if self.module.get(parent) == self.module[c]:
+                if parent in self.module:
                     o = self.owner(parent)
             self._owner[c] = o
         return self._owner[c]
@@ -81,15 +82,20 @@ class Uses:
     def home(self, c: str) -> str:
         return self.module[self.owner(c)]
 
+    def shared(self, c: str) -> bool:
+        """Whether any module may hold its own copy of c: a shared auxiliary constant, or one realized for an external
+        declaration."""
+        return bool(SHARED.search(c) or REALIZED.search(c) and self.owner(c) == c and self.lines[c] == (0, 0))
+
     def uses(self, c: str) -> set[str]:
-        """The declarations c uses, looking through shared auxiliary constants."""
+        """The declarations c uses, looking through shared constants."""
         if c not in self._uses:
             self._uses[c] = set()
             out = set()
             for u in self.raw[c]:
                 if u not in self.module:
                     continue
-                out |= self.uses(u) if SHARED.search(u) else {self.owner(u)}
+                out |= self.uses(u) if self.shared(u) else {self.owner(u)}
             self._uses[c] = out
         return self._uses[c]
 
@@ -124,7 +130,7 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     """
     used = defaultdict(set)      # module -> project declarations its declarations use
     for c in uses.raw:
-        if not SHARED.search(c):
+        if not uses.shared(c):
             used[uses.home(c)] |= uses.uses(c)
     out = {m: {uses.module[u] for u in used[m]} - {m} for m in paths}
     sources = {m: p.read_text(encoding="utf-8").splitlines() for m, p in paths.items()}
@@ -319,6 +325,8 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
     for m, p in sorted(paths.items()):
         text = p.read_text(encoding="utf-8")
         keep = sorted(x for x in need[m] if not any(x in closure(y) - {y} for y in need[m]))
+        if cyclic := [x for x in keep if m in closure(x)]:
+            raise ValueError(f"{m} would import {', '.join(cyclic)}, which import it: a misattributed use")
         own = [x for x in direct[m] if x not in paths]
         retained_external = list(own)
         redundant_external = []
@@ -375,7 +383,12 @@ def main() -> None:
     def rewritable() -> set[str]:
         return {m for m, (extra, absent, _) in check(uses).items() if extra or absent} - generated
 
-    while args.write and rewritable():
+    seen = set()
+    while args.write and (todo := rewritable()):
+        state = frozenset((m, modules()[m].read_text(encoding="utf-8")) for m in todo)
+        if state in seen:
+            raise SystemExit(f"--write cycles without a fixed point on {', '.join(sorted(todo))}")
+        seen.add(state)
         check(uses, write=True)          # a rewrite can make other imports redundant: repeat to a fixed point
     unused = check(uses)
     for m, (extra, absent, redundant) in unused.items():

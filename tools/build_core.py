@@ -2,15 +2,19 @@
 (`formal/TensorEngine/Core`, and `Rules` for the certificate checker's replay), compiled to C by the core-only Lake
 package `formal/core` (no Mathlib), with the C shim, Lean's `Init` and runtime.
 
-Linux and macOS: Lean's releases ship their runtime (`libleanrt.a`) with local-exec TLS, which no shared library can
-hold, so `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
-compiler, gmp and libuv headers). Windows: the release's runtime links into a DLL as it is, with the toolchain's own
-clang and static MinGW libraries; the DLL needs only system DLLs (`icu.dll`: Windows 10 1903 or later).
+Lean's releases ship their static runtime (`libleanrt.a`) with local-exec TLS, which no shared library can hold. Linux
+and macOS: `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
+compiler, gmp and libuv headers). Windows: the linker accepts the static runtime, whose thread-locals then read and
+write the first loaded DLL's TLS block (TLS index 0) and corrupt the process heap; the core links instead to the
+toolchain's `libInit_shared.dll` (that variant, built), copied beside it. Both need only system DLLs (`icu.dll`:
+Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
-toolchain's clang.exe under Wine: the Windows path, checked off Windows."""
+toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either stamps the library with the digest of
+the quadrature ops' sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -23,14 +27,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
+QUAD_API = "TensorEngine.Core.NestApi"     # the quadrature ops, whose replies `tensor_engine/quad_table.json` holds
 ROOT_MODULE = "TensorEngine.Core.Api"     # the entry point (`te_core_call`); the core is its import closure
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
 CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
 MIMALLOC = "v3.4.4"     # the tag Lean's CMakeLists.txt fetches at the pinned toolchain
-WINDOWS_LIBS = ["-Wl,--start-group", "-lInit", "-lleanrt", "-Wl,--end-group", "-static", "-lc++", "-lc++abi",
-                "-lunwind", "-lgmp", "-luv", "-lws2_32", "-liphlpapi", "-luserenv", "-lpsapi", "-ldbghelp", "-lbcrypt",
-                "-licu", "-ladvapi32", "-lshell32", "-lole32", "-luser32", "-lkernel32", "-Wl,--gc-sections", "-s"]
+WINDOWS_RUNTIME = "libInit_shared.dll"      # `Init`, `Std` and the runtime, from the toolchain
 
 
 def library_name(platform: str = sys.platform) -> str:
@@ -44,12 +47,16 @@ def _run(*args: str | Path, cwd: Path = PACKAGE) -> str:
     return done.stdout.strip()
 
 
-def _imports(module: str) -> list[str]:
-    source = (FORMAL / (module.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
+def _disk(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def _imports(module: str, read: Callable[[str], str]) -> list[str]:
+    source = read("formal/" + module.replace(".", "/") + ".lean")
     return re.findall(r"^import\s+(\S+)", source, re.M)
 
 
-def modules() -> list[str]:
+def modules(read: Callable[[str], str] = _disk) -> list[str]:
     """The core's modules, in dependency order: the import closure of `ROOT_MODULE`, which must stay inside this
     package's `TensorEngine` sources and Lean core (`Init`, `Std`): the core builds without Mathlib."""
     order, seen = [], set()
@@ -58,7 +65,7 @@ def modules() -> list[str]:
         if module in seen:
             return
         seen.add(module)
-        for imported in _imports(module):
+        for imported in _imports(module, read):
             root = imported.split(".")[0]
             if root in ("Init", "Std"):
                 continue
@@ -68,6 +75,14 @@ def modules() -> list[str]:
         order.append(module)
     visit(ROOT_MODULE)
     return order
+
+
+def inputs(read: Callable[[str], str] = _disk) -> set[str]:
+    """The repository paths the library is built from (`read` gives a path's text): its Lean modules, the C shim, the
+    toolchain pin, the Lake package (`formal/core/`, a prefix) and this script."""
+    return {"formal/" + module.replace(".", "/") + ".lean" for module in modules(read)} | {
+        SHIM.relative_to(ROOT).as_posix(), "formal/lean-toolchain", PACKAGE.relative_to(ROOT).as_posix() + "/",
+        Path(__file__).relative_to(ROOT).as_posix()}
 
 
 def _check_toolchain() -> None:
@@ -146,11 +161,28 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
             _run(*compile_, *exported, paths[0], "-o", paths[1])
             built.append(obj)
         if platform == "win32":
-            lib = [f"-L{spell(prefix / 'lib')}", f"-L{spell(prefix / 'lib' / 'lean')}"]
-            _run(*clang, "-shared", "-fuse-ld=lld", "-o", spell(target), *map(spell, built), *lib, *WINDOWS_LIBS)
+            shutil.copy2(prefix / "bin" / WINDOWS_RUNTIME, out)
+            _run(*clang, "-shared", "-fuse-ld=lld", "-o", spell(target), *map(spell, built),
+                 f"-L{spell(prefix / 'lib')}", spell(out / WINDOWS_RUNTIME), "-Wl,--gc-sections", "-s")
         else:
             _run(os.environ.get("CXX", "c++"), "-shared", "-o", target, *built, *_unix_link(prefix))
+    library = hashlib.sha256(target.read_bytes()).hexdigest()
+    (out / "quad_table.stamp").write_text(f"{library} {sources_digest()}\n")
     return target
+
+
+def sources_digest(formal: Path = FORMAL) -> str:
+    """SHA-256 of the toolchain pin and the quadrature ops' Lean sources (`QUAD_API`'s import closure; the dispatch in
+    `Api.lean` and the C shim pass its reply through unchanged)."""
+    seen: dict[str, str] = {}
+    todo = [QUAD_API]
+    while todo:
+        module = todo.pop()
+        if module not in seen:
+            seen[module] = (formal / Path(*module.split("."))).with_suffix(".lean").read_text()
+            todo += re.findall(r"^import (TensorEngine\.\S+)", seen[module], re.M)
+    parts = [(formal / "lean-toolchain").read_text()] + [f"{m}\n{seen[m]}" for m in sorted(seen)]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
 if __name__ == "__main__":

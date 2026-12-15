@@ -6,6 +6,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def hi_fin_0 : Chunk2 where
   rect := ⟨0, 4194304, -8388608, -4194304⟩

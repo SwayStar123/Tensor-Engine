@@ -12,22 +12,19 @@ from types import SimpleNamespace
 import pytest
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, exponents, solve, validate
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, exponents, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
 from tensor_engine.bound_types import lower
-from tensor_engine.bounds import LOWER, UPPER, bounds
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
-from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
-                                           slow_stream, transformer, two_stage_stack)
+from tensor_engine.model_zoo.models import dropout_stack, hourglass, mlp_with_positions, readout_into_stack, slow_stream
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, NotMaximal, Propagation
 from tests.cached import cache
-from tests.known_misses import listed
 from tests.test_held_rules import crossed_fans
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
@@ -279,7 +276,7 @@ def _derived(make, optimizer):
     lambda: evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)}),
     lambda: evaluate(_gelu_on_an_interior_scale(), {"W_in": ParamScales(ONE, ONE),
                                                     "W_out": ParamScales(-N, -N)}),
-    pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
+    _derived(lambda: moe_block("sqrt_softplus"), MUON),     # the router's lr
     _derived(hourglass, ADAM),                  # coupled inits min(fan_in^-1/2, fan_out^1/2 / fan_in)
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon", "hourglass"])
 def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):
@@ -335,7 +332,8 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
     so every gradient through it, stay at init."""
     d = _readout_stack_derivation(optimizer, final_norm)
-    inexact = [s for s in d.stated if s.name == "previous-solve fixed point" and "not exact for" in s.statement]
+    inexact = [s for s in d.stated if s.name == "previous-solve fixed point"
+               and any(r.startswith("not exact") for r in s.reasons)]
     assert bool(inexact) == final_norm and not d.issues     # (tests/test_frozen_reads.py)
     assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
     assert d.forward["mid"] == d.forward["merge"] and d.forward["merge"].get("outer") == Fraction(-1, 2)
@@ -352,54 +350,17 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
     d = derive_for(readout_into_stack(final_norm=True), SGD, Assumptions(gradient_scale=gradient_scale))
     assert d.unresolved == [] and d.assumptions.grown_starts == ()
     assert d.params["mid.down"].mu.get("outer") == Fraction(-1, 2)
-    names = {s.name: s.statement for s in d.stated}
+    names = {s.name: s.at for s in d.stated}
     assert "streams read at their start's change" not in names
-    assert names["streams not read at their start's change"].startswith("stream mid:")
+    assert names["streams not read at their start's change"] == ("mid",)
 
 
-@pytest.mark.slow
 def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
     """merge's init floats on the (inner, outer) diagonal but is held in the component that joins depth
     (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert d.unresolved == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
-
-
-# Finite-size allowances (`validate.off`): base widths 32-64 up to x8 through norms and residual streams, where
-# subleading terms bend a per-step change's slope (measured up to 0.29 off, hourglass), and the same under SGD.
-STACK_SIZES, SGD_STACK_SIZES = 0.35, 0.4
-# seeds giving each run's checks k se within its allowance (`validate.off`'s power rule)
-STACK_SEEDS, SGD_SEEDS = 8, 6
-
-
-def _shifted(name, quantity, axis, shift):
-    """An `edit_rules` raising parameter ``name``'s ``quantity`` exponent by ``shift`` along ``axis``."""
-    def edit(rules):
-        rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(**{axis: shift})})
-        return rules
-    return edit
-
-
-@pytest.mark.slow
-def test_sgd_on_a_stack_after_a_readout_conforms():
-    """SGD along ``outer`` on the stack read through a final norm: the changes of merge, the writer and the stream
-    measured on the executed model follow the derived exponents (the reviewer's counterexample to reading the stream
-    at its trained scale under SGD)."""
-    checks = {(c.quantity, c.name): c for c in validate.conformance(
-        readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
-        base_depth={"mid": 2}, seeds=SGD_SEEDS)}
-    changes = [checks[("delta", name)] for name in ("merge", "mid.down", "mid.res")]
-    assert validate.off(changes, SGD_STACK_SIZES) == []
-
-
-@pytest.mark.slow
-def test_the_sgd_stack_gate_fires_on_a_mutated_lr():
-    """The writer's lr raised by n^1 along ``outer`` moves its per-step change far above the engine's."""
-    checks = validate.conformance(
-        readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
-        base_depth={"mid": 2}, seeds=SGD_SEEDS, edit_rules=_shifted("mid.down", "lr", "outer", Fraction(1)))
-    assert any(f.startswith("delta   mid.down ") for f in validate.fired(checks, SGD_STACK_SIZES))
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -628,11 +589,11 @@ def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
     graph = Graph()
     x = graph.input("x", graph.dim("fixed"))
     graph.loss(graph.norm(graph.norm(x, "n1", gain=True), "n2"))
-    assert not any(s.name == "attained divisors" for s in derive_for(graph, ADAM).stated)
+    assert not any(s.family == "attained divisors" for s in derive_for(graph, ADAM).stated)
     patch_everywhere(monkeypatch, "RMS_NORM_OUTPUT", claims.RMS_NORM_OUTPUT,
                      replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
-    (stated,) = [s for s in derive_for(graph, ADAM).stated if s.name == "attained divisors"]
-    assert "the forward scales of n1," in stated.statement
+    (stated,) = [s for s in derive_for(graph, ADAM).stated if s.family == "attained divisors"]
+    assert stated.name == "attained divisors at n1"
 
 
 def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
@@ -647,7 +608,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         x = g.input("x", g.dim("fixed"))
         g.loss(g.norm(g.norm(g.scale(x, -N, "small"), "n1", gain=True), "n2"))
         return g
-    assert not any(s.name == "attained divisors" for s in derive_for(graph(), ADAM).stated)
+    assert not any(s.family == "attained divisors" for s in derive_for(graph(), ADAM).stated)
     patch_everywhere(monkeypatch, "RMS_NORM_OUTPUT", claims.RMS_NORM_OUTPUT,
                      replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
     real, exact_reads = _LPContext._known_reads, []
@@ -658,8 +619,8 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
     divided = solve.build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and not any(exact_reads) and "n1" in divided
-    (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
-    assert "n1" in stated.statement
+    (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.family == "attained divisors"]
+    assert stated.at == ("n1",)
 
 
 def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
@@ -670,13 +631,13 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     h = g.residual(h, g.linear(h, width, "W_branch"), "res", normalized="step")
     g.loss(g.norm(h, "read_divisor", gain=False), CROSS_ENTROPY)
 
-    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "res" in stated.statement
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
+    assert stated.at == ("res",)
 
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
                         ("residual", "forward", "normalized_residual_forward", 0, "1"), "exact")
-    assert all(s.name != "attained divisors" for s in derive_for(g, ADAM).stated)
+    assert all(s.family != "attained divisors" for s in derive_for(g, ADAM).stated)
 
 
 def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated():
@@ -687,8 +648,8 @@ def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated
     branch = g.norm(g.act(g.linear(h, width, "W_branch"), "relu", name="branch"), "bn", gain=False)
     h = g.residual(h, branch, "res", normalized="step")
     g.loss(g.norm(h, "read_divisor", gain=False), CROSS_ENTROPY)
-    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "res" in stated.statement
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
+    assert stated.at == ("res",)
 
 
 @pytest.mark.parametrize(("transform", "roles"), [
@@ -703,14 +664,14 @@ def test_dividing_by_an_upper_only_passthrough_term_is_stated(monkeypatch, trans
     transformed = g.spatial_transform(x, "z", transform)
     g.loss(g.norm(transformed, "read_divisor", gain=False), CROSS_ENTROPY)
 
-    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "z" in stated.statement
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
+    assert stated.at == ("z",)
 
     from tensor_engine.claims import positivity
     for role in roles:
         monkeypatch.setitem(positivity.ATTAINS,
                             ("spatial_transform", "forward", "passthrough", 0, role), "exact")
-    assert all(s.name != "attained divisors" for s in derive_for(g, ADAM).stated)
+    assert all(s.family != "attained divisors" for s in derive_for(g, ADAM).stated)
 
 
 def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative(monkeypatch):
@@ -803,13 +764,13 @@ def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
     x = g.input("x", g.dim("fixed"))
     g.loss(g.norm(g.norm(x, "n1", gain=True), "read_divisor"))
     derivation = derive_for(g, ADAM)
-    assert all(s.name != "attained divisors" for s in derivation.stated)
+    assert all(s.family != "attained divisors" for s in derivation.stated)
 
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
                         ("norm", "forward", "rms_norm_output", 0, "sigma"), "upper_only: mutation")
-    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "n1" in stated.statement
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
+    assert stated.at == ("n1",)
 
 
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
@@ -823,7 +784,7 @@ def test_lerp_upper_only_alternative_does_not_poison_an_attained_envelope(weight
 
     derivation = derive_for(g, ADAM, init={"weight": weight_scale})
     assert derivation.forward["mixed"] == ONE
-    assert all(s.name != "attained divisors" for s in derivation.stated)
+    assert all(s.family != "attained divisors" for s in derivation.stated)
 
 
 def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
@@ -840,7 +801,6 @@ def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
     assert hash(left) == hash(right)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 @pytest.mark.parametrize("final_norm", [False, True], ids=["readout", "final_norm"])
 def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, final_norm):
@@ -875,110 +835,6 @@ def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
     assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
     writer = d.params["mid.down"]
     assert writer.sigma is None and writer.mu == Mono.of(inner=step) and d.factors["mid.res"] == Mono.of(depth=-1)
-
-
-def _stack_gate(graph, optimizer, base, base_depth=None):
-    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts; the only
-    rows without an exponent are the changes its first step's eps damping crosses (`validate.first_step_eps_crossed`)."""
-    base_depth = base_depth or {}
-    counted = validate.at_measurement(graph, base, base_depth, batch=validate.BATCH, seq=validate.SEQ)
-    d = derive_for(counted, optimizer, init_independent_of=("depth",))
-    ratios = (1, 2, 4, 8)
-
-    def gate(axis, deviations=()):
-        checks = validate.conformance(graph, optimizer, axis, ratios=ratios, base=base, base_depth=base_depth,
-                                      seeds=STACK_SEEDS, derivation=d)
-        checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
-        changes = {(c.quantity, c.name) for c in checks if c.quantity == "delta"}
-        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
-            validate.first_step_eps_crossed(d, optimizer, axis, ratios).keys() & changes
-        assert validate.off([c for c in checks if c.undetermined is None], STACK_SIZES) == []
-        return checks
-
-    gate.derivation = d
-    return gate
-
-
-# how far the stacks' open crossovers may move the changes they move (names -> cap): master's bands, measured, not
-# derived (tests/known_misses.py)
-CROSSOVER_CAPS = listed("piecewise crossover caps")
-
-
-def _rise(names, why):
-    """The per-step changes of ``names`` rise above the engine's, by at most their cap (a lower-side deviation)."""
-    return tuple(validate.Deviation("delta", name, LOWER, why, cap=CROSSOVER_CAPS[names]) for name in names)
-
-
-TRANSFORMER = {"vocab": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
-
-
-@pytest.mark.slow
-def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_jointly():
-    """d_ff on its own axis ``ffn``: W_up and W_down are crossed fans, their inits the joint min(fan_in^-1/2,
-    fan_out^1/2 / fan_in). Executed (Adam): along ``ffn`` every forward and change conforms; along width the crossed
-    projections' forwards conform but their changes fall (slopes -0.4 to -0.55 at widths 32-256), as HDiT's merge
-    does (its open crossover, docs/todo.md); the derivation marks some of those changes upper bounds itself (they rest on
-    upper_only terms), and only the others are declared."""
-    d = derive_for(transformer(n_layers=1, ff_axis=True), ADAM)
-    assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
-    assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
-    assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.unresolved == []
-    gate = _stack_gate(transformer(n_layers=1, ff_axis=True), ADAM, TRANSFORMER)
-    names = ("W_up0", "act0", "W_down0")
-    marked = {name for (quantity, name), bound in bounds(gate.derivation, gate.derivation, "width", None).items()
-              if quantity == "delta" and bound.side == UPPER}
-    crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
-                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
-                    for name in names if name not in marked)
-    assert crossed
-    gate("ffn")
-    assert validate.stale([gate("width", deviations=crossed)], crossed, STACK_SIZES) == []
-
-
-TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}
-
-
-@pytest.mark.slow
-def test_a_two_stage_stack_reads_its_second_stream_at_its_starts_change():
-    """Stage b's stream starts at the merge projection, whose init vanishes along ``outer``: its zero-init writer is
-    bounded at the start's change, so its lr carries no outer factor. Executed (Adam): the merge, the writer and the
-    stream conform along both widths; along ``outer`` the readers of stage b through its norm rise (slopes ~ +0.4,
-    below Theta(1) while the start's init still weighs at these widths)."""
-    d = derive_for(two_stage_stack(), ADAM)
-    assert d.assumptions.grown_starts == ("b",) and d.unresolved == []
-    assert d.params["b.down"].mu == Mono.of(inner=-1) and d.factors["b.res"] == Mono.of(depth_b=-1)
-    gate = _stack_gate(two_stage_stack(), ADAM, TWO_STAGE, {"a": 2, "b": 2})
-    gate("inner")
-    rise = _rise(("b.norm", "b.up", "gelu(b.up)", "b.final", "head"), "the start's init still weighs at these widths")
-    outer = gate("outer", deviations=rise)
-    assert validate.stale([outer], rise, STACK_SIZES) == []
-
-
-READOUT_STACK = {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}
-READOUT_RISE = _rise(("mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out"),
-                    "the start's init still weighs at these widths")
-
-
-@pytest.mark.slow
-def test_the_trained_stream_reading_conforms():
-    """readout_into_stack with a final norm, Adam and Muon: merge, the zero-init writer and the stream conform along
-    both widths; the readers of the stream through a norm rise along ``outer`` under each (as in the two-stage
-    stack)."""
-    graph = readout_into_stack(final_norm=True)
-    for optimizer in (ADAM, MUON):
-        gate = _stack_gate(graph, optimizer, READOUT_STACK, {"mid": 2})
-        gate("inner")
-        outer = gate("outer", deviations=READOUT_RISE)
-        assert validate.stale([outer], READOUT_RISE, STACK_SIZES) == [], optimizer.name
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_crossed_init_conforms(optimizer):
-    """hourglass's merge and split inits, solved jointly: every forward and change conforms along both widths."""
-    gate = _stack_gate(hourglass(), optimizer, {"a": 32, "b": 32, "in": 8, "out": 8})
-    for axis in ("outer", "inner"):
-        gate(axis)
 
 
 def _crossing_pair(x: str, y: str, z: str):

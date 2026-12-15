@@ -41,9 +41,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     obtain ⟨m, hm, hU⟩ := forward_linear_init_sound hr op hk _ _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _ hs2 hx
       hkk hn h0 hid
     exact fin m hm hU
-  | linearCoherent hk hf hcoh hs2 hkk hn h0 K hid =>
+  | linearCoherent hk hf hcoh hwhole hs2 hkk hn h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_linear_coherent_sound hr op hk _ _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _ hs2 hx
+    obtain ⟨m, hm, hU⟩ := forward_linear_coherent_sound hr op hk _ _ _ _ _ _ ctx hf hcoh hwhole {} ts eff hrun _ _ _ _ _
+      hs2 hx
       hkk hn h0 K hid
     exact fin m hm hU
   | linearZeroAligned hk hst hrank hf hG hkk hn h0 K hid =>
@@ -79,30 +80,6 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
     obtain ⟨m, hm, hU⟩ := forward_mul_sound hr op hk _ _ _ _ ctx {} ts eff hrun _ _ _ hx hy h0 hid
     exact fin m hm hU
-  | actRelu hk hf h0 K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_relu_sound op hk hf _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
-    exact fin m hm hU
-  | actBounded hk hf h0 K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_bounded_sound op hk hf _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
-    exact fin m hm hU
-  | actConst hk hf K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_const_sound op hk hf _ _ _ ctx {} ts eff hrun _ K hid
-    exact fin m hm hU
-  | actAffine hk hf h0 K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_affine_sound hr op hk hf _ _ _ ctx {} ts eff hrun hreq _ _ hx h0 K hid
-    exact fin m hm hU
-  | actAbs hk hf h0 K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_abs_sound op hk hf _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
-    exact fin m hm hU
-  | actRange hk hf h0 K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_range_sound hr op hk hf _ _ _ ctx {} ts eff hrun hreq _ _ hx h0 K hid
-    exact fin m hm hU
   | normRms hk hfb hl hg h0 K hid =>
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_norm_rms_sound op hk hfb hl _ _ _ _ _ ctx {} ts eff hrun _ _ hg h0 K hid
@@ -126,10 +103,6 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
   | rope hk h0 hid =>
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_rope_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx h0 hid
-    exact fin m hm hU
-  | stream hk hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_stream_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx hid
     exact fin m hm hU
   | residual hk hn hu hf hd hkk hL h0 hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
@@ -174,10 +147,6 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
   | lerp hk hw h0 K hid =>
     cases hes with | cons ha hes => cases hes with | cons hb _ =>
     obtain ⟨m, hm, hU⟩ := forward_lerp_sound hr op hk _ _ _ _ _ _ ctx {} ts eff hrun _ _ _ _ ha hb hw h0 K hid
-    exact fin m hm hU
-  | actPass hk hf h0 K hid =>
-    cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_act_pass_sound op hk hf _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
     exact fin m hm hU
   | normL2NoGain hk hfb hl ho hn K hid =>
     cases hes with | cons hx _ =>

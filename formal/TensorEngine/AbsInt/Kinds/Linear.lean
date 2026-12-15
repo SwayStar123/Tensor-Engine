@@ -50,7 +50,7 @@ theorem integrable_sq_linear_row {μ : Measure Ω} {m n : ℕ} (k : ℝ) {W : Ω
     (hind : IndepFun (fun ω l => W ω i l) (fun ω l => x ω l) μ) :
     Integrable (fun ω => Ops.linear k (W ω) (x ω) i ^ 2) μ := by
   let _ : MeasureSpace Ω := ⟨μ⟩
-  have hpair := indepFun_pair_products (fun l ω => W ω i l) (fun l ω => x ω l) hind
+  have hpair := fun l l' => Gram.indepFun_pair (W := fun l ω => W ω i l) (x := fun l ω => x ω l) hind l l'
   have hsum : Integrable (fun ω => ∑ l : Fin n, ∑ l' : Fin n, (W ω i l * W ω i l') * (x ω l * x ω l')) μ :=
     integrable_finsetSum _ fun l _ => integrable_finsetSum _ fun l' _ =>
       (hpair l l').integrable_mul ((hW l).integrable_mul (hW l')) ((hx l).integrable_mul (hx l'))

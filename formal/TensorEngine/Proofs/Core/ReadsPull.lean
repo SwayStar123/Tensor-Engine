@@ -1,4 +1,5 @@
 /- The per-op transfer's soundness (`Proofs/Core/Reads.lean` gives the model and the meaning of a read). -/
+import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.Core.ReadsJoin
 
 namespace TensorEngine.Core.Reads
@@ -100,26 +101,6 @@ theorem proven_has_certain (C : Cmp Id) (least : Option CExpr) {r : Flat} {n : N
       simp only [hc, ite_true, Flat.Certain, hm]
       exact ⟨by omega, by simpa using run_not_missing r.missing 0⟩
     next => contradiction
-
-/-- Clearing the existential certainty flag preserves coverage; the box and both
-    position bounds are unchanged. -/
-private theorem Flat.Covers.clearAnyRead {r : Flat} {dims : List String} {n : Nat}
-    {E : Set Entry} (h : r.Covers dims n E) :
-    ({r with anyRead := false} : Flat).Covers dims n E := by
-  refine ⟨h.1, h.2.1, ?_⟩
-  simp
-
-/-- The final certification check can only discard a lower guarantee. -/
-theorem proven_covers (C : Cmp Id) (least : Option CExpr) {r : Flat}
-    {dims : List String} {n : Nat} {E : Set Entry} (h : r.Covers dims n E) :
-    (proven C r least).Covers dims n E := by
-  unfold proven
-  split
-  · simp only [bind, pure]
-    split
-    · exact h
-    · exact Flat.Covers.clearAnyRead h
-  · exact h
 
 /-- Coverage of a set of positions for a fixed choice of output features.
 The caller uses this only when the flat's feature box is relevant. -/
@@ -402,7 +383,7 @@ theorem tabled_positions {supports : List (List Int)} {out : Flat} {n : Nat}
     have he : j = (j.toNat : Int) := by omega
     exact ⟨he, p, hout.lower _ hc, (hR p hc.1 j.toNat).mpr (he ▸ hmem)⟩
   have ht : tabled supports out =
-      if cols.isEmpty then NONE else ⟨some cert, some cols, out.anyRead && !cert.isEmpty, [], []⟩ := by
+      if cols.isEmpty then NONE else ⟨some cert, some cols, out.anyRead && !cert.isEmpty, [], [], true⟩ := by
     cases hm : out.must <;> simp only [tabled, cert, hm] <;> rfl
   rw [ht]
   split
@@ -495,7 +476,7 @@ private theorem lagged_ready_bounds (C : Cmp Id) (extent : Span) (lag : Nat)
               simpa only [keep, h0, ite_false] using hl
             have hh := hCmp _ hc
             omega
-      let written (b : Bool) : Flat := ⟨some kept, may, b, [], []⟩
+      let written (b : Bool) : Flat := ⟨some kept, may, b, [], [], true⟩
       change let l := if may == some [] then NONE else
           if r.anyRead && r.may.isSome && (r.may.getD []).all ((lag : Int) ≤ ·)
           then written true else written (exists_ C kept extent)
@@ -562,90 +543,6 @@ theorem lagged_ready (C : Cmp Id) (extent : Span) (lag : Nat)
   obtain ⟨hupper, hlower, hsome⟩ := lagged_ready_bounds C extent lag hr hu hCmp
   exact ⟨fun q hq => hupper q hq.1 hq.2, hlower, hsome⟩
 
-private theorem pullSet_sUnion_cons (D : Dep) (E : Set Entry) (Es : List (Set Entry)) :
-    pullSet D {e | ∃ B ∈ E :: Es, e ∈ B} = pullSet D E ∪ pullSet D {e | ∃ B ∈ Es, e ∈ B} := by
-  ext e
-  constructor
-  · rintro ⟨o, ⟨B, hB, ho⟩, hd⟩
-    rcases List.mem_cons.mp hB with rfl | hB
-    · exact Or.inl ⟨o, ho, hd⟩
-    · exact Or.inr ⟨o, ⟨B, hB, ho⟩, hd⟩
-  · rintro (⟨o, ho, hd⟩ | ⟨o, ⟨B, hB, ho⟩, hd⟩)
-    · exact ⟨o, ⟨E, List.mem_cons_self, ho⟩, hd⟩
-    · exact ⟨o, ⟨B, List.mem_cons_of_mem _ hB, ho⟩, hd⟩
-
-private theorem covers_none_pull {dims : List String} {n : Nat} :
-    (Reads.ofFlat NONE).Covers dims n ∅ := by
-  change NONE.Covers dims n ∅
-  refine ⟨?_, ?_, ?_⟩
-  · simp [Flat.Upper]
-  · simp [Flat.Certain, NONE]
-  · simp [NONE]
-
-private theorem pullSet_sUnion_nil (D : Dep) :
-    pullSet D {e | ∃ B ∈ ([] : List (Set Entry)), e ∈ B} = ∅ := by
-  ext e
-  simp [pullSet]
-
-private theorem foldJoin_pull_covers {dims : List String} {n : Nat} {D : Dep}
-    {fs : List Flat} {Es : List (Set Entry)}
-    (hh : List.Forall₂ (fun f E => (Reads.ofFlat f).Covers dims n (pullSet D E)) fs Es)
-    {r : Reads} {A : Set Entry} (ha : r.Covers dims n A) :
-    (fs.foldl (fun acc f => join acc (Reads.ofFlat f)) r).Covers dims n
-      (A ∪ pullSet D {e | ∃ B ∈ Es, e ∈ B}) := by
-  induction hh generalizing r A with
-  | nil => rw [pullSet_sUnion_nil, Set.union_empty, List.foldl_nil]; exact ha
-  | cons hf _ ih =>
-    rw [List.foldl_cons, pullSet_sUnion_cons, ← Set.union_assoc]
-    exact ih (join_sound ha hf)
-
-private theorem joinBlocks_pull_covers {dims : List String} {n : Nat} {D : Dep}
-    {fs : List Flat} {Es : List (Set Entry)}
-    (hh : List.Forall₂ (fun f E => (Reads.ofFlat f).Covers dims n (pullSet D E)) fs Es) :
-    (match fs with
-    | [] => Reads.ofFlat NONE
-    | r :: rs => rs.foldl (fun acc f => join acc (Reads.ofFlat f)) (Reads.ofFlat r)).Covers
-      dims n (pullSet D {e | ∃ B ∈ Es, e ∈ B}) := by
-  cases hh with
-  | nil => rw [pullSet_sUnion_nil]; exact covers_none_pull
-  | cons hf hs =>
-    rw [pullSet_sUnion_cons]
-    exact foldJoin_pull_covers hs hf
-
-private theorem forall₂_map_left {α β γ : Type} {P : α → β → Prop} {Q : γ → β → Prop}
-    (f : α → γ) (imp : ∀ a b, P a b → Q (f a) b) {as : List α} {bs : List β}
-    (h : List.Forall₂ P as bs) : List.Forall₂ Q (as.map f) bs := by
-  induction h with
-  | nil => exact List.Forall₂.nil
-  | cons hab _ ih => exact List.Forall₂.cons (imp _ _ hab) ih
-
-/-- Block assembly preserves the union of the reads of the independently
-    transferred blocks. -/
-theorem pullAt_sound_of_flat {ev : Bool} {fl : Floors} {ins : List Input}
-    {outSpan : Span} {yDims : List String} {out : Reads} {nOut : Nat} {Eout : Set Entry}
-    (hE : out.Covers yDims nOut Eout) (j : Nat) (hj : j < ins.length)
-    {dims : List String} {n : Nat} {D : Dep}
-    (hflat : ∀ f E, f.Covers yDims nOut E →
-      (Reads.ofFlat ((pullFlat (floorCmp ev fl) ins outSpan yDims f).getD j NONE)).Covers
-        dims n (pullSet D E)) :
-    ((pullAt ev fl ins outSpan yDims out)[j]'(by rw [pullAt_length]; exact hj)).Covers
-      dims n (pullSet D Eout) := by
-  by_cases h0 : out.blocks = []
-  · have hf := hflat out.toFlat Eout (by simpa [Reads.Covers, h0] using hE)
-    have hlen : j < (pullFlat (floorCmp ev fl) ins outSpan yDims out.toFlat).length := by
-      rwa [pullFlat_length]
-    simpa [pullAt, pull, h0, pure, bind, Id.run, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem hlen] using hf
-  · simp only [Reads.Covers, h0, ite_false] at hE
-    obtain ⟨Es, he, hs⟩ := hE.2.2
-    have hh : List.Forall₂ (fun f E => (Reads.ofFlat f).Covers dims n (pullSet D E))
-        (out.blocks.map (fun f => (pullFlat (floorCmp ev fl) ins outSpan yDims f).getD j NONE)) Es := by
-      exact forall₂_map_left _ hflat hs
-    have hemp : out.blocks.isEmpty = false := by simpa [List.isEmpty_iff] using h0
-    rw [he]
-    simp only [pullAt, pull, hemp, Bool.false_eq_true, ite_false, id_mapM_eq_map, pure, bind,
-      Id.run, List.getElem_map, List.getElem_range, List.map_map, Function.comp_def]
-    exact joinBlocks_pull_covers hh
 /-- For whole-output concat reads, the only missing input positions are
     obtained by subtracting a possible offset from a missing output position.
     Existence for the cofinite lower bound is handled by `proven`. -/
@@ -775,7 +672,7 @@ private theorem covers_position_record {n : Nat} {ks : List Int} {flag : Bool} {
     (hu : ∀ q ∈ ps, q < n ∧ ∃ k ∈ ks, anchor n k = some q)
     (hl : ∀ q < n, ∀ k ∈ ks, anchor n k = some q → flag → q ∈ ps)
     (he : flag → ps.Nonempty) :
-    PosCovers ⟨some (if flag then ks else []), some ks, flag, [], []⟩ n ps := by
+    PosCovers ⟨some (if flag then ks else []), some ks, flag, [], [], true⟩ n ps := by
   refine ⟨?_, ?_, fun h _ => he h⟩
   · intro q hq
     refine ⟨(hu q hq).1, ?_⟩
@@ -814,7 +711,7 @@ theorem positions_pick (C : Cmp Id) (extent outExtent : Span) (parts : List Span
     exact hp p hmem ▸ hmem
   have hnorm : norm [k] = [k] := by simp [norm, List.eraseDups_cons]
   have hwrite : positions C mp out extent outExtent parts alone =
-      (⟨some (if out.anyRead then [k] else []), some [k], out.anyRead, [], []⟩ : Flat) := by
+      (⟨some (if out.anyRead then [k] else []), some [k], out.anyRead, [], [], true⟩ : Flat) := by
     have hi : ((.pick k : Rel) == .identity) = false := rfl
     have hc : ((.pick k : Rel) == .pfx) = false := rfl
     cases hflag : out.anyRead <;>
@@ -945,44 +842,6 @@ theorem proven_positions (C : Cmp Id) (least : Option CExpr) {r : Flat} {n : Nat
     simp only [proven, hm, pure]
     exact ⟨hu, hl, he (by simp [hm])⟩
 
-private theorem pullSet_empty {D : Dep} : pullSet D ∅ = ∅ := by
-  ext e
-  simp [pullSet]
-
-private theorem flat_void_empty {r : Flat} {dims : List String} {n : Nat}
-    {E : Set Entry} (hr : r.Upper dims n E) (hv : r.void = true) : E = ∅ := by
-  apply Set.eq_empty_iff_forall_notMem.mpr
-  intro e he
-  obtain ⟨hp, hb⟩ := hr e he
-  simp only [Flat.void, Flat.unread, Bool.or_eq_true, List.any_eq_true] at hv
-  rcases hv with (hm | ⟨dp, hd, hempty⟩) | ⟨dp, hd, hnone⟩
-  · have hm' : r.may = some [] := beq_iff_eq.mp hm
-    obtain ⟨k, hk, _⟩ := hp.2 [] hm'
-    simp at hk
-  · obtain ⟨p, hp, _⟩ := (hb.2 dp hd).1
-    rw [List.isEmpty_iff.mp hempty] at hp
-    simp at hp
-  · obtain ⟨hh, hlo, hhi⟩ := hb.2 dp hd
-    obtain ⟨⟨a, b⟩, hab, ha, hb⟩ := hh
-    have hc := List.all_eq_true.mp hnone (a, b) hab
-    have : a < b ∧ a < 1 ∧ 0 < b :=
-      ⟨lt_of_le_of_lt ha hb, lt_of_le_of_lt ha hhi, lt_of_le_of_lt hlo hb⟩
-    simp [this.1, this.2.1, this.2.2] at hc
-
-/-- The guarded void branch is sound for every input, regardless of its map. -/
-theorem pullFlat_void {C : Cmp Id} {ins : List Input} {outSpan : Span} {yDims : List String}
-    {out : Flat} {E : Set Entry} {nOut : Nat} (hE : out.Upper yDims nOut E)
-    (hn : out.repeats = false) (hv : out.void = true) {j : Nat} (hj : j < ins.length)
-    {dims : List String} {n : Nat} {D : Dep} :
-    (Reads.ofFlat ((pullFlat C ins outSpan yDims out).getD j NONE)).Covers dims n (pullSet D E) := by
-  have he := flat_void_empty hE hv
-  rw [he, pullSet_empty]
-  have hp : Id.run (pullFlat C ins outSpan yDims out) = ins.map fun _ => NONE := by
-    simp only [pullFlat, hn, Bool.false_eq_true, ite_false, hv, ite_true, pure, Id.run]
-  change (Reads.ofFlat ((Id.run (pullFlat C ins outSpan yDims out)).getD j NONE)).Covers dims n ∅
-  rw [hp, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
-  exact covers_none_pull
-
 private theorem span_cmp {ev : Bool} {fl : Floors} {sh : Shape} {s : Span} {n : Nat}
     (hF : AtLeast fl sh.ρ) (hs : sh.Has s n) (hp : s.Plain) {c : Int}
     (hc : (floorCmp ev fl).atLeast s.bound c = true) : c ≤ (n : Int) := by
@@ -1013,33 +872,6 @@ private theorem span_exact {sh : Shape} {s : Span} {n : Nat} {v : Int}
       exact (sh.agrees _ _ hval).symm.trans hn.symm
     · simp [Span.exact, hf] at hv
 
-/-- The conservative repeated-key branch records only the entry domain. -/
-theorem pullFlat_repeats {C : Cmp Id} {ins : List Input} {outSpan : Span} {yDims : List String}
-    {out : Flat} (hr : out.repeats = true) {j : Nat} (hj : j < ins.length)
-    {dims : List String} {n : Nat} {E : Set Entry}
-    (hE : ∀ e ∈ E, e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1) :
-    (Reads.ofFlat ((pullFlat C ins outSpan yDims out).getD j NONE)).Covers dims n E := by
-  have hp : Id.run (pullFlat C ins outSpan yDims out) = ins.map fun _ => TOP := by
-    simp only [pullFlat, hr, ite_true, pure, Id.run]
-  change (Reads.ofFlat ((Id.run (pullFlat C ins outSpan yDims out)).getD j NONE)).Covers dims n E
-  rw [hp, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
-  change TOP.Covers dims n E
-  refine ⟨?_, ?_, ?_⟩
-  · intro e he
-    obtain ⟨hn, hd⟩ := hE e he
-    exact ⟨⟨hn, by simp [TOP]⟩, ⟨hd, by simp [TOP]⟩⟩
-  · simp [TOP, Flat.Certain]
-  · simp [TOP]
-
-/-- For each point of the output box, the positions read there have precisely
-    the upper and lower guarantees of the output flat. -/
-theorem flat_section_positions {out : Flat} {dims : List String} {n : Nat}
-    {E : Set Entry} (h : out.Covers dims n E) {y : String → Rat}
-    (hy : out.InBox dims y) : PosCovers out n {p | ReadAt dims E p y} := by
-  refine ⟨?_, fun p hp => h.2.1 p hp y hy, fun ha hu => h.2.2 ha hu y hy⟩
-  rintro p ⟨z, _, hz⟩
-  exact (h.1 (p, z) hz).1
-
 private theorem agrees_feat {mp : Map} {xDims yDims : List String} {p : Nat}
     {x x' y : String → Rat} (h : mp.Feat xDims yDims p x y)
     (hx : ∀ d ∈ yDims, x' d = x d) : mp.Feat xDims yDims p x' y := by
@@ -1055,31 +887,6 @@ private theorem agrees_feat {mp : Map} {xDims yDims : List String} {p : Nat}
     simpa only [Feature.Links, hh] using h.1 f hf
   · intro d hd
     exact (h.2 d hd).trans (hx _ (count_mem hd.2.2.1)).symm
-
-/-- Turn a related position in a fixed output section into an actual
-    input read, using the lower half of the operation's `Allowed` law. -/
-theorem readAt_pull_of_section {mp : Map} {xDims yDims : List String} {D : Dep}
-    {R : Nat → Nat → Prop} {E : Set Entry} {x y : String → Rat} {p q : Nat}
-    (hD : ∀ p x q, R p q → mp.lag ≤ q → ∀ y, (∀ d ∈ xDims, 0 ≤ y d ∧ y d < 1) →
-      mp.Feat xDims yDims p x y → ∃ z, (∀ d ∈ xDims, z d = y d) ∧ D (p, x) (q, z))
-    (hR : R p q) (hlag : mp.lag ≤ q) (hx : ReadAt yDims E p x)
-    (hy : ∀ d ∈ xDims, 0 ≤ y d ∧ y d < 1) (hf : mp.Feat xDims yDims p x y) :
-    ReadAt xDims (pullSet D E) q y := by
-  obtain ⟨xo, he, ho⟩ := hx
-  obtain ⟨z, hz, hd⟩ := hD p xo q hR hlag y hy (agrees_feat hf he)
-  exact ⟨z, hz, (p, xo), ho, hd⟩
-
-/-- The eventual pass proposes floors; once coverage is known for the
-    rerun at those floors, the recorded list entry has that same coverage. -/
-theorem pullEventually_sound_of_rerun {ins : List Input} {outSpan : Span} {yDims : List String}
-    {out : Reads} (j : Nat) (hj : j < ins.length) {dims : List String} {n : Nat} {E : Set Entry}
-    (h : let fl := floorsOf (pullEventually ins outSpan yDims out).2
-      ((pullAt true fl ins outSpan yDims out)[j]'(by rw [pullAt_length]; exact hj)).Covers dims n E) :
-    ∃ r, (pullEventually ins outSpan yDims out).1[j]? = some r ∧ r.Covers dims n E := by
-  let fl := floorsOf (pullEventually ins outSpan yDims out).2
-  have hj' : j < (pullAt true fl ins outSpan yDims out).length := by rwa [pullAt_length]
-  refine ⟨(pullAt true fl ins outSpan yDims out)[j]'hj', ?_, h⟩
-  exact List.getElem?_eq_getElem hj'
 
 private def moveSlice (k : Nat) (ks : List Int) : List Int :=
   norm (ks.map fun a => if 0 ≤ a then a + k else a)
@@ -1134,7 +941,7 @@ private theorem slice_listed_positions (C : Cmp Id) (extent : Span)
     (hm : out.must = some must) (hout : PosCovers out (n - k) ps) (hu : out.unread = false)
     (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
     let kept := must.filter (fun a => if 0 ≤ a then true else C.atLeast extent.bound ((k : Int) - a))
-    PosCovers ⟨some (moveSlice k kept), out.may.map (moveSlice k), out.anyRead, out.features, []⟩
+    PosCovers ⟨some (moveSlice k kept), out.may.map (moveSlice k), out.anyRead, out.features, [], true⟩
       n (posPull (sliceShiftRel k) ps) := by
   dsimp only
   constructor
@@ -1181,7 +988,7 @@ private theorem slice_whole_exact_positions
     (hout : PosCovers out (n - k) ps) (hu : out.unread = false) :
     let kept := keptSlice n k
     let cert := kept.filter fun q => !(shiftedMissing out k).contains q.toNat
-    PosCovers ⟨some cert, some kept, out.anyRead && !cert.isEmpty, out.features, []⟩
+    PosCovers ⟨some cert, some kept, out.anyRead && !cert.isEmpty, out.features, [], true⟩
       n (posPull (sliceShiftRel k) ps) := by
   dsimp only
   constructor
@@ -1225,7 +1032,7 @@ theorem sliced_from_positions (C : Cmp Id) (extent : Span) {k n : Nat} {step : B
     match out.must with
     | some must =>
       let kept := must.filter (fun a => if 0 ≤ a then true else C.atLeast extent.bound ((k : Int) - a))
-      (⟨some (moved kept), out.may.map moved, out.anyRead, out.features, []⟩ : Flat)
+      (⟨some (moved kept), out.may.map moved, out.anyRead, out.features, [], true⟩ : Flat)
     | none =>
       match extent.exact with
       | some ex =>
@@ -1233,7 +1040,7 @@ theorem sliced_from_positions (C : Cmp Id) (extent : Span) {k n : Nat} {step : B
         if ex ≤ maxListed then
           let kept := (List.range (ex - k).toNat).map (fun p : Nat => (p : Int) + k)
           let cert := kept.filter (fun (q : Int) => !shifted.contains q.toNat)
-          ⟨some cert, some kept, out.anyRead && !cert.isEmpty, out.features, []⟩
+          ⟨some cert, some kept, out.anyRead && !cert.isEmpty, out.features, [], true⟩
         else cofin
       | none => cofin
   have hw : sliced C (.lit (k : Int)) .none step out extent = fast := by
@@ -1721,52 +1528,11 @@ theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : Stri
   intro hkind hr
   exact hp hr (List.any_eq_true.mpr ⟨f, (active_counts hf).1, by simp [hkind]⟩)
 
-private def readSection (yd : List String) (E : Set Entry) (x : String → Rat) : Set Nat :=
-  {p | ReadAt yd E p x}
-
 private def lagRel (mp : Map) (R : Nat → Nat → Prop) (p q : Nat) : Prop :=
   R p q ∧ mp.lag ≤ q
 
 private def safeRotationRel (out : Flat) (mp : Map) (R : Nat → Nat → Prop) (p q : Nat) : Prop :=
   lagRel mp R p q ∧ (rotatedMay out = true → mp.features.any (·.kind == "rotate") = true → p ≠ 0)
-
-/-- Combine the positional transfer on each output readSection with the feature
-    box projection. Untrusted lower claims can be discarded independently. -/
-theorem flat_covers_of_sections {mp : Map} {out r : Flat} {xd yd : List String} {R : Nat → Nat → Prop}
-    {D : Dep} {n nOut : Nat} {E : Set Entry} (hout : out.Covers yd nOut E) (hw : mp.WF)
-    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
-    (hfeat : r.features = features mp out xd yd)
-    (hdu : ∀ p x q y, D (p,x) (q,y) → lagRel mp R p q ∧
-      (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) ∧ mp.Feat xd yd p x y)
-    (hpu : ∀ x, out.InBox yd x → ∀ q ∈ posPull (lagRel mp R) (readSection yd E x), r.Possible n q)
-    (hpl : (r.must = some [] ∧ r.anyRead = false) ∨
-      ((∀ f ∈ mp.active xd yd, ¬ mp.Shared xd yd f.outDim) ∧
-       (∀ p x q, R p q → mp.lag ≤ q → ∀ y, (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) →
-          mp.Feat xd yd p x y → ∃ z, (∀ d ∈ xd, z d = y d) ∧ D (p,x) (q,z)) ∧
-       ∀ x, out.InBox yd x →
-         (∀ q, r.Certain n q → q ∈ posPull (safeRotationRel out mp R) (readSection yd E x)) ∧
-         (r.anyRead = true → r.unread = false →
-           (posPull (safeRotationRel out mp R) (readSection yd E x)).Nonempty))) :
-    r.Covers xd n (pullSet D E) := by
-  refine ⟨?_, ?_⟩
-  · intro e he
-    obtain ⟨⟨p,x⟩, ho, hd⟩ := he
-    obtain ⟨hp, hx⟩ := hout.1 (p,x) ho
-    obtain ⟨hpos, hu, hf⟩ := hdu p x e.1 e.2 hd
-    exact ⟨hpu x hx _ ⟨p, ⟨x, fun _ _ => rfl, ho⟩, hpos⟩, features_upper hfeat hw hp hx hu hf⟩
-  · rcases hpl with ⟨hm, ha⟩ | ⟨hc, hdl, hpos⟩
-    · simp [Flat.Lower, Flat.Certain, hm, ha]
-    · have usingSection (y : String → Rat) (hy : r.InBox xd y) :
-          (∀ q, r.Certain n q → ReadAt xd (pullSet D E) q y) ∧
-          (r.anyRead = true → r.unread = false → ∃ q, ReadAt xd (pullSet D E) q y) := by
-        obtain ⟨x, hx, hlinks⟩ := features_lower hfeat hw hkeys hv hc hy
-        have hread : ∀ q ∈ posPull (safeRotationRel out mp R) (readSection yd E x),
-            ReadAt xd (pullSet D E) q y := by
-          rintro q ⟨p, hp, ⟨⟨hR, hl⟩, hrot⟩⟩
-          exact readAt_pull_of_section hdl hR hl hp hy.1 (hlinks p hrot)
-        exact ⟨fun q hq => hread q ((hpos x hx).1 q hq),
-          fun ha hu => ((hpos x hx).2 ha hu).elim (fun q hq => ⟨q, hread q hq⟩)⟩
-      exact ⟨fun q hq y hy => (usingSection y hy).1 q hq, fun ha hu y hy => (usingSection y hy).2 ha hu⟩
 
 private def partLength (sizes : Nat → Nat) (js : List Nat) : Nat := (js.map sizes).sum
 
@@ -2107,8 +1873,8 @@ private def addBroadcast (may : Option (List Int)) : Option (List Int) :=
 
 private def relaxIdentity (out : Flat) : Flat :=
   if out.anyRead then
-    ⟨out.must.map (·.filter fun k => k == 0 || k == -1), addBroadcast out.may, true, [], out.missing⟩
-  else ⟨some [], addBroadcast out.may, false, [], []⟩
+    ⟨out.must.map (·.filter fun k => k == 0 || k == -1), addBroadcast out.may, true, [], out.missing, true⟩
+  else ⟨some [], addBroadcast out.may, false, [], [], true⟩
 
 private theorem addBroadcast_old {n p : Nat} {out : Flat}
     (hp : out.Possible n p) (ks : List Int) (hk : addBroadcast out.may = some ks) :
@@ -2796,7 +2562,7 @@ theorem selected_relation {a b c : Bound} {r : PyRange} {ns : List Nat} {n nOut 
 private theorem anchored_pos_record {n : Nat} {ps : Set Nat} {ks : List Int} {flag : Bool}
     (h : ∀ q, q ∈ ps ↔ ∃ k ∈ ks, anchor n k = some q)
     (he : flag = true → ps.Nonempty) :
-    PosCovers ⟨some (norm ks), some (norm ks), flag, [], []⟩ n ps := by
+    PosCovers ⟨some (norm ks), some (norm ks), flag, [], [], true⟩ n ps := by
   refine ⟨?_, ?_, fun h _ => he h⟩
   · intro q hq
     obtain ⟨k,hk,ha⟩ := (h q).mp hq
@@ -2936,7 +2702,7 @@ private theorem listed_picks_positions {out : Flat} {r : PyRange} {ps : Set Nat}
     (hwhole : ∀ q, (∃ p < nOut, R p q) ↔ anchoredRange r n q)
     (hmap : 0 ≤ r.start → ∀ p q, (p < nOut ∧ R p q) ↔ p < r.len ∧ anchor n (r.get p) = some q) :
     let flag := out.anyRead && !(norm (pickListed r must)).isEmpty
-    PosCovers ⟨some (norm (pickListed r must)), some (norm (pickListed r must)), flag, [], []⟩ n (posPull R ps) := by
+    PosCovers ⟨some (norm (pickListed r must)), some (norm (pickListed r must)), flag, [], [], true⟩ n (posPull R ps) := by
   dsimp only
   apply anchored_pos_record
   · intro q
@@ -2985,7 +2751,7 @@ private theorem slice_whole_unknown_picks (C : Cmp Id) (extent : Span)
     (hCmp : ∀ c, C.atLeast extent.bound c = true → c ≤ (n : Int)) :
     let some_ : Bool := exists_ C (if r.len == 0 then [] else [r.get 0, r.get (r.len - 1)]) extent
     PosCovers (if r.len > maxListed.toNat then if some_ then SOME else TOP
-      else ⟨some (norm r.toList), some (norm r.toList), some_, [], []⟩ : Flat) n (posPull R ps) := by
+      else ⟨some (norm r.toList), some (norm r.toList), some_, [], [], true⟩ : Flat) n (posPull R ps) := by
   dsimp only
   have hall := slice_whole_anchors hout hm hmis (fun p q h => (hb p q h).1) himg
   have ex (h : exists_ C (if r.len == 0 then [] else [r.get 0, r.get (r.len - 1)]) extent = true) :
@@ -3039,7 +2805,7 @@ theorem sliced_picks_positions (C : Cmp Id) (a b c : Bound) (extent : Span)
         change PosCovers (if (must.any (· < 0)) || r.len > 0 && r.start < 0 then
             (if out.anyRead then SOME else TOP)
           else ⟨some (norm (pickListed r must)), some (norm (pickListed r must)),
-            out.anyRead && !(norm (pickListed r must)).isEmpty, [], []⟩) n (posPull R ps)
+            out.anyRead && !(norm (pickListed r must)).isEmpty, [], [], true⟩) n (posPull R ps)
         split
         · exact hfall
         · rename_i h
@@ -3447,38 +3213,6 @@ private theorem floor_input_cmp {ev : Bool} {fl : Floors} {sh : Shape} {ins : Li
     have hBound : (lower l).valueWith sh.ρ ≤ (ns[j]'(by rw [hx.length]; exact hj) : Int) := by simpa [Floored,hf] using hh
     exact (floorCmp_atLeast (by simpa only [hf,Option.getD_some] using hc) hF).trans hBound
 
-private def stripUncertainty (r : Flat) : Flat :=
-  ⟨some [], r.may, false, [], []⟩
-
-private def pullOneFlat (C : Cmp Id) (x : Input) (outSpan : Span) (yd : List String)
-    (out : Flat) (parts : List Span) (alone : Bool) : Flat := Id.run do
-  let mp := x.map
-  let mut reads ← lagged C (← positions C mp out x.span outSpan parts alone) mp.lag x.span
-  if mp.unsure && !reads.unread then reads := ⟨some [], reads.may, false, [], []⟩
-  let rotated := rotatedMay out
-  if !reads.unread && mp.features.any (·.kind == "rotate") && rotated then
-    let l ← lagged C reads 1 x.span
-    reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
-  reads ← proven C reads x.floor
-  let crossed := crossedMap mp x.dims yd
-  if crossed && !reads.unread then reads := clearPositions reads
-  return if reads.unread then reads else { reads with features := features mp out x.dims yd }
-
-/-- Indexing the unguarded flat transfer amounts to running the single-input
-    lag, uncertainty, rotation, existence and feature steps. -/
-theorem pullFlat_getD_one (C : Cmp Id) (ins : List Input) (outSpan : Span) (yd : List String) (out : Flat)
-    (hn : out.repeats = false) (hv : out.void = false) (j : Nat) (hj : j < ins.length) :
-    (pullFlat C ins outSpan yd out).getD j NONE =
-      pullOneFlat C ins[j] outSpan yd out (ins.map (·.span)) ((ins.filter (·.span != .free)).length == 1) := by
-  let f (x : Input) := pullOneFlat C x outSpan yd out (ins.map (·.span)) ((ins.filter (·.span != .free)).length == 1)
-  have he : pullFlat C ins outSpan yd out = (ins.map f : List Flat) := by
-    simp only [pullFlat, hn, hv, Bool.false_eq_true, ite_false, id_mapM_eq_map, bind, pure]
-    rfl
-  rw [he]
-  change (ins.map f).getD j NONE = _
-  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj]
-  rfl
-
 private theorem beqList_eq_of {as bs : List CExpr}
     (h : CExpr.beqList as bs = true)
     (ih : ∀ a ∈ as, ∀ b, a.beq b = true → a = b) : as = bs := by
@@ -3838,310 +3572,5 @@ private theorem rotation_proven_unread {C : Cmp Id} {extent : Span} {least : Opt
     (proven C (rotateWrite C extent flag r) least).unread = r.unread := by
   rw [proven_unread]
   cases flag <;> rfl
-
-private theorem raw_unread_cover {out r : Flat} {xd yd : List String} {R : Nat → Nat → Prop}
-    {D : Dep} {n nOut : Nat} {E : Set Entry} (hout : out.Covers yd nOut E)
-    (hm : r.may = some []) (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
-    (hD : ∀ p x q y, D (p,x) (q,y) → R p q)
-    (hpos : ∀ x, out.InBox yd x → PosReady r n (posPull R (readSection yd E x))) :
-    r.Covers xd n (pullSet D E) := by
-  classical
-  have hempty (x : String → Rat) (hx : out.InBox yd x) (q : Nat)
-      (hq : q ∈ posPull R (readSection yd E x)) : False := by
-    obtain ⟨k,hk,_⟩ := ((hpos x hx).upper q hq).2 [] hm
-    simp at hk
-  let x (d : String) := (outFeatureParts_exists hv d).choose
-  have hx : out.InBox yd x := box_of_outFeatureParts hkeys (fun d => (outFeatureParts_exists hv d).choose_spec)
-  refine ⟨?_, ?_, ?_⟩
-  · intro e he
-    obtain ⟨⟨p,x⟩,hp,hd⟩ := he
-    exact (hempty x (hout.1 _ hp).2 e.1 ⟨p,⟨x,fun _ _ => rfl,hp⟩,hD _ _ _ _ hd⟩).elim
-  · intro q hq _ _
-    exact (hempty x hx q ((hpos x hx).lower _ hq)).elim
-  · simp [Flat.unread, hm]
-
-private def finishLagFlat (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat) : Flat := Id.run do
-  let mp := x.map
-  let mut reads := lag
-  if mp.unsure && !reads.unread then reads := stripUncertainty reads
-  if !reads.unread && mp.features.any (·.kind == "rotate") && rotatedMay out then
-    let l ← lagged C reads 1 x.span
-    reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
-  reads ← proven C reads x.floor
-  if crossedMap mp x.dims yd && !reads.unread then reads := clearPositions reads
-  return if reads.unread then reads else { reads with features := features mp out x.dims yd }
-
-private def finishKnownLag (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat) : Flat := Id.run do
-  let mp := x.map
-  let mut reads := lag
-  if !reads.unread && mp.features.any (·.kind == "rotate") && rotatedMay out then
-    let l ← lagged C reads 1 x.span
-    reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
-  reads ← proven C reads x.floor
-  if crossedMap mp x.dims yd && !reads.unread then reads := clearPositions reads
-  return if reads.unread then reads else { reads with features := features mp out x.dims yd }
-
-private theorem finishLagFlat_unread (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat)
-    (hu : lag.unread = true) : finishLagFlat C x yd out lag = proven C lag x.floor := by
-  simp [finishLagFlat,hu,proven_unread,bind,pure,Id.run]
-
-private theorem finishLagFlat_cover {C : Cmp Id} {x : Input} {out lag : Flat} {yd : List String}
-    {R : Nat → Nat → Prop} {D : Dep} {n nOut : Nat} {E : Set Entry}
-    (hout : out.Covers yd nOut E) (hw : x.map.WF)
-    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false) (hu : lag.unread = false)
-    (hdu : ∀ p y q z, D (p,y) (q,z) → lagRel x.map R p q ∧
-      (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) ∧ x.map.Feat x.dims yd p y z)
-    (hdL : x.map.rel ≠ .top → x.map.unsure = false → ∀ p y q, R p q → x.map.lag ≤ q →
-      ∀ z, (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) → x.map.Feat x.dims yd p y z →
-        ∃ z', (∀ d ∈ x.dims, z' d = z d) ∧ D (p,y) (q,z'))
-    (hlag : ∀ y, out.InBox yd y → PosReady lag n (posPull (lagRel x.map R) (readSection yd E y)))
-    (hcp : ∀ c, C.atLeast x.span.bound c = true → c ≤ (n : Int))
-    (hcf : ∀ c, C.atLeast (x.floor.getD (.const 1)) c = true → c ≤ (n : Int))
-    (htop : x.map.rel = .top → lag.must = some [] ∧ lag.anyRead = false)
-    (hrot : x.map.features.any (·.kind == "rotate") = true →
-      ∀ p < nOut, ∀ q, R p q → 1 ≤ q → p ≠ 0) :
-    (finishLagFlat C x yd out lag).Covers x.dims n (pullSet D E) := by
-  let un := if x.map.unsure then stripUncertainty lag else lag
-  let flag := x.map.features.any (·.kind == "rotate") && rotatedMay out
-  let pr := proven C (rotateWrite C x.span flag un) x.floor
-  let cr := if crossedMap x.map x.dims yd then clearPositions pr else pr
-  have hun : un.unread = false := by
-    have hm : (lag.may == some []) = false := by
-      have hh := hu
-      unfold Flat.unread at hh
-      cases ha : (lag.may == some []) <;> simp_all
-    cases ha : x.map.unsure with
-    | false => simpa only [un,ha,Bool.false_eq_true,ite_false] using hu
-    | true => simp only [un,ha,ite_true,stripUncertainty,Flat.unread,hm,List.any_nil,Bool.or_false]
-  have hpr : pr.unread = false := by rw [show pr.unread = un.unread from rotation_proven_unread, hun]
-  have hcr : cr.unread = false := by
-    unfold cr
-    split <;> simpa [clearPositions,Flat.unread] using hpr
-  have hwrite : finishLagFlat C x yd out lag = {cr with features := features x.map out x.dims yd} := by
-    have hh : finishLagFlat C x yd out lag = finishKnownLag C x yd out un := by
-      cases ha : x.map.unsure <;>
-        simp only [finishLagFlat,finishKnownLag,un,ha,hu,Bool.not_false,Bool.and_true,Bool.false_eq_true,
-          ite_true,ite_false,Id.run]
-    rw [hh]
-    have hflag : (!un.unread && x.map.features.any (·.kind == "rotate") && rotatedMay out) = flag := by
-      simp only [hun,Bool.not_false,Bool.true_and,flag]
-    unfold finishKnownLag
-    simp only [Id.run,hflag,bind,pure]
-    by_cases hr : flag = true
-    · have hp : pr = proven C {un with must := (lagged C un 1 x.span).must, anyRead := (lagged C un 1 x.span).anyRead, missing := (lagged C un 1 x.span).missing} x.floor := by
-        simp only [pr,rotateWrite,hr,ite_true]
-      simp only [hr,ite_true,← hp,hpr,Bool.not_false,Bool.and_true]
-      change (if crossedMap x.map x.dims yd then
-          if (clearPositions pr).unread then clearPositions pr
-          else {clearPositions pr with features := features x.map out x.dims yd}
-        else {pr with features := features x.map out x.dims yd}) = _
-      have hclear : (clearPositions pr).unread = false := hpr
-      by_cases hc : crossedMap x.map x.dims yd = true
-      · simp only [cr,hc,hclear,ite_true,Bool.false_eq_true,ite_false]
-      · simp only [cr,hc,Bool.false_eq_true,ite_false]
-    · have hp : pr = proven C un x.floor := by simp only [pr,rotateWrite,hr,Bool.false_eq_true,ite_false]
-      simp only [hr,Bool.false_eq_true,ite_false,← hp,hpr,Bool.not_false,Bool.and_true]
-      change (if crossedMap x.map x.dims yd then
-          if (clearPositions pr).unread then clearPositions pr
-          else {clearPositions pr with features := features x.map out x.dims yd}
-        else {pr with features := features x.map out x.dims yd}) = _
-      have hclear : (clearPositions pr).unread = false := hpr
-      by_cases hc : crossedMap x.map x.dims yd = true
-      · simp only [cr,hc,hclear,ite_true,Bool.false_eq_true,ite_false]
-      · simp only [cr,hc,Bool.false_eq_true,ite_false]
-  rw [hwrite]
-  let r := {cr with features := features x.map out x.dims yd}
-  change r.Covers x.dims n (pullSet D E)
-  have sec (y : String → Rat) (hy : out.InBox yd y) :
-      let s := posPull (lagRel x.map R) (readSection yd E y)
-      (∀ q ∈ s, pr.Possible n q) ∧ PosCovers pr n {q | q ∈ s ∧ (flag = true → 1 ≤ q)} := by
-    let s := posPull (lagRel x.map R) (readSection yd E y)
-    have hready : PosReady un n s := by
-      unfold un
-      split
-      · exact ⟨(hlag y hy).upper, by simp [stripUncertainty,Flat.Certain], by simp [stripUncertainty]⟩
-      · exact hlag y hy
-    exact rotation_proven_positions hready hun hcp hcf
-  have hUpper : ∀ y, out.InBox yd y → ∀ q ∈ posPull (lagRel x.map R) (readSection yd E y),
-      r.Possible n q := by
-    intro y hy q hq
-    have hh := (sec y hy).1 q hq
-    unfold r cr
-    split <;> exact hh
-  have safe (y : String → Rat) (hy : out.InBox yd y) (q : Nat)
-      (hq : q ∈ posPull (lagRel x.map R) (readSection yd E y) ∧ (flag = true → 1 ≤ q)) :
-      q ∈ posPull (safeRotationRel out x.map R) (readSection yd E y) := by
-    obtain ⟨⟨p,hp,hR,hl⟩,hpos⟩ := hq
-    refine ⟨p,hp,⟨hR,hl⟩,?_⟩
-    intro hm hr
-    obtain ⟨_,_,he⟩ := hp
-    exact hrot hr p (hout.1 _ he).1.1 q hR (hpos (by simp [flag,hm,hr]))
-  apply flat_covers_of_sections hout hw hkeys hv rfl hdu hUpper
-  by_cases hc : crossedMap x.map x.dims yd = true
-  · exact Or.inl (by simp [r,cr,hc,clearPositions])
-  · have hno (hh : un.must = some [] ∧ un.anyRead = false) : r.must = some [] ∧ r.anyRead = false := by
-      have h := noClaims_after_rotation (C := C) (least := x.floor) (extent := x.span) (flag := flag) hh.1 hh.2
-      simpa only [r,cr,hc,Bool.false_eq_true,ite_false,pr] using h
-    by_cases hus : x.map.unsure = true
-    · exact Or.inl (hno (by simp [un,hus,stripUncertainty]))
-    · by_cases ht : x.map.rel = .top
-      · exact Or.inl (hno (by simpa [un,hus] using htop ht))
-      · refine Or.inr ⟨no_crossedMap (Bool.eq_false_iff.mpr hc), hdL ht (Bool.eq_false_iff.mpr hus), ?_⟩
-        intro y hy
-        have h := (sec y hy).2
-        constructor
-        · intro q hq
-          apply safe y hy q
-          apply h.lower
-          simpa only [r,cr,hc,Bool.false_eq_true,ite_false,Flat.Certain] using hq
-        · intro ha _
-          have hap : pr.anyRead = true := by simpa only [r,cr,hc,Bool.false_eq_true,ite_false] using ha
-          obtain ⟨q,hq⟩ := h.nonempty hap hpr
-          exact ⟨q,safe y hy q hq⟩
-private theorem pullOneFlat_cover {C : Cmp Id} {x : Input} {out : Flat} {yd : List String}
-    {outSpan : Span} {parts : List Span} {alone : Bool} {R : Nat → Nat → Prop} {D : Dep}
-    {n nOut : Nat} {E : Set Entry} (hout : out.Covers yd nOut E) (hw : x.map.WF)
-    (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false) (hdet : x.map.detached = false)
-    (hdu : ∀ p y q z, D (p,y) (q,z) → lagRel x.map R p q ∧
-      (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) ∧ x.map.Feat x.dims yd p y z)
-    (hdL : x.map.rel ≠ .top → x.map.unsure = false → ∀ p y q, R p q → x.map.lag ≤ q →
-      ∀ z, (∀ d ∈ x.dims, 0 ≤ z d ∧ z d < 1) → x.map.Feat x.dims yd p y z →
-        ∃ z', (∀ d ∈ x.dims, z' d = z d) ∧ D (p,y) (q,z'))
-    (hraw : ∀ y, out.InBox yd y →
-      PosReady (positions C x.map out x.span outSpan parts alone) n (posPull R (readSection yd E y)))
-    (hcp : ∀ c, C.atLeast x.span.bound c = true → c ≤ (n : Int))
-    (hcf : ∀ c, C.atLeast (x.floor.getD (.const 1)) c = true → c ≤ (n : Int))
-    (hrot : x.map.features.any (·.kind == "rotate") = true →
-      ∀ p < nOut, ∀ q, R p q → 1 ≤ q → p ≠ 0) :
-    (pullOneFlat C x outSpan yd out parts alone).Covers x.dims n (pullSet D E) := by
-  let raw := positions C x.map out x.span outSpan parts alone
-  let lag := lagged C raw x.map.lag x.span
-  change (finishLagFlat C x yd out lag).Covers x.dims n (pullSet D E)
-  have hOut : out.unread = false := by
-    cases hh : out.unread <;> simp [Flat.void,hh] at hv ⊢
-  have hsub : raw.features ⊆ out.features := positions_features_subset _ _ _ _ _ _ _
-  by_cases hu : raw.unread = true
-  · have hl : lag = raw := by simp [lag,lagged,hu,pure]
-    rw [hl,finishLagFlat_unread _ _ _ _ _ hu]
-    apply proven_covers
-    exact raw_unread_cover hout ((not_unread_features hsub hOut).mp hu) hkeys hv
-      (fun p y q z h => (hdu p y q z h).1.1) hraw
-  · have hr' : raw.unread = false := Bool.eq_false_iff.mpr hu
-    have hlag y hy := lagged_section_ready (mp := x.map) (hraw y hy) hr' hcp
-    by_cases hlagu : lag.unread = true
-    · have hfl : lag.features ⊆ out.features := List.Subset.trans (lagged_features_subset _ _ _ _) hsub
-      rw [finishLagFlat_unread _ _ _ _ _ hlagu]
-      apply proven_covers
-      exact raw_unread_cover hout ((not_unread_features hfl hOut).mp hlagu) hkeys hv
-        (fun p y q z h => (hdu p y q z h).1) hlag
-    · apply finishLagFlat_cover hout hw hkeys hv (Bool.eq_false_iff.mpr hlagu) hdu hdL hlag hcp hcf _ hrot
-      intro ht
-      have hh : raw = TOP := by simp [raw,positions,hOut,hdet,ht,pure]
-      exact noClaims_lagged (show raw.must = some [] by rw [hh]; rfl)
-        (show raw.anyRead = false by rw [hh]; rfl)
-
-private theorem ofFlat_covers_iff (r : Flat) (dims : List String) (n : Nat) (E : Set Entry) :
-    (Reads.ofFlat r).Covers dims n E ↔ r.Covers dims n E := Iff.rfl
-
-set_option maxHeartbeats 1500000 in
-private theorem pullFlat_sound_input {ev : Bool} {fl : Floors} {ins : List Input}
-    {outSpan : Span} {yd : List String} {out : Flat} {sh : Shape} {ns : List Nat} {nOut : Nat}
-    (hF : AtLeast fl sh.ρ) (hx : Extents sh ins outSpan ns nOut)
-    {E : Set Entry} (hE : out.Covers yd nOut E) (j : Nat) (hj : j < ins.length) {D : Dep}
-    (hD : Allowed ins ns nOut yd j D) :
-    (Reads.ofFlat ((pullFlat (floorCmp ev fl) ins outSpan yd out).getD j NONE)).Covers
-      ins[j].dims (ns[j]'(by rw [hx.length]; exact hj)) (pullSet D E) := by
-  let x := ins[j]
-  have hnidx : j < ns.length := by rwa [hx.length]
-  let n := ns[j]
-  let C := floorCmp ev fl
-  have ha := hD x (List.getElem?_eq_getElem hj) n (List.getElem?_eq_getElem hnidx)
-  have he (hd : x.map.detached = true) : pullSet D E = ∅ := by
-    have hh : ∀ o e, ¬ D o e := by simpa only [hd,ite_true] using ha
-    apply Set.eq_empty_iff_forall_notMem.mpr
-    rintro e ⟨o,_,hd⟩
-    exact hh o e hd
-  cases hrep : out.repeats with
-  | true =>
-    apply pullFlat_repeats hrep hj
-    intro e he'
-    by_cases hdet : x.map.detached = true
-    · rw [he hdet] at he'; exact he'.elim
-    · obtain ⟨R,hb,_,hdu,_⟩ := by simpa only [hdet,ite_false] using ha
-      obtain ⟨⟨p,y⟩,_,hdep⟩ := he'
-      have h := hdu p y e.1 e.2 hdep
-      exact ⟨(hb _ _ h.1).2,h.2.2.1⟩
-  | false =>
-    cases hvoid : out.void with
-    | true => exact pullFlat_void hE.1 hrep hvoid hj
-    | false =>
-      rw [pullFlat_getD_one C ins outSpan yd out hrep hvoid j hj, ofFlat_covers_iff]
-      by_cases hdet : x.map.detached = true
-      · rw [he hdet]
-        have hnone : pullOneFlat C x outSpan yd out (ins.map (·.span)) ((ins.filter (·.span != .free)).length == 1) = NONE := by
-          simp [pullOneFlat,positions,hdet,lagged,NONE,Flat.unread,proven,bind,pure,Id.run]
-        rw [hnone]
-        exact (show (Reads.ofFlat NONE).Covers x.dims n ∅ from covers_none_pull)
-      · obtain ⟨R,hb,hFam,hdu,hdl⟩ := by simpa only [hdet,ite_false] using ha
-        have hkeys : (out.features.map (·.1)).Nodup := by simpa [Flat.repeats] using hrep
-        have hoU : out.unread = false := by cases h : out.unread <;> simp [Flat.void,h] at hvoid ⊢
-        have hxspan := hx.span j hj
-        have hw := hx.wf j hj
-        have hCmp (c : Int) (h : C.atLeast x.span.bound c = true) : c ≤ (n : Int) :=
-          span_cmp hF hxspan.1 hxspan.2 h
-        have hEx (v : Int) (h : x.span.exact = some v) : v = (n : Int) :=
-          span_exact hxspan.1 h
-        have hrot (hr : x.map.features.any (·.kind == "rotate") = true) {p q : Nat}
-            (hp : p < nOut) (hq : 1 ≤ q) (h : R p q) : p ≠ 0 := by
-          obtain ⟨f,hf,hr⟩ := List.any_eq_true.mp hr
-          have he : x.map.rel = .identity := hw.2.2.2 f hf (beq_iff_eq.mp hr)
-          have hh : Rel.Pos .identity ns n nOut R := by
-            by_cases hfree : (x.span == .free) = true
-            · have hh : Broadcast n nOut R := by simpa [he,hfree,beq_iff_eq] using hFam
-              exact Or.inr hh
-            · simpa [he,hfree,beq_iff_eq] using hFam
-          exact rotation_positive_output hh hp hq h
-        refine pullOneFlat_cover (C := C) (x := x) (R := R) (n := n) hE hw hkeys hvoid
-          (Bool.eq_false_iff.mpr hdet) (fun p y q z h => ?_) hdl ?_ hCmp (floor_input_cmp hF hx hj)
-          (fun hr p hp q hrpq hq => hrot hr (p := p) (q := q) hp hq hrpq)
-        · have hh := hdu p y q z h
-          exact ⟨⟨hh.1, hh.2.1⟩, hh.2.2⟩
-        · intro y hy
-          refine positions_ready_dispatch (Bool.eq_false_iff.mpr hdet) hoU (flat_section_positions hE hy) hb
-            hFam hCmp hEx ?_ (fun i h => concat_ready_of_extents hF hx h (flat_section_positions hE hy))
-          intro hf hr hm
-          apply matchingSpans_sound (ev := ev) (R := R) (fun a b h => CExpr.beq_eq a b h) hF hx hj hf hr _ hm
-          simpa only [hf, Bool.false_and, Bool.false_eq_true, ite_false] using hFam
-
-/-- The transfer at floors `fl`, at every shape whose free counts are at least their floors: what it says each input
-    is read at describes what the op reads of it, for any output read `out` describes (possible ⊇ actual, certain ⊆
-    actual). At floor 1 this is every length; `pullEventually` runs it at the floors its thresholds propose. -/
-theorem pullAt_sound {ev : Bool} {fl : Floors} {ins : List Input} {outSpan : Span} {yDims : List String}
-    {out : Reads} {sh : Shape} (hF : AtLeast fl sh.ρ) {ns : List Nat} {nOut : Nat}
-    (hx : Extents sh ins outSpan ns nOut) {Ds : List Dep} (hDs : Ds.length = ins.length)
-    (hD : ∀ j (h : j < ins.length), Allowed ins ns nOut yDims j Ds[j]) {Eout : Set Entry}
-    (hE : out.Covers yDims nOut Eout) (j : Nat) (h : j < ins.length) :
-    ((pullAt ev fl ins outSpan yDims out)[j]'(by rw [pullAt_length]; exact h)).Covers ins[j].dims
-      (ns[j]'(by rw [hx.length]; exact h)) (pullSet (Ds[j]'(by omega)) Eout) := by
-  apply pullAt_sound_of_flat hE j h
-  intro f E hf
-  exact pullFlat_sound_input hF hx hf j h (hD j h)
-
-/-- The eventual transfer is sound at every shape whose free counts are at least the floors its recorded thresholds
-    propose (each leaf its largest threshold naming it: what `uncertified_builds` checks a traced build against; all
-    of them from `certified_from`'s L0, their maximum over the graph). -/
-theorem pullEventually_sound {ins : List Input} {outSpan : Span} {yDims : List String} {out : Reads} {sh : Shape}
-    (hF : AtLeast (floorsOf (pullEventually ins outSpan yDims out).2) sh.ρ) {ns : List Nat} {nOut : Nat}
-    (hx : Extents sh ins outSpan ns nOut) {Ds : List Dep} (hDs : Ds.length = ins.length)
-    (hD : ∀ j (h : j < ins.length), Allowed ins ns nOut yDims j Ds[j]) {Eout : Set Entry}
-    (hE : out.Covers yDims nOut Eout) (j : Nat) (h : j < ins.length) :
-    ∃ r, (pullEventually ins outSpan yDims out).1[j]? = some r ∧
-      r.Covers ins[j].dims (ns[j]'(by rw [hx.length]; exact h)) (pullSet (Ds[j]'(by omega)) Eout) := by
-  exact pullEventually_sound_of_rerun j h (pullAt_sound hF hx hDs hD hE j h)
-
-theorem seedEventually_sound {least : Option CExpr} {sh : Shape} (hF : AtLeast (floorsOf (seedEventually least).2) sh.ρ)
-    {dims : List String} {n : Nat} (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
-    (Reads.ofFlat (seedEventually least).1).Covers dims n {e | e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1} := by
-  exact seedEventually_sound_of_seedAt hF hl
 
 end TensorEngine.Core.Reads

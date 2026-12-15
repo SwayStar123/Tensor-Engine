@@ -33,20 +33,21 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
-
-import numpy as np
 from dataclasses import dataclass
 
+from . import core
 from .assumptions import NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _crossings, _inner, _limit, _linear_map, read_rank, scaled_l2)
-from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+                       _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
+from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
+from .lag_enclosure import LagLift
+from .linear_filter import Filter
 from .working_precision import working_dtype
 
 BALANCED_POSITION_SUM = Stated(
@@ -57,8 +58,8 @@ BALANCED_POSITION_SUM = Stated(
     "entries): the input's own term x^T D_c x is a coherent fan-in sum (D_c positive and O(1) over exchangeable "
     "features; an id-read table's own term is its column), diluted through the row norms by the positions, over the "
     "other positions' incoherent overlaps. A diagonal rescaling, not an orthogonalisation: it moves each singular "
-    "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it "
-    "(measured: tests/test_balanced_measured.py). Read at step one from a zero state, as the sign step's.")
+    "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it. "
+    "Read at step one from a zero state, as the sign step's.")
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -99,9 +100,14 @@ class UnitRMS(Wrapper):
     def clip_premise(self):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
-    def lag_response(self, t, uses):
+    @property
+    def step_size_fixed(self):
+        return self.by == "actual" or self.inner.step_size_fixed     # "actual" pins the step's RMS to gamma
+
+    @property
+    def lag_lift(self):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
-        return self.inner.lag_response(t, uses) if self.by == "shape" else None
+        return self.inner.lag_lift if self.by == "shape" else None
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -237,6 +243,7 @@ class Clipped(Wrapper):
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
+    step_size_fixed = True      # the clip bounds the step's RMS by d at every betas
     scalar_multiple = True
     scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
@@ -291,13 +298,6 @@ class Clipped(Wrapper):
 ADAFACTOR = Chain(Clipped(Elementwise(power=2, moment="factored"), 1.0), "adafactor")
 
 
-def _rank_one_is_sign(iterations: int) -> bool:
-    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN, proved from its
-    ``sign_iterations`` normalisations on; one keeps the fan-in factor's magnitudes)."""
-    return (iterations >= BALANCED_RANK_ONE_SIGN.value("sign_iterations")
-            and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts)
-
-
 @dataclass(frozen=True)
 class Balanced(Transform):
     """Sinkhorn-balanced Nesterov update.
@@ -316,9 +316,7 @@ class Balanced(Transform):
     degree-0 homogeneous, no damping: ``tau`` is relative). Structure: on a rank-one gradient a rank-one step
     (BALANCED_DIAGONAL), the aligned sign outer product from three normalisations (BALANCED_RANK_ONE_SIGN); on more
     terms "sign", a normalised sum over positions like Adafactor's factored step (`BALANCED_POSITION_SUM`), not
-    Muon's flat spectrum. Vectors run Adam (as published). Its correlation map is the linear one, an approximation
-    (on Gaussian noise the balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is
-    measured at each shape (`stateless_step`)."""
+    Muon's flat spectrum. Vectors run Adam (as published)."""
     rank: str = "full"
     momentum: float = 0.95
     tau: float = 1e-3
@@ -332,6 +330,9 @@ class Balanced(Transform):
 
     def below_damping_degree(self):
         return None
+
+    def sign_type(self, eps_vanishing):
+        return True         # unit-RMS rows from a row-norm threshold: a CLT-scale row moves a full step
 
     def __post_init__(self):
         object.__setattr__(self, "rank", _checked_rank("Balanced", self.rank))
@@ -361,36 +362,34 @@ class Balanced(Transform):
     @property
     def one_use_direction(self):
         # tau > 0 zeroes the rows of G' under tau x the mean row norm, which a rank-one G can have: not a multiple of Sign(G)
-        return OneUseDirection.SIGN if self.tau == 0 and _rank_one_is_sign(self.iterations) else None
+        return OneUseDirection.SIGN if self.tau == 0 and self._rank_one_is_sign else None
 
     @property
     def keeps_sign(self):
         return self.tau == 0        # D_rows G D_cols, positive diagonals, after any number of normalisations
 
     @property
-    def _sign_outer_product(self):
-        return self.rank == "one" and _rank_one_is_sign(self.iterations)
+    def _rank_one_is_sign(self) -> bool:
+        """The step on a rank-one gradient is the sign outer product: the core's aligned reading of it
+        (claims.BALANCED_RANK_ONE_SIGN)."""
+        return core.structure(f"balanced 1 {self.iterations}") is Structure.ALIGNED
 
     @property
     def assumes(self):
-        if self._sign_outer_product:
-            return (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
         one = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
-        return one if self.structure == Structure.FLAT else (*one, BALANCED_POSITION_SUM)
+        return {Structure.ALIGNED: (*one, DENSE_RANK_ONE_FACTOR) if one else (), Structure.FLAT: one,
+                Structure.SIGN: (*one, BALANCED_POSITION_SUM)}[self.structure]
 
     @property
     def cap(self):
-        """1 on a rank-one gradient (the sign outer product, or claims.BALANCED_DIAGONAL's rank bound); else None."""
-        kept = "step_rank_at_most_gradient_rank" in BALANCED_DIAGONAL.facts
-        return ONE if self._sign_outer_product or (self.rank == "one" and kept) else None
+        """1 on a rank-one gradient (claims.BALANCED_DIAGONAL's rank bound); else None."""
+        return ONE if self.rank == "one" else None
 
     @property
-    def structure(self):
-        # rank one: the aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN) or a rank-one update
-        # (claims.BALANCED_DIAGONAL); else a normalised sum over positions (`BALANCED_POSITION_SUM`)
-        if self._sign_outer_product:
-            return Structure.ALIGNED
-        return Structure.FLAT if self.cap == ONE else Structure.SIGN
+    def descriptor(self):
+        # the core's structure (`Core/Structure.lean`): rank one, the sign outer product or a rank-one update; else a
+        # normalised sum over positions (`BALANCED_POSITION_SUM`)
+        return f"balanced {int(self.rank == 'one')} {self.iterations}"
 
     def entry(self, g, fi, fo):
         (out,) = BALANCED_UNIT_ROWS.exponent(grad=g)
@@ -408,16 +407,18 @@ class Balanced(Transform):
         """Itself where "auto" reads rank one; None where it reads more terms, which its action does not read."""
         return self if self.unresolved_rank and read_rank(geometry, self).rank == "one" else None
 
-    def lag_response(self, t, uses):
-        """One term without momentum: lag 0 alone (b = 0: the Nesterov EMA is G); else None (not derived)."""
-        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
+    @property
+    def lag_lift(self):
+        """One term without momentum: lag 0 alone (b = 0: the Nesterov EMA is G), at one direction per lag; else None
+        (not derived)."""
+        return LagLift(Filter((1.0,)), None, single_direction=True) if self.momentum == 0 else None
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
         `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
         Several uses, or too few normalisations for the sign outer product: the executed alternating row / column
         normalisations have no closed form; read on the gradient's draw (`drawn_step`)."""
-        if law.uses > 1 or not _rank_one_is_sign(self.iterations):
+        if law.uses > 1 or not self._rank_one_is_sign:
             from .step_constants import drawn_step
             return drawn_step(law, self, betas)
         return Elementwise().first_step(law, betas)
@@ -446,15 +447,6 @@ class Balanced(Transform):
     def momentum_filter(self, betas):
         return Momentum.NESTEROV_EMA.filter(self.momentum)
 
-    def correlation_map(self, rows, cols):
-        return _linear_map(rows, cols)
-
-    def stateless_step(self):
-        import functools
-
-        return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
-
-
 SIGN_TERM_COUNT = Stated(
     "sign_term_count",
     "Sign(M) of k comparable rank-one terms (uses times momentum lags) is a kernel matrix whose top singular value is "
@@ -477,10 +469,6 @@ SIGN_SHARED_INPUT = Stated(
     "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "
     "flat rule undercounts (measured on relu inputs, not on zero-mean sin; tests/test_update_norms.py); Muon's "
     "action-ratio correction is not derived for Sign.")
-SIGN_CORRELATION_MAP = Stated(
-    "sign_correlation_map",
-    "The step correlation reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid "
-    "for sign matrices only by universality (not proved).")
 
 
 @dataclass(frozen=True)
@@ -499,6 +487,9 @@ class SignOrthogonal(Orthogonal):
     monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
     row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
+
+    def sign_type(self, eps_vanishing):
+        return True         # Sign(M) first
 
     def __post_init__(self):
         super().__post_init__()
@@ -530,7 +521,7 @@ class SignOrthogonal(Orthogonal):
             regime = (FULL_RANK_GRADIENT, SIGN_SHARED_INPUT)
         else:       # a fixed term count rests on `SIGN_TERM_COUNT` alone
             regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_TERM_COUNT, SIGN_CORRELATION_MAP, self.spectrum_assumption,
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_TERM_COUNT, self.spectrum_assumption,
                 *self.capture_assumptions)
 
     def resolved(self, geometry):
@@ -541,9 +532,11 @@ class SignOrthogonal(Orthogonal):
             raise DerivationError(f"SignOrthogonal rank 'auto' read {rank}: Sign(M) keeps no rank cap")
         return dataclasses.replace(self, rank=rank)
 
-    def lag_response(self, t, uses):
-        """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
-        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
+    @property
+    def lag_lift(self):
+        """One term without momentum: lag 0 alone (no lift), at one direction per lag; else None (Sign(M) mixes the
+        lags' directions)."""
+        return LagLift(Filter((1.0,)), None, single_direction=True) if self.momentum == 0 else None
 
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (ENTRY_FROBENIUS)
@@ -603,15 +596,6 @@ class SignOrthogonal(Orthogonal):
         from .step_constants import drawn_action
         return drawn_action(law, self, betas)
 
-    def correlation_map(self, rows, cols):
-        import numpy as np
-        f = super().correlation_map(rows, cols)
-        return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))     # `SIGN_CORRELATION_MAP`
-
-    def stateless_step(self):
-        return lambda g: self.orthogonaliser(g.sign())
-
-
 BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",
     "Normalising a flat update Q by its output coordinates' running RMS, D Q with D diagonal, keeps Q's flat spectrum "
@@ -658,6 +642,10 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+    step_size_fixed = True          # its own division bounds each entry by (1 - beta)^-1/2 whatever the inner's step
+
+    def sign_type(self, eps_vanishing):
+        return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
@@ -815,6 +803,10 @@ class PostSecondMoment(Wrapper):
     def full_rank_rms(self, rows, cols):
         return None         # Q / sqrt(V)'s RMS follows V's history (zero-initialised, uncorrected), not the shape
 
+    def step_bounds(self, betas):
+        # its own division of Q by the root of V's EMA of Q^2: |u| <= (1 - beta)^-1/2 per entry
+        return (*self.inner.step_bounds(betas), (Filter((1.0,)), Filter.ema(self._beta(betas))))
+
     def _beta(self, betas) -> float:
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""
         if self.beta is not None:
@@ -823,7 +815,7 @@ class PostSecondMoment(Wrapper):
         if len(filt.tails) > 1:
             raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
                                   f"inner's filter, which has {len(filt.tails)}")
-        return filt.slowest
+        return filt.tails[0][1] if filt.tails else 0.0      # its ratio (|r| = r for an EMA's), symbolic betas too
 
     def unit_ball(self):
         """None: dividing by a running second moment is a preconditioner, not a norm."""

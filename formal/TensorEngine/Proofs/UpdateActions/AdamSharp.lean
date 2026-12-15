@@ -144,12 +144,6 @@ theorem adamCS_self {b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ 
     field_simp
   simp only [this, sum_adamW hb0 hb1 ht, Real.sqrt_one]
 
-/-- **Adam with β₁ = β₂ never steps more than 1 per entry** (every gradient sequence, ε ≥ 0, every step count). -/
-theorem abs_adamDir_le_one_of_eq {b ε : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ}
-    (ht : 1 ≤ t) : |adamDir b b ε g t| ≤ 1 := by
-  have := abs_adamDir_le_cs hb0.le hb1 hb0 hb1 hε g ht
-  rwa [adamCS_self hb0 hb1 ht] at this
-
 /-- **The actions for any bound `cB` on Adam's steps 1 ≤ s ≤ t** (`actions_of_adam` with the constant a parameter:
     `adamBound`, the sharper `adamCS` per step, 1 for β₁ = β₂, or any other bound). -/
 theorem actions_of_adam_const {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)

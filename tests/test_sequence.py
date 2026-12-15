@@ -12,8 +12,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import AVERAGED, Count, Reduction, along_scale
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
-from tensor_engine.provenance import across_overlaps, along_ray
-from tensor_engine.overlap import mean_collision
+from tensor_engine.provenance import across_overlaps, along_ray, core_overlaps
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import Check
@@ -52,9 +51,9 @@ def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regim
 
 @pytest.mark.parametrize("beta,shrink", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
 def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
-    """Uniform attention at init averages T values of tokens of their own; T^beta independent ones shrink it by
-    T^-beta/2."""
-    d = derive(attention_block(own_values=True), Assumptions(value_independence=beta))
+    """Uniform attention at init averages T values of dense features of their own (ids share a mean: read coherent);
+    T^beta independent ones shrink it by T^-beta/2."""
+    d = derive(attention_block(own_values=True, value_encoding="dense"), Assumptions(value_independence=beta))
     assert d.forward["attn"] - d.forward["W_v"] == T(shrink)
     assert d.issues == [] and d.lazy() == {}
 
@@ -63,7 +62,7 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
     """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
     part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P ~ max(1 / vocab, 1 / d_model) over the
-    lookup's rows (P36 3(b), `overlap.overlap`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
+    lookup's rows (P36 3(b), `overlap.decide`); a vocabulary growing like the width gives P^1/2 = d_model^-1/2,
     Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent level (no issue)."""
     d = derive(attention_block(vocab=N(1)), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
@@ -87,22 +86,24 @@ def test_lookup_collisions_floor_the_mean_even_when_scores_shrink(vocab, mean):
     """m includes pi, independently of lambda: o/v ~ max(T^-1/2, sqrt(pi), sd(scores) sqrt(P))."""
     g = attention_block(grow="head_dim", seq=N(1), vocab=vocab)
     d = derive(g)
-    assert mean_collision(g.tensors["attn"].producer) == -(vocab or Mono())
+    assert core_overlaps(g)["attn"][1] == -(vocab or Mono())
     assert d.forward["scores"] == N("-1/2")
     assert d.forward["attn"] - d.forward["W_v"] == mean
     assert d.issues == []
 
 
 @requires_lean
-def test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it():
+def test_mean_collision_is_decided_by_the_core_and_the_lean_rule_uses_it():
     from tensor_engine import rules
     from .rulecheck_differential_shared import _call, _mismatches
     g = attention_block(grow="head_dim", seq=N(1))
     op = g.tensors["attn"].producer
-    a = Assumptions(init_coherent=((g.tensors["attn"], (AVERAGED,)),), across_overlaps=(("attn", Mono()),))
     queries = {}
     for law, collision in ((None, "1"), ("rescaled", "_")):
         g.params["ln"].init_law = law
+        floors = tuple((name, floor) for name, (_, floor) in core_overlaps(g).items() if floor is not None)
+        a = Assumptions(init_coherent=((g.tensors["attn"], (AVERAGED,)),), across_overlaps=(("attn", Mono()),),
+                        mean_collisions=floors)
         query, expected = _call({"forward": rules.forward}, "forward", op,
                                 [N(-1), Mono(), N("-1/2")], [], None, None, None, None, a, "shared")
         assert f" mean_collision={collision} " in query
@@ -289,8 +290,7 @@ def test_executed_growing_vocabulary_reads_its_score_value_covariance(design, mo
     assert read(d) == pytest.approx(executed, abs=1e-12)
     assert read(derive_for(g, ADAM, Assumptions(across_overlaps=()))) != pytest.approx(executed, abs=1e-12)
     if case["capped"]:      # the read is the collision-capped common part: without the cap it is under-sized
-        monkeypatch.setattr("tensor_engine.overlap.mean_collision", lambda op: None)
-        assert read(derive_for(case["build"](), ADAM)) < executed
+        assert read(derive_for(case["build"](), ADAM, Assumptions(mean_collisions=()))) < executed
 
 
 def _unit_scaled_attention(free_axes: tuple | None) -> Graph:
@@ -346,7 +346,7 @@ def test_static_unit_scaling_of_attention_costs_learning():
     """Forcing unit-scale attention output with a static factor needs T^(beta/2), which makes the
     attention pattern, the values and everything feeding them lazy by T^(-beta/2); the scores stay in the softmax's
     linear regime along seq (reported)."""
-    d = derive(attention_block("scaled", unit=True, own_values=True))
+    d = derive(attention_block("scaled", unit=True, own_values=True, value_encoding="dense"))
     assert d.issues == ["degenerate: softmax probs reads its input scores below its own O(1) scale on the ray seq=1: the "
                         "read (trained: init scale or change) seq^(-1/2) vanishes there"]
     assert d.factors["attn_scale"] == T("1/2")
@@ -357,7 +357,8 @@ def test_static_unit_scaling_of_attention_costs_learning():
 
 def test_norm_on_attention_output_gives_unit_scale_without_laziness():
     for beta in ("1", "13/20"):
-        d = derive(attention_block("norm", unit=True, own_values=True), Assumptions(value_independence=beta))
+        d = derive(attention_block("norm", unit=True, own_values=True, value_encoding="dense"),
+                   Assumptions(value_independence=beta))
         # the attention output starts at seq^-1/2: unit scale below an eps crossover
         assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
         assert d.lazy() == {}
@@ -365,7 +366,8 @@ def test_norm_on_attention_output_gives_unit_scale_without_laziness():
 
 
 def test_fully_correlated_values_need_no_correction():
-    d = derive(attention_block("scaled", unit=True, own_values=True), Assumptions(value_independence="0"))
+    d = derive(attention_block("scaled", unit=True, own_values=True, value_encoding="dense"),
+               Assumptions(value_independence="0"))
     assert d.factors["attn_scale"] == Mono() and d.lazy() == {}
 
 
@@ -493,48 +495,9 @@ def test_measure_attention_over_maps_of_one_normed_input(record_property):
 RATIOS = (1, 4, 16)
 
 
-@lru_cache(maxsize=None)
-def _normed_joint_seeds(own_values: bool, normed: bool = True):
-    """The derivation and its read o / W_v with seq tied to width (T = 64..1024, d = 16..256), 12 seeds
-    (`ratio_seeds`)."""
-    graph = _normed_attention(own_values, Mono.of(width=1), normed)
-    d = derive_for(graph, ADAM)
-    return d, ratio_seeds(graph, d, ADAM, "width", RATIOS, quantity="forward", num="o", den="W_v", seeds=12,
-                          positions=Mono.of(width=1), **NORMED_ATTENTION)
-
-
 def _joint_check(engine: float, seeds, varying: bool) -> Check:
     return slope_check("forward", "o / W_v", engine, RATIOS, seeds, varying=varying,
                        uncalibrated=ATTENTION_NULL_UNDERIVED)
-
-
-def _normed_joint_read(own_values: bool, normed: bool = True):
-    d, read = _normed_joint_seeds(own_values, normed)
-    return d, _joint_check(*read)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-def test_measure_attention_over_maps_of_one_normed_input_on_the_joint_ray(record_property):
-    """Record both reads; neither agreement nor separation has a calibrated finite-window null."""
-    (shared_d, shared), (own_d, own) = _normed_joint_seeds(False), _normed_joint_seeds(True)
-    assert shared_d.issues == own_d.issues == []
-    _record_attention_measurement(record_property, "own_values", _joint_check(*own))
-    _record_attention_measurement(record_property, "shared_values", _joint_check(*shared))
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_its_falling_read(record_property):
-    """q, k and v maps of one dense input with no norm between meet at the same positions too: the across read's
-    logits check still reports the scores width^-1/2 where seq grows with width. The slopes are recorded, not gated
-    (last measured -0.378 +- 0.029 against the derived 0; values of their own -0.481 +- 0.025 against -1/2)."""
-    (shared_d, shared), (own_d, own) = _normed_joint_read(False, False), _normed_joint_read(True, False)
-    (issue,) = shared_d.issues
-    assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
-    assert own_d.issues == []
-    _record_attention_measurement(record_property, "own_values", own)
-    _record_attention_measurement(record_property, "shared_values", shared)
 
 
 @pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
@@ -579,7 +542,8 @@ def _slotted_lookup_attention(encoding: str, norm_axis: int | None = None) -> Gr
     table = g.dim("table", width=2) if encoding == "position_index" else g.dim("table")
     ids = g.input("ids", (slots, table) if norm_axis is None else table, encoding=encoding)
     e = g.linear(ids, d, "embed", over=(table,))
-    over = (slots, d) if norm_axis is None else Reduction.of(g, (d,), "ln", ((norm_axis,), 3))
+    extent = None if norm_axis is None else (Count(Mono.of(batch=1), "batch"), Count(g.seq), d)[norm_axis]
+    over = (slots, d) if norm_axis is None else Reduction.of(g, (extent,), "ln", ((norm_axis,), 3))
     h = g.norm(e, "ln", over=over)
     q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
@@ -711,7 +675,7 @@ def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitt
 
 
 def test_overlap_carries_refuse_outside_their_exact_cases():
-    """Each `overlap_carry` arm the Lean differential sees only through the `mean_collision` field
+    """Each `overlap_carry` arm the core decides the overlap from
     (tests.test_rulecheck.UNEXERCISED_BRANCHES): a zero-init map, a lookup over part of its ids, a norm whose
     executed axes are unverified (no layout) or another axis than its named one, and a softmax over upstream-masked
     keys refuse; their exact counterparts carry."""
@@ -726,7 +690,7 @@ def test_overlap_carries_refuse_outside_their_exact_cases():
     assert carry(g.linear(g.input("tokens", table), d, "embed")).role == Role.LOOKUP
     y = g.linear(x, d, "Y")
     assert carry(g.norm(y, "named", over=Reduction.of(g, (d,), "named", ((2,), 3)))).role == Role.NORM
-    assert carry(g.norm(y, "positions", over=Reduction.of(g, (d,), "positions", ((1,), 3)))) is None
+    assert carry(g.norm(y, "positions", over=Reduction.of(g, (Count(g.seq),), "positions", ((1,), 3)))) is None
     y.layout = None                         # executed axes not verified
     assert carry(g.norm(y, "unverified", over=Reduction.of(g, (d,), "unverified", ((2,), 3)))) is None
     scores = g.contract(x, x, over=d, name="scores", scale=None)
@@ -740,7 +704,7 @@ def test_a_nonconstant_norm_gain_executes_a_rank_one_lookup_and_refuses_the_isot
     torch.manual_seed(105)
     g = attention_block(grow="head_dim", seq=N(2), vocab=N(3))
     g.params["ln"].init_law = "rescaled"
-    assert across_overlaps(g) == () and mean_collision(g.tensors["attn"].producer) is None
+    assert across_overlaps(g) == () and core_overlaps(g).get("attn", (None, None))[1] is None
     d = derive_for(g, ADAM)
     assert d.forward["scores"] == N("-1/2")
     assert d.forward["attn"] == d.forward["W_v"]
@@ -794,7 +758,8 @@ def test_an_overlap_assumption_replaces_the_derived_one():
     with pytest.raises(DerivationError, match="across_overlaps names no average"):
         derive(attention_block(), Assumptions(across_overlaps=(("scores", Mono()),)))
     with pytest.raises(DerivationError, match="across_overlaps names averages not read coherent"):
-        derive(attention_block(own_values=True), Assumptions(across_overlaps=(("attn", Mono()),)))
+        derive(attention_block(own_values=True, value_encoding="dense"),
+               Assumptions(across_overlaps=(("attn", Mono()),)))
 
 
 def test_a_ray_keeps_an_overlap_override_the_structure_does_not_derive():
@@ -835,7 +800,7 @@ def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
-# keeps the maps' overlap, var(scores) max(1 / vocab, 1 / d_model) (`overlap.overlap`): along seq at a fixed vocabulary
+# keeps the maps' overlap, var(scores) max(1 / vocab, 1 / d_model) (`overlap.decide`): along seq at a fixed vocabulary
 # Theta(1); on the joint ray the vocabulary grows like the width (4096 d_model / 16), so the overlap is d_model^-1/2
 TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
 # the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit
@@ -857,30 +822,6 @@ def _token_attention_read(output: str, own_values: bool, joint: bool):
     engine, seeds, varying = _token_attention_seeds(output, own_values, joint)
     return slope_check("forward", "attn / W_v", engine, RATIOS, seeds, varying=varying,
                        uncalibrated=ATTENTION_NULL_UNDERIVED)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("output", OUTPUTS)
-def test_measure_attention_over_maps_of_one_token_input_along_seq(output, record_property):
-    """Records the reads along seq at a fixed width over values of the queries' tokens (the engine: flat, P^1/2 = 1
-    over the fixed vocabulary; last measured, plain, -0.08 +- 0.004) and of tokens of their own (the engine: T^-1/2;
-    last measured -0.38 +- 0.02). Not gated: the finite-window null is not derived."""
-    shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
-    _record_attention_measurement(record_property, "shared_values", shared)
-    _record_attention_measurement(record_property, "own_values", own)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("output", OUTPUTS)
-def test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray(output, record_property):
-    """On seq ~ vocab ~ d_model, record the shared read without an uncalibrated coefficient or separation gate."""
-    shared = _token_attention_read(output, False, True)
-    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1), vocab=Mono.of(width=1))
-    derived = derive_for(graph, ADAM)
-    assert derived.forward["attn"] - derived.forward["W_v"] == N("-1/2")
-    _record_attention_measurement(record_property, "shared_values", shared)
 
 
 @lru_cache(maxsize=None)
@@ -911,12 +852,3 @@ def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gat
         assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
         with pytest.raises(ValueError, match="uncalibrated: finite-window null.*no gate"):
             gate([check], 0.15)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("joint", [False, True])
-def test_measure_attention_over_maps_of_repeating_token_input(joint, record_property):
-    """Records the read over 16 repeating ids at value_independence 0 (the engine: flat on both rays; last measured
-    -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray). Not gated: the finite-window null is not derived."""
-    _record_attention_measurement(record_property, "repeating_values", _repeating_token_attention_read(joint))

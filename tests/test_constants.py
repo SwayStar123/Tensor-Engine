@@ -7,12 +7,10 @@ import numpy as np
 import pytest
 import mpmath as mp
 import torch
-
-from tensor_engine.gaussian_quadrature import normal_nodes
-
 from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.errors import DerivationError
+from tensor_engine.gauss_quad import act_corr_bound
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
@@ -30,37 +28,6 @@ def test_attention_math_is_owned_by_its_primitives():
 
     for module in (constants, torch_ops):
         assert not any("attend" in name or "softmax" in name for name in vars(module))
-
-
-def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
-    import weakref
-
-    from tensor_engine.primitives import softmax
-    from tensor_engine.primitives.attend import attend_moments
-
-    draws = softmax.softmax_draws
-    retained = []
-
-    def track_draws(*args):
-        weights = draws(*args)
-        retained.append(weakref.ref(weights))
-        return weights
-
-    softmax.row_moments.cache_clear()
-    attend_moments.cache_clear()
-    monkeypatch.setattr(softmax, "softmax_draws", track_draws)
-    try:
-        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        assert len(retained) == 16                          # one row composition per visible-key count
-        assert all(weights() is None for weights in retained)
-        assert softmax.row_moments.cache_info().currsize == 16
-        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        np.testing.assert_array_equal(repeated_energy, energy)
-        np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 16
-    finally:
-        softmax.row_moments.cache_clear()
-        attend_moments.cache_clear()
 
 
 def test_activation_constants_match_closed_forms():
@@ -108,15 +75,6 @@ def test_zero_input_derivative_constants_match_executed_autograd(fn):
 
 # ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------
 
-ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
-
-
-def _legacy_act_rms(fn, input_rms):
-    """The 120-node Gauss-Hermite act_rms that composite Gauss-Legendre replaced (kept to compare)."""
-    from tensor_engine.constants import ACTIVATIONS
-    nodes, weights = normal_nodes(120)
-    return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
-
 
 @cache
 def _mpmath_act_moment(fn, p, r, tail=12):
@@ -131,35 +89,17 @@ def _mpmath_act_moment(fn, p, r, tail=12):
         return float(mp.quad(lambda z: f(r * z) ** p * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points))
 
 
-@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
-@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0, 10.0])
-def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
-    """Error bound of `gaussian_mean` (relative ~1e-16 here, asserted 1e-13): against mpmath at 30 digits, from a tiny input
-    scale to one where the activation is a step (r = 10: tanh(10 z) is within 1e-8 of sign(z) beyond |z| = 1.3)."""
-    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(_mpmath_act_moment(fn, 2, r)), rel=1e-13)
-
-
-@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])    # the activations with a Lipschitz claim
-@pytest.mark.parametrize("p", [2, 4])
-@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0])
-def test_act_moment_matches_a_high_precision_reference(fn, p, r):
-    """`act_moment` (the second and fourth moments `min_width` encloses) against mpmath at 30 digits."""
-    assert constants.act_moment(fn, p, r) == pytest.approx(_mpmath_act_moment(fn, p, r), rel=1e-13)
-    assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
-
-
-@pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
-@pytest.mark.parametrize("r", [100.0, 1000.0])
-def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
-    """r = 100 and 1000: scipy's adaptive QUADPACK with a breakpoint every 1/r (the same integral, different algorithm)."""
-    from scipy.integrate import quad
-    f = constants.ACTIVATIONS[fn]
-    n = int(24 * r)
-    points = [-12 + 24 * k / n for k in range(1, n)]
-    with np.errstate(over="ignore"):
-        value, _ = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -12, 12,
-                        points=points, limit=2 * n + 10, epsabs=0, epsrel=1e-13)
-    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(value), rel=1e-11)
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
+@pytest.mark.parametrize("p", [1, 2, 4])
+@pytest.mark.parametrize("r", [1e-3, 0.3, 1.0, 4.0])
+def test_act_moment_range_encloses_a_high_precision_reference(fn, p, r):
+    """`act_moment_range` (the verified core's enclosure every engine moment is checked inside) contains mpmath's
+    30-digit value and is at most `MOMENT_TOLERANCE` of max(|value|, `moment_unit`^p) wide."""
+    from tensor_engine.gauss_quad import moment_unit
+    low, high = constants.act_moment_range(fn, p, r)
+    exact = _mpmath_act_moment(fn, p, r)
+    assert low <= exact <= high
+    assert high - low <= constants.MOMENT_TOLERANCE * max(abs(exact), float(moment_unit(fn, r)) ** p) * (1 + 1e-9)
 
 
 def test_act_rms_sin_has_a_closed_form_at_every_scale():
@@ -168,7 +108,7 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
-    """An adaptive, nested QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    """An adaptive, nested QUADPACK calculation (error ~1e-12) lies in the certified enclosure `act_corr` reads."""
     from scipy.integrate import quad
     r, rho = 10.0, 0.37
     conditional = math.sqrt(1 - rho ** 2)
@@ -182,13 +122,17 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
     cross = quad(outer, -10, 10, points=[0], epsabs=2e-12, epsrel=2e-12, limit=300)[0]
     second = quad(lambda z: math.tanh(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-13, epsrel=2e-13, limit=300)[0]
-    assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=2e-13)
+    lo, hi = act_corr_bound("tanh", r, rho)
+    assert lo - 1e-11 <= cross / second <= hi + 1e-11
+    assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=constants.MOMENT_TOLERANCE)
 
 
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
 def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
-    """The coefficient-path map uses the scalar rule for values and the same quadrature for derivatives."""
+    """The certified enclosures of the value map and of its derivative's hold the reference but are too wide here
+    (Mehler's series converges slowly for tanh(10 x) near |rho| = 1: ~5e-2 > `MOMENT_TOLERANCE` of 1 - h), so the map
+    refuses."""
     from scipy.integrate import quad
 
     r = 10.0
@@ -212,12 +156,14 @@ def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoint
     cross = quad(outer, -10, 10, points=[0], epsabs=2e-11, epsrel=2e-11, limit=300)[0]
     second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-12, epsrel=2e-12, limit=300)[0]
-    actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
-    assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+    lo, hi = act_corr_bound("tanh", r, rho, derivative=derivative)
+    assert lo - 1e-10 <= cross / second <= hi + 1e-10
+    with pytest.raises(DerivationError, match="not resolved|enclosed only in"):
+        constants.act_corr_map("tanh", r, derivative=derivative)(rho)
 
 
 def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
-    rho = np.array([[-0.99, 0.0], [0.99, 1.0]])
+    rho = np.array([[-0.5, 0.0], [0.5, 1.0]])
     actual = constants.act_corr_map("tanh", 10.0004)(rho)
     expected = np.array([[constants.act_corr("tanh", 10.0004, value) for value in row] for row in rho])
     np.testing.assert_allclose(actual, expected, rtol=0, atol=0)
@@ -245,11 +191,23 @@ def test_large_scale_relu_correlation_matches_arc_cosine_kernel(r, rho):
 def test_tanh_derivative_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates."""
-    mapped = constants.act_corr_map("tanh", r, derivative=True)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
-    expected = [negative_endpoint, interior, positive_endpoint]
-    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates; they lie in
+    the certified enclosures (~1e-8 slack), and the map matches them to `MOMENT_TOLERANCE` exactly where its gate
+    (`correlation_midpoint`) accepts the enclosure, and refuses elsewhere."""
+    _matches_where_the_gate_accepts(r, (negative_endpoint, interior, positive_endpoint), derivative=True)
+
+
+def _matches_where_the_gate_accepts(r, references, derivative):
+    mapped = constants.act_corr_map("tanh", r, derivative=derivative)
+    for rho, expected in zip((-0.99, 0.5, 0.99), references):
+        lo, hi = act_corr_bound("tanh", r, rho, derivative=derivative)
+        assert lo - 2e-8 <= expected <= hi + 2e-8, (r, rho)
+        resolved = not lo <= 0 <= hi and hi - lo <= constants.MOMENT_TOLERANCE * min(abs(lo), abs(hi), 1 - hi)
+        if resolved:
+            assert mapped(rho) == pytest.approx(expected, rel=constants.MOMENT_TOLERANCE), (r, rho)
+        else:
+            with pytest.raises(DerivationError, match="not resolved|enclosed only in"):
+                mapped(rho)
 
 
 @pytest.mark.parametrize(
@@ -264,39 +222,14 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
 def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration in activation coordinates."""
-    mapped = constants.act_corr_map("tanh", r)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
-    expected = [negative_endpoint, interior, positive_endpoint]
-    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+    """References (nested SciPy integration in activation coordinates, ~1e-8) lie in the certified enclosures; the map
+    matches them to `MOMENT_TOLERANCE` exactly where its gate accepts the enclosure, and refuses elsewhere."""
+    _matches_where_the_gate_accepts(r, (negative_endpoint, interior, positive_endpoint), derivative=False)
 
 
-@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
-@pytest.mark.parametrize("r", [0.3, 10.0, 100.0])
-def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
-    f = constants.ACTIVATIONS[fn]
-    breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
-    mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
-    expected = mean ** 2 / constants.act_rms(fn, r) ** 2
-    assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=2e-15)
-
-
-def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
-    """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
-    reference = math.sqrt(_mpmath_act_moment("tanh", 2, 10.0))
-    assert abs(_legacy_act_rms("tanh", 10.0) - reference) > 1e-2
-    assert abs(constants.act_rms("tanh", 10.0) - reference) < 1e-13
-    # sin at r = 10: the legacy rule returned 0.757 for a quantity that is 1 / sqrt(2) = 0.7071 to 1e-9
-    assert abs(_legacy_act_rms("sin", 10.0) - 0.5 ** 0.5) > 0.04
-    assert abs(constants.act_rms("sin", 10.0) - 0.5 ** 0.5) < 1e-13
-
-
-@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
-def test_unit_scaling_constants_at_unit_input_rms_do_not_change(fn):
-    """Unit scaling evaluates act_rms at input_rms ~ 1. There the legacy rule was accurate to ~1e-10: the new constants
-    agree with it to 1e-10 (and with the reference to 1e-13), so no derived constant changes."""
-    for r in (1.0, 0.9, 1.1):
-        assert abs(constants.act_rms(fn, r) - _legacy_act_rms(fn, r)) < 1e-10, (fn, r)
+def test_act_corr_at_large_scale_approaches_the_sign_kernel():
+    """tanh(1000 x) is nearly sign(x): its correlation map nearly (2 / pi) arcsin rho."""
+    assert constants.act_corr("tanh", 1000.0, 0.37) == pytest.approx(2 / math.pi * math.asin(0.37), abs=3e-4)
 
 
 def test_kinks_are_resolved_by_declared_breaks():
@@ -383,28 +316,6 @@ def test_unit_scaling_constants_make_every_tensor_unit(init_law):
             assert abs(t.pow(2).mean().sqrt().item() - 1) < 0.12, name
 
 
-def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatch):
-    """Large input scale uses adaptive scalar evaluations, not an RMS-sized Cartesian array."""
-    original = constants.ACTIVATIONS["tanh"]
-    calls = 0
-    largest = 0
-
-    def observed(x):
-        nonlocal calls, largest
-        values = np.asarray(x)
-        calls += values.size
-        largest = max(largest, values.size)
-        return original(x)
-
-    monkeypatch.setitem(constants.ACTIVATIONS, "tanh", observed)
-    rho = 0.37
-    actual = constants.act_corr("tanh", 1000.0, rho)
-    limiting_value = 2 / math.pi * math.asin(rho)
-    assert actual == pytest.approx(limiting_value, abs=3e-4)
-    assert largest <= constants.GL_ORDER * 4096
-    assert calls < 1_200_000
-
-
 @pytest.mark.parametrize("covariance", [
     [[3.0]],
     [[2.0, 0.5], [0.5, 1.0]],
@@ -428,67 +339,31 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
         constants.gaussian_mean_vector(lambda u: u[..., 0], [[1.0, 2.0], [2.0, 1.0]])
 
 
-def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
-    """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
-    input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again."""
-    from dataclasses import replace
-
-    from tensor_engine.activations import ACTIVATIONS as REGISTRY
-    monkeypatch.setattr(constants, "_CORRELATIONS", {})
-    computed = []
-    correlation = constants._act_corr_value
-    monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
-
-    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
-        return constants.act_corr_map(fn, r, derivative)(rho)
-
-    fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
-    assert len(computed) == 2
-    for derivative, value in fresh.items():
-        assert reading(derivative=derivative) == value
-    assert len(computed) == 2
-    monkeypatch.setattr(constants, "_CORRELATIONS", {})
-    assert {derivative: reading(derivative=derivative) for derivative in (False, True)} == fresh
-
-    def misses(**changed):
-        before = len(computed)
-        reading(**changed)
-        reading(derivative=True, **changed)
-        return len(computed) == before + 2
-
-    assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu = constants.ACTIVATIONS["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
-    assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
-    assert not misses()
-    declared = REGISTRY["gelu"]
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
-    assert misses()
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
-    for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
-                        ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
-                        ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
-        with monkeypatch.context() as patched:
-            patched.setattr(constants, name, value)
-            assert misses(), name
-    assert not misses()
-
-
-@pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])
-def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_are_kept_or_not(monkeypatch, bound):
-    monkeypatch.setattr(constants, "NORMALS_CACHE_BYTES", bound)
-    constants.cross_entropy_gradient_ms.cache_clear()
-    classes, samples, rms = 7, 500, 1.3
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * rms
+def test_cross_entropy_gradient_ms_matches_independent_references():
+    """E |p - onehot|^2 / V at i.i.d. N(0, 1.3^2) logits against 400 000 fresh draws; at two classes it is
+    E p_1^2 = E logistic(d)^2, d ~ N(0, 2 sigma^2), a 1-D integral (200-node Gauss-Hermite)."""
+    classes, rms = 7, 1.3
+    s = np.random.default_rng(5).standard_normal((400_000, classes)) * rms
     p = np.exp(s - s.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * 0.4
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == expected
-    assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)
+    draws = ((p - np.eye(classes)[0]) ** 2).sum(axis=1) / classes      # the target independent of the logits
+    assert abs(constants.cross_entropy_gradient_ms(classes, rms) - draws.mean()) <= bands.mean(draws, tests=2)
+    sd = rms * math.sqrt(2)
+    nodes, weights = np.polynomial.hermite_e.hermegauss(200)
+    square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
+    from tensor_engine.softmax_moments import row_moments
+    low, high = row_moments(2, 0, rms, 2).bounds({((2,), 0): 1})
+    assert low <= square <= high
+    assert constants.cross_entropy_gradient_ms(2, rms) == row_moments(2, 0, rms, 2).read({((2,), 0): 1})
+    assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2
+
+
+@pytest.mark.parametrize("fn", ["relu", "abs"])
+@pytest.mark.parametrize("r", [0.0029, 0.0171, 0.1515134292476053, 0.174, 3.0])
+def test_a_claimed_second_moment_is_read_exactly(fn, r):
+    """relu's and abs's E fn(x)^2 = r^2 / 2 and r^2 come from their claims, never from a quadrature whose last ulps
+    would fall outside the claim's exact enclosure (`act_moment`)."""
+    exact = r * r * (0.5 if fn == "relu" else 1.0)
+    assert constants.act_moment(fn, 2, r) == pytest.approx(exact, rel=1e-15)
+    low, high = constants.act_moment_range(fn, 2, r)
+    assert low <= constants.act_moment(fn, 2, r) <= high

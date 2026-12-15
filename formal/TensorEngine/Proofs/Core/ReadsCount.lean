@@ -1,4 +1,7 @@
 /- The count arithmetic the read analysis's certainty rests on (`Proofs/Core/Reads.lean` gives the model). -/
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.List
+import Mathlib.Algebra.Order.BigOperators.Group.List
+import Mathlib.Algebra.Order.Ring.Int
 import TensorEngine.Proofs.Core.Reads
 
 namespace TensorEngine.Core.Reads
@@ -6,7 +9,7 @@ namespace TensorEngine.Core.Reads
 /-! ### The count arithmetic -/
 
 /-- Count induction also reaches the expressions stored in argument lists. -/
-private theorem countInd {P : CExpr → Prop}
+theorem countInd {P : CExpr → Prop}
     (step : ∀ e, (∀ a, sizeOf a < sizeOf e → P a) → P e) (e : CExpr) : P e :=
   step e fun a _ => countInd step a
 termination_by sizeOf e

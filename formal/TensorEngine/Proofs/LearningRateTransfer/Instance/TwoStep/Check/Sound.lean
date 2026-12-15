@@ -1,7 +1,7 @@
+import Mathlib.Data.List.GetD
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Jet4Sound
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Quad4
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Quadrature
-import Mathlib.Data.List.GetD
 
 /-! Soundness of the two-step certificate's checker: a channel whose Bool checks pass encloses the Gaussian
 expectations of the integrands its program computes, for every parameter vector in the box (`channelSound`,
@@ -16,6 +16,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- The main part's real parameters at original parameters ρ: the prelude's outputs (its input x read as 0), then
 `ys`. -/
@@ -321,7 +322,8 @@ theorem cell4Bound_mem {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks
     obtain ⟨Js, hJs, rfl⟩ := Option.map_eq_some_iff.mp h
     refine List.forall₂_map_right_iff.mpr (forall₂_imp (ival_forall₂ hρ hJs) fun k hk I hI => ?_)
     rw [pt_nat, pt_nat]
-    exact flatOf_mem (hc k hk) hab fun x hx => hI x (mem_span.mpr (by simpa [pt_nat] using hx))
+    simpa only [Int.cast_natCast] using flatOf_mem (Int.ofNat_le.mpr hab.le) ((hc k hk).intervalIntegrable _ _)
+      fun x hx => hI x (mem_span.mpr (by simpa [pt_nat] using hx))
   | false =>
     obtain ⟨V1, hV1, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨V2, hV2, h⟩ := Option.bind_eq_some_iff.mp h

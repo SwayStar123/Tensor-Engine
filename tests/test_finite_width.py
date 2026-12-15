@@ -92,26 +92,52 @@ def test_onsets_invert_the_two_term_law():
     assert 1 - secant(a, n * (1 - step), n * (1 + step)) == pytest.approx(tol, rel=1e-6)
 
 
-def test_a_damped_first_adam_step_reads_p300_10():
-    """u = eps / sqrt(Var G) > 0: A^2 = n D + n (n - 1) C from (10)'s three moments, by an independent quadrature; the
-    sign limit is u = 0 and no overlap gives no meeting."""
-    u, p = 0.5, 170.5
-    a = law(p, u)
+@pytest.mark.parametrize("u", [0.5, 1e16])
+def test_a_damped_first_adam_step_encloses_p300_10(u):
+    """The program encloses (10)'s direct integrals, including after scaling F back down for large u."""
+    bounds = fw._damped_bounds(u)
 
     def mean(f):
         return integrate.quad(lambda z: f(z) * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -math.inf, math.inf,
                               epsabs=0, epsrel=1e-12)[0]
     step = lambda z: z / (abs(z) + u)                                           # noqa: E731
-    zf, f2, z2f2 = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
+    direct = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
+    for (lo, hi), value in zip(bounds, direct, strict=True):
+        assert lo <= value <= hi
+
+
+def test_a_damped_first_adam_step_reads_its_moments_in_n_d_plus_n_n_minus_1_c():
+    """The step uses the midpoints in n D + n (n - 1) C."""
+    p = 170.5
+    a = law(p, 0.5)
+    zf, f2, z2f2 = a.moments
     c, d = zf ** 2 / p, (1 - 1 / p) * f2 + z2f2 / p
     for n in (4, 300, 5000):
         assert a.action_sq(n) == pytest.approx(n * d + n * (n - 1) * c, rel=1e-10)
     assert a.meeting == pytest.approx((d - c) / c, rel=1e-10)
-    assert law(p, 1e-9).meeting == pytest.approx(law(p).meeting, rel=1e-7)
+
+
+@pytest.mark.parametrize("u", [1e-9, 1e-20])
+def test_small_damping_reaches_the_sign_limit(u):
+    """The damped meeting and the sign limit agree within the certified width of h = ((p-1)m2+m3)/m1² - 1."""
+    p = 170.5
+    m1, m2, m3 = fw._damped_bounds(u)
+    low = ((Fraction(p) - 1) * m2[0] + m3[0]) / m1[1] ** 2 - 1
+    high = ((Fraction(p) - 1) * m2[1] + m3[1]) / m1[0] ** 2 - 1
+    assert low <= law(p).meeting <= high
+    assert low <= law(p, u).meeting <= high
+
+
+def test_sign_action_refuses_invalid_damping():
+    """A negative epsilon cannot define a first-step damping ratio."""
+    with pytest.raises(ValueError, match="damping"):
+        law(170.5, -1.0)
+
+
+def test_sign_action_has_no_meeting_without_overlap():
+    """With zero coherent energy the action grows as the square root of fan-in at every width."""
     free = fw.SignAction(declared(math.inf, "no overlap"))
     assert free.meeting == math.inf and free.deficit(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
-    with pytest.raises(ValueError, match="damping"):
-        law(p, -1.0)
 
 
 def head(base_uses=200, **counts):
@@ -162,7 +188,7 @@ def test_damping_is_refused_where_p300_10_does_not_hold(transform):
     assert transform.action_law(geometry, p, **SIGN) == fw.SignAction(p)
     if not transform.damped:
         assert transform.action_law(geometry, p) == fw.SignAction(p)
-    with pytest.raises(ValueError, match="P300 \\(10\\)"):
+    with pytest.raises(ValueError, match="its law is the first step of bias-corrected Adam"):
         transform.action_law(geometry, p, damping=0.5)
 
 
@@ -215,7 +241,7 @@ def test_a_batch_scaled_use_count_is_read_along_the_width_and_undetermined_along
     reads = fw.report(d, ADAM, p, "batch", (1, 2), **SIGN)
     why = "crossover along batch undetermined: P_eff is not fixed along batch"
     assert {x.tensor for x in reads} == {"W1", "head"} and all(x.undetermined.startswith(why) for x in reads)
-    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+    assert all(f"{x.tensor}: {x.undetermined}" in "; ".join(record.reasons) for x in reads)
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
@@ -314,7 +340,7 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
         assert {fw.unlocated(c, read) for c in first} == {expected}
         assert all((fw.UNDECLARED in c.under) == (expected is not None) for c in first)
         (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-        assert f"W1: {w1.undetermined}" in record.statement
+        assert f"W1: {w1.undetermined}" in "; ".join(record.reasons)
     d = derive_for(head(), muon)
     assert not any(c.tensor == "W1" and c.claim == SIGN_UPDATE_COHERENCE.name
                    for found in d.crossovers.values() for c in found)
@@ -337,7 +363,7 @@ def test_a_sign_read_of_unknown_fan_in_is_undetermined():
              and c.claim == SIGN_UPDATE_COHERENCE.name}
     assert first and all(c.span == (0, math.inf) for c in first)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-    assert f"W1: {why}" in record.statement
+    assert f"W1: {why}" in "; ".join(record.reasons)
 
 
 def test_an_uncertified_estimate_decides_nothing():
@@ -359,7 +385,7 @@ def test_an_uncertified_estimate_decides_nothing():
         first = {c for found in read.crossovers.values() for c in found if c.span is not None and c.tensor == tensor}
         assert first and all(c.span == (0, math.inf) for c in first)
         (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-        assert f"{tensor}: {r.undetermined}" in record.statement
+        assert f"{tensor}: {r.undetermined}" in "; ".join(record.reasons)
 
 
 def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
@@ -464,7 +490,7 @@ def test_an_empty_mapping_leaves_every_sign_read_undetermined():
     first = {c for found in read.crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in first} == {"W1", "head"} and all(c.span == (0, math.inf) for c in first)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
+    assert all(f"{x.tensor}: {x.undetermined}" in "; ".join(record.reasons) for x in reads)
 
 
 def test_declare_records_the_supplied_damping():
@@ -548,7 +574,7 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     assert read.crossed_along("width", (1, 4, 16), step=2, tolerance=0.25) == r.derivation.crossed_along(
         "width", (1, 4, 16), step=2, tolerance=0.25)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
-    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in mixed)
+    assert all(f"{x.tensor}: {x.undetermined}" in "; ".join(record.reasons) for x in mixed)
     assert all(record in c.under for c in undetermined)
     assert r.derivation.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25) == {}
     deep = next(x.tensor for x in mixed)
@@ -655,7 +681,7 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
     assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
     (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
-    assert f"head: {reads['head'].undetermined}" in record.statement
+    assert f"head: {reads['head'].undetermined}" in "; ".join(record.reasons)
     with pytest.raises(DerivationError, match="one use per step"):
         fw.declare(d_, ADAM, {"head": declared(40.0, "a test's declared P_eff")}, **SIGN)
 

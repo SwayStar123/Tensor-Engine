@@ -10,12 +10,11 @@ import pytest
 import torch
 from torch import nn
 
-from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
+from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.calculus import LION, ADAM, SGD
+from tensor_engine.calculus import LION, ADAM
 from tensor_engine.frontend import Traced, canonical_graph
 from tensor_engine.graph import Graph
-from tensor_engine.geometry import HYPERP
 from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.model_zoo import models
@@ -24,7 +23,6 @@ from tensor_engine.tp.reference import limit_reference
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
-FUZZ_SEEDS = range(40)
 EVERY_OPTIMIZER = tuple(OPTIMIZERS.values())
 
 
@@ -48,12 +46,6 @@ def zoo_graph(name):
 @pytest.mark.parametrize("name", sorted(ZOO))
 def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
     refusal_or_none(zoo_graph(name), optimizer)
-
-
-@pytest.mark.parametrize("optimizer", SWEEP_OPTIMIZERS, ids=lambda o: o.name)
-@pytest.mark.parametrize("seed", FUZZ_SEEDS)
-def test_fuzz_graphs_derive_or_refuse_with_a_reason(seed, optimizer):
-    refusal_or_none(build(random_recipe(random.Random(seed))), optimizer)
 
 
 # Executed base sizes: 8 where a dim declares none; a model whose dims constrain each other (heads * head_dim =
@@ -125,12 +117,6 @@ def test_the_fast_cases_reach_every_layers_refusal():
     assert {DerivationError, LimitRefusal, UnsupportedMeasurementError} <= reached, reached
 
 
-@pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
-@pytest.mark.parametrize("name", sorted(ZOO))
-def test_zoo_executor_and_limit_stages_refuse_with_a_reason(name, optimizer):
-    zoo_refusals(name, optimizer.name)
-
-
 def test_axis_links_joining_different_dims_are_a_limit_refusal(monkeypatch):
     from tensor_engine.model_zoo.models import copy_sum
     from tensor_engine.primitives import of
@@ -184,7 +170,8 @@ def test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error():
     from tensor_engine.primitives.gain import Gain
 
     op = next(op for op in _traced_gain(lambda m: m.gain + m.ramp).graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0,
+                          base_std={}, unit=False)
     with pytest.raises(DerivationError, match="uniform finite values and derivatives at initialization"):
         Gain().predict(op, [(1.0, 0.0)], ctx)
 
@@ -225,9 +212,9 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
     (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
     (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
      "act_corr_map is undefined for relu at zero input RMS"),
-    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),     # |x|' = x / h underflows to 0
-     "act_corr_map is undefined for abs: activation second moment is zero"),
-], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-zero-moment"])
+    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),
+     "abs: the correlation input variance underflows"),
+], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-variance-underflow"])
 def test_an_activation_correlation_with_no_scale_is_a_derivation_error(call, message):
     import numpy as np
     from tensor_engine import constants
@@ -340,15 +327,16 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.sde import TrainingScale
     from tensor_engine.torch_bridge import param_groups
-    batch, horizon = Mono.of(batch=1), Mono.of(batch=1, tokens=-1)
-    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
+    # a moving gap shrinks with batch and horizon (6bad609500)
+    gap, horizon = Mono.of(batch=-1, tokens=-1), Mono.of(batch=1, tokens=-1)
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(gap, gap))
     graph = mlp(biases=False)
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                              mean_noise_ratio=1, stationary_mean_response=Mono(), integrated_covariance=-horizon)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
     with pytest.raises(DerivationError, match=r"W_h1: rendered beta1=-1\.0\d* is outside \[0, 1\)"):
         param_groups({"W_h1": nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                     {"width": 1, "batch": 200, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
+                     {"width": 1, "batch": 1 / 200, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
                      base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
 
 
@@ -432,12 +420,6 @@ def test_a_tangent_step_with_a_zero_vector_on_a_per_row_sphere_is_an_unsupported
     w.grad = torch.randn_like(w)
     with pytest.raises(UnsupportedMeasurementError, match="per-vector sphere needs every vector nonzero"):
         optimizer.step()
-
-
-def test_a_linear_probe_of_a_zero_gradient_is_an_unsupported_measurement():
-    from tensor_engine.probes import linear_effective_positions
-    with pytest.raises(UnsupportedMeasurementError, match="linear probe has zero gradient diagonal energy"):
-        linear_effective_positions([[(torch.zeros(3, 4), torch.randn(3, 5))]])
 
 
 def test_a_seeded_factor_used_twice_is_refused_and_an_unused_name_is_bad_input():

@@ -31,17 +31,17 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOM
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims
+from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from ..index_maps import IndexMap, Map, position_wise
+from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean, shown_values, weights_logits)
-from .base import ForwardSum
+                   passes, product_sum, rescaled, conditional_mean, weights_logits)
+from .base import ForwardSum, coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -216,8 +216,11 @@ class Mix(BaseValue, Primitive):
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
+    assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
+
+    def own_stated(self, op, assumptions=None):
+        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
     def keeps_entries(self, op):
         return False
@@ -271,13 +274,28 @@ class Mix(BaseValue, Primitive):
         return super().key_inputs(op) if op.attrs.get("keys") is None else (1,)
 
     def index_map(self, op):
-        # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
         if op.attrs.get("keys") is None:
-            return position_wise(op)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
+            from .base import POSITIVE, entry_floor
+            positive = entry_floor(op.inputs[0]) == POSITIVE
+            return position_wise(op, origins=(1,) if positive else ())
+        # Weights broadcast over keys; values keep their query, key and unsummed feature coordinates.
+        return IndexMap((Map(), Map(passes=True)), None, pairs=op.attrs["preserves_value_pairs"],
+                        origins=(0, 1))
+
+    def pair_inputs(self, op):
+        if op.attrs.get("keys") is None:
+            return super().pair_inputs(op)
+        return (1,)
+
+    def pair_pullback_inputs(self, op):
+        if op.attrs.get("keys") is None:
+            return super().pair_pullback_inputs(op)
+        values = self.index_map(op).inputs[1]
+        return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
 
     def forward_sums(self, op):
-        return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("forward", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
@@ -285,9 +303,7 @@ class Mix(BaseValue, Primitive):
         values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
         w, x = op.inputs
         term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        size = semantics.quantity(OVER, op)
-        coherent = rules.init_coherent(op, d.assumptions) and rules.coherent_size(op, d.assumptions) == size
-        assumes = () if coherent else (ORTHOGONAL_TERMS,)     # unless coherent along every growing dim
+        assumes = () if coherent_sum(op, d.assumptions, OVER) else (ORTHOGONAL_TERMS,)
         sums = (product_sum("forward", term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
@@ -319,9 +335,22 @@ class Mix(BaseValue, Primitive):
         if targets and keys is not None:
             raise DerivationError(f"mix {name}: target dims and pair values together are not supported")
         copies = {"copy_axis": over[0]} if len(over) == 1 else {}
+        pair_map = {}
+        if keys is not None:
+            from ..counts import absolute
+            # preserves_value_pairs and pair_query_scale use extents(building=True) at build time.
+            spans = extents(graph, building=True)
+            leading = [spans[weights], spans[values]]
+            wq, vq = (s.axis for s in leading)
+            # The weight's key axis is inserted at size 1; only its query extent can expand the value's pairs.
+            pair_map["preserves_value_pairs"] = vq not in (None, FREE) and (
+                vq == wq or wq not in (None, FREE) and exact_count(wq) == 1 or at_least(vq, 2))
+            if not pair_map["preserves_value_pairs"]:
+                out = absolute(broadcast_extent(leading).count)
+                pair_map["pair_query_scale"] = out.scale if out is not None and out.source is None else None
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
-                         **copies)
+                         **copies, **pair_map)
 
     def base_value(self, op, bases, graph):
         """One sum y = sum_i w_i x_i over n terms whose weights have a constant mean c given the values at init
@@ -424,7 +453,7 @@ class Mix(BaseValue, Primitive):
 
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
-        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
+        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
         if axes[0]:
             w, v = op.inputs
@@ -461,6 +490,7 @@ class Mix(BaseValue, Primitive):
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason, diluted=diluted))
+            out = provenance.own_mixed(out)
         return out
 
     def change_coherence(self, op, trained, assumptions, zero):

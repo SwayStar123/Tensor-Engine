@@ -25,18 +25,16 @@ def act_gelu_exact_identity : Prop :=
     (∀ x : ℝ, -(1 / 4) ≤ Ops.geluVjp 1 x ∧ Ops.geluVjp 1 x ≤ 5 / 4) ∧
     (∀ x : ℝ, Ops.geluVjp 1 (-x) = 1 - Ops.geluVjp 1 x)
 
-/-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; Gauss-Hermite quadrature on the kink is not.
-    Used by: rules.forward (act, relu: output scale = input scale), constants.act_rms (relu).
-    Read by (generated): constants.act_rms, primitives.act.Act.base_value, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
+/-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
+    Used by: rules.forward (act, relu: output scale = input scale).
+    Read by (generated): primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
 def act_relu_forward_identity : Prop :=
-  (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
-    ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 : ℝ) / 2)
+  ∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z
 
 /-- Exponent reading of `act_relu_forward_identity` (coefficients generated from the engine). -/
 def act_relu_forward_scaling : Prop :=
-  ∀ (N ξ : ℝ), 0 < N →
-    (N ^ ξ) ^ 2 * ((1 : ℝ) / 2) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * ((1 : ℝ) / 2)
+  ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
 /-- tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); `Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); |relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) when R <= 3 (ms = mean square). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] is an upper bound only. So for an O(1)-bounded input the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways for tanh, silu and gelu; for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower).
     Used by: rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be O(1)).
@@ -95,26 +93,23 @@ def act_hardsigmoid_forward_identity : Prop :=
 def act_hardsigmoid_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic); for a Gaussian pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1.
-    Used by: rules.forward (act, abs: output scale = input scale), constants.act_rms (abs).
-    Read by (generated): constants.act_rms, primitives.act.Act.base_value, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
+/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). And |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
+    Used by: rules.forward (act, abs: output scale = input scale).
+    Read by (generated): primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
 def act_abs_forward_identity : Prop :=
-  (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ (∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2) ∧
-    ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * (1 : ℝ)
+  (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2
 
 /-- Exponent reading of `act_abs_forward_identity` (coefficients generated from the engine). -/
 def act_abs_forward_scaling : Prop :=
-  ∀ (N ξ : ℝ), 0 < N →
-    (N ^ ξ) ^ 2 * (1 : ℝ) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * (1 : ℝ)
+  ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = (1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly (s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law).
+/-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
 def act_leaky_relu_forward_identity : Prop :=
-  (∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-    ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)) ∧
+  (∀ s : ℝ, ∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
     ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 
 /-- Exponent reading of `act_leaky_relu_forward_identity` (coefficients generated from the engine). -/
@@ -298,7 +293,7 @@ def act_sqrt_backward_identity : Prop :=
 def act_sqrt_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
+/-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
     Used by: tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / sigmoid / gelu that constants.act_rms computes; the engine reads nothing from this claim). -/
 def act_gaussian_moments_identity : Prop :=
   ∀ (v : NNReal),
@@ -357,7 +352,7 @@ def act_relu_change_identity : Prop :=
         Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_relu_change_identity` (coefficients generated from the engine).
-    Conditional: at each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 (independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= rho ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that produces x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), which relu removes -/
+    Conditional: At each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 (independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= rho ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that produces x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), which relu removes. -/
 def act_relu_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N →
     (∀ μ : Measure (ℝ × ℝ), μ.map (fun p => (-p.1, -p.2)) = μ → Integrable (fun p : ℝ × ℝ => p.2 ^ 2) μ →
@@ -391,7 +386,7 @@ def act_saturating_change_identity : Prop :=
           ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_saturating_change_identity` (coefficients generated from the engine).
-    Conditional: at each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range |x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), sigma(R) (1 - sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with rho = 1 where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or the change sits on a vanishing share of the entries -/
+    Conditional: At each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range |x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), sigma(R) (1 - sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with rho = 1 where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or the change sits on a vanishing share of the entries. -/
 def act_saturating_change_scaling : Prop :=
   ∀ (N δ R ρ : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
     ρ * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0) →
@@ -511,7 +506,7 @@ def mul_backward_scaling : Prop :=
   ∀ (N γ β : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * β)) ^ 2
 
-/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept index does not suffice).
+/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept index does not suffice). Below, on `change terms not anticorrelated` and `product change moments` the change's mean square is at least each term's, so the scale is attained.
     Used by: the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their sum gain).
     Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta. -/
 def mul_delta_identity : Prop :=
@@ -530,6 +525,31 @@ def mul_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * β)) ^ 2 = (N ^ δa) ^ 2 * (N ^ β) ^ 2 ∧
     (N ^ ((1 : ℝ) * α + (1 : ℝ) * δb)) ^ 2 = (N ^ α) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
+
+/-- A lower bound of `mul_delta_identity`'s change, on the premises change terms not anticorrelated, product change moments. -/
+def mul_delta_lower : Prop :=
+  ∀ (n : ℕ) (a b da db : Fin n → ℝ),
+    0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i) →
+    0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i) →
+    0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i) →
+    (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+      Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+      Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+    (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n b
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)) →
+      κ * Ops.meanSquare n da * Ops.meanSquare n b
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+    (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n a * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)) →
+      κ * Ops.meanSquare n a * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+    ∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)) →
+      κ * Ops.meanSquare n da * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))
 
 /-- The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a constant): for random entries X, Y with finite second moments that are orthogonal, E[XY] = 0 (the only property the identity uses: e.g. uncorrelated with one of them mean zero; independence with E[X] = 0 implies it, `add_forward_identity_of_indep`, but so does a dependent pair such as X = S Z, Y = S' Z with independent signs S, S' and a shared Z): E[(X + Y)^2] = E[X^2] + E[Y^2]. So the sum's scale exponent is the max of the parts' (the rule's [x, b] / list(xs)). For a constant offset c (Y = c): E[(X + c)^2] = E[X^2] + c^2 (X mean zero): exponent max(x, 0). If the parts are correlated (E[XY] != 0) the sum can cancel (x = -b gives 0): the max is then only an upper bound up to a constant, see `add_bound`.
     Used by: rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]).

@@ -1,4 +1,4 @@
-"""The rulecheck protocol's fields (`formal/TensorEngine/Rules/Protocol.lean` gives their syntax, `Rules/Fields.lean`
+"""The rulecheck protocol's fields (`formal/TensorEngine/Rules/Query.lean` gives their syntax, `Rules/Fields.lean`
 parses them): an op, its parameter, context and assumptions as the Lean rule model reads them. Written for
 `tests/test_rulecheck_differential*.py` (monomials) and for derivation certificates (`certificate`), whose values are
 affine forms on one solve's ray (an `Along` encoder)."""
@@ -9,11 +9,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import rules
 from .assumptions import Assumptions, ExactRank, Propagation
-from .exponents import Affine, Envelope, Var
+from .exponents import Affine, Var, is_envelope
 from .graph import total_size
 from .param_geometry import is_lookup_input
 from .primitives.act import nonpositive_read, subgaussian_read
@@ -25,7 +25,7 @@ from .rulelang.vocabulary import fixes_sums
 @dataclass(frozen=True)
 class Along:
     """One solve's ray, the encoder a certificate writes values with: a value is its exponent along ``weights`` under
-    the key ``axis`` and, for an affine form, each unknown's coefficient under `$<index>` (`Core/Cert.lean` reads the
+    the key ``axis`` and, for an affine form, each unknown's coefficient under `$<index>` (`Core/CertData.lean` reads the
     unknowns as LP variables)."""
     axis: str
     weights: Mapping[str, Fraction]
@@ -52,7 +52,7 @@ def mono(m, enc: Along | None = None) -> str:
     """A monomial (`_powers`), or with an encoder ``enc`` a scale or affine form on its ray."""
     if enc is not None:
         return enc(m)
-    if isinstance(m, Envelope):
+    if is_envelope(m):
         raise Piecewise(str(m))
     return _powers(m.powers)
 
@@ -85,13 +85,24 @@ def monos(ms, enc: Along | None = None) -> str:
 
 @functools.cache
 def token(name: str) -> str:
-    """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
-    return quote(name, safe="")
+    """A name distinct from list separators and the `-` and `_` sentinels (`Rules.Protocol.pctEncode`)."""
+    if not name:
+        return "%_"
+    if name in ("-", "_"):
+        return f"%{ord(name):02X}"
+    return quote(name, safe="").replace("~", "%7E")
 
 
-def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
+def untoken(text: str) -> str:
+    return "" if text == "%_" else unquote(text, errors="strict")
+
+
+def assumption_fields(a: Assumptions, op, enc: Along | None = None) -> dict:
+    """The queried ``op``'s own coherent entry is read off ``op``, as its rules read it: a recorded call's assumptions
+    may hold another copy of it (the rulecheck corpus snapshots the op alone). ``op`` is None for a query of no op."""
     def entry(t) -> str:
-        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(t.producer, a))
+        owner = op if op is not None and t.name == op.output.name else t.producer
+        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(owner, a))
     ic = "_" if a.init_coherent is None else "|".join(f"{token(t.name)}>{entry(t)}" for t, _ in a.init_coherent) or "-"
     prop = a.propagation or Propagation()
     return {"ua": a.update_alignment, "st": "|".join(f"{token(n)}>{h}" for n, h in a.structures) or "-",
@@ -156,10 +167,9 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["stack_depth"] = opt(vocabulary.VARS["stack_depth"](env), enc)
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = opt(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None, enc)
-    from tensor_engine.overlap import mean_collision
-    f["mean_collision"] = opt(mean_collision(op), enc)
+    f["mean_collision"] = opt(dict(a.mean_collisions or ()).get(op.output.name), enc)
     masked = op.kind == "keymask"
-    f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None, enc)
+    f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](env) if masked else None, enc)
     f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
     f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"
     f["group"] = opt(p.group if p else None, enc)
@@ -167,11 +177,11 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     over = at.get("support_over")
     f["support_over"] = "_" if over is None else mono(over.size, enc)
     f["batched"] = "1" if at.get("batched") else "0"
-    f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
+    f["slots"] = ("|".join(map(token, at["slots"])) or "-") if "slots" in at else "-"
     f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = opt(at.get("defect"), enc)
-    f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
+    f["copy_axis"] = token(at["copy_axis"].name) if "copy_axis" in at else "-"
     f["copy_axis_size"] = opt(at["copy_axis"].size, enc) if "copy_axis" in at else "_"
     fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []
     f["fixed_sums"] = ";".join(fixed) or "-"

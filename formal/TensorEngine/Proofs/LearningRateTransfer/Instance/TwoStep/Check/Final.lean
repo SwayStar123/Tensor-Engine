@@ -27,6 +27,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- The base moments from their channels. -/
 def base : Base := baseOf q2Ch.total beta2Ch.total alphaCh.total chiCh.total

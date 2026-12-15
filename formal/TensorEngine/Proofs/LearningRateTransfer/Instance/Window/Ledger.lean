@@ -168,7 +168,7 @@ lemma hasDerivAt_mixR (j : Fin 3) (v : ℝ) : HasDerivAt (mixR j) (2 * (mixK j :
 /-- (14): M_v is the variance derivative of M. -/
 lemma hasDerivAt_mixM (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : HasDerivAt (mixM μ) (mixMv μ v) v := by
   have h := HasDerivAt.fun_sum (u := Finset.univ) fun j _ =>
-    ((Check.hasDerivAt_erf _).comp v ((hasDerivAt_const v ((mixK j : ℝ) * μ)).fun_div
+    ((Core.Interval.hasDerivAt_erf _).comp v ((hasDerivAt_const v ((mixK j : ℝ) * μ)).fun_div
       ((hasDerivAt_mixR j v).sqrt (mixR_pos j hv).ne') (Real.sqrt_pos.mpr (mixR_pos j hv)).ne')).const_mul
       (mixW j : ℝ)
   convert h using 1
@@ -179,7 +179,7 @@ lemma hasDerivAt_mixM (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : HasDerivAt (mixM μ)
   have hr := mixR_pos j hv
   have hs := Real.sqrt_pos.mpr hr
   have hπ : 0 < Real.sqrt Real.pi := Real.sqrt_pos.mpr Real.pi_pos
-  unfold Check.RJ.erf1
+  unfold Core.Interval.RJ.erf1
   rw [div_pow, mul_pow, Real.sq_sqrt hr.le]
   field_simp
   ring

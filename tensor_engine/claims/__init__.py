@@ -75,6 +75,7 @@ from . import programs_as
 from . import bplike_plus
 from . import programs_measurable
 from . import programs_modes
+from . import vardim_modes
 from . import universality
 from . import adam_net, transformer_adam
 from . import depth_ray
@@ -120,6 +121,15 @@ from . import tp4b_mu
 from . import tp_cor
 from . import tp4b_dich
 from . import vardim_zdot
+from . import vardim_stretched
+from . import char_support
+from . import dyck_region
+from . import width_region
+from . import zero_pivot_exec
+from . import zero_pivot_nogo
+from . import dyck_converse
+from . import dyck_tower
+from . import dyck_tracking
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -240,6 +250,40 @@ from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
 from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
                           LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
+from .vardim_modes import (EVERY_COUPLING_EQUIVALENCE as EVERY_COUPLING_EQUIVALENCE,
+                           VARDIM_BOX_MODES as VARDIM_BOX_MODES, VARDIM_RATIO_MODES as VARDIM_RATIO_MODES,
+                           VARDIM_RATIO_MODES_AS as VARDIM_RATIO_MODES_AS,
+                           VARDIM_SHARED_ADVERSARIAL_FIELDS as VARDIM_SHARED_ADVERSARIAL_FIELDS)
+from .vardim_stretched import (
+    GAUSSIAN_LIPSCHITZ_CONCENTRATION as GAUSSIAN_LIPSCHITZ_CONCENTRATION,
+    VARDIM_FORWARD_STRETCHED_IFF as VARDIM_FORWARD_STRETCHED_IFF,
+    VARDIM_FORWARD_STRETCHED_RATE as VARDIM_FORWARD_STRETCHED_RATE,
+    VARDIM_LIPSCHITZ_BALANCED_RATE as VARDIM_LIPSCHITZ_BALANCED_RATE,
+    VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
+from .char_support import C2_CHARACTER_SUPPORT as C2_CHARACTER_SUPPORT
+from .dyck_region import (DYCK_PRIMITIVE_BLOCK as DYCK_PRIMITIVE_BLOCK,
+                          DYCK_REFOCUSING_PATH_SUM as DYCK_REFOCUSING_PATH_SUM,
+                          DYCK_STRUCTURAL_PIVOT as DYCK_STRUCTURAL_PIVOT)
+from .width_region import TWO_USE_WIDTH_REGION as TWO_USE_WIDTH_REGION
+from .zero_pivot_exec import BOREL_FEEDBACK_EXEC_IFF as BOREL_FEEDBACK_EXEC_IFF
+from .zero_pivot_nogo import (BOREL_FEEDBACK_SUPPORT as BOREL_FEEDBACK_SUPPORT,
+                              ZERO_PIVOT_NO_PROGRAM_IFF as ZERO_PIVOT_NO_PROGRAM_IFF)
+from .dyck_converse import (
+    VARDIM_STEIN_DOWNSTREAM_CONVERSE as VARDIM_STEIN_DOWNSTREAM_CONVERSE,
+    VARDIM_STEIN_INNER_CONVERSE as VARDIM_STEIN_INNER_CONVERSE,
+    VARDIM_STEIN_INNER_VARIANCE as VARDIM_STEIN_INNER_VARIANCE,
+    VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
+from .dyck_tower import *  # noqa: F401,F403
+from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
+                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
+                            DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
+                            DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
+                            DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
+                            DYCK_PROJECTED_VARIANCE as DYCK_PROJECTED_VARIANCE,
+                            DYCK_REGION_UNBOUNDED_WITNESS as DYCK_REGION_UNBOUNDED_WITNESS,
+                            DYCK_SCHEDULE_AS as DYCK_SCHEDULE_AS,
+                            DYCK_SOURCE_OBSTRUCTION as DYCK_SOURCE_OBSTRUCTION,
+                            VARDIM_DYCK_MOMENT_FREE_RATE as VARDIM_DYCK_MOMENT_FREE_RATE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -260,7 +304,9 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
-                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot)}
+                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
+                             vardim_modes, vardim_stretched, char_support, dyck_region, width_region, zero_pivot_exec,
+                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
@@ -306,7 +352,7 @@ def theorems(area: str, library: str = DEFAULT_LIBRARY) -> list[str]:
 
 
 def _module_file(area: str) -> str:
-    return f"tensor_engine/claims/{AREAS[area].__name__.rsplit('.', 1)[-1]}.py"  # test-select: a label, not read
+    return f"tensor_engine/claims/{AREAS[area].__name__.rsplit('.', 1)[-1]}.py"
 
 
 def proof_module(area: str, library: str = DEFAULT_LIBRARY) -> str:
@@ -345,23 +391,32 @@ def axioms_lean(area: str, library: str = DEFAULT_LIBRARY) -> str:
 
 def root_lean() -> str:
     lines = ["/- GENERATED by `python -m tensor_engine.claims --write`: every area's statements, proofs and axiom",
-             "   checks (`lake build` builds all of them). -/",
+             "   checks (`lake build` builds all of them), and the check of the core's credit table against them. -/",
              "import TensorEngine.Ops", "import TensorEngine.OpsReal",
-             "import TensorEngine.Proofs.Common", "import TensorEngine.Proofs.Core.Axioms"]
+             "import TensorEngine.Proofs.Common", "import TensorEngine.Proofs.Core.Axioms",
+             "import TensorEngine.Proofs.Core.CertAxioms"]
     lines += [f"import TensorEngine.Axioms.{area}" for area in AREAS]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + ["import TensorEngine.Proofs.Core.CreditCheck", "", "#check_credits"]) + "\n"
 
 
-def generated_files() -> dict[Path, str]:
+def generated_files(areas: list[str] | None = None) -> dict[Path, str]:
     """Every generated file and its expected content."""
-    files = {ROOT: root_lean()}
-    for area in AREAS:
+    files = {ROOT: root_lean()} if areas is None else {}
+    for area in AREAS if areas is None else areas:
         files[GENERATED_DIR / f"{area}.lean"] = generated_lean(area)
         for library in libraries(area):
             files[AXIOMS_DIR / f"{proof_stem(area, library)}.lean"] = axioms_lean(area, library)
         files.update(getattr(AREAS[area], "extra_generated_files", lambda: {})())
+    if areas is not None:
+        return files
     files[GENERATED_DIR / "CoefficientReadoutBrackets.lean"] = coefficients.readout_bracket_instances_lean()
     files[GENERATED_DIR / "Rests.lean"] = rests.lean()
+    from .attainment import readings_lean       # (it reads the primitives, which import the claims)
+    files[GENERATED_DIR / "Readings.lean"] = readings_lean()
+    from ..rulelang.lean import desiderata_lean
+    files[GENERATED_DIR / "Desiderata.lean"] = desiderata_lean()
+    from .lean_credit import credit_lean
+    files[GENERATED_DIR / "Credit.lean"] = credit_lean()
     return files
 
 
@@ -375,10 +430,7 @@ def write(areas: list[str] | None = None) -> list[Path]:
     """Write the generated files whose content changed (only those: an unchanged file is not touched, so
     Lake does not rebuild it), and remove stale ones. ``areas``: only these areas' files."""
     changed = []
-    stems = None if areas is None else {proof_stem(area, library) for area in areas for library in libraries(area)}
-    for path, text in generated_files().items():
-        if stems is not None and (path == ROOT or path.stem not in stems):
-            continue
+    for path, text in generated_files(areas).items():
         if not path.exists() or path.read_text(encoding="utf-8") != text:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")

@@ -1,7 +1,6 @@
-/- The link from the proven claims to the per-op theorems' `hid` hypotheses, for the linear map: instead of a
-   hand-restated identity, the hypothesis is discharged by the proven `linear_init_forward_identity_holds` /
-   `linear_init_coherent_identity_holds` (area Linear) at every N, for a family of probability spaces, weights and
-   inputs that meet the claims' own hypotheses. So a wrong restatement could not slip in here: the statement is about
+/- The link from the proven claim to the per-op theorem's `hid` hypothesis, for the init-coherent linear map: instead of
+   a hand-restated identity, the hypothesis is discharged by the proven `linear_init_coherent_identity_holds` (area
+   Linear) at every N, for a family of probability spaces, weights and inputs that meet the claim's own hypotheses. So a wrong restatement could not slip in here: the statement is about
    the real second moment of `Ops.linear` (the executable op GraphModel runs). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -22,50 +21,16 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- `forward` of a linear op at init, from claims.LINEAR_INIT_FORWARD itself: for every N ≥ 1 a probability space
-    Ω N, a row i of a random matrix W (orthogonal entries of second moment sd², in L²) independent of the input x
-    (in L²), with n inputs, n of order N^fan_in (`SizeTheta`); the multiplier kf, the weight scale sd and the input's mean square have the
-    model's scales. Then the output entry's second moment E[(Ops.linear kf W x)_i²] has the scale the model
-    computes. -/
-theorem forward_linear_init_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
-    (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
-    (hcoh : initCoherent op ctx.assumptions = false) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
-    (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-    (m nn : ℝ → ℕ) (kf sd : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (xv : ∀ N, Fin (nn N) → Ω N → ℝ)
-    (i : ∀ N, Fin (m N)) (hW2 : ∀ N j, MemLp (W N (i N) j) 2) (hx2 : ∀ N j, MemLp (xv N j) 2)
-    (horth : ∀ N j j', j ≠ j' → ∫ ω, W N (i N) j ω * W N (i N) j' ω = 0)
-    (hsd : ∀ N j, ∫ ω, (W N (i N) j ω) ^ 2 = sd N ^ 2)
-    (hind : ∀ N, IndepFun (fun ω j => W N (i N) j ω) (fun ω j => xv N j ω))
-    (hn : SizeTheta A r nn (fans op).1)
-    (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k)
-    (hxs : Upper A r (fun N => (∑ j, ∫ ω, (xv N j ω) ^ 2) / nn N) x) :
-    ∃ mm, maxList ts = some mm ∧
-      Upper A r (fun N => ∫ ω, (Ops.linear (kf N) (fun i' j => W N i' j ω) (fun j => xv N j ω) (i N)) ^ 2) mm := by
-  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
-  have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r nn (fans op).1 N := fun N hN => (hn.ratio_pos hN).le
-  have hm0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ (∑ j, ∫ ω, (xv N j ω) ^ 2) / nn N := fun N _ =>
-    div_nonneg (Finset.sum_nonneg fun j _ => integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _)
-  refine forward_linear_init_sound hr op hk x σ k rest μ g ctx hf hcoh s ts s' h _ (fun N => sd N ^ 2)
-    (fun N => sizeRatio A r nn (fans op).1 N * ((∑ j, ∫ ω, (xv N j ω) ^ 2) / nn N)) (fun N => kf N ^ 2)
-    (fun N => N ^ val A r (fans op).1) hs
-    (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) hm0 hxs) hk2 (fun N _ => rfl)
-    ⟨fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (hm0 N hN), fun N _ => sq_nonneg _⟩
-    (fun N hN => ?_)
-  have hnpos : (0 : ℝ) < nn N := count_pos_c hn N hN
-  have hP : (0 : ℝ) < N ^ val A r (fans op).1 := Real.rpow_pos_of_pos (by linarith) _
-  rw [linear_init_forward_identity_holds (m N) (nn N) (kf N) (sd N) (W N) (xv N) (i N) (hW2 N) (hx2 N) (horth N)
-    (hsd N) (hind N)]
-  unfold sizeRatio
-  field_simp
-
 /-- `forward` of an init-coherent linear op, from claims.LINEAR_INIT_COHERENT itself: the input is x_j = c W_ij + z_j
     (the row's own component plus a remainder independent of the row), with the claim's hypotheses at every N; the
     fourth moment is bounded by M sd⁴ (`hm4`, e.g. M = 3 for Gaussian weights), and the input's scale bounds both its
-    own component (c sd)² and the remainder's mean square (`hxs`, on their sum). -/
+    own component (c sd)² and the remainder's mean square (`hxs`, on their sum). Whole coherence or a lookup only
+    (`hwhole`, as `forward_linear_coherent_sound`). -/
 theorem forward_linear_coherent_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
-    (hcoh : initCoherent op ctx.assumptions = true) (s : Effects) (ts : List Exp) (s' : Effects)
+    (hcoh : initCoherent op ctx.assumptions = true) (hwhole : (op.selects = true ∨
+      (if op.transpose then op.paramFanOut else op.paramFanIn).le (coherentSizeOf op ctx.assumptions) = true))
+    (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m nn : ℝ → ℕ) (kf c sd m4 : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (z : ∀ N, Fin (nn N) → Ω N → ℝ)
@@ -87,7 +52,7 @@ theorem forward_linear_coherent_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
   have hm0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ c N ^ 2 * sd N ^ 2 + (∑ j, ∫ ω, (z N j ω) ^ 2) / nn N := fun N _ =>
     add_nonneg (by positivity) (div_nonneg (Finset.sum_nonneg
       fun j _ => integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _))
-  refine forward_linear_coherent_sound hr op hk x σ k rest μ g ctx hf hcoh s ts s' h _ (fun N => sd N ^ 2)
+  refine forward_linear_coherent_sound hr op hk x σ k rest μ g ctx hf hcoh hwhole s ts s' h _ (fun N => sd N ^ 2)
     (fun N => sizeRatio A r nn (fans op).1 N ^ 2 * (c N ^ 2 * sd N ^ 2 + (∑ j, ∫ ω, (z N j ω) ^ 2) / nn N))
     (fun N => kf N ^ 2) (fun N => N ^ val A r (fans op).1)
     hs (upper_fmul (c := c2 ^ 2) (fun N hN => ⟨by have := hρ0 N hN; positivity,

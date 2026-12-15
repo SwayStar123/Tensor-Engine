@@ -66,11 +66,11 @@ class PositionReduce(Primitive):
         # the reduced axes read whole; the output keeps one position of each (keepdim), a table's rows, or none
         layout, attrs = op.inputs[0].physical_layout, op.attrs
         if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
-            return IndexMap((Map(keys="reduce"),), None)
+            return IndexMap((Map(keys="reduce", passes=True),), None)
         if attrs["operation"] == "table":     # row i reads the positions its nonzero entries weight
             return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)
-                                                 for row in attrs["table"])), "reduce"),), None)
-        return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce"),), None)
+                                                 for row in attrs["table"])), "reduce", passes=True),), None)
+        return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce", passes=True),), None)
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
@@ -136,7 +136,7 @@ class PositionReduce(Primitive):
         return averaged(laws[0])
 
     def forward_sums(self, op):
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False),)
+        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, None),)
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)

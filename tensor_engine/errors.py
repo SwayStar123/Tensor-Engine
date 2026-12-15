@@ -2,8 +2,17 @@
 from typing import NoReturn
 
 
+class CoreUnavailableWarning(UserWarning):
+    """A derivation ran without the verified core: its fallbacks answered, so coefficients can differ from the
+    documented ones."""
+
+
 class DerivationError(RuntimeError):
     """A derivation (or a rule evaluated on its result) that the engine's assumptions cannot carry out."""
+
+
+class EngineBug(AssertionError):
+    """The engine's own computation disagreed with itself (an invariant failed): not a refusal, report it."""
 
 
 class CertificateValidationError(DerivationError):
@@ -76,5 +85,5 @@ class FirstStepRefused(DerivationError):
 
 
 # What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any
-# other error escaping a public call is a bug.
+# other error escaping a public call is a bug (`EngineBug` names one).
 REFUSALS = (DerivationError, LimitRefusal, FrontendError, UnsupportedMeasurementError)

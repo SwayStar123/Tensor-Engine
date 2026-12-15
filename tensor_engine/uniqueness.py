@@ -41,7 +41,7 @@ split) and the rows alone do not.
     reports.
 
 What is certified and what is only computed. `analyse` produces exact data (Fractions) that `claims.solver_certificates`
-renders for Lean's `Solver.uniqueOk` and verifies in Python the same way: the maximality and the other proof trees, the
+sends to the verified core's `solver` request (`Solver.uniqueOk`): the maximality and the other proof trees, the
 gauge directions, the witnesses of the choices, and face bounds. Lean's soundness theorem turns those into statements
 over the reals. Computed but not certified in Lean: the choices' `competitors` / `comoving` summaries (differences of two
 points), the `effects` and `exact` (a re-evaluation by `solve.evaluate`, which is not an LP), and `symmetry_problems`.
@@ -63,8 +63,9 @@ from . import provenance, rule_memo, solve
 from .claims import solver_certificates as sc
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
 from .exponents import Mono, Var
-from .lp import (Inexact, Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational, rational_point, recession,
-                 solve_exact, vertex)
+from .lp import (Inexact, Polyhedron, Row, bound_problems, bounding_dual, complete_point, dot, dual_value, exact_dual,
+                 infeasibility_witness, rational, rational_point, recession, residual_of, satisfies, solve_exact,
+                 vertex)
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
@@ -276,7 +277,7 @@ class Space:
         multipliers on the rows tight at one attaining it (complementary slackness); (None, None) if none is exact."""
         def leaf(multipliers):
             dual = _exact_dual(rows, fixed, form, multipliers)
-            if dual is not None and not sc._bound_problems(rows, self.x, set(fixed), form, dual, "leaf"):
+            if dual is not None and not bound_problems(rows, self.x, set(fixed), form, dual, "leaf"):
                 return ("leaf", dual)
             return None
 
@@ -316,7 +317,7 @@ class Space:
         if not result.optimal or result.value < TOL:
             raise CertificateValidationError("an infeasible case has no Farkas certificate")
         y = {r: rational(v) for r, v in enumerate(result.x) if v > TOL}
-        if sc._residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
+        if residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
             support = sorted(y)
             equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(0)) for i in free]
             equations.append(({r: gap[r] for r in support}, Fraction(-1)))
@@ -339,7 +340,7 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
     at x* kept: HiGHS's least-l1 proposal made exact (no minimality is claimed). None if exact Farkas witnesses show
     there is none."""
     n, cert, x = space.n, space.cert, space.x
-    held = [[row for row in d if sc._holds(row, x)] for d in cert.disjunctions]
+    held = [[row for row in d if satisfies([row], x)] for d in cert.disjunctions]
     rows: list[Row] = []
 
     def split(form: dict[int, Fraction]) -> dict[int, Fraction]:    # d = u - v with u = columns 0..n-1, v = n..2n-1
@@ -403,7 +404,7 @@ def _witness(space: Space, unproved: Unproved, fixed_extra, piece: list[Row]) ->
     ``fixed_extra``, close to the float point; ValueError if rationalising it breaks a row."""
     free = set(space.cert.order) - set(fixed_extra)
     fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.near[i]) for i in free}}
-    return sc._complete_point(space.rows + piece, space.n, fixed)
+    return complete_point(space.rows + piece, space.n, fixed)
 
 
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
@@ -503,7 +504,7 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
         piece = [next(row for row in alternatives if dot(row[0], point) <= row[1])
                  for alternatives in cert.disjunctions]
     change = {names[t]: point[t] - x[t] for t in cert.order}
-    pending = tuple(d.mapped(lambda alt, shift=sc._shift(call, level): alt + shift, frozen=False)
+    pending = tuple(d.mapped(lambda alt, shift=call.shift(level): alt + shift, frozen=False)
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
     gain, unchecked = None, ""
@@ -550,8 +551,8 @@ def _face(space: Space, call: sc.LexSolve):
             if set(form) <= set(fixed):
                 dual = {}
             else:
-                dual = sc.exact_dual(space.poly, fixed, form)
-            value = sc._dual_value(cert.rows, dual, form, space.x)
+                dual = bounding_dual(space.poly, fixed, form)
+            value = dual_value(cert.rows, dual, form, space.x)
             ends.append(value)
             if value <= sign * space.x[i]:
                 bounds.append((form, dual))
@@ -637,35 +638,53 @@ def _forward_term_problem(op, before, after, before_output, after_output) -> str
 
 def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fraction]) -> list[str]:
     """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
-    derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
-
-    A symmetry rescales what only covariant ops read. So: (a) every tensor with a regime-sensitive read and
-    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
-    forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
-    the output by that amount: the op sees one common rescaling.
-    Every other tensor may move (it is read by power-law ops only: linear, gain, norm, ...)."""
+    derivation's tensors, by `solve.evaluate` at x* and at x* + direction (`rescaling_problems`); empty if it is."""
     graph, assumptions, evaluate = _along(derivation, call)
     try:
-        base, solved_b, factors_b = evaluate(call.solution)
-        alt, solved_a, factors_a = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
+        base = evaluate(call.solution)
+        alt = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
     except (solve.DerivationError, KeyError) as error:
         return [f"does not evaluate: {error}"]
-    problems = []
     derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
-    pinned = [r.tensor for r in derivation.reads] + [t.name for t in graph.loss_inputs]
-    for name in dict.fromkeys(pinned):
-        for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
-                                    ("grad", base.grad, alt.grad)):
-            b, a = before.get(name), after.get(name)
+    return rescaling_problems(graph, assumptions, [r.tensor for r in derivation.reads], base, alt)
+
+
+def rescaling_problems(graph, assumptions, reads: list[str], base: tuple, alt: tuple) -> list[str]:
+    """Why two evaluations of ``graph`` (each its `solve._evaluated` derivation, scales and factors, exact scales, not
+    the LP) are not one rescaling of each other; empty if they are.
+
+    A symmetry rescales what only covariant ops read. So: (a) every tensor with a regime-sensitive read (``reads``) and
+    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
+    forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
+    the output by that amount: the op sees one common rescaling; (c) every other tensor moves as a rescaling by c does:
+    its forward scale and its change by c, its gradient by 1/c (it is read by power-law ops only: linear, gain, norm);
+    (d) every parameter's init and update scales move together."""
+    (before_run, solved_b, factors_b), (after_run, solved_a, factors_a) = base, alt
+    problems = []
+    pinned = dict.fromkeys([*reads, *(t.name for t in graph.loss_inputs)])
+    for name in (name for name in graph.tensors if name not in pinned):
+        moves = {kind: sign * (a.get("t") - b.get("t")) for kind, sign in (("forward", 1), ("delta", 1), ("grad", -1))
+                 if (b := getattr(before_run, kind).get(name)) is not None
+                 and (a := getattr(after_run, kind).get(name)) is not None}
+        if len(set(moves.values())) > 1:
+            problems.append(f"{name} is not rescaled: forward, change and inverse gradient move by {moves}")
+    for name, b in solved_b.items():
+        a = solved_a[name]
+        if None not in (b.sigma, b.mu, a.sigma, a.mu) and \
+                a.sigma.get("t") - b.sigma.get("t") != a.mu.get("t") - b.mu.get("t"):
+            problems.append(f"{name}'s init and update move apart: {b.sigma}, {b.mu} to {a.sigma}, {a.mu}")
+    for name in pinned:
+        for kind in ("forward", "delta", "grad"):
+            b, a = getattr(before_run, kind).get(name), getattr(after_run, kind).get(name)
             if b is not None and a is not None and a.get("t") != b.get("t"):
                 problems.append(f"{kind}[{name}] moves by {a.get('t') - b.get('t')}")
     runs = [({t: run.forward[t.name] for t in graph.tensors.values()}, solved,
              solve._EvalContext(graph, assumptions, factors))
-            for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a))]
+            for run, solved, factors in ((before_run, solved_b, factors_b), (after_run, solved_a, factors_a))]
     for op in graph.ops:
         before, after = (solve._evaluated_forward(graph, op, fwd, solved, ctx) for fwd, solved, ctx in runs)
         problem = _forward_term_problem(
-            op, before, after, base.forward[op.output.name], alt.forward[op.output.name])
+            op, before, after, before_run.forward[op.output.name], after_run.forward[op.output.name])
         if problem is not None:
             problems.append(problem)
     return problems

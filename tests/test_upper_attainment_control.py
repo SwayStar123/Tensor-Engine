@@ -54,7 +54,7 @@ def test_relu6s_attained_backward_rests_on_the_centred_input_the_shift_breaks():
     g = relu6_net()
     d = derive_for(g, ADAM)
     assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")] == ("lower", "act_backward_lower")
-    assert "W" in d.unattained_grads[0] or ACT_GRADIENT_INDEPENDENCE in d.stated
+    assert ACT_GRADIENT_INDEPENDENCE in d.stated and "W" not in d.unattained_grads[0]
     reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
     killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
     for name in ("W",):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
 from unittest import mock
@@ -13,8 +14,9 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law, parameterize,
-                           parametric_explore)
+from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
+                           parameterize, parametric_explore)
+from tensor_engine.along import Along
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
@@ -25,12 +27,15 @@ from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.exponents import Envelope
-from tensor_engine.formats import FP16
+from tensor_engine.formats import E4M3, FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
 from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
+from tensor_engine.intervals import I, divide
+from tensor_engine.lag_enclosure import _range, _total
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.newton_schulz import newton_schulz_energy
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.param_geometry import param_geometry
@@ -41,13 +46,15 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives import feature_softmax, lerp
 from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
-from tensor_engine.step_constants import Stat, StepContext
+from tensor_engine.softmax_mehler import BACKWARD, MehlerSeries
+from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
@@ -60,6 +67,9 @@ from tests.plants.refusals_3 import context
 from tests.test_delta_rule_gate_laws import BASE as GATE_BASE, RATIO, T, graph as gated
 
 WIDE = Mono.of(width=1)
+
+_ARC = stagnation.SchedulePiece(0, 1, 1, 0)
+_ARC_AFTER_GAP = stagnation.SchedulePiece(0.5, 1, 0, 0)     # leaves (0.4, 0.5) uncovered
 
 
 # ---- the graph's declarations -----------------------------------------------------------------------------------
@@ -82,6 +92,13 @@ def _graph_guard(check, clean, faults) -> tuple[Plant, ...]:
 def _parameter(g, x, name, shared, *out):
     g._param("W", (g.dims["d"],), (g.dims["d"],))
     return g._param(name, out or (g.dims["d"],), (g.dims["d"],), shared=shared)
+
+
+def _traced_constant(g, x, value):
+    g.init_laws["V"] = "const"
+    if value is not None:
+        g.init_constants["V"] = value
+    return g._param("V", (g.dims["d"],), (g.dims["d"],))
 
 
 def _lookup(g, x, ball):
@@ -122,8 +139,9 @@ GRAPH = {
     "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
     "tensor_engine.graph:Graph._op": Plant(lambda: _after_reduction(True), lambda: _after_reduction(False),
                                            raises=DerivationError),
-    "tensor_engine.graph:Graph._param": _graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)),
-                                                                              ("W", False)]),
+    "tensor_engine.graph:Graph._param": (
+        *_graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)), ("W", False)]),
+        *_graph_guard(_traced_constant, (1.0,), [(None,)])),
     "tensor_engine.graph:Graph._parameter_uses": _graph_guard(_uses, ("W",), [(None,)]),
     "tensor_engine.graph:Graph._same": _graph_guard(
         lambda g, x, same: g._same(x, g.input("y", g.dims["d"] if same else g.dim("e"))), (True,), [(False,)]),
@@ -168,11 +186,10 @@ GRAPH = {
 
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
-def _derivative_corr(fn, rms, rho=0.5, constant=False):
-    """`constants._derivative_corr`, of a constant activation (zero derivative everywhere: none is registered) if
-    ``constant``."""
-    with mock.patch.object(constants, "_numpy", return_value=np.ones_like) if constant else mock.MagicMock():
-        return constants._derivative_corr(fn, rms, rho)
+def _closed_correlation(fn, rho, vanishing=False):
+    """`constants._correlation` of a closed-form activation, its second moment patched to 0 if ``vanishing``."""
+    with mock.patch.object(constants, "act_moment", return_value=0.0) if vanishing else mock.MagicMock():
+        return constants._correlation(fn, 1.0, rho, False)
 
 
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
@@ -228,10 +245,33 @@ def _gram(inputs, layer, derivatives=None):
                              derivatives=derivatives)
 
 
+def _constant_tie(ambiguous: bool):
+    rms = float(FP16.min_subnormal / 16)
+    peak = 8 if ambiguous else 4
+    arc = stagnation.SchedulePiece(0, 1, 1, 1)
+    return stagnation.schedule_tail(FP16, rms, peak, stagnation.StepLaw.CONSTANT, 0.5, (arc,))
+
+
+def _mass_rounding(ambiguous: bool):
+    fmt, rms = FP16, 1.0
+    points = sorted({x for _, halves in stagnation._cells(fmt, rms) for x in halves})
+    step = points[len(points) // 2]
+    level = stagnation.unchanged_fraction(fmt, rms, lambda x: float(x > step)) if ambiguous else 0.5
+    return stagnation._constant_cutoff(fmt, rms, level)
+
+
+def _lag_sum(*values):
+    row = np.asarray(values)
+    return _total((row, row))
+
+
 NUMERICS = {
-    "tensor_engine.constants:_derivative_corr": (
-        *guards(_derivative_corr, ("gelu", 1.0), [("gelu", 1.0, 1.5)]),
-        *guards(_derivative_corr, ("gelu", 1.0), [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError)),
+    "tensor_engine.constants:_correlation": (
+        *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
+        *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
+        *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
+        *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
+        *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(
@@ -263,6 +303,24 @@ NUMERICS = {
     "tensor_engine.precision.stagnation:stagnation": guards(
         lambda rms: stagnation.stagnation(_mlp_adam(), ADAM, FP16, stagnation.StepLaw.CONSTANT, 0.5,
                                           {"W_h1": (rms, 1e-3)}, {"width": 64}), (0.125,), [(0.0,)]),
+    "tensor_engine.precision.stagnation:SchedulePiece.__post_init__": guards(
+        stagnation.SchedulePiece, (0, 1, 1, 0), [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0),
+                                                 (0, 1, 1, 0, "inverse sqrt")]),
+    "tensor_engine.precision.stagnation:schedule_tail": (
+        *guards(lambda peak, shape: stagnation.schedule_tail(E4M3, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, shape),
+                (1, (_ARC,)), [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
+        *guards(_constant_tie, (False,), [(True,)], DerivationError)),
+    "tensor_engine.precision.stagnation:unchanged_fraction": guards(
+        lambda rms: stagnation.unchanged_fraction(E4M3, rms, lambda x: 1.0), (1.0,), [(0.0,), (math.inf,)]),
+    "tensor_engine.lag_enclosure:_total": guards(_lag_sum, (1.0, 2.0),
+                                                [(1e308, 1e308), (math.inf, -math.inf)], DerivationError),
+    "tensor_engine.precision.stagnation:_constant_cutoff": guards(
+        stagnation._constant_cutoff, (FP16, 1, 0.5), [(FP16, 1, 2), (E4M3, 400, 0.99)]),
+    "tensor_engine.precision.stagnation:_constant_cutoff.<locals>.below": guards(
+        _mass_rounding, (False,), [(True,)], DerivationError),
+    "tensor_engine.lag_enclosure:_no_nan": guards(_lag_sum, (0.0, 1.0), [(0.0, math.nan)], DerivationError),
+    "tensor_engine.lag_enclosure:_range": guards(_range, (newton_schulz_energy, 1.0), [(newton_schulz_energy, 4.0)]),
+    "tensor_engine.intervals:divide": guards(divide, (I.of(1), I.of(2)), [(I.of(1), I(Decimal(-1), Decimal(1)))]),
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
     "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
     "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),
@@ -317,6 +375,16 @@ def _mlp(fault: str | None = None, objective: Objective = CROSS_ENTROPY) -> Grap
         h.layout, y.producer.inputs[0].layout = (h.layout[0], d, h.layout[1]), None
     if fault == "order":
         y.layout = (y.layout[0], d, y.layout[1])
+    return g
+
+
+def _square(constant: bool) -> Graph:
+    """x -> W_in -> W (width x width, a traced constant init if ``constant``) -> W_out."""
+    g = Graph()
+    if constant:
+        g.init_laws["W"], g.init_constants["W"] = "const", 1.0
+    fixed, d, out = g.dim("in", base_size=2), g.dim("d", width=1, base_size=2), g.dim("out", base_size=2)
+    g.loss(g.linear(g.linear(g.linear(g.input("x", fixed, encoding="dense"), d, "W_in"), d, "W"), out, "W_out"))
     return g
 
 
@@ -437,6 +505,8 @@ LIMIT = {
     "tensor_engine.tp.program:LimitModel.__init__": (
         Plant(lambda: LimitModel(_balled(), None, {}, None, {}), lambda: _limit(_mlp()), raises=LimitRefusal),
         Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError)),
+    "tensor_engine.tp.program:LimitModel._init": Plant(lambda: _limit(_square(True)), lambda: _limit(_square(False)),
+                                                       raises=LimitRefusal),
     "tensor_engine.tp.program:LimitModel.forward": (
         *_keyed(_forward, [{"fault": "grows"}], LimitRefusal),
         *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}])),
@@ -721,6 +791,21 @@ def _gated(decay: str, erase: bool = True):
     return g.tensors["o"].producer, replace(model.ctx, seq_len=T)
 
 
+def _gate_law_pass(low=None):
+    """A prediction pass through a per-head decay's gate law (`tests/test_delta_rule_gate_laws.graph`); ``low``
+    replaces the low end of every certified act moment."""
+    from tensor_engine import ADAM, constants, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.test_delta_rule_gate_laws import BASE, RATIO, SCALE, T, graph
+    g = graph("head")
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
+    certified = constants.act_moment_range
+    with mock.patch.object(constants, "act_moment_range",
+                           certified if low is None else lambda fn, p, r: (low, certified(fn, p, r)[1])):
+        return model.predicted_rms(T, inputs={"c": SCALE ** 2})
+
+
 def _predict(decay="input", erase=True, beta=(0.5, 0.9), gate=(0.3, 0.8), **fields):
     op, ctx = _gated(decay, erase)
     return PRIMITIVES["delta_rule"].predict(op, [(1.0, 0.0)] * 3 + [beta, gate], replace(ctx, **fields))
@@ -835,7 +920,27 @@ def _slice_bounds(expected: int):
     return Bias._slice_bounds(op, 8, expected)
 
 
+def _offset_first_step(c: float):
+    """`Offset.first_step` of ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
+    g, x = _dense()
+    op = g.offset(x, "y", value=c).producer
+    return PRIMITIVES["offset"].first_step(op, [Stat(1.0, kurt=1.0, along=Along(1.0))], None,
+                                           StepContext(context(), 2, 4, frozenset()))
+
+
 PRIMITIVE = {
+    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
+                                                             FirstStepRefused),
+    "tensor_engine.primitives.lerp:_root_mean": (
+        Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
+              core=True),),
+    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+                                                                FirstStepRefused),
+    "tensor_engine.step_constants:enclosed_midpoint": guards(
+        enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
+        FirstStepRefused),
+    "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
+        MehlerSeries, (2, 0.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
@@ -843,8 +948,10 @@ PRIMITIVE = {
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
     "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
                                                                   FrontendError),
-    "tensor_engine.primitives.delta_rule:_atoms": _keyed(
-        _predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}], DerivationError),
+    "tensor_engine.primitives.delta_rule:_atoms": (
+        *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
+                DerivationError),
+        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
     "tensor_engine.primitives.rope:Rope.validate_shape": guards(_rope_model, (4,), [(3,)]),

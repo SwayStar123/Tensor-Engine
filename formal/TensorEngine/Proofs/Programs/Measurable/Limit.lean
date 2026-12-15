@@ -21,18 +21,6 @@ open TensorEngine.Programs
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (θ : ℕ → ℝ)
 
-/-- The row-wise input map x̃^a_j = σ_a φ_a(g_j^(<a)). -/
-def rowX : GenX.InMap := fun a G j => σ a * φ a (G j)
-
-variable {σ φ} in
-lemma xin_rowX {n k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ) : GenX.xin (rowX σ φ) G a = fun i => inp σ φ k a (G i) := by
-  unfold GenX.xin inp rowX
-  split_ifs <;> rfl
-
-variable {σ φ} in
-lemma meas_rowX (hφ : ∀ a, Measurable (φ a)) : GenX.Meas (rowX σ φ) := fun _ a =>
-  measurable_pi_iff.2 fun j => measurable_const.mul ((hφ a).comp (measurable_pi_apply j))
-
 /-- At width n, X is the row-wise input weighted per row, x_a(i) = w_a(i)·x̃_a(u_i), one weight per class. -/
 def RowWeighted (X : GenX.InMap) (n : ℕ) (w : ℕ → ℕ → ℝ) : Prop :=
   (∀ k (G : Fin n → Fin k → ℝ) a (i : Fin n), GenX.xin X G a i = w a i * inp σ φ k a (G i)) ∧
@@ -94,6 +82,16 @@ def limLaw : (k : ℕ) → Measure (Fin k → ℝ)
   | k + 1 => ((limLaw k).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ θ (limLaw k))
 
 variable {mat tr σ φ θ}
+
+/-- The regression kernel depends only on the effective (scaled) input functions. -/
+lemma stepRow_congr_inp {k : ℕ} (ν : Measure (Fin k → ℝ)) {σ' : ℕ → ℝ}
+    {φ' : (j : ℕ) → (Fin j → ℝ) → ℝ} (hi : inp σ φ k = inp σ' φ' k) :
+    stepRow mat tr σ φ θ ν = stepRow mat tr σ' φ' θ ν := by
+  have hG : popGram σ φ ν = popGram σ' φ' ν := by
+    funext a b
+    rw [popGram, popGram, hi]
+  funext x
+  simp only [stepRow, meanStar, dStar, qStar, resStar, cStar, retained, hG, hi]
 
 lemma mem_retained_iff {k : ℕ} {ν : Measure (Fin k → ℝ)} {w : Fin (2 * M)} {j : ℕ} :
     j ∈ retained mat tr σ φ ν w ↔ j < k ∧ cls mat tr j = w ∧ cholRec (cls mat tr) (popGram σ φ ν) j j ≠ 0 := by

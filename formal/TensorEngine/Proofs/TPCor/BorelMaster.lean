@@ -164,7 +164,7 @@ theorem integrable_zBP (K : ℕ) {ψ : (Fin (d + K) → ℝ) → ℝ} (hψm : Me
   have e : IV.zBP mat tr σ φ μ A K = fun ξ => m + mv B ξ := funext hB
   rw [e]
   refine RowProgram.controlled_integrable_stdPi (hψm.comp (continuous_const.add (continuous_mv B)).measurable)
-    (controlled_comp_of_growth hψ (add_nonneg (norm_nonneg m) hC) fun ξ => ?_)
+    (Programs.Measurable.Controlled.comp_growth hψ (add_nonneg (norm_nonneg m) hC) fun ξ => ?_)
   calc ‖m + mv B ξ‖ ≤ ‖m‖ + C * ‖ξ‖ := (norm_add_le _ _).trans (add_le_add le_rfl (norm_mv_le B ξ))
     _ ≤ (‖m‖ + C) * (1 + ‖ξ‖) := by nlinarith [norm_nonneg m, norm_nonneg ξ, mul_nonneg (norm_nonneg m) (norm_nonneg ξ)]
 
@@ -271,7 +271,7 @@ theorem gaussian_limit {K : ℕ} {ψ : (Fin (d + K) → ℝ) → ℝ} (hψm : Me
         (𝓝 (∫ ξ, ψ (IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂stdPi (d + K))) := by
   rw [meanTest, gaussianRow_ofIV] at h
   refine ⟨integrable_zBP mat tr σ φ μ (CFC.sqrt S) K hψm hψ, fun ε hε => ?_, fun P q hq hlaw => ?_⟩
-  · simpa only [row_ofIV, Rate.InvSqRate] using h ε hε
+  · simpa only [row_ofIV, Rate.InvSqRate, Rate.InvPowRate] using h ε hε
   · simpa only [row_ofIV] using (ofIV mat tr σ φ hm μ S hS).testRate_ae h P q ⟨hS, hq, hlaw⟩
 
 end RowProgram

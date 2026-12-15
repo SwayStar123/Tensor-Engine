@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .assumptions import Choice, Decided, Decision, Stated
-from .crossover import UNIT_CROSSOVER_CONSTANT, Crossover
+from .crossover import Crossover
 from .exponents import ONE, Envelope, Mono, mono_max
 from . import rules
 from .rules import Channel, ParamScales
@@ -23,12 +23,18 @@ DECAY_BOX = Stated(
     "falling as X^-rho against the init under the horizon reading; (2) remnant dominance: which of the init's remnant "
     "a^t W_0 and the learned part is larger, which the box decides only as a bound (an admissible history can have no "
     "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's reading choice is a "
-    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is "
-    "(1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is "
-    "not one). Past the remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's "
-    "X^-rho only for a stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
+    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is (1 - q) / q <= wd "
+    "||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is not one). Past the "
+    "remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's X^-rho only for a "
+    "stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
     consequence=("decay_box",),
 )
+
+DECAY_EDGE = Stated(
+    "decay edge at unit sizes",
+    "Each decayed weight's init norm ||W_0|| over its uniform step bound U (an equilibrium step RMS is not one) is 1 "
+    "in base units, so the decay box's general edge between the horizon and fixed-point readings is (1 - q) / q <= "
+    "wd.")
 
 DECAY_HORIZON = Stated(
     "decay horizon",
@@ -40,7 +46,9 @@ DECAY_HORIZON = Stated(
 DECAY_FIXED_POINT = Stated(
     "decay fixed point",
     "The fixed-point reading (lr wd ~ step share) holds the box lr U / (lr wd) at every size because the learned part "
-    "is a coherent mean step of size U over the decay's memory 1 / (lr wd): the user's assertion "
+    "is mean-dominated at every transferred size (Rr = |E L|^2 / E|L - E L|^2 >> 1 for the learned part "
+    "L = W_T - a^T W_0), with the mean step's share s = |E u|^2 / E|u|^2 the same at every size; it then holds "
+    "lr |E u| / (lr wd) = s^1/2 times the box, within a factor (1 + 1 / Rr)^-1/2: the user's assertion "
     "(`DecayRun.coherent`), which must hold for every affected group at every transferred size; the engine neither "
     "derives nor checks it. A constant step has K_a = (1 + a) / (1 - a), so this reading replaces `decay equilibrium` "
     "(K_a = Theta(1)) for its groups. An incoherent learned part's level lr U / sqrt(lr wd) falls as "
@@ -65,7 +73,7 @@ class DecayReading(Choice):
 class DecayRun:
     """The declared base run: lr, weight decay and optimizer steps at the base build. Its horizon c = lr wd steps is
     what the batch / duration rules hold fixed, so the base run's c is every transferred run's. ``coherent``: the user
-    declares the learned part a coherent mean step over the decay's memory (`DECAY_FIXED_POINT`); the engine does not
+    declares the learned part mean-dominated with a size-invariant mean share (`DECAY_FIXED_POINT`); the engine does not
     derive it, and without it no run past the horizon reading's edge has a reading."""
     lr: float
     weight_decay: float
@@ -99,13 +107,13 @@ class Reading:
     holds: tuple[Crossover, ...]
 
 
-def step_shares(d) -> dict:
+def step_shares(d, capped: bool = True) -> dict:
     """By stepped parameter, one copy's step relative to what it stores, read where the decay recurrence acts: its own
-    change at a use's output over its own init's contribution there (the larger of it and the change: the stored
-    weight includes its steps); ONE for a zero init, whose stored weight is its steps. The own init contribution is
-    `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input). `Undetermined`
-    where a use's forward carries no own init term or merges it with others, where no use carries its change, or where
-    its uses' shares differ (one decay coefficient, unequal shares)."""
+    change at a use's output over its own init's contribution there (``capped``: over the larger of it and the change,
+    the stored weight including its steps); ONE for a zero init, whose stored weight is its steps. The own init
+    contribution is `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input).
+    `Undetermined` where a use's forward carries no own init term or merges it with others, where no use carries its
+    change, or where its uses' shares differ (one decay coefficient, unequal shares)."""
     from .sde import Undetermined
     from .solve import _EvalContext      # solve imports parameterization, which imports this module
     ctx = _EvalContext(d.graph, d.assumptions, d.evaluated_factors)
@@ -116,7 +124,7 @@ def step_shares(d) -> dict:
         if r.sigma is None:
             shares[name] = ONE
             continue
-        found = {op.output.name: _share(op, d, ctx) for op in d.graph.ops if op.param is not None
+        found = {op.output.name: _share(op, d, ctx, capped) for op in d.graph.ops if op.param is not None
                  and op.param.name == name}
         missing = [use for use, share in found.items() if isinstance(share, str)]
         distinct = set(found.values())
@@ -142,8 +150,8 @@ def own_init(op, d, ctx):
     return None if "decay_probe" in stored.axes else stored
 
 
-def _share(op, d, ctx):
-    """The use's own change over its own init's contribution (a str: why it is not derived)."""
+def _share(op, d, ctx, capped: bool):
+    """The use's own change over its own init's contribution, ``capped`` at 1 (a str: why it is not derived)."""
     ctx.channel = Channel.SHARED
     ctx.emitted = {c: [] for c in Channel}
     xs = [d.forward[t.name] for t in rules.operands(op)]
@@ -153,7 +161,7 @@ def _share(op, d, ctx):
     stored = own_init(op, d, ctx)
     if stored is None:
         return "its forward does not carry its own init apart from other terms"
-    return own - mono_max([stored, own])
+    return own - (mono_max([stored, own]) if capped else stored)
 
 
 def holds_at(reading: DecayReading, share: float, lr: float, base_lr: float, weight_decay: float,
@@ -184,7 +192,7 @@ def readings(name: str, horizon_wd: Mono | Envelope, share, run: DecayRun, invar
         return horizon_wd, DecayReading.HORIZON, (), ()
     decayed = -run.steps * math.log1p(-d)                    # -ln q
     edge = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln((1 - q) / (q wd))
-    stated = (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
+    stated = (DECAY_BOX, DECAY_EDGE)
     if isinstance(share, Undetermined):
         if edge <= 0:       # the base edge reads no share; at other sizes `holds_at` has none to read (refused)
             return horizon_wd, DecayReading.HORIZON, (), (*stated, DECAY_HORIZON)

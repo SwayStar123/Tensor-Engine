@@ -109,7 +109,8 @@ class ShortConv(Primitive):
     sums = Sums.DECLARED
 
     def forward_sums(self, op):
-        return (ForwardSum("window", semantics.quantity(TAPS, op), False),)
+        tap = ("param", "out_dims", len(op.param.out_dims) - 1)
+        return (ForwardSum("window", semantics.quantity(TAPS, op), False, (tap,)),)
 
     def sum_rule(self, op, d):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under

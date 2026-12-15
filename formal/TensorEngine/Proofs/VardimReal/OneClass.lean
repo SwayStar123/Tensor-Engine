@@ -1,5 +1,6 @@
 /- One-class specs at a common width n: the seed of `S : Spec Unit` is M square n × n matrices. `toIdx` relabels it
    and carries the seed law onto `matsLaw` (`toIdx_measurePreserving`). -/
+import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.VardimReal.Profile
 
 open MeasureTheory ProbabilityTheory

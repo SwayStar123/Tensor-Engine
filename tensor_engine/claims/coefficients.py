@@ -24,7 +24,8 @@ from ..activations import ACTIVATIONS
 AREA = "Coefficients"
 # Lean modules the generated statements import: the checker and the real semantics of its expressions
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
-                                 "Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence", "TensorEngine.Proofs.Coefficients.Atoms")
+                                 "Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence",
+                                 "TensorEngine.Proofs.Coefficients.Atoms", "TensorEngine.Ops.Sinkhorn")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _USED_BY = ("claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained "
@@ -119,6 +120,33 @@ CROSS_ENTROPY_UNIFORM_GRADIENT = Claim(
   (∑ i : Fin V, ((1 : ℝ) / V - if i = y then 1 else 0) ^ 2 = ((V : ℝ) - 1) / V) ∧
   (∑ i : Fin V, |(1 : ℝ) / V - if i = y then 1 else 0| = 2 * ((V : ℝ) - 1) / V) ∧
   (2 ≤ V → ∀ i, ((1 : ℝ) / V - if i = y then 1 else 0) ≠ 0)
+""",
+)
+
+CROSS_ENTROPY_EXCHANGEABLE_GRADIENT = Claim(
+    name="cross_entropy_exchangeable_gradient",
+    used_by=(f"{_USED_BY}: the loss gradient's reading at Theta(1) logits (coefficient_certificates: _loss_gradient)"),
+    statement=("The cross-entropy gradient p - onehot(y), p the executed row softmax (`Ops.softmaxRow`) of logits s "
+               "over V classes, at any logit scale. If permuting the classes of the logits leaves the joint law of (s, y) "
+               "unchanged (assumption `exchangeable_logits`), then E p_y = 1/V; pointwise its l1 norm is 2 (1 - p_y), "
+               "its squared norm sum p^2 + 1 - 2 p_y with sum p^2 in [1/V, 1], and (Cauchy-Schwarz off the label) its "
+               "squared norm is at least (1 - p_y)^2 V / (V - 1). So E l1 = 2 (V - 1)/V exactly, E l2^2 lies in "
+               "[(V - 1)/V, 2 (V - 1)/V] and E l2 >= sqrt((V - 1)/V): averaged over the V classes (not per class: "
+               "the label's marginal weights them), mean absolute value 2 (V - 1)/V^2 and mean square in "
+               "[(V - 1)/V^2, 2 (V - 1)/V^2]; the l2 bound keeps E|W^T (p - onehot)| >= sqrt(2 ms / pi) for the "
+               "Gaussian mixture behind it. Not vacuous: the uniform law over the permutations of a non-constant "
+               "logit vector, any label, satisfies the hypothesis with sum p^2 strictly inside its range "
+               "(tests/test_claims_coefficients.py)."),
+    terms=(),
+    lean_identity="""
+∀ (V : ℕ) (Ω : Type) [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (s : Ω → Fin V → ℝ)
+  (y : Ω → Fin V), 0 < V → Measurable s → Measurable y →
+  (∀ σ : Equiv.Perm (Fin V), μ.map (fun ω => (s ω ∘ σ, y ω)) = μ.map (fun ω => (s ω, y ω))) →
+  ∫ ω, ∑ i, |Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0| ∂μ = 2 * ((V : ℝ) - 1) / V ∧
+    ((V : ℝ) - 1) / V ≤ ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ∧
+    ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ≤ 2 * ((V : ℝ) - 1) / V ∧
+    Real.sqrt (((V : ℝ) - 1) / V) ≤
+      ∫ ω, Real.sqrt (∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2) ∂μ
 """,
 )
 
@@ -389,7 +417,8 @@ def readout_bracket_instances_lean() -> str:
 
 CLAIMS: tuple[Claim, ...] = (COEFFICIENT_CERTIFICATE, ATOM_SQRT_ENCLOSURE, ATOM_PI_ENCLOSURE, ATOM_GAUSS_ENCLOSURE,
                              ATOM_CDF_ENCLOSURE, ATOM_ARCTAN_ENCLOSURE, COEF_ALGEBRAIC_ANALYTIC,
-                             CROSS_ENTROPY_UNIFORM_GRADIENT, RELU_SHIFT_TAIL_LOWER, GAUSSIAN_REGRESSION,
+                             CROSS_ENTROPY_UNIFORM_GRADIENT, CROSS_ENTROPY_EXCHANGEABLE_GRADIENT,
+                             RELU_SHIFT_TAIL_LOWER, GAUSSIAN_REGRESSION,
                              ADAM_STEP_LOWER, ADAM_STEP_HALF, FIXED_NORM_OUTPUT_LOWER, SMOOTH_SHIFT_LOWER,
                              ACTIVATION_DERIVATIVE_SUPS, *SMOOTH_READOUT_BRACKET_CLAIMS)
 

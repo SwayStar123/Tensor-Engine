@@ -41,6 +41,12 @@ class Expand(BaseValue, Gather, Primitive):
         return [[("out", j), ("in", 0, i)] for j, i in enumerate(op.attrs["sources"])
                 if i is not None and out[j] == x[i]]
 
+    def permutes(self, op, axis):
+        """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
+        x, out = op.inputs[0].dims, op.output.dims
+        return super().permutes(op, axis) and not any(i is not None and out[j] != x[i] and axis in (out[j].name, x[i].name)
+                       for j, i in enumerate(op.attrs["sources"]))
+
     def repeats(self, op, i, k):
         x, out = op.inputs[0].dims, op.output.dims
         return tuple(j for j, src in enumerate(op.attrs["sources"]) if src == k and out[j] != x[k])
@@ -59,7 +65,10 @@ class Expand(BaseValue, Gather, Primitive):
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     def index_map(self, op):
-        return position_wise(op)  # copies features within a position
+        decl = position_wise(op, origins=(0,))  # copies features within a position; a dim it keeps passes by coordinate
+        x, y = op.inputs[0].dims, op.output.dims
+        kept = all(op.attrs["sources"][y.index(d)] == x.index(d) for d in x if d in y and x.count(d) == y.count(d) == 1)
+        return replace(decl, inputs=tuple(replace(m, passes=kept) for m in decl.inputs))
 
     def forward_sums(self, op):
         return ()                           # its gradient sums the copies; the forward copies
@@ -159,7 +168,7 @@ class Expand(BaseValue, Gather, Primitive):
         """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
         axis it is a copy along."""
         return frozenset(j for j, i in enumerate(op.attrs["sources"])
-                         if i is None or i in copies[0])
+                         if i is None or i in copies[0] or op.inputs[0].dims[i].extent == 1)
 
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them

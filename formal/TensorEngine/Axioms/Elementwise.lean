@@ -60,6 +60,7 @@ namespace TensorEngine
 #print axioms mul_backward_scaling_holds
 #print axioms mul_delta_identity_holds
 #print axioms mul_delta_scaling_holds
+#print axioms mul_delta_lower_holds
 #print axioms add_forward_identity_holds
 #print axioms add_forward_scaling_holds
 #print axioms add_bound_identity_holds
@@ -99,7 +100,6 @@ namespace TensorEngine
 #print axioms concat_forward_scaling_holds
 #print axioms expand_forward_identity_holds
 #print axioms expand_forward_scaling_holds
-#print axioms gaussian_relu_sq
 #print axioms integral_odd_gaussian
 #print axioms Ops.residualStack_eq
 #print axioms Ops.lerpMix_real

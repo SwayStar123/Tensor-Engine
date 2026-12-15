@@ -11,6 +11,7 @@ from functools import cache
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -28,7 +29,8 @@ from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
-from tensor_engine.primitives.mix import Mix, mix
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.mix import Mix, mix, mixed_stream
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
@@ -38,17 +40,19 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
-from tensor_engine.step_constants import step_constants
+from tensor_engine.along import Along
+from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
-from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
+from tests.first_step_mhc_cases import BASE as MHC_BASE
 from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
+from tests.step_constants_cases import TWO_HEADS_BASE, two_heads
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
@@ -231,14 +235,19 @@ def _spectra(nonfinite: bool):
         return V.measure_spectra(M.mlp(), ADAM, MLP_BASE, {}, batch=4, seq=4)
 
 
-def _first_step(zero: bool):
+def _first_step(fault=None):
+    """A readout group's first step; ``fault``: "zero" at a zeroed loss gradient, "two" over two loss inputs."""
     real = V._record_pass
 
     def zeroed(*args, **kwargs):
-        logits, rec, t_out = real(*args, **kwargs)
-        rec[t_out.name][0].grad.zero_()
-        return logits, rec, t_out
-    with mock.patch.object(V, "_record_pass", zeroed) if zero else contextlib.nullcontext():
+        outputs, rec, targets = real(*args, **kwargs)
+        (t,) = targets
+        rec[t.name][0].grad.zero_()
+        return outputs, rec, targets
+    if fault == "two":
+        return V.measure_first_step(two_heads(True), ADAM, TWO_HEADS_BASE, {}, batch=2, seq=2,
+                                    groups={"all": ["head_a"]})
+    with mock.patch.object(V, "_record_pass", zeroed) if fault == "zero" else contextlib.nullcontext():
         return V.measure_first_step(M.mlp(), ADAM, MLP_BASE, {}, batch=2, seq=2, groups={"all": ["W_out"]})
 
 
@@ -285,7 +294,7 @@ VALIDATE = {
     "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
                                                               raises=RuntimeError),
     "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
-    "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,)], U),
+    "tensor_engine.validate:measure_first_step": guards(_first_step, (), [("zero",), ("two",)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
 }
@@ -325,7 +334,7 @@ def _read_pairs(attr_keys):
     """`read_pairs` of a read reaching one contraction whose own keys grow with seq, its keys attribute
     ``attr_keys``."""
     op = _named(own_pairs=_pairs(SEQ), attrs={"keys": attr_keys, "queries": ONE})
-    with mock.patch.object(base, "_reached", return_value=[(op, _pairs(SEQ))]):
+    with mock.patch.object(base, "_reached", return_value=[(op, _pairs(SEQ), False)]):
         return base.read_pairs(SimpleNamespace(name="t"))
 
 
@@ -391,10 +400,10 @@ A, B, AB = _DIMS.dim("a", base_size=2), _DIMS.dim("b", base_size=3), _DIMS.dim("
 RESHAPE = Reshape()
 
 
-def reshape_op(attrs, before=(A, B), after=(A, B), layout=None):
-    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(SimpleNamespace(name="x", dims=before,
-                                                                                physical_layout=layout),),
-                           output=SimpleNamespace(name="y", dims=after, physical_layout=None))
+def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
+    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
+    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
+                           output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
 
 def _reshaped(width: int, order=None):
@@ -424,10 +433,12 @@ RESHAPE_PLANTS = {
         lambda order: RESHAPE._executed_links(reshape_op({"order": order}), ("batch", A, B)), ((0, 1, 2),),
         [((0, 1),)], DerivationError),
     "tensor_engine.primitives.reshape:Reshape.axis_links": guards(
-        lambda attrs, before, layout, after=(A, B): RESHAPE.axis_links(reshape_op(attrs, before, after, layout)),
+        lambda attrs, before, layout, after=(A, B), placement=None: RESHAPE.axis_links(
+            reshape_op(attrs, before, after, layout, placement)),
         ({"order": (0, 1, 2, 3)}, (A, B), None),
         [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
-         ({"physical_index": (2, 0)}, (A, B), None, (B,))], DerivationError),
+         ({"physical_index": (2, 0)}, (A, B), None, (B,)),
+         ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),
     "tensor_engine.primitives.reshape:Reshape.limit": guards(
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
@@ -511,7 +522,21 @@ def _misplaced():
     return Mix().trace(None, SimpleNamespace(name="m"), (weights, values))
 
 
+def _mixed_stream_backward(gradient):
+    """`mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) on an output gradient
+    ``gradient`` of Stat fields over the targets: a read, an unread along, an unread share or an oblique one."""
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    ctx = SimpleNamespace(size=lambda dim: MHC_BASE[dim.name],
+                          numel=lambda dims: math.prod(MHC_BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
+    sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
+    _, backward = mixed_stream(sc, op, Stat(1.0, along=Along(0.5)), Stat(1.0, along=Along(0.0)), 1, 4, 256, 1.0)
+    return backward(Stat(1.0, **{"along": Along(0.0, np.eye(4)), "radial": 1.0, **gradient}))
+
+
 MIX = {
+    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
+        _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
+        UnsupportedFirstStepError),
     "tensor_engine.primitives.mix:Mix.first_step": guards(
         lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
                                                        ({"width": 0, "copies": False},)], FirstStepRefused),
@@ -521,9 +546,6 @@ MIX = {
     "tensor_engine.primitives.mix:Mix.trace": (
         *guards(_mix_traced, ("clean",), [("position",), ("feature",)], FrontendError),
         Plant(_misplaced, lambda: _mix_traced("clean"), raises=FrontendError)),
-    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
-        lambda case: mhc_predict(case, "adam"), ("gated_mix",),
-        [("gated_mix_reshaped",), ("multi_stream",), ("gated_mix_normalised",)], UnsupportedFirstStepError),
 }
 
 
@@ -591,12 +613,10 @@ def _geometry(*uses):
 VOCAB = Mono.of(vocab=1)
 
 
-def _step_uses(step_batch: Fraction):
+def _step_count(step_batch: Fraction):
     g = Graph()
-    d = g.dim("d", width=1, base_size=2)
-    g.linear(g.input("x", d, encoding="dense"), d, "W", base_uses=3)
     g.step_batch = step_batch
-    return PG.step_uses(g.ops[0], g)
+    return PG.step_count(g, 3, "W")
 
 
 PARAM_GEOMETRY = {
@@ -612,7 +632,7 @@ PARAM_GEOMETRY = {
                                                         [(3, Fraction(1, 2), "w")], DerivationError),
     "tensor_engine.param_geometry:slice_bounds": guards(PG.slice_bounds, ((Fraction(1, 3), Fraction(2, 3)), 6),
                                                         [((Fraction(1, 3), Fraction(2, 3)), 4)]),
-    "tensor_engine.param_geometry:step_uses": guards(_step_uses, (Fraction(2),), [(Fraction(1, 2),)], DerivationError),
+    "tensor_engine.param_geometry:step_count": guards(_step_count, (Fraction(2),), [(Fraction(1, 2),)], DerivationError),
     "tensor_engine.param_geometry:spectral_factor": guards(
         lambda kind: PG.spectral_factor(_spectral(kind), 0, (4, 4)), ("spectral",), [(None,)], DerivationError),
     "tensor_engine.param_geometry:summed": guards(lambda *counts: PG.summed("uses", counts), ((WIDE, 1), (ONE, 1)),

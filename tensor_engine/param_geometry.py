@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from .assumptions import DENSE_GRADIENT_SUPPORT, UNIFORM_IDS, Stated, beside
+from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
@@ -44,16 +44,21 @@ from .unit_ball import UnitBall
 class LookupLaw:
     """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
     input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
-    uses hold one id, None: never; ``stated``: what they rest on."""
+    uses hold one id, None: never; ``stated``: what they rest on, at the ids' size (`lookup_ids`)."""
     share: Callable[[Mono, Mono], Mono]
     collision: Callable[[Mono], Mono] | None = None
-    stated: tuple[Stated, ...] = ()
+    stated: Callable[[Mono], tuple[Stated, ...]] = lambda size: ()
+
+
+def _token_law(size: Mono) -> tuple[Stated, ...]:
+    """A fixed table's exponents hold for any id law held fixed; a growing one's read the uniform law's."""
+    return (FIXED_ID_LAW,) if size == ONE else (UNIFORM_GROWTH,)
 
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
 # id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
 # index one
-LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, (UNIFORM_IDS,)),
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
                     POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
@@ -72,14 +77,17 @@ def lookup_ids(t) -> Mono:
 def step_uses(op, graph) -> tuple[Mono, int | None]:
     """A use's hard per-step count, the batch times `sequence_uses` (`base.weight_gradient`'s), and its base value: the
     traced count at the step's batch (`Graph.step_batch`); None where the graph records no base count."""
-    base = graph.base_uses.get(op.output.name)
+    return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
+
+
+def step_count(graph, base: int | None, name: str) -> int | None:
+    """``name``'s ``base`` traced uses at the step's batch (`Graph.step_batch`); None: no base count."""
     if base is None:
-        return graph.batch + sequence_uses(op), None
+        return None
     count = base * graph.step_batch
     if count.denominator != 1:
-        raise DerivationError(f"{op.output.name}: {base} traced uses at the step's batch are {count}, "
-                              "not a whole count")
-    return graph.batch + sequence_uses(op), int(count)
+        raise DerivationError(f"{name}: {base} traced uses at the step's batch are {count}, not a whole count")
+    return int(count)
 
 
 def is_lookup_input(t) -> bool:

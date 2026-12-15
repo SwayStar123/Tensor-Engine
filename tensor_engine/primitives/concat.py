@@ -98,6 +98,13 @@ class Concat(Gather, Primitive):
     def keeps_entries(self, op):
         return False
 
+    def copy_flow(self, op, copies, shared):
+        keep = super().copy_flow(op, copies, shared)
+        if (j := op.attrs.get("joined")) is not None and len(set(op.inputs)) == 1:
+            if j in copies[0] or op.inputs[0].dims[j].extent == 1:
+                return keep | {j}
+        return keep
+
     def axis_links(self, op):
         if op.attrs["along"] == "positions":
             return same_axes(op, list(range(len(op.inputs))))
@@ -131,13 +138,15 @@ class Concat(Gather, Primitive):
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            if _joined_axis(op, _rank(op.inputs[0])) == 1:
-                return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
-            return IndexMap((Map(keys="part"),) * n, None)
+            axis = _joined_axis(op, _rank(op.inputs[0]))
+            if axis == 1:
+                return IndexMap(tuple(Map(("part", i), passes=True) for i in range(n)), None)
+            return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
-            return IndexMap((Map(),) * n)
-        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
+            return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
+        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
+                        origins=tuple(range(n)))
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
@@ -218,7 +227,8 @@ class Concat(Gather, Primitive):
     def visible_keys(self, op):
         """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
         their visible keys (an unrestricted part joined with masked logits: its contractions', `base.contracted_pairs`)
-        and a key its own part's queries: the largest part's counts to leading order; zero weights joined with an
+        and a key its own part's queries: the largest part's counts to leading order, rows empty as `union_restrictions`
+        joins them; zero weights joined with an
         unrestricted part show every key. Anything else joined with a restricted part: not derived."""
         parts = [visible_keys(x) for x in op.inputs]
         restricted = [r for r in parts if r is not None]
@@ -229,7 +239,8 @@ class Concat(Gather, Primitive):
         if along == "positions" and all(r.hidden == hidden for r in restricted):
             plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
             if not plain or hidden == MASKED and None not in plain:
-                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden)
+                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden,
+                                          _joined_axis(op, _rank(op.output)) == 2)
             if hidden == ZERO:
                 return None
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)

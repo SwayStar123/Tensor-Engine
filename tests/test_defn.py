@@ -1,0 +1,108 @@
+"""A primitive's term (`Primitive.defn`) against its kernel: the term interpreted (`defn.run.interpret`) gives the
+output its `executes_as` kernel does, on every op of a kind with a term in `defn_corpus`'s graphs, at float64
+(rounding of a different summation order only: 1e-12 of the output's scale); and, on ops with two position axes, a
+repeated dim, a zero divisor or embedding options (`ADVERSARIAL`), the same value and `axis_links` against the executed
+op; a default reduction over a channel-first layout is refused (`REFUSING`; the plants cover the other refusals)."""
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from tensor_engine.defn.run import interpret
+from tensor_engine.exponents import ONE
+from tensor_engine.graph import Dim
+from tensor_engine.primitives import of
+from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph
+from tests.lipschitz_harness import build
+
+KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
+
+
+@pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
+def test_term_runs_as_its_kernel(make, base, inputs):
+    g = graph(make)
+    own = {name: dim.base_size for name, dim in g.dims.items() if dim.base_size is not None}
+    model = build(g, base=own if base is None else base)
+    model.tape = []
+    torch.manual_seed(1)
+    model(None, inputs=inputs(model))
+    checked = 0
+    for op, layer, xs, out in model.tape:
+        defn = of(op).defn(op)
+        if defn is None:
+            continue
+        w = None if op.param is None else model.used_parameter(op, layer)
+        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        y = interpret(defn, op, xs, w, ctx)
+        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
+                                   msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
+        checked += 1
+    assert checked, "the model ran no op of a kind with a term"
+
+
+def _executed_axes(t, rank: int) -> list[int]:
+    """The executed axis of each of ``t``'s dims in a tensor of ``rank`` axes: its layout's (a repeated dim's
+    occurrences in order), else the trailing ones."""
+    if t.physical_layout is None:
+        return list(range(rank - len(t.dims), rank))
+    layout = t.physical_layout
+    if len(layout) > rank:      # a module's tensor drops the layout's size-1 entries
+        layout = tuple(e for e in layout if isinstance(e, (Dim, str)) or e not in (1, ONE))
+    homes: dict = {}
+    for axis, entry in enumerate(layout):
+        if isinstance(entry, Dim):
+            homes.setdefault(entry, []).append(axis)
+    taken: dict = {}
+    axes = []
+    for d in t.dims:
+        axes.append(homes[d][taken.get(d, 0)])
+        taken[d] = taken.get(d, 0) + 1
+    return axes
+
+
+def _param_axis(p, side: str, j: int) -> int:
+    """The stored axis of the ``j``-th dim of a side of the parameter (`Param.shape`: group, out, in)."""
+    sides = ("group_dims", "out_dims", "in_dims")
+    return sum(len(getattr(p, s)) for s in sides[:sides.index(side)]) + j
+
+
+def _rolled(op, xs, w, y, group):
+    """The inputs and parameter with every slot of ``group`` (one coordinate space) shifted by one, and the output axes
+    of the group."""
+    xs, out = list(xs), []
+    for slot in group:
+        if slot[0] == "in":
+            xs[slot[1]] = xs[slot[1]].roll(1, _executed_axes(op.inputs[slot[1]], xs[slot[1]].dim())[slot[2]])
+        elif slot[0] == "param":
+            w = w.roll(1, _param_axis(op.param, slot[1], slot[2]))
+        else:
+            out.append(_executed_axes(op.output, y.dim())[slot[1]])
+    return xs, w, out
+
+
+@pytest.mark.parametrize("name", ADVERSARIAL)
+def test_term_and_axis_links_run_as_the_kernel_on_the_adversarial_cases(name):
+    op, xs, w = ADVERSARIAL[name]()
+    p = of(op)
+    defn = p.defn(op)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: 1.0, size=lambda d: d.base_size, ratios={},
+                          buffer=lambda n: None)
+    y = p.run(op, xs, w, ctx)
+    close = dict(rtol=0, atol=1e-12 * max(y.nan_to_num().abs().max().item(), 1.0), equal_nan=True)
+    torch.testing.assert_close(interpret(defn, op, xs, w, ctx), y, **close)
+    for group in p.axis_links(op):
+        moved, w_moved, out = _rolled(op, xs, w, y, group)
+        expected = y
+        for axis in out:
+            expected = expected.roll(1, axis)
+        torch.testing.assert_close(p.run(op, moved, w_moved, ctx), expected, **close)
+
+
+@pytest.mark.parametrize("name", REFUSING)
+def test_a_norm_whose_named_axes_do_not_hold_its_extents_or_gain_is_refused(name):
+    build_norm, message = REFUSING[name]
+    with pytest.raises(ValueError, match=message):
+        op = build_norm()
+        of(op).defn(op)

@@ -3,15 +3,10 @@
    `netsor_measurable_master_rate`), and for Borel controlled nonlinearities and tests with one orientation per matrix
    (NETSOR, `netsor_controlled_master_rate`).
 
-   The executed program is the row-wise GenX program (`gvarsT_eq_rowX`), whose law at every width is that of the
-   resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
-   class on the square design (`prefixInvariant_all` with `polyClass` or `ctrlClass`, `squareDesign`) gives the rate
-   there (`rate_of_prefixInvariant`). -/
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.Measurable.CtrlClass
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
-import TensorEngine.Proofs.Programs.Rate.Fast
+   Both are moment-free specializations of the active-window feedback theorem. -/
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledStep
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
+import TensorEngine.Proofs.Programs.Measurable.Square
 
 open MeasureTheory
 
@@ -23,33 +18,18 @@ open TensorEngine.Programs
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
 
-/-- The executed program is the row-wise GenX program. -/
-lemma gvarsT_eq_rowX (n k : ℕ) : gvarsT mat tr σ φ n k = GenX.gvarsT mat tr (rowX σ φ) n k :=
-  gvarsT_eq_genX mat tr σ φ n k
-
 variable {mat tr σ φ}
 
-/-- **The rate from the invariant**: the invariant at K for a class T gives the rate n⁻ˢ for every s and every Borel
-    test in T of the executed program's G-vars. -/
-theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {K : ℕ}
-    (hI : PrefixInvariant (squareDesign (mat := mat) (tr := tr) (σ := σ) hφm) T K) {ψ : (Fin K → ℝ) → ℝ}
-    (hψm : Measurable ψ) (hψ : T K ψ) {ε : ℝ} (hε : 0 < ε) :
+open BorelFeedback.VarDim
+
+private lemma rowProgram_rate {K : ℕ} {ψ : (Fin K → ℝ) → ℝ}
+    (h : BorelFeedback.TestRate (rowProgram mat tr σ φ) (fun _ => Set.univ) (fun x => ψ x.1))
+    {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
-      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} := fun s => by
-  obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ () (fun u v h => congrArg ψ (funext fun j => h j rfl)) ε hε s
-  refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (Filter.eventually_top.1 h ⟨n, hn⟩)⟩
-  show matsLaw M n _ = Limits.weightLaw n K (devEvent (squareDesign hφm) K ⟨n, hn⟩ () ψ ε)
-  set B : Set (Fin n → Fin K → ℝ) := {G | ε ≤ |(n : ℝ)⁻¹ * ∑ i, ψ (G i) - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|}
-  have hB : MeasurableSet B := measurableSet_le measurable_const (continuous_abs.measurable.comp
-    ((measurable_const.mul (Finset.measurable_sum _ fun i _ => hψm.comp (measurable_pi_apply i))).sub_const _))
-  have e : {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|}
-      = gvarsT mat tr σ φ n K ⁻¹' B := by
-    ext Ws
-    simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, div_eq_inv_mul]
-  rw [e, ← Measure.map_apply (measurable_gvarsT hφm K) hB, gvarsT_eq_rowX,
-    GenX.resampleGen_law mat tr (rowX σ φ) (meas_rowX hφm) K,
-    Measure.map_apply (GenX.measurable_resGen mat tr _ (meas_rowX hφm) K) hB]
-  simp only [devEvent, B, squareDesign, winAvg_self, Set.preimage_ofPred_eq]
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} := by
+  simpa only [BorelFeedback.Program.badRate, Set.univ_inter, Set.preimage_setOf_eq,
+    BorelFeedback.Program.stat, BorelFeedback.Program.center, BorelFeedback.avg, winAvg_self, rowProgram_run,
+    rowProgram_law, div_eq_inv_mul] using h ε hε
 
 /-- **P76 Theorem A**: for Borel polynomially bounded nonlinearities, any transposes and a Borel polynomially bounded
     test ψ, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s. -/
@@ -57,15 +37,29 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
     {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} :=
-  rate_of_prefixInvariant hφm (prefixInvariant_all _ hφm (polyClass hφm hφ) K) hψm hψ hε
+  rowProgram_rate (square_constant_from_active.{0} _ (rowProgram_constant hφm hφ K)
+    (fun x => ψ x.1) (BorelFeedback.h1_parameterFree hψm hψ _ _)).1 hε
 
 /-- **P76 Theorem B**: for Borel controlled nonlinearities, each matrix used in one orientation, and a Borel controlled
     test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻ˢ) for every s. -/
-theorem netsor_controlled_master_rate (h1 : OneOrientation mat tr) (hφm : ∀ a, Measurable (φ a))
+theorem netsor_controlled_master_rate (h1 : Programs.Measurable.OneOrientation mat tr) (hφm : ∀ a, Measurable (φ a))
     (hφ : ∀ a, Controlled (φ a)) {K : ℕ} {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Controlled ψ) {ε : ℝ}
     (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
-      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} :=
-  rate_of_prefixInvariant hφm (prefixInvariant_all _ hφm (ctrlClass h1 hφm hφ) K) hψm hψ hε
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} := by
+  let P := rowProgram mat tr σ φ
+  let Q := squareInstance P
+  have gate (a : ℕ) : (fun u => Q.gate a u 0) = fun u => σ a * φ a u :=
+    funext fun u => square_gate P a u 0
+  have hc := moment_free_controlled (K := K) Q (fun a _ b _ => h1 a b)
+    (fun a _ => by rw [gate]; exact (hφm a).const_mul _)
+    (fun a _ => by rw [gate]; exact (controlled_const _).mul (hφ a))
+  let b : BorelFeedback.Coefficients 0 := fun j _ => Q.coef unitScales j
+  let f := fun x : (Fin K → ℝ) × (Fin 0 → ℝ) => ψ x.1
+  have hf : CtrlTest Q b (Q.classTest () f) := by
+    rw [square_classTest]
+    exact ctrl_parameter_free Q hψm hψ
+  refine rowProgram_rate ?_ hε
+  exact ((square_tails P (.hybrid ∅ b) f).1 (hc.tails (fun _ _ => rfl) () hf)).1
 
 end TensorEngine.Programs.Measurable

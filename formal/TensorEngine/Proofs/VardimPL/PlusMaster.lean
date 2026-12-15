@@ -43,7 +43,7 @@ theorem netsor_plus_master_vardim_real_feedback_pl (P : FeedbackPLProgram S T L 
     have hZ := rowGap_cvp P ρ hρ hn le_rfl hgap hmom (f := fun _ u => ψ u)
       (pseudoLipschitz_comp_natAdd hψ.abs_const (abs_nonneg _)) c le_rfl
     refine cvp_zero_of_le_on (G := fun _ => Set.univ) hZ (by simp)
-      (Eventually.of_forall fun m W _ => (abs_avg_sub_avg_le _ _).trans_eq ?_)
+      (Eventually.of_forall fun m W _ => (abs_avg_sub_le (fun _ => le_rfl)).trans_eq ?_)
     simp only [rowGap, pow_one]
     rfl
   have hF := (netsor_master_vardim_real_pl (S.freeze α) (P.freeze_pl α) c ψ hψ ρ hρ n hn).1

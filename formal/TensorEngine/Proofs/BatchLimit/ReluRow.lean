@@ -200,10 +200,8 @@ lemma cls_fwd_lt {t r : ℕ} (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx
 /-- The G-vars below the updated row coordinate are unchanged. -/
 lemma eg_zG_update_lt {a : ℕ} (θ : GenX.ParG a) (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {i : ℕ} (hi : i < j) :
     eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ (Function.update ξ j x)) i
-      = eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ ξ) i := by
-  have hia : i < a := hi.trans j.isLt
-  simp only [eg, dite_eq_left hia]
-  exact stG_update_lt c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) θ ξ j x ⟨i, hia⟩ hi 0
+      = eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ ξ) i :=
+  GenX.eg_zG_update_lt _ _ _ θ ξ j x hi
 
 include hact hdact in
 /-- The input of a forward use of W is relu of h1, which reads the G-vars below the block of its cut only (all of
@@ -291,16 +289,16 @@ lemma tPhiE_of_lt {k : ℕ} (hk : k < c.o) (m u : Fin k → ℝ) : pwFun c.tPhiE
 /-! ### Classes of the uses of W -/
 
 lemma cls_fIdx (q r : ℕ) : cls c.tMat c.tTr (c.fIdx q) = cls c.tMat c.tTr (c.fIdx r) :=
-  (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_fIdx, c.tMat_fIdx], by rw [c.tTr_fIdx, c.tTr_fIdx]⟩
+  (cls_eq_iff _ _).2 ⟨by rw [c.tMat_fIdx, c.tMat_fIdx], by rw [c.tTr_fIdx, c.tTr_fIdx]⟩
 
 lemma cls_bIdx {q r : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hr : r < c.N) (hrB : c.ex r < c.B) :
     cls c.tMat c.tTr (c.bIdx q) = cls c.tMat c.tTr (c.bIdx r) :=
-  (GenX.cls_eq_iff _ _).2 ⟨by rw [c.tMat_bIdx hq hqB, c.tMat_bIdx hr hrB], by rw [c.tTr_bIdx hq hqB, c.tTr_bIdx hr hrB]⟩
+  (cls_eq_iff _ _).2 ⟨by rw [c.tMat_bIdx hq hqB, c.tMat_bIdx hr hrB], by rw [c.tTr_bIdx hq hqB, c.tTr_bIdx hr hrB]⟩
 
 /-- The columns of U and the readout weights have classes of their own. -/
 lemma cls_ne_of_lt_o {j : ℕ} (hj : j < c.o) {t : ℕ} (ht : c.o ≤ t) :
     cls c.tMat c.tTr j ≠ cls c.tMat c.tTr t := fun h => by
-  have h1 := congrArg Fin.val ((GenX.cls_eq_iff _ _).1 h).1
+  have h1 := congrArg Fin.val ((cls_eq_iff _ _).1 h).1
   rw [c.tMat_val_of_lt hj] at h1
   have hK : c.o < c.K := by
     have := Nat.mul_pos c.bsz_pos (show 0 < c.nb from by unfold nb; have := c.P_pos; omega)
@@ -315,7 +313,7 @@ lemma cls_ne_of_lt_o {j : ℕ} (hj : j < c.o) {t : ℕ} (ht : c.o ≤ t) :
 /-- The instructions of the class opposite to a forward use of W are transposed uses of batch sub-steps. -/
 lemma bwd_of_opp_fwd {t r : ℕ} (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.fIdx r)) :
     ∃ q, t = c.bIdx q ∧ q < c.N ∧ c.ex q < c.B := by
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hc
+  obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hc
   rw [c.tMat_fIdx] at hm
   rw [c.tTr_fIdx] at htr
   exact c.bwd_of hm (Bool.eq_true_of_not_eq_false htr)
@@ -323,7 +321,7 @@ lemma bwd_of_opp_fwd {t r : ℕ} (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tT
 /-- The instructions of the class of a transposed use of W are transposed uses of batch sub-steps. -/
 lemma bwd_of_cls_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
     (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.bIdx q)) : ∃ q', t = c.bIdx q' ∧ q' < c.N ∧ c.ex q' < c.B := by
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_iff _ _).1 hc
+  obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
   rw [c.tMat_bIdx hq hqB] at hm
   rw [c.tTr_bIdx hq hqB] at htr
   exact c.bwd_of hm htr
@@ -331,7 +329,7 @@ lemma bwd_of_cls_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
 /-- The instructions of the class opposite to a transposed use of W are forward uses of W. -/
 lemma fwd_of_opp_bwd {t q : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B)
     (hc : cls c.tMat c.tTr t = oppClass c.tMat c.tTr (c.bIdx q)) : ∃ r, t = c.fIdx r := by
-  obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hc
+  obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hc
   rw [c.tMat_bIdx hq hqB] at hm
   rw [c.tTr_bIdx hq hqB] at htr
   exact c.fwd_of hm (by simpa using htr)

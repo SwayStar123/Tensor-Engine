@@ -9,20 +9,21 @@ theorem adam_net_exec_eq_identity_holds : adam_net_exec_eq_identity := by
   exact Programs.AdamNet.Net.exec_eq hwf ht Ws i
 
 theorem adam_net_mom_limit_identity_holds : adam_net_mom_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf t ht a
-  exact Programs.AdamNet.Net.mom_limit hreg hwf ht a
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno t ht a
+  exact Programs.AdamNet.Net.mom_limit hreg hwf hno ht a
 
 theorem adam_net_avg_limit_identity_holds : adam_net_avg_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf D sel hsel f L hf
-  exact Programs.AdamNet.Net.avg_limit hreg hwf sel hsel hf
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno D sel hsel f L hf
+  exact Programs.AdamNet.Net.avg_limit hreg hwf hno sel hsel hf
 
 theorem adam_net_own_limit_identity_holds : adam_net_own_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf t ht a k e ha
-  exact Programs.AdamNet.Net.own_limit hreg hwf ht ha
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno t ht a k e ha
+  exact Programs.AdamNet.Net.own_limit hreg hwf hno ht ha
 
 theorem adam_net_vown_limit_identity_holds : adam_net_vown_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf t ht D vs rs hrs
-  exact ⟨Programs.AdamNet.Net.vown_limit hreg hwf ht vs hrs, Programs.AdamNet.Net.vown_mean_limit hreg hwf ht vs hrs⟩
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno t ht D vs rs hrs
+  exact ⟨Programs.AdamNet.Net.vown_limit hreg hwf hno ht vs hrs,
+    Programs.AdamNet.Net.vown_mean_limit hreg hwf hno ht vs hrs⟩
 
 theorem adam_net_step_alignment_identity_holds : adam_net_step_alignment_identity := by
   intro α β _ _ P μ μ' _ _ L R c hc hL hR
@@ -36,7 +37,7 @@ theorem adam_net_const_history_identity_holds : adam_net_const_history_identity 
 theorem adam_net_zero_lr_static_identity_holds : adam_net_zero_lr_static_identity := by
   intro Tag Mat Vec _ net _ _ T t Of hreg hO hz hA
   exact ⟨fun ht a => Programs.AdamNet.Net.momR_mStar_static hreg hO hz hA ht a,
-    fun hcons a k e tr h ht => Programs.AdamNet.Net.zStar_static hreg hO hz hA hcons h ht⟩
+    fun hβ₁ hcons a k e tr h ht => Programs.AdamNet.Net.zStar_static hreg hO hz hA hβ₁ hcons h ht⟩
 
 theorem adam_net_parity_identity_holds : adam_net_parity_identity := by
   intro Tag Mat Vec _ net _ _ T fm fv ρ ρv J hreg hwf hP
@@ -53,8 +54,8 @@ theorem adam_net_lr_continuity_identity_holds : adam_net_lr_continuity_identity 
 theorem adam_net_small_lr_positivity_identity_holds : adam_net_small_lr_positivity_identity := by
   intro Tag Mat Vec _ _ _ net T hreg hwf t ht
   refine ⟨?_, ?_⟩
-  · intro a k e ha hk hdir
-    exact Programs.AdamNet.Net.exists_ownStar_pos_of_dir hreg hwf ht ha hk hdir
+  · intro hβ₁ a k e ha hk hdir
+    exact Programs.AdamNet.Net.exists_ownStar_pos_of_dir hreg hwf hβ₁ ht ha hk hdir
   · intro D vs rs hrs
     exact ⟨fun hpos => Programs.AdamNet.Net.exists_vownStar_pos hreg hwf ht vs hrs hpos,
       fun hne => Programs.AdamNet.Net.eventually_vownMean_ne hreg hwf ht vs hrs hne⟩

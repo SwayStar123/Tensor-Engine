@@ -12,7 +12,7 @@ import TensorEngine.Proofs.Composition3.Layer
 import TensorEngine.Proofs.Composition3.RectOpNorm
 import TensorEngine.Proofs.Composition3.ReuseMoments
 import TensorEngine.Proofs.Composition3.StepsBound
-import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -104,9 +104,12 @@ theorem transpose_reuse_mixed_holds : transpose_reuse_mixed_identity := by
     have hC2 : ∀ i, ∫ ω, (C i ω) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (e j ω) ^ 2) := by
       intro i
       simp only [hCdef]
-      exact linear_init_forward_pairwise p m k s W e i (fun j => hW2 i j) he2 (hrow i) (fun j => hvar i j)
-        fun j j' => hWe.comp ((measurable_pi_apply (i, j)).mul (measurable_pi_apply (i, j')))
-          ((measurable_pi_apply j).mul (measurable_pi_apply j'))
+      have hq : ∀ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => e j ω) i) ^ 2
+          = (∑ j, k * (W i j ω * e j ω)) ^ 2 := fun ω => by
+        rw [linear_apply, Finset.sum_mul]
+        congr 1; exact Finset.sum_congr rfl fun j _ => by ring
+      simp_rw [hq]
+      exact Gram.expand_rows (W i) e k s (hWrow_e i) (fun j => hW2 i j) he2 (hrow i) fun j => hvar i j
     -- the cross term vanishes: A_i C_i = Σ_b (A_i W_ib k) e_b with e_b ⟂ W, mean zero
     have hAC : ∀ i, ∫ ω, A i ω * C i ω = 0 := by
       intro i

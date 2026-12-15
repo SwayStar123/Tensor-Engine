@@ -7,25 +7,6 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.Rate.RateIdeal
-
-/-- A geometric tail lies in every rate ideal. -/
-theorem of_geometric {I : (ℕ → ℝ≥0∞) → Prop} {k : ℕ} (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r)
-    (hr : r < 1) (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I a := by
-  have hr' : |r| < 1 := by rwa [abs_of_nonneg hr₀]
-  have h1 (n : ℕ) : a n ≤ 1 :=
-    (h n).trans (ENNReal.ofReal_le_one.2 (pow_le_one₀ hr₀ hr.le))
-  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one k hr').bddAbove_range
-  refine hI.of_le_div_pow h1 (C := ENNReal.ofReal C) ENNReal.ofReal_ne_top fun n hn => (h n).trans ?_
-  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_pow (Nat.cast_nonneg n),
-    ← ENNReal.ofReal_div_of_pos (pow_pos hn' _)]
-  refine ENNReal.ofReal_le_ofReal ((le_div_iff₀ (pow_pos hn' _)).2 ?_)
-  rw [mul_comm]
-  exact hC ⟨n, rfl⟩
-
-end TensorEngine.Rate.RateIdeal
-
 namespace TensorEngine.Programs.OuterRate
 
 /-- A rate ideal of any order, bundled: the classes the moving-threshold rates below are stated in. `summable` is P74's
@@ -45,16 +26,12 @@ def poly (s : ℕ) (hs : s ≠ 0) : TailIdeal where
   rate a := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n, a n ≤ C / ((n : ℝ≥0∞) + 1) ^ s
   order := s
   ideal :=
-    { null := fun ⟨C, hC, h⟩ => by
-        have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
-          simpa only [mul_zero, div_eq_mul_inv] using
-            ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
-        refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds h0 (fun _ => zero_le) fun n =>
-          (h n).trans (ENNReal.div_le_div_left ?_ C)
-        exact le_self_add.trans (le_self_pow₀ le_add_self hs)
+    { zero := ⟨0, ENNReal.zero_ne_top, fun _ => zero_le⟩
+      null := fun ⟨C, hC, h⟩ => (Rate.rateIdeal_invPow (Nat.pos_of_ne_zero hs)).null
+        ⟨C, hC, fun n _ => (h n).trans (ENNReal.div_le_div_left (pow_le_pow_left₀ zero_le le_self_add s) C)⟩
       mono := fun h ⟨C, hC, hb⟩ => ⟨C, hC, fun n => (h n).trans (hb n)⟩
       add := fun ⟨C, hC, ha⟩ ⟨D, hD, hb⟩ => ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n => by
-        rw [Pi.add_apply, ENNReal.add_div]
+        rw [ENNReal.add_div]
         exact add_le_add (ha n) (hb n)⟩
       inv_pow := fun C hC => ⟨C, hC, fun _ => le_rfl⟩ }
 
@@ -74,17 +51,18 @@ def CompleteOrder (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) (a : ℝ) (X : �
 
 abbrev RootRate (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) := CompleteOrder I μ (-(1 / 2 : ℝ))
 
-theorem rootRate_zero (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) : RootRate I μ (fun _ _ => 0) := by
-  intro ε hε δ hδ
-  have empty_tail (m : ℕ) :
-      {ω : Ω (m + 1) | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |(0 : ℝ)|} = ∅ := by
-    have hp : 0 < δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by positivity
-    -- A zero observation lies below the strictly positive threshold at every sample point.
-    apply Set.eq_empty_iff_forall_notMem.mpr
-    intro ω
-    simpa only [Set.mem_setOf_eq, abs_zero] using (not_le.mpr hp)
-  simp only [empty_tail, measure_empty]
-  exact I.ideal.zero
+/-- Exact vanishing outside a small event controls every positive threshold. -/
+lemma rootRate_of_zero {μ : ∀ n, Measure (Ω n)} {X : ∀ n, Ω n → ℝ}
+    (h : I.rate fun m => μ (m + 1) {ω | X (m + 1) ω ≠ 0}) : RootRate I μ X := by
+  intro ε _ δ hδ
+  refine I.ideal.subset (μ := fun m => μ (m + 1)) (fun m ω hω => ?_) h
+  intro he
+  change δ * _ ≤ |X (m + 1) ω| at hω
+  rw [he, abs_zero] at hω
+  exact (not_le_of_gt (by positivity)) hω
+
+theorem rootRate_zero (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) : RootRate I μ (fun _ _ => 0) :=
+  rootRate_of_zero (I.ideal.of_eq_zero fun _ => by simp)
 
 /-- The Frobenius distance of two traces divided by the square root of the width. -/
 def traceDistance {n k : ℕ} (A B : Fin n → Fin k → ℝ) : ℝ :=

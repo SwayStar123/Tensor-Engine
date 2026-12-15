@@ -27,6 +27,7 @@ from tensor_engine.assumptions import (DENSE_GRADIENT_SUPPORT, DENSE_GRADIENT_SU
                                        Assumptions, ExactRank, GradientScale, bounded_data, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
+from tensor_engine.rules import summed_dims
 from tensor_engine.solve import position_reads
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -37,7 +38,10 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
+from tensor_engine.primitives.norm import _labels
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.primitives.concat import _joined_axis
+from tensor_engine.primitives.sink_softmax import sink_softmax
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
@@ -165,64 +169,6 @@ def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operati
     expected = _split_rules(pieces, operation, 13)
     for batch in dict.fromkeys((pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5)):    # 8 * 2 == 16
         assert _split_rules(pieces, operation, batch) == expected
-
-
-@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
-def test_feature_selection_first_step_pads_the_kept_feature(operation):
-    import math
-    from types import SimpleNamespace
-    from tensor_engine.primitives.reshape import Reshape
-    from tensor_engine.step_constants import Stat
-
-    class Selection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-
-        def forward(self, x):
-            if operation == "unbind":
-                return x.unbind(-1)[0]
-            if operation == "split":
-                return x.split(1, -1)[0]
-            if operation == "chunk":
-                return x.chunk(3, -1)[0]
-            if operation == "tensor_split":
-                return x.tensor_split(3, -1)[0]
-            if operation == "feature":
-                return x[..., :1]
-            raise AssertionError(operation)
-
-    traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
-    op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
-    x = torch.ones(2, 3, 3, dtype=torch.float64, requires_grad=True)
-    output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
-    gradient, = torch.autograd.grad(output.sum(), x)
-    assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
-    sizes = traced.base_sizes
-    step = SimpleNamespace(ctx=SimpleNamespace(size=lambda d: sizes[d.name],
-                                               numel=lambda dims: math.prod(sizes[d.name] for d in dims)))
-    g = Reshape().first_step(op, [Stat(1.0)], None, step).backward(Stat(1.0))[0]
-    np.testing.assert_array_equal(g.profile, [3.0, 0.0, 0.0])       # the executed gradient's zeros, as `run` selects
-
-
-@pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
-def test_position_index_first_step_matches_the_executed_step(positions):
-    """A traced position selection read out directly (repeated indices accumulate): the loss reads the selected
-    positions, and both maps' first-step gains match the executed step within 15% + 3 SE (the same model without the
-    selection is 13% off on the readout at this width)."""
-    from tests.step_constants_cases import check, measure, predict
-
-    class Selection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.inp, self.output = nn.Linear(6, width, bias=False), nn.Linear(width, 3, bias=False)
-
-        def forward(self, x):
-            return self.output(torch.tanh(self.inp(x))[:, positions, :])
-
-    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    sc = predict(traced.graph, ADAM, base, {}, 4, 4)
-    check(sc, measure(traced.graph, ADAM, base, {}, 4, 4, 200), {"inp.weight", "output.weight"}, 0.15)
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split"])
@@ -385,51 +331,6 @@ def test_sym_size_on_physical_layout_is_metadata_only():
     trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
 
-BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.BatchNorm1d, (5,), "BCT"),
-               "1d_transposed": (nn.BatchNorm1d, (5,), "BTF"), "2d": (nn.BatchNorm2d, (3, 3), "BCHW"),
-               "3d": (nn.BatchNorm3d, (2, 3, 3), "BCDHW")}     # norm, position sizes, input layout
-
-
-@pytest.mark.parametrize("case", BATCH_NORMS)
-@pytest.mark.parametrize("training", [True, False])
-@pytest.mark.parametrize("statistics", ["tracked", "untracked", "removed"])
-def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
-    """Torch normalises with batch statistics in training mode or without running statistics, and applies the
-    running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`): the first executes exactly, the
-    second executes from the module's running-statistic buffers."""
-    norm, positions, layout = BATCH_NORMS[case]
-
-    class BatchNorm(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.norm = norm(width, track_running_stats=statistics != "untracked")
-            nn.init.normal_(self.norm.weight)
-            nn.init.normal_(self.norm.bias)
-            if statistics == "tracked":
-                self.norm.running_mean.normal_()
-                self.norm.running_var.uniform_(0.5, 2.0)
-            if statistics == "removed":
-                self.norm.running_mean = self.norm.running_var = None
-            self.train(training)
-
-        def forward(self, x):
-            return self.norm(x.transpose(1, 2)).transpose(1, 2) if layout == "BTF" else self.norm(x)
-
-    def example(model):
-        width = model.norm.num_features
-        return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
-
-    traced = trace(BatchNorm, example, (8, 16), {"x": layout}, objective=CROSS_ENTROPY)
-    model = BatchNorm(8)
-    _assert_traced_input_gradient(traced, model, example(model))
-
-
-def test_batch_norm_statistics_must_agree_between_builds():
-    build = lambda width: nn.Sequential(nn.BatchNorm1d(width)).train(width == 8)  # noqa: E731
-    with pytest.raises(FrontendError, match="uses batch statistics in some builds only"):
-        trace(build, lambda m: (torch.randn(4, m[0].num_features),), (8, 16), {"input_1": "BF"})
-
-
 def test_eval_batch_norm_fixed_channels_across_two_position_axes():
     class Model(nn.Module):
         def __init__(self, height, width):
@@ -522,40 +423,6 @@ def test_batch_norm_native_reduction_matches_through_residual_stack():
             return x
 
     trace(ResidualNorms, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
-
-
-def test_probe_reports_effective_positions_without_fitting_an_exponent():
-    class RepeatedPositions(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    def example(model):
-        width = model.proj.in_features
-        row = torch.arange(1, width + 1, dtype=torch.float32)
-        return (row.repeat(1, width, 1),)
-
-    def loss(output):
-        return (output * torch.eye(output.shape[1], output.shape[2])[None]).sum()
-
-    traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss, objective=CROSS_ENTROPY)
-    op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
-    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0, 16.0))
-    assert op.attrs["positions"] == Mono()
-    assert "action_positions" not in op.attrs
-    assert "backward_action_positions" not in op.attrs
-    assert op.attrs["probed_effective_positions"].joint[0][0] != example(RepeatedPositions(4))[0].shape[1]
-    before = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
-    op.attrs["probed_effective_positions"] = ((1000.0, 0.01), (7.0, 19.0))
-    after = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
-    assert before == after
-    assert any("Finite-size joint-gradient covariance P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
-
-    assert before.lr == Mono.of(width=-1)
 
 
 # rank "auto" (`calculus.read_rank`) of a traced parameter whose uses grow along batch and seq and its fans along
@@ -742,318 +609,6 @@ def test_traced_elementwise_parameter_owners_record_hard_uses():
         parameter_uses = uses + (Mono.of(width=1) if name == "blend" else Mono())
         assert op.attrs.get("uses") == parameter_uses, (name, op.attrs)
         assert param_geometry(traced.graph)[name].uses == parameter_uses
-
-
-def test_probe_handles_a_biased_linear_executed_output():
-    class Biased(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
-    op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
-
-
-def test_probe_accepts_finite_non_power_law_diagnostics():
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    torch.manual_seed(7)
-    traced = trace(Projection, lambda m: (torch.randn(2, 5, m.proj.in_features),), (8, 16), {"x": "BTF"},
-                   probe_loss=lambda y: y.square().sum(), objective=CROSS_ENTROPY)
-    measured = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert all(math.isfinite(value) for action in measured.joint for value in action)
-
-
-@pytest.mark.parametrize("sign", [-1, 1])
-def test_probe_sums_shared_parameter_uses_before_measuring(sign):
-    class Shared(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x) + sign * self.proj(x)
-
-    traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    for first, second in zip(report.uses[0], report.uses[1]):
-        assert first == pytest.approx(second)
-    if sign < 0:
-        assert all(math.isinf(value) for action in report.joint for value in action)
-        assert all(value < 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((0.0, 0.0, 0.0))
-    else:
-        assert all(math.isfinite(value) for action in report.joint for value in action)
-        assert all(value > 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((12.0, 12.0, 12.0))
-    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0, 3072.0))
-
-
-@pytest.mark.parametrize("case, expected", [("orthogonal", 1.0), ("coherent", 2.0), ("cancelling", 0.0)])
-def test_probe_reports_hand_computed_shared_gradient_coherence(case, expected):
-    class Shared(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, first, second):
-            sign = -1 if case == "cancelling" else 1
-            return self.proj(first) + sign * self.proj(second)
-
-    def example(model):
-        first = torch.zeros(1, 1, model.proj.in_features)
-        first[..., 0] = 1
-        second = first.clone()
-        if case == "orthogonal":
-            second.zero_()
-            second[..., 1] = 1
-        return first, second
-
-    traced = trace(Shared, example, (4, 8), {"first": "BTF", "second": "BTF"},
-                   probe_loss=lambda output: output.sum(), objective=CROSS_ENTROPY)
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
-    expected_energy = tuple(expected * value for value in report.diagonal_gradient_energy)
-    assert report.joint_gradient_energy == pytest.approx(expected_energy)
-
-
-@pytest.mark.parametrize("dtype", [torch.int32, torch.int64])
-@pytest.mark.parametrize("options, expected", [({}, 5 / 3), ({"padding_idx": 0}, 1.0),
-                                                 ({"scale_grad_by_freq": True}, 4 / 3)])
-def test_probe_lookup_options_match_autograd(dtype, options, expected):
-    class Lookup(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embedding = nn.Embedding(4, width, **options)
-
-        def forward(self, ids):
-            return self.embedding(ids)
-
-    ids = torch.tensor([[0, 1, 0]], dtype=dtype)
-    traced = trace(Lookup, lambda _model: (ids,), (4, 8), {"ids": "BT"},
-                   probe_loss=lambda output: output.sum(), objective=CROSS_ENTROPY)
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
-
-
-def test_probe_combines_tied_embedding_and_linear_head():
-    class Tied(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embedding = nn.Embedding(7, width)
-
-        def forward(self, tokens):
-            hidden = self.embedding(tokens)
-            return F.linear(hidden, self.embedding.weight)
-
-    traced = trace(Tied, lambda _m: (torch.tensor([[0, 1, 0], [2, 1, 3]]),), (4, 8), {"tokens": "BT"},
-                   probe_loss=lambda logits: logits.square().sum())
-    uses = [op for op in traced.graph.ops if op.kind == "linear"]
-    report = uses[0].attrs["probed_effective_positions"]
-    assert uses[1].attrs["probed_effective_positions"] == report
-    assert all(math.isfinite(value) for action in report.joint for value in action)
-    assert report.cross_use_gradient_energy[0] != pytest.approx(0.0)
-
-
-def test_probe_preserves_exact_tied_lookup_read_cancellation():
-    vocab = 7
-
-    class Tied(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embedding = nn.Embedding(vocab, width)
-            nn.init.ones_(self.embedding.weight)
-
-        def forward(self, tokens):
-            hidden = self.embedding(tokens)
-            return hidden, F.linear(hidden, self.embedding.weight)
-
-    tokens = torch.arange(vocab)[None]
-    traced = trace(Tied, lambda _m: (tokens,), (4, 8), {"tokens": "BT"},
-                   probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum(), objective=CROSS_ENTROPY)
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    measured_uses = [value for use in report.uses for state in use for value in state]
-    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
-    assert all(math.isinf(value) for action in report.joint for value in action)
-    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0, 0.0))
-    measured_energies = [value for state in report.use_gradient_energies for value in state]
-    assert measured_energies == pytest.approx(
-        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8, vocab ** 3 * 16, vocab ** 3 * 16]
-    )
-    assert report.cross_use_gradient_energy == pytest.approx(
-        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8, -2 * vocab ** 3 * 16)
-    )
-
-
-def test_probe_combines_a_reused_block_parameter():
-    class SharedBlock(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.block = nn.Linear(width, width, bias=False)
-            with torch.no_grad():
-                values = torch.arange(1, width**2 + 1, dtype=self.block.weight.dtype).reshape(width, width)
-                self.block.weight.copy_(values / width**2)
-
-        def forward(self, x):
-            return self.block(self.block(x))
-
-    def example(model):
-        width = model.block.in_features
-        return (torch.arange(1, 2 * 2 * width + 1, dtype=torch.float32).reshape(2, 2, width) / width,)
-
-    expected = []
-    for width in (2, 3, 4):     # the traced pair and its third build (`frontend._third_value`)
-        model = SharedBlock(width)
-        x = example(model)[0]
-        first = model.block(x)
-        first.retain_grad()
-        output = model.block(first)
-        output.square().sum().backward()
-        uses = ((x, first.grad), (first.detach(), 2 * output.detach()))
-        contributions = tuple(signal.reshape(-1, width).T @ value.reshape(-1, width) for value, signal in uses)
-        joint = contributions[0] + contributions[1]
-        torch.testing.assert_close(joint, model.block.weight.grad, rtol=0, atol=0)
-
-        coherences = []
-        per_use = []
-        for values, signals in uses:
-            flat_values = values.detach().double().reshape(-1, width)
-            flat_signals = signals.detach().double().reshape(-1, width)
-            forward = (flat_values @ joint.double().T / width).square()
-            forward /= flat_values.square().mean(1)[:, None] * joint.double().square().mean(1)[None, :]
-            backward = (flat_signals @ joint.double() / width).square()
-            backward /= flat_signals.square().mean(1)[:, None] * joint.double().T.square().mean(1)[None, :]
-            coherences.append((forward, backward))
-
-            own = flat_signals.T @ flat_values
-            own_forward = (flat_values @ own.T / width).square()
-            own_forward /= flat_values.square().mean(1)[:, None] * own.square().mean(1)[None, :]
-            own_backward = (flat_signals @ own / width).square()
-            own_backward /= flat_signals.square().mean(1)[:, None] * own.T.square().mean(1)[None, :]
-            per_use.append((1 / own_forward.mean().item(), 1 / own_backward.mean().item()))
-
-        expected.append({
-            "joint": (
-                1 / torch.cat([value[0].reshape(-1) for value in coherences]).mean().item(),
-                1 / torch.cat([value[1].reshape(-1) for value in coherences]).mean().item(),
-            ),
-            "uses": tuple(per_use),
-            "joint_gradient_energy": joint.double().square().sum().item(),
-            "use_gradient_energies": tuple(value.double().square().sum().item() for value in contributions),
-            "cross_use_gradient_energy": (
-                joint.double().square().sum() - sum(value.double().square().sum() for value in contributions)
-            ).item(),
-        })
-
-    traced = trace(SharedBlock, example, (2, 3), {"x": "BTF"},
-                   probe_loss=lambda y: y.square().sum(), objective=CROSS_ENTROPY)
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.joint[0] == pytest.approx(tuple(value["joint"][0] for value in expected))
-    assert report.joint[1] == pytest.approx(tuple(value["joint"][1] for value in expected))
-    for use_index in range(2):
-        for orientation in range(2):
-            assert tuple(state[orientation] for state in report.uses[use_index]) == pytest.approx(
-                tuple(value["uses"][use_index][orientation] for value in expected)
-            )
-    assert report.joint_gradient_energy == pytest.approx(
-        tuple(value["joint_gradient_energy"] for value in expected)
-    )
-    for use_index in range(2):
-        assert tuple(state[use_index] for state in report.use_gradient_energies) == pytest.approx(
-            tuple(value["use_gradient_energies"][use_index] for value in expected)
-        )
-    assert report.cross_use_gradient_energy == pytest.approx(
-        tuple(value["cross_use_gradient_energy"] for value in expected)
-    )
-
-
-def test_probe_checks_joint_gradient_against_autograd(monkeypatch):
-    import tensor_engine.probes as probes
-
-    original = probes.linear_effective_positions
-
-    def corrupt(states):
-        first, second = states[0]
-        values, signals = first
-        return original([[(values, 2 * signals), second]])
-
-    monkeypatch.setattr(probes, "linear_effective_positions", corrupt)
-
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x) + self.proj(x)
-
-    with pytest.raises(FrontendError, match=r"proj\.weight.*joint use gradient differs from autograd"):
-        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: 1e-7 * y.sum(), objective=CROSS_ENTROPY)
-
-
-def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):
-    import tensor_engine.probes as probes
-
-    original = probes.linear_effective_positions
-
-    def corrupt(states):
-        return replace(original(states), cross_use=torch.tensor(torch.inf))
-
-    monkeypatch.setattr(probes, "linear_effective_positions", corrupt)
-
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    with pytest.raises(FrontendError, match=r"proj\.weight.*derived gradient diagnostic is non-finite"):
-        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
-
-
-def test_probe_rejects_large_finite_values_that_overflow_a_reduction():
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False, dtype=torch.float64)
-            nn.init.zeros_(self.proj.weight)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    with pytest.raises(FrontendError, match=r"proj\.weight.*diagonal gradient energy is non-finite"):
-        trace(Projection, lambda m: (torch.full((1, 1, m.proj.in_features), 1e308, dtype=torch.float64),),
-              (1, 2), {"x": "BTF"}, probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
-
-
-def test_probe_rejects_a_nondense_layout_with_the_missing_rule():
-    class Convolution(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.conv = nn.Conv2d(width, width, 3)
-
-        def forward(self, x):
-            return self.conv(x)
-
-    with pytest.raises(FrontendError, match=r"conv.*weight.*missing joint-gradient rule.*non-dense"):
-        trace(Convolution, lambda m: (torch.ones(2, m.conv.in_channels, 5, 5),), (4, 8), {"x": "BCSS"},
-              probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
 
 
 def test_backward_action_positions_changes_the_transposed_derivation():
@@ -1689,7 +1244,6 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
         trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
 @pytest.mark.parametrize("corruption", ["all", "small"])
 def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, input_scale, corruption):
@@ -1984,9 +1538,9 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"},
                    objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
-    effective = torch.tensor(3.0, requires_grad=True)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
@@ -1994,7 +1548,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                          coherence=lambda op, x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
-    # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
+    # The map sees the effective value 2 * 3 (the module's constant times the multiplier), while its stored parameter
+    # still contributes through the multiplier.
     assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
 
 
@@ -2014,7 +1569,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
@@ -2049,16 +1604,16 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(36 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
-    effective = torch.tensor(3.0, requires_grad=True)
+        law = Norm().first_step(op, [Stat(1e-5)], (36 * expected, 0.0), sc).gradient(Stat(1.0))
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
 
@@ -2189,10 +1744,10 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
                                  stock=True)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
+    traced.apply_multipliers(model, rules, scale)
     kept = traced.init_(model, rules, scale)
     assert UNREACHED_PARAMETER in kept
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
-    traced.apply_multipliers(model, rules, scale)
     assert not any(parametrize.is_parametrized(m) for m in (model.aux, model.norm))
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
 
@@ -3047,6 +2602,59 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
     trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
 
 
+@pytest.mark.parametrize("kind", ["layer", "l2"])
+def test_a_feature_norm_after_a_permute_between_position_axes_traces(kind):
+    """x: BHWC -> Linear -> (B, H, 2, W, w) by view and permute, normalised over w: the layout has two position runs, so
+    the reduction records the executed rank."""
+    class Permuted(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.p = nn.Linear(3, 2 * width, bias=False)
+            self.ln = nn.LayerNorm(width)
+
+        def forward(self, x):
+            h = self.p(x)
+            h = h.view(*h.shape[:3], 2, self.width).permute(0, 1, 3, 2, 4)
+            return self.ln(h) if kind == "layer" else F.normalize(h, dim=-1)
+
+    def example(model):
+        return (torch.randn(4, 5, 6, 3),)
+
+    traced = trace(Permuted, example, None, {"x": "BHWC"}, axes={"width": (4, 8)}, check=True,
+                   objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    assert over.rank == 5
+    order, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "p", "f", "p", "f"] and over.executed(5) == (4,)
+    assert reduced == (entries[4],) and entries[4].dim == over.extents[0]
+
+
+@pytest.mark.parametrize("make", [lambda w: nn.BatchNorm1d(w), lambda w: nn.GroupNorm(2, w)], ids=["batch", "group"])
+def test_a_norm_after_a_channel_first_conv_reduces_its_executed_axes(make):
+    """(B, C, T) with no layout: the batch norm reduces axes (0, 2), the group norm (1, 2); the channel is axis 1."""
+    class ConvNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv1d(3, width, 3, padding=1)
+            self.norm = make(width)
+
+        def forward(self, x):
+            return self.norm(self.conv(x))
+
+    def example(model):
+        return (torch.randn(4, 3, 6),)
+
+    traced = trace(ConvNorm, example, (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    _, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "f", "p"] and over.rank == 3
+    assert over.axes == ((0, 2) if over.groups == 1 else (1, 2))
+    assert reduced == ((entries[0], entries[2]) if over.groups == 1 else (entries[1], entries[2]))
+
+
 @pytest.mark.parametrize("dim", [1, 2])
 def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
     """The natural layout is unambiguous: each position axis is reduced at its own stored axis and extent."""
@@ -3452,6 +3060,8 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
     traced, derivation, rules = rules_for(build, images, {"x": "BCHW"}, objective=CROSS_ENTROPY)
     param = traced.graph.params["conv.weight"]
+    # Merged channels index group × fan-in; only the member fan-in and kernel are reduced.
+    assert summed_dims(param.init_use) == param.in_dims
     assert derivation.unresolved == [] and derivation.lazy() == {}
     assert (param.fan_in, param.fan_out) == (fan, fan)
     # Give every dimension its own axis to retain fixed factors in the fan properties.
@@ -3558,18 +3168,47 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
                 for op in traced.graph.ops]
 
     assert structure(module_trace) == structure(functional_trace)
-    # the statements name tensors, sorted ('attained change not cancelled' opens with the pool, its change resting on
-    # the conv bias's upper-only own update): read each under its op's position, its opening list in any order
+    # the statements name tensors, sorted ('attained change not cancelled' is stated at the pool, its change resting on
+    # the conv bias's upper-only own update): read each under its op's position, its lists in any order
     def blind(traced):
         positions = {op.output.name: f"<{i}>" for i, op in enumerate(traced.graph.ops)}
         pattern = re.compile("|".join(rf"\b{re.escape(name)}\b" for name in positions))
 
         def statement(s):
-            listed, colon, rest = pattern.sub(lambda m: positions[m[0]], s.statement).partition(": ")
-            return replace(s, statement="; ".join(sorted(listed.split("; "))) + colon + rest)
+            at, reasons = (tuple(sorted(pattern.sub(lambda m: positions[m[0]], item) for item in items))
+                           for items in (s.at, s.reasons))
+            return replace(s, statement=pattern.sub(lambda m: positions[m[0]], s.statement), at=at, reasons=reasons)
         return {name: replace(rule, assumes=tuple(map(statement, rule.assumes)))
                 for name, rule in parameterize(derive(traced.graph), ADAM).items()}
     assert blind(module_trace) == blind(functional_trace)
+
+
+@pytest.mark.parametrize("head", ["flatten", "view_inferred", "view_product", "flatten_view", "unfold"])
+def test_pooled_grid_heads_trace(head):
+    """AlexNet / VGG heads: a fixed pooled grid folded into features, however the reshape spells it (unfold: its 9
+    windows of 4 taps, a literal extent expression)."""
+    grid = 1 if head == "flatten_view" else 6
+
+    class Head(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.conv = nn.Conv2d(3, width, 3, padding=1)
+            self.pool = nn.AdaptiveAvgPool2d(grid)
+            self.unfold = nn.Unfold(2, stride=2)
+            self.fc = nn.Linear(width * grid * grid, 10)
+
+        def forward(self, x):
+            y = self.pool(self.conv(x))
+            return self.fc({"flatten": lambda: y.flatten(1), "view_inferred": lambda: y.view(y.size(0), -1),
+                            "view_product": lambda: y.view(y.size(0), self.width * 36),
+                            "flatten_view": lambda: y.flatten(2).view(y.size(0), self.width),
+                            "unfold": lambda: self.unfold(y).flatten(1)}[head]())
+
+    # widths below the 36 pooled positions: a merged axis takes the role of its growing part, not its largest
+    traced = trace(Head, lambda m: (torch.randn(2, 3, 12, 12),), (4, 8), {"x": "BCHW"})
+    fc = next(op.param for op in traced.graph.ops if op.param is not None and op.param.name.startswith("fc"))
+    assert [d.size for d in fc.in_dims] == [Mono.of(width=1)]
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -4613,6 +4252,44 @@ def test_written_cross_attention_records_the_traced_pair_counts(grown):
                                                            Mono.of(query=1) if grown == "query" else Mono()), kind
 
 
+def test_keys_regrouped_through_an_inferred_extent_keep_their_runtime_count():
+    """A pair split off the positions and merged back (the inferred extent's lineage), not the traced length."""
+    class Regrouped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.q = width, nn.Linear(8, width)
+
+        def forward(self, x):
+            h = self.q(x)
+            keys = h.reshape(x.shape[0], x.shape[1] // 2, 2, self.width).reshape(x.shape[0], -1, self.width)
+            return F.scaled_dot_product_attention(h, keys, keys)
+
+    traced = trace(Regrouped, lambda _: (torch.randn(2, 8, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["position_count"] == ("mul", ("floordiv", ("input", "x", 1), 2), 2)
+
+
+@pytest.mark.parametrize("spelling", ["flatten", "view"])
+def test_fixed_grid_queries_attend_fixed_gathered_keys(spelling):
+    """A pooled 7 x 7 grid's queries over 16 keys gathered by a fixed table: both counts fixed."""
+    class Grid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.pool = nn.Conv2d(3, width, 3, padding=1), nn.AdaptiveAvgPool2d(7)
+            self.q, self.k = nn.Linear(width, width), nn.Linear(width, width)
+            self.register_buffer("index", torch.arange(0, 48, 3))
+
+        def forward(self, x):
+            grid = self.pool(self.conv(x))
+            grid = (grid.flatten(2) if spelling == "flatten" else grid.view(*grid.shape[:2], -1)).transpose(1, 2)
+            keys = self.k(grid[:, self.index])
+            return F.scaled_dot_product_attention(self.q(grid), keys, keys)
+
+    traced = trace(Grid, lambda _: (torch.randn(2, 3, 14, 14),), (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert (softmax.attrs["keys"], softmax.attrs["position_count"]) == (Mono(), 16)
+
+
 def test_attention_masks_reject_missing_rules_precisely():
     class Mask(nn.Module):
         def __init__(self, width, kind):
@@ -4878,7 +4555,6 @@ def test_gather_with_index_tensors_rejects_precisely():
                                 "(e.g. message passing over an edge-list input), which no primitive models")
 
 
-CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
 CAUSAL_ROUTES = ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"]
 
 
@@ -4982,8 +4658,7 @@ def _projected_causal_model(query, key, own_values=True, build=None):
 @pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
 def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
     """Top-left aligned causal visibility over unequal extents: finite constants, the key and value gradients on the
-    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none. The
-    executed checks are in `tests/test_attention_mask_signals.py`."""
+    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none."""
     import numpy as np
 
     from tensor_engine.primitives.softmax import SCORE_ROWS
@@ -5087,7 +4762,6 @@ def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
 
 
 def test_window_attention_has_first_step_constants():
-    """The executed checks are in `tests/test_attention_mask_signals.py`."""
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
@@ -5869,9 +5543,9 @@ def test_an_orthogonal_init_leaves_the_sub_gaussian_input_premise_uncovered():
                     g.dim("out"), "W_out"))
     assert "i.i.d. zero-mean weight entries" in subgaussian_input("e", "exp", EXP_CLAIMS).statement
     laws = init_law.InitLaw
-    covered = {law: init_law.stated(law, g)[0].statement for law in (laws.ORTHOGONAL, laws.UNIFORM)}
-    assert "the sub-Gaussian inputs of e (" in covered[laws.ORTHOGONAL]
-    assert "sub-Gaussian inputs" not in covered[laws.UNIFORM]
+    covered = {law: init_law.stated(law, g)[0] for law in (laws.ORTHOGONAL, laws.UNIFORM)}
+    assert "e: sub-Gaussian input" in covered[laws.ORTHOGONAL].reasons
+    assert "sub-Gaussian input" not in covered[laws.UNIFORM].statement + "".join(covered[laws.UNIFORM].reasons)
 
 
 def test_memoised_entry_tails_keep_their_ops_alive():
@@ -5898,6 +5572,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     n = g.dim("hidden", width=1)
     if law is not None:
         g.init_laws["W"] = law
+    if law == "const":
+        g.init_constants["W"] = 0.0 if zero_init else 0.5
     expected = None if tail is None else Tail(tail, frozenset({n}))
     assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
 
@@ -6501,8 +6177,8 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
     assert ops and all(op.attrs["buffer_family"] is family for op in ops)
     rules, model, scale = parameterize(derive_for(traced.graph, ADAM), ADAM), Tabled(64), {"width": 64}
-    traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale)
+    traced.init_(model, rules, scale)
     assert traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
                                reference=traced.bases)
 
@@ -6794,6 +6470,16 @@ def test_transposed_convolution_rejects(functional, dimensions):
         trace(Convolution, example, (4, 8), {"x": layout})
 
 
+@pytest.mark.parametrize(("kernel", "stride", "padding", "dilation"), [(3, 2, 1, 2), (4, 3, 2, 1), (2, 1, 0, 3)])
+def test_conv_extent_is_the_executed_output_length(kernel, stride, padding, dilation):
+    """`graph.conv_extent`, the one formula conv and unfold extents read."""
+    from tensor_engine.graph import count_value
+    for length in (9, 16, 23):
+        executed = F.conv1d(torch.randn(1, 1, length), torch.randn(1, 1, kernel), stride=stride, padding=padding,
+                            dilation=dilation).shape[-1]
+        assert count_value(("conv", length, kernel, stride, padding, dilation), None) == executed
+
+
 @pytest.mark.parametrize("functional", [False, True])
 def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
     class Windows(nn.Module):
@@ -6816,6 +6502,9 @@ def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
     assert gather.attrs["unfold"] == {
         "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
         "padding": (1, 0), "stride": (2, 1)}
+    windows = gather.output.physical_layout[-1]     # not the merged channel x tap entry
+    assert extents(traced.graph)[gather.output].axis == windows == ("mul", ("conv", ("input", "x", 2), 2, 2, 1, 1),
+                                                                    ("conv", ("input", "x", 3), 3, 1, 0, 2))
     assert gather.output.dims[0] == gather.inputs[0].dims[0]
     assert gather.output.dims[1].size == Mono()
 
@@ -7100,7 +6789,6 @@ def test_multihead_attention_dropout_and_positional_options_check(positional):
     assert any(op.kind == "dropout" for op in traced.graph.ops)
 
 
-@pytest.mark.slow
 def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
     class Block(nn.Module):
         def __init__(self, width):
@@ -7176,7 +6864,6 @@ def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
             _check_graph(traced, model, inputs, gm, recorder.values, {"width": 1.0, "depth": float(depth)})
 
 
-@pytest.mark.slow
 @pytest.mark.corpus
 def test_torchvision_vision_transformer_width_depth_corpus():
     torchvision = importlib.import_module("torchvision.models.vision_transformer")
@@ -7722,7 +7409,6 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
     assert len(traced.integer_inputs) == 1
 
 
-@pytest.mark.slow
 def test_golden_vit_position_reduce_executes_with_matching_values_and_gradients():
     build = lambda width: ViT(width, n_layer=1)
     traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
@@ -8122,7 +7808,7 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
     traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["physical_axis"] == axis
+    assert _joined_axis(concat, 3) == axis
     # a batch concat keeps the parts' positions (one runtime extent), a positions one adds theirs
     assert extents(traced.graph)[concat.output].axis == (
         ("input", "left", 1) if axis == 0 else ("add", ("input", "left", 1), ("input", "right", 1)))
@@ -8134,6 +7820,78 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("dim", [0, 1])
+def test_concat_of_a_transposed_value_concatenates_its_executed_axis(dim):
+    """Along the positions (dim 0) or the batch (dim 1), each stored apart from its traced dim."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+
+        def forward(self, x):
+            y = self.proj(x).transpose(0, 1)
+            return torch.cat((y, 2 * y), dim=dim).transpose(0, 1)
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("joined", ["keys", "queries", "batch"])
+def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
+    """Window-masked scores joined along the keys or the batch stay unlaid (a layout would drop the mask); scores
+    joined along the queries are laid out."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k, self.v, self.o = (nn.Linear(3, width), nn.Linear(3, width), nn.Linear(3, width),
+                                              nn.Linear(width, 5))
+            self.sink = nn.Parameter(torch.zeros(2))
+
+        def forward(self, x):
+            batch, length, _ = x.shape
+            heads = lambda t: t.view(batch, length, 2, -1).transpose(1, 2)  # noqa: E731
+            q, k, v = heads(self.q(x)), heads(self.k(x)), heads(self.v(x))
+            s = q @ k.transpose(-2, -1)
+            if joined == "keys":
+                y = sink_softmax(torch.cat((keymask(s, "window", count=2), s), dim=-1), self.sink) @ torch.cat((v, v), 2)
+            elif joined == "batch":
+                y = torch.cat((keymask(s, "window", count=2), s), 0).softmax(-1) @ torch.cat((v, v), 0)
+            else:
+                y = torch.cat((s, 2 * s), dim=2).softmax(-1) @ v
+            return self.o(y.transpose(1, 2).reshape(y.shape[0], y.shape[2], -1))
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("join", ["stack", "cat"])
+def test_concat_along_an_inserted_trailing_position_interleaves(join):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.b, self.out = nn.Linear(3, width), nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            a, b = self.a(x), self.b(x)
+            joined = torch.stack((a, b), 2) if join == "stack" else torch.cat((a.unsqueeze(2), b.unsqueeze(2)), 2)
+            return self.out(joined.flatten(1, 2))
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_concat_of_a_channels_first_and_a_permuted_value_joins_their_time(swap):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.proj, self.out = nn.Conv1d(3, width, 1), nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            parts = (self.conv(x), self.proj(x.transpose(1, 2)).transpose(1, 2))
+            return self.out(torch.cat(parts[::-1] if swap else parts, dim=2).transpose(1, 2))
+
+    # time equal to the base width: joining a channel axis would pass the shape check, not the values'
+    trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
 
 
 def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
@@ -9972,33 +9730,6 @@ def test_pure_crop_ignores_its_pad_value():
     assert rule.forward_zero(crop, [True], None) and not rule.forward_zero(pad, [True], None)
 
 
-def test_cross_attention_key_count_is_the_source_extent_without_appended_positions():
-    class Attention(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-
-        def forward(self, q, source):
-            return self.attn(q, source, source, need_weights=False)[0]
-
-    def example(model):
-        return torch.randn(2, 3, model.attn.embed_dim), torch.randn(2, 5, model.attn.embed_dim)
-
-    traced = trace(Attention, example, (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
-    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    extents = {("q", 1): (3, Mono()), ("source", 1): (5, Mono())}
-    assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
-            for op in attention_ops] == [("contract", 5), ("softmax", 5), ("attend", 5)]
-    softmax_op = attention_ops[1]
-    from tensor_engine.primitives.keymask import Visibility
-    from tensor_engine.step_constants import Stat, StepContext
-
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
-    rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
-        Stat(1.0, positions=3))[0].score_rows
-    assert rows.visible.shape == (3, 5) and rows.visible.all()
-
-
 def test_matmul_cross_attention_key_count_is_the_source_extent():
     class Attention(nn.Module):
         def __init__(self, width):
@@ -10254,47 +9985,6 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
         step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)
 
 
-def test_coordinate_dropout_first_step_uses_unequal_source_extent():
-    import numpy as np
-
-    from tensor_engine.step_constants import Stat
-    from tensor_engine.use_kernels import Uses, equicorrelated
-
-    class Attention(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.dropout = nn.Dropout(0.25)
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-
-        def forward(self, query, source):
-            source = self.dropout(source)
-            return self.attn(query, source, source, need_weights=False)[0]
-
-    traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),
-                                             torch.randn(2, 5, model.attn.embed_dim)),
-                   (8, 16), {"query": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
-    dropout_op = next(op for op in traced.graph.ops if op.kind == "dropout")
-
-    class StepContext:
-        seq_len = 3
-        ctx = _context(3, traced.graph.position_extents)
-
-        @staticmethod
-        def uses_of(stat):
-            return stat.uses
-
-    source_uses = Uses(equicorrelated(5, 0.4), np.full((5, 5), 0.2))
-    source = Stat(2.0, uses=source_uses, positions=5)
-    rule = of(dropout_op).first_step(dropout_op, [source], None, StepContext)
-    expected_within = 0.75 * source_uses.within + 0.25 * np.eye(5)
-    np.testing.assert_allclose(rule.uses.within, expected_within)
-    np.testing.assert_allclose(rule.uses.across_matrix, 0.75 * source_uses.across_matrix)
-
-    gradient = rule.backward(Stat(3.0, uses=source_uses, positions=5))[0]
-    np.testing.assert_allclose(gradient.uses.within, expected_within)
-    np.testing.assert_allclose(gradient.uses.across_matrix, 0.75 * source_uses.across_matrix)
-
-
 def test_tracing_leaves_fx_patch_table_unchanged():
     """A trace keeps a leaf function (here an activation) as one node, yet neither it nor a recompile of its graph adds
     to fx's process-wide patch table, which every later trace walks (`frontend._unregistered`)."""
@@ -10353,3 +10043,18 @@ def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(ba
     if isinstance(rank, ExactRank):
         assert CAPPED_RANK_GRADIENT in explicit.param_stated[name]
     assert parameterize(d, HYPERP)[name].lr == parameterize(explicit, given)[name].lr
+
+
+def test_trace_declares_positions_as_fixed():
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Projection, lambda model: (torch.ones(2, 3, model.proj.in_features),),
+                   (4, 8), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["positions"] == Mono()

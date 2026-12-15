@@ -28,17 +28,18 @@ private theorem rpow_isBigO_of_le {a b : ℝ} (h : a ≤ b) :
   rw [Real.norm_of_nonneg (Real.rpow_nonneg (zero_le_one.trans ht) a)]
   exact Real.rpow_le_rpow_of_exponent_le ht h
 
-private theorem rpow_not_isBigO_of_lt {a b : ℝ} (h : a < b) :
-    ¬ (fun t : ℝ => t ^ b) =O[atTop] fun t => t ^ a := by
+theorem rpow_isLittleO_of_lt {a b : ℝ} (h : a < b) : (fun t : ℝ => t ^ a) =o[atTop] fun t => t ^ b := by
   have hpos : ∀ᶠ t : ℝ in atTop, 0 < t := eventually_gt_atTop 0
-  have hsmall : (fun t : ℝ => t ^ a) =o[atTop] fun t => t ^ b := by
-    have hb : ∀ᶠ t : ℝ in atTop, t ^ b ≠ 0 :=
-      hpos.mono fun _ ht => (Real.rpow_pos_of_pos ht b).ne'
-    refine isLittleO_of_tendsto' (hb.mono fun _ ht hz => (ht hz).elim) ?_
-    refine (tendsto_rpow_neg_atTop (sub_pos.mpr h)).congr' ?_
-    filter_upwards [hpos] with t ht
-    rw [neg_sub, Real.rpow_sub ht]
-  exact hsmall.not_isBigO (hpos.mono fun t ht => (Real.rpow_pos_of_pos ht a).ne').frequently
+  have hb : ∀ᶠ t : ℝ in atTop, t ^ b ≠ 0 := hpos.mono fun _ ht => (Real.rpow_pos_of_pos ht b).ne'
+  refine isLittleO_of_tendsto' (hb.mono fun _ ht hz => (ht hz).elim) ?_
+  refine (tendsto_rpow_neg_atTop (sub_pos.mpr h)).congr' ?_
+  filter_upwards [hpos] with t ht
+  rw [neg_sub, Real.rpow_sub ht]
+
+private theorem rpow_not_isBigO_of_lt {a b : ℝ} (h : a < b) :
+    ¬ (fun t : ℝ => t ^ b) =O[atTop] fun t => t ^ a :=
+  (rpow_isLittleO_of_lt h).not_isBigO
+    ((eventually_gt_atTop 0).mono fun _ ht => (Real.rpow_pos_of_pos ht a).ne').frequently
 
 private theorem rpow_max_isBigO_add (a b : ℝ) :
     (fun t : ℝ => t ^ (Max.max a b)) =O[atTop] fun t => t ^ a + t ^ b := by

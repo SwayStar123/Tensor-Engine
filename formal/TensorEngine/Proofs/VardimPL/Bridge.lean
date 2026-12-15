@@ -30,6 +30,22 @@ theorem lipschitzOnWith_ofLp {A : Set (WIdx S N → ℝ)} {f : (WIdx S N → ℝ
     rw [hd, Real.dist_eq]
     exact hf _ hx _ hy
 
+/-- A statistic `D`-Lipschitz in the raw entries, read in Euclidean coordinates: `D`-Lipschitz there, with the same
+integrals and event probabilities under `stdGaussian` as under the seed law. -/
+theorem seed_transport {F : (WIdx S N → ℝ) → ℝ} {D : ℝ} (hD : 0 ≤ D)
+    (hF : ∀ W W', |F W - F W'| ≤ D * Real.sqrt (∑ i, (W i - W' i) ^ 2)) :
+    LipschitzWith ⟨D, hD⟩ (F ∘ (MeasurableEquiv.toLp 2 (WIdx S N → ℝ)).symm) ∧
+      (∀ g : ℝ → ℝ, ∫ x, g ((F ∘ (MeasurableEquiv.toLp 2 (WIdx S N → ℝ)).symm) x)
+        ∂stdGaussian (EuclideanSpace ℝ (WIdx S N)) = ∫ W, g (F W) ∂law S N) ∧
+      ∀ p : ℝ → Prop, stdGaussian (EuclideanSpace ℝ (WIdx S N))
+        {x | p ((F ∘ (MeasurableEquiv.toLp 2 (WIdx S N → ℝ)).symm) x)} = law S N {W | p (F W)} := by
+  refine ⟨lipschitzOnWith_univ.mp (lipschitzOnWith_ofLp S (A := Set.univ) hD fun W _ W' _ => hF W W'),
+    fun g => ?_, fun p => ?_⟩
+  · rw [← map_law_toLp, integral_map_equiv]
+    simp only [Function.comp_apply, MeasurableEquiv.symm_apply_apply]
+  · rw [← map_law_toLp, MeasurableEquiv.map_apply]
+    simp only [Set.preimage_ofPred_eq, Function.comp_apply, MeasurableEquiv.symm_apply_apply]
+
 /-- p7c (3.15) on the seed law: a statistic Lipschitz in the raw entries on the operator event has restricted
 centred even moments bounded by Poincaré. -/
 private theorem event_centered_moment_le {f : (WIdx S N → ℝ) → ℝ} {K D : ℝ} (hD : 0 ≤ D)

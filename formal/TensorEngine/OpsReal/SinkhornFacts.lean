@@ -31,6 +31,13 @@ theorem measurable_maxFin {m : MeasurableSpace Ω} {x : Ω → Fin n → ℝ} (h
   | nil => exact measurable_const
   | cons i l => exact key l _ ((measurable_pi_apply i).comp hx)
 
+/-- A row softmax entry is measurable in its logits (any σ-algebra). -/
+theorem measurable_softmaxRow {m : MeasurableSpace Ω} {x : Ω → Fin n → ℝ} (hx : Measurable[m] x)
+    (j : Fin n) : Measurable[m] fun ω => softmaxRow (x ω) j := by
+  have hmax := measurable_maxFin hx
+  simp only [softmaxRow, sumFin_eq_sum, exp_real]
+  exact (((measurable_pi_apply j).comp hx).sub hmax).exp.div
+    (Finset.measurable_sum _ fun k _ => (((measurable_pi_apply k).comp hx).sub hmax).exp)
 
 /-- The executed Sinkhorn is measurable in its logits (any σ-algebra). -/
 theorem measurable_sinkhorn {m : MeasurableSpace Ω} {F : Ω → Fin n → Fin n → ℝ} (hF : Measurable[m] F) :

@@ -5,7 +5,6 @@
    needed: the statement is about the limit parameters, defined by integrals). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MlpStep
-import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

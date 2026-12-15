@@ -31,21 +31,23 @@ from ..objectives import CROSS_ENTROPY
 import collections
 import dataclasses
 from dataclasses import replace
+from fractions import Fraction
 import functools
 import math
 import sys
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import gram_softmax, provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
-                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
+                        Prune, Regime, Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present,
+                        semantics)
 from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
@@ -62,14 +64,14 @@ POOLED_FIRST_STEP = Stated(
     "Jensen gap of their unequal variances)")
 POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
-    "Conditional on the realised h from a dense Gaussian input through Gaussian maps, fresh value and logit maps "
-    "are independent Gaussian (zero logits are allowed). With independent equal-variance output gradients independent "
-    "of the forward draw, the logit-map energy factor F uses fixed-seed Monte Carlo with a delta-method SE at random logits. "
-    "The independent readings for output moments, raw logit and bias gradients, and value-map gradients have no "
-    "derived error bound. A sign step reads F as a uniform variance scale, high by the Jensen gap.")
+    "Given h from a dense Gaussian input through Gaussian maps, fresh value and logit maps are independent Gaussian; the "
+    "output gradients are independent, of equal variance and independent of the forward draw. The map energy factors, "
+    "the output's power and its kurtosis at random logits are certified midpoints (`gram_softmax`, one block per "
+    "output); at zero logits the logit map's factor is exact and the rest independent. A correlation between two "
+    "outputs is refused where non-zero (`_uncorrelated_outputs`); the raw logit and bias gradients and the slots' "
+    "gradient kurtoses keep the independent reading (no derived bound). A sign step reads each factor as a uniform "
+    "variance scale, high by the Jensen gap.")
 
-GRAM_SAMPLES = 20000          # fixed-seed draws per slot layout
-GRAM_MAX_RELATIVE_SE = 0.03   # 3% energy SE corresponds to 1.5% RMS SE by the delta method
 USE_ROUNDOFF = 8 * np.finfo(np.float64).eps  # float64 covariance normalisation and transport
 
 
@@ -117,6 +119,10 @@ def _fresh_map(t: Tensor):
     return op if not is_lookup_input(x) and set(summed_side(op)) == set(x.dims) else None
 
 
+# an owned bias with an init or grown part: one frozen at zero (`solve.unstepped_graph`, a one-slot pool) reads nothing
+LIVE_BIAS = And(Flag("owns_param"), Not(And(Absent(Var("sigma")), Absent(Var("grown")))))
+
+
 class Pool(BaseValue, Primitive):
     kind = "pool"
     sums_operands = False
@@ -147,7 +153,9 @@ class Pool(BaseValue, Primitive):
     def index_map(self, op):
         # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
         values = Map(("block", op.attrs["block"]), "all")
-        return IndexMap((values, replace(values, detached=one_slot(op))), None)
+        complete = not op.attrs["overlap"]
+        return IndexMap((values, replace(values, detached=one_slot(op))), None,
+                        uniform=complete, origins=(0,) if complete else ())
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
@@ -227,7 +235,7 @@ class Pool(BaseValue, Primitive):
 
     def forward_sums(self, op):
         size = semantics.quantity(SIZE, op)       # the softmax's normaliser (convex weights) and the weighted values
-        return ForwardSum("denominator", size, True), ForwardSum("pooled values", size, False)
+        return ForwardSum("denominator", size, True, None), ForwardSum("pooled values", size, False, None)
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
@@ -256,7 +264,7 @@ class Pool(BaseValue, Primitive):
         # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
         # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
         # (claims.CONVEX_MEAN_PLUS_NOISE)
-        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
+        forward=Do(Regime(1, "logits"), Do(If(LIVE_BIAS, Regime(None, "positional bias"), NOTHING), Prune(
             claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
                   mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
                                  common_part(SIZE, Str("value_independence")))))))),
@@ -288,8 +296,9 @@ class Pool(BaseValue, Primitive):
             return ()
         return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
 
-    def flat_at(self, op, values):
-        return [False, one_slot(op)]       # one slot a block: the output reads no logit
+    def flat_at(self, op, values, graph):
+        # one slot a block: the output reads no logit, nor the bias added to them
+        return [False, one_slot(op)], one_slot(op) and op.param is not None
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
@@ -379,9 +388,9 @@ class Pool(BaseValue, Primitive):
         sc.state(SCORE_ROWS)
         sc.state(POOLED_FIRST_STEP)
         rows = build_score_rows(visible, rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        coupled = None
+        shared = None
         if rows is not None and _sources(op.inputs[0]) & _sources(op.inputs[1]):
-            coupled = _shared_input(op, sc, keys, logits.rms, rows)
+            shared = _shared_input(op, sc, keys, logits.rms)
             sc.state(POOLED_SHARED_INPUT)
         law = row_law(visible, rms, ATTEND_DEGREE)
         within, across = keys.lift(v.within), keys.lift(v.across_matrix)
@@ -434,7 +443,7 @@ class Pool(BaseValue, Primitive):
             return carried(g, g.rms ** 2 * values.rms ** 2, to_logits, gather, logit_kurt, g.share * logit_share())
 
         def backward(g):
-            if coupled is not None:
+            if shared is not None:
                 uses = sc.uses_of(g, keys.rows)
                 variance = np.diag(uses.within)
                 correlated = (not np.allclose(uses.within, np.diag(variance), rtol=0.0, atol=USE_ROUNDOFF)
@@ -445,8 +454,9 @@ class Pool(BaseValue, Primitive):
                 if not np.allclose(variance, 1.0, rtol=USE_ROUNDOFF, atol=0.0):
                     raise UnsupportedFirstStepError(self.kind, op, "shared-input logit gradient requires equal "
                                                     "per-row output gradient variances")
-            return (carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share),
-                    replace(logit_gradient(g, keys.fold), coupled=coupled))
+            return (replace(carried(g, g.rms ** 2, to_values, keys.fold, value_kurt, g.share),
+                            coupled=None if shared is None else shared.values),
+                    replace(logit_gradient(g, keys.fold), coupled=None if shared is None else shared.logits))
 
         def gradient(g):
             # claims.BROADCAST_BACKWARD_SUM per slot: a bias entry sums the logits' gradient over its slot's blocks
@@ -456,9 +466,12 @@ class Pool(BaseValue, Primitive):
             return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op),
                                delta, uses, False, ones, stored_std(op, sc.ctx),
                                coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))
+        out_power, out_across = power.mean(), attend_across(law, across, power)
+        if shared is not None and shared.power is not None:     # the chain's E p^T C p and E out^4
+            _uncorrelated_outputs(op, correlation, out_across)
+            out_power, out_kurt = shared.power, shared.kurt
         return StepRule(backward, kurt=out_kurt, gradient=None if op.param is None else gradient,
-                        uses=Uses(correlation, attend_across(law, across, power)), positions=keys.rows,
-                        rms=values.rms * math.sqrt(power.mean()))
+                        uses=Uses(correlation, out_across), positions=keys.rows, rms=values.rms * math.sqrt(out_power))
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -471,7 +484,7 @@ class Pool(BaseValue, Primitive):
         bias = 0.0 if op.param is None else weight_std(op, ctx)
         # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
         # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
-        share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
+        share = (1 - rho) * mean_sum_p2(n, math.hypot(z_rms, bias)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):
@@ -632,33 +645,56 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     """The kurtoses of the output, of the weights p_s and of p_s (v_s - out) over ``law``'s keys, for values independent
     across keys of kurtosis ``kappa`` and the keys' relative ``variances`` (claims.WEIGHTED_SUM_FOURTH_MOMENT for fixed
     weights, the variances in the coefficients; claims.SOFTMAX_BACKWARD_SECOND_MOMENT's p_s^2 (1 - 2 p_s + Sum p^2) per
-    slot at unit variances), averaged over each row's fixed-seed weight draws (`softmax.softmax_draws`). The gradients'
-    are over every key: one no row reads has an exactly zero gradient."""
+    slot at unit variances), averaged exactly over each row's weights (`softmax_moments.expect`). The gradients' are over
+    every key: one no row reads has an exactly zero gradient."""
     from ..claims import WEIGHTED_SUM_FOURTH_MOMENT
-    from .softmax import softmax_draws
+    from ..softmax_moments import KEY as p, VARIANCE as v, expect
     fourth = WEIGHTED_SUM_FOURTH_MOMENT.formula
-    moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
     if law.constant.any():
         raise ValueError("constant keys are not exchangeable with the Gaussian ones: the slots' variances cannot be "
                          "sorted")
+    a = p ** 2 * v                                  # c^2 for the output's c = p sigma
+    s2, s4 = a.sum(), (a ** 2).sum()
+    energy = a * (1 - 2 * p) + p ** 2 * s2          # Sum_k c_k^2 for slot s: c = p_s (e_s - p) sigma
+    quartic = a ** 2 * ((1 - p) ** 4 - p ** 4) + p ** 4 * s4
+    polys = ((s2, fourth(s2, s4, kappa)), ((p ** 2).sum(), (p ** 4).sum()),
+             (energy.sum(), fourth(energy, quartic, kappa).sum()))
+    moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
     rows = collections.Counter((c, tuple(sorted(variances[seen]))) for c, seen in zip(law.compositions, law.visible))
     for ((gaussian, constant, rms), row_variances), count in rows.items():
-        p = softmax_draws(gaussian, rms, constant)
-        a = p ** 2 * np.array(row_variances)                    # c^2 for the output's c = p sigma
-        a2 = a ** 2
-        s2, s4 = a.sum(axis=1), a2.sum(axis=1)
-        energy = a * (1 - 2 * p) + p ** 2 * s2[:, None]         # Sum_k c_k^2 for slot s: c = p_s (e_s - p) sigma
-        quartic = a2 * ((1 - p) ** 4 - p ** 4) + p ** 4 * s4[:, None]
-        moments += count * np.array([[s2.mean(), fourth(s2, s4, kappa).mean()],
-                                     [(p ** 2).sum(axis=1).mean(), (p ** 4).sum(axis=1).mean()],
-                                     [energy.sum(axis=1).mean(), fourth(energy, quartic, kappa).sum(axis=1).mean()]])
+        moments += count * np.array([[expect(poly, gaussian, constant, rms, v=row_variances) for poly in pair]
+                                     for pair in polys])
     keys = law.visible.shape[1]
     return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))
 
 
-def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
-    """Ratio of the logit map's gradient energy to the independent score-row baseline's."""
-    from ..step_constants import Coupling
+@dataclasses.dataclass(frozen=True)
+class _Shared:
+    """`_shared_input`'s readings: the value and logit gradients' couplings, the output's power (over the values' mean
+    square) and kurtosis (None: the independent reading's)."""
+    logits: Coupling
+    values: Coupling | None = None
+    power: float | None = None
+    kurt: float | None = None
+
+
+def _uncorrelated_outputs(op, correlation: np.ndarray, across: float):
+    """The chain's output power (`_shared_input`) is one row's: refused where the independent reading correlates two
+    outputs, its correlations normalised by another power."""
+    if (not np.allclose(correlation, np.eye(len(correlation)), rtol=0.0, atol=USE_ROUNDOFF)
+            or abs(across) > USE_ROUNDOFF):
+        raise UnsupportedFirstStepError("pool", op, "values and logits of one input at random logits: correlated "
+                                        "outputs, whose correlations at the chain's output power are not derived")
+
+
+def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
+    """The readings of values and logits of one input h (C its slots' normalised Gram) over the independent ones. Zero
+    logits: the logit map's Wishart factor. Random logits (`gram_softmax` midpoints, P476): the logit map's
+    E tr(JCJC) / E tr(J^2), the value map's E p^T C p / E p^T p, the output's E p^T C p and 3 E (p^T C p)^2 / its
+    square, each map l below (E_l / w_l) / (E p^T p + sigma^2 E tr(J^2))."""
+    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from ..softmax_moments import KEY, enclose
+    from ..step_constants import Coupling, enclosed_midpoint
 
     def refuse(why):
         raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
@@ -668,97 +704,46 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float, rows):
         refuse(f"requires a fresh Gaussian value map and {logits} of one tensor "
                "(their joint law through a shared input or weight is not derived)")
     widths = gaussian_widths(h, sc, refuse)
-    counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
-    layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
-    if logit_rms != 0:
-        compositions = collections.Counter(rows.law.compositions)
-        shared, shared_se, baseline_se = _shared_gram_energy(
-            tuple(layouts.items()), widths, logit_rms, tuple(compositions.items()))
-        if baseline_se > GRAM_MAX_RELATIVE_SE:
-            detail = (f"relative SE {baseline_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%}"
-                      if math.isfinite(baseline_se) else f"no resolved relative SE at mean {rows.unit_energy:.3g}")
-            refuse(f"Monte Carlo i.i.d. score-row baseline energy is unresolved ({detail})")
-        relative_se = math.hypot(shared_se, baseline_se)
-        if not math.isfinite(shared_se):
-            refuse(f"Monte Carlo conditional Gram energy has no resolved relative SE at mean {shared:.3g}")
-        if relative_se > GRAM_MAX_RELATIVE_SE:
-            refuse(f"Monte Carlo logit-map energy factor is unresolved "
-                   f"(relative SE {relative_se:.2%}, limit {GRAM_MAX_RELATIVE_SE:.0%})")
-        factor = shared / rows.unit_energy
-        return Coupling(h, factor, factor * relative_se)
+    if logit_rms == 0:
+        counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
+        layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
+        a, b = covariance_moments(widths)
+        energy = paired = 0.0
+        for layout, count in layouts.items():
+            slots = sum(layout)
+            diagonal = (slots - 1) / slots ** 2       # both P_ii and tr(P^2) at uniform weights
+            energy += count * diagonal
+            paired += count * sum((n * diagonal) ** 2 + n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
+        return _Shared(Coupling(h, a + b * paired / energy))
+    if keys.halves != 1:
+        raise UnsupportedFirstStepError("pool", op, "values and logits of one input at random logits: the overlap "
+                                        "pools two channel halves, slot groups of their own random Gram scales; the "
+                                        "certified moments cover one block of slots per output")
+    m, K = keys.ratio, len(widths)
+    if reason := gram_softmax.scope_failure(m, widths, logit_rms):
+        refuse(f"random logits: the certified moments do not cover {reason}")
 
-    a, b = covariance_moments(widths)
-    energy = paired = 0.0
-    for layout, count in layouts.items():
-        slots = sum(layout)
-        diagonal = (slots - 1) / slots ** 2       # both P_ii and tr(P^2) at uniform weights
-        energy += count * diagonal
-        paired += count * sum((n * diagonal) ** 2 + n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
-    return Coupling(h, a + b * paired / energy)
+    def moment(name):
+        return tuple(map(Fraction, gram_softmax.moment(name, m, widths, logit_rms)))
 
-
-def _gram_factor(rng, draws, slots, widths):
-    """A factor L of the normalized Gram C = L L^T through the Gaussian chain."""
-    root, size = None, slots
-    for width in widths:
-        # Bartlett's factor of Z Z^T / width, including the rectangular case width < slots.
-        rank = min(size, width)
-        factor = np.zeros((draws, size, rank))
-        row, col = np.tril_indices(size, k=-1, m=rank)
-        factor[:, row, col] = rng.standard_normal((draws, len(row)))
-        diag = np.arange(rank)
-        factor[:, diag, diag] = np.sqrt(rng.chisquare(width - diag, size=(draws, rank)))
-        factor /= math.sqrt(width)
-        root = factor if root is None else root @ factor
-        size = rank
-    return root
-
-
-@functools.cache
-def _shared_gram_energy(layouts, widths, logit_rms, compositions) -> tuple[float, float, float]:
-    """Mean conditional energy and relative SEs of the two independent streams in its ratio."""
-    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from .softmax import softmax_draws
-
-    def moments(weighted_draws):
-        mean = math.fsum(count * float(draws.mean()) for count, draws in weighted_draws)
-        if not math.isfinite(mean) or mean <= 0.0:
-            return mean, math.inf
-        # Layouts reuse seeds with different draw shapes, so bound their joint SE by the sum of their SEs.
-        se = sum(count * float((draws / mean).std(ddof=1)) / math.sqrt(len(draws))
-                 for count, draws in weighted_draws if len(draws) > 1)
-        return mean, se
-
-    shared, shared_se = moments([(count, np.concatenate(list(_gram_energy_draws(layout, widths, logit_rms))))
-                                 for layout, count in layouts])
-    _, baseline_se = moments([(count, SOFTMAX_BACKWARD_SECOND_MOMENT.formula(softmax_draws(gaussian, rms, constant)))
-                              for (gaussian, constant, rms), count in compositions])
-    return shared / sum(count for _, count in layouts), shared_se, baseline_se
-
-
-def _gram_energy_draws(layout, widths, logit_rms):
-    """Batches of shared row energies at one slot layout."""
-    rng = np.random.default_rng(1)   # separate from the score-row draws
-    slots = sum(layout)
-    starts = np.cumsum((0, *layout))
-    batch = max(1, min(1024, 2 ** 18 // slots ** 2))
-
-    for start in range(0, GRAM_SAMPLES, batch):
-        draws = min(batch, GRAM_SAMPLES - start)
-        root = _gram_factor(rng, draws, slots, widths)
-        rank = root.shape[-1]
-        # Shared upstream maps couple the halves' Grams. Their separate value and logit map rows make C block diagonal.
-        factor = np.zeros((draws, slots, len(layout) * rank))
-        for i, (lo, hi) in enumerate(zip(starts[:-1], starts[1:])):
-            factor[:, lo:hi, i * rank:(i + 1) * rank] = root[:, lo:hi]
-        z = (factor @ rng.standard_normal((draws, factor.shape[-1], 1)))[..., 0]
-        p = np.exp((z - z.max(axis=1, keepdims=True)) * logit_rms)
-        p /= p.sum(axis=1, keepdims=True)
-        # L^T P L is a weighted covariance. Shift its origin to the heaviest slot before centering at sharp p.
-        centered = factor - factor[np.arange(draws), p.argmax(axis=1), None, :]
-        centered -= (p[..., None] * centered).sum(axis=1, keepdims=True)
-        covariance = centered.swapaxes(-1, -2) @ (p[..., None] * centered)
-        yield (covariance ** 2).sum(axis=(1, 2))
+    def ratio(what, num, den):
+        return enclosed_midpoint(f"the shared-Gram {what} of {m} slots over widths {widths} at logit RMS "
+                                 f"{logit_rms:g}", num[0] / den[1], num[1] / den[0])
+    weights = enclose((KEY ** 2).sum(), m, 0, logit_rms)
+    scores = enclose(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), m, 0, logit_rms)
+    s2 = Fraction(logit_rms) ** 2
+    maps = tuple(w + s2 * u for w, u in zip(weights, scores))
+    chain = [h]                                 # the chain's tensors, h first: map l reads chain[K - l + 1]
+    while len(chain) < K:
+        chain.append(chain[-1].producer.inputs[0])
+    # h's gradient sums the value and logit maps' paths; each map below passes one
+    below = tuple((chain[K - l + 1], ratio(f"energy factor of map {l}", [e / widths[l - 1] for e in moment(f"E{l}")],
+                                           maps), 2 if l == K else 1) for l in range(K, 1, -1))
+    values, square = moment("V"), moment("W")
+    return _Shared(Coupling(h, ratio("logit-map energy factor", moment("Q"), scores), below),
+                   Coupling(h, ratio("value-map energy factor", values, weights), below),
+                   ratio("output power", values, (1, 1)),
+                   ratio("output kurtosis", [3 * square[0], 3 * square[1]], [values[0] ** 2, values[1] ** 2]))
 
 
 def _sources(t: Tensor) -> set:

@@ -94,7 +94,7 @@ theorem mStar_cont {j : ℕ} (hj : j < net.K T) (η₀ : ℝ) :
   continuousAt_of_seq (X := fun η n (Ws : Idx (net.nMat T) n → ℝ) => (net.scaleLr η).mE T j n Ws)
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
-      exact mE_seq hreg hwf hx hΛ hΛ₀ hj
+      exact mE_seq hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ hj
 
 /-- **The limit moment of every instruction at every step t ≤ T is continuous in the learning-rate scale.** -/
 theorem momStar_cont {t : ℕ} (ht : t ≤ T) (a : Tag) (η₀ : ℝ) :
@@ -113,7 +113,7 @@ theorem ownDir_cont {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag
       ((net.scaleLr η).oRow k false e (t + 1) ((net.scaleLr η).aA T Ws j) ((net.scaleLr η).aZ T Ws j))) / n)) ^ 2) / n)
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
-      exact own_seq hreg hwf hx hΛ hΛ₀ ht ha
+      exact own_seq hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ ht ha
 
 /-- **The limit own update divided by η² tends to the own-update direction at η = 0** as η → 0, η ≠ 0. -/
 theorem ownStar_div_tendsto {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec}
@@ -139,7 +139,7 @@ theorem vownDir_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
       (∑ i, net.vdirQ vs rs t η ((net.scaleLr η).aA T Ws i) ((net.scaleLr η).aZ T Ws i) ^ 2) / n)
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
-      have h := vdir_seq (T := T) (Λ := Λ) hreg hwf hx hΛ hΛ₀ ht vs hrs hL
+      have h := vdir_seq (T := T) (Λ := Λ) hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ ht vs hrs hL
       beta_reduce at h
       exact h
 
@@ -150,7 +150,8 @@ theorem vownDirMean_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → 
       (∑ i, net.vdirQ vs rs t η ((net.scaleLr η).aA T Ws i) ((net.scaleLr η).aZ T Ws i)) / n)
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
-      have h := vdir_seq (T := T) (Λ := Λ) hreg hwf hx hΛ hΛ₀ ht vs hrs pl_coord_one
+      have h := vdir_seq (T := T) (Λ := Λ) hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ ht vs hrs
+        pl_coord_one
       beta_reduce at h
       exact h
 
@@ -163,14 +164,15 @@ theorem exists_vownStar_pos {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D �
 
 /-- **At η = 0 the own-update direction is the step-1 direction of the static network** (`Zero.lean`): at every
     limit row the last Adam term is Adam's first step of the step-0 gradient entry and the input is its step-0 value. -/
-theorem ownDir_zero {t : ℕ} (ht : t + 1 ≤ T) (k : Mat) (e : RE Tag Vec) :
+theorem ownDir_zero (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) (k : Mat) (e : RE Tag Vec) :
     net.ownDir T k e t 0 = ∫ ξ, (net.mlr k * (net.scaleLr 0).dir T ((net.scaleLr 0).Ostar T) k false e ξ) ^ 2
       ∂(stdPi ((net.scaleLr 0).K T)) := by
   have hreg0 := scaleLr_reg hreg 0
   have hwf0 := scaleLr_wf hwf 0
   have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
-  have hst := static_ae hreg0 (outerPL_star T hreg0) hz fun sel hsel _ _ hf => avg_limit hreg0 hwf0 sel hsel hf
-  have hc := stepReg_acfg hreg0 (hreg0.meps k)
+  have hst := static_ae hreg0 (outerPL_star T hreg0.pw) hz fun sel hsel _ _ hf => avg_limit hreg0.pw hwf0
+      (Net.NoAtom.of_reg hreg0 T _) sel hsel hf
+  have hc := stepReg_acfg hreg0 hβ₁ (hreg0.meps k)
   unfold ownDir
   refine integral_congr_ae (hst.mono fun ξ hξ => ?_)
   show (net.mlr k * _) ^ 2 = (net.mlr k * _) ^ 2
@@ -192,7 +194,8 @@ theorem ownDir_zero {t : ℕ} (ht : t + 1 ≤ T) (k : Mat) (e : RE Tag Vec) :
 
 /-- **At η = 0 the vector own-update direction is Adam's first step of the step-0 gradient times the step-0 input**
     at a.e. static limit row (`Zero.lean`). -/
-theorem vdirQ_zero_ae {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
+theorem vdirQ_zero_ae (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
+    (rs : Fin D → RE Tag Vec) :
     ∀ᵐ ξ ∂(stdPi ((net.scaleLr 0).K T)), net.vdirQ vs rs t 0 ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
       ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) = ∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
         ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
@@ -201,12 +204,12 @@ theorem vdirQ_zero_ae {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec
           ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d) := by
   have hreg0 := scaleLr_reg hreg 0
   have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
-  have hst := static_ae hreg0 (outerPL_star T hreg0) hz fun sel hsel _ _ hf =>
-    avg_limit hreg0 (scaleLr_wf hwf 0) sel hsel hf
+  have hst := static_ae hreg0 (outerPL_star T hreg0.pw) hz fun sel hsel _ _ hf =>
+    avg_limit hreg0.pw (scaleLr_wf hwf 0) (Net.NoAtom.of_reg hreg0 T _) sel hsel hf
   filter_upwards [hst] with ξ hξ
   unfold vdirQ
   refine sum_congr rfl fun d _ => ?_
-  have hc := stepReg_acfg hreg (hreg.veps (vs d))
+  have hc := stepReg_acfg hreg hβ₁ (hreg.veps (vs d))
   have hg : (fun r : Fin (t + 1) => (net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
       ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) (vs d) r) = fun _ => (net.scaleLr 0).vOuterR
         ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ) ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ)
@@ -216,7 +219,7 @@ theorem vdirQ_zero_ae {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec
 
 /-- **At η = 0 the vector own-update direction is Adam's first step of the step-0 gradient times the step-0 input**,
     at the static limit rows. -/
-theorem vownDir_zero {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
+theorem vownDir_zero (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
     (rs : Fin D → RE Tag Vec) :
     net.vownDir T vs rs t 0 = ∫ ξ, (∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
       ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
@@ -224,18 +227,18 @@ theorem vownDir_zero {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
       (net.scaleLr 0).reR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
         ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d)) ^ 2 ∂(stdPi ((net.scaleLr 0).K T)) := by
   unfold vownDir
-  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf ht vs rs).mono fun ξ hξ => ?_)
+  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf hβ₁ ht vs rs).mono fun ξ hξ => ?_)
   show net.vdirQ vs rs t 0 _ _ ^ 2 = _
   rw [hξ]
 
 /-- **A nonzero step-1 direction at η = 0 gives a positive limit own update at every small η > 0**: matrix k with a
     nonzero learning rate at its forward use e (by instruction a), Adam step t + 1 ≤ T. -/
-theorem exists_ownStar_pos_of_dir {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat}
+theorem exists_ownStar_pos_of_dir (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat}
     {e : RE Tag Vec} (ha : net.ins a = .fwd k e) (hk : net.mlr k ≠ 0)
     (hdir : 0 < ∫ ξ, (net.scaleLr 0).dir T ((net.scaleLr 0).Ostar T) k false e ξ ^ 2 ∂(stdPi ((net.scaleLr 0).K T))) :
     ∃ η₁ > 0, ∀ η ∈ Set.Ioo 0 η₁, 0 < (net.scaleLr η).ownStar T k e t := by
   refine exists_ownStar_pos hreg hwf ht ha ?_
-  rw [ownDir_zero hreg hwf ht k e]
+  rw [ownDir_zero hreg hwf hβ₁ ht k e]
   simp only [mul_pow]
   rw [integral_const_mul]
   exact mul_pos (pow_pos (abs_pos.2 hk) 2 |>.trans_eq (sq_abs _)) hdir

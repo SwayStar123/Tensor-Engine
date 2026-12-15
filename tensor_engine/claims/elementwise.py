@@ -7,8 +7,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from ..assumptions import ACT_CHANGE_IN_RANGE, RELU_CHANGE_UNMASKED
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from ..assumptions import ACT_CHANGE_IN_RANGE, NONCANCELLING_CHANGE_TERMS, PRODUCT_CHANGE_MOMENTS, RELU_CHANGE_UNMASKED
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, LowerCredit, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
@@ -26,23 +26,17 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
-    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
+    used_by="rules.forward (act, relu: output scale = input scale)",
+    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
-               "exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For "
-               "a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): "
-               "E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the "
-               "output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; "
-               "Gauss-Hermite quadrature on the kink is not."),
+               "exactly the same factor whatever the input's distribution: exponent x (deterministic). Its "
+               "Gaussian second moment is decided by the verified core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
-    constants=(("second_moment", F(1, 2)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z
 """,
     lean_scaling="""
-∀ (N ξ : ℝ), 0 < N →
-  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
 )
 
@@ -182,23 +176,21 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
-    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
+    used_by="rules.forward (act, abs: output scale = input scale)",
+    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
-               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2 for every z, so "
-               "ms(|x|) = ms(x) for every input (deterministic); for a Gaussian pre-activation z ~ N(0, v): "
-               "E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
+               "whatever the input's distribution: exponent x (deterministic). And |z|^2 = z^2 for every z, so "
+               "ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified "
+               "core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
-    constants=(("second_moment", F(1)),),
     lean_identity="""
-(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ (∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2) ∧
-  ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2
 """,
     lean_scaling="""
-∀ (N ξ : ℝ), 0 < N →
-  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
 )
+
 
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
@@ -207,15 +199,13 @@ ACT_LEAKY_RELU_FORWARD = Claim(
              "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
-               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = "
-               "(1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly "
-               "(s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
+               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
                "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
-               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
+               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian "
+               "second moment is decided by the verified core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
     lean_identity="""
-(∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)) ∧
+(∀ s : ℝ, ∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
   ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 """,
     lean_scaling="""
@@ -617,11 +607,12 @@ ACT_GAUSSIAN_MOMENTS = Claim(
                "activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v "
                "(|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = "
                "1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric "
-               "law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have "
-               "no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by "
-               "quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). "
-               "Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: "
-               "`act_silu_lower`, `act_gelu_lower`). No exponent reading."),
+               "law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no "
+               "closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, "
+               "closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). "
+               "Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` "
+               "(two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent "
+               "reading."),
     terms=(),
     lean_identity="""
 ∀ (v : NNReal),
@@ -885,7 +876,8 @@ MUL_DELTA = Claim(
                "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
                "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
                "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
-               "index does not suffice)."),
+               "index does not suffice). Below, on `change terms not anticorrelated` and `product change moments` the "
+               "change's mean square is at least each term's, so the scale is attained."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
     terms_kind="bound",
@@ -905,6 +897,33 @@ MUL_DELTA = Claim(
   (N ^ ({c1_a} * α + {c1_db} * δb)) ^ 2 = (N ^ α) ^ 2 * (N ^ δb) ^ 2 ∧
   (N ^ ({c2_da} * δa + {c2_db} * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
 """,
+    lower=LowerCredit(
+        conditions=(NONCANCELLING_CHANGE_TERMS.name, PRODUCT_CHANGE_MOMENTS.name),
+        lean="""
+∀ (n : ℕ) (a b da db : Fin n → ℝ),
+  0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i) →
+  0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i) →
+  0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i) →
+  (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+    Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+    Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n b
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)) →
+    κ * Ops.meanSquare n da * Ops.meanSquare n b
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n a * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)) →
+    κ * Ops.meanSquare n a * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  ∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)) →
+    κ * Ops.meanSquare n da * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))
+""",
+    ),
 )
 
 # ----- sums: bias, add, offset ---------------------------------------------------------------------------
@@ -1533,7 +1552,7 @@ CLAIMS: tuple[Claim, ...] = (
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", "Ops.residualStack_eq",
+EXTRA_THEOREMS: tuple[str, ...] = ("integral_odd_gaussian", "Ops.residualStack_eq",
                                    "Ops.lerpMix_real", "Ops.gelu_real", "Ops.geluVjp_real",
                                    "Gelu.hasDerivAt_normCdf", "Gelu.normCdf_add_neg", "Gelu.normCdf_eq_integral",
                                    # the earlier independence versions of the weakened (pairwise-uncorrelated)

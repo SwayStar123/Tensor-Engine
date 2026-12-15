@@ -2,7 +2,7 @@
    error `execErr` (the ℓ² norm of the row distances plus √n times the moment distance), the reference bounds `RefBdd`,
    and one jointly pseudo-Lipschitz nonlinearity read along two executions (`l2_joint_le`). -/
 import TensorEngine.Proofs.Programs.General.X.MMom
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.PLRows
 import TensorEngine.Proofs.Programs.Stability.Perturb
 import TensorEngine.Proofs.ProgramsAS.ExecL2
 

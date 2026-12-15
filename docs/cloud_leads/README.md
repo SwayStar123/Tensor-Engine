@@ -185,7 +185,14 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - generality;
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
-  Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
+  Fix every must-fix item, then re-review the fixes once. After that a new finding blocks only if it is a
+  soundness bug; everything else goes to `docs/todo.md`. Never a third round. Discard items whose only concern is
+  breakage or compatibility.
+- **Land in pieces.** Land the smallest piece that is correct on its own as soon as it is verified; never hold
+  finished work back for a whole batch or for the next piece.
+- **Verify once.** If master moves after your verification, compare master's diff since your verified base with
+  yours: no shared file means land on that verification; otherwise rerun only the touched set on the combined tree.
+  Never restart a full run because master moved.
 - **Assumption-removal bar.** Any change that stops stating an assumption somewhere is a soundness claim, and most first
   drafts of one have been false. Before you open the PR:
   - **List every removal** in the PR body: the family, the guard that decides it, the theorem, derivation, bound or
@@ -209,7 +216,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   alters it, say so in the PR and list which lines change and why.
 - **Regenerate the other generated files** when your change needs it, and commit them:
   - `python -m tensor_engine.claims --write`
-  - `python -m tensor_engine.claims.solver_certificates --write`
+  - `python -m tensor_engine.claims.tp4_fixture --write`
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.
@@ -232,19 +239,20 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   Verification runs set `TE_REQUIRE_LEAN=1` (a missing `lake` aborts instead of skipping) and paste the `lean skips:` line.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or
-  added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
-  with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
-  default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
-  that changes a frontier replica, does too. `--select-from-map MAP` (README) is advisory: a train may run it to
-  compare, never in place of the full suite.
+- **Python tests.** One suite, one command (README "Running the tests"): `python -m pytest -n 14 --dist loadfile
+  --basetemp=<dir>`, at the final head, for a task PR, a train and the release alike; paste the real summary lines into
+  the PR. A run short of the whole suite is `python tools/affected.py` (CLAUDE.md), at the head that merges. A train's
+  full run adds `--record-reads tests/file_reads.json` and commits it. A change to a frontier replica also
+  runs `python -m experiments.release.replica_gate` (README).
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.
-  - Never force-push, reset or rebase pushed history. Merge origin/master in; never rebase.
-  - Never push to master. The main session merges PRs.
+  - Never force-push, reset or rebase pushed history. Merge origin/master in only to resolve a conflict `land.py`
+    reports; never rebase.
+  - Never push to master directly. Landing is `python tools/land.py <branch>`, run by the main session's cloud or
+    sandbox lead or the train lead.
 - **Docs, each entry as short as its content allows:**
   - `docs/todo.md`: remove or shrink what you finished; record what's open, with the reason.
   - `docs/done.md`: one short entry.

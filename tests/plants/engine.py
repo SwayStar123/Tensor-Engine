@@ -4,34 +4,39 @@ corrupted input the refusal exists to catch."""
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
-                           effective_positions, finite_width, parts, solve, structural)
+                           effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
-from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
+from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
-from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
+from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
+                                    Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import contract, core
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
+from tensor_engine.claims.core import BetaPowerStep
 from tensor_engine.exponents import ONE
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import Reduction
+from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
-from tensor_engine.onset import DegenerateInit, onset
+from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
-from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
+from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
@@ -40,21 +45,18 @@ from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
-from tensor_engine import sde
-from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
-                               transform_rule_data)
+from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
-from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
+from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
-from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
-from tests.test_provenance import _copy_bias_graph
+from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
 
@@ -143,21 +145,12 @@ def _two_copies():
 
 
 def _two_summed():
-    """A linear map summing over two growing dims (a, b): its rules read its init coherence along both alike."""
+    """A linear map summing over two growing dims (a, b)."""
     g = Graph()
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     y = g.linear(g.input("x", (a, b), encoding="dense"), g.dim("out"), "W")
     g.loss(y)
     return g, y
-
-
-def _two_contracted():
-    """A contraction summing over two growing dims (a, b): its rules read the coherent size it is named along."""
-    g = Graph()
-    a, b = g.dim("a", width=1), g.dim("b", width=1)
-    s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
-    g.loss(s)
-    return g, s
 
 
 def routed_group() -> tuple:
@@ -174,6 +167,17 @@ def routed_group() -> tuple:
     return g, y.producer
 
 
+def read_mean_zero(monkeypatch, chosen) -> None:
+    """Plants an under-read: each sum over copies ``chosen(graph, c)`` picks read mean zero (`provenance.copy_sums`'
+    verdict, its ``bound`` dropped)."""
+    memo = provenance.cached
+
+    def cached(kind, graph, compute):
+        out = memo(kind, graph, compute)
+        return [replace(c, bound=None) if chosen(graph, c) else c for c in out] if kind == ("copy sums",) else out
+    monkeypatch.setattr(provenance, "cached", cached)
+
+
 def _unrouted_group():
     """A broadcast group of G members every gradient reaches: its grouped use."""
     g = Graph()
@@ -185,6 +189,110 @@ def _unrouted_group():
 def _coherent(build, entry):
     graph, output = build()
     return solve._check_coherent_tensors(graph, Assumptions(init_coherent=(entry(graph, output),)))
+
+
+def _bias_coherence(sliced: bool):
+    g = Graph()
+    d = g.dim("n", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    if sliced:
+        stored = g.dim("stored", base_size=8)
+        y = g.bias(x, "b", param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2)))
+    else:
+        y = g.bias(x, "b")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (y.producer.param.out_dims[0].name,)),)))
+
+
+def _depth_coherence():
+    g = Graph()
+    hidden = g.dim("hidden", width=1, base_size=4)
+    x = g.input("x", hidden, encoding="dense")
+    y = g.depth_read(g.depth_stack(x, "stack"), "read", zero_init=False)
+    g.loss(y)
+    dims = provenance.coherent_at_init(g, every=True)[y.name]
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
+
+
+def _conv_coherence(dim: str):
+    g = Graph()
+    n, taps = g.dim("n", base_size=4), g.dim("taps", base_size=2)
+    y = g.shortconv(g.input("x", n, encoding="dense"), taps, "conv")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _reshape_coherence():
+    g = Graph()
+    a, b = g.dim("a", base_size=2), g.dim("b", base_size=3)
+    x = g.input("x", (a, b), encoding="dense")
+    y = g.reshape(x, (g.dim("flat", base_size=6),), "flat")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (a.name,)),)))
+
+
+def _ambiguous_reduce_coherence(both: bool, names: tuple[str, ...], retain_repeated: bool = False):
+    from tests.plants.refusals_6 import reordered_feature_reduce
+    from tensor_engine.rules import summed_dims, summed_links
+
+    g, y = reordered_feature_reduce(True, both, retain_repeated)
+    op = y.producer
+    v = torch.arange(36.).reshape(1, 1, 3, 4, 3)
+    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims),
+                          factor=lambda op: 1., ratios={"width": 1})
+    torch.testing.assert_close(of(op).run(op, [v], None, ctx), v.sum(dim=op.attrs["reduce_axes"]))
+    assert summed_dims(op) == op.attrs["over"]
+    if retain_repeated:
+        assert summed_links(op) == ((("in", 0, 2),),)
+        read = provenance.init_provenance(g).lineage[y.name]["x"]
+        assert read and all(piece.diluted == g.dims["unique"].size.get("width") for piece in read)
+    else:
+        assert not summed_links(op)
+    solve.resolve_assumptions(g, Assumptions())
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, names),)))
+
+
+def _score_bias_coherence():
+    g = Graph()
+    n, rows = g.dim("n", base_size=2), g.dim("rows", base_size=1)
+    x = g.input("x", n, encoding="dense")
+    y = g.score_bias(g.contract(x, x, over=n, name="scores"), "b", rows, ((0,),))
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (rows.name,)),)))
+
+
+def _pool_coherence(dim: str):
+    g = Graph(seq=Mono.of(seq=1))
+    n, block = g.dim("n", base_size=4), g.dim("block", seq=1, base_size=2)
+    x = g.input("x", n, encoding="dense")
+    y = g.pool(x, x, block, "pooled")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _ambiguous_norm_coherence(dims: tuple[str, ...]):
+    g = Graph()
+    d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
+    x = g.input("x", (d, d, a, n), encoding="dense")
+    x.layout = ("batch", g.seq, d, a, d, n)
+    over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
+    y = g.norm(x, "norm", gain=False, over=over, eps=0.)
+    z = g.feature_softmax(y, n, "softmax")
+    v = torch.arange(1., 37.).reshape(1, 1, 3, 2, 3, 2)
+    logits = of(y.producer).run(y.producer, [v], None, None)
+    got = of(z.producer).run(z.producer, [logits], None, None)
+    torch.testing.assert_close(got, torch.softmax(v / v.square().mean((2, 3), keepdim=True).sqrt(), -1))
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
+
+
+def _stream_init_coherence(mapped: bool):
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=2), encoding="dense")
+    start = g.stream(x, "stream", Mono.of(depth=1))
+    y = g.stream_map(start, start, "mapped") if mapped else start
+    v = torch.ones(1, 1, 2)
+    assert of(y.producer).run(y.producer, [v] * len(y.producer.inputs), None, None) is v
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (SUMMED,)),)))
+
+
+def _route_coherence(full: bool, names: tuple[str, ...]):
+    g = moe_block(every_member=full)
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((g.tensors["routed"], names),)))
 
 
 COHERENT_FAULTS = (
@@ -254,6 +362,15 @@ def _incomparable_span() -> Graph:
     y = g.linear(g.linear(g.input("x", (r,), encoding="dense"), (f,), "U"), (o,), "W")
     g.loss(g.linear(g.act(y, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
     return g
+
+
+def _undecided(resolved: bool):
+    """`_check_undecided` on a feature sum the sweep decides nothing for: its records-only reading (the old CLT
+    default) or the resolved one."""
+    with undecided_reductions():
+        g = _tanh_feature_sum()
+        return solve._check_undecided(g, solve.resolve_assumptions(g, Assumptions()) if resolved
+                                      else Assumptions(init_coherent=()))
 
 
 def _averages(resolved: bool):
@@ -354,7 +471,8 @@ def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight"
                                               {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
         corrupt(certificate, solve._gradient_evaluators.get())
         rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
-        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": "sampled"})
+        verdict = Verdict(Checked.SAMPLED, (coupled,), "certified point")
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": verdict})
         return check(derivation, (certificate,))
     finally:
         solve._gradient_evaluators.reset(token)
@@ -445,12 +563,26 @@ SOLVE = {
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
         for fault in COHERENT_FAULTS) + (
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
+        Plant(lambda: _bias_coherence(False), lambda: _conv_coherence("taps"), raises=DerivationError),
+        Plant(lambda: _bias_coherence(True), _depth_coherence, raises=DerivationError),
+        Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
+        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")),
+              lambda: _ambiguous_reduce_coherence(True, ("repeated", "repeated")), raises=DerivationError),
+        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated",), retain_repeated=True),
+              lambda: _ambiguous_reduce_coherence(False, ("unique",), retain_repeated=True), raises=DerivationError),
+        Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
+        Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
+        Plant(lambda: _ambiguous_norm_coherence(("n",)),
+              lambda: _ambiguous_norm_coherence(("repeated", "unique")), raises=DerivationError),
+        Plant(lambda: _stream_init_coherence(False), _depth_coherence, raises=DerivationError),
+        Plant(lambda: _stream_init_coherence(True), _depth_coherence, raises=DerivationError),
+        Plant(lambda: _route_coherence(False, ("experts",)), lambda: _route_coherence(False, (AVERAGED,)),
+              raises=DerivationError),
+        Plant(lambda: _route_coherence(True, ("experts", AVERAGED)), lambda: _route_coherence(True, ("experts",)),
+              raises=DerivationError),
+        Plant(lambda: _conv_coherence("n"), lambda: _conv_coherence("taps"), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
-              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
+              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError),),
     "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
                                                         lambda: _routed_members(_unrouted_group())),
     "tensor_engine.solve:_check_copy_sums": (
@@ -465,6 +597,8 @@ SOLVE = {
                                                        raises=DerivationError),
     "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
                                                  raises=DerivationError),
+    "tensor_engine.solve:_check_undecided": Plant(lambda: _undecided(False), lambda: _undecided(True),
+                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (
         Plant(lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono(), "b": Mono()}}, False),
               lambda: solve._check_solved_streams(LEAST, LEAST, False), raises=RuntimeError),
@@ -501,9 +635,29 @@ def _hidden(optimizer):
     return derive_for(mlp(2), optimizer).params["W_h1"]
 
 
+def _unbuilt(check, *args):
+    """``check`` with no compiled core."""
+    with mock.patch.object(core, "_LIB", None):
+        return check(*args)
+
+
 CALCULUS = {
-    "tensor_engine.calculus:check_betas": guards(
-        check_betas, (Elementwise(), (0.9, 0.99), "W"), [(Elementwise(), (0.9, 0.0), "W")]),
+    "tensor_engine.calculus:check_betas": (
+        *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
+                [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
+                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
+        # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
+        *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
+        # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
+        *guards(check_betas, (AdEMAMix(), (0.9, 0.9999), "W"), [(AdEMAMix(), (0.9, 0.999), "W")]),
+        # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
+        *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
+                [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
+                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")]),
+        Plant(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"),
+              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True)),
+    "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
@@ -646,7 +800,9 @@ def _own_forward(kind: str, attribute: bool):
 def _norm_over(**options):
     g = Graph()
     d = g.dim("d", width=1)
-    y = g.norm(g.input("x", (d,), encoding="dense"), "ln", over=Reduction.of(g, (d,), "ln", **options))
+    x = g.input("x", (d,), encoding="dense")
+    x.layout = None
+    y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", **options))
     g.loss(y)
     return _not_feature_statistics(y.producer)
 
@@ -654,7 +810,9 @@ def _norm_over(**options):
 def _executed_axes():
     g = Graph()
     d = g.dim("d", width=1)
-    y = g.norm(g.input("x", (d,), encoding="dense"), "ln", over=Reduction.of(g, (d,), "ln", executed=((0,), 1)))
+    x = g.input("x", (d,), encoding="dense")
+    x.layout = None
+    y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", executed=((2,), 3)))
     g.loss(y)
     return _not_feature_statistics(y.producer)
 
@@ -731,7 +889,17 @@ def _copied_ranking(copied: bool, zero: bool = False) -> Graph:
     return g
 
 
+def _normed_rows(encoding: str = "one_hot", growing: bool = False) -> bool:
+    """`rows_recur` at M of u -> M -> norm -> loss (Model C's norm input; u over a growing dim where ``growing``)."""
+    g = Graph()
+    u = g.input("u", g.dim("u", width=int(growing)), encoding=encoding)
+    g.loss(g.norm(g.linear(u, g.dim("d", width=1), "M"), "norm", gain=False), CROSS_ENTROPY)
+    return rows_recur(g, "M")
+
+
 STRUCTURE = {
+    "tensor_engine.onset:rows_recur": (Plant(lambda: _normed_rows("dense"), _normed_rows),
+                                       Plant(lambda: _normed_rows(growing=True), _normed_rows)),
     "tensor_engine.onset:Onset.check": (
         Plant(lambda: onset(_saddle()), lambda: onset(_saddle(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(True)), lambda: onset(_copied_ranking(False)), raises=DegenerateInit),
@@ -808,18 +976,7 @@ STRUCTURAL = {
 }
 
 
-# ----- sde, bounds, backward_scale ------------------------------------------------------------------------------------
-
-def _run_clock(p1, p2):
-    clocks = MemoryClocks(H * p1, H * p2)
-    data = transform_rule_data(Elementwise(damped=False, memory_class="slow"), memory_clocks=clocks)
-    return _run_clock_carrier(data, (clocks.first, clocks.second), None)
-
-
-def _stays(law):
-    return _last(sde, "_response_stays_stated", lambda: schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, law),
-                                                                 betas=(0.9, 0.99)))
-
+# ----- bounds, backward_scale ------------------------------------------------------------------------------------
 
 @cache
 def _one_use_hidden(optimizer):
@@ -831,13 +988,6 @@ def _one_use_hidden(optimizer):
 def _damping(optimizer):
     r, one = _one_use_hidden(optimizer)
     return _damping_change("W_h1", r, optimizer, one, "width")
-
-
-OFF_PATH = Mono.of(batch=-1)     # a clock not a power of B/D
-
-
-def _product_tail(beta1, beta2):
-    return beta1 * beta2
 
 
 POST_SECOND_MOMENT = Chain(PostSecondMoment(Orthogonal(), SecondMoment.ENTRY, beta=None), "post second moment")
@@ -861,18 +1011,14 @@ def _counted_uses(tied: bool = False, detached: bool = False):
     return _uncounted(_uses_of(graph, "W"), tied)
 
 
+def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
+    """`_outgrown` at u = 2 for ``tokens`` per example against fans ``fan``."""
+    op = _use(chain(), "W")
+    op.attrs["uses"] = tokens
+    return _outgrown(op, 2.0, fan, fan)
+
+
 CERTIFICATES = {
-    "tensor_engine.sde:_memory_error": (
-        Plant(lambda: _memory_refusal(_probe, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9)),
-              lambda: _memory_refusal(lambda beta1, beta2: beta1, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9))),
-        Plant(lambda: _memory_refusal(_product_tail, MemoryClocks(DRIFT, Mono()), (0.9, 0.99)),     # a fixed tail
-              lambda: _memory_refusal(_product_tail, MemoryClocks(DRIFT, DRIFT), (0.9, 0.99))),
-        Plant(lambda: _memory_refusal(lambda beta1, beta2: beta2, MemoryClocks(Mono(), DRIFT), (0.9, 0.99)),
-              lambda: _memory_refusal(_product_tail, MemoryClocks(Mono(), DRIFT), (0.9, 0.99)))),
-    "tensor_engine.sde:_run_clock_carrier": Plant(lambda: _run_clock(Fraction(1, 4), 1),
-                                                  lambda: _run_clock(Fraction(1, 4), Fraction(1, 2))),
-    "tensor_engine.sde:_response_stays_stated": Plant(lambda: _stays(Innovations.SIGN_SYMMETRIC),
-                                                      lambda: _stays(Innovations.GAUSSIAN)),
     "tensor_engine.bounds:_damping_change": (
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(ADAM)),
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(NORMUON))),
@@ -890,6 +1036,10 @@ CERTIFICATES = {
             lambda graph, op: graph.freeze("W", pretrained=True),
             lambda graph, op: op.attrs.update(parameter_map="a map"),
             lambda graph, op: op.attrs.update(kernel=(3,)))),
+    # fault: tokens outgrowing u times the fans' exponent, or a shrinking fan; clean: within it
+    "tensor_engine.backward_scale:_outgrown": (
+        Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
+        Plant(lambda: _outgrowing(ONE, Mono.of(width=-1)), lambda: _outgrowing(ONE))),
     "tensor_engine.backward_scale:_uncounted": (
         Plant(lambda: _counted_uses(tied=True), _counted_uses),
         Plant(lambda: _counted_uses(detached=True), _counted_uses)),
@@ -965,6 +1115,7 @@ NOT_CHECKS = {
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
+    "tensor_engine.primitives.base:Primitive.centred_mean": "the default: no mean derived on centred inputs",
     "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
                                                               "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",

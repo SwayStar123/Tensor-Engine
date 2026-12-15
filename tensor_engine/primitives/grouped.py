@@ -21,16 +21,18 @@ the linear map's rule.
 from __future__ import annotations
 
 import functools
+from dataclasses import replace
 
 from .. import rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
+from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
-from .base import first_order, declared_positions
-from .linear import MatrixUse, spatial
+from .base import ForwardSum, first_order, declared_positions, param_axes
+from .linear import MatrixUse, _selects, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -58,18 +60,37 @@ class Grouped(MatrixUse):
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
+    def index_map(self, op):
+        # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
+        # contracted dims are features (positions are not in `Tensor.dims`)
+        if "kernel" in op.attrs:
+            return IndexMap((Map(("window", covers(op)), keys_of(op)),), None)
+        # each member's matrix sums its input dims (read in full); the others pass by coordinate unless a summed dim
+        # is also an output's
+        decl = position_wise(op, origins=() if op.param.zero_init else (0,))
+        read = tuple(d for d in op.inputs[0].dims if d in summed_side(op))
+        passes = not set(read) & set(op.output.dims)
+        return replace(decl, inputs=tuple(replace(m, passes=passes, whole=read) for m in decl.inputs))
+
+    def local_along(self, op, dim, index):
+        return dim not in summed_side(op)
+
+    def forward_sums(self, op):
+        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
+        if _selects(op):
+            return ()
+        side = "out_dims" if self.param_transposed(op) else "in_dims"
+        return (ForwardSum("forward", read_fans(op)[0], False, tuple(param_axes(op, side))),)
+
     builders = ("grouped", "grouped_conv")
 
     def keeps_entries(self, op):
         return False
 
     def axis_links(self, op):
-        # output (group, *out); weight (group | out | in). A conv's input is its merged channels (group x inp): the
-        # group's own axis only where it is the group (depthwise), its members' channels not one of the weight's sides
+        # output (group, *out); weight (group | out | in); a conv's kernel window is no axis of x
         out = [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
-        x, group = op.inputs[0].dims, op.param.group_dims[0]
-        if "kernel" in op.attrs:
-            return [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if x == (group,) else ())]] + out
+        x = op.inputs[0].dims
         lead = 1 if op.attrs["batched"] else 0           # batched: x (group, *in); else x (*in)
         links = [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if lead else ())]]
         return links + [[("in", 0, lead + j), ("param", "in_dims", j)] for j in range(len(x) - lead)] + out
@@ -98,8 +119,10 @@ class Grouped(MatrixUse):
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
                      zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None,
                      base_uses: int | None = None, param_name: str | None = None) -> Tensor:
-        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit. ``param_name``: the
-        declared weight read again."""
+        """Independent maps with member fan-in ``inp * kernel`` on x (group, inp): member g reads x[g]; spatial
+        positions are implicit. ``param_name``: the declared weight read again."""
+        if x.dims != (group, inp):
+            raise ValueError(f"grouped_conv {name}: the input's dims {x.dims} are not (group, inp)")
         p = graph._param(param_name or name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,),
                          shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,

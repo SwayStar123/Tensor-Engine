@@ -876,6 +876,17 @@ def test_an_input_passed_twice_leaves_its_position_untold():
     assert "no call, parameter or input" in found.unread["norm"], found.unread
 
 
+@pytest.mark.parametrize("view", [lambda: torch.randn(3, 8)[:, ::2], lambda: torch.randn(1, 4).expand(3, 4)])
+def test_a_negative_view_input_is_read_as_laid_out(view):
+    """The trace runs on a copy of a negative view of a strided slice or an expanded tensor with its strides, so the
+    forward's softmax of it is the trace's (`frontend.owned_inputs`)."""
+    model, x = _Inputs(), torch._neg_view(view())
+    found = _found(model, (x, torch.randn(3, 4)), {"norm"})
+    with torch.no_grad(), observed(found) as forward:
+        model(x, torch.randn(3, 4))
+    assert set(forward.values) == {"norm"}, (found.unread, forward.unread)
+
+
 class _Constant(nn.Module):
     """A plain tensor attribute (no parameter or buffer) scaling the kept value."""
 

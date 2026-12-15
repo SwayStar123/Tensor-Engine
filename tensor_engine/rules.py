@@ -30,10 +30,11 @@ import functools
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
-                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UNBUILT_CHANGE_INDEPENDENCE,
-                          UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, coherence, declared_positions)
+from .assumptions import (COPY_TIE_PAIRING, FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR,
+                          ROUTED_SIGN_COHERENCE, SIGN_UPDATE_OPERATOR, SPLIT_DRAW_LAW, TESTED_USE_NONCANCELLATION,
+                          UNBUILT_CHANGE_INDEPENDENCE, UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions,
+                          Beta, Choice, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure, coherence,
+                          declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -98,6 +99,7 @@ class Context(Protocol):
     assumptions: Assumptions
     channel: Channel   # see `delta`
     deviation_axis: str | None    # in `Channel.DEVIATION`: the copy axis the deviation is along (`copies`)
+    tied: bool                    # a tied parameter's update read as its own copy deviation (`copies.trained_terms`)
 
     def emit(self, channel: Channel, term: Any) -> None: ...
 
@@ -147,8 +149,36 @@ def init_gain(size: Mono) -> Mono:
 
 def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
     """The names of the dims ``Assumptions.init_coherent`` reads this op coherent along at init: summed dims, a
-    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`)."""
+    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`), as
+    `solve.resolve_assumptions` canonicalised them."""
     return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+
+
+def coherence_aliases(op: Op) -> dict[str, str]:
+    """Feature spellings of a declared count over exactly the same coordinate, not additional sums."""
+    return {slot_dim(op, total.axes[0]).name: total.count_alias for total in primitives.of(op).forward_sums(op)
+            if total.count_alias is not None}
+
+
+def canonical_coherence_dims(op: Op, dims: tuple[str, ...]) -> tuple[str, ...]:
+    """Read each spelled coordinate as its count where the primitive declares an alias."""
+    if not any(not name.startswith(COUNT) for name in dims):
+        return dims
+    aliases = coherence_aliases(op)
+    return tuple(aliases.get(name, name) for name in dims)
+
+
+@functools.cache
+def _rule_set_reads_init_coherence(kind: str) -> bool:
+    from .rulelang import COHERENT_SIZE, INIT_COHERENT, Flag, Var, walk
+    rule_set = primitives.PRIMITIVES[kind].rule_set
+    return rule_set is not None and any(isinstance(n, Flag) and n.name == INIT_COHERENT.name
+                                        or isinstance(n, Var) and n.name == COHERENT_SIZE.name for n in walk(rule_set))
+
+
+def reads_init_coherence(op: Op) -> bool:
+    """Whether ``op``'s rules read its `Assumptions.init_coherent` entry (`rulelang.INIT_COHERENT`, `COHERENT_SIZE`)."""
+    return _rule_set_reads_init_coherence(op.kind)
 
 
 def init_coherent(op: Op, assumptions: Assumptions) -> bool:
@@ -162,17 +192,24 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
 
 
 def summed_links(op: Op) -> tuple[tuple, ...]:
-    """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
-    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
-    (a convolution's kernel window) alone."""
-    sides = ("out_dims", "in_dims") if op.param else ()
-    slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
-             + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
-    links = primitives.of(op).axis_links(op)
-    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
-    linked = {end for ends in inner for end in ends}
-    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
-    return summed + tuple((slot,) for slot in slots if slot not in linked)
+    """The input and parameter slots of each coordinate a primitive declares summed in `ForwardSum.axes`."""
+    prim = primitives.of(op)
+    axes = tuple(axis for total in prim.forward_sums(op) for axis in total.axes or () if isinstance(axis, tuple))
+    if not axes:
+        return ()
+    linked = primitives.base.linked_slots(op, prim.reduction_links(op))
+    components = dict.fromkeys(tuple(linked.get(axis, (axis,))) for axis in axes)
+    return tuple(ends for component in components
+                 if (ends := tuple(end for end in component if end[0] in ("in", "param"))))
+
+
+def summed_slots(op: Op) -> tuple[tuple[tuple[int, int], ...], ...] | None:
+    """Per summed coordinate, the (input, axis) slots it indexes (`summed_links`); None where one has none, or the op
+    also sums an unanchored dim, or a count besides coordinates."""
+    slots = tuple(tuple(end[1:] for end in ends if end[0] == "in") for ends in summed_links(op))
+    if not all(slots) or unanchored_summed_dims(op) or slots and primitives.of(op).count_dims(op):
+        return None
+    return slots
 
 
 def slot_dim(op: Op, end: tuple):
@@ -180,17 +217,28 @@ def slot_dim(op: Op, end: tuple):
     return op.inputs[end[1]].dims[end[2]] if end[0] == "in" else getattr(op.param, end[1])[end[2]]
 
 
+def unanchored_summed_dims(op: Op) -> tuple:
+    """Dims reduced at known physical axes without evidence of their logical slots."""
+    physical = dict.fromkeys(axis for total in primitives.of(op).forward_sums(op) for axis in total.axes or ()
+                             if isinstance(axis, primitives.base.PhysicalSumAxis))
+    return tuple(axis.dim for axis in physical)
+
+
+def _summed_feature_dims(op: Op) -> tuple:
+    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op)) + unanchored_summed_dims(op)
+
+
 def summed_dims(op: Op) -> tuple:
     """The dims ``op`` sums over, one per summed coordinate (`summed_links`), and the counts it sums over
     (`Primitive.count_dims`, its averaged count aside)."""
     counts = tuple(d for d in primitives.of(op).count_dims(op) if d.name != AVERAGED)
-    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op)) + counts
+    return _summed_feature_dims(op) + counts
 
 
 def coherence_dims(op: Op) -> tuple:
     """The dims an ``Assumptions.init_coherent`` entry of ``op`` may name: its summed dims and its averaged count (and
     a sum over copies' dims, `solve._check_coherent_tensors`)."""
-    return summed_dims(op) + tuple(d for d in primitives.of(op).count_dims(op) if d.name == AVERAGED)
+    return _summed_feature_dims(op) + primitives.of(op).coherence_count_dims(op)
 
 
 def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
@@ -200,7 +248,7 @@ def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
     where the entry names one (`graph.COUNT`: `count_dims` builds the op's dependence), no layout attribute."""
     sides = op.param.out_dims + op.param.in_dims if op.param else ()
     names = coherent_dims(op, assumptions)
-    counts = primitives.of(op).count_dims(op) if any(name.startswith(COUNT) for name in names) else ()
+    counts = primitives.of(op).coherence_count_dims(op) if any(name.startswith(COUNT) for name in names) else ()
     dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     unknown = sorted(set(names) - dims.keys())
     if unknown:
@@ -390,16 +438,19 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
 
 
-def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False) -> tuple[Stated, ...]:
+def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False,
+                      tied: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
     on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
     and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
     ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
-    at P_eff = 1."""
+    at P_eff = 1. ``tied``: the update is a tied parameter's, read whole as its own copy deviation
+    (`copies.trained_terms`): its aligned pairing is replaced by `COPY_TIE_PAIRING`, logged for the bound
+    `solve._tied_updates` decides, never stated."""
     if not claims.core.growing(fan_in):
         return ()
     if how == Structure.ALIGNED:
-        return (UPDATE_INPUT_ALIGNMENT,)
+        return (COPY_TIE_PAIRING if tied else UPDATE_INPUT_ALIGNMENT,)
     if how != Structure.SIGN:
         return ()
     coherent = routed and claims.core.growing(positions)
@@ -442,6 +493,9 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
             raise ValueError("no part of the change is built through W^T (share None)")
         read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
+    read_under(SPLIT_DRAW_LAW)        # the core reads the split's premises at any fan-in
+    if part != "built":
+        read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 

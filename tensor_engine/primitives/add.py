@@ -1,17 +1,20 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
+from ..overlap import Carry, Role
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE)
+                   visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -47,6 +50,11 @@ class Add(BaseValue, InitRows, Primitive):
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
+
+    def overlap_carry(self, op, i):
+        # a plain sum: no multiplier, every input of the output's dims
+        plain = not op.has_factor and all(t.dims == op.output.dims for t in op.inputs)
+        return Carry(Role.SUM) if plain else None
 
     builders = ("add",)
 
@@ -96,11 +104,15 @@ class Add(BaseValue, InitRows, Primitive):
         return KEPT if hidden == MASKED else RELEASED       # -inf + y = -inf for a finite y; 0 + y is not 0 (stated)
 
     def visible_keys(self, op):
-        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part
+        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part; a
+        # row shows a key where any part's does only if the parts share a sign (else visible weights may cancel)
         parts = [visible_keys(t) for t in op.inputs]
         if not all(r is not None and r.hidden == ZERO for r in parts):
             return super().visible_keys(op)
-        return union_restrictions(parts, ZERO)
+        union = union_restrictions(parts, ZERO, True)
+        signed = (all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in op.inputs)
+                  or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
+        return union if signed or union.pairs is None else replace(union, empty=True)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))

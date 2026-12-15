@@ -24,7 +24,7 @@ from fractions import Fraction
 
 import numpy
 
-from .. import certified
+from .. import certified, core
 from ..assumptions import EXACT_CANCELLATION, Structure
 from ..crossover import FLOORED_DIVISOR
 from ..calculus import counted_rank
@@ -175,7 +175,8 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                        for quantity, dependency in dependencies]
         missing = [(quantity, dependency) for quantity, dependency, step in first_steps if step is None]
         if missing:
-            unavailable = ", ".join(f"{quantity} {dependency}" for quantity, dependency in missing)
+            unavailable = ", ".join(f"{quantity} {dependency}" + (" (upper readings only)" if ahead.bounded_only(
+                quantity, dependency) else "") for quantity, dependency in missing)
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step; "
                             f"{_transient(ahead)}", kind="unresolved"))
@@ -368,8 +369,9 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
             if quantity == "update" and c > UNPHYSICAL and e < 0:
                 # a normalised step is O(lr) at any reachable width: a coefficient this large means the damping-dominated
                 # expansion (g / eps, `adam_direction`) is asymptotic, valid only once r^e c has fallen below the step bound
-                crossover = certified.product([(Fraction(c), 1 / Fraction(-e))])     # reported; decided exactly:
-                if certified.sign_of_log([(Fraction(c), 1 / Fraction(-e)), (Fraction(UNREACHABLE), Fraction(-1))]) > 0:
+                terms = [(Fraction(c), 1 / Fraction(-e))]
+                crossover = certified.product(terms)     # reported; decided exactly:
+                if core.sign_of_product([*terms, (Fraction(UNREACHABLE), Fraction(-1))]) > 0:
                     row.verdict, row.kind = "agree", "agree"
                     _add_note(row, f"up to r ~ {crossover:.0e}: the engine's damping exceeds this (smaller, "
                               "init-scale) gradient only beyond it (`Assumptions.gradient_scale`)")
@@ -394,8 +396,7 @@ def _alignment_note(ahead) -> str:
     if stated is None:
         raise ValueError("a row rests on the trained alignment, but the orders do not state "
                          f"{TRAINED_ALIGNMENT.name!r}")
-    reason = stated.statement.removeprefix(TRAINED_ALIGNMENT.statement).strip()
-    return f"{ALIGNMENT_NOTE} ({reason})" if reason else ALIGNMENT_NOTE
+    return f"{ALIGNMENT_NOTE} ({'; '.join(stated.reasons)})" if stated.reasons else ALIGNMENT_NOTE
 
 
 def _add_note(row: Row, note: str) -> None:
@@ -472,7 +473,9 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             else:
                 r.verdict += "; the engine predicts exactly zero at every step, against its steady order"
         elif first is None:
-            r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+            upper = ahead.bounded_only(quantity, r.name)
+            at = "attained at no step shown: upper readings" if upper else "at no fixed step"
+            r.verdict += f"; as the engine predicts at this step (its order {at})"
             r.kind = "onset"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
@@ -541,7 +544,7 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
                     if s.name != TRAINED_ALIGNMENT.name:
-                        _add_note(r, f"{s.name}: {s.statement}")
+                        _add_note(r, s.line)
                 break
     return rows
 

@@ -7,9 +7,9 @@
    Proofs/Coefficients/<Name>.lean by `python -m tensor_engine.claims.coefficient_certificates --write`, checked there
    by kernel evaluation), `Coefficients.<Name>.nonzero`: every certified coefficient is nonzero, in its enclosure, at
    every configuration in the certificate's box. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.CoefficientReadoutBrackets
 import TensorEngine.Proofs.Coefficients.DeepTransformerAdam
 import TensorEngine.Proofs.Coefficients.DeepTransformerSgd
@@ -22,6 +22,7 @@ import TensorEngine.Proofs.Coefficients.MlpSigmoidMuon
 import TensorEngine.Proofs.Coefficients.MlpSiluSgd
 import TensorEngine.Proofs.Coefficients.MlpTanhAdam
 import TensorEngine.Proofs.Coefficients.SmoothShift
+import TensorEngine.Proofs.CrossEntropyGradient
 
 open MeasureTheory ProbabilityTheory
 
@@ -293,6 +294,9 @@ theorem cross_entropy_uniform_gradient_identity_holds : cross_entropy_uniform_gr
     · linarith
     · simp only [sub_zero]
       positivity
+
+theorem cross_entropy_exchangeable_gradient_identity_holds : cross_entropy_exchangeable_gradient_identity :=
+  fun _ _ _ _ _ _ _ hV hs hy hσ => Coefficients.cross_entropy_exchangeable hV hs hy hσ
 
 /-! ### The readout lemmas (Proofs/Coefficients/Readout.lean) -/
 

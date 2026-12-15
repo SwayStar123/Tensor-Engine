@@ -71,7 +71,7 @@ def transpose_sandwich_limit_identity : Prop :=
           VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
             (fun u => u ⟨k, hk⟩ ^ 2)}) atTop (𝓝 0)
 
-/-- The deterministic core of P51 (gpt-6-pro, refereed, unverified until formalised), Theorem 1A, x = t / d: T a matrix, S the span of its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², 0 ≤ q ≤ x; P51's q is dim S / d, here a free real), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3) with constant 64; P51 has 1024). Its last step, the band arithmetic (the second part: P = ‖p‖² ≤ (ρ + 4 √ρ √x + 4x) Δ and V = ‖P_S^⊥ Ξ c‖² within (4 √x + 4x) Δ of (1 - q) Δ, with 0 ≤ q ≤ x and P, Δ ≥ 0, put P + V in the band times Δ), and condition (1.3) (the third) are steps of transpose_event_program; the split (the first part) is not: the program theorem proves its own on the executed program. This core is not tied to VardimReal.execute. Witness (TransposeBounds.event_core_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero (ℝ²).
+/-- The deterministic core of P51 (refereed, unverified until formalised), Theorem 1A, x = t / d: T a matrix, S the span of its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², 0 ≤ q ≤ x; P51's q is dim S / d, here a free real), with Lemma 2's representation y = p + P_S^⊥ Ξ c, p ∈ S, ‖c‖ = ‖δ‖: (1 - ε) ρ Q ≤ R ≤ (1 + ρ + ε) ρ Q (R = ‖y‖² / d, ρ Q = ‖δ‖² / d) once x ≤ ε² / (64 (1 + ρ)), 0 < ε ≤ 1 (condition (1.3) with constant 64; P51 has 1024). Its last step, the band arithmetic (the second part: P = ‖p‖² ≤ (ρ + 4 √ρ √x + 4x) Δ and V = ‖P_S^⊥ Ξ c‖² within (4 √x + 4x) Δ of (1 - q) Δ, with 0 ≤ q ≤ x and P, Δ ≥ 0, put P + V in the band times Δ), and condition (1.3) (the third) are steps of transpose_event_program; the split (the first part) is not: the program theorem proves its own on the executed program. This core is not tied to VardimReal.execute. Witness (TransposeBounds.event_core_witness): the hypotheses are jointly satisfiable with p and P_S^⊥ Ξ c nonzero (ℝ²).
     Used by: read by no rule: the deterministic step of P51's depth-uniform init sandwich, an abstract inequality whose normalisation and events are not tied to VardimReal.execute. -/
 def transpose_event_core_identity : Prop :=
   (∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]
@@ -140,5 +140,44 @@ def radial_share_bound_identity : Prop :=
       TransposeBounds.share y (∑ i ∈ range J, (H i + D i)) ≤ 1 - ∏ i ∈ range J, (1 + ρ i)⁻¹) ∧
     (∀ (y H D : E) (R : ℝ), 0 ≤ R → inner ℝ H y = 0 → inner ℝ H D = 0 → ‖D‖ ^ 2 ≤ R * ‖H‖ ^ 2 →
       TransposeBounds.share y (H + D) ≤ R / (1 + R))
+
+/-- The per-token step-0 backward band of a Gaussian weight used once (Lean `TransposeBounds.per_token_band`): W0 an n_out x n_in table of iid N(0, 1) entries (`Limits.weightLaw`), theta of any probability law independent of W0 (a product measure), Q tokens with inputs h_q(theta) and backward signals g_q = F_q(W0 h_q(theta), theta), h_q and F_q jointly measurable (h_q = 0 allowed): downstream sees W0 only through z_q = W0 h_q. With rho = n_out / n_in and R_q = |W0^T g_q|^2 / (n_in |g_q|^2), stated multiplied by n_in |g_q|^2 (g_q = 0 needs no convention): if (1 - eps) n_in <= (n_in - 1) - 2 sqrt((n_in - 1) u), (n_in - 1) + 2 sqrt((n_in - 1) u) + 2u <= (1 + eps) n_in and n_out + 2 sqrt(n_out u) + 2u <= (1 + eps) n_out (u >= 0), then outside probability 3 Q e^-u every token has 1 - eps <= R_q <= 1 + eps + (1 + eps) rho, whatever Q against n_in. Release reading (`TransposeBounds.per_token_release`): n_in = 4096, Q = 2^18, any n_out >= 4096 (rho = 1; rho ~ 8/3 at n_out = 10923): eps = 0.177 (u = 27.4) at failure <= 10^-6, i.e. 0.823 <= R_q <= 1.177 (1 + rho) for all tokens at once. The smallest eps the bound certifies there (u = ln(3 Q / 10^-6), `evaluate`) is 0.17693 at n_out = 4096 (set by the chi^2_{n_out} upper deviation) and 0.17666 at n_out = 10923 (set by the chi^2_{n_in - 1} upper deviation). Witness (`TransposeBounds.per_token_witness`): every hypothesis discharged at n_out = 10923, n_in = 4096, Q = 2^18 inputs h_q(theta) = (1 + q / 4096 + theta^2) e_{q mod 4096} spanning R^4096 and reading the theta ~ N(0, 1) that g_q = (z_i^3 + q theta)_i also reads (nonconstant in z and theta), failure <= 10^-6 < 1. Not formalised: that the engine's traced graph meets the hypotheses (a Gaussian source used once, every h_q independent of it, decided by `backward_scale._per_token`; a token-separable downstream, decided in the verified core, `Core/Separable.lean`, from the primitives' index maps; each loss term a function of its own token's boundary entry, premised from the declared per-entry laws `objectives.LAWS`, a supplied cotangent law refused); that the family eps from the base build (`backward_scale._family_eps`) bounds `evaluate` at every larger build while ln(3Q / delta) / n is nonincreasing and n_in does not shrink (a hand argument, tested numerically); and floating-point rounding.
+    Used by: backward_scale._per_token: a Gaussian source used once whose downstream `separable.separable` finds token-separable reads at the CLT exponent at init per token, eps = `evaluate` at the base build's n_in, n_out, per-step Q and delta, bounded from the base build up while ln(3Q / delta) / fan does not grow along any family axis (refused at eps >= 1), band(1, aspect) in the width limit, PRODUCT_SCALE_COEFFICIENT.
+    Read by (generated): backward_scale._per_token. -/
+def per_token_step0_backward_identity : Prop :=
+  (∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
+    (h : Fin Q → Θ → Fin n_in → ℝ), (∀ q, Measurable (h q)) → ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+    (∀ q, Measurable (Function.uncurry (F q))) → ∀ {u ε : ℝ}, 0 ≤ u →
+    (1 - ε) * n_in ≤ ((n_in : ℝ) - 1) - 2 * √(((n_in : ℝ) - 1) * u) →
+    ((n_in : ℝ) - 1) + 2 * √(((n_in : ℝ) - 1) * u) + 2 * u ≤ (1 + ε) * n_in →
+    (n_out : ℝ) + 2 * √(n_out * u) + 2 * u ≤ (1 + ε) * n_out →
+    ((Limits.weightLaw n_out n_in).prod ν) {p | ∃ q, ¬ ((1 - ε) * n_in * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2
+        ≤ ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2 ∧
+      ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
+        ≤ (1 + ε + (1 + ε) * (n_out / n_in)) * n_in * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}
+      ≤ ENNReal.ofReal (3 * Q * Real.exp (-u))) ∧
+  ∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
+    (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), (∀ q, Measurable (h q)) →
+    ∀ (F : Fin (2 ^ 18) → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+    (∀ q, Measurable (Function.uncurry (F q))) →
+    ((Limits.weightLaw n_out 4096).prod ν) {p | ∃ q, ¬ ((1 - ((177 : ℝ) / 1000)) * ((4096 : ℕ) : ℝ) * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2
+        ≤ ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2 ∧
+      ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
+        ≤ (1 + ((177 : ℝ) / 1000) + (1 + ((177 : ℝ) / 1000)) * (n_out / ((4096 : ℕ) : ℝ))) * ((4096 : ℕ) : ℝ) * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}
+      ≤ ENNReal.ofReal ((1 : ℝ) / 1000000)
+
+/-- Consequence `any_token_count` of `per_token_step0_backward_identity`, read by the rules. -/
+def per_token_step0_backward_any_token_count : Prop :=
+  (∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
+    (h : Fin Q → Θ → Fin n_in → ℝ), (∀ q, Measurable (h q)) → ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+    (∀ q, Measurable (Function.uncurry (F q))) → ∀ {u ε : ℝ}, 0 ≤ u →
+    (1 - ε) * n_in ≤ ((n_in : ℝ) - 1) - 2 * √(((n_in : ℝ) - 1) * u) →
+    ((n_in : ℝ) - 1) + 2 * √(((n_in : ℝ) - 1) * u) + 2 * u ≤ (1 + ε) * n_in →
+    (n_out : ℝ) + 2 * √(n_out * u) + 2 * u ≤ (1 + ε) * n_out →
+    ((Limits.weightLaw n_out n_in).prod ν) {p | ∃ q, ¬ ((1 - ε) * n_in * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2
+        ≤ ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2 ∧
+      ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
+        ≤ (1 + ε + (1 + ε) * (n_out / n_in)) * n_in * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}
+      ≤ ENNReal.ofReal (3 * Q * Real.exp (-u)))
 
 end TensorEngine

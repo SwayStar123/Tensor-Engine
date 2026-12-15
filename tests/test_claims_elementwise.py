@@ -135,7 +135,7 @@ def _act(fn):
 # ----- the readings the claims carry ------------------------------------------------------------------------------
 
 def test_elementwise_claims_exponent_readings():
-    assert ACT_RELU_FORWARD.terms == ((("x", F(1)),),) and ACT_RELU_FORWARD.value("second_moment") == F(1, 2)
+    assert ACT_RELU_FORWARD.terms == ((("x", F(1)),),)
     assert ACT_BOUNDED_FORWARD.terms == ((("x", F(1)),),) and ACT_SIGMOID_FORWARD.terms == ((),)
     assert ACT_LIPSCHITZ.terms == ((("dx", F(1)),),) and ACT_BACKWARD.terms == ((("g", F(1)),),)
     assert ACT_BACKWARD_ADJOINT.terms == () and MUL_BACKWARD_ADJOINT.terms == () and BROADCAST_BACKWARD_ADJOINT.terms == ()
@@ -563,16 +563,15 @@ def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
 
 # needs rule integration
 def test_act_relu_constant_is_exact():
-    """constants.act_rms('relu') is claims.ACT_RELU_FORWARD's exact sqrt(1/2) (it is Gauss-Hermite quadrature
-    today, equal to ~1e-16: relu^2 = z^2 on z > 0 integrates exactly against the symmetric nodes)."""
+    """constants.act_rms('relu') is the sqrt(1/2) the core decides."""
     from tensor_engine import constants
     assert constants.act_rms("relu") == math.sqrt(0.5)
     assert constants.act_rms("relu", 3.0) == 3.0 * math.sqrt(0.5)
 
 
 def test_act_constants_satisfy_the_provable_brackets():
-    """claims.ACT_GAUSSIAN_MOMENTS (proved in Lean) brackets the quadrature constants of constants.py (v = input_rms^2 = 1):
-    E[tanh^2] <= min(v, 1), E[silu^2] <= v, E[sigmoid^2] = 1/4 + E[tanh(z/2)^2] / 4 in [1/4, 1]."""
+    """claims.ACT_GAUSSIAN_MOMENTS (proved in Lean) brackets the certified constants of constants.py: E[tanh^2] <= min(v, 1),
+    E[silu^2] <= v, E[sigmoid^2] in [1/4, 1]."""
     from tensor_engine import constants
     for rms in (0.5, 1.0, 2.0):
         v = rms ** 2
@@ -580,12 +579,12 @@ def test_act_constants_satisfy_the_provable_brackets():
         assert constants.act_rms("silu", rms) ** 2 <= v
         sigmoid_ms = constants.act_rms("sigmoid", rms) ** 2
         assert 0.25 <= sigmoid_ms <= 1.0
-        assert sigmoid_ms == pytest.approx(0.25 + constants.act_rms("tanh", rms / 2) ** 2 / 4, abs=1e-12)
 
 
-def test_act_relu_constant_agrees_with_quadrature():
+def test_act_relu_constant_is_the_cores_decision():
     from tensor_engine import constants
-    assert abs(constants.act_rms("relu") - math.sqrt(float(ACT_RELU_FORWARD.value("second_moment")))) < 1e-14
+    assert constants.exact_second_moment("relu") == F(1, 2)
+    assert abs(constants.act_rms("relu") - math.sqrt(0.5)) < 1e-14
 
 
 # ----- findings ---------------------------------------------------------------------------------------------------------
@@ -975,7 +974,9 @@ def test_disjoint_recorded_scale_masks_keep_multiplier_bounds_stated(n):
     graph = Graph()
     width = graph.dim("width", base_size=n, width=1)
     source = graph.input("x", width, encoding="dense")
-    first = graph.scale(source, Mono(), "first")
+    # a trained linear, which does not state the premise itself: op premises are stated on the rows of a trainable
+    # parameter's rule (b242e7f327)
+    first = graph.scale(graph.linear(source, width, "W"), Mono(), "first")
     second = graph.scale(first, Mono(), "second")
     masks = ([1, 0] * (n // 2), [0, 1] * (n // 2))
     for tensor, mask in zip((first, second), masks):

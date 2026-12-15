@@ -5,21 +5,21 @@ from __future__ import annotations
 import functools
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import torch
 
-from tensor_engine import ADAM, SGD, derive_for, lint, lp, parameterize, provenance, solve
+from tensor_engine import ADAM, SGD, MultiplierFree, derive_for, lint, lp, parameterize, provenance, solve
 from tensor_engine import exchange, linting, min_width, own_rows
 from tensor_engine.calculus import ADAM_MINI, MUON, SHAMPOO, Chain, Identity
-from tensor_engine.claims import coefficient_certificates as cc, solver_certificates as sc
-from tensor_engine.claims.coefficient_certificates import _unsupported_norm
-from tensor_engine.claims.solver_certificates import NEGATIVE_DELTA, Gauge, envelope_rules, perturbed
+from tensor_engine.claims import coefficient_certificates as cc
+from tensor_engine.claims.coefficient_certificates import _exchangeable_producer, _unsupported_norm
 from tensor_engine.compounding import entry_root_law
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, Envelope, Mono, Var
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.lp import SearchNode
-from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack, readout_into_stack, two_heads
+from tensor_engine.model_zoo.models import deep_transformer, mlp, prenorm_mlp_stack, readout_into_stack, two_heads
 from tensor_engine.parametric import (AtlasEmpty, AtlasLeaf, AtlasSplit, DisjunctiveCertificate, InfeasibleCertificate,
                                       ParameterRegion, ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
                                       RegionalCertificate)
@@ -31,7 +31,7 @@ from tensor_engine.roles import MEAN_ZERO, _worst
 from tensor_engine.seeded import _between
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import FEWER, check_robust
-from tensor_engine.tp.program import LimitRefusal
+from tensor_engine.tp.program import LimitModel, LimitRefusal
 from tensor_engine.tp.tape import check_regroups
 from tensor_engine.uniqueness import _forward_term_problem
 from tensor_engine.update_norms import ADAFACTOR, Clipped
@@ -39,19 +39,17 @@ from tests.min_width_checks import residual_mlp
 from tests.plants import Plant, calls
 from tests.plants.coverage import CORRUPTIONS, corrupted, export
 from tests.primcheck_audit import replay_test
-from tests.test_lint import _limit_run, _mlp_trace, _readout, top1_graph
+from tests.test_lint import _mlp_trace, _readout, top1_graph
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
-from tests.test_tp_primitives import _buffer_limit_model
-from tests.tp_models import tied_depth_writes
+from tests.tp_primitive_cases import _buffer_limit_model
+from tests.tp_models import dense_tanh_mlp, tied_depth_writes
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify as coefficient_certify
-from tools.solver_certificates import certificates as solver_certificates, uniqueness as solver_uniqueness
+from tests.solver_corpus import NEGATIVE_DELTA, certificates as solver_certificates, perturbed
 
 NOT_CHECKS = {
     "tensor_engine.validate:_checks.<locals>.undetermined": "builds an undetermined row; `_checks` decides it",
     "tensor_engine.provenance:capped_share": "builds the bounded note of a share past the cap `solve` decided",
-    "tensor_engine.claims.solver_certificates:_all_checks": "renders a Lean theorem gluing per-module checks: text",
-    "tensor_engine.claims.solver_certificates:_unique_check": "renders a Lean uniqueness theorem's proof: text",
     "tensor_engine.roles:per_block_copy": "the stream whose blocks hold their own copy of a parameter, or None",
     "tensor_engine.param_geometry:_support": "a parameter's gradient support from its uses', or None",
     "tensor_engine.claims.recurrence:_variant": "a delta-rule role name's variant, or None where it has none",
@@ -235,9 +233,19 @@ def _dead_chain() -> Graph:
     return g
 
 
+def _limit_run(virtual: int):
+    g = dense_tanh_mlp()
+    d = derive_for(g, ADAM)
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    run = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, base_lr=0.02,
+                     virtual=virtual, sample=64).train(tokens, targets, 3, inputs={"x": x})
+    return g, d, run
+
+
 @functools.cache
 def _limit_runs():
-    """`tests.test_lint`'s limit run whose bases saturate, and the run at the particle count that clears them."""
+    """A limit run whose bases saturate, and the run at the particle count that clears them."""
     g, d, run = _limit_run(1)
     return (g, d, run), _limit_run(max(s.clearing for s in run.rank_saturated.values()))
 
@@ -268,6 +276,27 @@ def _linted(check: str, run: str):
 def _lints(check: str, fault: str, clean: str, kind: str) -> Plant:
     return Plant(lambda: _linted(check, fault), lambda: _linted(check, clean),
                  fired=lambda found: any(f.kind == kind for f in found), silent=lambda found: found == [])
+
+
+@functools.cache
+def _logits(tied=False):
+    """The loss input and certificate configuration of an untied MLP, or of a transformer reading its logits through
+    the tied embedding."""
+    graph = deep_transformer(tied=True) if tied else mlp()
+    d = derive_for(graph, SGD)
+    (t,) = d.graph.loss_inputs
+    return t, cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+
+
+def _producer(fault=None):
+    """`_exchangeable_producer` on the untied MLP's logits; ``fault`` "act": a hidden activation in their place,
+    "bias": the class bias used twice."""
+    t, cfg = _logits()
+    if fault == "act":
+        t = next(op.output for op in cfg.graph.ops if op.kind == "act")
+    if fault == "bias":
+        cfg = SimpleNamespace(graph=SimpleNamespace(ops=(*cfg.graph.ops, t.producer)), d=cfg.d)
+    return _exchangeable_producer(t, cfg)
 
 
 PLANTS = {
@@ -312,6 +341,9 @@ PLANTS = {
         Plant(fault=lambda optimizer=optimizer: entry_root_law(optimizer.transform),
               clean=lambda: entry_root_law(ADAM.transform))
         for optimizer in (SHAMPOO, MUON, ADAM_MINI, ADAFACTOR)),
+    "tensor_engine.claims.coefficient_certificates:_exchangeable_producer": tuple(
+        Plant(fault=fault, clean=_producer) for fault in (lambda: _exchangeable_producer(*_logits(tied=True)),
+                                                          lambda: _producer("act"), lambda: _producer("bias"))),
     "tensor_engine.claims.coefficient_certificates:_unsupported_norm": tuple(
         Plant(fault=fault, clean=_norm) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
                                                       lambda: _norm(executed=True))),
@@ -476,55 +508,6 @@ def _search_problems(certificate, rows=None):
     return lp._verify_search(certificate, rows=rows, objectives=None, pins=None)
 
 
-def _union(name: str, k: int = 0):
-    """A certified solve and its uniqueness data (`tools.solver_certificates`)."""
-    return solver_uniqueness(name)[k]
-
-
-def _unique(change=lambda u: u, name: str = "MlpSgd", k: int = 0):
-    return sc.verify_uniqueness(change(_union(name, k)))
-
-
-def _gauged(change):
-    """The first symmetry's direction replaced by ``change(direction, pivot, symmetry data)``."""
-    def apply(u):
-        g = u.gauge[0]
-        return replace(u, gauge=[Gauge(g.pivot, change(list(g.dir), g.pivot, u)), *u.gauge[1:]])
-    return apply
-
-
-def _set(values: list, i: int, value) -> list:
-    values[i] = value
-    return values
-
-
-def _traded(change):
-    def apply(u):
-        w = u.tradeoffs[0]
-        return replace(u, tradeoffs=[change(w, u), *u.tradeoffs[1:]])
-    return apply
-
-
-def _free(u) -> int:
-    """A variable neither pinned nor maximised: the optimal face leaves it free."""
-    return next(i for i in range(len(u.lp.names)) if i not in u.lp.order and i not in u.lp.pins)
-
-
-def _unexplained(u):
-    return replace(u, pivots=[*u.pivots, next(t for t in u.lp.order if t not in u.pivots)])
-
-
-@functools.cache
-def _envelopes():
-    _, derivation, called, certs = solver_certificates("MlpPositionsAdam")
-    return envelope_rules(derivation, called), certs
-
-
-def _enveloped(change=lambda env, certs: env):
-    envs, certs = _envelopes()
-    return sc.verify_envelope(change(envs[0], certs), certs)
-
-
 @functools.cache
 def _coefficients():
     return coefficient_certify(COEFFICIENT_DERIVATIONS["MlpSgd"])[3]
@@ -591,44 +574,6 @@ CERTIFICATES = {
           for fault in SEARCH_CHECK_FAULTS),
         Plant(lambda: lp.search_check(replace(_rejected(), result=[Fraction(1)])),
               lambda: lp.search_check(_rejected()))),
-    "tensor_engine.claims.solver_certificates:verify": (
-        _problems(lambda: sc.verify(_union("MlpSgd").lp, _union("PrenormTanhHalfSgd")),
-                  lambda: sc.verify(_union("MlpSgd").lp, _union("MlpSgd")), "not about the given certificate"),
-        _problems(lambda: sc.verify(perturbed(_union("MlpSgd").lp, NEGATIVE_DELTA)),
-                  lambda: sc.verify(_accepted()), "violated"),
-        _problems(lambda: sc.verify(_union("MlpSgd").lp, replace(_union("MlpSgd"), bounds=[])),
-                  lambda: sc.verify(_union("MlpSgd").lp, _union("MlpSgd")), "has no bound")),
-    "tensor_engine.claims.solver_certificates:verify_uniqueness": (
-        _problems(lambda: _unique(lambda u: replace(u, lp=perturbed(u.lp, -NEGATIVE_DELTA))), _unique, "primal"),
-        _problems(lambda: _unique(lambda u: replace(u, lp=replace(u.lp, disjunctions=[
-            *u.lp.disjunctions, [({}, Fraction(-1))]]))), _unique, "x* violates a desideratum"),
-        _problems(lambda: _unique(lambda u: replace(u, lex=u.lex[1:])), _unique, "maximality bounds for"),
-        _problems(lambda: _unique(lambda u: replace(u, lex=[replace(u.lex[0], extra=[0]), *u.lex[1:]])), _unique,
-                  "not the bound of the objective"),
-        _problems(lambda: _unique(lambda u: replace(u, lex=[replace(u.lex[0], proof=("leaf", {})), *u.lex[1:]])),
-                  _unique, "maximality of"),
-        _problems(lambda: _unique(lambda u: replace(u, bounds=[])), _unique, "has no bound"),
-        _problems(lambda: _unique(lambda u: replace(u, pivots=[*u.pivots, _free(u)])), _unique, "is not an objective"),
-        _problems(lambda: _unique(_unexplained), _unique, "neither moved by a symmetry"),
-        _problems(lambda: _unique(_gauged(lambda d, p, u: d[1:])), _unique, "entries for"),
-        _problems(lambda: _unique(_gauged(lambda d, p, u: [-x for x in d])), _unique, "not kept"),
-        _problems(lambda: _unique(_gauged(lambda d, p, u: _set(d, next(q for q in u.pivots if q != p), Fraction(1)))),
-                  _unique, "moves a pin, another pivot"),
-        _problems(lambda: _unique(_gauged(lambda d, p, u: [Fraction(0)] * len(d))), _unique, "does not lower"),
-        _problems(lambda: _unique(_gauged(lambda d, p, u: [Fraction(0)] * len(d))), _unique, "raises no objective"),
-        _problems(lambda: _unique(lambda u: replace(u, face=[({_free(u): Fraction(1)}, {}), *u.face])), _unique,
-                  "face bound"),
-        *(_problems(lambda change=change: _unique(_traded(change), "PrenormTanhHalfSgd", 1),
-                    lambda: _unique(name="PrenormTanhHalfSgd", k=1), message)
-          for change, message in (
-              (lambda w, u: replace(w, point=w.point[1:]), "not in the feasible set"),
-              (lambda w, u: replace(w, point=list(u.lp.point)), "does not rise"),
-              (lambda w, u: replace(w, point=list(u.lp.point)), "the pivot is not lowered")))),
-    "tensor_engine.claims.solver_certificates:verify_envelope": (
-        _problems(lambda: _enveloped(lambda env, certs: replace(env, samples=[
-            (k, i, [2 * x for x in w]) for k, i, w in env.samples])), _enveloped, "rule"),
-        _problems(lambda: _enveloped(lambda env, certs: replace(env, samples=[
-            (k, certs[k].pins[0], w) for k, i, w in env.samples if certs[k].pins])), _enveloped, "rule")),
     "tensor_engine.claims.coefficient_certificates:verify": (
         _problems(lambda: _coefficient(lambda c: cc.Certificate(
             c.names, {**c.box, c.names[0]: (Fraction(1), Fraction(0))}, c.coefs)), _coefficient, "is empty"),

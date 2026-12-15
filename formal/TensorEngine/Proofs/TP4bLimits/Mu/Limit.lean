@@ -104,7 +104,7 @@ private lemma ket_close_of_local_rate {m K : ℕ} (P : ScalarProgram m S)
   let A (n : ℕ) := {W : Idx m n → ℝ | ∃ s : Fin S → ℝ,
     ‖s - a‖ < r ∧ η ≤ |P.avg f s n W - P.ketAvg f a|}
   let E (n : ℕ) := {W : Idx m n → ℝ | δ ≤ |P.avg f b n W - P.ketAvg f b|}
-  have hfixed : InvSqRate (fun n => matsLaw m n (E n)) := fixed_avg_invSq P hf b δ hδ
+  have hfixed : InvSqRate (fun n => matsLaw m n (E n)) := fixed_avg_I P rateIdeal_invSqRate hf b δ hδ
   have hsmall := (rateIdeal_invSqRate.null (rateIdeal_invSqRate.add hlocal hfixed)).eventually
     (gt_mem_nhds (show (0 : ℝ≥0∞) < 1 by exact zero_lt_one))
   obtain ⟨n, hn⟩ := hsmall.exists
@@ -139,7 +139,7 @@ private lemma compact_readout_rate {K : ℕ} (P : PrimitiveProgram M V S)
     ∃ δ > 0, InvSqRate (fun n => primitiveLaw M V n (scalarReadoutBad P f U δ ε)) := by
   classical
   let Q := P.encoded
-  choose r hr hrate using fun a : Fin S → ℝ => local_avg_invSq Q hf a (ε / 2) (half_pos hε)
+  choose r hr hrate using fun a : Fin S → ℝ => local_avg_I Q rateIdeal_invSqRate hf a (ε / 2) (half_pos hε)
   let ball (a : Fin S → ℝ) := Metric.ball a (r a)
   have hcover : U ⊆ ⋃ a, ball a := fun a _ =>
     Set.mem_iUnion.2 ⟨a, Metric.mem_ball_self (hr a)⟩
@@ -264,8 +264,7 @@ theorem random_scalar_mu_limit {T : ℕ} (u : Routine M V S B) (o : Outputs M V 
   have hemp (n : ℕ) : |avg ω (C.test f) n - avg ω (g j) n| ≤ δ * avg ω (weight (p + 1)) n := by
     let Y := P.rows K (θ n ω) (X n ω)
     simpa only [avg, PrimitiveProgram.avg, ← Finset.mul_sum, mul_div_assoc, Y] using
-      (StableDeg.abs_avg_sub_le (fun i => C.test f (Y i)) (fun i => g j (Y i))
-        (fun i => δ * weight (p + 1) (Y i)) (fun i => hj (Y i)))
+      (abs_avg_sub_le fun i => hj (Y i))
   have hket : |mean ω (C.test f) - mean ω (g j)| ≤ δ * m := by
     change |(∫ ξ, C.test f (Z ξ) ∂stdPi K) - (∫ ξ, g j (Z ξ) ∂stdPi K)| ≤ δ * m
     rw [← integral_sub (StableDeg.integrable_comp_Z hZ htest) (StableDeg.integrable_comp_Z hZ (hpl j))]

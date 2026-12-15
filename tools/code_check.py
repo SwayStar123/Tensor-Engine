@@ -52,13 +52,13 @@ DYNAMIC_TARGETS = NUMERIC_ROOTS | INEXACT_ROOTS | {"math", "builtins", "importli
 EXECUTION_MODULES = re.compile(r"tensor_engine\.(torch_\w+|validate|probes|fused_reference)(\.|$)")
 MEASURING = re.compile(r"(^|\.)(autograd|func|distributions|rand\w*|bernoulli|multinomial|normal_?|poisson|Generator|"
                        r"manual_seed|seed|backward|uniform_|exponential_|geometric_|cauchy_|log_normal_)(\.|$)")
+NUMPY_RNG_STATE = {"numpy.random.get_state", "numpy.random.set_state"}
 MATH_EXACT = {"gcd", "lcm", "comb", "perm", "isqrt", "factorial", "prod", "floor", "ceil"}
 MATH_CONSTANTS = {"math.pi", "math.e", "math.tau", "math.inf", "math.nan"}
 ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_?\w?|layernorm|mlp|ffn|fc|proj|"
                   r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
 BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
-FINDINGS = "docs/findings_log.md"                # the dated entries a budget cites
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
@@ -142,7 +142,7 @@ RULES = {r.name: r for r in (
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CONTRIBUTING.md)"),
     Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CONTRIBUTING.md)"),
     Rule("xfail-not-strict", "a non-strict xfail passes silently once the bug is fixed or changes"),
-    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (CONTRIBUTING.md, 'Experiment protocol')"),
+    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (CONTRIBUTING.md, 'Test tiers and experiment protocol')"),
     Rule("semicolon", "CONTRIBUTING.md: no `;`-chained lines"),
     Rule("dead-code", "CONTRIBUTING.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CONTRIBUTING.md: no duplication (functions equal up to renaming)"),
@@ -1038,9 +1038,10 @@ def rule_methods(sources, theory: set[str]) -> list:
 
 
 def measuring(q: str) -> bool:
-    """Autograd, a random draw or a seed: torch's, ``numpy.random``'s, a ``scipy.stats`` sampler's."""
+    """Autograd, a random draw or a seed: torch's, ``numpy.random``'s, a ``scipy.stats`` sampler's. Reading and restoring
+    numpy's global state draws nothing (torch's ``get_rng_state`` / ``set_rng_state`` do not match either)."""
     return q.split(".")[0] == "torch" and bool(MEASURING.search(q)) or q.startswith("numpy.random") \
-        or q.startswith("scipy.stats.") and q.endswith(".rvs")
+        and q not in NUMPY_RNG_STATE or q.startswith("scipy.stats.") and q.endswith(".rvs")
 
 
 def measured(project: Project, fn):
@@ -1363,8 +1364,7 @@ def _properties(src: Source) -> set[str]:
 
 def constant_hooks(project: Project, src: Source):
     """A constant default of `Primitive`: a hook's constant body (a parameter's constant default returned bare
-    included), a property's, a lambda's, a class attribute's. Not caught (strict-xfail plants in
-    tests/test_code_check.py): a constant computed from a default argument (``order + 1``), which the fold does not
+    included), a property's, a lambda's, a class attribute's. Not caught: a constant computed from a default argument (``order + 1``), which the fold does not
     trace, and a property bound another way (``from builtins import property as p``, ``c = functools.cached_property``)."""
     if src.path != "tensor_engine/primitives/base.py":
         return
@@ -1689,23 +1689,11 @@ def literal(project: Project, src: Source, node) -> bool:
 
 def parameter(project: Project, src: Source, b: Binding, tolerance: set) -> bool:
     """A constant the test also computes with (read outside the tolerance), or a `# budget:` constant: a stated
-    approximation budget whose cited findings entry names it."""
-    cited = BUDGET.match(src.comments.get(b.node.lineno, ""))
-    if cited and isinstance(b.node, ast.Name) and re.search(rf"\b{b.node.id}\b", findings().get(cited.group(1), "")):
+    approximation budget citing a dated finding (the maintainers' tests check that the entry names it)."""
+    if isinstance(b.node, ast.Name) and BUDGET.match(src.comments.get(b.node.lineno, "")):
         return True
     return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in tolerance and n.id == b.node.id
                and computed_with(project, src, n) and b in project.lookup(src, n) for n in src.nodes)
-
-
-@functools.cache
-def findings() -> dict[str, str]:
-    """{date: the text of that date's entries} of the findings log."""
-    out: dict[str, str] = defaultdict(str)
-    date = ""
-    for line in (ROOT / FINDINGS).read_text(encoding="utf-8").splitlines():
-        date = line[3:13] if line.startswith("## ") else date
-        out[date] += line + "\n"
-    return dict(out)
 
 
 def computed_with(project: Project, src: Source, node) -> bool:

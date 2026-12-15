@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_row0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def hi_row : Channel := ⟨[hi_row_0, hi_row_1, hi_row_2, hi_row_3, hi_row_4, hi_row_5, hi_row_6, hi_row_7, hi_row_8,
     hi_row_9, hi_row_10],

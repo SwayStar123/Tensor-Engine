@@ -19,10 +19,10 @@ from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
-from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal,
-                                    Rotated, _composed_memory_class, _outer_products, _rank_cap, _rank_terms,
-                                    falling_step_cap, full_rank_reading, gap_order, group_transform, lag_count,
-                                    transform_named)
+from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, Identity, Kronecker, Manifold,
+                                    MemoryClocks, Orthogonal, Rotated, _composed_memory_class, _outer_products,
+                                    _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
+                                    full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
@@ -31,6 +31,8 @@ from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, _by_cells, _eliminated, _least, _Parametric, bounded
 from tensor_engine.formats import E4M3, MXFP8_E4M3
 from tensor_engine.frontend import trace
+from tensor_engine import lag_enclosure
+from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param_geometry
 from tensor_engine.precision.quantity import Open, Quantity
@@ -54,7 +56,6 @@ from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Node
 from tensor_engine.update_norms import Clipped
 from tensor_engine.validate import _ratios_of
-from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
 from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
@@ -62,13 +63,13 @@ from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
 from tests.test_frontend_reach import _check_at
 from tests.test_generality_audit_primitives_a import _routed_lookup
 from tests.test_liveness import FUSED, built, fused_attention_graph, generic_model
-from tests.test_tp_primitives import pairwise_scores
+from tests.tp_primitive_cases import pairwise_scores
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify
 
 NOT_CHECKS = {
     f"tensor_engine.calculus:Transform.{name}": "unplantable: the base default refuses unconditionally (every "
                                                  "transform with the rule overrides it), so no clean case returns"
-    for name in ("execute", "limit_rule", "first_step", "momentum_filter", "correlation_map")} | {
+    for name in ("execute", "limit_rule", "first_step", "momentum_filter")} | {
     f"tensor_engine.primitives.position_reduce:PositionReduce.{name}": "unplantable: the primitive refuses "
                                                                         "unconditionally, so no clean case returns"
     for name in ("predict", "limit_fluctuation")}
@@ -96,6 +97,13 @@ def _assigned(applies, optimizer=SGD, manifold=None, settings=False):
     assignment = Assignment([(lambda p, g: applies, optimizer, manifold)], "planted")
     return (assignment.with_settings_for(param, geometry, rank="one") if settings
             else assignment._update(param, geometry))
+
+
+def _normalised_clocks(clocks):
+    """Declared ``clocks`` on a normalising manifold's step (fixed memory)."""
+    param, geometry, _ = hidden()
+    return Assignment([(lambda p, g: True, Chain(Elementwise(), memory_clocks=clocks), Manifold())],
+                      "planted").memory_clocks_for(param, geometry)
 
 
 @cache
@@ -140,6 +148,14 @@ SKEWED = ParamGeometry(W, Mono.of(heads=1), base_fan_in=64, base_fan_out=64,
                        input_sets=((Mono.of(width=Fraction(1, 3), heads=Fraction(1, 3)), 64),))
 
 HALF = Fraction(1, 2)
+
+
+def _pieces(nodes: int):
+    """Muon's trend pieces at momentum 0.99, R = 16, within a budget of ``nodes`` step ranges."""
+    with mock.patch.object(lag_enclosure, "_NODES", nodes):
+        return lag_enclosure._pieces(Orthogonal(momentum=0.99).lag_lift, (1 / 16, 1 / 16))
+
+
 CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
         Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
@@ -156,8 +172,7 @@ CALCULUS = {
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
-        for f in ({"memory_class": "planted"}, {"damped": False, "memory_class": "hybrid"}, {"moment": "planted"},
-                  {"power": 3}, {"damped": False, "power": 2})),
+        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2})),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
@@ -170,12 +185,6 @@ CALCULUS = {
     "tensor_engine.calculus:Grafted.input_law": Plant(
         lambda: Grafted(Orthogonal(branch="linear"), _user_transforms()[0]()).input_law,
         lambda: Grafted(Orthogonal(branch="linear"), Identity()).input_law, raises=DerivationError),
-    "tensor_engine.calculus:Identity.__post_init__": tuple(
-        Plant(lambda m=m: Identity(memory_class=m), lambda: Identity(memory_class="fixed"), raises=ValueError)
-        for m in ("planted", "hybrid")),
-    "tensor_engine.calculus:Kronecker.__post_init__": (
-        Plant(lambda: Kronecker(memory_class="planted"), lambda: Kronecker(memory_class="fixed"), raises=ValueError),
-        Plant(lambda: Kronecker(e_left=0.25), lambda: Kronecker(e_left="1/4"), raises=TypeError)),
     "tensor_engine.calculus:Kronecker.first_step": Plant(lambda: _first_step(Kronecker(block=(W, W))),
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
@@ -188,16 +197,14 @@ CALCULUS = {
         raises=DerivationError),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)
-        for f in ({"memory_class": "planted"}, {"memory_class": "hybrid"},
-                  {"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
+        for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
                   {"branch": "planted"}, {"branch": "linear", "orthogonaliser": "exact_polar"},
                   {"branch": "linear", "rank": "one"})),
     "tensor_engine.calculus:Orthogonal.first_step": Plant(lambda: _first_step(Orthogonal(), matrix=False),
                                                           lambda: _first_step(Orthogonal()), raises=FirstStepRefused),
     "tensor_engine.calculus:Rotated.__post_init__": tuple(
         Plant(lambda f=f: Rotated(**f), lambda: Rotated(rank="one", spread=Fraction(1, 2)), raises=raises)
-        for f, raises in (({"memory_class": "planted"}, ValueError),
-                          ({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
+        for f, raises in (({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
                           ({"spread": Fraction(2)}, ValueError),
                           ({"spread": Fraction(1, 2)}, DerivationError),
                           ({"right": False}, DerivationError))),
@@ -208,6 +215,11 @@ CALCULUS = {
                                                      raises=DerivationError),
     "tensor_engine.calculus:Transform._executed": Plant(lambda: _blocked_shampoo(False), lambda: _blocked_shampoo(True),
                                                         raises=UnsupportedMeasurementError),
+    "tensor_engine.calculus:Assignment.memory_clocks_for": Plant(
+        lambda: _normalised_clocks(MemoryClocks(H, H)), lambda: _normalised_clocks(MemoryClocks(ONE, ONE)),
+        raises=ValueError),
+    "tensor_engine.calculus:checked_memory_class": guards(
+        checked_memory_class, ("planted", "fixed"), (("planted", "planted"), ("planted", "hybrid", False))),
     "tensor_engine.calculus:_composed_memory_class": guards(
         _composed_memory_class, ("planted", Identity(), Kronecker()),
         (("planted",), ("planted", Identity(), Kronecker(memory_class="fixed")))),
@@ -218,6 +230,9 @@ CALCULUS = {
     "tensor_engine.calculus:_rank_cap": Plant(lambda: _rank_cap("auto"), lambda: _rank_cap("one"), raises=ValueError),
     "tensor_engine.calculus:_rank_terms": Plant(lambda: _rank_terms(_geometry(base_uses=None)),
                                                 lambda: _rank_terms(_geometry()), raises=DerivationError),
+    "tensor_engine.calculus:Kronecker.matched_memory": (
+        Plant(lambda: Kronecker(Fraction(1, 2), Fraction(1, 2)).matched_memory(),       # a root reused for 10 steps
+              lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory()),),
     "tensor_engine.calculus:falling_step_cap": Plant(lambda: falling_step_cap(0, 2, 0.5),
                                                      lambda: falling_step_cap(-1, 2, 0.5), raises=ValueError),
     "tensor_engine.calculus:full_rank_reading": guards(
@@ -227,9 +242,12 @@ CALCULUS = {
                                               lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
     "tensor_engine.calculus:group_transform": guards(
         group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
-    "tensor_engine.calculus:lag_count": Plant(lambda: lag_count.__wrapped__(Orthogonal(momentum=1 - 1e-9), 1.0),
-                                              lambda: lag_count.__wrapped__(Orthogonal(), 1.0),
-                                              raises=DerivationError),
+    "tensor_engine.lag_enclosure:_lags": guards(lag_enclosure._lags.__wrapped__, (Filter.ema(0.95),),
+                                                [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
+    "tensor_engine.lag_enclosure:_pieces": guards(_pieces, (1 << 12,), [(1,)], DerivationError),
+    "tensor_engine.lag_enclosure:_mean": guards(
+        lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)),
+        (0.5,), [(4.0,)], DerivationError),
     "tensor_engine.calculus:transform_named": Plant(lambda: transform_named("planted"), lambda: transform_named("sgd"),
                                                     raises=ValueError),
 }
@@ -330,6 +348,24 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _causal_key_count(explicit: bool):
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d")
+    q, k = (g.input(name, d) for name in ("q", "k"))
+    scores = g.contract(q, k, d, "scores", keys=Mono.of(width=1))
+    return softmax_pairs(g, scores, "causal", ONE if explicit else None, None)
+
+
+def _mix_query_count(mask: bool, explicit: bool):
+    from tests.test_soundness import keyed_mix_with_unresolved_queries
+
+    g, mixed = keyed_mix_with_unresolved_queries()
+    queries = g.seq if explicit else None
+    if mask:
+        return g.keymask(mixed, "masked", "window", count=2, queries=queries)
+    return pairs_of(g, mixed, None, queries, MASKED)
+
+
 def _stray():
     """A tensor of another graph over a dim no scores have."""
     g = Graph()
@@ -376,19 +412,20 @@ def _first_step_visibility(mask, queries=4):
 class _KeymaskedLinear(nn.Module):
     """A window keymask over q k^T, or (``on_features``) over a projection whose last axis is features."""
 
-    def __init__(self, width, length, on_features=False):
+    def __init__(self, width, length, on_features=False, count=2):
         super().__init__()
-        self.length, self.on_features = length, on_features
+        self.length, self.on_features, self.count = length, on_features, count
         self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
 
     def forward(self, x):
         if self.on_features:
             return keymask(self.q(x), "window", count=2)
-        return torch.softmax(keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=2), dim=-1) @ self.k(x)
+        return torch.softmax(keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=self.count),
+                             dim=-1) @ self.k(x)
 
 
-def _traced_keymask(on_features: bool):
-    return trace(lambda **config: _KeymaskedLinear(**config, on_features=on_features),
+def _traced_keymask(on_features: bool, count=2):
+    return trace(lambda **config: _KeymaskedLinear(**config, on_features=on_features, count=count),
                  lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
                  axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
 
@@ -411,9 +448,11 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:first_step_visibility": guards(
         _first_step_visibility, (Visibility("causal"),),
         ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
-    "tensor_engine.primitives.softmax:pairs_of": Plant(
-        lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
-        lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+    "tensor_engine.primitives.softmax:pairs_of": (
+        Plant(lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
+              lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+        Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.softmax:readable": Plant(lambda: readable("planted", torch.zeros(1, 2, 2)),
                                                        lambda: readable("causal", torch.zeros(1, 2, 2)),
                                                        raises=ValueError),
@@ -424,9 +463,11 @@ ATTENTION = {
         lambda: row_visibility(_attention()[2].producer, SimpleNamespace(notes={})), raises=ValueError),
     "tensor_engine.primitives.softmax:softmax": Plant(lambda: softmax(torch.zeros(1, 2, 2), "planted"),
                                                       lambda: softmax(torch.zeros(1, 2, 2), "none"), raises=ValueError),
-    "tensor_engine.primitives.softmax:softmax_pairs": Plant(
-        lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
-        lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+    "tensor_engine.primitives.softmax:softmax_pairs": (
+        Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
+              lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+        Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
                                                            raises=DerivationError),
@@ -441,9 +482,12 @@ ATTENTION = {
                           ({"mode": "window", "count": 2, "block": Graph().dim("planted")}, ValueError),
                           ({"mode": "blocks"}, ValueError), ({"mode": "window"}, ValueError),
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
-                           DerivationError))),
-    "tensor_engine.primitives.keymask:Keymask.trace": Plant(lambda: _traced_keymask(True),
-                                                            lambda: _traced_keymask(False), raises=FrontendError),
+                           DerivationError))) + (
+        Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
+    ),
+    "tensor_engine.primitives.keymask:Keymask.trace": (
+        Plant(lambda: _traced_keymask(True), lambda: _traced_keymask(False), raises=FrontendError),
+        Plant(lambda: _traced_keymask(False, 1.5), lambda: _traced_keymask(False), raises=FrontendError)),
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
                                                       lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
                                                       raises=ValueError),
@@ -602,7 +646,8 @@ ACTIVATION_PLANTS = {
         Plant(lambda f=f: replace(ACTIVATIONS["tanh"], **f), lambda: replace(ACTIVATIONS["tanh"], lipschitz=2.0),
               raises=raises)
         for f, raises in (({"scale": "planted"}, ValueError), ({"lipschitz": None}, ValueError),
-                          ({"positive_floor": "always"}, ValueError), ({"torch": _uncertified_cap}, TypeError))),
+                          ({"positive_floor": "always"}, ValueError), ({"program": None}, ValueError),
+                          ({"torch": _uncertified_cap}, TypeError))),
     "tensor_engine.activations:Float32Contraction.__post_init__": tuple(
         Plant(lambda g=g: Float32Contraction(g), lambda: Float32Contraction(0.5), raises=ValueError)
         for g in (2.0, 1e-20)),
@@ -647,7 +692,16 @@ def _first_call(primitive, name: str, run, rule_hook: str | None = None):
 
 @cache
 def _hyper_step():
-    return _first_call(HyperResidual, "first_step", lambda: _predict("hyper_1", "adam"))
+    """`conformance_graph`'s hyper_residual with four equal-extent inputs: the engine's run refuses at its Sinkhorn
+    before reaching it."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.step_constants import Stat, StepContext
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    sizes = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: int(np.prod([sizes[d.name] for d in dims])),
+                          factor=lambda op: 1.0)
+    xs = [Stat(1.0, rho=1.0, along=Along(1.0)) for _ in op.inputs]
+    return HyperResidual(), op, xs, None, StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
 
 
 def _hyper_first_step(underived: bool):

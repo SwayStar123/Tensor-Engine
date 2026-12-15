@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_col20
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def J_col2 : Channel2 := ⟨
   ⟨ (.split false (.split true (.split false .chunk (.split true (.split false (.split true (.split false (.split true

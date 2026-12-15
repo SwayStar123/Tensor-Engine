@@ -14,11 +14,11 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
+from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE, EPS_DAMPED_ONSET,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
                                        GradientScale, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
-from tensor_engine.crossover import FLOORED_DIVISOR
+from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
@@ -45,10 +45,13 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the Adam-sized derivation's statements then the decay's (Adam derives every decay)."""
+    """The export lists exactly the Adam-sized derivation's statements, its parameters' (an eps-damped onset is one
+    parameter's), then the decay's (Adam derives every decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    sized = eps_sized_for(derivation, ADAM).stated
-    assert loaded.derivation_rests_on == (*sized, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
+    sized = eps_sized_for(derivation, ADAM)
+    per_param = (s for found in sized.param_stated.values() for s in found)
+    assert loaded.derivation_rests_on == tuple(dict.fromkeys(
+        (*sized.stated, *per_param, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)))
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])
@@ -164,6 +167,14 @@ def test_crossovers_reach_the_export_and_load_back():
     assert split["crossover"] == pytest.approx(50 / 64)
     assert [a["name"] for a in split["under"]] == ["canonical built part"]
     assert load_rules(data).crossovers == derivation.crossovers
+
+
+def test_derivation_conventions_reach_the_export_and_load_back_as_conventions():
+    derivation, _ = _head_crossover_case()
+    loaded = load_rules(_head_crossover_export()).derivation_conventions
+    assert [(s.name, s.statement, s.convention) for s in loaded] == [
+        (DIAGNOSTIC_CROSSOVER_CONSTANT.name, DIAGNOSTIC_CROSSOVER_CONSTANT.statement, True)]
+    assert [s.name for s in derivation.conventions] == [s.name for s in loaded]
 
 
 def test_derivation_diagnostics_reach_the_export():
@@ -436,6 +447,23 @@ def test_undetermined_skew_coefficients_survive_public_export():
                      {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99), stock=True)
 
 
+def test_an_unasserted_duration_keeps_its_matched_horizon_through_export():
+    training = TrainingScale.noise_dominated(duration_exponent=None)
+    derivation = derive_for(mlp(biases=False), ADAM)
+    rules = parameterize(derivation, ADAM, training=training)
+    rule = rules["W_h1"]
+    assert isinstance(rule.lr, Undetermined) and rule.lr.matched_horizon is not None
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    entry = data["parameters"]["W_h1"]["entries"]["lr"]
+    assert entry["matched_horizon"] == str(rule.lr.matched_horizon)
+    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].lr == rule.lr
+    for bad in (-0.5, "half", ""):
+        entry["matched_horizon"] = bad
+        with pytest.raises(ValueError, match=r"W_h1\.lr.*rational"):
+            load_rules(data)
+
+
 @pytest.mark.parametrize("optimizer,training,reason", [
     (ADAM, TrainingScale(epsilon_response="undetermined"),
      "J/sqrt(Gamma) response ratio is not fixed"),
@@ -480,7 +508,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 36     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 37     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -488,6 +516,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     assert loaded.base_sizes == traced.bases
     _check_rests_on(loaded, derivation, rules)
     assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
+    assert EPS_DAMPED_ONSET in loaded.derivation_rests_on       # an undeclared loss law's seed is not attained
 
 
 def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
@@ -554,7 +583,8 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
     assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
-                                "special_cases": [], "references": [], "check": "",
+                                "special_cases": [], "references": [], "check": "", "at": [], "reasons": [],
+                                "family": None, "convention": False,
                                 "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
                                                                                "targets": (0.25, 0.75)}}}
     for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), checked, decided, DECAY_EQUILIBRIUM):
@@ -760,10 +790,10 @@ def test_existing_propagation_share_is_also_flipped():
 
 
 def test_a_derivation_note_does_not_block_provenance():
-    """An eps crossover (here `attn_norm`'s fixed eps along seq, over values of their own tokens) is no failure of an
-    ablation: none is blocked by it, and the coefficients keep their dependencies."""
+    """An eps crossover (here `attn_norm`'s fixed eps along seq, over values of dense features of their own) is no
+    failure of an ablation: none is blocked by it, and the coefficients keep their dependencies."""
     from tensor_engine.model_zoo.models import attention_block
-    d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
+    d = derive_for(attention_block(output="norm", unit=True, own_values=True, value_encoding="dense"), ADAM)
     assert d.eps_crossovers()
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
                         include_provenance=True)
@@ -776,7 +806,8 @@ def test_depth_read_structure_override_provenance():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stack = graph.depth_stack(graph.input("x", width), "stack", depth=Mono.of(depth=1))
-    graph.loss(graph.depth_read(stack, "read"), CROSS_ENTROPY)
+    # a second source: over the start alone the read's weight is 1 and its query has no gradient (`DepthRead.flat_at`)
+    graph.loss(graph.depth_read(stack, "read", partial=graph.input("partial", width)), CROSS_ENTROPY)
     assumptions = Assumptions(update_alignment=Structure.INDEPENDENT,
                               structures=(("read", Structure.ALIGNED),))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))

@@ -40,7 +40,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
 from tests.cached import cache, copied
-from tests.plants.engine import routed_group
+from tests.plants.engine import read_mean_zero, routed_group
 from tests.test_conformance import MLP_SIZES
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import Family, Sizing, converged, limit_vs_finite, series_at, visible_rms
@@ -178,14 +178,14 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     engine = derive_for(g, SGD, at)
     expected = float(engine.grad["E"].get("width"))
     if separated is None:
-        assert "coherent copies at x_c" in {s.name for s in engine.stated}
+        assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in engine.stated}
         with pytest.raises(CoherentCopySum):
             derive_for(g, SGD, replace(at, init_coherent=()))
     else:
         other = derive_for(g, SGD, replace(at, init_coherent=(
             (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
         assert abs(expected - float(other.grad["E"].get("width"))) == 0.5
-        assert "coherent copies at x_c" in {s.name for s in other.stated}
+        assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in other.stated}
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
     rules = parameterize(engine, SGD)
     assert GraphModel(g, None, rules, shape).coherent_copies == GraphModel(g, engine, rules, shape).coherent_copies
@@ -250,7 +250,7 @@ def test_a_readout_mixed_with_a_separating_weights_other_use_is_read_coherent():
     g.loss(g.act(g.add(*reads, "y"), "tanh"))
     d = derive_for(g, SGD)
     assert "E_c" in {t.name for t, _ in d.assumptions.init_coherent}
-    assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at E_c"]
+    assert any(s.name == "coherent copies" and s.at == ("E_c",) and "an upper bound" in s.statement for s in d.stated)
     with pytest.raises(DerivationError, match="E_c: its copies' gradients are neither identical nor of mean zero"):
         derive_for(g, SGD, Assumptions(init_coherent=()))
 
@@ -274,7 +274,7 @@ def test_copies_apart_only_by_data_are_mean_zero_only_through_a_readout_executed
     -0.01 with a Gaussian target)."""
     g, at = _data_separated(readout), Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
-    assert ("coherent copies at x_c" in {s.name for s in d.stated}) is not readout
+    assert (("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.stated}) is not readout
     assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is readout
     expected = float(d.grad["E"].get("width"))
     assert expected == (0 if readout else 1)
@@ -308,7 +308,7 @@ def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopp
     (`solve.unattained_gradients`)."""
     g, at = _gated_copies(stopped), Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
-    assert ("coherent copies at x_c" in {s.name for s in d.param_stated["E"]}) is not stopped
+    assert (("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.param_stated["E"]}) is not stopped
     assert ("E" in d.unattained_grads[0]) is not stopped
     expected, growth = float(d.grad["E"].get("width")), _executed_growth(g, at)
     _at_slope(growth, expected)
@@ -387,8 +387,8 @@ def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_t
     g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
     assert provenance.copy_sum_readers(g, "x_c") == {"F"}
     d = derive_for(g, SGD)
-    assert "coherent copies at x_c" in {s.name for s in d.param_stated["F"]}
-    assert "coherent copies at x_c" not in {s.name for s in d.param_stated.get("E", ())}
+    assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.param_stated["F"]}
+    assert ("coherent copies", ("x_c",)) not in {(s.name, s.at) for s in d.param_stated.get("E", ())}
 
 
 def test_copies_partly_separated_read_coherent_as_a_bound():
@@ -402,7 +402,7 @@ def test_copies_partly_separated_read_coherent_as_a_bound():
     d = derive_for(g, SGD)
     assert "x_c" in {t.name for t, _ in d.assumptions.init_coherent}
     assert UNCORRELATED_COPY_GRADIENTS not in d.param_stated["E"]
-    assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at x_c"]
+    assert any(s.name == "coherent copies" and s.at == ("x_c",) and "an upper bound" in s.statement for s in d.stated)
 
 
 def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_executed():
@@ -416,7 +416,7 @@ def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_e
     rules = parameterize(control, SGD)
     graph = _identical_copies(separated="direct")
     d = derive_for(graph, SGD, Assumptions(gradient_scale="init"))
-    assert "coherent copies at x_c" in {s.name for s in d.stated} and d.grad["E"] == Mono.of(width=1)
+    assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.stated} and d.grad["E"] == Mono.of(width=1)
     _coherent(_executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False,
                                ratios=(4, 16, 64)), (4, 16, 64))
 
@@ -469,11 +469,13 @@ def _sink(growing: bool) -> Graph:
 
 
 def _depth_read(features: bool, depth: bool) -> Graph:
-    """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not)."""
+    """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not) and
+    a partial: over the stack's start alone its weight is 1 and w has no gradient (`DepthRead.flat_at`)."""
     g = Graph()
-    x = g.input("x", g.dim("d", width=1) if features else g.dim("d"), encoding="dense")
-    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1) if depth else Mono())
-    g.loss(g.linear(g.depth_read(stack, "read", query="w"), g.dim("out"), "W_out"))
+    d = g.dim("d", width=1) if features else g.dim("d")
+    stack = g.depth_stack(g.input("x", d, encoding="dense"), "stack", depth=Mono.of(depth=1) if depth else Mono())
+    read = g.depth_read(stack, "read", query="w", partial=g.input("partial", d, encoding="dense"))
+    g.loss(g.linear(read, g.dim("out"), "W_out"))
     return g
 
 
@@ -699,7 +701,6 @@ def _exponents(case, optimizer, steps):
 
 
 # base lrs (O(1) constants): SGD's 0.8 is 0.1 on the 8-position summed loss, as the mean loss's step
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer, lr", [(ADAM, 0.1), (SGD, 0.8)], ids=["adam", "sgd"])
 @pytest.mark.parametrize("case, steps", [("copy_sum", 0), ("copy_sum_frozen", 0), ("copy_sum", 2),
                                          ("copy_sum_frozen", 2)])
@@ -1311,18 +1312,70 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
     assert grads and validate.off(grads, MLP_SIZES) == []
 
 
-def test_a_repeat_carries_the_members_to_their_readout():
+@pytest.mark.parametrize("summed", [False, True], ids=["read-out", "summed"])
+def test_a_repeat_carries_the_members_to_their_readout(summed):
     """A repeat of the members' axis (repeat_interleave, as GQA's or GDN's shared q / k heads) copies each member's
     entries apart, summing none (`Primitive.repeats`): the members' copies reach the readout's rows odd in each one's
-    slice past an even map (abs), so their sum stays CLT; read as summed at the repeat, they would be a bound."""
+    slice past an even map (abs), so their sum stays CLT; read as summed at the repeat, they would be a bound. Planted
+    (``summed``): the repeated axis summed before the readout, the copies meet behind the even map there: a bound."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8, width=1)
-    members, h, k = g.dim("G", base_size=4, width=1), g.dim("h", base_size=8), g.dim("classes", base_size=8)
+    members, h, k = g.dim("G", base_size=4, width=1), g.dim("h", base_size=8, width=1), g.dim("classes", base_size=8)
     y = g.act(g.grouped(g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E"), members, (h,), "W_g"), "abs", "a")
-    y = g.expand(y, (g.dim("G2", base_size=8, width=1), h), "repeat", new=())
-    g.loss(g.linear(g.reshape(y, (g.dim("merged", width=1),), "merge"), (k,), "W_out"), CROSS_ENTROPY)
+    repeated = g.dim("G2", base_size=8, width=1)
+    y = g.expand(y, (repeated, h), "repeat", new=())
+    if summed:
+        y.layout = ("batch", ONE, repeated, h)
+        y = g.feature_reduce(y, repeated, (g.dim("one", base_size=1), h), "sum", "sum", (2,), True)
+    else:
+        y = g.reshape(y, (g.dim("merged", width=2),), "merge")
+    g.loss(g.linear(y, (k,), "W_out"), CROSS_ENTROPY)
     (c,) = [c for c in provenance.copy_sums(g) if c.members]
-    assert _reading(c) == "mean-zero"
+    assert _reading(c) == ("bound" if summed else "mean-zero")
+    assert not summed or "not odd on every path" in c.bound
+
+
+@pytest.mark.parametrize("tied", [(), ("W_gate",), ("W_up",)], ids=["untied", "tied-gate", "tied-up"])
+def test_a_later_layers_draws_separate_a_broadcast_gates_copies_only_untied(tied):
+    """x + g(x) f(x), the gate one scalar per position expanded over d: its copies reach the next layer's W_up and
+    W_gate through the stream, odd in their column slices there, a fresh draw (`separated`'s ``fresh``), so the sum is
+    mean zero. Planted: one of them depth-tied, the same draw as the layer's own, it moves the copies' value: a bound."""
+    g = M.gated_residual(broadcast=True)
+    if tied:
+        g.tie_depth(*tied)
+    (c,) = provenance.copy_sums(g)
+    assert c.site == "gate_d" and _reading(c) == ("bound" if tied else "mean-zero")
+
+
+def _heads_group(fn: str) -> Graph:
+    """tok -> E -> G members growing in heads at the fixed fan-in d -> ``fn`` -> summed -> a readout over h."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8)
+    members, h, k = g.dim("G", base_size=4, heads=1), g.dim("h", base_size=8, width=1), g.dim("classes", base_size=8)
+    y = g.act(g.grouped(g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E"), members, (h,), "W_g"), fn, "a")
+    y.layout = ("batch", ONE, members, h)
+    g.loss(g.linear(g.feature_reduce(y, members, (g.dim("one", base_size=1), h), "sum", "sum", (2,), True), (k,),
+                    "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("fn, planted", [("tanh", False), ("abs", True)], ids=["odd", "planted-even"])
+def test_a_member_sum_growing_at_a_fixed_fan_in_keeps_its_clt_size_executed(fn, planted, monkeypatch):
+    """`UNCORRELATED_COPY_GRADIENTS`' count condition along heads at a fixed fan-in: the members' coherent Stein terms
+    are each set by their share of the O(1) logits, so the mean-zero (tanh) sum stays CLT-sized: E's init gradient
+    conforms. Read linearly, the logits are additive over the W_c, so the condition holds; the plant is an under-read
+    the check must catch: past abs (a common mean, a bound) the members read mean zero (`read_mean_zero`), and the
+    conformance fires."""
+    graph = _heads_group(fn)
+    if planted:
+        read_mean_zero(monkeypatch, lambda graph, c: c.members)
+    (c,) = provenance.copy_sums(graph)
+    assert c.members and _reading(c) == "mean-zero"
+    base = {"vocab": 16, "d": 8, "G": 4, "h": 8, "classes": 8, "one": 1}
+    checks = validate.conformance(graph, SGD, "heads", ratios=(1, 4, 16, 64), base=base, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
+    assert grads and bool(validate.off(grads, MLP_SIZES)) is planted
 
 
 @pytest.mark.parametrize("routed", [True, False])
@@ -1393,17 +1446,18 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
 
 @pytest.mark.parametrize("case", ["span", "members", "incomparable"])
 def test_the_copy_sums_do_not_read_what_their_refresh_writes(case):
-    """`refresh_use_attrs` writes P_eff and ``coherent_members`` after `_derive`'s copy sums and absorption are
-    memoized (no `provenance.refreshing` scope): both are the same before and after it."""
+    """`refresh_use_attrs` writes P_eff and ``coherent_members`` after `_derive`'s copy sums, absorption and base values
+    are memoized (no `provenance.refreshing` scope): all are the same before and after it."""
     from tensor_engine import absorption
-    from tensor_engine.primitives.base import REFRESHED, refresh_use_attrs
+    from tensor_engine.primitives.base import REFRESHED, declared_base, premised_base, refresh_use_attrs
     from tests.plants.engine import _incomparable_span
     g = {"span": lambda: _span_prefix(True), "members": lambda: _grouped_members("abs", False),
          "incomparable": _incomparable_span}[case]()
 
     def memos():
         with provenance.memoized({}):
-            return provenance.copy_sums(g), absorption.contributions(g)
+            return (provenance.copy_sums(g), absorption.contributions(g),
+                    tuple((declared_base(t, g), premised_base(t, g), declared_base(t)) for t in g.tensors.values()))
     before = memos()
     refresh_use_attrs(g)
     assert any(set(op.attrs) & {*REFRESHED, "builder_positions"} for op in g.ops)     # it wrote something

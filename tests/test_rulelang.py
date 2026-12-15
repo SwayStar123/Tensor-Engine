@@ -74,12 +74,15 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
 
 
 
-def test_docs_state_the_single_source_count():
-    root = TARGET.parents[3]
+def single_source_count() -> str:
+    """The pattern of the docs' "N of M" count of primitives whose rules are rule-language data."""
     ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
-    count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-    for path in (root / "README.md", root / "docs/formalization.md"):
-        assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
+    return rf"{ported} of (?:the )?{len(PRIMITIVES)}"
+
+
+def test_readme_states_the_single_source_count():
+    readme = TARGET.parents[3] / "README.md"
+    assert re.search(single_source_count(), readme.read_text(encoding="utf-8")), "stale single-source count in README"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------
 
@@ -374,7 +377,7 @@ def test_a_requirement_compares_with_its_bound_in_python_and_lean():
 
 def test_the_lean_channels_are_the_ones_the_protocol_documents():
     """Every change channel (`rules.Channel`) is documented in the protocol, and the hand-written model names no other."""
-    protocol = TARGET.with_name("Protocol.lean").read_text(encoding="utf-8")
+    protocol = TARGET.with_name("Query.lean").read_text(encoding="utf-8")
     documented = set(re.findall(r"`([a-z_]+)`", re.search(r"Context keys: channel \(([^)]*)\)", protocol).group(1)))
     assert documented == {c.value for c in rules.Channel}
     sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
@@ -547,7 +550,7 @@ def test_a_failing_rule_names_its_inputs_and_expressions():
 
 
 class _DeviationCtx(_Ctx):
-    deviation_axis = "n"
+    deviation_axis, tied = "n", False
 
     def __init__(self, seen):
         super().__init__()
@@ -604,7 +607,7 @@ def test_fixed_sums_read_the_producer_of_each_input(eps, fixed):
 
 
 def test_only_the_copies_the_protocol_carries_are_generated_for_lean():
-    """Lean reads each input's copy deviation and fixed sums along attrs[copy_axis] (`Rules/Protocol.lean`): another
+    """Lean reads each input's copy deviation and fixed sums along attrs[copy_axis] (`Rules/Query.lean`): another
     attribute fails at generation, not in a rule the model silently misreads."""
     assert expr(Deviation(1, "copy_axis", NOTHING)) == "(.deviation 1 \"copy_axis\" .none)"
     assert cond(DeviatingAlong("copy_axis")) == '(.deviatingAlong "copy_axis")'

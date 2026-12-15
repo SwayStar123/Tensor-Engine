@@ -30,8 +30,8 @@ SINKHORN_STACK_SUP = Claim(
              "its \"only if\"); no rule reads it"),
     statement=("Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the "
                "sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, "
-               "q = n/(n+eps), and, writes bounded by W, |X_l| <= q^l |X_0| + W (n+eps)/eps (gpt-6-pro p21 "
-               "Lemma 2). So the stream collapses once eps L / n -> infinity and W n / eps -> 0 (any depth-scaled "
+               "q = n/(n+eps), and, writes bounded by W, |X_l| <= q^l |X_0| + W (n+eps)/eps. So "
+               "the stream collapses once eps L / n -> infinity and W n / eps -> 0 (any depth-scaled "
                "write at fixed eps, not if eps shrinks with depth); the factor is large: (n+eps)/eps ~ 4.0e6 at the "
                "default eps = 1e-6 with n = 4 streams (mHC), and the bound halves a write-free stream in "
                "ln 2 / ln(1+eps/n) ~ 2.8e6 blocks; executed column sums measure 1 - eps (|Z| <= 1, float64), not "

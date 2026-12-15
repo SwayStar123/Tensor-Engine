@@ -2,7 +2,6 @@
    Gaussian MLP, where the propagated term J V Jᵀ of the covariance recursion is nonzero; and the same MLP
    on two duplicated inputs, where the kernel is singular and the Hessian-slope theorems apply. -/
 import TensorEngine.Proofs.CLT.LayeredGram
-import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 

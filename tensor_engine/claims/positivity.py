@@ -23,9 +23,10 @@ from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_D
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
                            ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
-                           NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT,
-                           Stated, VALUES_GRADIENT_INDEPENDENCE)
+                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
+                           SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, Stated,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -694,6 +695,15 @@ SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_deriva
                            SPREAD_MEMBERS_DERIVATIVE}
 
 
+# a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
+SCATTER_KEY = ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g')
+
+
+def _repeated_entries(op, init) -> bool:
+    from ..primitives.reshape import repeats_entries  # Import cycle: primitives -> rules -> claims -> positivity.
+    return repeats_entries(op)
+
+
 def _keeps_input_scale(op, init) -> bool:
     from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
     return keeps_input_scale(op, init.assumptions)
@@ -713,6 +723,7 @@ STRUCTURAL = {
     **{key: {"spread members stated": _spread_members, "several members": _several_members}
        for key in SPREAD_FEATURE_READINGS},
     ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {"visible scores kept": _keeps_input_scale},
+    SCATTER_KEY: {"repeated entries": _repeated_entries},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -735,7 +746,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
-                                   "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
+                                   "Positivity.correlated_lower", "Positivity.dominance_lower",
                                    "Positivity.dominance_lower_vec", "L2.sq_integral_le",
                                    "Positivity.gaussian_layer_moments", "Positivity.glu_inner",
                                    "normalized_residual_forward_lower_flip",
@@ -804,6 +815,14 @@ SCORE_SCALE_READINGS = {
     ('attend', 'forward', 'attention_score_scale_moment', 0, 'x0+x1'): ATTAINED_SCORE_SCALE,
     ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
 }
+# a linear's own sign update dW x on the input its gradient was built on (G = c x + R): the claim's identity
+# E y^2 = n^2 mu^2 + n (1 - mu^2) is exact under the stated coherence, so both terms are attained. A lower replay of the
+# layer's change keeps this term alone (`Cert.replay`: the grown part's roles have no row), the change at least it
+# where its terms are not anticorrelated
+SIGN_OWN_UPDATE_READINGS = {
+    ('linear', 'delta', 'sign_update_coherence', term, 'factor+gain+mu+x0'):
+        (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONCANCELLING_CHANGE_TERMS)
+    for term in (0, 1)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
 # the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
@@ -984,6 +1003,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the mean terms and their common part's size: attained under the alignment reading the rule states (`Under`,
     # `Claim.regime`)
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in ALIGNED_MEAN_READINGS.items()},
+    **{key: f'conditional: {key[2]} given {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}' for key in SIGN_OWN_UPDATE_READINGS},
     # ----- dropout -----
     # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
     # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
@@ -1104,6 +1124,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
         Typed(ATTAINED_ACCUMULATED_UPDATE, LINEAR_GROWN + GROWN_STEPS),
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
+    # coherent over some summed dims, CLT over the growing rest
+    **{('linear', 'forward', source, index, 'factor+gain+sigma+x0'):
+       'upper_only: the coherent slice means it sums over the CLT dims are not shown pairwise non-negatively correlated'
+       for source, index in (('linear_init_coherent', 0), ('equicorrelated_sum', 0), ('equicorrelated_sum', 1))},
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
     # a lookup's fan-in of one (linear_lookup: a one-hot x = e_J through W, W + dW and a rank-one dW, exactly); a
     # one-hot graph input has no change and no gradient consumer, so the lookup covers no term reading one
@@ -1169,14 +1193,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: grown part acting on the input's change: its coherent part rests on the P_eff "
          'assumption; '
          + GROWN_STEPS),
-    ('linear', 'delta', 'sign_update_coherence', 0, 'factor+gain+mu+x0'):
-        ("upper_only: own update dW x (the step acting on the layer's input): its coherent part rests on "
-         'the P_eff assumption; '
-         + OWN_STEP),
     ('linear', 'delta', 'sign_update_coherence', 1, 'dx0+factor+gain+grown'):
         Typed(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, "grown part acting on the input's change: " + GROWN_STEPS),
-    ('linear', 'delta', 'sign_update_coherence', 1, 'factor+gain+mu+x0'):
-        Typed(ATTAINED_STEP_ACTION, "own update dW x (the step acting on the layer's input): " + OWN_STEP),
     ('linear', 'delta', 'propagation_split', 0, 'dx0+factor+gain+sigma'):
         ('upper_only: W_random @ (the part of dx built through W^T) is attained (the mean term of transpose_reuse_action) '
          'only for a built part dx = W^T dy; for other built parts it is an operator-norm upper bound'),
@@ -1296,7 +1314,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
     ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact: given representative selection',
     ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact: given representative selection',
-    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact: given repeated selection',
+    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact',      # its premise: READINGS[SCATTER_KEY]
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
@@ -1507,7 +1525,8 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
        if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
-    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS}.items()}
+    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS,
+    SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
 assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
     key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
     'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'

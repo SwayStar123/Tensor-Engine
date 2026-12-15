@@ -3,12 +3,10 @@
    claim has an exponent reading) per claim. The probability is in `Proofs/Dropout/*.lean`: the centred mask and
    the factorisation of `E[g(masks) h(data)]` through independence (`Basic`), the product of two independent
    masks and the fresh-pair identities (`Pair`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Dropout
 import TensorEngine.Proofs.Dropout.Pair
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -82,54 +80,42 @@ theorem dropout_noise_scaling_holds : dropout_noise_scaling := by
 /-! ### dropout_noise_sum -/
 
 theorem dropout_noise_sum_identity_holds : dropout_noise_sum_identity := by
-  intro Ω _ _ n q m w x hq hq1 hm hw hx hwx h01 hmq hpair hind
-  have hZ : Measurable (fun ω j => (w j ω, x j ω)) :=
-    Measurable.of_eval fun j => (hw j).prodMk (hx j)
-  set u : Fin n → Ω → ℝ := fun i ω => w i ω * x i ω with hu
-  have hui : ∀ i j, Integrable (fun ω => u i ω * u j ω) (volume : Measure Ω) :=
-    fun i j => (hwx i).integrable_mul (hwx j)
-  have hint : ∀ i j, Integrable (fun ω => (m i ω / q - 1) * (m j ω / q - 1) * (u i ω * u j ω))
-      (volume : Measure Ω) := by
-    intro i j
-    refine DropoutProofs.bdd_mul_integrable (by have := hm i; have := hm j; fun_prop)
-      ((1 / q + 1) * (1 / q + 1)) (fun ω => ?_) (hui i j)
-    rw [abs_mul]
-    exact mul_le_mul (DropoutProofs.centred_bound hq (h01 i) ω)
-      (DropoutProofs.centred_bound hq (h01 j) ω) (abs_nonneg _) (by positivity)
-  have hexp : ∀ ω, (∑ i, w i ω * (m i ω * x i ω / q - x i ω)) ^ 2
-      = ∑ i, ∑ j, (m i ω / q - 1) * (m j ω / q - 1) * (u i ω * u j ω) := by
-    intro ω
-    rw [sq, Finset.sum_mul_sum]
-    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
-    simp only [hu]
-    ring
-  have hterm : ∀ i j, ∫ ω, (m i ω / q - 1) * (m j ω / q - 1) * (u i ω * u j ω)
-      = if i = j then (1 - q) / q * ∫ ω, (w i ω * x i ω) ^ 2 else 0 := by
-    intro i j
-    by_cases hij : i = j
-    · subst hij
-      have := DropoutProofs.mix_sq hq hm hZ h01 hmq hind i
-        (h := fun v => ((v i).1 * (v i).2) ^ 2) (by fun_prop)
-      rw [if_pos rfl]
-      refine Eq.trans (integral_congr_ae (Filter.Eventually.of_forall fun ω => ?_)) this
-      beta_reduce
-      simp only [hu]
-      ring
-    · rw [if_neg hij]
-      have := DropoutProofs.mix_cross hq hm hZ h01 hmq hpair hind hij
-        (h := fun v => ((v i).1 * (v i).2) * ((v j).1 * (v j).2)) (by fun_prop)
-      refine Eq.trans (integral_congr_ae (Filter.Eventually.of_forall fun ω => ?_)) this
-      beta_reduce
-      simp only [hu]
-  calc ∫ ω, (∑ i, w i ω * (m i ω * x i ω / q - x i ω)) ^ 2
-      = ∫ ω, ∑ i, ∑ j, (m i ω / q - 1) * (m j ω / q - 1) * (u i ω * u j ω) :=
-        integral_congr_ae (Filter.Eventually.of_forall hexp)
-    _ = ∑ i, ∑ j, ∫ ω, (m i ω / q - 1) * (m j ω / q - 1) * (u i ω * u j ω) := by
-        rw [integral_finsetSum _ (fun i _ => integrable_finsetSum _ (fun j _ => hint i j))]
-        exact Finset.sum_congr rfl fun i _ => integral_finsetSum _ (fun j _ => hint i j)
-    _ = (1 - q) / q * ∑ i, ∫ ω, (w i ω * x i ω) ^ 2 := by
-        simp only [hterm, Finset.sum_ite_eq, Finset.mem_univ, if_true]
-        rw [Finset.mul_sum]
+  intro Ω _ _ n q m w x hq hq1 hmm hwm hxm hL2 hbool hmean hpair hind
+  have hνL : ∀ i, MemLp (fun ω => m i ω / q - 1) 2 := fun i => DropoutProofs.centred_memLp hq (hmm i) (hbool i)
+  have hν0 : ∀ i, ∫ ω, (m i ω / q - 1) = 0 := fun i => DropoutProofs.centred_integral hq (hmm i) (hbool i) (hmean i)
+  have hν2 : ∀ i, ∫ ω, (m i ω / q - 1) ^ 2 = (1 - q) / q :=
+    fun i => DropoutProofs.centred_sq_integral hq (hmm i) (hbool i) (hmean i)
+  have hνind : IndepFun (fun ω i => m i ω / q - 1) (fun ω i => w i ω * x i ω) :=
+    hind.comp (φ := fun v : Fin n → ℝ => fun i => v i / q - 1)
+      (ψ := fun p : Fin n → ℝ × ℝ => fun i => (p i).1 * (p i).2)
+      (measurable_pi_iff.2 fun i => by fun_prop) (measurable_pi_iff.2 fun i => by fun_prop)
+  have hE := fun i j => Gram.entry_vec_indep (fun i ω => m i ω / q - 1) (fun i ω => w i ω * x i ω)
+    hνind hνL hL2 i j
+  have e : ∀ ω, ∑ i, w i ω * (m i ω * x i ω / q - x i ω)
+      = ∑ i, 1 * ((m i ω / q - 1) * (w i ω * x i ω)) := fun ω =>
+    Finset.sum_congr rfl fun i _ => by ring
+  simp_rw [e]
+  have hdiag : ∀ i, ∫ ω, ((m i ω / q - 1) * (w i ω * x i ω)) ^ 2
+      = (1 - q) / q * ∫ ω, (w i ω * x i ω) ^ 2 := fun i => by
+    have h := hE i i
+    have e1 : ∀ ω, ((m i ω / q - 1) * (w i ω * x i ω)) ^ 2
+        = ((m i ω / q - 1) * (w i ω * x i ω)) * ((m i ω / q - 1) * (w i ω * x i ω)) := fun ω => sq _
+    have e2 : ∀ ω, (m i ω / q - 1) * (m i ω / q - 1) = (m i ω / q - 1) ^ 2 := fun ω => (sq _).symm
+    have e3 : ∀ ω, (w i ω * x i ω) * (w i ω * x i ω) = (w i ω * x i ω) ^ 2 := fun ω => (sq _).symm
+    simp_rw [e1]
+    rw [h]
+    simp_rw [e2, e3]
+    rw [hν2 i]
+  have hO : ∀ i j, i ≠ j → ∫ ω, (m i ω / q - 1) * (m j ω / q - 1) = 0 := fun i j hij => by
+    have hp : IndepFun (fun ω => m i ω / q - 1) (fun ω => m j ω / q - 1) :=
+      (hpair i j hij).comp (φ := fun t : ℝ => t / q - 1) (ψ := fun t : ℝ => t / q - 1)
+        (by fun_prop) (by fun_prop)
+    rw [Gram.entry_indep hp (hνL i).aestronglyMeasurable (hνL j).aestronglyMeasurable, hν0 i, zero_mul]
+  rw [Gram.expand_orth (fun i ω => (m i ω / q - 1) * (w i ω * x i ω)) (fun _ => 1)
+    (Gram.pairInt_vec_indep (fun i ω => m i ω / q - 1) (fun i ω => w i ω * x i ω) hνind hνL hL2)
+    (fun i j hij => by rw [hE i j, hO i j hij, zero_mul])]
+  simp_rw [hdiag]
+  simp [Finset.mul_sum]
 
 theorem dropout_noise_sum_scaling_holds : dropout_noise_sum_scaling := by
   intro N k a ξ ρ hN

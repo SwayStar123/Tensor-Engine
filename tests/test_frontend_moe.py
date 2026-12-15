@@ -17,6 +17,7 @@ from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _Recorder, _check_graph, _record, _symbolic_trace, node_block, trace
+from tensor_engine.fx_ops import Recorded
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
@@ -186,7 +187,7 @@ def test_the_route_rewrite_keeps_its_nodes_in_their_block():
     depths; P420 vitmoe's conformance located a grouped member at another block's node)."""
     x = TOKENS(None)
     gm = _symbolic_trace(_Stacked(), x)
-    canonical_routes(gm, _record(gm, x))
+    canonical_routes(gm, Recorded(_record(gm, x)))
     rewritten = [n for n in gm.graph.nodes if n.target in (route, grouped_linear)]
     assert all(node_block(n, {"blocks": frozenset()}) == ("blocks", "0") for n in rewritten) and rewritten
 
@@ -345,14 +346,30 @@ class _Routed(_MoE):
         return self.bias
 
 
+def _structure(graph):
+    """Each tensor's structural key: its op's kind, parameter, activation and slice, and its inputs' keys (the graph's
+    own inputs by name). Unique per tensor, so two writings' tensors match one to one."""
+    keys = {}
+    for op in graph.ops:
+        key = (op.kind, op.param and op.param.name, op.attrs.get("fn"), repr(op.attrs.get("select")),
+               tuple(keys.get(x.name, x.name) for x in op.inputs))
+        keys[op.output.name] = key
+    assert len(set(keys.values())) == len(keys)
+    return keys
+
+
 def _derived(traced):
-    """The traced graph's ops (kind, parameter; a route's attributes; in any order), its Adam rules and stated
-    assumptions."""
+    """The traced graph's ops (kind, parameter; a route's attributes; in any order), its Adam rules, its stated
+    assumptions by family, and its premises per member (family, structural keys of the tensors it is stated at):
+    per-op premises name the trace's auto-numbered tensors (098d340925)."""
     d = derive_for(traced.graph, ADAM)
     ops = sorted((op.kind, op.param and op.param.name, op.kind == "route" and tuple(
         op.attrs[k] for k in ("normalize", "eps", "selection_bias", "base_scale", "top"))) for op in traced.graph.ops)
     rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(d, ADAM).items()}
-    return ops, rules, {s.name for s in d.stated}
+    keys = _structure(traced.graph)
+    members = {(s.family or s.name, tuple(sorted(repr(keys.get(t, t)) for t in s.at)) if s.family else ())
+               for s in d.stated}
+    return ops, rules, {s.family or s.name for s in d.stated}, members
 
 
 @pytest.mark.parametrize("dispatch", ["batched", "scattered"])

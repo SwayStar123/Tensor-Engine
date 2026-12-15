@@ -17,7 +17,7 @@ from ..errors import DerivationError
 def _param_part(part: str):
     def read(env):
         if env.p is None:
-            raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
+            raise DerivationError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
         return getattr(env.p, part)
     return read
 
@@ -60,8 +60,9 @@ def _required(value, what):
 def read_share(op) -> Mono:
     """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
     share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
-    max(1 / size, 1 / uses) for a token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and
-    1 / uses for a position index. The rule model reads it as the op's input (`readShare`)."""
+    max(1 / size, 1 / uses) for a token id (any id law at a fixed size, `FIXED_ID_LAW`; `UNIFORM_GROWTH` where it
+    grows; an envelope where the two grow along different axes) and 1 / uses for a position index. The rule model
+    reads it as the op's input (`readShare`)."""
     uses = sequence_uses(op)
     share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(lookup_ids(op.inputs[0]), uses)
     return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))
@@ -138,15 +139,14 @@ def _gradient_coherence(env):
 
 def _across_effective_count(env):
     """Cap T^beta by 1/pi: the table mean persists even when the score-value covariance vanishes."""
-    from ..overlap import mean_collision
     effective = rules._effective_count(env.op.attrs["keys"], env.a.value_independence)
-    collision = mean_collision(env.op)
+    collision = dict(env.a.mean_collisions or ()).get(env.op.output.name)
     return effective if collision is None else mono_min([effective, -collision])
 
 
 def _hidden_diagonal(env):
     from ..primitives.keymask import hidden_diagonal
-    return hidden_diagonal(env.op)
+    return hidden_diagonal(env.op, env.a)
 
 
 def fixes_sums(op, index: int, attr: str) -> bool:

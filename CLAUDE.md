@@ -45,6 +45,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   Presets and test models are data. Supporting a new architecture or optimizer = one small rule; a growing set of
   base-class hooks for one family is the warning sign. Derive everything the engine can derive: tests, gates and
   experiments compare against the derivation's predictions, never hand-written exponents, constants or cases.
+- **Calculus first.** New capability lands as a rule or an instance of a calculus proved once (primitive, axis,
+  assumption, limit, moment, time; todo R10), never as a bespoke per-case procedure or proof. Per-case code and
+  proofs migrate into the calculi and are deleted, with their tests, in the same change.
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
@@ -53,6 +56,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
   No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
   that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
+- **Proofs replace tests.** Logic compiled from the verified core is tested only at its boundaries: a few
+  Lean-vs-torch differential spot checks per op, release-model conformance and a smoke test. A change that moves
+  logic into the core deletes the tests it makes redundant, each with one line on what now guarantees it.
 - **Certified derivations.** Coefficients are proved by checking each derivation's certificate (its LP, each row's
   rule instance, facts and stated premises, an exact dual), not by porting the Python that found them. The verified
   checker reports each coefficient certified or uncertified with its first rejected row; ported deciders are its fact
@@ -94,23 +100,24 @@ or stated, never filled in empirically. Results resting on an approximation say 
   build next, design choices): that stays with Claude. A lead runs it inside its Boat sandbox (`boat prompt`, below),
   many at once when the work splits; the main session also runs it locally for read-only reviews. It writes code and
   reviews; its tests and Lean builds run in the lead's sandbox.
-  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage).
-    - Hard mathematics goes to local `gpt-6.2-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
-      independent second attempt on important problems. Prompts are self-contained and live in `results/pro_prompts/`.
-      Answers are unverified until refereed, formalised and statement-reviewed.
+  - Model: `gpt-6.3-astra` for everything (its limits match sol's): effort `high` for implementation, fixes and
+    reviews, `xhigh` for formalisation and hard mathematics. Never run two agents on the same question: ask the one
+    worker to critique and improve its answer instead (separate reviewers and referees are a different role and stay).
+    Maths prompts are self-contained and live in `results/pro_prompts/`; answers are unverified until
+    refereed, formalised and statement-reviewed.
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
   - Codex runs locally only. Without a Boat box, builds, tests and profiles run in a Claude cloud task (ccpool
     `mode="cloud"`, on the pushed branch); a lead that needs them is dispatched in cloud mode.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
-  - Local: `ccpool run -- codex.cmd exec -m gpt-6.2-sol -s workspace-write|read-only -C <worktree> -o <file>
+  - Local: `ccpool run -- codex.cmd exec -m gpt-6.3-astra -s workspace-write|read-only -C <worktree> -o <file>
     - < <prompt-file>` (the prompt on stdin: codex.cmd truncates multi-line arguments)
     (without `< /dev/null` a background run waits on stdin forever).
   - Same prompt rules as pool agents, and the same review before merge.
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
-  overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
+  overlong docs. Must-fix items are fixed and the fixes re-reviewed once; a new finding then blocks only if it is a soundness bug, everything else goes to `docs/todo.md`. Never a third round. Review items whose only concern is breakage
   or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
   "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
@@ -120,7 +127,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
+  (`git commit -- <paths>`), land only with `python tools/land.py <branch>` in a sandbox or cloud session (see its
+  docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
 
@@ -141,17 +149,17 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the full suite (once per train and at the release) fits 1 h** (~$0.20); never sharded across boxes. Cost comes from
   idle boxes, not runs: never cut coverage to save minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
   box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
-  session's box, fork/run/rename, more than 3 boxes up, a $3.50 rolling-24 h budget, extends past 2 h and disabled
+  session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past 2 h and disabled
   auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
   the repo at master; it auto-stops 1 h after create or resume. Extend by 2 h at most, and only while a job still
   runs.
-- Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
+- Codex worker: `boat prompt "$id" --provider codex --model gpt-6.3-astra --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
-  Hard maths: `--model gpt-6.2-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
+  Hard maths: `--reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
   model. Workers work in their own clone or git worktree on the box and push their branch; the lead reviews and merges.
 - Sync local edits: `boat push "$id" .` (git-tracked files, to `/home/user/<dir>`), or push a branch and fetch it there.
 - Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:
@@ -163,13 +171,32 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Always pass the sandbox id: `current` does not work in a non-interactive shell.
 - When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it).
 
-## Experiment protocol
+## Tests and experiment protocol
 
-- Every primitive and optimizer transform has a numerical conformance test (`tests/test_conformance.py`).
-- Every check registers a planted fault it fires on and a clean case it passes (`tests/plants/`, enforced by
-  `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
-- Every statistic is calibrated against its null at the operating point; detectors must be shown able to fire at
-  different times.
+- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`'s projection;
+  the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
+  projected `-n 14` run above 1 h. Splitting
+  work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
+  A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
+  files whose recorded reads and module-level imports intersect the diff, plus
+  `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included); `tests` means all of it.
+  It passes when every failing node also fails on master (`tools/land.py` excepts and reports master's own).
+- Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
+  Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
+  code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
+  Monte Carlo of a Lean-proved claim no engine rule reads, one rule repeated over sizes, seeds or optimizers it does not
+  read.
+- Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
+  replicas' rules are frozen by the derivation golden (`tests/golden/`); their width gate is an experiment
+  (`experiments/release/replica_gate.py`).
+- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`). A
+  primitive's case retires once every claim it declares is Lean-credited and its torch op is primcheck-differentially
+  checked. A case's power to see its rule is the conformance check's plant, not a per-case mutant.
+- A shipped check, and a test-side audit that is a shipped rule's only check, has a planted fault and a clean case
+  (`tests/plants/`); a bool verdict names its polarity (`tensor_engine.checks`). A check in the verified core has its
+  soundness proof instead.
+- A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
+  simulation. No fuzzers: a bug class worth hunting gets a decision procedure proved in the verified core.
 - Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters
   findings; validate the shipped code path, not a reimplementation.
 - A conformance or first-step miss beyond its calibrated band is a failing test or a listed known miss
@@ -203,13 +230,15 @@ paper's rule from memory.
   `/d/Lean/elan/bin`. Always go through `/d/Lean/locked/lake` (max 2 concurrent builds, `LEAN_NUM_THREADS=6`); never
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
-  `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
+  `python -m tensor_engine.claims.tp4_fixture --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`,
   `python -m tools.formalization_map --credit` (the claims' Lean credit, `Rule.verification`); behaviour goldens:
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
+- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
+  `tests/file_times.json`, and `--record-reads tests/file_reads.json` (the train's full run) the reads
+  `tools/affected.py` selects on (without that record it selects `tests`).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

@@ -43,7 +43,7 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
-from tensor_engine.provenance import memoized
+from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
@@ -65,7 +65,6 @@ from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp,
 from tests.models_coverage import self_masked_attention
 from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
-from tensor_engine.primitives.linear import summed_side
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -287,9 +286,12 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                                    *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
         assumptions = list(resolved[graph])
         if op.kind in ("linear", "mix"):
-            over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
-            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
+            over = rules.coherence_dims(op)
+            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),) if over else ())
             assumptions.append(resolve_assumptions(graph, every))
+            for d in (d for d in over if grows((d,))) if len(over) > 1 else ():   # coherent along all but a growing d
+                part = Assumptions(init_coherent=((op.output, tuple(e.name for e in over if e is not d)),))
+                assumptions.append(resolve_assumptions(graph, part))
         if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=((op.output, (AVERAGED,)),))))
         calls = set()                                   # variants that collapse to one call run once
@@ -536,6 +538,16 @@ def _variants(builder: str, args: dict) -> dict[str, dict]:
     return out
 
 
+def _as_tokens(g: Graph, x: Tensor) -> Tensor:
+    """``x``, where it has a physical layout, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes
+    of the executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
+    if x.physical_layout is None:
+        return x
+    tokens = g.reshape(x, x.dims, x.name + "_divisor_tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, *x.dims), source_batch_axis=0)
+    return tokens
+
+
 def _with_divisor(make, builder: str, overrides: dict) -> Graph:
     """``make()`` with ``builder``'s first call given ``overrides`` and its output also read through a norm and a
     readout; a tensor the overrides leave unread feeds a loss of its own (no dead branch)."""
@@ -550,7 +562,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
                                 if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
-        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
+        g.loss(g.linear(g.norm(_as_tokens(g, out), "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
         return out
 
     with _patched(builder, call):
@@ -675,7 +687,7 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
     if name.startswith("act-"):
-        stated = {s.name for s in _activation_statements(name)}
+        stated = {s.family for s in _activation_statements(name)}
         # stated exactly where the activation's forward rows are upper bounds only
         fn = name[len("act-"):]
         rows = {how for key, (how, _) in attainment.attains_table().items()
@@ -684,7 +696,7 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
         return
     d = derive_for(CONFIGURATIONS[name](), ADAM)
     if name.startswith("delta_rule-"):
-        assert "attained divisors" in {s.name for s in d.stated}  # the unrolled read is an upper bound
+        assert "attained divisors" in {s.family for s in d.stated}  # the unrolled read is an upper bound
         uncertified = "linear_channel" in name
         assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
         if uncertified:      # reported, not refused: the decay's own coefficients are still derived
@@ -729,6 +741,18 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
         assert SYMMETRIC_ACT_INPUT in derive_for(shifted, ADAM).stated
 
 
+def test_the_core_reads_every_premise_of_an_attained_entry(monkeypatch):
+    """`attainment.readings_lean` gives the verified core an entry resting on several premises (`positivity.READINGS`)
+    as one row listing them all, so `Cert.lean`'s `attainedAt` needs every premise stated."""
+    from tensor_engine.assumptions import GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT
+    monkeypatch.setitem(positivity.READINGS, ("act", "forward", "act_bounded_forward", 0, "gelu: x0"),
+                        (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT))
+    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, '
+    lines = attainment.readings_lean().split("\n")
+    rows = [line.strip()[len(head):] for line in lines if line.strip().startswith(head)]
+    assert rows == [f'["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']
+
+
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
 
 
@@ -766,15 +790,19 @@ def op_signature(op) -> tuple:
             tuple(map(entry_ceiling, op.inputs)))
 
 
+def op_key(op, graph, defaults) -> tuple:
+    """What decides an op's rule keys: its signature and what the graph's resolved assumptions hold for the op's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's terms)."""
+    a = _default_assumptions(graph, defaults)
+    names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
+    return op_signature(op), tuple(a.held_for(name) for name in names)
+
+
 def distinct_ops(ops, defaults) -> list:
-    """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
-    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's
-    terms), in order."""
+    """The first (op, graph) pair of each `op_key`, in order."""
     first = {}
     for op, graph in ops:
-        a = _default_assumptions(graph, defaults)
-        names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
-        first.setdefault((op_signature(op), tuple(a.held_for(name) for name in names)), (op, graph))
+        first.setdefault(op_key(op, graph, defaults), (op, graph))
     return list(first.values())
 
 
@@ -904,7 +932,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        premises = stated_by_kind.get(kind, set()) | ({reading.name for reading in positivity.READINGS.get(key, ())})
+        premises = stated_by_kind.get(kind, set()) | {reading.name for reading in positivity.READINGS.get(key, ())}
         assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
@@ -1626,10 +1654,11 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     weights leave no per-layer source."""
     def stated(**kw):
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
-        return {s.name: s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
+        return {s.name: s.at for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
     derived, tied = stated(), stated(tied_depth=True)
-    assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
-    assert "forward scales of W_down," in tied["attained divisors"]
+    assert not any(k.startswith("attained divisors at ") for k in derived)
+    assert "init stream/branch orthogonality" in derived
+    assert tied["attained divisors at W_down"] == ("W_down",)
     assert "init stream/branch orthogonality" not in tied
 
 
@@ -1659,15 +1688,14 @@ def test_an_act_bound_credited_as_a_bound_has_no_upper_only_activation(claim):
 
 def test_change_claims_retire_the_lipschitz_upper_only_reading():
     """relu's, tanh's and sigmoid's changes read their change claims, attained in the table (relu under its stated
-    unmasked premise, tanh and sigmoid under their range premise), so no derivation states act_lipschitz as an
-    upper-only term read attained for them, and each states its premise; relu6's change still reads act_lipschitz
-    upper-only."""
+    unmasked premise, tanh and sigmoid under their range premise), so their act output's change is attained and each
+    states its premise; relu6's change still reads act_lipschitz upper-only, so its act output's is not."""
     def derived(act):
         return derive_for(M.mlp(act=act), ADAM)
     relu, tanh, sigmoid, relu6 = (derived(a) for a in ("relu", "tanh", "sigmoid", "relu6"))
-    upper = "upper-only terms read attained"
-    for d in (relu, tanh, sigmoid):
-        assert not any("act_lipschitz" in s.statement for s in d.stated if s.name == upper)
+    def attained(d):
+        return next(s.at for s in d.stated if s.name == "attained change not cancelled")
+    assert all("h1" in attained(d) for d in (relu, tanh, sigmoid)) and "h1" not in attained(relu6)
     assert attainment.attains_table()[("act", "delta", "act_lipschitz", 0, "relu6: dx0")][0] == "upper_only"
     assert any(op.kind == "act" for op in relu6.graph.ops)
     names = lambda d: {s.name for s in d.stated}

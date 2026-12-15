@@ -206,17 +206,19 @@ private lemma colSq_smul (P : Fin d → Fin d → ℝ) (E : Fin d → Fin r → 
     ring
   rw [this, mul_pow]
 
-private lemma point_tail {P : Fin d → Fin d → ℝ} {D τ₀ δ : ℝ}
+/-- A band `[lo, hi]` on unit columns' squared norms scales to `[lo ‖a‖², hi ‖a‖²]` for every `a`. -/
+private lemma point_tail {P : Fin d → Fin d → ℝ} {lo hi δ : ℝ}
     (hpt : ∀ c : Fin r → ℝ, ∑ l, c l ^ 2 = 1 →
-      Limits.weightLaw d r {E | τ₀ < |colSq P E c - D|} ≤ ENNReal.ofReal δ)
+      Limits.weightLaw d r {E | colSq P E c < lo ∨ hi < colSq P E c} ≤ ENNReal.ofReal δ)
     (a : Fin r → ℝ) :
-    Limits.weightLaw d r {E | τ₀ * ∑ l, a l ^ 2 < |colSq P E a - D * ∑ l, a l ^ 2|} ≤ ENNReal.ofReal δ := by
+    Limits.weightLaw d r {E | colSq P E a < lo * ∑ l, a l ^ 2 ∨ hi * ∑ l, a l ^ 2 < colSq P E a}
+      ≤ ENNReal.ofReal δ := by
   set s := ∑ l, a l ^ 2 with hs
   by_cases h0 : s = 0
   · have : a = 0 := funext fun l => by
       have := (sum_eq_zero_iff_of_nonneg (fun l _ => sq_nonneg (a l))).1 h0 l (mem_univ l)
       simpa using this
-    have hE : {E : Fin d → Fin r → ℝ | τ₀ * s < |colSq P E a - D * s|} = ∅ := by
+    have hE : {E : Fin d → Fin r → ℝ | colSq P E a < lo * s ∨ hi * s < colSq P E a} = ∅ := by
       ext E
       simp [h0, this, colSq]
     rw [hE]
@@ -230,8 +232,10 @@ private lemma point_tail {P : Fin d → Fin d → ℝ} {D τ₀ δ : ℝ}
     have ha : a = √s • ((√s)⁻¹ • a) := by
       rw [smul_smul, mul_inv_cancel₀ (by positivity), one_smul]
     simp only [Set.mem_ofPred_eq] at hE ⊢
-    rw [ha, colSq_smul, hsq, mul_comm D s, ← mul_sub, abs_mul, abs_of_pos hpos] at hE
-    exact lt_of_mul_lt_mul_left (by rwa [mul_comm s τ₀]) hpos.le
+    rw [ha, colSq_smul, hsq, mul_comm lo s, mul_comm hi s] at hE
+    rcases hE with h | h
+    · exact Or.inl (lt_of_mul_lt_mul_left h hpos.le)
+    · exact Or.inr (lt_of_mul_lt_mul_left h hpos.le)
 
 /-- The Gram form of the projected table minus `D · I`. -/
 private def gramForm (P : Fin d → Fin d → ℝ) (E : Fin d → Fin r → ℝ) (D : ℝ) (l l' : Fin r) : ℝ :=
@@ -256,7 +260,7 @@ private lemma gramForm_quad (P : Fin d → Fin d → ℝ) (E : Fin d → Fin r �
 
 private lemma gram_tail_aux {P : Fin d → Fin d → ℝ} {D τ₀ δ : ℝ} (hτ : 0 ≤ τ₀)
     (hpt : ∀ c : Fin r → ℝ, ∑ l, c l ^ 2 = 1 →
-      Limits.weightLaw d r {E | τ₀ < |colSq P E c - D|} ≤ ENNReal.ofReal δ) :
+      Limits.weightLaw d r {E | colSq P E c < D - τ₀ ∨ D + τ₀ < colSq P E c} ≤ ENNReal.ofReal δ) :
     Limits.weightLaw d r {E | ∃ c : Fin r → ℝ, 2 * τ₀ * ∑ l, c l ^ 2 <
         |colSq P E c - D * ∑ l, c l ^ 2|} ≤ ENNReal.ofReal (9 ^ r * δ) := by
   classical
@@ -283,14 +287,15 @@ private lemma gram_tail_aux {P : Fin d → Fin d → ℝ} {D τ₀ δ : ℝ} (h�
     nlinarith [norm_nonneg (WithLp.toLp 2 c - y)]
   have hsub : {E : Fin d → Fin r → ℝ | ∃ c : Fin r → ℝ, 2 * τ₀ * ∑ l, c l ^ 2 <
       |colSq P E c - D * ∑ l, c l ^ 2|} ⊆
-      ⋃ a ∈ N', {E | τ₀ * ∑ l, a l ^ 2 < |colSq P E a - D * ∑ l, a l ^ 2|} := by
+      ⋃ a ∈ N', {E | colSq P E a < (D - τ₀) * ∑ l, a l ^ 2 ∨ (D + τ₀) * ∑ l, a l ^ 2 < colSq P E a} := by
     rintro E ⟨c, hc⟩
     by_contra hnot
-    simp only [Set.mem_iUnion, not_exists, Set.mem_ofPred_eq, not_lt] at hnot
+    simp only [Set.mem_iUnion, not_exists, Set.mem_ofPred_eq, not_or, not_lt] at hnot
     have key := quad_le_of_net (Mq := gramForm P E D) (gramForm_symm P E D) (τ := τ₀) N' hN'1 hN'cov
       (fun a ha => by
         rw [gramForm_quad]
-        exact (hnot a ha).trans (mul_le_of_le_one_right hτ (hN'1 a ha))) c
+        obtain ⟨h1, h2⟩ := hnot a ha
+        exact (abs_le.2 ⟨by linarith, by linarith⟩).trans (mul_le_of_le_one_right hτ (hN'1 a ha))) c
     rw [gramForm_quad] at key
     linarith
   refine (measure_mono hsub).trans ((measure_biUnion_finset_le _ _).trans ?_)
@@ -345,38 +350,40 @@ theorem transpose_bound (B : Fin d → Fin r → ℝ) {lam : ℝ} (hlam : 0 ≤ 
         _ ≤ _ := mul_le_mul_of_nonneg_left hw (sum_nonneg fun i _ => sq_nonneg _)
     nlinarith
 
-/-- A unit column's squared norm leaves `D ± (2√(Du) + 2u)` with probability at most `2 e^{-u}`. -/
+/-- A unit column's squared norm leaves `[D − 2√(Du), D + 2√(Du) + 2u]` with probability at most `2 e^{-u}`. -/
 private lemma point_chi {P : Fin d → Fin d → ℝ} {D : ℕ} (hPt : ∀ i j, P i j = P j i)
     (hPP : ∀ i j, ∑ k, P i k * P k j = P i j) (htr : ∑ i, P i i = D) {u : ℝ} (hu : 0 ≤ u)
     (c : Fin r → ℝ) (hc : ∑ l, c l ^ 2 = 1) :
-    Limits.weightLaw d r {E | 2 * √(D * u) + 2 * u < |colSq P E c - D|} ≤
+    Limits.weightLaw d r {E | colSq P E c < D - 2 * √(D * u) ∨ D + 2 * √(D * u) + 2 * u < colSq P E c} ≤
       ENNReal.ofReal (2 * Real.exp (-u)) := by
-  set χ : Measure (Fin D → ℝ) := Measure.pi fun _ : Fin D => gaussianReal 0 1
   have hf : Measurable fun E : Fin d → Fin r → ℝ => colSq P E c := by
     unfold colSq
     fun_prop
-  have hg : Measurable fun z : Fin D → ℝ => ∑ i, z i ^ 2 := by fun_prop
-  have hA : MeasurableSet {y : ℝ | 2 * √(D * u) + 2 * u < |y - D|} :=
-    (isOpen_lt continuous_const (by fun_prop)).measurableSet
+  have hA : MeasurableSet {y : ℝ | y < D - 2 * √(D * u) ∨ D + 2 * √(D * u) + 2 * u < y} :=
+    (measurableSet_lt measurable_id measurable_const).union (measurableSet_lt measurable_const measurable_id)
   have hlaw := proj_sq_law P hPt hPP htr c hc
-  change (Limits.weightLaw d r).map (fun E => colSq P E c) = χ.map _ at hlaw
-  have h1 : Limits.weightLaw d r {E | 2 * √(D * u) + 2 * u < |colSq P E c - D|} =
-      χ ((fun z : Fin D → ℝ => ∑ i, z i ^ 2) ⁻¹' {y : ℝ | 2 * √(D * u) + 2 * u < |y - D|}) := by
-    rw [← Measure.map_apply hg hA, ← hlaw, Measure.map_apply hf hA]
+  change (Limits.weightLaw d r).map (fun E => colSq P E c) = _ at hlaw
+  have h1 : Limits.weightLaw d r {E | colSq P E c < D - 2 * √(D * u) ∨ D + 2 * √(D * u) + 2 * u < colSq P E c} =
+      (Measure.pi fun _ : Fin D => gaussianReal 0 1)
+        ({z | ∑ i, z i ^ 2 < (D : ℝ) - 2 * √(D * u)} ∪ {z | (D : ℝ) + 2 * √(D * u) + 2 * u < ∑ i, z i ^ 2}) := by
+    have e : ({z | ∑ i, z i ^ 2 < (D : ℝ) - 2 * √(D * u)} ∪ {z | (D : ℝ) + 2 * √(D * u) + 2 * u < ∑ i, z i ^ 2})
+        = (fun z : Fin D → ℝ => ∑ i, z i ^ 2) ⁻¹' {y | y < D - 2 * √(D * u) ∨ D + 2 * √(D * u) + 2 * u < y} := by
+      ext z
+      simp
+    rw [e, ← Measure.map_apply (by fun_prop) hA, ← hlaw, Measure.map_apply hf hA]
     rfl
-  rw [h1]
-  have hs : 0 ≤ √(D * u) := Real.sqrt_nonneg _
-  refine (measure_mono (t := {z | (D : ℝ) + 2 * √(D * u) + 2 * u < ∑ i, z i ^ 2} ∪
-      {z | ∑ i, z i ^ 2 < (D : ℝ) - 2 * √(D * u)}) fun z hz => ?_).trans
-    ((measure_union_le _ _).trans ?_)
-  · simp only [Set.mem_preimage, Set.mem_ofPred_eq, lt_abs] at hz
-    simp only [Set.mem_union, Set.mem_ofPred_eq]
-    rcases hz with h | h
-    · exact Or.inl (by linarith)
-    · exact Or.inr (by linarith)
-  · rw [show 2 * Real.exp (-u) = Real.exp (-u) + Real.exp (-u) by ring,
-      ENNReal.ofReal_add (by positivity) (by positivity)]
-    exact add_le_add (chi_sq_upper D hu) (chi_sq_lower D hu)
+  rw [h1, show 2 * Real.exp (-u) = Real.exp (-u) + Real.exp (-u) by ring,
+    ENNReal.ofReal_add (by positivity) (by positivity)]
+  exact (measure_union_le _ _).trans (add_le_add (chi_sq_lower D hu) (chi_sq_upper D hu))
+
+/-- For a rank-`D` orthogonal projection `P` and any `a`, `‖P E a‖²` leaves
+`[(D − 2√(Du)) ‖a‖², (D + 2√(Du) + 2u) ‖a‖²]` with probability at most `2 e^{-u}`. -/
+theorem chi_band {D : ℕ} (P : Fin d → Fin d → ℝ) (hPt : ∀ i j, P i j = P j i)
+    (hPP : ∀ i j, ∑ k, P i k * P k j = P i j) (htr : ∑ i, P i i = D) {u : ℝ} (hu : 0 ≤ u) (a : Fin r → ℝ) :
+    Limits.weightLaw d r {E | ∑ i, (∑ j, P i j * ∑ l, E j l * a l) ^ 2 < (D - 2 * √(D * u)) * ∑ l, a l ^ 2 ∨
+      (D + 2 * √(D * u) + 2 * u) * ∑ l, a l ^ 2 < ∑ i, (∑ j, P i j * ∑ l, E j l * a l) ^ 2}
+      ≤ ENNReal.ofReal (2 * Real.exp (-u)) :=
+  point_tail (fun c hc => point_chi hPt hPP htr hu c hc) a
 
 /-- Lemma 3 (P51 §2.2): for a rank-`D` orthogonal projection `P` and a Gaussian table `E`, all `c` at once
 satisfy `|‖P E c‖² - D‖c‖²| ≤ (4√(Du) + 4u)‖c‖²` outside probability `2·9^r e^{-u}`. -/
@@ -385,8 +392,16 @@ theorem gram_tail {D : ℕ} (P : Fin d → Fin d → ℝ) (hPt : ∀ i j, P i j 
     Limits.weightLaw d r {E | ∃ c : Fin r → ℝ, (4 * √(D * u) + 4 * u) * ∑ l, c l ^ 2 <
         |∑ i, (∑ j, P i j * ∑ l, E j l * c l) ^ 2 - D * ∑ l, c l ^ 2|}
       ≤ ENNReal.ofReal (2 * 9 ^ r * Real.exp (-u)) := by
+  have hpt : ∀ c : Fin r → ℝ, ∑ l, c l ^ 2 = 1 → Limits.weightLaw d r {E | colSq P E c < D - (2 * √(D * u) + 2 * u) ∨
+      D + (2 * √(D * u) + 2 * u) < colSq P E c} ≤ ENNReal.ofReal (2 * Real.exp (-u)) := by
+    intro c hc
+    refine (measure_mono fun E hE => ?_).trans (point_chi hPt hPP htr hu c hc)
+    simp only [Set.mem_ofPred_eq] at hE ⊢
+    rcases hE with h | h
+    · exact Or.inl (by linarith)
+    · exact Or.inr (by linarith)
   have h := gram_tail_aux (r := r) (P := P) (D := D) (τ₀ := 2 * √(D * u) + 2 * u) (δ := 2 * Real.exp (-u))
-    (by positivity) fun c hc => point_chi hPt hPP htr hu c hc
+    (by positivity) hpt
   have e : 9 ^ r * (2 * Real.exp (-u)) = 2 * 9 ^ r * Real.exp (-u) := by ring
   rw [e, show 2 * (2 * √(D * u) + 2 * u) = 4 * √(D * u) + 4 * u by ring] at h
   exact h

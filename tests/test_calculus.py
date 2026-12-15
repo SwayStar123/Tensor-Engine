@@ -1,5 +1,7 @@
 """Optimizer calculus: rules of any optimizer from its gradient transform, against Qiu et al. 2025 Table 1."""
 import dataclasses
+import itertools
+import re
 from fractions import Fraction
 
 import pytest
@@ -11,15 +13,19 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
-                                       UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
+                                       FIXED_ID_LAW, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT,
+                                       RANK_STABLE_LIMIT, declared_positions)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
-                                   Kronecker, Momentum, Orthogonal, Rotated)
+                                   Grafted, Kronecker, Momentum, Orthogonal, Rotated, Transform, step_degree)
 from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
-from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
+from tensor_engine.claims.core import beta_hypotheses
+from tensor_engine.relative import Relative
+from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal, UnitRMS
+from tensor_engine.filter_transforms import AdEMAMix
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -123,7 +129,6 @@ def test_keeps_sign_settings_that_would_flip_a_sign_are_refused():
     """`Transform.keeps_sign` rests on positive factors: UnitRMS's gamma and AdEMAMix's alpha (its first numerator is
     (1 + alpha (1 - beta3)) g) cannot be negative, nor Balanced's relative threshold tau (`keeps_sign` is tau == 0)
     (the executed declarations: `tests/step_constants_cases.py`)."""
-    from tensor_engine.filter_transforms import AdEMAMix
     from tensor_engine.update_norms import Balanced, UnitRMS
     for bad in (lambda: UnitRMS(gamma=0.0), lambda: UnitRMS(gamma=-0.2), lambda: AdEMAMix(alpha=-1.0),
                 lambda: Balanced(tau=-0.1)):
@@ -409,8 +414,6 @@ def test_executability_is_the_transforms_own_answer():
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
-    with pytest.raises(UnsupportedMeasurementError, match="no torch execution"):
-        Kronecker(block=(one, one)).correlation_map(2, 2)
     assert Kronecker(block=(one, one)).momentum_filter((0.9, 0.99)) == Filter.ema(0.9)     # declared: sde reads it
     assert Kronecker("1/2", "1/4").transposed() == Kronecker("1/4", "1/2")
 
@@ -419,7 +422,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+    from tensor_engine.assumptions import BROAD_PREMISE_EXPORT, DENSE_GRADIENT_SUPPORT
     from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, FACTORED_SECOND_MOMENT, SPECTRUM_SIZED_EPS,
                                         FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
                                         POST_FILTER_NORMALISATION_MEMORY,
@@ -437,14 +440,21 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, RELU_CHANGE_UNMASKED
-        from tensor_engine.claims.positivity import READINGS
+        from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
+                                               RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
+        from tensor_engine.claims.positivity import READINGS, SIGN_OWN_UPDATE_READINGS
+        # a sign step's own update readings are its transform's (`SIGN_OWN_UPDATE_READINGS`)
         # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
+        # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
+        # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
+        # backward row's gradient independence (`positivity`)
         primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
-                     DENSE_GRADIENT_SUPPORT.remainder, RELU_CHANGE_UNMASKED,
-                     *(r for premises in READINGS.values() for r in premises),
+                     RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
+                     DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT, DENSE_GRADIENT_SUPPORT.remainder, RELU_CHANGE_UNMASKED,
+                     SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, ACT_GRADIENT_INDEPENDENCE,
+                     *(r for key, premises in READINGS.items() if key not in SIGN_OWN_UPDATE_READINGS
+                       for r in premises),
                      declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
@@ -452,13 +462,14 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
         assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
         # the solver's, stated with their members (an attained part read beside an unattained rest: `bound_types`)
-        desiderata = {"non-lazy tensors", "nondegenerate reads", "attained change not cancelled"}
-        return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
+        desiderata = {"non-lazy tensor", "nondegenerate read", "attained change not cancelled"}
+        return tuple(s for s in d.stated if s not in primitive | capture | crossover
+                     and (s.family or s.name) not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     # Muon's scale-free capture does not imply attainment: its matrices state it too (`attained_damping_floor`)
-    assert transforms(MUON) == (*orthogonal, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
-                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(MUON) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, ATTAINED_STEP_MAGNITUDE,
+                                POST_FILTER_NORMALISATION_MEMORY)
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
     # lr reads the full rank, which the mlp's undeclared counts leave stated
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
@@ -467,10 +478,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONZERO_SIGN_ARGUMENTS, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT,
-                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
-                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
+                                              EIGENBASIS_DIAGONAL_GRADIENT, ATTAINED_STEP_MAGNITUDE)
+    assert transforms(Chain(Kronecker(rank="one"))) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANK_ONE_GRADIENT,
+                                                        EIGENBASIS_DIAGONAL_GRADIENT, ATTAINED_STEP_MAGNITUDE)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
@@ -602,7 +613,7 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
-    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT,
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT, STABLE_EIGENBASES,
                                         FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
                                         ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
     from tensor_engine.newton_schulz import ORTHOGONAL_LINEAR_BRANCH, orthogonal_saturated_branch
@@ -629,14 +640,14 @@ def test_assumptions_follow_the_rank_regime():
                 getattr(unresolved, read)
     assert Kronecker(rank=n(1)).assumes == (*grown, diagonal)
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal)
-    rotated = (FLAT_SPECTRUM, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    rotated = (FLAT_SPECTRUM, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     assert Rotated(rank="full").assumes == Rotated().assumes == (*full, *rotated)
     for rank in (n(1), ExactRank(ONE)):
         assert Rotated(rank=rank).assumes == (*grown, *rotated)
-    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
+    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     # One-sided rotation needs the one-coordinate model.
-    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
+    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     one_sided = Rotated(True, False, rank="auto")
     one = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=1)
     few, many = (dataclasses.replace(one, base_uses=r) for r in (8, 1024))
@@ -737,44 +748,168 @@ def test_a_sign_step_states_that_its_arguments_are_nonzero():
     assert NONZERO_SIGN_ARGUMENTS in derive_for(mlp(), LION).stated
 
 
-def _ranges():
-    return [(t, claim, r) for t in executed_transforms() for claim, rs in t.beta_domain().items() for r in rs]
+def _hypotheses():
+    return [(t, claim, h) for t in executed_transforms() for claim, hs in t.beta_domain().items() for h in hs]
 
 
-def test_each_declared_beta_interval_is_a_hypothesis_of_its_claim_s_lean_scaling():
-    assert _ranges()
-    for _, claim, r in _ranges():
-        assert r.lean() in CLAIMS[claim].lean_scaling
+def test_each_claim_states_its_declared_beta_hypotheses_jointly_in_the_statement_reading_the_betas():
+    from tensor_engine.claims.core import beta_hypotheses
+    assert _hypotheses()
+    for claim in {claim for _, claim, _ in _hypotheses()}:
+        claim = CLAIMS[claim]
+        scaling = claim.lean_scaling or ""
+        reading = scaling if re.search(r"\bb[12]\b", scaling) else claim.lean_identity
+        assert beta_hypotheses(claim.betas) in reading, claim.name
 
 
-def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
-    for transform, claim, r in _ranges():
-        for beta in (float(r.low) - 0.1, float(r.low), float(r.high), float(r.high) + 0.1):
-            betas = [0.5, 0.5]
-            betas[r.index] = beta
-            if not r.holds(beta):
-                with pytest.raises(ValueError, match="outside claim .* hypothesis"):
-                    check_betas(transform, tuple(betas), "W")
-        betas = [0.5, 0.5]
-        betas[r.index] = float(r.low)
-        if r.low_open:
-            with pytest.raises(ValueError, match=f"claim {claim}'s hypothesis {r}"):
-                check_betas(transform, tuple(betas), "W")
-        else:
-            check_betas(transform, tuple(betas), "W")
+BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.7, 0.5), (0.0, 0.99)]
+BETAS_OUT = [(0.9, 0.0), (1.0, 0.5), (-0.1, 0.5), (0.5, 1.0), (0.5, -0.1)]
 
 
-def test_adam_refuses_zero_second_beta_naming_its_claim_and_lion_takes_it():
-    with pytest.raises(ValueError, match=r"claim adam_step_bound's hypothesis 0 < b2 < 1"):
-        check_betas(Elementwise(), (0.9, 0.0), "W")
-    sign = Elementwise(damped=False)
-    check_betas(sign, (0.9, 0.0), "W")
-    check_betas(sign, (0.0, 0.0), "W")
+@pytest.mark.parametrize("transform, claim", [(Elementwise(), "adam_step_bound"), (SOAP.transform, "rotated_damping")])
+def test_adam_and_soap_take_b2_zero_only_at_b1_zero_and_name_the_claim(transform, claim):
+    for betas in BETAS_IN:
+        check_betas(transform, betas, "W")
+    for betas in BETAS_OUT:
+        with pytest.raises(ValueError, match=f"claim {claim}'s hypothesis"):
+            check_betas(transform, betas, "W")
 
 
-def test_default_betas_pass_every_transform():
-    for transform in executed_transforms():
+def test_the_step_bound_refusal_reads_the_betas_exactly():
+    """0.9^2 < 0.81 exactly in binary: the core decides at the floats' rationals (the refusals: `tests/plants`)."""
+    for transform in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform):
+        check_betas(transform, (0.9, 0.81), "W")
+
+
+BETAS_GROWING = [(0.9, 0.5), (0.75, 0.5625), (0.5, 0.2)]     # b2 <= b1^2: the step's bound grows over the run
+
+
+@pytest.mark.parametrize("total, growing, inside", [
+    (Fraction(1, 4), [(0.9, 0.5), (0.5, 0.0625)], [(0.5, 0.1), (0.9, 0.81)]),       # 0.0625^(1/4) = 0.5 exactly
+    (Fraction(1), BETAS_GROWING, [(0.9, 0.81)])])        # e > 1/2: Adam's domain (against the smallest gradient)
+def test_kronecker_off_degree_zero_refuses_b1_at_or_above_b2_to_its_capped_total_exponent(total, growing, inside):
+    transform = Kronecker(total / 2, total / 2)
+    for betas in growing:
+        with pytest.raises(ValueError, match=r"claim power_direction_bound's hypothesis \(b1 < b2\^\("
+                           + f"{min(total, Fraction(1, 2))}" + r"\)\) ∨ \(b2 = 0\)"):
+            check_betas(transform, betas, "W")
+    for betas in inside:
+        check_betas(transform, betas, "W")
+
+
+def test_kronecker_at_degree_zero_is_refused_by_the_step_bound_alone():
+    """Total exponent 1/2: one owner, `step_bound`, where `power_direction_bound` would refuse the same region."""
+    transform = Kronecker("1/4", "1/4")
+    assert "power_direction_bound" not in transform.beta_domain()
+    for betas in BETAS_GROWING:
+        with pytest.raises(ValueError, match="claim step_bound"):
+            check_betas(transform, betas, "W")
+    check_betas(transform, (0.9, 0.81), "W")
+
+
+def test_ademamix_refuses_beta3_squared_at_or_above_beta2_only_with_a_slow_term():
+    for betas in ((0.9, 0.999), (0.9, 0.99)):       # beta3 = 0.9999 at memory 1000: the paper's betas included
+        with pytest.raises(ValueError, match=r"claim step_bound \(e\).*numerator ratio 0\.9999 "):
+            check_betas(AdEMAMix(), betas, "W")
+    check_betas(AdEMAMix(), (0.9, 0.9999), "W")
+    check_betas(AdEMAMix(memory=10.0), (0.9, 0.99), "W")       # beta3 = 0.99
+    check_betas(AdEMAMix(alpha=0.0), (0.9, 0.99), "W")         # no slow term
+
+
+def _settings(transform) -> list:
+    """The total exponents e of each Kronecker it holds (the claims' own variable), read from the fields, not from
+    `beta_domain`."""
+    found = [transform.e_left + transform.e_right] if isinstance(transform, Kronecker) else []
+    for f in dataclasses.fields(transform):
+        if isinstance(part := getattr(transform, f.name), Transform):
+            found += _settings(part)
+    return [e for e in found if e > 0]
+
+
+def _lean_hypotheses_hold(claim, b1, b2, settings):
+    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2) and at each total exponent
+    e of ``settings`` it reads: an oracle independent of the hypotheses' `holds`, which `check_betas` calls. A claim's
+    own variable (`b`) is read as b2; b1 < b2 ^ e is compared exactly as b1^q < b2^p (e = p/q, b1 >= 0)."""
+    base = beta_hypotheses(CLAIMS[claim].betas)
+    texts = [base]
+    if "min e" in base:
+        texts = [base.replace("b1 < b2 ^ min e (1 / 2)", f"b1 ^ {m.denominator} < b2 ^ {m.numerator}")
+                 for m in (min(e, Fraction(1, 2)) for e in settings)]
+        assert texts, f"{claim} reads e but no setting gives one"
+    names = {"b1": Fraction(b1), "b2": Fraction(b2), "b": Fraction(b2)}     # exact, as the core compares
+    for text in texts:
+        text = text.replace("≤", "<=").replace("∨", " or ").replace("∧", " and ").replace("^", "**")
+        text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+        if not all(eval(part, names) for part in text.split(" → ")):
+            return False
+    return True
+
+
+BETA_GRID = [-1e-3, 0.0, 1e-3, 0.0625, 0.1, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 0.9999, 1.0]
+
+
+WRAPPED = [Grafted(Identity(), Kronecker("1/2", "1/2")), Grafted(Elementwise(), Kronecker("1/8", "1/8")),
+           UnitRMS(Kronecker("1/8", "1/8")), Grafted(Kronecker("1/8", "1/8"), Kronecker("1/2", "1/2")),
+           Grafted(AdEMAMix(), Elementwise()), Grafted(Elementwise(), AdEMAMix()), UnitRMS(AdEMAMix())]
+
+
+def test_inside_the_beta_domains_only_step_bound_refuses_and_never_a_fixed_step_size():
+    """Every executed transform and wrapped or grafted Kronecker / AdEMAMix steps, each claim a held transform declares
+    read at that transform's settings: outside a claim's beta domain the group is refused naming the hypothesis; inside
+    it passes or is refused naming claim `step_bound` (whose verdicts `tests/test_step_bound.py` checks), only for a step
+    of gradient degree 0 that does not fix its own size."""
+    seen = 0
+    for transform in (*executed_transforms(), *WRAPPED):
+        domain, settings = transform.beta_domain(), _settings(transform)
+        for betas in itertools.product(BETA_GRID, repeat=2):
+            inside = all(_lean_hypotheses_hold(claim, *betas, settings) for claim in domain)
+            seen += 1
+            if not inside:
+                with pytest.raises(ValueError, match="hypothesis"):
+                    check_betas(transform, betas, "W")
+                continue
+            try:
+                check_betas(transform, betas, "W")
+            except ValueError as refusal:
+                assert "claim step_bound" in str(refusal) and not transform.step_size_fixed
+                assert step_degree(transform, None) == 0
+    assert seen
+
+
+def test_a_transform_fixing_its_step_size_owes_no_whole_run_bound():
+    """A clip, a trust-ratio normalisation or a measured-RMS rescale sets the step's size itself: AdEMAMix's refused betas
+    pass under them."""
+    ademamix = AdEMAMix()
+    fixed = AdEMAMix(Elementwise(memory_class="fixed"))     # the normalisations impose fixed memory
+    with pytest.raises(ValueError, match="claim step_bound"):
+        check_betas(ademamix, (0.9, 0.99), "W")
+    for transform in (Clipped(ademamix), Relative(fixed), UnitRMS(fixed, by="actual")):
         check_betas(transform, (0.9, 0.99), "W")
+    for transform in (UnitRMS(ademamix), Relative(ademamix, normalised=False)):
+        assert not transform.step_size_fixed
+
+
+def _runs_damped_adam_step(transform):
+    if isinstance(transform, Elementwise):
+        return transform.damped
+    parts = (getattr(transform, f.name) for f in dataclasses.fields(transform))
+    return any(_runs_damped_adam_step(part) for part in parts if isinstance(part, Transform))
+
+
+def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentum():
+    running = [t for t in executed_transforms() if _runs_damped_adam_step(t)]
+    running.append(Grafted(Elementwise(), MUON.transform))
+    assert any(isinstance(t, Relative) for t in running)
+    for transform in running:
+        with pytest.raises(ValueError, match="adam_step_bound"):
+            check_betas(transform, (0.9, 0.0), "W")
+
+
+def test_default_betas_pass_every_transform_but_ademamix():
+    """(0.9, 0.99) passes every executed transform but AdEMAMix (beta3 = 0.9999 at memory 1000: refused above)."""
+    for transform in executed_transforms():
+        if not isinstance(transform, AdEMAMix):
+            check_betas(transform, (0.9, 0.99), "W")
 
 
 def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
@@ -786,5 +921,5 @@ def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
         return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=scale, optimizer=ADAM,
                                     base_betas=betas)
     build((0.9, 0.99))
-    with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis 0 < b2 < 1"):
+    with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis"):
         build((0.9, 0.0))

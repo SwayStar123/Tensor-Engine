@@ -113,17 +113,6 @@ lemma integral_sq_pos_of_gram_const_right (hL : L2Vec μ L) {b : Fin P → ℝ} 
   simp only [hb, integral_const, probReal_univ, smul_eq_mul, one_mul]
   ring
 
-variable [IsProbabilityMeasure μ] in
-/-- **A Gram product with a constant left factor is the second moment of G** = Σ_p L_p R_p. -/
-lemma integral_sq_pos_of_gram_const_left (hR : L2Vec μ R) {b : Fin P → ℝ} (hb : ∀ ξ p, L ξ p = b p)
-    (hpos : 0 < ∑ p, ∑ q, (∫ ξ, L ξ p * L ξ q ∂μ) * ∫ ξ, R ξ p * R ξ q ∂μ) :
-    0 < ∫ ξ, (∑ p, L ξ p * R ξ p) ^ 2 ∂μ := by
-  have e : ∀ ξ, ∑ p, L ξ p * R ξ p = ∑ p, R ξ p * L ξ p := fun ξ => sum_congr rfl fun p _ => mul_comm _ _
-  simp_rw [e]
-  refine integral_sq_pos_of_gram_const_right hR hb
-    (hpos.trans_eq (sum_congr rfl fun p _ => sum_congr rfl fun q _ => ?_))
-  simp only [mul_comm]
-
 end Diag
 
 /-! ### The direction of a vector own update at zero lr -/
@@ -142,7 +131,7 @@ namespace Net
 
 /-- **At η = 0 the mean vector own-update direction is Adam's first step of the step-0 gradient times the step-0
     input**, at the static limit rows (`vownDir_zero` without the square). -/
-theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) {T t : ℕ}
+theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {T t : ℕ}
     (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
     net.vownDirMean T vs rs t 0 = ∫ ξ, ∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
       ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
@@ -150,7 +139,7 @@ theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) {T t : ℕ}
       (net.scaleLr 0).reR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
         ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d) ∂(stdPi ((net.scaleLr 0).K T)) := by
   unfold vownDirMean
-  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf ht vs rs).mono fun ξ hξ => ?_)
+  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf hβ₁ ht vs rs).mono fun ξ hξ => ?_)
   show net.vdirQ vs rs t 0 _ _ = _
   rw [hξ]
 

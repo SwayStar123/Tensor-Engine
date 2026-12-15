@@ -43,7 +43,7 @@ class Rope(Primitive):
         # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
         over, rotates = op.attrs["over"], op.attrs.get("position_scale", 1) != 0
         return IndexMap((Map(passes=True, features=(("rotate", over, over, Fraction(0), Fraction(1)),) if rotates
-                             else ()),), None)
+                             else ()),), None, origins=(0,))
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
@@ -200,7 +200,20 @@ class Rope(Primitive):
         return value.movedim(1, position_axis)
 
     def predict(self, op, xs, ctx):
-        return xs[0][0], 0.0                # a different rotation at every position
+        # a copy two positions share (ids' collisions, a shared mean) keeps each plane's energy and turns by the planes'
+        # angle difference, so rho (a mean over position pairs) is carried times the mean cosine over pairs and planes,
+        # each plane weighted by its energy: equal, as the pass's (rms, rho) gives every feature one mean square.
+        # Exact for a rho equal across pairs; one varying with the lag (causal attention's) is read at its mean
+        rms, rho = xs[0]
+        T = ctx.seq_len
+        if T == 1 or rho == 0:
+            return rms, rho
+        from .. import torch_ops
+        frequencies = _frequencies(op, ctx)
+        angles = torch_ops.rope_angles(T, ctx.size(op.attrs["over"]), op.attrs.get("base", ROPE_BASE),
+                                       op.attrs.get("position_scale", 1), frequencies=frequencies).numpy()
+        turns = np.exp(1j * angles)
+        return rms, rho * float(((np.abs(turns.sum(0)) ** 2 - T) / (T * (T - 1))).mean())
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

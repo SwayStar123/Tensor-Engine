@@ -35,8 +35,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 
-from . import provenance
+from . import core, provenance
 from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
@@ -51,6 +52,8 @@ IID, EXCHANGEABLE = "iid", "exchangeable"   # a slice's ``alike`` levels (module
 
 @dataclass
 class Facts:
+    graph: Graph                            # the executed graph and its parameters zero at init (`product_laws`)
+    zero: frozenset[str]
     atoms: dict[str, frozenset[str] | None] = field(default_factory=dict)
     parity: dict[str, Parity] = field(default_factory=dict)
     sliced: dict[str, dict[str, frozenset[tuple]]] = field(default_factory=dict)
@@ -58,6 +61,12 @@ class Facts:
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     grown: set[str] = field(default_factory=set)
+
+    @cached_property
+    def product_laws(self) -> frozenset[str]:
+        """The contractions' outputs whose forward product law the core decides (`Core/Product.lean`)."""
+        from . import certificate               # cycle: the certificate reads measurable
+        return core.product_laws("\n".join(certificate.overlap_lines(self.graph, self.zero)))
 
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
@@ -167,7 +176,7 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(draws=_random_draws(values), flips=flips)
+    facts = Facts(graph, zero, draws=_random_draws(values), flips=flips)
     atoms, parity, sliced, uncorrelated = facts.atoms, facts.parity, facts.sliced, facts.uncorrelated
     for t in graph.tensors.values():
         if t.producer is None:
@@ -224,10 +233,6 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
     keeps = single and (prim.flip_sum or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
 
-    def carries(slot, axis) -> bool:     # an input slice along ``axis`` reaches the output's entries there alone
-        dim = op.inputs[slot].dims[axis]
-        return prim.local_along(op, dim, slot) is True or slot == 0 and dim in equivariant
-
     def level(alike, slot, axis):   # an input slice's alike level at the output
         if not alike or not single:
             return None
@@ -248,11 +253,108 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
                     pairs = {(pair, None if any(s[0] == "in" for s in linked) else IID) for pair in params}
                 else:
                     pairs = {(pair, level(alike, slot, axis)) for axis, pair, alike in ins[slot].get(flip, ())
-                             if ("in", slot, axis) in linked and carries(slot, axis)}
+                             if ("in", slot, axis) in linked and _carries(op, prim, slot, axis)}
                 carried = pairs if carried is None else carried & pairs
             if carried:
                 out.setdefault(flip, set()).update((k, pair, alike) for pair, alike in carried)
     return {flip: frozenset(pairs) for flip, pairs in out.items()}
+
+
+def _carries(op: Op, prim, slot: int, axis: int) -> bool:
+    """Whether an input slice along ``axis`` reaches the output's entries there alone."""
+    dim = op.inputs[slot].dims[axis]
+    return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
+
+
+def init_passes(op: Op) -> int | None:
+    """The input a zero-initialised added parameter passes (x + 0 = x at init), else None."""
+    from .primitives import of
+    p = op.param
+    ok = p is not None and of(op).adds_param and p.zero_init and p.pretrained is None and not op.value_mapped
+    return 0 if ok else None
+
+
+def init_odd_slots(op: Op) -> tuple:
+    """The slots (input indices, `PARAM`) the output is odd in at init, each alone (`Primitive.odd_slots`), and the
+    input a zero-initialised added parameter passes."""
+    from .primitives import of
+    odd = tuple(of(op).odd_slots(op))
+    return odd + ((0,) if init_passes(op) == 0 and 0 not in odd else ())
+
+
+def _pairs(op: Op, prim, slot: int, axis: int) -> bool:
+    """Whether the op rotates fixed pairs of input ``slot``'s ``axis`` into the same output dim (`index_maps` "rotate"):
+    each pair's entries reach that pair's alone."""
+    x = op.inputs[slot].dims
+    return any(kind == "rotate" and (lo, hi) == (0, 1) and d_in == x[axis] and x.count(d_in) == 1
+               and op.output.dims.count(d_out) == 1
+               for kind, d_out, d_in, lo, hi in prim.index_map(op).inputs[slot].features)
+
+
+def slice_blocks(op: Op) -> tuple[tuple[int, int], ...]:
+    """Per output axis whose carried slice moves in coordinate classes of more than one, the class size (the
+    certificate's `blocks`, `Core/Slices.lean`): 2 where the op rotates fixed pairs (`_pairs`)."""
+    from .primitives import of
+    prim = of(op)
+    return tuple((k, 2) for k, src in slice_carries(op)
+                 if src is not None for slot, axis in [src] if _pairs(op, prim, slot, axis))
+
+
+def slice_carries(op: Op) -> tuple[tuple[int, tuple[int, int] | None], ...]:
+    """Per output axis, the slots whose slice it carries where that slot alone reads the flip (the certificate's
+    `carry`, `Core/Slices.lean`): its parameter (None) where the axis is linked to a parameter axis, an input's axis
+    (slot, axis) where `_carries`, in pairs (`_pairs`, `slice_blocks`) or regrouped (`slice_regroups`); either odd in
+    that slot at init (`init_odd_slots`)."""
+    from .primitives import of
+    from .primitives.base import PARAM, linked_slots
+    prim = of(op)
+    try:
+        links = linked_slots(op, prim.axis_links(op))
+    except UnlinkedAxes:
+        return ()
+    odd = set(init_odd_slots(op))
+    out = []
+    for k in range(len(op.output.dims)):
+        linked = links.get(("out", k), ())
+        if op.param is not None and PARAM in odd and any(s[0] == "param" for s in linked):
+            out.append((k, None))
+        out += [(k, (s[1], s[2])) for s in linked if s[0] == "in" and s[1] in odd
+                and (_carries(op, prim, s[1], s[2]) or _pairs(op, prim, s[1], s[2]))]
+    return tuple(out) + tuple((k, (slot, axis)) for k, slot, axis in prim.regroups(op) if slot in odd)
+
+
+def joint_carries(op: Op) -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
+    """Per output axis, every input slot's axis it carries, for a parameter-free sum of terms odd each in its own slot
+    (`Primitive.flip_sum`): a joint flip of those slots' slices negates the output's entries there and fixes the rest
+    (the certificate's `joint`, `Core/Slices.lean`)."""
+    from .primitives import of
+    from .primitives.base import linked_slots
+    prim = of(op)
+    if not prim.flip_sum or op.param is not None or len(op.inputs) < 2:
+        return ()
+    try:
+        links = linked_slots(op, prim.axis_links(op))
+    except UnlinkedAxes:
+        return ()
+    out = []
+    for k in range(len(op.output.dims)):
+        srcs = []
+        for slot in range(len(op.inputs)):
+            axes = [s[2] for s in links.get(("out", k), ()) if s[0] == "in" and s[1] == slot
+                    and _carries(op, prim, slot, s[2])]
+            if not axes:
+                break
+            srcs.append((slot, axes[0]))
+        else:
+            out.append((k, tuple(srcs)))
+    return tuple(out)
+
+
+def slice_regroups(op: Op) -> tuple[int, ...]:
+    """The output axes whose carry regroups coordinates (`Primitive.regroups`): only a one-coordinate slice passes
+    (the certificate's `regroup`, `Core/Slices.lean`)."""
+    from .primitives import of
+    return tuple(k for k, slot, _ in of(op).regroups(op) if slot in init_odd_slots(op))
 
 
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:
@@ -296,10 +398,16 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     """``op``'s stated readings (`Primitive.stated`, and given ``assumptions`` its trained parameter's own gradient
     reading's, `provenance.own_reading`) without those its certificates discharge at this use."""
     from .primitives import of
-    found = {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
+    found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
     return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
+
+
+def discharged(op: Op, facts: Facts) -> set:
+    """The readings ``op``'s certificates discharge at this use."""
+    from .primitives import of
+    return {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
 
 
 def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
@@ -333,6 +441,12 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
     """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
     it."""
     return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
+
+
+def selects_once(facts: Facts, op: Op) -> Passed:
+    """A reshape takes no input entry twice (`primitives.reshape.repeats_entries`): its scatter is injective."""
+    from .primitives.reshape import repeats_entries   # cycle: primitives import measurable
+    return not repeats_entries(op)
 
 
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------
@@ -385,7 +499,7 @@ class Rows:
 
     def exact(self, t: Tensor) -> bool:
         """Whether ``t``'s forward scale is the order of its entries' RMS at init, not only a bound on it."""
-        return self.d.attained_forward.get(t.name) == self.d.forward[t.name]
+        return t.name not in self.d.refusal_only_attainment and self.d.attained_forward.get(t.name) == self.d.forward[t.name]
 
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
@@ -424,6 +538,4 @@ class Rows:
 
 def rows(d) -> Rows:
     """`Rows` of ``d``, built once (`Derivation.row_floors`)."""
-    if d.row_floors is None:
-        d.row_floors = Rows(d)
     return d.row_floors

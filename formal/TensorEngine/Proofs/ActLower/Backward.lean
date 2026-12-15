@@ -51,7 +51,7 @@ theorem gauss_sq_lower_interval {f : ℝ → ℝ} (hf : Measurable f) {B : ℝ} 
     ((integrable_const 1).sub ((integrable_sq_gauss v).div_const _)).const_mul c
   have hint : ∫ z, c * (1 - z ^ 2 / r ^ 2) ∂(gaussianReal 0 v) = c * (1 - v / r ^ 2) := by
     rw [integral_const_mul, integral_sub (integrable_const 1) ((integrable_sq_gauss v).div_const _),
-      integral_div, integral_sq_gauss]
+      integral_div, integral_sq_gaussianReal_zero]
     simp
   have key := gauss_sq_lower_pair hf hB hg (fun z hz => ?_) hv
   · rw [hint] at key

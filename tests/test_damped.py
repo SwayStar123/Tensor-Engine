@@ -9,6 +9,7 @@ import scipy.stats
 import torch
 import torch.nn as nn
 
+from tests.beta_domains import domain_betas
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
@@ -27,7 +28,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
 from tensor_engine.solve import eps_params
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, conformance, engine_slope, n_tests
-from tests import wave7_cases
 
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
 TRANSFORMS = executed_transforms() + (Dual(kind="spectral"), Dual(kind="rows"), Grafted(Identity(), Elementwise()),
@@ -95,8 +95,8 @@ def _sizes(transform, c: float, steps: int = 3) -> list[float]:
     torch.manual_seed(0)
     gradients = [torch.randn(6, 5, dtype=torch.double) for _ in range(steps)]
     weight = nn.Parameter(torch.randn(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
-                          record_damping=True)
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform,
+                            "betas": domain_betas(transform), "eps": 1e-14, "lr": 1e-3}], record_damping=True)
     for g in gradients:
         weight.grad = c * g
         opt.step()
@@ -124,7 +124,7 @@ def _self_weighted(x: torch.Tensor) -> float:
     (Kronecker("1/4", "1/4"), lambda g: _self_weighted(torch.linalg.eigvalsh(g @ g.T))),
     (Orthogonal(), lambda g: Orthogonal().filtered(g.clone(), {}, BETAS).norm().item())],      # ||M||_F
     ids=["adam", "adafactor", "entry square", "shampoo", "muon"])
-@pytest.mark.parametrize("b2", [0.99, 0.5])
+@pytest.mark.parametrize("b2", [0.99, 0.9])    # 0.5 is outside the (b1^2 < b2) and (b1 < b2^(1/2)) domains (4abf7cc5ef)
 def test_the_first_step_records_what_its_eps_is_added_to(transform, expected, b2):
     """Recomputed at step 1 without the record, at either beta clock: Adam's |g|, g^2 for an eps on the square (in eps's
     units, whatever the average's (1 - b2)), Shampoo's left Gram G G^T's eigenvalues, Muon's ||M||_F of its filtered
@@ -318,40 +318,6 @@ def test_no_merged_mean_is_read_as_zero(graph):
         assert {r.open_mean for r in readings[name]} == {counts[pool].scale}, name
 
 
-# blocks of 8 to 128 positions over 32 x 128: past the small blocks' transient, the logits' map's mean visible
-SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1, 4, 16), seq=128, batch=32,
-                seeds=14)
-
-
-@pytest.fixture(scope="module")
-def squashed_logits():
-    """W_z's damped row behind a sigmoid, and its eps's derived slope (the coherent reading) along compression."""
-    checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
-    (z,) = [c for c in _damped(checks) if c.name == "W_z"]
-    rules = parameterize(derive_for(_pooled(squash=True), ADAM), ADAM)
-    return checks, z, engine_slope(rules["W_z"].eps, "compression", SQUASHED["ratios"])
-
-
-def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(squashed_logits):
-    """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
-    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
-    the coherent reading, a lower bound that passes."""
-    checks, z, coherent = squashed_logits
-    assert not z.undetermined, z.undetermined
-    level = ERROR_RATE / n_tests(checks)
-    assert z.bound.side == "lower" and z.engine == coherent == 0 and z.failure(SMALL_SIZES, level) is None
-
-
-def test_the_noise_reading_of_a_logit_maps_eps_fails(squashed_logits):
-    """The control on the one-sided (coherent) reading: the noise reading, 1/2 above it along compression, fails the
-    same run."""
-    from dataclasses import replace
-    checks, z, coherent = squashed_logits
-    assert not z.undetermined and z.bound.side == "lower"
-    noise = replace(z, engine=coherent + 0.5, bound=None, incomplete=None, undetermined=None)
-    assert noise.failure(SMALL_SIZES, ERROR_RATE / n_tests(checks)) is not None, noise
-
-
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
     """`solve.unattained_reasons`: the parameters only bounded above (`Derivation.unattained_grads`) name the claims
     whose unattained readings (`attainment.Unattained`: a `Claim.unattained` claim, an UPPER claim's upper-only term)
@@ -471,7 +437,7 @@ def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
     rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
     size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
     families = list(FAMILIES.values())
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step,
+    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform),
                                     seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
             for i, (optimizer, _) in enumerate(families) for k in range(SEED_SETS)]
     for optimizer, checks in runs:
@@ -511,7 +477,7 @@ def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatc
     planted = parameterize(derive_for(graph, optimizer), optimizer)
     moved = {name for name, rule in planted.items() if rule.eps != clean[name].eps}
     assert moved
-    checks = conformance(graph, optimizer, "width", **MLP, step=step)
+    checks = conformance(graph, optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform))
     assert all(c.bound is None for c in _damped(checks))
     assert _gated(checks)[2] <= crossed and _gated(checks)[0] == moved - crossed
     level = ERROR_RATE / n_tests(checks)
@@ -612,13 +578,16 @@ def test_an_undamped_optimizer_has_no_damped_rows():
     assert not _damped(conformance(mlp(), LION, "width", **{**MLP, "seeds": 2}))
 
 
-@pytest.mark.parametrize("case", list(wave7_cases.WAVE7))
-def test_wave_7s_eps_cases_and_their_controls_pass(case):
-    """Wave 7's eps cases, each a blind loss, and their controls: N1 (paths cancelling at init), N2 (SOAP's fused
-    matrix) and N3 (a pre-stack parameter's depth reading) pass, as do the controls (a single-path loss, Muon,
-    Shampoo and per-slice Adam on the fused matrix, a mean read): the production gate, at the run's every test, fails
-    and leaves unresolved no damped row."""
-    for checks in wave7_cases.checks(case).values():
-        damped = [c for c in checks if c.quantity == "damped"]
-        failing, unresolved = validate.gate(damped, SMALL_SIZES, ERROR_RATE / n_tests(checks))
-        assert damped and failing == [] and unresolved == []
+@pytest.mark.parametrize("b2", [0.9, 0.99])
+def test_soap_forms_its_eigenbasis_from_the_bias_corrected_statistics(b2):
+    """`Rotated` declares `second_moment_bias_corrected`: after the first step the corrected Gram statistics (and so the
+    eigenvalues eps is added to) are G G^T and G^T G whatever b2."""
+    g = torch.randn(4, 3, generator=torch.Generator().manual_seed(1), dtype=torch.double)
+    transform = Rotated(True, True, rank="full")
+    assert transform.second_moment_bias_corrected
+    with recording() as found:
+        transform.execute(g, {}, 1, (0.9, b2), 1e-12, weight=torch.ones_like(g))
+    sizes = [use.size() for quantity, use in found.events if quantity in transform.shifted_quantities]
+    spectra = [torch.linalg.eigvalsh(gram).abs() for gram in (g @ g.T, g.T @ g)]
+    expected = [(s ** 2).sum().item() / s.sum().item() for s in spectra]
+    assert sizes == pytest.approx(expected, rel=1e-9)

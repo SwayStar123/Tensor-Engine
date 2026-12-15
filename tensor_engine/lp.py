@@ -12,6 +12,7 @@ import highspy
 import numpy as np
 
 from .checks import Passed
+from .errors import CertificateValidationError
 
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
 DENOMINATOR = 1000
@@ -20,7 +21,7 @@ TOL = 1e-7
 
 @dataclass
 class Certificate:
-    """Exact lexicographic LP certificate; rows after base_row_count restrict it to a union piece."""
+    """Exact lexicographic LP certificate."""
 
     label: str
     names: list[str]
@@ -695,6 +696,137 @@ class Polyhedron:
         inequalities = len(self.rows) + len(extra)
         dual[:inequalities] = np.maximum(dual[:inequalities], 0.0)
         return Result("optimal", -float(model.getInfo().objective_function_value), np.array(solution.col_value), dual)
+
+
+# ----- exact selection around HiGHS (the verified core decides whether the data it yields is accepted) -------------
+
+class NoAlternatives(ValueError):
+    """No choice of the desiderata's alternatives is feasible at the point (`carriers`)."""
+
+
+def carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
+    """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
+    are feasible (depth-first): where x*'s bound variables can sit. Each feasibility is decided exactly (an exact point
+    or an exact Farkas witness); CertificateValidationError where neither is found."""
+    poly = Polyhedron(rows, n)
+    chosen: list[Row] = []
+    stuck = False       # a dead end seen: from then on, look ahead
+
+    def feasible(alts: list[Row]) -> bool:
+        piece = rows + chosen + alts
+        result = poly.maximize({}, fixed, chosen + alts)
+        if result.optimal:
+            try:
+                rational_point(piece, fixed, result.x)
+                return True
+            except Inexact:
+                pass        # HiGHS's rows are the exact ones rounded: the exact ones may be infeasible
+        try:
+            infeasibility_witness(piece, n, fixed)
+        except ValueError as error:
+            raise CertificateValidationError(f"a desideratum's alternatives: HiGHS's {result.status} is not made exact "
+                                             f"({error})") from error
+        return False
+
+    def fits_ahead(k: int) -> bool:
+        """Forward checking: every later disjunction has an alternative that fits the choice so far (it prunes only
+        branches without a solution, so the first solution found is the plain search's)."""
+        return all(any(feasible([alt]) for alt in d) for d in disjunctions[k + 1:])
+
+    def go(k: int) -> bool:
+        nonlocal stuck
+        if k == len(disjunctions):
+            return True
+        for alt in disjunctions[k]:
+            chosen.append(alt)
+            if feasible([]) and (not stuck or fits_ahead(k)) and go(k + 1):
+                return True
+            chosen.pop()
+        stuck = True
+        return False
+
+    if not go(0):
+        raise NoAlternatives("no choice of alternatives of the desiderata is feasible at the engine's point")
+    return chosen
+
+
+def complete_point(rows: Sequence[Row], n: int, fixed: dict[int, Fraction]) -> list[Fraction]:
+    """x* with the fixed values, the other (auxiliary) variables from a feasibility solve; exact."""
+    # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals); where some
+    # has no row bounding it below there is no smallest point, and any feasible one serves
+    poly = Polyhedron(rows, n)
+    objective = {i: -1.0 for i in range(n) if i not in fixed}   # boundary: float — HiGHS objective handoff
+    result = poly.maximize(objective, fixed)
+    if result.status == "unbounded":
+        result = poly.maximize({}, fixed)
+    if not result.optimal:
+        raise ValueError(f"the engine's solution is infeasible for its own LP ({result.status})")
+    x = [fixed[i] if i in fixed else rational(result.x[i]) for i in range(n)]
+    if satisfies(rows, x):
+        return x
+    # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
+    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items())  # boundary: float — a HiGHS point
+             for form, bound in rows]
+    tight = [row for row, s in zip(rows, slack) if abs(s) < TOL]
+    free = [i for i in range(n) if i not in fixed]
+    eqs = [({i: c for i, c in form.items() if i not in fixed},
+            bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)) for form, bound in tight]
+    sol = solve_exact(eqs, free)
+    if sol is None:
+        raise ValueError("could not reconstruct an exact feasible point")
+    x = [fixed[i] if i in fixed else sol[i] for i in range(n)]
+    if not satisfies(rows, x):
+        raise ValueError("reconstructed point is infeasible")
+    return x
+
+
+def bounding_dual(poly: Polyhedron, fixed: dict[int, Fraction],
+                  form: dict[int, Fraction], extra: Sequence[Row] = ()) -> dict[int, Fraction] | None:
+    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
+    variables fixed: HiGHS's, made exact by `exact_dual`. None: the form is unbounded above (or the rows
+    infeasible)."""
+    objective = {i: float(c) for i, c in form.items()}      # boundary: float — HiGHS objective handoff
+    result = poly.maximize(objective, fixed, extra)
+    if not result.optimal:
+        return None
+    return exact_dual(poly.rows + list(extra), fixed, form, result.dual)
+
+
+def residual_of(rows: Sequence[Row], dual: dict[int, Fraction], fixed: Collection[int],
+                form: dict[int, Fraction]) -> dict[int, Fraction]:
+    """Coefficients of sum_r y_r form_r - ``form`` off the fixed variables that are not zero."""
+    out = combination(rows, dual)
+    for i, c in form.items():
+        out[i] = out.get(i, Fraction(0)) - c
+    return {i: c for i, c in out.items() if c != 0 and i not in fixed}
+
+
+def bound_problems(rows: Sequence[Row], x: Sequence[Fraction], fixed: Collection[int], form: dict[int, Fraction],
+                   dual: dict[int, Fraction], what: str) -> list[str]:
+    """Problems with multipliers ``dual`` over ``rows`` bounding ``form`` by its value at ``x`` with ``fixed`` fixed
+    (Lean's `boundOk`, and `stepOk` for the form e_target)."""
+    problems = []
+    if any(y < 0 for y in dual.values()):
+        problems.append(f"{what}: negative multiplier")
+    combined = combination(rows, dual)
+    for i, c in form.items():
+        combined[i] = combined.get(i, Fraction(0)) - c
+    residual = {i: c for i, c in combined.items() if c != 0 and i not in fixed}
+    if residual:
+        problems.append(f"{what}: multipliers leave free coefficients {residual}")
+    bound = sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combined.items())
+    if bound > sum(c * x[i] for i, c in form.items()):
+        problems.append(f"{what}: bound {bound} exceeds the value at x*")
+    return problems
+
+
+def dual_value(rows: Sequence[Row], dual: dict[int, Fraction], form: dict[int, Fraction],
+               x: Sequence[Fraction]) -> Fraction:
+    """The bound on ``form`` the multipliers give: sum y_r b_r - (sum y_r form_r - form) . x (as Lean's `boundOk`)."""
+    f = combination(rows, dual)
+    for i, c in form.items():
+        f[i] = f.get(i, Fraction(0)) - c
+    return sum((y * rows[r][1] for r, y in dual.items()), Fraction(0)) - sum(c * x[i] for i, c in f.items())
 
 
 _thread = threading.local()

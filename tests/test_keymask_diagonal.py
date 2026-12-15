@@ -12,7 +12,7 @@ from tensor_engine.claims.attainment import InitStructure, Key, attains_table, g
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import zero_at_init
-from tensor_engine.primitives.keymask import Keymask, hidden_diagonal, visible
+from tensor_engine.primitives.keymask import Keymask, hidden_diagonal, shows_every_row, visible
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
 from tensor_engine.solve import derive_for
 from tensor_engine.validate import SEQ, SMALL_SIZES, conformance, fired, gate
@@ -34,14 +34,21 @@ def _mask(mode: str, count=None):
     return g.keymask(scores, "mask", mode, selector=scores if mode == "topk" else None, **kw).producer
 
 
+def test_a_window_is_read_to_show_every_row_a_key_only_when_it_shows_the_diagonal():
+    """A window shows its diagonal; empty windows are refused."""
+    assert shows_every_row(_mask("window", 1)) and visible("window", 4, 4, 1).any(1).all()
+    with pytest.raises(ValueError, match="positive integer"):
+        _mask("window", 0)
+    assert not visible("window", 4, 4, 0).any()
+
+
 @pytest.mark.parametrize("T", (1, 5, 12))
 def test_own_position_is_what_the_mask_executes(T):
-    """A window (fixed or Dim count) shows every query its own position, an empty one none, block causality hides it
+    """A window (fixed or Dim count) shows every query its own position, block causality hides it
     from every query, a top-k selection's diagonal depends on the selector's values (undeclared)."""
     for count in (1, 3):
         assert Keymask.own_position(_mask("window", count)) is True and visible("window", T, T, count).diagonal().all()
     assert Keymask.own_position(_mask("window", "dim")) is True
-    assert Keymask.own_position(_mask("window", 0)) is None and not visible("window", T, T, 0).diagonal().any()
     assert Keymask.own_position(_mask("blocks")) is False
     assert not any(visible("blocks", T, T, block=r).diagonal().any() for r in (1, 2, 3))
     assert Keymask.own_position(_mask("topk", 1)) is None
@@ -210,7 +217,7 @@ def test_the_restriction_is_attained_only_where_derived(make, restricted):
     g = make()
     d = derive_for(g, ADAM)
     init = InitStructure(d.graph, *zero_at_init(d.graph), d.assumptions)
-    masks = [op for op in d.graph.ops if op.kind == "keymask" and hidden_diagonal(op) is None]
+    masks = [op for op in d.graph.ops if op.kind == "keymask" and hidden_diagonal(op, d.assumptions) is None]
     assert {op.output.name for op in masks} >= set(restricted)
     table = attains_table()
     upper = {op.output.name for op in masks if gated(RESTRICTION, table[RESTRICTION], lambda: init.met(op))[0]
@@ -221,7 +228,7 @@ def test_the_restriction_is_attained_only_where_derived(make, restricted):
 
 @pytest.mark.parametrize("mode, ids, stated", [("blocks", True, True), ("blocks", False, True), ("window", True, False)])
 def test_a_hidden_diagonal_states_its_maps_law_and_gram(mode, ids, stated):
-    """The hidden diagonal's P (`overlap.gram`: a dense input's Gram Theta(1), which orthogonal positions break; a
+    """The hidden diagonal's P (the core's `Overlap.gram`: a dense input's Gram Theta(1), which orthogonal positions break; a
     lookup's ids at an i.i.d. table, which an orthogonal init breaks) rests on `GRAM_ACROSS_POSITIONS`, stated where
     the mask hides the diagonal; a window hiding none states nothing of it."""
     d = derive_for(self_masked_attention(mode, ids, grown=ids), ADAM)
@@ -233,12 +240,14 @@ def test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it():
     """The protocol carries `hidden_diagonal` and the Lean rule reads it: Python and Lean agree on both branches, and a
     query with the field dropped disagrees."""
     from tensor_engine import Assumptions, rules
+    from tensor_engine.solve import resolve_assumptions
     from .rulecheck_differential_shared import _call, _mismatches
     queries = {}
     for mode, field, expected in (("blocks", "width:-1/2", Mono.of(width="-1/2")), ("window", "_", Mono())):
-        op = self_masked_attention(mode).tensors["mask"].producer
+        g = self_masked_attention(mode)
+        op = g.tensors["mask"].producer
         query, answer = _call({"forward": rules.forward}, "forward", op, [Mono()], [], None, None, None, None,
-                              Assumptions(), "shared")
+                              resolve_assumptions(g, Assumptions()), "shared")
         assert f" hidden_diagonal={field} " in query and answer == ((expected,), (), ())
         queries[query] = answer
     assert _mismatches(queries) == []

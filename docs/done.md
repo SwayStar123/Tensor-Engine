@@ -1,4 +1,38 @@
 # Done
+- **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
+  input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
+  `readout_norm` derives, Model C keeps its n^1/2.
+- **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
+  `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's
+  verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
+  Demos predictions regenerated: no prediction moves; the dense Engine arm states 19 more premises (#670, O1, R0
+  floor bound). The frozen execution record holds `Rule.assumes` and `memory_class` (#749 reads them) and is
+  re-frozen; the root import no longer loads scipy.optimize (#692). The schedule program's explicit fixed-memory
+  statements (stationary undetermined, skew below sqrt(D)) again win over its reading-derived refusals (lost in #749).
+- **G5 VarDim Borel feedback (2026-12-12).** Balanced and directed width limits, rank stability, controlled and
+  linear/quadratic rank-free forms, and the square case via one class (`Proofs/BorelFeedback/VarDim/`).
+- **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
+  sharp integer-label witnesses, exact a.s. schedule criteria and shared-innovation failure (`vardim_borel_*`).
+- **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total
+  opposite-class correction; bounded for locally Lipschitz gates, and it fails in general (`Proofs/RankFree/`).
+- **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for
+  Borel polynomially bounded maps with transposes, continuous in mean at the limit scalars, when zero pivots are exact
+  near the limit (`borel_feedback_*`).
+- **G9 sharp VarDim concentration exponent (2026-12-12).** β* for jointly pseudo-Lipschitz programs with
+  transposes, reuse and moment feedback, attained in each class, with the exact a.s. schedule criterion (`vardim_beta_star_*`).
+- **G5b parameter-controlled NETSOR⊤⁺ (2026-12-12).** The corrected theorem needs growth only near the limit moments and
+  gains a.s. and complete modes, external parameters, a rank-free linear / quadratic form, and a mixed-growth form that
+  controls only opposite-use pivots.
+- **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
+- **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
+  E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
+  `Moment.sound`; bridges `relu_second`, `abs_second`, `leaky_second`). The engine reads the relu / abs / leaky second
+  moments from it (`constants.exact_second_moment`); their Python constants, `Activation.second_moment_claim`, and the
+  Gaussian conjuncts of `ACT_{RELU,ABS,LEAKY_RELU}_FORWARD` are gone (about 20 Lean users of `gaussian_relu_sq`
+  rerouted). silu / gelu E|act| is read from the core's certified quadrature (`gauss_quad.act_abs_bound`, ~1e-7).
+- **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
+  certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
+  `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).
 - **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
   dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
   operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:
@@ -1752,6 +1786,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **Tensor Programs master theorem (2026-12-12).** One Gaussian resampling law, off-rank stage induction and
+  envelope LLN cover local class 𝒜, jointly PL and piecewise programs under rate-ideal pivot control.
+  Moment-free, reuse, transpose and fresh-matrix limits are specializations; see P0.4 in `formalization.md`.
+
 - **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
   finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
 
@@ -2403,6 +2441,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **Test suite cut from 44.5 to 14.3 worker-hours (2026-12-06).** The triage's rounds 1 and 2 deleted the fuzzers and
+  their code, the release-gate, tooling and statistic-calibration tests, executed experiments (13 cheap cases folded into
+  `test_conformance.py`), credited claims numerics, primcheck controls and tool tests; the 14 replica files became a
+  per-change replica derivation golden (9 shards, 0.5 h). `pytest.mark.on_change(paths)` tests run under
+  `--changed-since` only when touched. Per change 8.9 h (golden included), on change 5.1 h, release-only 0.85 h.
 - **A zero-init bias no longer decides `random forward independence` (port of #301's fix, 2026-12-07).** `measurable`
   marks tensors read at a grown size (`Facts.grown`: exactly zero at init, a zero-init parameter's use, or downstream of
   one); the linear forward certificates (`independent_where_read`), `symmetric_input` and the contraction product-law
@@ -2474,7 +2517,374 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
+  programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
+  and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.
+- **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
+  the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's
+  saturate blocks next.
+- **Certificate duals over accepted rows (2026-12-09).** Each step's duals re-solved over the rows the strict check
+  accepts (`certificate._accepted_duals`): 18 strict LPs check (mlp 3, gpt 15), held at 0 by desideratum coverage.
+- **Core fact checker: lookup input (2026-12-09).** Decided in Lean from the bound graph (`Core/Lookup.lean`) with
+  soundness proofs; strict coverage still 0 of 355 (init coherence is read first).
 - **Certificate completeness (2026-12-09).** The verified checker rebuilds the rows the recipe imposes from the bound
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Exact activation constants and the Theta(1)-logit loss gradient (O17 c, 2026-12-10).** `closed_forms.py`: exact
+  Gaussian moments, E|.| and correlation kernels of the piecewise-polynomial activations (relu, leaky, abs, relu6,
+  hardsigmoid, hardswish: truncated moments, Owen's T), exp, sin and erf-GELU; analytic derivatives replace central
+  differences; `act_abs` and leaky's second moment compute from their claims; the remaining 2-D quadrature aligns its
+  panels with the kink line. Largest error removed: exp's kurtosis at r = 2.5 was half its value (truncation).
+  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits, averaged over the classes, E|p - onehot| is
+  2 (V - 1)/V^2 and its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now
+  certify the readout's own targets (+5 on standard-parameterisation gelu MLPs; shipped certificates
+  unchanged).
+- **Kink probe (2026-12-09).** `kinks.check_kinks` reads where an executed scalar function jumps (phi or phi', float64
+  autograd, bisected) against its declared breakpoints. Every activation (`test_conformance`) and every elementwise site
+  of the soundness corpus (`soundness.check_kinked`) passes; none was misdeclared.
+- **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
+  vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
+  batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
+  compounding and range now agree on an untied one through them (`sde.entrywise_batch_law`). Checks
+  `validate.fixed_id_law`, `validate.row_memory`, `validate.row_step_hits` replace the collision check `uniform_ids`;
+  `SPREAD_IDS` is stated.
+- **Per-family what-if (2026-12-10).** `cert-whatif <families>`, a `blocker` line per uncertified coefficient,
+  `certificate.redual`, `tools/cert_whatif.py` (blocker stacks, smallest family sets pruned jointly). Counts: >= 1: 6
+  families (9), >= 10: 7 (11), >= 50: 8 (53).
+- **Exact softmax moments (2026-12-10, O17(a)).** One row's moments over Gaussian scores, constant keys and a sink
+  (`softmax_moments`: Gamma identity, trapezoid quadrature with a stated per-entry bound <= 1e-10 relative, KeyPoly
+  expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
+  member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
+  8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Exact copy ties (2026-12-10, many_tokens_limit change 4).** The verified core decides when a copy axis is an exact
+  tie (`Core/Ties.lean`: every op touching it equivariant with no per-copy draw, no input or loss on it; soundness
+  `Proofs/Core/Ties.lean`: `tie_invariant`, `fixed_gradient`, `pairing_zero`, `swap_witness`). A tied parameter's
+  update is read in its own deviation run under `COPY_TIE_PAIRING` (undetermined) instead of
+  `UPDATE_INPUT_ALIGNMENT`; its operands' deviations as for a shared parameter. No grid or zoo graph has a tie:
+  goldens unchanged.
+- **Copy ties, review fixes (2026-12-10).** The tie is a call field (`Context.tied`, `tie=1`, rule memo keys; the
+  checker refuses it, `Cert.lean` `decidedFields`) and decided BOUNDED per tied parameter; only the aligned pairing is
+  replaced. `tied_trajectory` proves end to end from the decider's input condition (written-before-read ops, tied
+  init, equivariant optimizer step with state); `gain_witness` is nondegenerate. Scale / Offset with a table of
+  several values are not equivariant (`fixed_alike`; plant `tie_refuted`). `pairing_zero` is now
+  `no_copy_difference_component`. Goldens unchanged.
+- **Certified activation moments (2026-12-10, O17(h)).** `Core/Gauss.lean` `expect` encloses E g(Z) for a
+  straight-line program g (midpoint rule with interval jets met with the flat rule per cell, Chernoff tails from a
+  growth bound; `expect_sound`), served as the core's `quad` op; the dyadic / elementary / program machinery moved from
+  Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 with a
+  kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
+  error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.
+- **Certified activation zero sets (2026-12-10, E12).** `Core/Vanish.lean` `vanish` certifies a program's zeros on
+  [-8, 8] as none (|g| >= c there, `vanish_none`) or one simple zero at 0 (g 0 = 0, |g z| >= c|z|, `vanish_simple`):
+  per dyadic cell a value enclosure excluding 0, or on the cell straddling 0 a jet derivative enclosure excluding 0
+  (mean value theorem), g(0) = 0 by point evaluation; served as the core's `vanish` op. `Act.vanishing_order` reads it
+  (`vanish.act_zero_set`) in place of its float grid scan, stating `ACT_ZEROS_IN_RANGE`. No longer derived: exp,
+  softplus, sqrt_softplus, bounded_decay (no program) and leaky_relu (a kink at 0).
+- **Copy ties, round 2 (2026-12-10).** `equivariant_at(op, axis)` is per axis (a fixed table breaks only the axes it
+  varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
+  sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
+  that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.
+- **Per-token step-0 backward band (2026-12-11, many_tokens_limit 3a).** `Proofs/TransposeBounds/PerToken.lean`,
+  claim `per_token_step0_backward`: a Gaussian W0 used once, inputs h_q(theta) and signals g_q = F_q(W0 h_q, theta)
+  with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
+  (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
+  Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Undecided is not failed (2026-12-13).** `Decision.UNDECIDED` (product-scale budgets, Theorem 8's boundary
+  avoidance) emits no `decided` line, so the statement stands; a FAILED (refuted) record still overrides it (plant).
+  A lower replay's upper-only and op-unattained claims and its passthrough rows must be shown attained
+  (`Replayed.upperOn`; plants: a re-selecting route, a crop), which refuses attend's attained change (R0 todo); a
+  premise refuted at its op gets no `stated` line there. mlp strict 9 of 9.
+- **Certificate premise bugs (2026-12-11, assumption-calculus §6/§7 stage 0).** The core reads gain helpers' claims
+  (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
+  <op>`; a parameter's set to its uses). New links: `propagation_split` → `SPLIT_DRAW_LAW` (restated for
+  non-Gaussian laws), act backward lowers → `ACT_GRADIENT_INDEPENDENCE`, `reshape_backward_scatter` →
+  `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes, `propagation_split` → unbuilt change
+  independence. Dropped `_stated`'s seed of every op's declared premises (rows export their own). No exponent moved.
+- **Primitive calculus stage 1 (2026-12-11).** act, attend, delta_rule, linear, norm and route each define one
+  label-typed term (`Primitive.defn`, `tensor_engine/defn/`) with the kernel `run` executes; the term interpreted
+  matches it (`tests/test_defn.py`). `Core/Term.lean` reads `index_map`, `local_along` and `key_consumed` off the term
+  (its lattice and path lemmas in `Proofs/Core/Term.lean`; the traversal and recurrence rules have regression tests,
+  not proofs), `axis_links` and `forward_sums` come from its labels. The hand-written hooks are deleted, and with
+  them the gate that held the derived hooks equal to them on every op of the six kinds in the grid and
+  `tests/defn_corpus.py` (finer in `passes` / `local_along`, coarser for a strided conv, without the conv's claimed
+  read of every further position axis), and the hand-written locality expectations for norm and linear.
+- **Frontend axis findings (2026-12-11, axis_calculus §6).** A1 (window mask wider than every traced key count reads
+  causal): reproduced, not silent: `traced_power_law` now names it, setup past the window refuses (plant). A2/A6: one
+  `growing` extent predicate; pooled-grid heads (`flatten(1)`, `view(B, -1)`, `view(B, C*36)`) fold fixed positions;
+  literal lineage canonicalised; fixed grid queries over fixed keys count them. A5: a merged reshape axis takes its
+  growing parts' role. A7: concat lays out a pending permutation. A8: `repeat_interleave` without dim refused (a 1-tuple
+  `Unfold` kernel: torch refuses it). A9: `recorded_index` skips a merged channel x tap entry. A10: `graph.conv_extent`
+  the one formula. A3: `module_conformance` checks the derived extents on execution (`validate.executed_extents`). A4:
+  `check_index_map` probes channels-first grids (pool, crop, roll refuted: findings_log).
+- **O17(g):** Removed the unused frontend position diagnostic, step-correlation hooks and Monte Carlo tables.
+  Experiments own the correlation diagnostics and sample Muon at the operating shape.
+- **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
+  and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
+
+- **Feature softmax ray domain (O29).** Mixed-only exclusions export restricted rules, retaining per-axis coefficients.
+  The graph is undetermined on excluded rays; a projection to such a ray leaves every rule undetermined.
+- **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
+  `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
+  downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
+  `backward_scale` certifies at init a Gaussian source used once (no prefix, no group) with a token-separable downstream
+  per token where its query budget fails, at a family eps from the base build's n_in and per-step Q (refused at
+  eps >= 1, ln(3Q / delta) / fan growing along a family axis, or a loss law not declared per entry; fixed batch
+  stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
+  per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
+  an unrolled model the last block's attention output, its MLP and the head.
+- **R0 first strict certifications (2026-12-11).** The core decides the propagation share off contractions and in
+  lower-bound rows, parameter-side init coherence and update attainment, each proved sound
+  (`Proofs/Core/{Share,Coherence,Gradient}.lean`): 9 of 355 coefficients certify strictly.
+- **Generated executed run (2026-12-11, R10 G3).** `AdamNet/Fwd*.lean`: a forward IR `FNet` (maps with their
+  derivatives) generates its AdamNet net by reverse mode; `FNet.hasDerivAt_lossW` proves its gradients are the loss
+  derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
+  (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
+  `ExecBwd.lean`, the step bridge and the Python backward transcription.
+- **O17 item 5: eight sampled sites unsampled (2026-12-12; `DRAWN_STEP`'s draws remain, O17(b)).**
+  `softmax_mehler`: two softmax rows' correlations (forward and Jacobian) as a Mehler series with a Parseval tail
+  (`mehler_tail`, shared with `act_corr_bound`), replacing `pair_moments`' draws; E Σ√w a binomial-series enclosure;
+  derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a derivative-Parseval lower
+  tail; `lerp` through Gaussian closed forms; `offset` folded-normal or triangle / Jensen / Cauchy-Schwarz enclosures
+  read through `enclosed_midpoint`; `depth_read.key_share` 1 − Σr⁴/A² (orthogonal keys stated, refused past the
+  features). Refused until derived: Sinkhorn's first step, pool's shared Gram at logit RMS > 0, a gated
+  normalisation statistic (`latent.py` deleted).
+- **Kinks in the generated gradient (2026-12-12, R10 X1).** `AdamNet/FwdKink.lean`: under `FNet.Kinks K` (activations
+  Lipschitz at K with their derivative off K, moment maps differentiable within a set their moments never leave) the
+  times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
+  are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
+  zero RMS mean squares are covered again.
+- **Box peak off coefficients in the staircase class (2026-12-12, time calculus stage 1b).** Where both brackets are
+  in `core.time_class` (`onset._staircase`), `interval_params` attaches no `BOX_CORNER_PEAK` to a parameter whose eps
+  a steady or lower-bracket reading sizes: every update is `mu` at readings at or above eps, so nothing else reads
+  the box's largest value; its lower edge's premises size eps and stay. The run still states it for the range rows'
+  transient regimes. No coefficient changed: Llama 39/39, K3 58/60 parameters lose it; V4.1 0/83 (outside: H2,
+  eps unsized); 108 grid golden sections.
+- **Shared adaptive Gaussian conditioning (2026-12-12, task 136).** `Proofs/Gaussian/AdaptiveQueries/`, claims
+  `adaptive_gaussian`, `adaptive_matrix_gaussian`: the conditional law of a Gaussian vector given adaptive linear
+  queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
+  known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
+  the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
+- **Execution dump runs again (2026-12-12).** #726's `GraphModel` reads the derivation's `ray_limits` /
+  `outside_domain`, which the frozen record lacked. The record now holds every derivation and rule field the model
+  section reads, each by a codec (`behaviour_dump.DERIVATION_RECORD`, `RULE_RECORD`); a test records the fields read
+  on live derivations and fails on one unrecorded. The committed record gains the new keys at the values the frozen
+  path used (verification null until the next `--freeze-rules`). `test_recurrence`'s past-refusal scan takes the
+  builder's attrs (#693's `span` was missing, read since #726).
+- **Onset recurrence in the verified core (2026-12-12, time-calculus stage 1).** `Core/TimeStep.lean`: the onset
+  step `round` (history, upper / attained marks, inflated keys, the overstep refusal) and the staircase class check
+  (H1, H2 decided); `staircase_collapse` and `staircase_feedback` proved (transient_irrelevance Thm A; `hN` stated).
+  `onset._recurrence` steps through `core.time_round`, `_damps_nothing` skips the damped run by `core.time_class`;
+  Python `_step_order` / `_step_attained` deleted; convergence is the full core state (F4). Release rules unchanged.
+- **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
+  `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
+  (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
+  fields are `Fld.adj`.
+- **Limit-side X1 (2026-12-12, R10).** `Net.mom_limit`, `avg_limit`, `own_limit`, `vown_limit` take piecewise kernels
+  (`RegPW`) under `Net.NoAtom T (Ostar T)` (no atom at the kinks along the limit rows, steps ≤ T): the closeness
+  calculus (`RowCalc`, `ContRows`) is generic over a `RowClass`, the frozen side runs on `frozen_rows_lln_pw`, and the
+  PL copies of the chain are deleted. Stepped witnesses come with the routing PRs.
+- **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
+  branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
+  `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Interval r in the core's quadrature, a generated table, M_0..M_3 Mehler tails (2026-12-12, O17(h)).** `quad`
+  takes a box of rational parameter ranges (`expectRat_sound`); r is parameter 0 over `gauss_quad.rms_range`, so
+  float-noise r shares one request. `quad_table.json`: the core's replies at the gate set's cells, read by request
+  digest under a stamp naming the library and the quad sources' digest; a slow test regenerates it. `mehler_tail`
+  bounds the tail by interpolant test functions on the Parseval totals M_0..M_3: tanh (r = 1) and silu, gelu_tanh,
+  sigmoid (r = 2) derivative maps certify at rho = 0.9, 0.99. Gate quad 7.0 ks (50.8 %) → 70 s (1.0 %).
+- **AdamBatch routed through AdamNet (2026-12-12).** The batch MLP is an `AdamNet.Net` with the same slot layout
+  (`AdamBatch/NetBridge`, `NetRun`, `NetLimit`); `Fstar`/`Gstar` are its `Ostar`, the run is its `exRun` (`run_toIR`),
+  and the pointwise limits come from `Net.mom_limit` / `avg_limit_sites` through `toConst_reindex`. The closeness
+  chain (`Exec`, `IdealProg`, `IdealPW`, `CloseBase`, `CloseInd`, `Exist`, `Limit`) and the `adam_batch_executed`
+  claim are deleted; `adam_batch_outer_consistent` now assumes bounded act' and a Lipschitz expression; `KinkFree` / `NullTop`
+  need r ≤ T (was r < T): the generic `NoAtom` also covers the step-T gradient sites.
+- **Exact key share; P471-P473 refereed (2026-12-12, O17).** `key_share` is the exact share over independent uniform
+  keys (P473 (2), (4)) as a certified enclosure (Gauss-Legendre with exact float-rule defects, Landau's Bessel tail),
+  for any n including past the features; the orthogonal value bounded it on neither side. Referees: P473 exact, its
+  remainder constant 67 → 138; P472's σ² coefficients exact (after a convention fix) but its remainder vacuous at
+  T = 20; P471's reduction exact, its certificate ~1e15 operations. Sinkhorn and the shared-Gram pool stay refused.
+- **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
+  scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
+- **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
+  (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
+  `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
+  routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).
+- **Batch / duration schedules decided in the verified core (2026-12-12, time calculus Gaps and Program).** Filter
+  orders on any clock B^b K^s (b, s ≤ 0; K steps) come from one proved report (`time.filter`, `time.clock`: sum,
+  squared-weight ratio, signs, memory, run-long carrier; crossing orders refused with their witness), and
+  `sde.schedule` (375 lines, 21 memory-class branches) is a marshaller over one program (`time.schedule`) whose emitted
+  lr, eps, decays, RMS, diffusion and premises are proved from the reply itself; 32 mutations of it fail the proofs.
+  Readings that hold only at the given base betas are bound to them at render. Release rules unchanged (182).
+- **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
+  positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
+  (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **P475 refereed and implemented; pool's shared-Gram stream stays refused (2026-12-12, O17(a)).** P471's reduction
+  evaluated by P475's certificate (C1-C3) encloses W_z's E tr(JCJC) to ≤ 2e-4 in 1-2 s and passes execution (commit
+  4e00843), but SGD's W_v / W_out / W_in gains read 0.85-0.87 at logit RMS ≥ 1:
+  they need E pᵀCp and mixed-level Gram moments (P476). Not shipped.
+- **Sinkhorn's first step certified (2026-12-12, O17(a)).** `sinkhorn_moments` encloses the executed map's
+  moments over Gaussian logits (n = 4, T ≥ 20, eps ≤ 1e-6, RMS ≤ 0.05): exact σ^2k (k ≤ 5) by P474's integer-node
+  cubature plus its majorant and Gaussian-complement remainder, in arb; E[J^T S J] for any cotangent S, E√q and E q²
+  for invariant S. Matches execution (Adam: W_res 0.98, E_r 1.03, embed 0.99; SGD within 3 %); 11 s per (T, eps),
+  cached. Muon still refuses there: the logits' gradient is correlated along the streams (`_law_entries`).
+- **The onset recurrence's state crosses rounds unchanged, proved (2026-12-13, `hN`).** Python echoes the core's own
+  state text, and parse ∘ show is the identity on every state a round emits (`round_roundTrip`), so `staircase_feedback`
+  no longer assumes it; carried orders are compacted in the core by certified equalities (`sval_compact`,
+  `sval_stepOrder`), 1.5x to over 100x faster per round on multi-term histories. Release rules unchanged (182).
+- **Adam's betas refused at b2 <= b1^2 (2026-12-12, todo B1 C4).** `check_betas` refuses
+  0 < b2 <= b1^2 (exactly) for the Adam family (AdEMAMix and Graft through their inner step), Shampoo (total
+  exponent 1/2) and SOAP (`adam_direction_bound` (a), `BetaUniformStep`), also on stock groups (their rule's
+  transform): there the step's bound grows with the run's steps.
+  The core's horizon route (`clockBound`) decides only at b1^2 < b2. Plant on (0.9, 0.5); release rules unchanged.
+- **The rule model's prune is the engine's (2026-12-13, R0).** `Gains.prune` drops a term only below another by a
+  difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
+  terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
+  claim: their rows are upper-only.
+- **Init coherence on slices and agreeing branches (2026-12-13, R0).** The core reads a sum CLT where an input is
+  sliced along each summed coordinate by a draw no other input reads (`Core/Slices.lean`: attention scores); a decided
+  choice between branches with the same terms reads nothing (attend over a count its axis does not grow); a coherent
+  average rests on `coherent averages` stated. Init coherence first-blocks 61 rows (llama's rope scores), was 208.
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
+  `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
+  to r < T.
+- **Slices in classes and through a head split (2026-12-13, R0).** A slice flips a fixed-size class of coordinates
+  (rope's pairs: 2), so a sum over pairs reads CLT from above only (a pair may cancel inside: no lower witness); a head
+  split carries one-coordinate slices (`Primitive.regroups`). Init coherence first-blocks no row (was 70, llama's
+  scores); those rows now stop at desideratum coverage.
+- **Exact scales through uncorrelated sums (2026-12-13, R0).** An add or bias whose addends all but one flip alone has
+  its terms' largest as exact scale; non-lazy rows are imposed at every choice of the inputs' forms, a nondegenerate
+  read takes the form largest at x*. gpt's `ln1_0` is covered (its rows now stop at `ln2_0`, past attention); a
+  cancelling sum (x - x) no longer gets an exact scale.
+- **A lookup's delta replay is attained (2026-12-13, R0).** A sign update on a lookup's one-hot input is one term
+  (`sign_update_onehot`), so its `sign_update_coherence` roles are exact there (`oneHotUpdate`); a role reading the
+  change of an operand with none is absent; an acting rule's parts and emissions are classified by their route
+  (`directRoutes`). gpt's wte / wpe calls are attained; they now stop at `ownPaths` (their update's gradient path is
+  not shown attained), and the first blocker is `ln2_0`'s non-lazy row.
+- **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
+  are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
+  separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
+  2026-12-12, orders derived twice and measured), `core.time_class` true on both brackets. No eps master sized is lost
+  (1,472 parameter readings over the zoo, grid, community and release models).
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
+  `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
+  to r < T.
+- **Pool's shared-Gram first step at logit RMS > 0 certified (2026-12-13, O17(a)).** `gram_softmax`: P476's reduction
+  (refereed, F1; P471's Q one of its term lists) by P475's certificate: E tr(JCJC) (W_z), E pᵀCp (W_v, the output's
+  power), E (pᵀCp)² (its kurtosis), each chain map's energy E_l / w_l (W_in, passed down by `Coupling.below`), each
+  summed per chi law, its width checked where read. Refused: overlap halves (C4), widths outside 4..64, m > 16, > 3
+  widths, RMS > 4. SGD's gains are within 1 % at a small readout. At the default readout the remaining gap is the
+  loss gradient's target mean, coherent over the uses (findings 2026-12-13). It is derived on a linear chain
+  (`Population`: SGD 0.66 → 0.99; a step that is not entrywise refuses it, `coherent_mean`), stated elsewhere
+  (`TARGET_MEAN_INDEPENDENCE`), and refused on coupled gradients past a |x|^2-weighted Cauchy-Schwarz bound
+  (`coupled_population`). The release replicas compute no first step (several losses, or an undeclared objective).
+- **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
+- **NormAdam on `AdamNet` (2026-12-13, R10).** The normalised network with a trained gain is an `AdamNet.Net`
+  (`NormAdam/Net*.lean`, `NetBridge`, `Layout`); its executed run is the net's (`AsNet.toIR_run`, per-state `ScaleOK`),
+  the limit, avg_limit, eps0 and relu claims are the generic net limit, `norm_mlp_adam_t_steps_executed` is dropped and
+  the bespoke Exec/Close/Exist/Limit chain deleted. `norm_mlp_adam_outer_consistent` now assumes act' bounded and
+  `e.LipWF` (the net's limit theory reads them); `K T = 5T + 8`.
+- **Sinkhorn first step from copied streams (2026-12-13, O17).** mHC's n identical streams leave the Sinkhorn logits only
+  the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
+  σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
+  transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Solver checkers in the verified core (2026-12-13, O39).** `Core/Solver.lean`'s LP, uniqueness, pruning, search,
+  envelope and fixed-point checkers run on any derivation's data through the core's `solver` request
+  (`Core/SolverData.lean`; `answer_sound`, `accepts_sound`); the 13 per-model certificates and their generator are
+  deleted, the Python side only serialises (`claims/solver_certificates.py`) and selects candidates (`lp.py`).
+- **RuleCheck activations through the language proof (2026-12-13, O39).** `Reads`/`reads_sound` and `GenFwdHyp`
+  (`RuleCheck/LangReads.lean`, `LangAct.lean`) cover the generated forward rules of the activations and stream;
+  their per-op `FwdHypPrim` constructors, `forward_*_sound` and `_of_claim` copies are deleted.
+- **Credit follows certification (2026-12-13, O33).** A justified LP row counts only if each claim it reads is
+  Lean-credited for the row's side and its own conditions (`Core/Credit.lean`, `certified_credited`), from a generated
+  table (`Generated/Credit.lean`, 274 claims) that `#check_credits` in `TensorEngine.lean` checks against each claim's
+  `_holds` theorems (present, stating its generated statement, standard axioms only). Blocker family `credit <claim>`;
+  `tools/cert_whatif.py` ranks the credit targets. Strict 15 → 11: mlp's `mu[W_in]`, `sigma[W_out]` and
+  lookup_mlp's `mu[embed]`, `sigma[W_out]` wait on `propagation_split`, whose `identity_under` (`canonical built
+  part`) is stated but no row's premise (`Rests`).
+- **Shampoo and AdEMAMix beta domains (2026-12-13, todo B1 C4 analogues).** `check_betas` refuses Kronecker at
+  b1 >= b2^min(e, 1/2) for every total exponent e > 0 (`power_direction_bound`, `BetaPowerStep`; the e = 1/2 case
+  reading `adam_direction_bound` is folded in) and AdEMAMix at alpha > 0 at beta3^2 >= beta2 (`ademamix_slow_moment`
+  (e), (f), `BetaSlowStep`), the paper's defaults included. Hypotheses read their transform through `at`. Plants on
+  each; release rules unchanged.
+- **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
+  claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
+  trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,
+  NullRelu,NullMom,Momentum}` and the bespoke Limit proofs are deleted, the Monte Carlo tests of Lean-proved limits
+  too. `adam_relu_null_h1` runs to r <= T (batch `null_h1` strengthened).
+- **Master theorem on compiled programs (2026-12-13, O34 stage 1).** `Core/Netsor.lean` compiles a certificate's
+  bound graph at x* into a NETSOR program (square Gaussian/zero-init layers, relu/tanh/silu, μP gauges; refuses the
+  rest). `compile_sound` ties every op, the loss inputs and every gradient row to `Ops/`; `rows_converge` gives each
+  row's limit under `pivots` and no relu kink. Not yet read by the checker.
+- **Activation moments certified by the core (2026-12-13, R10 stage 2).** `constants.act_moment`, `act_abs`, the
+  derivative moments and kurtosis now read the verified `quad` enclosure (relative check at 1e-4; kurtosis from inputs
+  at 1e-4/4) instead of uncertified float Gauss-Legendre, which is deleted with its accuracy tests. `Core/Gauss` grows
+  through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
+  sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
+  stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+- O34 stage 2: the SGD tape of a compiled program (`trainCheck`, `train_sound`, `delta_spec`, `train_converge`).
+- O34: at a forward call of a square ungrouped drawn matrix whose compiled init row is a homogeneous relu / linear chain
+  of initial columns, the checker replaces the two forward independence premises by the stated "Gaussian init draws":
+  `limitOps_sound` (the row's mean square has a positive limit, the master theorem), `limitOps_gauge` (the row scales
+  exactly with per-matrix factors along its chain, so it is Θ(n^shift) across the LP polyhedron). Not the change,
+  backward, attained or lazy calls. The `limit` report line carries why none is read.
+
+- **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
+  `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
+  copies are deleted, the row-update lemmas of the families kept as one-line instances.
+- **Certain reads at two levels** (2026-12-14, P470): the core no longer certifies a gradient that executes to zero
+  (cat then crop, roll, negative pad, regroups, unbind, stack slices, position folds, adaptive pools: 14 on the grid,
+  0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
+  a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
+  deleted. Release coefficients unchanged; three premises newly cited.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
+- **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
+  (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
+  its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
+  of 9, lookup_mlp 6 of 6); no credit target left.
+- **Nested certified moments** (2026-12-13, O35): core `nest` / `nest-shift` (`Nest.integrate_sound`,
+  `Nest.translated_sound`); softmax row moments (Laplace identity on translated blocks) and `chi2_mean` read its
+  enclosures through signed interval propagation to the final read; float row machinery and scipy path deleted;
+  quad table holds the replies. Goldens unchanged.
+- **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
+  read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
+  recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto
+  master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
+  worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
+  read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).
+- **Damped sign action** (2026-12-14, O35): the first damped Adam step's moments E[Z F], E[F²], E[(Z F)²],
+  F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
+  quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
+  replies unchanged (stamp only).
+- **Theorem 1' in Lean** (2026-12-14, task 136): `dyck_rate_uniform` / `dyck_rate_subpoly` (P483 Theorem 1', P484 chain
+  lemmas) with constants fixed by program, class and polynomial envelope, not by the observables; Theorem 1 derived from
+  them. Old tracking route deleted; DyckTracking files folded and split by concept.
+- **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
+  and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
+  on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
+  Parseval stay the callers' cited premises. Enclosures equal or tighter (lambda 30, rho = 1 - 1e-6: 1.5e-6 -> 1e-13).
+- **Mehler / Parseval / Stein proved for activations** (2026-12-14): `HermiteGauss.correlation_mem_enclosure`
+  (`Proofs/Core/{HermiteGauss,HermiteDensity,MehlerFormula,HermiteDeriv,MehlerFits}.lean`): Hermite orthogonality,
+  the Ornstein-Uhlenbeck diagonal action, polynomial density in L2(gamma), Parseval, Mehler's formula and
+  c_k(g^(j)) = c_(k+j)(g). For g in L2 the coefficients, M_0 and the Mehler sum are proved; the totals M_j, j >= 1, need
+  g C^j with polynomially bounded derivatives. An accepted `Mehler.answer` then brackets E g(X) g(Y) (`mehler`'s proved
+  table names it). Premises: the M_j and He_k programs denote their quantities; each activation's program meets the
+  derivative hypothesis. Uncovered: bounded_decay's M_1 (derivative kink), `softmax_mehler`'s multivariate Parseval.
+- **L2 norm first step** (2026-12-14, O35): an L2 norm derives as an RMS norm at eps/n with a 1/sqrt(n) gain
+  (`Norm._rms_form`); a clamped one (every traced `F.normalize`) reads unclamped when a closed-form chi^2 tail bound puts
+  its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
+  Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
+  certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
+- **Rules restrict to their rays** (2026-12-14): `Graph.along` pinned a multiplier free on depth alone on a ray growing
+  depth with another axis, so readout_stack/SGD's merged derivation solved another problem; it now varies along a ray
+  one of its free axes grows on. `tests/ray_restriction_audit.py` derives per axis and on each diagonal: the separate
+  point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
+  which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
+  update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.

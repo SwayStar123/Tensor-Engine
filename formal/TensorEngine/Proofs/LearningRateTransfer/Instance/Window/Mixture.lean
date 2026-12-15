@@ -366,8 +366,8 @@ theorem conv_identities : ConvIdentities := by
       integral_finsetSum _ fun j _ => ?_]
     · refine Finset.sum_congr rfl fun j _ => ?_
       rw [integral_const_mul, integral_erf_affine _ _ _ hv, mixR]
-    exact (integrable_bounded (B := 1) (continuous_erf.comp (by fun_prop)).aestronglyMeasurable
-      fun z => abs_erf_le_one _).const_mul _
+    exact (integrable_bounded (B := 1) (Core.Interval.continuous_erf.comp (by fun_prop)).aestronglyMeasurable
+      fun z => Core.Interval.abs_erf_le_one _).const_mul _
   · rw [show (fun z => dT (μ + Real.sqrt v * z)) = fun z => ∑ j, 2 * (mixW j : ℝ) * mixK j /
         Real.sqrt Real.pi * Real.exp (-((mixK j : ℝ) ^ 2 * (μ + Real.sqrt v * z) ^ 2)) from rfl,
       integral_finsetSum _ fun j _ => ?_]

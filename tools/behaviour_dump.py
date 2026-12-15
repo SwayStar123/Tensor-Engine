@@ -5,9 +5,10 @@ Two sections, compared with their golden files by `tests/test_behaviour_dump.py`
 * ``derivation`` (tests/golden/derivation/, one file per shard): per derivation-grid graph
   (`tests/derivation_grid.py`, ``<graph>.txt``), derived exponents and rendered rules for its optimizers x
   assumption sets x gauges x training scales; ``calculus.txt``, the optimizer calculus on its own, the
-  batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases. Changes whenever a
-  rule changes (rules.py, calculus.py, solve.py): regenerate it after an intended change. A change shows which
-  models moved, and changes to different models never conflict.
+  batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases; ``preconditioners.txt``,
+  a grid graph under the execution cases' preconditioning optimizers. Changes whenever a rule changes (rules.py,
+  calculus.py, solve.py): regenerate it after an intended change. A change shows which models moved, and changes to
+  different models never conflict.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
   and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer`:
   every direction x sphere x per / side x step combination, every kind's settings), the transforms' momentum
@@ -45,13 +46,27 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
+# The release replicas (`tests.known_misses.RELEASE_MODELS`) at the reduced forms the release gates measure
+# (`experiments.models.frontier.REDUCED`: every sublayer kind of a block once), with the optimizers
+# (`experiments.frontier_rules.OPTIMIZERS`) their rules are shipped for; the head-wise V4.1 carries V4.1's own.
+REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
+                   ("deepseek_v41_headwise", "deepseek_v41"),
+                   ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
+                   ("kimi_k3", "moonlight"))
+
+
 def derivation_shards() -> dict:
-    """Shard name -> its dump: one per derivation-grid graph, the optimizer calculus on its own, the rank cases."""
+    """Shard name -> its dump: one per derivation-grid graph and per release replica x optimizer, the optimizer
+    calculus on its own, the rank cases."""
     from functools import partial
     from tests.derivation_grid import GRAPHS
     shards = {name: partial(_graph_dump, name) for name in GRAPHS}
-    assert not shards.keys() & {"calculus", "rank_auto"}, "a grid graph shadows a model-free shard"
-    return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
+    replicas = {f"replica_{model}_{optimizer}": partial(_replica_dump, model, optimizer)
+                for model, optimizer in REPLICA_GOLDENS}
+    extra = {"calculus": _calculus_dump, "rank_auto": _rank_auto_dump, "preconditioners": _preconditioner_dump}
+    assert not (shards.keys() | replicas.keys()) & extra.keys() and not shards.keys() & replicas.keys(), (
+        "a grid graph or replica shadows another shard")
+    return {**shards, **replicas, **extra}
 
 
 def _graph_dump(graph: str, default_case=None) -> str:
@@ -70,6 +85,27 @@ def _graph_dump(graph: str, default_case=None) -> str:
         d = derive_for(make(), opt, a)
         buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
     return "\n".join(buf) + "\n"
+
+
+def _replica_dump(model: str, optimizer: str) -> str:
+    """The replica traced under its language-model loss, derived under default assumptions: the grid's case text plus
+    the exposure each parameter's clocks read (`Rule.exposure`), which the rule table does not show."""
+    import torch
+
+    from experiments.frontier_rules import OPTIMIZERS
+    from experiments.models.frontier import REDUCED
+    from tensor_engine import Exposure, derive_for, parameterize, trace
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tests.derivation_grid import RULE_SETTINGS, format_derivation_case
+    replica, opt = REDUCED[model], OPTIMIZERS[optimizer]
+    torch.manual_seed(0)
+    traced = trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                   axes=replica.trace_axes, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, opt)
+    rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
+    exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
+                 for name, rule in rules[0].items() if rule.exposure != Exposure()]
+    return "\n".join([format_derivation_case(f"{model} / {optimizer} / default", d, rules), *exposures]) + "\n"
 
 
 def _calculus_dump() -> str:
@@ -107,14 +143,14 @@ def _calculus_dump() -> str:
         buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
     # the weak force, where the readout's filter sets alpha: fixed and intermediate certificates, hybrid readouts
     from tensor_engine import ADAMUON, NORMUON
-    from tensor_engine.calculus import MemoryClocks, transform_rule_data
+    from tensor_engine.calculus import H, MemoryClocks, transform_rule_data
     from tensor_engine.dual import Dual
     from tensor_engine.filter_transforms import Corrected
     weak_transforms = {
         "lion": Elementwise(damped=False), "mars_lion": Corrected(Elementwise(damped=False)),
         "muon_polar": Orthogonal(orthogonaliser="exact_polar"), "muon": Orthogonal(), "dual_rows": Dual(kind="rows"),
         "sign_ema_half": transform_rule_data(Elementwise(damped=False, memory_class="slow"),
-                                             memory_clocks=MemoryClocks(sde.H / 2, sde.H / 2)),
+                                             memory_clocks=MemoryClocks(H / 2, H / 2)),
         "normuon_hybrid": transform_rule_data(NORMUON.transform, memory_class="hybrid"),
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
@@ -160,6 +196,24 @@ def _rank_auto_dump() -> str:
                 if c.claim == RANK_READING.name and c.tensor == tensor]
         out.append(format_table(parameterize(d, opt)))
     return "\n".join(out) + "\n"
+
+
+# the execution cases' preconditioning optimizers (`_optimizers`), which no default-rank grid case derives
+PRECONDITIONERS = ("shampoo", "shampoo2", "shampoo_asym", "sphere_shampoo", "soap", "adafactor")
+PRECONDITIONED_GRAPH = "attn_norm_unit"
+
+
+def _preconditioner_dump() -> str:
+    """The grid's `PRECONDITIONED_GRAPH` under each of `PRECONDITIONERS`, default assumptions, as a grid case."""
+    from tensor_engine import derive_for, parameterize
+    from tests.derivation_grid import GRAPHS, RULE_SETTINGS, format_derivation_case
+    optimizers, buf = _optimizers(), []
+    for oname in PRECONDITIONERS:
+        opt = optimizers[oname]
+        d = derive_for(GRAPHS[PRECONDITIONED_GRAPH](), opt)
+        buf.append(format_derivation_case(f"{PRECONDITIONED_GRAPH} / {oname} / default", d,
+                                          (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
+    return "\n".join(buf) + "\n"
 
 
 # ======================================================================================================
@@ -216,10 +270,87 @@ def _mono(d):
 
 
 RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+INIT_INDEPENDENT_OF = ("depth",)    # what the frozen rules were derived with
 
 
-def _role_json(role) -> dict:
-    return {"key": list(role.role_key), "gates": list(role.gates)}
+def _limits_json(limits) -> list:
+    return [{"output": limit.output, "growth": _mono_json(limit.growth), "reason": limit.reason} for limit in limits]
+
+
+def _limits(raw) -> tuple:
+    from tensor_engine.solve import RayLimit
+    return tuple(RayLimit(limit["output"], _mono(limit["growth"]), limit["reason"]) for limit in raw)
+
+
+def _refusal_json(refusal) -> dict | None:
+    if refusal is not None and refusal.matched_horizon is not None:
+        raise TypeError(f"cannot freeze {refusal}'s matched horizon")
+    return None if refusal is None else {"reason": refusal.reason}
+
+
+def _refusal(raw):
+    from tensor_engine.sde import Undetermined
+    return None if raw is None else Undetermined(raw["reason"])
+
+
+def _none_json(found) -> list:
+    if found:
+        raise TypeError(f"cannot freeze {found}: only an empty one is recorded")
+    return []
+
+
+def _role(raw):
+    from tensor_engine.roles import ParamRole
+    return ParamRole(tuple(raw["key"]), tuple(raw["gates"]))
+
+
+def _decided(raw) -> tuple:
+    from tensor_engine.assumptions import Decided
+    return tuple(Decided(**d) for d in raw)
+
+
+def _verification(raw):
+    from tensor_engine.verification import Level, Verification
+    return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
+
+
+def _assumes(raw) -> tuple:
+    from tensor_engine.assumptions import Stated
+    return tuple(Stated(**s) for s in raw)
+
+
+def _same(x):
+    return x
+
+
+# what execution reads of a derivation and of its rules, each field by its (freeze, load) codec: no more, else the
+# frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`); records frozen
+# before verification was recorded hold none
+DERIVATION_RECORD = {
+    "factors": (lambda fs: {n: _mono_json(m) for n, m in fs.items()}, lambda fs: {n: _mono(m) for n, m in fs.items()}),
+    "numeric_scales": (lambda scales: [[op, attribute, _mono_json(scale), reason]
+                                       for (op, attribute), (scale, reason) in sorted(scales.items())],
+                       lambda scales: {(op, attribute): (_mono(scale), reason)
+                                       for op, attribute, scale, reason in scales}),
+    "copy_sites": (lambda sites: [sorted(s) for s in sites], lambda sites: tuple(frozenset(s) for s in sites)),
+    "ray_limits": (_limits_json, _limits),
+    "outside_domain": (_refusal_json, _refusal),
+}
+RULE_RECORD = {
+    "shape": (_same, _same),
+    "stock": (_same, _same),
+    "role": (lambda role: {"key": list(role.role_key), "gates": list(role.gates)}, _role),
+    **{f: (_mono_json, _mono) for f in RULE_FIELDS},
+    "ray_limits": (_limits_json, _limits),
+    "refused": (list, tuple),
+    "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
+                               for d in found], _decided),
+    "past_crossover": (_none_json, tuple),
+    "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
+                     _verification),
+    "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
+    "memory_class": (_same, _same),
+}
 
 
 def _write_frozen_rules(frozen) -> None:
@@ -241,23 +372,23 @@ def _write_frozen_rules(frozen) -> None:
     FROZEN_RULES.write_text(rendered + "\n", encoding="utf-8")
 
 
-def freeze_rules() -> None:
-    """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
+def derived_cases(make, optimizer) -> dict:
+    """An execution case's derivation and rules by gauge, as `freeze_rules` freezes them."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.parameterization import UnitInit
+    d = derive_for(make(), optimizer, init_independent_of=INIT_INDEPENDENT_OF)
+    return {"mup": (d, parameterize(d, optimizer)), "unit": (d, parameterize(d, optimizer, UnitInit()))}
+
+
+def freeze_rules() -> None:
+    """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
     frozen = {}
     for case, (make, _, _) in _model_cases().items():
         for oname, opt in _optimizers().items():
-            for gauge_name in ("mup", "unit"):
-                key = f"{case}/{oname}/{gauge_name}"
-                d = derive_for(make(), opt, init_independent_of=("depth",))
-                rules = parameterize(d, opt, UnitInit()) if gauge_name == "unit" else parameterize(d, opt)
-                frozen[key] = {
-                    "factors": {n: _mono_json(m) for n, m in d.factors.items()},
-                    "numeric_scales": [[op, attribute, _mono_json(scale), reason]
-                                       for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
-                    "rules": {n: {"shape": r.shape, "stock": r.stock, "role": _role_json(r.role),
-                                  **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
+            for gauge_name, (d, rules) in derived_cases(make, opt).items():
+                frozen[f"{case}/{oname}/{gauge_name}"] = {
+                    **{f: freeze(getattr(d, f)) for f, (freeze, _) in DERIVATION_RECORD.items()},
+                    "rules": {n: {f: freeze(getattr(r, f)) for f, (freeze, _) in RULE_RECORD.items()}
                               for n, r in rules.items()},
                 }
     _write_frozen_rules(frozen)
@@ -270,18 +401,15 @@ def format_frozen_rules() -> None:
 
 def _load_frozen():
     from tensor_engine.parameterization import Rule, Status
-    from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
     for key, entry in raw.items():
-        rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         stock=r["stock"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+        rules = {n: Rule(n, **{f: load(r[f]) for f, (_, load) in RULE_RECORD.items()},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
-        scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
-        out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
-                                    numeric_scales=scales, derived_with=(("depth",), {}),
-                                    assumptions=SimpleNamespace(init_coherent=None)), rules)   # as frozen
+        d = SimpleNamespace(**{f: load(entry[f]) for f, (_, load) in DERIVATION_RECORD.items()},
+                            derived_with=(INIT_INDEPENDENT_OF, {}))
+        out[key] = (d, rules)
     return out
 
 
@@ -409,12 +537,20 @@ def traced_section() -> list[str]:
 
 # ----- param groups, models ------------------------------------------------------------------------------
 
+def model_ratios():
+    """The scaling point the model cases run at; axes not listed (seq, ...) stay at base."""
+    from tensor_engine.torch_model import AxisRatios
+    return AxisRatios({"width": 2.0, "depth": 1.5})
+
+
 def model_section(frozen) -> list[str]:
     import torch
 
     from tensor_engine.contract import update_contract
     from tensor_engine.param_geometry import param_geometry
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine import Assumptions
+    from tensor_engine.solve import resolve_assumptions
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
     cases = _model_cases()
@@ -428,10 +564,11 @@ def model_section(frozen) -> list[str]:
                 entry = frozen[key]
                 out.append(f"--- {key}")
                 d, rules = entry
+                d.assumptions = resolve_assumptions(graph, Assumptions())     # the defaults it was frozen under
                 geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
                 rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
                          for n, r in rules.items()}
-                shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
+                shape = Shape(base, model_ratios(), base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
                 model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
@@ -505,8 +642,9 @@ def _transforms():
 def optimizer_section() -> list[str]:
     import torch
 
-    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
     from tensor_engine.calculus import Chain, Kronecker, transform_named
+    from tests.beta_domains import domain_betas
     out = []
     transforms = _transforms()
     directions = {**transforms, "shampoo_asym": Kronecker("1/2", "1/4")}
@@ -520,9 +658,9 @@ def optimizer_section() -> list[str]:
         "row_out_raw": {"sphere": True, "per": "row", "side": "out", "step": "raw"},
     }
 
-    def run(label, cfg, steps=5, betas=(0.9, 0.99), **kwargs):
+    def run(label, cfg, steps=5, betas=None, **kwargs):
         torch.manual_seed(0)
-        params, groups = _engine_groups(cfg, betas)
+        params, groups = _engine_groups(cfg, betas or domain_betas(cfg["transform"]))
         opt = EngineOptimizer(groups, **kwargs)
         for s in range(steps):
             _grads(params, s)
@@ -530,7 +668,18 @@ def optimizer_section() -> list[str]:
         out.append(f"{label}:")
         out.extend(f"  p{k} {_vals(p)}" for k, p in enumerate(params))
 
+    def refused(label, cfg, betas):
+        """Betas outside the transform's domain are pinned as their refusal; accepting them fails the dump."""
+        try:
+            EngineOptimizer(_engine_groups(cfg, betas)[1])
+        except ValueError as refusal:
+            out.append(f"{label} betas={betas}: refused: {refusal}")
+            return
+        raise AssertionError(f"{label}: betas {betas} accepted outside {cfg['transform'].name}'s beta domain")
+
     for dname, transform in directions.items():
+        if domain_betas(transform) != DEFAULT_BETAS:
+            refused(f"engine {dname} free", {"transform": transform, **spheres["free"]}, DEFAULT_BETAS)
         for sname, scfg in spheres.items():
             run(f"engine {dname} {sname}", {"transform": transform, **scfg})
     run("engine adam free betas", {"transform": transforms["adam"], **spheres["free"]}, betas=(0.8, 0.9))
@@ -562,11 +711,8 @@ def optimizer_section() -> list[str]:
 # ----- step correlation ------------------------------------------------------------------------------------
 
 def correlation_section() -> list[str]:
-    import numpy as np
-
-    from tensor_engine import newton_schulz
+    """Library momentum filters and their lag autocorrelations (no experiment maps)."""
     out = []
-    rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
     for direction, transform in _transforms().items():
         f = transform.momentum_filter((0.9, 0.99))
         rho = f.autocorrelation()
@@ -574,10 +720,6 @@ def correlation_section() -> list[str]:
         lags = [*rho.taps[1:], *(x for tail in rho.tails for x in tail)]        # rho_0 = 1
         out.append(f"filter {direction}: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
                    f"lag={' '.join(_fl(x) for x in lags)}")
-        for shape in ((16, 16), (8, 32)):
-            out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
-    for shape in ((16, 16), (8, 32), (64, 16)):
-        out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
     return out
 
 

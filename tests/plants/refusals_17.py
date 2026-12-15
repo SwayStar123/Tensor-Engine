@@ -9,14 +9,13 @@ from unittest import mock
 from tensor_engine import SGD, Graph, Mono, derive_for
 from tensor_engine import graph as graph_module
 from tensor_engine.certified import Arithmetic, _nearest_float
-from tensor_engine.claims import solver_certificates as sc
-from tensor_engine.claims.core import Enclosure
+from tensor_engine.claims.core import BetaRange, Enclosure
 from tensor_engine.claims.updates import SIGN_UPDATE_COHERENCE
 from tensor_engine.compounding import _regularized_gamma
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.index_maps import extents
 from tensor_engine.graph import DENSE, Dim, _Unfixed, batch_factor, exact_count
-from tensor_engine.lp import Inexact, recession
+from tensor_engine.lp import Inexact, carriers, recession
 from tensor_engine.max_norm import Log
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Primitive
@@ -85,8 +84,8 @@ def _gauge_direction(coupling: Fraction):
 
 
 def _feasible(rows: list, n: int):
-    """`_carriers` choosing x0 <= 2 against ``rows`` (its nested `feasible` decides each piece)."""
-    return sc._carriers(rows, n, {}, [[({0: F(1)}, F(2))]])
+    """`carriers` choosing x0 <= 2 against ``rows`` (its nested `feasible` decides each piece)."""
+    return carriers(rows, n, {}, [[({0: F(1)}, F(2))]])
 
 
 HALF = F(1, 2)
@@ -100,7 +99,9 @@ PLANTS = {
         Plant(lambda: SIGN_UPDATE_COHERENCE._fill("{t0}"), lambda: SIGN_UPDATE_COHERENCE._fill("{t1}"),
               raises=ValueError)),
     "tensor_engine.claims.core:Enclosure.__post_init__": guards(Enclosure, (F(1), F(2)), [(F(2), F(1)), (1, F(2))]),
-    "tensor_engine.claims.solver_certificates:_carriers.<locals>.feasible": guards(
+    "tensor_engine.claims.core:BetaRange.__post_init__": guards(
+        BetaRange, (1, F(0), True, None, False), [(1, F(0), True, None, True)]),
+    "tensor_engine.lp:carriers.<locals>.feasible": guards(
         _feasible, ([({0: F(-1)}, F(-1))], 1), [(ABOVE_ONE, 1)], CertificateValidationError),
     "tensor_engine.compounding:_regularized_gamma": guards(
         _regularized_gamma, (HALF, F(1), Arithmetic(20)), [(F(1), F(1), Arithmetic(20))]),

@@ -9,6 +9,8 @@ open MeasureTheory ProbabilityTheory Set
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
 
+open TensorEngine.Core.Interval
+
 /-! ### Interval formulas -/
 
 /-- The ledger tolerance 1/1024. -/

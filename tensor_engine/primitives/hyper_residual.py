@@ -9,7 +9,7 @@ from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor, total_size
+from ..graph import SUMMED, Dim, Graph, Tensor, total_size
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
@@ -38,11 +38,10 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
-    "the mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
+    "The mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
     "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
     "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
-    "then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 Theorem 8, unverified, "
-    "task 85)")
+    "then reach the consensus only through its column and row sums' defects (a theorem on paper, not verified).")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
@@ -150,7 +149,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        return position_wise(op)  # mixes the streams of one position
+        return position_wise(op, origins=(0,))  # mixes the streams of one position
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))
@@ -185,10 +184,10 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         producer = mixing.producer
         bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
         if bound is None:
-            raise DerivationError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds "
-                                  "the executed matrix as a stream mixing over its source axis "
-                                  "(`Primitive.mixing_bound`, e.g. sinkhorn): an unconstrained mixing's products grow "
-                                  "geometrically in depth")
+            raise DerivationError(
+                f"hyper_residual {name}: mixing {mixing.name} lacks a product bound across depth, so constrain it "
+                "with g.sinkhorn(logits, n, n, name) or torch_ops.sinkhorn(logits, eps=self.eps) "
+                "with a writable float self.eps")
         from .. import copies
         copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
@@ -394,10 +393,13 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         # X'_k = sum_j M_jk X_j: every stream reads every other's entries
         return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
 
+    def count_dims(self, op):
+        return (Dim(SUMMED, op.attrs["depth"]),)
+
     def forward_sums(self, op):
         # the mixing over the streams, and one write per block over the depth
         streams = semantics.quantity(STREAMS, op)
-        return ForwardSum("streams", streams, False), ForwardSum("depth", op.attrs["depth"], False)
+        return ForwardSum("streams", streams, False, (("in", 1, 0),)), ForwardSum("depth", op.attrs["depth"], False, None)
 
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and

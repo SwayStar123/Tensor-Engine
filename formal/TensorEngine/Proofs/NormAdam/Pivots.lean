@@ -6,8 +6,8 @@
    entry. A trained gain is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
    act is nearly a nonzero constant (`window_of_inj`): there the newest gain update separates two row values. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.NormAdam.Exist
-import TensorEngine.Proofs.NormAdam.Exec
+import TensorEngine.Proofs.NormAdam.IdealPL
+import TensorEngine.Proofs.NormAdam.NetLimit
 import TensorEngine.Proofs.NormAdam.PivDefs
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
@@ -27,7 +27,7 @@ variable (T : ℕ)
 
 /-- The class of instruction k (< K T) equals that of bI t iff k is a transposed use of W. -/
 lemma piv_cls_bI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat T) aTr (bI t)) :
-    2 ≤ k ∧ (k - 2) % 5 = 3 := by
+    3 ≤ k ∧ (k - 3) % 5 = 3 := by
   obtain ⟨hm, htr⟩ := (cls_eq_iff (aMat T) aTr).1 hc
   rw [aMat_bI, aTr_bI] at *
   by_cases hW : IsW k
@@ -40,7 +40,7 @@ lemma piv_cls_bI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat
 
 /-- The class of instruction k (< K T) equals that of fI t iff k is a forward use of W. -/
 lemma piv_cls_fI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat T) aTr (fI t)) :
-    2 ≤ k ∧ (k - 2) % 5 = 1 := by
+    3 ≤ k ∧ (k - 3) % 5 = 1 := by
   obtain ⟨hm, htr⟩ := (cls_eq_iff (aMat T) aTr).1 hc
   rw [aMat_fI, aTr_fI] at *
   by_cases hW : IsW k
@@ -53,7 +53,7 @@ lemma piv_cls_fI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat
     rw [hm] at this
     simp at this
 
-lemma piv_first_two {k : ℕ} (hk : k < 2) : ∀ s < k, cls (aMat T) aTr s ≠ cls (aMat T) aTr k := by
+lemma piv_first_init {k : ℕ} (hk : k < 3) : ∀ s < k, cls (aMat T) aTr s ≠ cls (aMat T) aTr k := by
   intro s hs hc
   obtain ⟨hm, -⟩ := (cls_eq_iff (aMat T) aTr).1 hc
   have h1 := aMat_notW (T := T) (show s < K T by unfold K; omega) (by unfold IsW; omega)
@@ -156,25 +156,26 @@ lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
   rw [dite_eq_left le_rfl, one_mul]
   rfl
 
-lemma piv_phi_lt_two {k : ℕ} (hk : k < 2) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
+lemma piv_phi_lt_three {k : ℕ} (hk : k < 3) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
   unfold idealPhi phiRow
   rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
-lemma piv_gram_one {k : ℕ} (hk : k < 2) :
+lemma piv_gram_one {k : ℕ} (hk : k < 3) :
     GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) k k = 1 := by
   unfold GenX.gramG GenX.inpM
-  simp only [dite_eq_left le_rfl, piv_phi_lt_two c Fs Gs hk, mul_one]
+  simp only [dite_eq_left le_rfl, piv_phi_lt_three c Fs Gs hk, mul_one]
   simp
 
-/-- The first two G-vars (h1_0 and v_0) are the Gaussian coordinates ξ_0, ξ_1 at every later stage. -/
-lemma piv_row_first {u k : ℕ} (hk : k < 2) (hu : k < u) (ξ : Fin u → ℝ) :
+/-- The first G-vars (h1_0, v_0 and the gain's unused input) are the Gaussian coordinates ξ_0, ξ_1, ξ_2 at every
+    later stage. -/
+lemma piv_row_first {u k : ℕ} (hk : k < 3) (hu : k < u) (ξ : Fin u → ℝ) :
     pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
   simp only [eg, dite_eq_left hu]
   have hfirst : ∀ s < k, aMat T s ≠ aMat T k := fun s hs hm =>
-    piv_first_two T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
+    piv_first_init T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
   rw [show (⟨k, hu⟩ : Fin u) = ⟨k, Nat.succ_le_of_lt hu⟩ from rfl,
     GenX.zG_first_use (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) hfirst u (Nat.succ_le_of_lt hu),
-    GenX.pivotStar_first _ _ _ _ _ hu (piv_first_two T hk), piv_gram_one c T Fs Gs hk, Real.sqrt_one, one_mul]
+    GenX.pivotStar_first _ _ _ _ _ hu (piv_first_init T hk), piv_gram_one c T Fs Gs hk, Real.sqrt_one, one_mul]
 
 /-- The row ξ with the G-var of bI t moved so that its row value g^(bI t) is y (affine in the coordinate with the
     pivot slope). -/
@@ -298,29 +299,14 @@ section Piv
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 
-lemma piv_stage (hφ : JointPL (idealPhi c Fs Gs)) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u)) s s
-      = cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) s (pTh c T Fs Gs s))
-        s s :=
-  cholRec_congr (cls (aMat T) aTr) s
-    (fun _ _ hc hd => gramGM_stage (aMat T) aTr (fun _ => 1) hφ hsu.le hc hd) s
-
-lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) (hp : Piv c T Fs Gs j) :
-    GenX.pg (pTh c T Fs Gs u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) hφ hju le_rfl, piv_stage hφ hju]
-  exact hp
-
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dite_eq_left hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     pRow c T Fs Gs u (Function.update ξ j x) j
-      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
-  simp only [eg, dite_eq_left j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 lemma mvRow_lt {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) {i : ℕ} (hi : i < bI t) :
     pRow c T Fs Gs u (mvRow c T Fs Gs t hj ξ y) i = pRow c T Fs Gs u ξ i :=
@@ -378,7 +364,7 @@ lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs
   | succ t ih =>
       have hbt : bI t < u := by unfold bI muI at *; omega
       obtain ⟨h0, hdx⟩ := ih (by unfold muI at *; omega) fun r hr => hP r (by omega)
-      have hL := piv_slope_ne (T := T) hφ hbt (hP t (by omega))
+      have hL := slope_ne _ _ _ _ hφ hbt (hP t (by omega))
       have hstep : ∀ l, zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l (t + 1) = mvRow c T Fs Gs t hbt
           (zeroRow u l t) (c.η * idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l t)) mo (5 * t + 3)) := fun l => by
         rw [zeroRow, dite_eq_left hbt]
@@ -418,9 +404,9 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           (pTh c T Fs Gs (fI t))) s s ≠ 0 := by
       intro s hs hcl
       have hcs := piv_cls_fI T (hs.trans hFK) hcl
-      have hst : s = fI ((s - 2) / 5) := by unfold fI; omega
-      have ht' : (s - 2) / 5 < t := by unfold fI at hs; omega
-      rw [piv_stage hφ hs, hst]
+      have hst : s = fI ((s - 3) / 5) := by unfold fI; omega
+      have ht' : (s - 3) / 5 < t := by unfold fI at hs; omega
+      rw [chol_stage _ _ _ _ hφ hs, hst]
       exact (ih _ ht' (by omega)).1
     cases t with
     | zero =>
@@ -438,7 +424,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         have hj : bI t' < fI (t' + 1) := by unfold bI fI; omega
         have hBp : Piv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t') (by omega)).2 (by omega)
         set u := fI (t' + 1) with hu
-        have hLne : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := piv_slope_ne hφ hj hBp
+        have hLne : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := slope_ne _ _ _ _ hφ hj hBp
         set mo := pMom c T Fs Gs u
         -- x1_(t'+1) = g_(t'+1) act(h1_(t'+1)) s(μ_(t'+1)) moves with the row value y of bI t' at some row
         suffices key : ∃ (ξ : Fin u → ℝ) (y1 y2 : ℝ),
@@ -571,9 +557,9 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         (pTh c T Fs Gs (bI t))) s s ≠ 0 := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
-    have hst : s = bI ((s - 2) / 5) := by unfold bI; omega
-    have ht' : (s - 2) / 5 < t := by unfold bI at hs; omega
-    rw [piv_stage hφ hs, hst]
+    have hst : s = bI ((s - 3) / 5) := by unfold bI; omega
+    have ht' : (s - 3) / 5 < t := by unfold bI at hs; omega
+    rw [chol_stage _ _ _ _ hφ hs, hst]
     exact (ih _ ht' (by omega)).2 (by omega)
   have hjs : ∀ s < bI t, cls (aMat T) aTr s = cls (aMat T) aTr (bI t) → s < fI t := by
     intro s hs hcl
@@ -586,7 +572,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
   set R : ℝ := 1 + |c.η| * B with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = 1 then R else 0 with hξ0
   set L := GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) with hL
-  have hLne : L ≠ 0 := piv_slope_ne hφ hj hF'
+  have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hF'
   set r0 := pRow c T Fs Gs u ξ0
   set a := h2 c r0 (idealZ c Fs Gs r0 mo) t with ha
   obtain ⟨y1, y2, hy⟩ := hdact2
@@ -632,13 +618,15 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
 
 end Piv
 
-/-- **The pivots of every use of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant;
-    ℓ' ≠ 0 at the limit outputs; 0 ≤ β₁ < 1. -/
+/-- **The pivots of every use of W the run reads for the consistent pair (Fstar, Gstar)** are nonzero (`AllPivots`).
+    Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant; ℓ' ≠ 0 at the limit outputs;
+    0 ≤ β₁ < 1. -/
 theorem allPivots_star {c : Cfg} (hc : Reg c) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
     (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
     (hdl : ∀ t < T, c.dl (fLim c T (Fstar c T) (Gstar c T) t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
     AllPivots c T (Fstar c T) (Gstar c T) :=
-  have hF := outerPL_star hc.regA (AdamMlp.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  have hF := AsNet.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) (T := T) hc.regA hc.dactB
+    (AdamMlp.lipWF_fnE hc.dact) (fun _ => rfl)
   have h := piv_all hc hF.1 hF.2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
   ⟨fun t ht => (h t ht).1, fun t ht => (h t ht.le).2 ht⟩
 

@@ -19,7 +19,7 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
-from tensor_engine.sde import TrainingScale, horizon_bound_record
+from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
@@ -46,10 +46,10 @@ def _undetermined():
     return parameterize(derive_for(mlp(biases=False), FIXED_MEMORY), FIXED_MEMORY, training=SKEWED)
 
 
-def _groups(rules, optimizer=None, stock=None):
+def _groups(rules, optimizer=None, stock=None, betas=(0.9, 0.99)):
     """W_h1's groups: a torch.optim class's (default), or `EngineOptimizer`'s under ``optimizer``."""
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, base_betas=(0.9, 0.99), optimizer=optimizer,
+                        1.0, 1e-8, base_betas=betas, optimizer=optimizer,
                         graph=None if optimizer is None else mlp(biases=False),
                         stock=optimizer is None if stock is None else stock)
 
@@ -73,10 +73,11 @@ def _ranged(optimizer):
 
 
 def _clocked(rule_change: dict | None = None, **change):
-    """Groups of W_h1 whose rule carries the moving-beta horizon bound decided at betas (0.9, 0.85) and eps 1e-8 (its
+    """Groups of W_h1 whose rule carries the moving-beta step bound decided at betas (0.9, 0.85) and eps 1e-8 (its
     clocks 1 - beta = batch / tokens)."""
     graph, rule = _ranged(HORIZON)
-    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
+    bound = {"decided": (clock_bound_record((0.9, 0.85)),)}
+    rule = replace(rule, **(bound | (rule_change or {})))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
@@ -97,10 +98,11 @@ GROUP_FAULTS = {
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
+    "hybrid with zero eps": ({"assumes": (HYBRID_LIMIT,)}, {"base_eps": 0.0}, ValueError),
+    "unbound zero beta": ({"decided": ()}, {"base_betas": (0.0, 0.9)}, ValueError),
+    "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
-    "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
-    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
 }
 
 
@@ -186,17 +188,29 @@ def premised_json() -> str:
         return json.dumps(_premised_export(patch))
 
 
+LIMIT = {"output": "p", "growth": {"kind": "mono", "exponents": {"width": "1"}},
+         "reason": "planted excluded ray"}
 SCALE = {"op": "fc1", "attribute": "scale", "expression": {"kind": "mono", "exponents": {}}, "reason": "planted"}
 # a malformed field of the export (data, fc1.weight's entry) -> refused on load
 LOAD_FAULTS = (
     lambda data, p: data.update(schema_version=-1),
+    lambda data, p: data.update(ray_limits=[LIMIT]),
+    lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
+        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}),
     lambda data, p: p.update(unit="no"),
     lambda data, p: p["entries"].pop("lr"),
     lambda data, p: p["premises"][0].update(statement="other"),
+    lambda data, p: p["rests_on"][0].update(convention=True),
+    lambda data, p: data["derivation_rests_on"][0].update(convention=True),
+    lambda data, p: data["derivation_conventions"].append(data["derivation_rests_on"][0]),
     lambda data, p: p.update(status="bogus"),
     lambda data, p: p["entries"]["init_std"].pop("premises"),
     lambda data, p: p["entries"]["init_std"].update(premises=["other"]),
     lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "", "depends_on": []}),
+    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
+                                            "matched_horizon": 1}),
+    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
+                                            "matched_horizon": "1/0"}),
     lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}),
     lambda data, p: p["entries"]["lr"].pop("level"),
     lambda data, p: p["exposure"]["constant"].update(denominator=0),
@@ -221,6 +235,11 @@ def _loaded(damage=lambda data, p: None):
     data = json.loads(premised_json())
     damage(data, data["parameters"]["fc1.weight"])
     return load_rules(data)
+
+
+def _limit(entry):
+    from tensor_engine.rules_data import _load_ray_limit
+    return _load_ray_limit(entry)
 
 
 def _mixed_gauges():
@@ -248,7 +267,9 @@ PLANTS = {
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
-        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
+        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
+        Plant(fault=lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), clean=lambda: _groups(_adam()[1], ADAM),
+              raises=DerivationError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
@@ -267,6 +288,8 @@ PLANTS = {
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
         Plant(fault=lambda damage=damage: _loaded(damage), clean=_loaded, raises=ValueError) for damage in LOAD_FAULTS),
+    "tensor_engine.rules_data:_load_ray_limit": Plant(
+        fault=lambda: _limit(LIMIT | {"reason": ""}), clean=lambda: _limit(LIMIT), raises=ValueError),
     "tensor_engine.rules_data:_load_verification": (
         Plant(fault=lambda: _verification("conformance-failed", misses=["planted miss"]),
               clean=lambda: _verification("proved"), fired=lambda v: v.level is Level.CONFORMANCE_FAILED,

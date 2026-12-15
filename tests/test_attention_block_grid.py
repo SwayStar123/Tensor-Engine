@@ -5,6 +5,7 @@ attend's init moment carries through the values' position correlation (`Dependen
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from itertools import product
+from dataclasses import replace
 
 import pytest
 import torch
@@ -18,6 +19,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
 from tests.derivation_grid import BASE
 from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
+
 
 BLOCKS = {"plain": lambda: M.attention_block(), "scaled": lambda: M.attention_block("scaled"),
           "norm_unit": lambda: M.attention_block("norm", unit=True)}
@@ -63,12 +65,13 @@ def test_an_attention_block_derives_in_every_gauge_and_optimizer(block_derivatio
 def test_the_shared_input_meeting_is_detected_and_stated(own_values):
     """What the grid's derivations rest on: the attend over one token input keeps an across-only record
     (`Correlated.across`) and states `GRAM_ACROSS_POSITIONS` with its init-moment clause; values of tokens of their
-    own meet nothing across positions and state neither."""
+    own are independent of the weights across positions, but ids share a mean: their average is read coherent, and its
+    init moment carries that mean through the ids' rho, so it states the same clause."""
     graph = M.attention_block("norm", unit=True, own_values=own_values)
     found = [c for c in correlated_operands(graph)[0] if c.op == "attn"]
-    assert [c.across for c in found] == ([] if own_values else [True])
-    stated = [s.statement for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
-    assert stated == ([] if own_values else [f"attn: {GRAM_ACROSS_POSITIONS.statement}"])
+    assert [(c.across, bool(c.growing)) for c in found] == [(not own_values, True)]
+    stated = [s for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
+    assert stated == [replace(GRAM_ACROSS_POSITIONS, at=("attn",))]
 
 
 def _pool_over_tokens() -> Graph:
@@ -96,7 +99,6 @@ def test_a_pool_whose_values_and_logits_meet_only_across_positions_predicts_its_
     assert math.isfinite(rms) and rms > 0 and 0 <= rho <= 1
 
 
-@pytest.mark.slow
 def test_the_unit_constant_carries_the_ids_gram_across_positions():
     """attend's unit constant at width x4 (vocab 32, T = 8): executed RMS 1 within the band of the mean square over 300 seeds; the
     same constants predicted without the across term (input rho 0) sit outside it."""

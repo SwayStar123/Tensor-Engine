@@ -75,7 +75,7 @@ def primitive_architecture_mu_limit_identity : Prop :=
       MuLimit.{w} u (fun b => prefixRows P (ξ b) k (out b)) q
 
 /-- For a finite-batch Gaussian μP MLP of any finite hidden depth with differentiable activation and pseudo-Lipschitz derivative and errors, use the bias-corrected Adam direction with any fixed β₁, fixed 0 ≤ β₂ < 1 and ε > 0 outside the square root. At every finite horizon, the ket limits of all pseudo-Lipschitz tests on any finite regular row selection hold in probability and a.s. on the given space. TP4b footnote [TP4b:480] excludes this denominator on smoothness grounds. shipped_adam_regular proves the history map satisfies the printed pseudo-Lipschitz Assumption 2.3.2 [TP4b:678]; paper_adam_regular does the same for the inside-root damping of eqn:Adam.
-    Used by: Forward matrix products use Ops.linear/linearT. Gradients use Lean deriv. adam_run_matches (axiom-checked) identifies the AdamMlp run at two hidden layers and B = 1 on x0. Other depths and batches share the entrywise AdamMlp.adS formula.. -/
+    Used by: Forward matrix products use Ops.linear/linearT. Gradients use Lean deriv. adam_run_matches (axiom-checked) identifies the AdamMlp run at two hidden layers and B = 1 on x0. Other depths and batches share the entrywise AdamMlp.adS formula. -/
 def shipped_adam_mu_limit_identity : Prop :=
   ∀ {H d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
     (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)

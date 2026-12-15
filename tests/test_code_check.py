@@ -1,14 +1,13 @@
 """`tools.code_check` on the repository against `tools.code_check_allow`, the allowlist only shrinking against the
 merge base, and every rule on planted sources: a violation it must flag and a near miss it must not."""
-from __future__ import annotations
 
+from __future__ import annotations
 import re
 import subprocess
 import textwrap
 from collections import Counter
 
 import pytest
-
 from tools import code_check
 from tools.code_check_allow import BENIGN, DEFECTS
 
@@ -405,6 +404,11 @@ CASES = [
      "    def forward(self, op, xs):\n        return np.random.randn(3), stats.norm.rvs(), xs.backward()\n",
      "import numpy as np\nfrom scipy import stats\nfrom .base import Primitive\nclass Act(Primitive):\n"
      "    def forward(self, op, xs):\n        return np.zeros(3), stats.norm.pdf(0), xs.forward()\n"),
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",      # saving and restoring the state draws nothing
+     "import numpy as np\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
+     "        np.random.seed(0)\n        return xs\n",
+     "import numpy as np\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
+     "        np.random.set_state(np.random.get_state())\n        return xs\n"),
     ("numeric-in-derivation", "tensor_engine/primitives/act.py",
      "import torch\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
      "        return super().forward(op, torch.rand_like(xs))\n",
@@ -527,8 +531,8 @@ CASES = [
      "engine error (findings 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
      "    assert abs(draw()) <= bound\n    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET * xs.mean()\n"
      "    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET\n"),
-    ("bare-tolerance", "tests/test_a.py",             # a budget's cited entry must name it
-     "from tests import bands\nfrom tensor_engine.sampling import draw\nSLACK = 0.1  # budget: engine (findings 2026-11-06)\n"
+    ("bare-tolerance", "tests/test_a.py",             # a budget cites a dated finding
+     "from tests import bands\nfrom tensor_engine.sampling import draw\nSLACK = 0.1  # budget: engine error, underived\n"
      "def test_x(xs):\n    assert bands.mean(xs) + SLACK * xs.mean() > abs(draw() - 1) and draw() > 0\n",
      "from tests import bands\nfrom tensor_engine.sampling import draw\n"
      "UNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: engine error (findings 2026-11-06)\ndef test_x(xs):\n"
@@ -699,8 +703,6 @@ def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body(
                      ("Primitive.emptied", "return ()"),                                    # an empty reason
                      ("Primitive.hook", "return ()"), ("Primitive.positional", "return ()"),
                      ("Primitive.mentions", "return False")]
-    # not `stated`, `probedattr`, `topprop` (a reason), `kind` (required), `shape`, `passed` (no default), `top`, `probed`, `forward`, `traced`
-    # (self only), `run`
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,

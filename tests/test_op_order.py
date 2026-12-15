@@ -10,7 +10,6 @@ residual stream, multi-stream mixing with deferred parameters), a scale read twi
 with, swapped operands of a contraction, attention scores, a product and a sum."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import copy
-import random
 from dataclasses import replace
 from fractions import Fraction
 
@@ -20,17 +19,20 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
+from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
+from tensor_engine.claims.positivity import ATTAINS, READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
+from tensor_engine.kernel_regularity import two_sided_hidden
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo import models
+from tensor_engine.primitives import of
 from tensor_engine.rescaling import Rescalings
-from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT
-from tests import test_delta_rule_value as delta
+from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT, upstream_params
+from tests import delta_lm as delta
 from tests import test_fused_slices as fused
+from tests.test_primitives import assert_carriers
 from tests.test_tied_head_gauge import TwoReads, V, T
-
-SEEDS = range(6)
 
 
 class HeadFirst(nn.Module):
@@ -137,21 +139,25 @@ GRAPHS = {"two_reads": two_reads, "head_first": lambda: two_reads(HeadFirst), "t
 WITH_ISSUES = {"fused_no_out", "multi_stream", "delta_rule", "deep_key"}     # delta: an uncertified sigmoid decay
 
 
-def shuffled(graph, seed):
-    """A copy of ``graph`` with its ops in a random topological order other than the given one."""
+def reordered(graph, latest, backward):
+    """A copy of ``graph`` with its ops in a topological order: Kahn's, taking the earliest- or latest-listed ready op,
+    producers first or (``backward``) consumers first, then reversed."""
     g = copy.deepcopy(graph)
-    rng = random.Random(seed)
-    needs = {id(op): {id(t.producer) for t in op.inputs if t.producer is not None} for op in g.ops}
-    for _ in range(100):
-        order, placed = [], set()
-        while len(order) < len(g.ops):
-            op = rng.choice([op for op in g.ops if id(op) not in placed and needs[id(op)] <= placed])
-            order.append(op)
-            placed.add(id(op))
-        if list(map(id, order)) != list(map(id, g.ops)):
-            g.ops[:] = order
-            return g
-    raise AssertionError("the graph has one topological order")
+    place = {id(op): i for i, op in enumerate(g.ops)}
+    needs = {id(op): set() for op in g.ops}
+    for op in g.ops:
+        for t in op.inputs:
+            if t.producer is not None:
+                before, after = (op, t.producer) if backward else (t.producer, op)
+                needs[id(after)].add(id(before))
+    order, placed = [], set()
+    while len(order) < len(g.ops):
+        ready = [op for op in g.ops if id(op) not in placed and needs[id(op)] <= placed]
+        op = (max if latest else min)(ready, key=lambda o: place[id(o)])
+        order.append(op)
+        placed.add(id(op))
+    g.ops[:] = order[::-1] if backward else order
+    return g
 
 
 def rules(graph, optimizer, texts=True):
@@ -167,11 +173,12 @@ def rules(graph, optimizer, texts=True):
 
 @pytest.mark.parametrize("name", GRAPHS)
 def test_every_topological_order_derives_the_same_rules(name):
+    """The listed order (earliest-ready first) and the two extremes: latest-ready first, and consumers-first reversed."""
     graph = GRAPHS[name]()
     expected = rules(graph, ADAM)
     assert bool(expected[2]) == (name in WITH_ISSUES)
-    for seed in SEEDS:
-        assert rules(shuffled(graph, seed), ADAM) == expected, seed
+    for latest, backward in ((True, False), (False, True)):
+        assert rules(reordered(graph, latest, backward), ADAM) == expected, (latest, backward)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])
@@ -201,10 +208,10 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     naming the premise)."""
     expected = rules(equal_depth(False, normed, tied), optimizer)
     assert rules(equal_depth(True, normed, tied), optimizer) == expected
-    selections = [s.statement for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
+    selections = [s for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
                   if s.name == ORDER_SELECTION]
     assert not expected[2] and len(selections) == normed
-    assert all(s.startswith("U, W: ") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s
+    assert all(s.at == ("U", "W") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s.statement
                for s in selections)
     init = {name: rule[1] for name, rule in expected[0].items()}
     assert init["W"].get("width") > init["U"].get("width")
@@ -215,12 +222,42 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
                                         (("relu",), ("scale",))])
 @pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
-    """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
-    bare graph's, in both sum orders (their statements by name: 'attained change not cancelled' also lists the
-    carriers' outputs)."""
+    """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
+    factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
+    cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings: its backward's
+    pairing, on the rules its gradient passes, a kinked program's rank stability, on its two-sided hidden matrices
+    (`kernel_regularity`), the density of a kink whose input is not one Gaussian map's (#670, ec0afb0a), on the rules
+    reading that input, and the relu's outputs as non-lazy members (098d3409), on the rules the non_lazy family binds."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
+    bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
-        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM, texts=False)[:3] == expected[:3]
+        graph = equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w)
+        d = derive_for(graph, ADAM)
+        stated = {s.name: s for s in d.stated}
+        found, brought = rules(graph, ADAM, texts=False), stated.keys() - bare
+        assert found[1:3] == expected[1:3] and bool(brought) == ("relu" in on_u + on_w)
+        assert found[0].keys() == expected[0].keys()
+        for name, rule in found[0].items():
+            assert rule[:-1] == expected[0][name][:-1] and set(rule[-1]) - brought == set(expected[0][name][-1]), name
+        for premise in brought:
+            carriers = {name for name, rule in found[0].items() if premise in rule[-1]}
+            if premise == RANK_STABLE_LIMIT.name:
+                assert carriers == two_sided_hidden(graph, param_geometry(graph))
+                continue
+            if stated[premise].family == "non-lazy tensor":      # 098d3409 attaches members to the non_lazy-bound rules
+                assert carriers == set(d.bound.get("non_lazy", ())), premise
+                continue
+            where = "u" if "relu" in on_u else "w"
+            if premise == INIT_KINK_DENSITY.name:      # every kink counts: a relu's input is U's or W's output (a
+                # product of A's and its weight, not one Gaussian tensor's affine map) or a relu's output
+                read = upstream_params([op.inputs[0] for op in graph.ops if of(op).scalar_function(op)])
+                key = ("carried relu", "kink", where)
+            else:
+                kinds = {key[0] for key, readings in READINGS.items() if stated[premise] in readings} | {
+                    key[0] for key in ATTAINS if key[2] in stated[premise].consequence}     # its entries' op kinds
+                read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
+                key = ("carried relu", where)
+            assert_carriers(carriers, read, key)
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])
@@ -235,8 +272,8 @@ def test_an_op_that_does_not_carry_a_scale_is_its_read(kind, regime):
 
 
 def named(graph, optimizer, name):
-    """The parameters each ``name`` statement of the derivation names (its text opens with them)."""
-    return [s.statement.split(":")[0] for s in derive_for(graph, optimizer).stated if s.name == name]
+    """The parameters each ``name`` statement of the derivation is stated at."""
+    return [", ".join(s.at) for s in derive_for(graph, optimizer).stated if s.name == name]
 
 
 def certified(graph, optimizer):
@@ -325,7 +362,7 @@ def test_a_probe_out_of_case_split_budget_concludes_nothing(monkeypatch):
     d = derive_for(pair("contract"), ADAM)
     assert not [s for s in d.stated if s.name in (EXCHANGE_MIDPOINT, SYMMETRIC_POINT, ORDER_SELECTION)]
     (unchecked,) = [s for s in d.stated if s.name == ORDER_UNCHECKED]
-    assert unchecked.statement.startswith("U, W: ") and "case split" in unchecked.statement
+    assert unchecked.at == ("U", "W") and any("case split" in why for why in unchecked.reasons)
     found = parameterize(d, ADAM)
     assert all(unchecked in found[name].assumes for name in ("U", "W"))
     assert {name: (r.init_std, r.lr) for name, r in found.items()} == walk
@@ -357,7 +394,7 @@ def test_an_automorphism_a_given_init_breaks_is_no_symmetry():
     """A given init on U alone (a derive input the graph does not carry) breaks the exchange too."""
     d = derive_for(pair("contract", coupled=True), ADAM, init={"U": Mono.of(width=-1)})
     assert not [s for s in d.stated if s.name == SYMMETRIC_POINT]
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == ORDER_SELECTION] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == ORDER_SELECTION] == ["U, W"]
 
 
 def test_a_feature_concat_reads_its_parts_alike():
@@ -368,8 +405,8 @@ def test_a_feature_concat_reads_its_parts_alike():
     assert rules(pair("contract", True, coupled="concat"), ADAM) == expected
     assert expected[0]["U"] == expected[0]["W"]
     (point,) = [s for s in derive_for(pair("contract", coupled="concat"), ADAM).stated if s.name == SYMMETRIC_POINT]
-    assert point.statement.startswith("U, W: ") and point.statement.endswith(
-        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1); "
+    assert point.at == ("U", "W") and point.reasons == (
+        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)",
         "W: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)")
 
 
@@ -457,7 +494,7 @@ def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds(other):
     for_ = derive_for(graph, mixed)
     direct = derive(graph, _for(graph, mixed, Assumptions()))
     for d in (for_, direct):
-        assert [s.statement.split(":")[0] for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
+        assert [", ".join(s.at) for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
     scales = [{n: (r.sigma, r.mu) for n, r in d.params.items()} for d in (for_, direct)]
     assert scales[0] == scales[1] and scales[0]["U"] == scales[0]["W"]
 
@@ -467,7 +504,7 @@ def test_a_restated_default_breaks_no_symmetry():
     solve reads: still the symmetric point."""
     restated = Assumptions(structures=(("U", Assumptions().update_alignment),))
     d = derive_for(pair("contract", coupled=True), ADAM, restated)
-    assert [s.statement.split(":")[0] for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
+    assert [", ".join(s.at) for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
 
 
 def exchangeable(build):

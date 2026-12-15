@@ -5,6 +5,8 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 
+open TensorEngine.Core.Interval
+
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 theorem qCh_0_ok : qCh_0.check [] qProg qOuts = true := by decide +kernel

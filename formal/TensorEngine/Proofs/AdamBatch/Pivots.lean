@@ -10,8 +10,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.General.Algebra
-import TensorEngine.Proofs.Programs.General.X.MPivot
+import TensorEngine.Proofs.Programs.General.X.PivotRow
 
 open MeasureTheory Finset
 
@@ -121,30 +120,14 @@ section Piv
 
 variable {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
-lemma piv_stage (hφ : JointPL (idealPhi c Fs Gs)) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls (aMat c.B d T) (aTr d)) (GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u
-        (pTh c T Fs Gs u)) s s
-      = cholRec (cls (aMat c.B d T) (aTr d)) (GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) s
-        (pTh c T Fs Gs s)) s s :=
-  cholRec_congr (cls (aMat c.B d T) (aTr d)) s
-    (fun _ _ hc hd => gramGM_stage (aMat c.B d T) (aTr d) (fun _ => 1) hφ hsu.le hc hd) s
-
-lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) (hp : pPiv c T Fs Gs j) :
-    GenX.pg (pTh c T Fs Gs u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (aMat c.B d T) (aTr d) (fun _ => 1) (idealPsi c Fs Gs) hφ hju le_rfl, piv_stage hφ hju]
-  exact hp
-
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dite_eq_left hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     pRow c T Fs Gs u (Function.update ξ j x) j
-      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
-  simp only [eg, dite_eq_left j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 /-- A transposed instruction (of the form `bI t b`) of the program, with its slot. -/
 lemma tr_decomp {u : ℕ} (hu : u < K c.B d T) (htr : aTr d u = true) :
@@ -190,7 +173,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
         (bI c.B d t b) (pTh c T Fs Gs (bI c.B d t b))) s s ≠ 0 := by
     intro s hs hcl
     obtain ⟨t', b', ht', hb', hst, hlt⟩ := hcls s hs hcl
-    rw [piv_stage hφ hs, hst]
+    rw [chol_stage _ _ _ _ hφ hs, hst]
     exact hprevT t' ht' b' hb' hlt
   have hjs : ∀ s < bI c.B d t b, cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) (bI c.B d t b) →
       s < fI c.B d t b := by
@@ -206,7 +189,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
   have hdu : d < u := by rw [hu]; unfold bI; omega
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = d then R else 0 with hξ0
   set L := GenX.pg (pTh c T Fs Gs u) 0 (fI c.B d t b) (fI c.B d t b) with hL
-  have hLne : L ≠ 0 := piv_slope_ne hφ hj hf
+  have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hf
   set r0 := pRow c T Fs Gs u ξ0
   set a := h2 c r0 (idealZ c Fs Gs r0 mo) t b with ha
   obtain ⟨y1, y2, hy⟩ := hdact2

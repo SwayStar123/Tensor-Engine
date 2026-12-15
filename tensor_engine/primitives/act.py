@@ -11,10 +11,10 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
-                           subgaussian_input)
+from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
+                           positive_input_floor, subgaussian_input)
 from ..capture import Law
-from ..claims.core import attributing
+from ..constants import exact_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -23,11 +23,12 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from ..index_maps import position_wise
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from ..vanish import NONE, UNDECIDED, act_zero_set
+from ..defn import term
+from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
-                   same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
+                   sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -225,6 +226,11 @@ def _registered() -> rulelang.RuleSet:
     return _Registry.rules
 
 
+def _run(op, x):
+    from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
+    return torch_ops.act(x, executed(op))
+
+
 class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     assumes = ()
@@ -238,16 +244,15 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def keeps_entries(self, op):
         return False
     def base_value(self, op, bases, graph):
-        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
-        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
-        symmetric; else not derived."""
-        a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
-        if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
+        """Its decided second moment (`constants.exact_second_moment`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
+        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The core
+        decides c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
+        x = op.inputs[0].producer
+        c = exact_second_moment(executed(op))
+        if c is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
             return None
         if not sign_symmetric_draw(x):
             return None
-        with attributing(None):         # a base value, no rule term: nothing to attribute it to
-            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
         return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
 
     def conditional_mean(self, op, given):
@@ -257,25 +262,22 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def vanishing_order(self, op, orders, n):
-        """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there; else not
-        derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
-        tail, not the function, decides."""
-        import torch
-        from .. import torch_ops
-        grid = torch.arange(-800, 801, dtype=torch.float64) / 100
-        values = torch_ops.act(grid, executed(op))
-        zeros = (values == 0).sum().item() + (values[:-1] * values[1:] < 0).sum().item()
-        if zeros == 0:
-            return math.inf
-        slope = (values[801] - values[799]).item() / 0.02
-        return orders.of(op.inputs[0], n) if zeros == 1 and values[800] == 0 and abs(slope) > 1e-3 else None
+        """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
+        (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
+        where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
+        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
+        not derived."""
+        verdict = act_zero_set(executed(op))
+        if verdict == UNDECIDED:
+            return None
+        if ACT_ZEROS_IN_RANGE not in orders.stated:
+            orders.stated.append(ACT_ZEROS_IN_RANGE)
+        return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
-    def index_map(self, op):
-        return position_wise(op)
+    def defn(self, op):
+        x = op.inputs[0]
+        out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
+        return term.Defn(out, lambda xs, w, ctx: _run(op, xs[0]), origins=(0,))
 
     @property
     def rule_set(self):
@@ -320,16 +322,25 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def output_layout(self, op):
         return op.inputs[0].physical_layout
 
+    def centred_mean(self, op):
+        """A homogeneous phi has mean (phi(1) + phi(-1)) E|z| / 2 on any centred law, a share of its energy bounded
+        below by the input's kurtosis (claims.ACT_HOMOGENEOUS_MEAN; ReLU on a Gaussian: 1 / pi)."""
+        a = ACTIVATIONS[executed(op)]
+        homogeneous = a.scale == "homogeneous" and a.numpy(1.0) + a.numpy(-1.0) != 0
+        return "claims.ACT_HOMOGENEOUS_MEAN" if homogeneous else None
+
     def capture_law(self, op, laws, scales):
-        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, and a phi with
-        a nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input gives every coordinate that mean (ReLU:
-        1 / pi)."""
+        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, a homogeneous
+        one with a mean (`centred_mean`) gives every coordinate that mean at any input scale, and any other phi with a
+        nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input does at that input."""
         if laws[0] is not Law.DIFFUSE:
             return laws[0]
         a = ACTIVATIONS[op.attrs["fn"]]
         if a.odd:
             return Law.DIFFUSE
-        if a.scale != "homogeneous" and scales[op.inputs[0].name] != ONE:
+        if a.scale == "homogeneous":
+            return Law.MEAN if self.centred_mean(op) else Law.DIFFUSE
+        if scales[op.inputs[0].name] != ONE:
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
@@ -372,6 +383,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
+
+    def dead_entries(self, op):
+        return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
 
     def jet(self, op, xs):
         return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)
@@ -429,8 +443,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.inputs
 
     def hidden_after(self, op, hidden):
-        # phi(0) = 0; phi(-inf) is not -inf
-        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+        # phi(0) = 0, and phi may zero a visible weight too (relu); phi(-inf) is not -inf
+        return NARROWED if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
 
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
@@ -455,10 +469,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def backward_zero(self, op, z, pz):
         return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
 
-    def flat_at(self, op, values):
+    def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
+        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -514,10 +528,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_rms
@@ -594,16 +604,17 @@ def _input_correlation(along):
 
 def _forward_along(along, correlation, h, mean):
     """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
+    squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
     if along is None:
         return None
     if along.cov is None:
         return Along() if along.mean else Along(mean)
     if correlation is _UNDERIVED:
         return None
-    second = h(correlation)
+    second, squared = h(correlation), h(0.0)
     np.fill_diagonal(second, 1.0)
-    return Along(mean, second - mean ** 2)
+    return Along(math.copysign(math.sqrt(squared), mean), second - squared)
 
 
 def _derivative_along(hd, correlation, g):

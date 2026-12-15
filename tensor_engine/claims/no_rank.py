@@ -1,25 +1,13 @@
 """NETSOR⊤+ without rank stability: the master theorem at every test degree for jointly pseudo-Lipschitz programs.
 
-Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
-(lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
-`Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness` and
-`Proofs/NoRank/Initial/` for TP4 initialization; execution
-stability with scalars in `formal/TensorEngine/Proofs/ProgramsAS/ScalarExec`). Task 40.
+Proofs: Programs/NoRank for joint PL, NoRank/Initial for initialization, RankFree for square feedback.
 
-The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost
-sure, every program vector): for jointly pseudo-Lipschitz nonlinearities every pseudo-Lipschitz average and every moment
-converges, with no rank hypothesis. Its in-probability form for G-var averages, moments and every program vector (G-vars
-and inputs) is reduced here exactly to bounded empirical moments of every order of the executed G-vars (`MomBdd`,
-necessary and sufficient), which is proved for every program whose rank-unstable uses are not read by a later use of the
-opposite orientation (`RankStableOpp`): all programs using each matrix in one orientation, all rank-stable programs, and
-the mixed cases. For jointly pseudo-Lipschitz programs `MomBdd` holds with no such restriction
-(`netsor_moment_master_joint_pl`), so the master theorem holds at every degree for every one of them; `ZdotMom`
-(sufficient, not shown necessary) remains for the earlier route. Gaussian initial vectors: `netsor_initial_vectors`.
-Random initial scalars (tight, or → θ° in probability): `netsor_moment_random_scalars`. The `master_initial_*`
-claims combine Gaussian initial vectors and random initial scalars, with continuous parameter-only moments (A3(1)).
-Row-dependent kernels and tests still require pseudo-Lipschitz regularity. The TP calculator's Gaussian-matrix rules
-(`tp/gaussian.py`) read `netsor_moment_master_joint_pl`'s constants; no rule computes from the other claims.
+For jointly pseudo-Lipschitz programs, bounded empirical moments characterize convergence in probability
+at every degree and hold without a rank hypothesis. The termwise ZdotMom criterion is sufficient;
+`all_degree_reduction` instead characterizes convergence by the total opposite-class correction.
+The `master_initial_*` claims cover Gaussian initial vectors and random initial scalars, with joint PL
+row kernels and continuous parameter-only moments. The square feedback claims also cover integrated
+joint oscillation (H-cont). Only `netsor_moment_master_joint_pl` supplies Gaussian-matrix rule constants.
 """
 from __future__ import annotations
 
@@ -31,9 +19,50 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness",
                                  "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.NoRank.Initial.Program",
-                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
+                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs",
+                                 "TensorEngine.Proofs.RankFree.AdmissionDefs",
+                                 "TensorEngine.Proofs.RankFree.PLIdentification")
+AXIOM_IMPORTS = (
+    "TensorEngine.Proofs.RankFree.CodedWitness",
+    "TensorEngine.Proofs.RankFree.GenXReduction",
+    "TensorEngine.Proofs.RankFree.PivotWitness",
+    "TensorEngine.Proofs.RankFree.SpikeSeparation",
+    "TensorEngine.Proofs.RankFree.SpikeWitness",
+    "TensorEngine.Proofs.RankFree.ThresholdWitness",
+    "TensorEngine.Proofs.RankFree.UnreadPivotWitness",
+    "TensorEngine.Proofs.RankFree.Witness",
+)
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Programs.RankFree.linear_rank_free_rate",
+    "Programs.RankFree.answer_moment_bound",
+    "Programs.RankFree.all_degree_reduction",
+    "Programs.RankFree.mixed_growth_rate",
+    "Programs.RankFree.local_joint_pl_rate",
+    "Programs.RankFree.local_joint_lip_rate",
+    "Programs.RankFree.exact_opposite_rate",
+    "Programs.RankFree.answer_moment_bound_instance",
+    "Programs.RankFree.linear_rank_free_rate_instance",
+    "Programs.RankFree.all_degree_reduction_instance",
+    "Programs.RankFree.mixed_growth_rate_instance",
+    "Programs.RankFree.single_pivot_instance",
+    "Programs.RankFree.single_pivot_unread_instance",
+    "Programs.RankFree.single_pivot_not_flat_instance",
+    "Programs.RankFree.mixed_term_instance",
+    "Programs.RankFree.local_joint_pl_degree_one_instance",
+    "Programs.RankFree.ofGenX_rows",
+    "Programs.RankFree.ofGenX_star",
+    "Programs.RankFree.ofGenX_integral",
+    "Programs.RankFree.local_joint_pl_rate_instance",
+    "Programs.RankFree.local_joint_lip_rate_instance",
+    "Programs.RankFree.exact_opposite_rate_instance",
+    "Programs.RankFree.spike_linear_hypotheses",
+    "Programs.RankFree.spike_diverges",
+    "Programs.RankFree.extra_bounded_test_fails",
+    "Programs.RankFree.diagonal_witness",
+    "Programs.RankFree.threshold_witness",
+    "Programs.RankFree.coded_witness",
+)
 
 _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n "
             "matrices with iid N(0, 1) entries (`Programs.matsLaw`); g^k = `Ops.linear (1/√n) W_(mat k) x̃^k` or "
@@ -49,8 +78,8 @@ _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Prog
 
 NETSOR_MOMENT_MASTER_MOMENTS = Claim(
     name="netsor_moment_master_moments",
-    used_by=("the NETSOR⊤+ master theorem at every degree under `RankStableOpp` (`netsor_moment_master_rank_opp`); the "
-             "exact form of the remaining gap (bounded moments) for programs outside `RankStableOpp`"),
+    used_by=("the bounded-moment criterion for `netsor_moment_master_rank_opp` and "
+             "`netsor_moment_master_joint_pl`; the latter establishes MomBdd without rank stability"),
     statement=(_PROGRAM + " Hypotheses: φ, ψ jointly pseudo-Lipschitz; no rank, pivot or nondegeneracy hypothesis. "
                "(1) The executed G-vars converge at every degree (∀ p, ConvDeg p) if and only if they have bounded "
                "empirical moments of every order (MomBdd). (2) Under MomBdd every moment m_b, b <= K, converges in "
@@ -61,15 +90,9 @@ NETSOR_MOMENT_MASTER_MOMENTS = Claim(
                "covered). So for jointly pseudo-Lipschitz programs (products of unbounded G-vars "
                "included) the master theorem at every degree is exactly MomBdd, with no `RankStableG` (for mean-square "
                "stable programs that are not jointly pseudo-Lipschitz see `netsor_moment_stable_all_degrees`). "
-               "Proof: the frozen program (moments replaced by m*, `Programs.GenX.phiFrozen`) is moment "
-               "free, hence rank stable, and obeys the master theorem at every degree with the same limit row map "
-               "(`Programs.GenX.thetaStar_frozen`); by induction over instructions the executed G-vars stay o(1) close "
-               "to the frozen ones in mean square (`Programs.Stab.gvars_msClose`): a jointly pseudo-Lipschitz "
-               "difference h(m; G'_i) - h(m*; G_i) is controlled on rows of norm <= R by |m - m*| and the row distance "
-               "and on the other rows by the tails of both arrays, which MomBdd and the frozen master theorem make "
-               "tight (`Programs.NoRank.msToZero_jointPL`, `cvp_avg_jointPL`); so the moments converge and the inputs "
-               "stay close. Degree 1 transfers (`Programs.Stab.avg_limit_transfer`) and degree p follows from tight "
-               "tails (`Programs.StableDeg.convDeg_of_weakTailUI`). For (3), f(u, x̃(m; u)) is jointly pseudo-Lipschitz "
+               "For (1)–(2), `Programs.NoRank.master_of_momBdd` transfers convergence from the frozen program "
+               "by mean-square comparison and tight tails. "
+               "For (3), f(u, x̃(m; u)) is jointly pseudo-Lipschitz "
                "in (m, u), so `cvp_avg_jointPL` moves m to m* and (1) gives the limit of the pseudo-Lipschitz "
                "f(u, x̃(m*; u)). The converse (the ⇒ half of (1), the elementary one): the "
                "degree-q test |u|^(q+1) has a converging, hence bounded, average. Gaussian weights, square matrices, in probability, no rate."),
@@ -121,7 +144,7 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
                "(Σ_t' a_t' E Ẑ_t Ẑ_t' = E Ẑ_t x̃^k), Z_k = Ẑ_k + zdot_coefficient Σ_t a_t x̃^t at every row (both "
                "constants 1). This is the square, in-probability case (G-var tests and moments) of TP4 Thm "
                "7.4 / TP3 `thm:PLNetsorT+MasterTheoremNoRS`, at every degree. `Programs.ClipMom.momBdd_of_clippable` "
-               "applies Markov to the shared P71 moment tables, giving `Programs.Outer.momBdd_xO` for the "
+               "applies Markov to the shared moment tables, giving `Programs.Outer.momBdd_xO` for the "
                "interleaved program at horizon 2K. At every draw, "
                "`Programs.Outer.gvarsT_embed` identifies column b with outer column 2b+1. Projecting to the odd "
                "columns can only decrease the row norm, giving (1) (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
@@ -178,11 +201,10 @@ NETSOR_MOMENT_MASTER_RANK_OPP = Claim(
                "this way belongs to a use followed by the opposite use k, so it is zero with probability -> 1 when "
                "its limit is zero, and otherwise converges to its positive limit (the empirical Gram matrix of the "
                "prefix converges by the frozen comparison of `netsor_moment_master_moments`, then "
-               "`Programs.cholRec_cvp_deg`). Not covered: a use with a zero limit pivot and a nonzero empirical pivot "
-               "that a later opposite use reads (e.g. a backward input ℓ'(f) v act'(h) through Wᵀ with ℓ'(f*) = 0, "
-               "covered for one step by `netsor_mlp_sgd_step_all_degrees`, "
-               "followed by W forward again); there a normalised vanishing residual can be spiky (numerics: its fourth "
-               "moment grows with n while the G-vars' moments do not), so the termwise bound fails. "
+               "`Programs.cholRec_cvp_deg`). For a zero-limit pivot read by a later opposite use, "
+               "`mixed_growth_rate` covers the single-pivot admission case and `local_joint_lip_rate` covers "
+               "locally Lipschitz gates. A normalized vanishing residual can still be spiky, so these "
+               "results do not imply a termwise bound. "
                "`netsor_moment_factor_rewrite` moves a single moment factor past its matrix use, which helps only when "
                "the rewritten program has bounded moments (e.g. satisfies `RankStableOpp`)."),
     terms=(),
@@ -391,12 +413,12 @@ NETSOR_MLP_SGD_STEP_ALL_DEGREES = Claim(
 
 NETSOR_MOMENT_MASTER_ZDOT = Claim(
     name="netsor_moment_master_zdot",
-    used_by=("the remaining open hypothesis for programs with transposes (sufficient, not shown necessary): ZdotMom ⇒ MomBdd; it holds "
-             "under `RankStableOpp`; open when a zero-limit-pivot use with a nonzero empirical pivot, or a later use "
-             "of its class, is read by a later opposite use"),
+    used_by=("a sufficient termwise criterion for programs with transposes, implied by `RankStableOpp` "
+             "for jointly pseudo-Lipschitz φ and ψ; `all_degree_reduction` uses only the total correction"),
     statement=(_PROGRAM + " Exact split at every width, zero pivots included: g^k = Σ_{s <= k} L_ks a_s + "
-               "Σ_{t < k, cls t = opp k} ⟨a_t, x̃^k⟩_n q_t, with a_s the executed answers (resampled, so of the law "
-               "of the fresh Gaussian columns) and q_t the ⟨·,·⟩_n-unit Gram-Schmidt directions; the first sum has "
+               "Σ_{t < k, cls t = opp k} ⟨a_t, x̃^k⟩_n q_t. The executed answers a_s have the law of projected, "
+               "zero-pivot-masked fresh Gaussian columns. Gram-Schmidt directions q_t are ⟨·,·⟩_n-unit at nonzero "
+               "pivots and zero otherwise. The first sum has "
                "bounded moments once ⟨x̃^k, x̃^k⟩_n does (L_ks² <= ⟨x̃^k, x̃^k⟩_n), so only the Ż terms ⟨a_t, x̃^k⟩_n q_t "
                "matter. `Programs.NoRank.ZdotMom mat tr X K`: every moment of every Ż term of the stage-K executed "
                "program is bounded in probability. (a) Any measurable input map X: bounded input mean squares "
@@ -406,11 +428,14 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "(no Ż terms). (d) For jointly pseudo-Lipschitz φ, ψ, ZdotMom at horizon K gives every degree and "
                "every moment: it passes to every earlier stage (answer columns and inputs are stage-invariant), so "
                "the stage-k input mean squares are bounded by `netsor_moment_master_moments` and (a) applies "
-               "inductively. (e) `RankStableOpp` gives ZdotMom (through the direction bounds of (b)). Where those "
-               "bounds fail (a spiky normalised vanishing residual q_t), ZdotMom is observed numerically "
-               "(`tests/test_claims_no_rank.py`), not proved. Open: ZdotMom when a zero-limit-pivot use with a "
-               "nonzero empirical pivot, or a later use of its class, is read by a later opposite use. In Lean it reaches no program "
-               "beyond `RankStableOpp`; it reduces the gap to one checked sufficient condition."),
+               "inductively. (e) For jointly pseudo-Lipschitz φ and ψ, `RankStableOpp` gives ZdotMom through the "
+               "direction bounds of (b). Where those bounds fail (a spiky normalised vanishing residual q_t), "
+               "ZdotMom is not implied: it is observed "
+               "numerically in one spike program with pseudo-Lipschitz maps, and "
+               "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n, "
+               "where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
+               "`all_degree_reduction` characterizes boundedness of the total correction, not its terms. "
+               "`local_joint_pl_rate` and `local_joint_lip_rate` give sufficient conditions for this sum form."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),
@@ -467,14 +492,14 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
                "→ θ° in probability (θ° deterministic, no rate; a.s. convergence included) ⇒ at every degree every "
                "pseudo-Lipschitz average converges to its limit under the limit row map of the program at θ°, every "
                "average of a jointly pseudo-Lipschitz h((θ_n, m), row) converges to E h((θ°, m*); Z), and every "
-               "moment m_b, b <= K, converges to m*_b of the program at θ°. P67 Theorem 2. Proof: (1) "
+               "moment m_b, b <= K, converges to m*_b of the program at θ°. Proof: (1) "
                "`Programs.NoRank.momBdd_random_scalars`: `VardimReal.uniform_moments_family` supplies the ClipMom "
                "bounds uniformly over a cube of fixed scalars. These bounds, execution "
                "stability in (scalars, matrices) and a grid of mesh 1/n bound the supremum over the cube in "
                "probability; (2) `Programs.NoRank.master_random_scalars`: the executed G-vars stay close to the "
                "frozen program at θ° (`Programs.GenX.frozen_close_upto`, input maps read at θ_n(W)). For A3(1) "
                "continuous parameter-only moments and Gaussian initial vectors, see `master_initial_in_probability` "
-               "and `master_initial_ae` (P68 R2). Gaussian weights, square matrices, in probability."),
+               "and `master_initial_ae`. Gaussian weights, square matrices, in probability."),
     terms=(),
     lean_identity=f"""
 (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
@@ -504,7 +529,7 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
 
 MASTER_INITIAL_IN_PROBABILITY = Claim(
     name="master_initial_in_probability",
-    used_by="In-probability form of the TP4 master theorem with initial data (P67 R2a). No rule consumes it",
+    used_by="In-probability form of the TP4 master theorem with initial data. No rule consumes it",
     statement=("For a finite NETSOR⊤⁺ program, each width uses independent square matrices with iid standard "
                "Gaussian entries and iid N(μ, S) initial vector rows independent of the matrices, with positive "
                "semidefinite S. Each matrix use scales by σ_k/√n, and matrix-free slots allow consecutive moments. "
@@ -532,14 +557,14 @@ MASTER_INITIAL_IN_PROBABILITY = Claim(
 
 MASTER_INITIAL_AE = Claim(
     name="master_initial_ae",
-    used_by="Almost-sure readout and moment limits for TP4 Theorem 7.4 (P68 R2, P73 E1). No rule consumes it",
+    used_by="Almost-sure readout and moment limits for TP4 Theorem 7.4. No rule consumes it",
     statement=("On a given probability space, each width has the Gaussian initialization of "
                "`master_initial_in_probability`, with σ per matrix use and matrix-free slots for consecutive "
                "moments. If the initial scalars converge almost surely to deterministic c₀, each selected "
                "moment and each jointly pseudo-Lipschitz readout average converges almost surely to its population "
                "limit at c₀. Scalars may depend on the draw. Matrix inputs and row-dependent moments are jointly "
                "pseudo-Lipschitz of any degree, and parameter-only moments may be continuous (TP4 A3(1)). There "
-               "is no rank hypothesis. Almost-sure scalar convergence alone does not guarantee summability (P70 §4). "
+               "is no rank hypothesis. Almost-sure scalar convergence alone does not guarantee summability. "
                "The population limit is TP4 Def 7.3's (`master_initial_identification`)."),
     terms=(),
     lean_identity="""
@@ -588,7 +613,7 @@ MASTER_INITIAL_VECTORS_AE = Claim(
 
 MASTER_INITIAL_COMPLETE = Claim(
     name="master_initial_complete",
-    used_by="Complete-convergence form for TP4 initialization (P73 E1). No rule consumes it",
+    used_by="Complete-convergence form for TP4 initialization. No rule consumes it",
     statement=("For the finite square Gaussian program and TP4 A3 readouts of `master_initial_in_probability`, "
                "with σ per matrix use and matrix-free slots for consecutive moments, suppose the measurable initial "
                "scalars converge completely to deterministic c₀. They may depend on the entire draw. Each regular "
@@ -719,6 +744,132 @@ let Q : ∀ n, (Programs.Idx 1 n → ℝ) → Programs.NoRank.Initial.Draw 1 1 n
 """,
 )
 
+
+_RF = "Programs.RankFree"
+_RF_PROGRAM = f"∀ {{M K L : ℕ}} (P : {_RF}.Program M K L)"
+_RF_TEST = f"(f : {_RF}.Kernel K ({_RF}.count L P.stage K))"
+_RF_TAIL = "P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate"
+
+LINEAR_RANK_FREE_RATE = Claim(
+    name="linear_rank_free_rate",
+    used_by="Square frozen-program comparison; no rule consumes it",
+    statement=("Inputs, moment kernels and the test satisfy integrated joint oscillation (H-cont), with at most "
+               "linear input growth and at most quadratic moment and test growth. Scalar-only maps are Borel and "
+               "continuous at the population tuple. "
+               "Then the same-draw feedback-to-frozen mean-square error, scalar deviations and test deviations have "
+               "tails of every polynomial order. No rank or orientation assumption."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (_hφ : P.gateCont (fun _ => 1)) (_hψ : P.scalarCont (fun _ => 2))
+    {_RF_TEST} (_hf : {_RF}.HCont 2 f (P.law K) (fun l => P.star K l)),
+  P.transfer Rate.FastRate f
+""",
+)
+
+ANSWER_MOMENT_BOUND = Claim(
+    name="answer_moment_bound",
+    used_by="Rank-free answer bounds; no rule consumes it",
+    statement=("For arbitrary Borel inputs, the even answer moment (order 2r, zero-based use s) exceeds "
+               "(s+1)^(2r-1)((2r-1)!!+s+1) with probability at most C/n^p, also for the unmasked innovation. "
+               "For p>0, C=p^(2p+1)2^(2p)(4pr-1)!!+2s·2^(pr)(pr)!; C=1 for p=0. A mean-square-one direction "
+               "has even moment at most n^(r-1)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M n K : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
+    (_hX : Programs.GenX.Meas X) {{s r : ℕ}} (_hs : s < K) (_hr : 0 < r) (_hn : 0 < n) (p : ℕ),
+  let B : ℝ := ((s : ℝ) + 1) ^ (2 * r - 1) * ((Nat.doubleFactorial (2 * r - 1) : ℝ) + s + 1)
+  let A := {{W : {_RF}.Draw M n | B < Programs.StableDeg.mom (2 * r)
+    (Programs.GenX.colOf (Programs.GenX.ansR mat tr X K W) s)}}
+  let U := {{E : Fin n → {_RF}.Row K | B < Programs.StableDeg.mom (2 * r)
+    ({_RF}.unmaskedAnswer mat tr X s E)}}
+  let C : ENNReal := if p = 0 then 1 else
+    (p : ENNReal) ^ (2 * p + 1) * 2 ^ (2 * p) * (Nat.doubleFactorial (4 * p * r - 1) : ENNReal) +
+      2 * s * 2 ^ (p * r) * (Nat.factorial (p * r) : ENNReal)
+  Programs.matsLaw M n A ≤ Limits.weightLaw n K U ∧
+  Limits.weightLaw n K U ≤ C / (n : ENNReal) ^ p ∧
+  ∀ q : {_RF}.Row n, Programs.ip q q ≤ 1 →
+    ‖q‖ ≤ √(n : ℝ) ∧ Programs.StableDeg.mom (2 * r) q ≤ (n : ℝ) ^ (r - 1) ∧
+    (Programs.StableDeg.mom (2 * r) q) ^ ((2 * (r : ℝ))⁻¹) ≤ (n : ℝ) ^ (1 / 2 - 1 / (2 * (r : ℝ))) ∧
+    (Programs.StableDeg.mom (2 * r) q) / (n : ℝ) ^ r ≤ 1 / n
+""",
+)
+
+ALL_DEGREE_REDUCTION = Claim(
+    name="all_degree_reduction",
+    used_by="Square convergence and moment equivalences; no rule consumes it",
+    statement=("For square (H-cont) feedback, all-degree empirical convergence, G-var moment boundedness and "
+               "moment boundedness of the total opposite-class correction are equivalent, in fast-tail or "
+               "ordinary probability mode. There is no termwise direction bound. For jointly pseudo-Lipschitz φ "
+               "and ψ, `ofGenX_star` and `ofGenX_integral` identify the embedded RankFree.Program's scalar centers "
+               "and frozen pseudo-Lipschitz test integrals with those of the GenX model."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (mode : {_RF}.Mode) (_hφ : ∃ p, P.gateCont p) (_hψ : ∃ p, P.scalarCont p),
+  (P.allDegree mode.rate ↔ P.momBdd mode Set.univ K) ∧
+  (P.momBdd mode Set.univ K ↔ P.zdotSumMom mode)
+""",
+)
+
+MIXED_GROWTH_RATE = Claim(
+    name="mixed_growth_rate",
+    used_by="Square mixed-growth convergence with single-pivot admission; no rule consumes it",
+    statement=("Mixed admissibility and one of four opposite-class conditions on every selected column yield "
+               "fixed moment ceilings on those columns, fast frozen and scalar deviations, and fast convergence "
+               "for each (S,1)-admissible terminal test."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : ∀ k < K, k ∈ S → P.admits S k)
+    {_RF_TEST} (_hf : {_RF}.Admissible S 1 f (P.law K) (fun l => P.star K l)),
+  P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
+""",
+)
+
+LOCAL_JOINT_PL_RATE = Claim(
+    name="local_joint_pl_rate",
+    used_by="Local joint PL convergence for square programs; no rule consumes it",
+    statement=("Conditional on global joint PL tail bounds for square programs (GlobalPLTails), locally jointly PL "
+               "inputs and moments and locally Lipschitz scalar maps give stretched-exponential tails for each "
+               "positive even coordinate moment (order 2r) above its population value plus one. The exponent is "
+               "min(β(K,p,p), β(K,p,2r−1)); all (H-cont) tests converge at every polynomial order."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
+    (_hTails : ∀ Q : {_RF}.Program M K L, Q.globalPL p → {_RF}.GlobalPLTails Q p),
+  (∀ k < K, ∀ r > 0, {_RF}.Stretched (min ({_RF}.beta K p p) ({_RF}.beta K p (2 * r - 1))) fun n =>
+    Programs.matsLaw M n {{W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
+      Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}}) ∧ {_RF_TAIL}
+""",
+)
+
+LOCAL_JOINT_LIP_RATE = Claim(
+    name="local_joint_lip_rate",
+    used_by="Local Lipschitz convergence for square programs; no rule consumes it",
+    statement=("Gates are jointly Lipschitz near the scalar limit. Moment kernels satisfy H-cont at some "
+               "polynomial growth degree but need not be PL. Scalar-only maps are Borel and continuous at the "
+               "population tuple. These conditions give fast G-var and correction-sum moment ceilings and "
+               "all-degree (H-cont) convergence."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (_hφ : P.gatePL 0) (_hψ : ∃ p, P.scalarCont p),
+  {_RF_TAIL}
+""",
+)
+
+EXACT_OPPOSITE_RATE = Claim(
+    name="exact_opposite_rate",
+    used_by="Square convergence with exact opposite-class identities; no rule consumes it",
+    statement=("With mixed-growth admissibility, pure growth in selected coordinates for earlier opposite uses "
+               "and all-row identities at their zero pivots give fixed moment ceilings on selected columns. "
+               "Same-draw frozen errors and scalar deviations have tails of every polynomial order, as do the "
+               "deviations for each (S,1)-admissible terminal test."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : P.exactOpposite S)
+    {_RF_TEST} (_hf : {_RF}.Admissible S 1 f (P.law K) (fun l => P.star K l)),
+  P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_JOINTPL,
                              NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_MASTER_ZDOT,
                              NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_JOINT_PL_WITNESS,
@@ -726,6 +877,8 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_
                              NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES,
                              NETSOR_MOMENT_RANDOM_SCALARS, MASTER_INITIAL_IN_PROBABILITY, MASTER_INITIAL_AE,
                              MASTER_INITIAL_VECTORS_AE, MASTER_INITIAL_COMPLETE, MASTER_INITIAL_IDENTIFICATION,
-                             MASTER_INITIAL_DEPENDENT_WITNESS)
+                             MASTER_INITIAL_DEPENDENT_WITNESS, LINEAR_RANK_FREE_RATE, ANSWER_MOMENT_BOUND,
+                             ALL_DEGREE_REDUCTION, MIXED_GROWTH_RATE, LOCAL_JOINT_PL_RATE,
+                             LOCAL_JOINT_LIP_RATE, EXACT_OPPOSITE_RATE)
 
 __all__ = claim_exports(globals())

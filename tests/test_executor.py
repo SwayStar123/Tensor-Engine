@@ -1,6 +1,7 @@
 """GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
 not from names or fixed axes."""
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -17,6 +18,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import ERROR_RATE
 from tests import bands
+from tests.test_lookup_growth import sum_change_readings
 
 
 def _stack(depth: Mono) -> Graph:
@@ -144,13 +146,12 @@ def _shared_input_ms(keys: list[int], score_rms: float, fan_in: int, value_ms: f
     independent Gaussian maps of one isotropic input of ``fan_in`` entries: given the weights each head's values regress
     on the scores (s_j = u . h_j, v_j = W_v h_j: share ||W_v u||^2 / (||u||^2 ||W_v||_F^2 / fan_in) = 1/fan_in of their
     energy on average), so ``value_ms`` / fan_in reads E(Sum p s)^2 / score_rms^2 for E Sum p^2, averaged over the rows'
-    ``keys`` under i.i.d. N(0, score_rms^2) scores (fixed-seed draws, `softmax.SAMPLES`), on the part not shared by
+    ``keys`` under i.i.d. N(0, score_rms^2) scores (20000 fixed-seed draws), on the part not shared by
     repeated tokens (``repeat``). The query's own key (also read through the query) is read as any other."""
     import numpy as np
-    from tensor_engine.primitives.softmax import SAMPLES
     gain = []
     for k in keys:
-        s = np.random.default_rng(0).standard_normal((SAMPLES, k)) * score_rms
+        s = np.random.default_rng(0).standard_normal((20000, k)) * score_rms
         p = np.exp(s - s.max(axis=1, keepdims=True))
         p /= p.sum(axis=1, keepdims=True)
         gain.append(((p * s).sum(axis=1) ** 2).mean() / score_rms ** 2 - (p ** 2).sum(axis=1).mean())
@@ -685,13 +686,17 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
-    lookup (the norm's input is named `sum`, not `embed`)."""
+    lookup (the norm's input is named `sum`, not `embed`), but for the premise of the sum's change row embed's change
+    crosses."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
     assert two_rules.keys() == one_rules.keys() == {"embed"}
     for name in one_rules:
-        assert two_rules[name] == one_rules[name], name
+        assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
+        assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
+        gained = {s.name for s in two_rules[name].assumes} - {s.name for s in one_rules[name].assumes}
+        assert gained == sum_change_readings(two, "sum")
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
 
 
@@ -807,8 +812,9 @@ def test_the_frontend_records_the_part_a_slice_keeps():
 
 
 def test_a_convolution_is_not_executed():
-    """A conv is a linear map over (features x a fixed kernel window) at each spatial position; the executor has no
-    spatial layout, so it refuses instead of contracting the kernel window with the positions axis."""
+    """A conv is a linear map over (features x a fixed kernel window) at each spatial position; with no spatial layout
+    recorded the executor refuses, before it reads its context, instead of contracting the kernel window with the
+    positions axis."""
     from tensor_engine.primitives import of
     g = Graph()
     out = g.conv(g.input("x", g.dim("c"), encoding="dense"), g.dim("d", width=1), g.dim("k"), "conv")

@@ -11,6 +11,7 @@ over [0, 8], split trees with claimed subtrees over the plane, and the channels'
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- 2^(kG) (`Window.Check.G` by name: `Instance.G` shadows it here). -/
 def gridPow (k : ℕ) : ℤ := Ival.pow2 (k * Window.Check.G)
@@ -44,7 +45,7 @@ def glOf (w : ℤ) (S : Ival) (A : J4) : Ival :=
 /-- Enclosures of the integrals of the output slots ks over [a, b]·2^−G by the flat or the Gauss rule. -/
 def cell4Bound (box : List Ival) (p : List Instr) (ks : List ℕ) (flat : Bool) (a b : ℕ) : Option (List Ival) :=
   if a < b then
-    bif flat then ((ivalOps box (spanAt a b)).outs p ks).map (List.map (flatOf ((b : ℤ) - a)))
+    bif flat then ((ivalOps box (spanAt a b)).outs p ks).map (List.map (flatOf Window.Check.G ((b : ℤ) - a)))
     else ((ivalOps box (glLo a b)).outs p ks).bind fun V1 => ((ivalOps box (glHi a b)).outs p ks).bind fun V2 =>
       ((jet4Ops box (spanAt a b)).outs p ks).map
         (List.zipWith (glOf ((b : ℤ) - a)) (List.zipWith Ival.add V1 V2))

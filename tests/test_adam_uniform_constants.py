@@ -1,4 +1,4 @@
-"""The magnitudes quoted for `adam_uniform_in_time` (claim text, docs) are what `tools/adam_uniform_constants.py`
+"""The magnitudes quoted for `adam_uniform_in_time` (claim text) are what `tools/adam_uniform_constants.py`
 computes from the Lean constants (`Proofs/UniformInTime/Adam/Defs.lean`)."""
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from tools.adam_uniform_constants import constants, row
 ROOT = Path(__file__).resolve().parents[1]
 SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 CLAIM = "tensor_engine/claims/uniform_in_time.py"
-DOCS = (CLAIM, "docs/formalization.md")
 
 
 def _quotes(path: str, k: int) -> bool:
@@ -24,8 +23,7 @@ def _quotes(path: str, k: int) -> bool:
 def test_quoted_magnitudes():
     _, _, _, mstar, eta0, rate, width = row(1, "0.9", 1)
     assert (mstar, eta0, rate, round(width)) == (4, -5313, -5664, 73)
-    assert all(_quotes(p, eta0) for p in DOCS)
-    assert all(_quotes(p, 73) for p in DOCS)
+    assert _quotes(CLAIM, eta0) and _quotes(CLAIM, 73)
     assert round(row("0.001", "0.9", 1)[6]) == 92 and _quotes(CLAIM, 92)
     k = constants(1, "0.9", 1)
     assert round(float(log(k["alpha"] / 4, 2))) == -37 and _quotes(CLAIM, -37)

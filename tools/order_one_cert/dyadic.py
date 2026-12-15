@@ -1,4 +1,4 @@
-"""Exact mirror of formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Check/{Dyadic,Elementary}.lean.
+"""Exact mirror of formal/TensorEngine/Core/{Dyadic,Elementary}.lean.
 
 An Ival (lo, hi) at precision p is [lo·2^-p, hi·2^-p]; the public precision is P, the transcendental enclosures work
 at W. `tests/test_lean_differential_order_one.py` checks that Lean `#eval` returns the same integers.

@@ -10,12 +10,13 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "highspy==1.15.1"]  # solver certificates record HiGHS pivots; 1.16 changes them
+# solver certificates record HiGHS pivots (1.16 changes them); python-flint: `sinkhorn_moments`' ball arithmetic
+dependencies = ["numpy", "scipy", "highspy==1.15.1", "python-flint==0.9.0"]
 
 [project.optional-dependencies]
 torch = ["torch"]
 # gmpy2: mpmath's integer backend (the same correctly rounded results as its pure-Python one, faster); ruff: code_check
-dev = ["build", "filelock", "packaging", "pytest", "pytest-xdist>=3.8", "mpmath", "gmpy2", "ruff==0.14.0"]
+dev = ["build", "filelock", "packaging", "psutil", "pytest", "pytest-xdist>=3.8", "mpmath", "gmpy2", "ruff==0.14.0"]
 # plots of experiments/coord_check*.py, plot_lr_transfer.py; packaging for hf_transfer.py's version check
 experiments = ["matplotlib", "packaging"]
 

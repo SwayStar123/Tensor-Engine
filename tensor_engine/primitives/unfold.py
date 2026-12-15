@@ -7,11 +7,11 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAx
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, keys_of
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .reshape import _linked
-from .spatial_pool import _pair
+from .spatial_pool import _pair, covers
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
@@ -60,8 +60,10 @@ class Unfold(Gather, Primitive):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
     def index_map(self, op):
-        # a spatial unfold's (channel, tap) slots each read their channel, every channel read by some
-        return IndexMap((Map(("window", op.attrs["unfold"]["kind"] == "spatial"), "top"),), None)
+        # each output position (window) reads its taps' input positions; a spatial unfold's windows may cover them all
+        config, layout = op.attrs["unfold"], op.inputs[0].physical_layout
+        spatial = config["kind"] == "spatial" and layout is not None and len(layout) == 4
+        return IndexMap((Map(("window", spatial and covers(config, layout[2:])), keys_of(op), moves=True),), None)
 
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
@@ -162,7 +164,7 @@ class Unfold(Gather, Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 12, "width": 24, "taps": 4, "out": 8}),
-                                                          ("seq", 4), ("batch", 2), ("seeds", 12)))
+                                                          ("seq", 16), ("batch", 2), ("seeds", 12)))
 
 
 def conformance_graph():
@@ -174,7 +176,7 @@ def conformance_graph():
     taps = g.dim("taps")
     h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     spatial = g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    spatial.producer.attrs.update(physical_shape=("batch", width, 4, 4), source_batch_axis=0)
     windows = g.unfold(spatial, (width, taps), "unfold", {
         "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1),
         "padding": (0, 0), "stride": (1, 1), "split_taps": True})

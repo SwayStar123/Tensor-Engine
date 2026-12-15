@@ -108,14 +108,16 @@ NETSOR_MASTER_THEOREM = Claim(
                "matrix W^k (iid N(0, 1) entries, independent across k; executed as `Ops.linear (σ_k/√n)`) by the "
                "vector x^k with coordinates x^k_j = φ_k(g^0_j, ..., g^(k-1)_j), a function of ALL previous G-vars "
                "(so skip connections, sums and products of branches are allowed; initial Gaussian vectors are "
-               "φ_0 = constant), producing g^k = W^k x^k. Hypotheses: every φ_k pseudo-Lipschitz, "
+               "φ_0 = constant), producing g^k = (σ_k/√n) W^k x^k. Hypotheses: every φ_k pseudo-Lipschitz, "
                "|φ(u) - φ(u')| <= L (1 + ‖u‖ + ‖u'‖)^p ‖u - u'‖ (sup norm; covers relu, tanh, sigmoid, silu, "
                "polynomials, products). Then for every k, every pseudo-Lipschitz test function ψ : R^k -> R and "
                "ε > 0: P(|(1/n) Σ_i ψ(g^0_i, ..., g^(k-1)_i) - E ψ(Z^0, ..., Z^(k-1))| >= ε) -> 0 as n -> infinity, "
                "where (Z^0, ..., Z^(k-1)) has the product law of INDEPENDENT N(0, v_m) (`Measure.pi`), "
                "v_m = σ_m² E φ_m(Z^0, ..., Z^(m-1))² (`Limits.progVar`: the first conjuncts state this recursion; "
                "internally the expectation is an iterated Gaussian integral, `Limits.gaussIter`, proved equal to "
-               "the product-measure integral, `Limits.gaussIter_eq_integral`). NOT covered: "
+               "the product-measure integral, `Limits.gaussIter_eq_integral`). Proof: apply the reuse theorem "
+               "with distinct matrix indices. The nested and flat weight laws agree on executed rows, and the "
+               "limit Cholesky factor is diagonal (`netsor_used_once_from_reuse`). NOT covered: "
                "reusing a matrix (W x and W y: correlated limits, and if y depends on W x the conditional law of "
                "W needs the projection correction of Gaussian conditioning), transposes (W and W^T, Tensor "
                "Programs II/III: backward passes), non-Gaussian weights; no rate is stated. No exponent reading."),
@@ -142,8 +144,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Limits.layer_concentration", "Limits.layer_step", "Limits.post_meanSquare_tendsto", "Limits.mlp_limit",
     "Limits.mlp_second_moment",
     "Limits.PseudoLipschitz.growth", "Limits.PseudoLipschitz.continuous", "Limits.PseudoLipschitz.sq",
-    "Limits.pseudoLipschitz_one_add_norm_pow", "Limits.pseudoLipschitz_condAvg", "Limits.condAvg_sub_le",
-    "Limits.condSq_le", "Limits.cheb_pi", "Limits.netsor_step", "Limits.netsor_master",
+    "Limits.pseudoLipschitz_one_add_norm_pow", "Limits.pseudoLipschitz_condAvg",
+    "Limits.condSq_le", "Limits.cheb_pi", "Limits.netsor_master",
     "Limits.integral_pi_snoc", "Limits.gaussIter_eq_integral",
 )
 

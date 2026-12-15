@@ -1,4 +1,4 @@
-"""Audit checked primcheck replays and inline controls."""
+"""Audit checked primcheck replays."""
 from __future__ import annotations
 
 import importlib
@@ -12,10 +12,9 @@ from pathlib import Path
 import filelock
 import pytest
 
-from tests import disk_cache
+from tests.disk_cache import RUN_NONCE, run_root
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
-from tests.prebuild import RUN_NONCE, run_root
-from tests.primcheck_replay import OPS, ROOT, _export, lean_build_fingerprint
+from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
 GROUPS = 4
 # These suite items use Lean #eval and record no checked primcheck queries.
@@ -27,18 +26,8 @@ EVAL_ONLY = (
 )
 
 
-def _declaration(dump, name) -> dict:
-    return next(d for d in dump["declarations"] if d["name"] == name)
-
-
-def _fixture_export(tmp_path, coverage_build, source) -> dict:
-    _, modules = coverage_build
-    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
-                   "\ndef main : IO Unit := mainWith run\n")
-
-
-def _reachable(declarations, roots, *, proofs=False) -> set[str]:
-    """Runtime references, or with `proofs` every reference; proof dependencies never earn coverage."""
+def _reachable(declarations, roots) -> set[str]:
+    """Runtime references; proof dependencies never earn coverage."""
     seen, pending = set(), list(roots)
     while pending:
         name = pending.pop()
@@ -46,8 +35,8 @@ def _reachable(declarations, roots, *, proofs=False) -> set[str]:
             continue
         seen.add(name)
         declaration = declarations.get(name)
-        if declaration and (proofs or declaration["kind"] == "definition"):
-            pending.extend(set(declaration["proofBody" if proofs else "body"]) - seen)
+        if declaration and declaration["kind"] == "definition":
+            pending.extend(set(declaration["body"]) - seen)
     return seen
 
 
@@ -195,8 +184,6 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
     # The scratch argument keys replay evidence on both the invocation and the build inputs.
     (scratch,) = _run_dir(pytestconfig).glob("built-*")
     digest = scratch.name.removeprefix("built-")
-    sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", ROOT / "tools/lean_decl_deps.lean",
-               *(ROOT / "tools").rglob("*.py")]
 
     def read(group) -> list[dict]:
         selected = exes[group::GROUPS]
@@ -208,7 +195,7 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
         paths = [path for path, owner in owners.items() if owner in names]
         assert paths, f"no differential files for {selected}"
         deselect = [nodeid for nodeid in EVAL_ONLY if nodeid.partition("::")[0] in paths]
-        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect)))
         current = lean_build_fingerprint(digest)
         for dump in dumps:
             assert dump["build_fingerprint"] == current, (
@@ -219,7 +206,6 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
 
 def replay_test(group) -> Callable:
     @requires_lean
-    @pytest.mark.slow
     def test_checked_replays(replay_group) -> None:
         for dump in replay_group(group):
             checked_witnesses(dump)

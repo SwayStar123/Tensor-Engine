@@ -214,8 +214,8 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
     not."""
     second = lambda r: r * r / (1 + 2 * r * r) ** 1.5
     fourth = lambda r: 3 * r ** 4 / (1 + 4 * r * r) ** 2.5
-    monkeypatch.setattr(min_width, "act_rms", lambda fn, r: math.sqrt(second(r)))
-    monkeypatch.setattr(min_width, "act_moment", lambda fn, p, r: fourth(r))
+    exact = lambda fn, p, r: (Fraction((second if p == 2 else fourth)(float(r))),) * 2
+    monkeypatch.setattr(min_width, "act_moment_bound", exact)
     phi = min_width.Nonlin("bump", Fraction(1), 0.0)
     q = (Fraction(81, 100), Fraction(289, 100))
     rs = np.linspace(0.9, 1.7, 801)
@@ -378,10 +378,10 @@ def kernel_reference(act, rms):
 
 @pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT
                                        if f"lipschitz_{fn}" in dict(_lipschitz_claim(fn).constants)))
-def test_kernel_is_as_accurate_as_the_certificate_assumes(act):
-    """`min_width.MARGIN` (1e-9) is the relative widening of every q_l, and its justification is that `predicted_rms`'s
-    q_l is accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is
-    within 1e-14 of an independent 30-digit quadrature."""
+def test_kernel_prediction_is_accurate(act):
+    """The engine's predicted q_l (the value `min_width` reports; its enclosures are the core's certified ones) is
+    accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
+    1e-14 of an independent 30-digit quadrature."""
     model = model_of(dense_mlp(1, act))
     unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]       # linear: the pre-activation RMS is unit * sqrt(ms)
     for rms in (1e-4, 1e-2, 0.3, 1.0, 3.0, 10.0, 50.0):
@@ -397,7 +397,7 @@ def test_scale_is_the_engine_prediction(act, rel):
     """The certified limit is `predicted_rms`, which is the claim's `Limits.kernel` recursion: for a one-hot input, and
     for stated dense inputs (one mean square, and two positions of different mean squares). `rel` is the resolution of
     the Gauss-Hermite reference here; the engine's own accuracy is
-    `test_kernel_is_as_accurate_as_the_certificate_assumes`."""
+    `test_kernel_prediction_is_accurate`."""
     one_hot = model_of(mlp(depth=3, act=act, biases=False))
     result = min_width.min_widths(one_hot, 2.0, 0.25)
     rms = one_hot.predicted_rms(1)
@@ -815,12 +815,17 @@ def test_widths_beyond_float_range_are_exact_integers():
     points = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
     bound = lean_constants(model, "W_h3", "tanh", points)
     assert reachable(bound, points[-1], cert.width, 2.0, 0.25)               # the enclosure only widens the point bound
-    # the enclosure of the kernel recursion at sigma = 16 is ~1e-4 wide (its Lipschitz radius grows by about L sqrt(q)
-    # per layer), which moves the width by about twice that, 2e-4, of the point values' least: under 0.1%
-    assert not reachable(bound, points[-1], cert.width - cert.width // 1000, 2.0, 0.25)
+    # the enclosure of the kernel recursion at sigma = 16 widens by about L sqrt(q) per layer from the certified
+    # moments' width (its Lipschitz radius); the width moves by about twice its relative width w of the point values'
+    # least, under 3 w
+    w = (limit_high - limit_low) / limit_high
+    assert not reachable(bound, points[-1], cert.width - int(cert.width * 3 * w), 2.0, 0.25)
     assert bound(1) > 10 ** 30
-    wide = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
-    assert "enclosure of the limit q_l" in min_width.min_widths(wide, 2.0, 0.25)["W_h3"]["init"].reason
+    certified = min_width.act_moment_bound
+    with pytest.MonkeyPatch.context() as patch:   # moments 1% wide: the Lipschitz radius outgrows the limit by layer 3
+        patch.setattr(min_width, "act_moment_bound", lambda fn, p, r: (lambda lo, hi: (lo * Fraction(99, 100), hi))(
+            *certified(fn, p, r)))
+        assert "enclosure of the limit q_l" in min_width.min_widths(model, 2.0, 0.25)["W_h3"]["init"].reason
 
     assert min_width._least(lambda n: n >= 3 ** 500) == 3 ** 500
     assert min_width._least(lambda n: n >= 3 ** 700) is None
@@ -865,7 +870,7 @@ def test_approximations_name_the_numerical_steps():
     assert len(relu.approximations) == 2 and "widened by the relative margin 1e-09" in relu.approximations[1]
     assert "E phi(Z)^4 of relu" in relu.approximations[0]         # relu's second moment is the claim's, not its fourth
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
-    assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
+    assert any("quadrature checker" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)
 
 
@@ -907,7 +912,7 @@ def test_arguments_are_checked():
         model_of(mlp(depth=1)).predicted_rms(1, inputs={"x": 1.0})
 
 
-# ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
+# ----- executed networks: the shipped GraphModel with the engine's init, float64 ---------------------------------
 
 
 @cache
@@ -941,7 +946,6 @@ def certificate(name, act, factor, delta):
     return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("name, factor, delta", [("W_in", 2.0, 0.25), ("W_h1", 2.0, 0.25), ("W_in", 1.5, 0.1)])
 def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
@@ -955,7 +959,6 @@ def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
         assert not_rejected(fails, seeds, delta), (act, name, width, fails, seeds)
 
 
-@pytest.mark.slow
 def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
     """Depth 0: X / q ~ chi2_n / n exactly (one position), so the measured failure rate must match the exact chi2
     probability (two-sided binomial, n = 4 and 16), the detector of the test above must reject a width whose exact
@@ -985,7 +988,6 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
                             delta)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 def test_engine_path_mean_square_bound_smoke(act):
     """Smoke check, not validation: at widths 64-1024, where the reported width is out of CPU reach, the sample mean of
@@ -1008,7 +1010,6 @@ def test_engine_path_mean_square_bound_smoke(act):
                 assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("name", ["W_h1", "W_h2"])
 def test_homogeneous_width_holds_on_executed_chains(name):
     """relu, depth 3 (width ~50-90, well below the generic constant's): the failure rate at the reported width and at

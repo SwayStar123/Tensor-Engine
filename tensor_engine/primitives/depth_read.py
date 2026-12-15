@@ -42,7 +42,7 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor
+from ..graph import AVERAGED, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
@@ -55,6 +55,8 @@ from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from ..key_share import key_share
+from .stream import stream_updates
 
 RANDOM_QUERY = Stated(
     "random depth query",
@@ -106,7 +108,9 @@ ORTHOGONAL_KEYS = Stated(
     "the CLT one holding below the crossover. Behind a scale-invariant consumer the start's key doubles the CLT "
     "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N. An eps sized at this reading (`solve.eps_readings`) is "
     "sized at a bound where the mean term is one. Depth-tied writes W share one key u_w: the gradient is "
-    "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one)")
+    "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one). The query's share of "
+    "the sources' mean square (`key_share`) is exact for independent uniform keys, a certified enclosure "
+    "(`tensor_engine.key_share`)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -210,8 +214,12 @@ class DepthRead(Primitive):
         # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
         # softmax's normaliser (convex weights) and the mixture
         n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        return (ForwardSum("key mean square", features, False), ForwardSum("logits", features, False),
-                ForwardSum("denominator", n, True), ForwardSum("mixture", n, False))
+        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
+        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
+                ForwardSum("denominator", n, True, None), ForwardSum("mixture", n, False, None))
+
+    def count_dims(self, op):
+        return (Dim(AVERAGED, semantics.quantity(SOURCES, op)),)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -344,15 +352,26 @@ class DepthRead(Primitive):
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), all(z)
 
+    def flat_at(self, op, values, graph):
+        # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
+        # logits, so the query's gradient is exactly zero
+        one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
+        return [False] * len(op.inputs), one and op.param is not None
+
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d) or (dp and not all(z1))
 
     def init_parity(self, op, xs, sweep):
-        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
-            out = xs[0]
-            for x in xs[1:]:
-                out = provenance.par_merge(out, x)
-            return out
+        # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
+        # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
+        # that reads this verdict states its own premises (`GRADIENT`)
+        zero = op.param.name in sweep.out.zero
+        if grown := tuple(d for d in op.param.shape if provenance.grows((d,))):
+            reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
+                                                                 of_output=False))
+        if zero:                                # uniform weights: a fixed linear combination of the sources
+            return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 
     def constants(self, op, step):
@@ -452,7 +471,6 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     most: the start, the entries pushed before it ((blocks - 1) x the block's pushes, plus the pushes its stack input
     is behind in the block: all of them for a read after the blocks) and its partial sum. None: the stack's base depth
     is unknown."""
-    from . import of
     start = stack_start(op.inputs[0])
     base = graph.base_depths.get(start.output.name)
     if base is None:
@@ -461,8 +479,7 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     behind, stack = 0, op.inputs[0]
     while stack.producer is not start:
         behind, stack = behind + 1, stack.producer.inputs[0]
-    pushes = sum(1 for o in graph.ops if of(o).stream_role == "update" and stack_start(o.output) is start)
-    return 1 + (blocks - 1) * pushes + behind + (len(op.inputs) - 1)
+    return 1 + (blocks - 1) * len(stream_updates(start.output, graph)) + behind + (len(op.inputs) - 1)
 
 
 def source_keys(values, features: tuple, eps: float = KEY_EPS):
@@ -563,7 +580,7 @@ _ENTRIES = ("the executor records a depth stack as its entries side by side, not
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")
 _DEPTH_MISS = ("at 2-8 blocks the attention reads' queries' gradients sit above their finite-depth predictions "
-               "(`state_direction_bends`), `read_attn0` by +0.31 ± 0.06 and `read_attn1` by +0.19 (an attention "
+               "(`state_direction_bends`), `read_attn0` by +0.29 ± 0.06 and `read_attn1` by +0.17 (an attention "
                "branch's backward gain and its positions' dependent gradients are not derived); block 1's attention "
                "gradients 0.24 above (Adam), block 0's read changes 0.3 above (Muon)")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
@@ -614,57 +631,12 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
                "(`STATE_DIRECTION`): per block the share of their mean square its gradient sees (`key_share`: the part "
-               "orthogonal to the state and the keys' cosines, `ORTHOGONAL_KEYS`) falls to its depth exponent from "
-               "above, block 1's read of the start alone has no gradient, and the blocks' copies pool by their "
-               "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
+               "orthogonal to the state over independent uniform keys, `ORTHOGONAL_KEYS`) falls to its depth "
+               "exponent from above, block 1's read of the start alone has no gradient, and the blocks' copies pool by "
+               "their consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
-SHARE_TOLERANCE = 0.002    # `key_share`'s quadrature: its relative standard error (a slope error ~0.001)
-SHARE_ENTRIES, SHARE_MAX_DRAWS = 1 << 22, 1 << 18       # key entries drawn per batch (32 MB), draws at most
-
-
-def key_share(rms, features: int, cosines: bool = True) -> float:
-    """E|sum_s (g . v_s) u_s|^2 / (N^2 A), A = sum_s r_s^2, per unit of g's isotropic source's variance: the share of
-    the sources' mean square (RMS ``rms``, N ``features``) a query's gradient sees, g isotropic off their sum. With M =
-    sum_s r_s u_s u_s^T over the unit keys and h = sum_s r_s u_s it is (tr M^2 - |M h|^2 / |h|^2) / A. Orthogonal keys
-    (not ``cosines``): 1 - sum r^4 / A^2. Independent spherical keys: E tr M^2 = A + ((sum r)^2 - A) / N exactly
-    (unit keys; Gaussian ones before normalisation add 2 A / N), the share's mean by quadrature over the keys' law at
-    any n and N, that trace its control variate (one seeded realisation, its standard error within `SHARE_TOLERANCE`, else
-    refused)."""
-    import numpy as np
-    r = np.asarray(rms, dtype=float)
-    total = float(r @ r)
-    if len(r) == 1:
-        return 0.0          # the projection removes the one source
-    if not cosines:
-        return 1 - float((r ** 4).sum()) / total ** 2
-    trace = total + (r.sum() ** 2 - total) / features
-    rng, shares, traces = np.random.default_rng(0), np.empty(0), np.empty(0)
-    batch = max(2, SHARE_ENTRIES // (len(r) * features))
-    while True:
-        keys = rng.standard_normal((batch, len(r), features))
-        keys /= np.linalg.norm(keys, axis=2, keepdims=True)
-        h = np.einsum("s,ksn->kn", r, keys)
-        state = (h ** 2).sum(1)
-        if not state.all():
-            raise ValueError(f"key_share: a draw's sources sum to zero ({len(r)} sources, {features} features): the "
-                             "read has no direction to project off")
-        moved = np.einsum("s,ksn,ks->kn", r, keys, np.einsum("ksn,kn->ks", keys, h))
-        drawn = np.einsum("s,t,kst->k", r, r, np.einsum("ksn,ktn->kst", keys, keys) ** 2)
-        traces = np.append(traces, drawn)
-        shares = np.append(shares, drawn - (moved ** 2).sum(1) / state)
-        # the trace's known mean as a control variate: the share's error is mostly the draws' trace's
-        beta = np.cov(shares, traces)[0, 1] / traces.var(ddof=1)
-        corrected = shares - beta * (traces - trace)
-        share = corrected.mean() / total
-        if corrected.std(ddof=1) / np.sqrt(len(corrected)) / total <= SHARE_TOLERANCE * share:
-            return float(share)
-        if len(shares) >= SHARE_MAX_DRAWS:
-            raise ValueError(f"key_share: the quadrature's relative standard error exceeds {SHARE_TOLERANCE} at "
-                             f"{SHARE_MAX_DRAWS} draws ({len(r)} sources, {features} features)")
-
-
-def query_moments(model, start, seq: int, cosines: bool = True) -> dict[str, list[tuple[float, float]]]:
+def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]]:
     """Per read of the stack ``start`` starts, by query: each block's copy's (consumer gradient's mean square,
     `key_share` of its sources at their predicted RMS: the start, the entries written so far and the partial sum),
     their product the query's gradient's mean square over N, in units of the gradient after the reads behind the
@@ -692,7 +664,7 @@ def query_moments(model, start, seq: int, cosines: bool = True) -> dict[str, lis
     after = [op for op in reads if op not in block.ops]
     if len(after) != 1:
         raise ValueError(f"{start.output.name}: query_moments models one read after the blocks, not {len(after)}")
-    moments = {op.param.name: [(1.0, key_share(sources(op, len(written)), features, cosines))] for op in after}
+    moments = {op.param.name: [(1.0, key_share(sources(op, len(written)), features))] for op in after}
     entry = sum(sends(1.0, op, len(written)) for op in after)       # what each entry of a block gets from later reads
     for op in inside:
         moments[op.param.name] = []
@@ -704,7 +676,7 @@ def query_moments(model, start, seq: int, cosines: bool = True) -> dict[str, lis
         branch, sent = entry, 0.0       # the gradient at the branch's write: the pushed sum's and the later partials'
         for k, op in reversed(list(enumerate(inside))):
             gradient = (partials[k + 1] - partials[k]) * branch
-            moments[op.param.name].insert(0, (gradient, key_share(sources(op, layer), features, cosines)))
+            moments[op.param.name].insert(0, (gradient, key_share(sources(op, layer), features)))
             sent += sends(gradient, op, layer)
             if len(op.inputs) > 1:
                 branch += sends(gradient, op, layer)

@@ -4,6 +4,7 @@ from them (`tensor_engine/claims/`). These tests keep implementation and formali
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
+import functools
 import importlib
 import os
 import pkgutil
@@ -24,7 +25,6 @@ from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
-from tests.prebuild import default_derivation_case
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
@@ -32,20 +32,27 @@ GENERATED = claims.generated_files()
 REPO = Path(__file__).parents[1]
 
 
+REMOVED_VOCABULARY = tuple("".join(parts) for parts in (
+    ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
+
+
+def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
+    """`root`'s text files (but `skip` and the goldens) holding removed vocabulary, with the word."""
+    found = []
+    for path in root.rglob("*"):
+        if not path.is_file() or "tests/golden" in path.as_posix() or path == skip:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        found += [f"{path.relative_to(root.parent)}: {word}" for word in REMOVED_VOCABULARY if word in content]
+    return found
+
+
 def test_removed_schedule_vocabulary_is_absent():
-    removed = tuple("".join(parts) for parts in (
-        ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
-    roots = ("tensor_engine", "tests", "tools", "experiments", "docs")
-    for root in roots:
-        for path in (REPO / root).rglob("*"):
-            if not path.is_file() or "tests/golden" in path.as_posix() or path == REPO / "docs/findings_log.md":
-                continue
-            try:
-                content = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            for word in removed:
-                assert word not in content, f"removed vocabulary {word!r} remains in {path.relative_to(REPO)}"
+    assert not [hit for root in ("tensor_engine", "tests", "tools", "experiments")
+                for hit in removed_vocabulary_in(REPO / root)]
 
 
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
@@ -217,8 +224,8 @@ _GAUSSIAN_INIT = ("Gaussian weights: the default init law; the others are stated
 _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_by or a Stated's name): its uses meet
     # the hypothesis, or it is outside the claim's scope
     **{(name, "statement"): _GAUSSIAN_INIT for name in (
-        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration", "netsor_resample_law",
-        "netsor_reuse_master_theorem", "netsor_general_resample_law", "trained_gaussian_event",
+        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
+        "netsor_reuse_master_theorem", "trained_gaussian_event",
         "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
     ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
     ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
@@ -245,6 +252,9 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
                                            "Newton-Schulz branch's Stated), not of this identity",
     ("transformer_adam_limit_program", "used_by"): "eps > 0 is a hypothesis: the claim holds for every eps > 0 a "
                                                    "config sets; eps = 0 is outside it",
+    ("per_token_step0_backward", "product scale coefficient"): "'assumed' is the coefficient and delocalisation read "
+                                                               "on a certified whole-vector scale, outside this band",
+    ("adam_clock_bound", "moving-beta step bound"): "'not derived' is a step outside this corrected EMA over an EMA",
     ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
                                                "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
@@ -413,6 +423,89 @@ def _act_mlp(fn: str):
     return g
 
 
+def _experts():                                     # a broadcast then a batched grouped use, a trained V upstream
+    from tensor_engine import Graph
+    g = Graph()                                     # the batched use's fan-out grows: its backward sums over it
+    d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out", width=1)
+    h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
+    g.loss(g.grouped(h, group, out, "W_b"), CROSS_ENTROPY)
+    return g
+
+
+def _routed():                                      # a router on the routed experts dim, a trained V upstream
+    from tensor_engine import Graph
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+    return g
+
+
+def _routed_linear():                               # zero-init members as one linear map onto (experts, hidden): its
+    from tensor_engine import Graph
+    g = Graph(positions=Mono.of(positions=1))       # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    members = g.linear(h, (group, n), "W_m", zero_init=True)
+    g.loss(g.linear(g.route(scores, members, group, top, "routed"), out, "R"))
+    return g
+
+
+def _regime_runs():
+    """name -> (graph factory, optimizer): the graphs whose derivations the regime tests read."""
+    from tensor_engine import ADAM, SGD
+    from tensor_engine.model_zoo.models import (attention_block, completep_transformer, deep_transformer,
+                                                hdit_graph)
+    from tensor_engine.primitives import hyper_residual
+    from tensor_engine.primitives.route import moe_block
+    normalized = functools.partial(deep_transformer, stream="normalized")
+    softplus, relu = (functools.partial(_act_mlp, fn) for fn in ("softplus", "relu"))
+    return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
+            "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
+            "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
+            "experts adam": (_experts, ADAM), "experts sgd": (_experts, SGD), "routed adam": (_routed, ADAM),
+            "routed_linear adam": (_routed_linear, ADAM),
+            "hyper_residual adam": (hyper_residual.conformance_graph, ADAM),   # claims.COEFFICIENT_GRADIENT
+            "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
+            "attention sgd": (attention_block, SGD),
+            "softplus adam": (softplus, ADAM),            # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            "softplus sgd": (softplus, SGD), "relu adam": (relu, ADAM),     # act: claims.ACT_RELU_CHANGE
+            "relu sgd": (relu, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
+            "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
+
+
+@functools.cache
+def _read_run(name, gradient_scale):
+    """A regime run's graph, derivation, the gradient scales its backward is read at, and the claims it read."""
+    from tensor_engine import Assumptions, derive_for
+    from tensor_engine.assumptions import GradientScale
+    from tensor_engine.claims.core import claims_used
+    make, optimizer = _regime_runs()[name]
+    graph = make()
+    with claims_used() as read:
+        derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+    assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
+    # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
+    # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
+    other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
+        GradientScale.TRAINING
+    peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values() if r.mu is not None)
+    scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
+    return graph, derivation, scales, {claim.name for claim in read}
+
+
+BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
+                 "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
+                 "completep adam")
+FORWARD_RUNS = tuple(f"{graph} {optimizer}"
+                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
+                     for optimizer in ("adam", "sgd"))
+
+
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
@@ -422,61 +515,13 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     without such an op here, fails: extend the graphs or this test."""
     import inspect
 
-    from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for
     from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.attainment import role_prefix
-    from tensor_engine.claims.core import claims_used
     from tensor_engine.claims.positivity import ATTAINS
-    from tensor_engine.model_zoo.models import attention_block, completep_transformer, deep_transformer, hdit_graph
-    from tensor_engine.primitives import PRIMITIVES, hyper_residual, of
+    from tensor_engine.primitives import PRIMITIVES, of
 
-    def experts():                                  # a broadcast then a batched grouped use, a trained V upstream
-        g = Graph()                                 # the batched use's fan-out grows: its backward sums over it
-        d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out", width=1)
-        h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
-        g.loss(g.grouped(h, group, out, "W_b"), CROSS_ENTROPY)
-        return g
-
-    def routed():                                   # a router on the routed experts dim, a trained V upstream
-        g = Graph(positions=Mono.of(positions=1))
-        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
-        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
-        g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
-        return g
-
-    def routed_linear():                            # zero-init members as one linear map onto (experts, hidden): its
-        g = Graph(positions=Mono.of(positions=1))   # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
-        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
-        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
-        members = g.linear(h, (group, n), "W_m", zero_init=True)
-        g.loss(g.linear(g.route(scores, members, group, top, "routed"), out, "R"))
-        return g
-
-    runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
-            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM), (routed_linear(), ADAM),
-            (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
-            (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
-            (_act_mlp("softplus"), ADAM),                 # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            (_act_mlp("relu"), ADAM),                     # act: claims.ACT_RELU_CHANGE
-            (completep_transformer(), ADAM)]              # centred norms: claims.LAYER_NORM_BACKWARD
-    read_in = []                                    # per run: its graph, derivation and the claims it read
-    for graph, optimizer in runs:
-        with claims_used() as read:
-            derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
-        assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
-        # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
-        # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
-        other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
-            GradientScale.TRAINING
-        peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values()
-                     if r.mu is not None)
-        scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
-        read_in.append((graph, derivation, scales, {claim.name for claim in read}))
+    read_in = [_read_run(name, gradient_scale) for name in BACKWARD_RUNS]
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -557,7 +602,6 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 
 _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities of the same order, no equality
-    "sde_filter_partial_sum": "min(a, c) min(k, 1/(1 - r)) / 2 <= partial sum <= max(a, c) min(k, 1/(1 - r))",
     "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
@@ -590,39 +634,6 @@ def test_every_claim_a_derivation_computes_from_is_read_statically(default_deriv
     assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
 
 
-def test_sde_computes_from_exactly_the_claims_it_reads_statically():
-    """Runtime ground truth for `sde`'s static readers, both ways: `sde.schedule` over every memory class and clock
-    order, response declaration, displacement, regime change, base betas / eps and zero init computes from exactly
-    the claims a function of `sde` reads statically (none missed, none read only on paper)."""
-    import itertools
-    from tensor_engine.calculus import Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Orthogonal, \
-        transform_rule_data
-    from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.core import claims_computed
-    from tensor_engine.sde import TrainingScale, schedule
-    horizon = Mono.of(batch=1, tokens=-1)
-    iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                        mean_noise_ratio=1)
-    matched = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-    scales = (matched, replace(matched, stationary_response="centred"), iso,
-              replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
-              replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
-    transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),
-                  *(transform_rule_data(Elementwise(), memory_clocks=clocks) for clocks in (
-                      MemoryClocks(horizon, horizon), MemoryClocks(horizon / 2, horizon),
-                      MemoryClocks(horizon * 2, horizon))),
-                  transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW,
-                                      memory_clocks=MemoryClocks(horizon / 2, horizon)),
-                  transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED,
-                                      memory_clocks=MemoryClocks(Mono(), Mono())))
-    bases = ((None, None), ((0.9, 0.99), 1e-8), ((0.9, 0.9), 1e-8))
-    with claims_computed() as computed:
-        for transform, scale, (betas, eps), zero in itertools.product(transforms, scales, bases, (None, True)):
-            schedule(transform, scale, betas=betas, eps=eps, zero_init=zero)
-    static = {name for name, labels in readers().items() if any(label.startswith("sde.") for label in labels)}
-    assert computed == static
-
-
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
     SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
@@ -630,20 +641,10 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     derivations (none has no reader). Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
     (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
-    from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
-    from tensor_engine.primitives.route import moe_block
 
-    read_in = []                                    # per graph: its derivation and the claims it read
-    # attention_block: attend's overlap read (claims.ATTENTION_SCORE_SCALE_MOMENT)
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _act_mlp("softplus"),
-                  _act_mlp("relu"), moe_block(), attention_block()):
-        for optimizer in (ADAM, SGD):
-            with claims_used() as read:
-                derivation = derive_for(graph, optimizer)
-            read_in.append((derivation, {claim.name for claim in read}))
+    runs = [_read_run(name, "training") for name in FORWARD_RUNS]   # the default gradient scale
+    read_in = [(derivation, read) for _, derivation, _, read in runs]
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     unread = {claim.name for claim in regime_claims if claim.name not in readers()}
     assert not unread
@@ -758,6 +759,24 @@ def test_lake_build_everything(full_build):
     assert not warnings, "declarations that use sorry:\n" + "\n".join(warnings[:20])
 
 
+@requires_lean
+@pytest.mark.parametrize("module", list(fm.OPEN_STATEMENTS))
+def test_an_open_statement_builds_with_its_one_sorry(module):
+    """A registered open statement (`formalization_map.OPEN_STATEMENTS`) compiles, and its only `sorry` is its
+    theorem's proof; outside the default build, so `test_lake_build_everything` keeps the rest sorry-free."""
+    theorem = fm.OPEN_STATEMENTS[module][0]
+    build = lake("build", module)
+    assert build.returncode == 0, failure(build)
+    path = module.replace(".", "/") + ".lean"
+    warnings = [line for line in (build.stdout + build.stderr).splitlines()
+                if _SORRY_WARNING.search(line) and path in line]
+    assert len(warnings) == 1, warnings
+    line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))
+    source = (FORMAL / path).read_text(encoding="utf-8").splitlines()
+    assert source[line - 1].startswith(f"theorem {theorem} "), source[line - 1]
+    assert module not in _reachable_default_modules()
+
+
 def test_axiom_scan_parses_lean_output():
     """The scan's reading of `#print axioms` output, and what it refuses."""
     out = ("info: A.lean:3:0: 'TensorEngine.a' depends on axioms: [propext, Classical.choice, Quot.sound]\n"
@@ -786,6 +805,15 @@ def test_axiom_scan_parses_lean_output():
 def _reachable_lean_modules() -> set[str]:
     """The project modules the lake roots import, transitively (imports of Mathlib and core have no file here)."""
     return reachable_project_modules(FORMAL)
+
+
+def _reachable_default_modules() -> set[str]:
+    """The project modules `lake build` compiles: those the default targets' roots import, transitively."""
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    default = set(config["defaultTargets"])
+    roots = [r for lib in config["lean_lib"] if lib["name"] in default for r in lib.get("roots", [lib["name"]])]
+    roots += [exe["root"] for exe in config["lean_exe"] if exe["name"] in default]
+    return reachable_project_modules(FORMAL, roots)
 
 
 def test_every_lean_file_is_reachable_from_a_lake_root():

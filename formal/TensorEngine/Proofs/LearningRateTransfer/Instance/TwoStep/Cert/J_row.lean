@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_row0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def J_row : Channel := ⟨[J_row_0, J_row_1, J_row_2, J_row_3, J_row_4, J_row_5, J_row_6, J_row_7, J_row_8, J_row_9,
     J_row_10, J_row_11],

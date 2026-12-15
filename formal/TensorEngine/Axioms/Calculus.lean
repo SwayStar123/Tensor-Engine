@@ -25,6 +25,7 @@ namespace TensorEngine
 #print axioms kronecker_singular_map_scaling_holds
 #print axioms adam_step_bound_identity_holds
 #print axioms adam_step_bound_scaling_holds
+#print axioms shampoo_step_bound_identity_holds
 #print axioms sign_step_identity_holds
 #print axioms sign_step_scaling_holds
 #print axioms sgd_momentum_identity_holds

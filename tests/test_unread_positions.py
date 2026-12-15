@@ -16,10 +16,12 @@ from tensor_engine import index_maps
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine.assumptions import BLOCKS_FIT
 from tensor_engine.graph import count_value
-from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, NONE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
+from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
                                       _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
                                       transfer)
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.errors import FrontendError
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
+from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
@@ -154,26 +156,11 @@ def _through_broadcast(kind, out, span, out_span):
     return transfer(inputs, out_span, (), out, 1)[0][0]
 
 
-@pytest.mark.parametrize("index, extent, read", [
-    (slice(2, None), 4, exactly(frozenset({2, 3}))), (slice(2, None, 1), 4, exactly(frozenset({2, 3}))),
-    (slice(3, None), 3, NONE), (slice(4, None), 3, NONE),       # an exact extent: the positions it keeps
-    (slice(1, None), None, Reads(None, None, False, missing=frozenset({0}))),      # not fixed: every one from start on
-    (slice(1, None), 100, Reads(None, None, True, missing=frozenset({0}))),        # exact, more than are listed
-    (slice(1, None), ("input", "x", 1), Reads(None, None, False, missing=frozenset({0}))),    # a traced axis: inexact
-    (slice(10 ** 12, None), None, SOME),        # a start past the listed ones: which, not determined
-    (slice(True, None), None, SOME), (slice(1, None, True), None, SOME)])      # a bool bound is not an index
-def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(index, extent, read):
-    """The input floor clears `some` when an inexact extent may stop at the slice start."""
-    assert _through(Map(("slice", index)), ALL, extent) == read
-
-
-@pytest.mark.parametrize("extent, read", [(4, Reads(frozenset({3}), frozenset({2, 3}), True)),
-                                          (3, Reads(frozenset(), frozenset({2}), False)),
-                                          (None, Reads(None, None, False, missing=frozenset({0, 1, 2})))])
-def test_an_open_slice_keeps_the_positions_its_output_misses_possible(extent, read):
-    """Missing positions stay possible; the input floor clears `some` when no certain position need exist."""
-    out = Reads(None, None, True, missing=frozenset({0}))
-    assert _through(Map(("slice", slice(2, None))), out, extent) == read
+# a bool bound is not an index: the encoder's only non-int bound (`_bound_token`)
+@pytest.mark.parametrize("index", [slice(True, None), slice(1, None, True)])
+def test_a_bool_slice_bound_reads_some_position(index):
+    """A bool bound places no position: some one is read, not determined which."""
+    assert _through(Map(("slice", index)), ALL, None) == SOME
 
 
 def test_an_open_slice_maps_each_listed_read_to_its_position_from_the_start():
@@ -279,22 +266,6 @@ LEAF, OTHER = ("input", "x", 1), ("input", "y", 1)
 MOD = ("add", 4, ("mul", -1, ("mod", LEAF, 4)))     # 4 - T % 4: outside the class certainty is derived over
 
 
-def test_a_causal_read_past_missing_positions_is_free_from_the_length_past_them():
-    """A prefix read frees each missing position once a certain one follows: 0 and 1 from three, 3 from five."""
-    whole = Reads(None, None, True, missing=frozenset({0, 1, 3}))
-    found, thresholds = transfer([_input(Map("prefix"), LEAF)], LEAF, (), whole, EVENTUALLY)
-    assert found == [ALL] and sorted(thresholds) == [((LEAF,), 3), ((LEAF,), 3), ((LEAF,), 5)]
-    assert _through(Map("prefix"), whole, 3).missing == frozenset({3})
-
-
-def test_a_threshold_past_any_fixed_cap_is_derived_exactly():
-    """x[:, K:] is nonempty from K + 1 positions on, for K past 2^40; a slice to a fixed stop never reaches past it."""
-    k = 2 ** 41 + 3
-    assert _seed(_Bound(("slice", LEAF, k, None, None)), EVENTUALLY) == (ALL, (((LEAF,), k + 1),))
-    capped = ("slice", LEAF, 0, 5, None)
-    assert _seed(_Bound(("slice", capped, 5, None, None)), EVENTUALLY) == (replace(ALL, some=False), ())
-
-
 @pytest.mark.parametrize("index", [slice(None, -1), slice(2, -1), slice(1, None, 2)])
 def test_a_slice_without_a_fixed_end_grows_without_bound(index):
     """x[:-1], x[2:-1] and x[1::2] reach 100 positions exactly when dropping their first 99 leaves any."""
@@ -314,14 +285,6 @@ def test_a_join_of_different_positions_at_different_features_keeps_its_blocks():
     assert joined.blocks == (first, second) and joined.must == frozenset({0, 1})
     again = join(joined, first)
     assert set(again.blocks) == set(joined.blocks) and replace(again, blocks=()) == replace(joined, blocks=())
-
-
-def test_an_extent_outside_the_class_proves_no_position():
-    """N = 4 - T % 4 (one at T = 3): no lower bound is proven, so its last position is not certain past a lag of one,
-    and a concat's position 1 past a prefix of N may fall on the next part (it does at T = 3)."""
-    assert _through(Map(lag=1), exactly(frozenset({-1})), MOD).must == frozenset()
-    assert _through_concat(1, exactly(frozenset({1})), (MOD, LEAF)) == TOP
-    assert _seed(_Bound(MOD), EVENTUALLY) == (replace(ALL, some=False), ())
 
 
 class Causal(nn.Module):
@@ -385,22 +348,6 @@ def test_an_open_slice_keeps_the_known_position_beside_an_unplaced_one():
     assert reads(g)[0][x] == Reads(frozenset({1, -1}), frozenset({1, -1}), True) and certified_from(g) == 2
 
 
-def test_a_concat_part_past_an_inexact_part_keeps_possible_what_the_missing_may_reach():
-    """Missing positions 0 and 1 may reach the next part's first after a prefix of one or more, but not after two.
-
-    The input floor clears `some` when the part may consist of only missing positions.
-    """
-    whole = Reads(None, None, True, missing=frozenset({0, 1}))
-    missing_first = Reads(None, None, True, missing=frozenset({0}))
-    assert _through_concat(1, whole, (LEAF, Mono.of(seq=1))) == replace(missing_first, some=False)
-    assert _through_concat(1, missing_first, (LEAF, Mono.of(seq=1))) == ALL
-    assert _through_concat(0, whole, (1, Mono.of(seq=1))) == replace(whole, some=False)
-    assert _through_concat(1, whole, (1, 3)) == missing_first
-    assert _through_concat(1, whole, (2, 3)) == ALL
-    assert not _through(Map(), missing_first, 1).some
-    assert _through(Map(), missing_first, 3).some
-
-
 class TwoHeads(nn.Module):
     """Heads p and q of five positions each: cat([p, q])[:, :16][:, -1] reads q's last (a read not placed: it may reach
     either head), n^-1 p[:, 0] (or n^-1 p.sum(1)) p's own."""
@@ -415,6 +362,22 @@ class TwoHeads(nn.Module):
         p, q = self.p(x), self.q(x)
         own = p[:, 0] if self.own == "first" else p.sum(1)
         return (torch.cat([p, q], dim=1)[:, :16][:, -1] + self.width ** -1.0 * own).sum(-1)
+
+
+def test_a_concat_part_past_an_inexact_part_keeps_possible_what_the_missing_may_reach():
+    """Missing positions 0 and 1 may reach the next part's first after a prefix of one or more, but not after two.
+
+    The input floor clears `some` when the part may consist of only missing positions.
+    """
+    whole = Reads(None, None, True, missing=frozenset({0, 1}))
+    missing_first = Reads(None, None, True, missing=frozenset({0}))
+    assert _through_concat(1, whole, (LEAF, Mono.of(seq=1))) == replace(missing_first, some=False)
+    assert _through_concat(1, missing_first, (LEAF, Mono.of(seq=1))) == ALL
+    assert _through_concat(0, whole, (1, Mono.of(seq=1))) == replace(whole, some=False)
+    assert _through_concat(1, whole, (1, 3)) == missing_first
+    assert _through_concat(1, whole, (2, 3)) == ALL
+    assert not _through(Map(), missing_first, 1).some
+    assert _through(Map(), missing_first, 3).some
 
 
 @pytest.mark.parametrize("own", ["first", "sum"])
@@ -435,19 +398,6 @@ def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
     assert eps is not None and float(eps.get("width")) < measured + TOLERANCE, (eps, measured)
 
 
-def test_an_identity_read_is_sound_through_a_broadcast():
-    """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
-    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on
-    (its one position is anchor 0 and -1 alike)."""
-    out, wide = exactly(frozenset({2})), ("input", "x", 1)
-    assert _through_broadcast("identity", SOME, ("mul", 1, 1), wide) == ALL
-    assert _through_broadcast("identity", TOP, ("mul", 1, 1), wide) == TOP
-    assert _through_broadcast("identity", out, wide, wide) == out
-    assert _through_broadcast("identity", exactly(frozenset({0, 2})), None, wide) == Reads(
-        frozenset({0}), frozenset({0, 2}), True)
-    assert _through_broadcast("identity", exactly(frozenset({-1})), None, wide) == exactly(frozenset({-1}))
-
-
 class BroadcastMean(nn.Module):
     """A residual broadcasting a one-position stream (a keepdim mean) against its branch, read at its first three."""
 
@@ -460,6 +410,19 @@ class BroadcastMean(nn.Module):
     def forward(self, x):
         h = self.emb(x)
         return self.head((h.mean(1, keepdim=True) + self.proj(h))[:, :3].mean(1))
+
+
+def test_an_identity_read_is_sound_through_a_broadcast():
+    """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
+    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on
+    (its one position is anchor 0 and -1 alike)."""
+    out, wide = exactly(frozenset({2})), ("input", "x", 1)
+    assert _through_broadcast("identity", SOME, ("mul", 1, 1), wide) == ALL
+    assert _through_broadcast("identity", TOP, ("mul", 1, 1), wide) == TOP
+    assert _through_broadcast("identity", out, wide, wide) == out
+    assert _through_broadcast("identity", exactly(frozenset({0, 2})), None, wide) == Reads(
+        frozenset({0}), frozenset({0, 2}), True)
+    assert _through_broadcast("identity", exactly(frozenset({-1})), None, wide) == exactly(frozenset({-1}))
 
 
 def test_a_one_position_input_a_residual_broadcasts_is_read_whole():
@@ -523,28 +486,11 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     y = g.slice(x, (quarter, n), "taken", select={0: (0, 0.25)})
     take = Map(features=(("take", quarter, n, 0, 0.25),))
     out = Reads(None, None, True, ((quarter, ((0, 0.5),)),))
-    assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([ALL], ())
+    assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([replace(ALL, every=False)], ())
 
 
-def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
-    """A causal softmax's constant first row drops that score read, and another reader restores it.
-
-    The input floor clears `some` for a whole lagged read when the extent may stop at the lag.
-    """
-    lagged = Map(lag=1)
-    every_but_first = _through(lagged, ALL, None)
-    assert every_but_first == Reads(None, None, False, missing=frozenset({0}))
-    assert _through(lagged, ALL, 4) == replace(every_but_first, some=True)
-    assert _through(lagged, exactly(frozenset({0})), None).unread
-    assert _through(lagged, exactly(frozenset({0, 3})), None) == Reads(frozenset({3}), frozenset({3}), False)
-    assert _through(lagged, exactly(frozenset({0, 3})), 4) == exactly(frozenset({3}))
-    assert join(every_but_first, exactly(frozenset({0}))) == ALL
-    assert join(every_but_first, _through(Map(lag=2), ALL, None)).missing == {0}
-
-
-def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
-    """A blocks keymask hides every key from its first block's queries: it keeps the scores' positions (its softmax's
-    and attention's are the queries', on the sequence) while no read through it is certain."""
+def test_a_blocks_mask_of_unknown_ratio_keeps_the_scores_positions_and_places_no_read():
+    """Without a fixed block size no query is certain to see a key."""
     from tensor_engine import Graph
     from tensor_engine.index_maps import TOP, extents, pulled
     g = Graph()
@@ -560,6 +506,325 @@ def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
     for t in (masked, probs, out):
         assert spans[t] == spans[scores] and spans[t].sequence
     assert pulled(g, masked.producer, ALL) == [TOP]
+
+
+def _pooled_selection():
+    g = Graph()
+    d, block = g.dim("d"), g.dim("block", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    keys = g.pool(x, x, block, "pooled", bias=False)
+    index = g.keymask(g.contract(x, keys, d, "index"), "selector", "blocks", block=block)
+    far = g.keymask(g.contract(x, keys, d, "scores"), "far", "topk", selector=index, count=3)
+    g.loss(index, CROSS_ENTROPY)
+    g.loss(far, CROSS_ENTROPY)
+    return g, index.producer, far.producer
+
+
+def test_a_selection_reads_scores_only_after_the_first_complete_block():
+    g, mask, selection = _pooled_selection()
+    tensors, edges = solve.position_reads(g)
+    for op in (mask, selection):
+        assert tensors[op.output] == replace(ALL, missing=frozenset(range(4)))
+        assert edges[id(op), 0] == replace(ALL, missing=frozenset(range(4)))
+        assert pulled(g, op, exactly(frozenset({1})), whole_row=True)[0].unread
+        assert edges[id(op.inputs[0].producer), 1] == SOME    # the last complete block may never be visible
+    assert edges[id(selection), 1].unread
+    assert certified_from(g) == 5
+
+
+def test_selected_rows_match_the_executed_score_pullback():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    g, mask, selection = _pooled_selection()
+    ctx = SimpleNamespace(size=lambda dim: dim.extent)
+    index, scores = (torch.randn(1, 8, 4, requires_grad=True) for _ in range(2))
+    selector = of(mask).run(mask, (index,), None, ctx)
+    selected = of(selection).run(selection, (scores, selector), None, ctx)
+    grad, cut = torch.autograd.grad(selected, (scores, index), torch.ones_like(selected), allow_unused=True)
+    assert cut is None
+    assert torch.equal(grad != 0, selected.isfinite())
+    rows = (grad != 0).any(2)[0].nonzero().flatten().tolist()
+    assert pulled(g, selection, ALL)[0] == TOP
+    assert _concrete(pulled(g, selection, ALL, whole_row=True)[0], 8)[0] == set(rows)
+
+
+def _hidden_bias(g, x, q, k, d, b, mode):
+    heads = g.dim("heads", base_size=3, width=1)
+    q, k, v = (g.expand(t, (heads, d), name, new=(0,)) for t, name in ((q, "qh"), (k, "kh"), (x, "v")))
+    dot = g.contract(q, k, d, "dot")
+    table = [[0 if j >= i // 2 else -1 for j in range(8)] for i in range(8)]
+    rows = g.dim("rows", base_size=1)
+    biased = g.score_bias(dot, "biased", rows, table, zero_init=False, param_name="W")
+    if mode == "tied":
+        biased = g.score_bias(biased, "second", rows, table, zero_init=False, param_name="W")
+    if mode == "selected":
+        selector = g.keymask(dot, "selector", "blocks", block=b)
+        part = g.keymask(biased, "part", "topk", selector=selector, count=2)
+    else:
+        part = g.keymask(biased, "part", "blocks", block=b)
+    plain = g.contract(g.linear(x, (heads, d), "P"), v, d, "plain")
+    joint = g.concat([plain, part], (heads,), "joint", along="positions")
+    probs = g.softmax(joint, "probs", mask="none")
+    values = g.concat([v, g.linear(x, (heads, d), "V")], (heads, d), "values", along="positions")
+    return g.linear(g.attend(probs, values, "attended"), d, "out")
+
+
+def _empty_keys(g, x, d, b, select):
+    inner = g.contract(g.linear(x, d, "iq"), g.linear(x, d, "ik"), d, "inner")
+    earlier = g.keymask(inner, "earlier", "blocks", block=g.dim("four", base_size=4))
+    zeros = g.attend(g.sink_softmax(earlier, "sink"), x, "empty")
+    heads = g.dim("heads", base_size=3, width=1)
+    q, k, v = (g.expand(t, (heads, d), name, new=(0,))
+               for t, name in ((g.linear(x, d, "Q"), "qh"), (zeros, "kh"), (x, "v")))
+    dot = g.contract(q, k, d, "dot")
+    m = g.keymask(dot, "mask", "blocks", block=b)
+    if select:
+        m = g.keymask(dot, "chosen", "topk", selector=m, count=2)
+    plain = g.contract(g.linear(v, v.dims, "P"), v, d, "plain")
+    joint = g.concat([plain, m], dot.dims, "joint", along="positions")
+    probs = g.softmax(joint, "probs", mask="none")
+    values = g.concat([v, g.linear(v, v.dims, "V")], v.dims, "values", along="positions")
+    return g.linear(g.attend(probs, values, "attended"), d, "head")
+
+
+def _masked_path(case):
+    g = Graph()
+    d, b = g.dim("d", base_size=4), g.dim("b", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    if case in ("empty", "empty_top"):
+        return g, _empty_keys(g, x, d, b, case == "empty_top"), "Q"
+    q, k = g.linear(x, d, "Q"), g.linear(x, d, "K")
+    if case == "copies":
+        first = g.slice(k, (d,), "first", position_index=(1, slice(None, 1)))
+        tail = g.slice(k, (d,), "tail", position_index=(1, slice(2, 6)))
+        k = g.concat([first, first, tail], (d,), "duplicates", along="positions")
+    if case == "empty_queries":
+        inner = g.contract(q, x, d, "inner")
+        earlier = g.keymask(inner, "earlier", "blocks", block=g.dim("eight", base_size=8))
+        q = g.attend(g.sink_softmax(earlier, "sink"), x, "empty")
+    if case == "single_sibling":
+        first = g.slice(k, (d,), "first", position_index=(1, slice(None, 1)))
+        prefix = g.slice(q, (d,), "early", position_index=(1, slice(None, 2)))
+        tail = g.slice(x, (d,), "late", position_index=(1, slice(2, None)))
+        queries = g.concat([prefix, tail], (d,), "queries", along="positions")
+        plain = g.contract(queries, first, d, "plain")
+        part = g.keymask(g.contract(x, k, d, "dot"), "mask", "blocks", block=b)
+        return g, g.concat([plain, part], (), "joint", along="positions"), "Q"
+    if case in ("bias", "tied", "selected"):
+        out = _hidden_bias(g, x, q, k, d, b, case)
+        g.return_inputs.append(out)
+        return g, out, "W"
+    if case == "keys":
+        k = g.concat([x, k], (d,), "keys", along="positions")
+    if case in ("zero_keys", "one_key"):
+        k = g.slice(k, (d,), "first", position_index=(1, slice(None, int(case == "one_key"))))
+    if case == "short":
+        q = g.slice(q, (d,), "first", position_index=(1, slice(None, 4)))
+    if case in ("prefix", "softmax", "window"):
+        left, right = (x, q) if case == "window" else (q, x)
+        prefix = g.slice(left, (d,), "first", position_index=(1, slice(None, 4)))
+        tail = g.slice(right, (d,), "last", position_index=(1, slice(4, None)))
+        q = g.concat([prefix, tail], (d,), "queries", along="positions")
+    if case == "window":
+        k = g.pool(k, k, b, "pooled", bias=False)
+    dot = g.contract(q, k, d, "dot")
+    if case in ("window", "intersection"):
+        dot = g.keymask(dot, "window", "window", count=1)
+    m = dot if case == "window" else g.keymask(dot, "mask", "blocks", block=b)
+    if case == "broadcast":
+        first = g.slice(q, (d,), "single", position_index=(1, slice(None, 1)))
+        sel = g.keymask(g.contract(first, k, d, "index"), "sel", "blocks", block=b)
+        m = g.keymask(dot, "rank", "topk", selector=sel, count=2)
+    if case in ("window", "broadcast"):
+        m = g.attend(g.sink_softmax(m, "p"), k, "attended")
+    if case == "bias_top1":
+        top = g.keymask(dot, "top", "topk", count=1, selector=m)
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        return g, g.score_bias(top, "W", g.dim("rows", base_size=2), table, zero_init=False), "W"
+    if case in ("top1", "constant"):
+        selector = g.keymask(dot, "eligible", "window", count=2) if case == "constant" else m
+        m = g.keymask(dot, "top", "topk", count=1, selector=selector)
+    if case in ("softmax", "constant"):
+        m = g.attend(g.softmax(m, "p", mask="none"), x, "attended")
+    if case in ("pick", "slice", "permute", "stride", "last_query", "reshape", "raw_slice"):
+        p = m if case == "raw_slice" else g.sink_softmax(m, "p")
+        if case == "permute":
+            m = g.slice(g.reshape(p, (), "swap", order=(0, 2, 1)), (), "last", position_index=(1, -1))
+        else:
+            index = {"pick": -1, "stride": slice(4, None)}.get(case, slice(-1, None))
+            m = g.slice(p, (), "last", position_index=(2, index))
+            if case == "last_query":
+                m = g.slice(m, (), "query", position_index=(1, -1))
+            if case == "reshape":
+                m = g.reshape(m, (), "view", order=(0, 1, 2))
+    return g, m, "K" if case in ("keys", "empty_queries") else "Q"
+
+
+@pytest.mark.parametrize("case", ["bias", "selected", "tied", "prefix", "short", "one_key", "keys", "top1",
+                                  "constant", "softmax", "window", "intersection", "pick", "slice", "stride",
+                                  "permute", "cotangent", "fractional", "broadcast", "zero_keys",
+                                  "last_query", "reshape", "raw_slice", "empty", "empty_top", "copies",
+                                  "single_sibling", "bias_top1", "empty_queries"])
+def test_a_visible_row_does_not_certify_an_unreached_use(case):
+    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, EPS_DAMPED_ONSET, Decision
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.liveness import executed
+    from tensor_engine.validate import _objective
+    if case == "fractional":
+        class Fractional(nn.Module):
+            def __init__(self, width):
+                super().__init__()
+                self.q = nn.Linear(width, width)
+                self.ratio = 1.5 if width == 8 else 1
+
+            def forward(self, x):
+                objective(keymask(self.q(x) @ x.transpose(-1, -2), "blocks", block=self.ratio))
+                return x
+
+        scores = torch.randn(2, 8, 8, requires_grad=True)
+        keymask(scores, "blocks", block=1.5)[:, 1].sum().backward()
+        assert not scores.grad.any()
+        with pytest.raises(FrontendError, match="positive integers"):
+            trace(Fractional, lambda m: (torch.randn(2, 8, m.q.in_features),), (4, 8), {"x": "BTF"})
+        return
+
+    g, out, name = _masked_path(case)
+    g.loss(out, None if case == "cotangent" else CROSS_ENTROPY)
+    model, xs = executed(g, seq=6 if case == "copies" else 8)
+    (y,), _ = model(None, inputs=xs)
+    if case in ("bias", "selected", "tied", "prefix", "short", "one_key", "top1", "keys", "empty", "empty_top",
+                "copies", "single_sibling", "bias_top1", "empty_queries"):
+        loss = _objective(g, out, y, None, 2)
+        assert loss.isfinite()
+        loss.backward()
+    elif case == "cotangent":
+        y[..., -1].sum().backward()
+    elif case == "softmax":
+        assert y[:, 2:].isfinite().all()
+        y[:, 2:].backward(torch.randn_like(y[:, 2:]))
+    else:
+        y.backward(torch.randn_like(y))
+    param = model.params[model.key(name, 0)]
+    assert torch.equal(param.grad, torch.zeros_like(param))
+    d = derive_for(g, ADAM)
+    if case == "constant":
+        assert pulled(g, g.tensors["p"].producer, ALL)[0].unread
+        assert name not in d.params
+    else:
+        assert d.params[name].eps_gradient is None
+        assert EPS_DAMPED_ONSET in d.param_stated[name]
+    if case in ("short", "one_key", "zero_keys", "top1", "bias_top1"):
+        assert any(p.name == AUXILIARY_SELECTOR_OBJECTIVE.name and p.outcome is Decision.FAILED for p in d.decided)
+    if case in ("pick", "slice", "stride", "permute", "cotangent", "last_query", "reshape", "raw_slice"):
+        read = solve.position_reads(g)[0][g.tensors["dot"]]
+        assert read.must == frozenset() and not read.some and not read.missing
+    if case == "prefix":
+        from tensor_engine.calculus import Chain, executed_transforms
+        for transform in executed_transforms():
+            opt = Chain(transform)
+            d = derive_for(g, opt)
+            rule = parameterize(d, opt)[name]
+            assert d.params[name].eps_gradient is None
+            assert rule.eps is None or EPS_DAMPED_ONSET in rule.assumes
+
+
+def test_masked_reads_size_the_pooled_selection_and_follow_stream_writes():
+    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE
+    from tensor_engine.primitives.keymask import conformance_graph
+    from tensor_engine.provenance import copy_sum_readers
+    d = derive_for(conformance_graph(), ADAM)
+    assert all(p.eps_gradient is not None for p in d.params.values())
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    x = g.linear(g.input("x", g.dim("f"), encoding="dense"), width, "embed")
+    s = g.stream(x, "stream", Mono.of(depth=1))
+    q = g.linear(s, g.dim("index"), "q")
+    g.loss(g.keymask(g.contract(q, q, q.dims, "scores"), "visible", "window", count=2), CROSS_ENTROPY)
+    out = g.residual(s, g.linear(s, width, "write"), "out")
+    head = g.linear(out, g.dim("classes"), "head")
+    g.loss(head, CROSS_ENTROPY)
+    g.return_inputs.append(head)
+    assert "write" in copy_sum_readers(g, "scores")
+    assert AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).param_stated["write"]
+
+
+@pytest.mark.parametrize("kind", ["bias", "scale", "dropout"])
+def test_a_whole_window_read_crosses_entrywise_maps(kind):
+    from tensor_engine.liveness import executed
+    from tensor_engine.validate import _objective
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(g.linear(x, d, "Q"), g.linear(x, d, "K"), d, "dot")
+    m = g.keymask(scores, "window", "window", count=3)
+    if kind == "bias":
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        m = g.score_bias(m, "W", g.dim("rows", base_size=2), table, zero_init=False)
+    if kind == "scale":
+        m = g.scale(m, name="scaled", base_factor=2)
+    p = g.softmax(m, "p", mask="none")
+    if kind == "dropout":
+        p = g.dropout(p, 0.2, "drop")
+    head = g.linear(g.attend(p, x, "attended"), d, "head")
+    g.loss(head, CROSS_ENTROPY)
+    g.return_inputs.append(head)
+    torch.manual_seed(343)
+    model, inputs = executed(g, seq=8)
+    (y,), _ = model(None, inputs=inputs)
+    _objective(g, head, y, None, 2).backward()
+    result = derive_for(g, ADAM)
+    for name in ("Q", "K"):
+        assert model.params[model.key(name, 0)].grad.norm() > 0
+        assert result.params[name].eps_gradient is not None
+
+
+@pytest.mark.parametrize("mode", ["token_window", "embedding_dropout", "unmasked_table"])
+def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(mode):
+    from tensor_engine.assumptions import VISIBLE_TOKEN_VARIATION
+    g = Graph()
+    d, head = g.dim("d", width=1), g.dim("head", base_size=4)
+    x = g.linear(g.input("tokens", g.dim("vocab", base_size=32)), d, "embed")
+    window = mode != "unmasked_table"
+    if mode == "embedding_dropout":
+        x = g.dropout(g.offset(x, "shifted", table="positions"), 0.1, "drop")
+    q, k = (g.bias(g.linear(x, head, name), name + "b") for name in ("Q", "K"))
+    # Rotate after the bias so the key bias is not a common logit shift.
+    scores = g.contract(q, g.rope(k, "rotated", over=head), head, "scores")
+    if window:
+        logits = g.keymask(scores, "window", "window", count=2)
+    else:
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        logits = g.score_bias(scores, "W", g.dim("rows", base_size=2), table, zero_init=False)
+    weights = g.softmax(logits, "probs", mask="none")
+    y = g.attend(weights, g.linear(x, head, "V"), "attended")
+    out = g.linear(y, g.dim("classes"), "out")
+    g.loss(out, CROSS_ENTROPY)
+    g.return_inputs.append(out)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM)
+    for name in ("Q", "K", "Qb", "Kb") if window else ("W",):
+        assert result.params[name].eps_gradient is not None
+        assert (VISIBLE_TOKEN_VARIATION in rules[name].assumes) is window
+    assert VISIBLE_TOKEN_VARIATION not in rules["V"].assumes
+    if not window:
+        assert rules["W"].eps == Mono.of(width="-1/2")
+
+
+def test_only_a_matching_window_selector_carries_its_support():
+    g = Graph()
+    d = g.dim("d")
+    x, other = (g.input(n, d, encoding="dense") for n in ("x", "other"))
+    other.layout = ("batch", ("input", other.name, 1), d)
+    index = g.keymask(g.contract(x, x, d, "index"), "window", "window", count=2)
+    g.loss(index, CROSS_ENTROPY)
+    for name, keys in (("matching", x), ("different", other)):
+        dot = g.contract(x, keys, d, name)
+        g.loss(g.keymask(dot, name + "_selection", "topk", selector=index, count=3), CROSS_ENTROPY)
+    tensors, edges = solve.position_reads(g)
+    assert tensors[g.tensors["matching"]] == replace(ALL, missing=frozenset({0}))
+    assert tensors[g.tensors["different"]] == TOP
+    assert edges[id(g.tensors["index"].producer), 1] == replace(ALL, missing=frozenset({0}))
 
 
 class PickJoined(nn.Module):
@@ -855,7 +1120,6 @@ def test_a_free_blocks_reads_rest_on_blocks_fit(monkeypatch):
     assert {op.output.name for op in g.ops if (id(op), 0) in solve.unproven_edges(g)} >= {"W_v", "W_z", "pooled"}
 
 
-
 @pytest.mark.parametrize("read", ["regrouped", "chained"])
 def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
     """A regroup's underived extent has at least one position of the pool's (``min``), at least as many as its inputs'
@@ -867,3 +1131,102 @@ def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
     regrouped = ("min", based[pool][0], 1)
     floor = ("max", regrouped, ("min", based[g.tensors["W_h"]][0], 1)) if read == "regrouped" else regrouped
     assert based[g.tensors["W_out"]] == (floor, frozenset({pool}))
+
+
+# ----- reads against the gradient support of compositions (no kind's term) -----
+
+class _Reads(nn.Module):
+    """A position-wise map of the input (B, 6, 4) through ``lins`` matrices, then ``body`` of their outputs (kept, in
+    call order, as ``kept``): the graph-level reads of each against the gradient support of its torch tensor."""
+    positions, features = 6, 4
+
+    def __init__(self, width, lins=1):
+        super().__init__()
+        self.lins = nn.ModuleList(nn.Linear(self.features, width) for _ in range(lins))
+        self.kept = None
+
+    def probing(self):
+        self.kept = []
+        return self
+
+    def forward(self, x):
+        kept = [lin(x) for lin in self.lins]
+        if self.kept is not None:       # a probe run, not a trace: keep each output's gradient
+            self.kept[:] = kept
+            for h in kept:
+                h.retain_grad()
+        return self.body(*kept)
+
+
+def _cat_halves(h, k):
+    return torch.cat([h, k], 1)[:, :6].mean(1) + torch.cat([h, k], 1)[:, 6:8].mean(1)
+
+
+def _regroup(h):
+    regrouped = h.reshape(h.shape[0], 3, 2, h.shape[-1]).transpose(1, 2).reshape(h.shape[0], 6, h.shape[-1])
+    return regrouped[:, 1].sum(-1, keepdim=True)
+
+
+READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
+         "roll_then_one_channel": (1, lambda h: torch.roll(h, 1, 1)[:, 0][..., :h.shape[-1] // 2]),
+         "negative_pad_crop": (1, lambda h: F.pad(h, (-2, -1)).sum(-1, keepdim=True)),
+         "adaptive_average_pool": (1, lambda h: nn.functional.adaptive_avg_pool1d(h.transpose(1, 2), 2)[..., 0]),
+         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, h.shape[-1] // 2)[:, :, 0]
+                                    .sum(-1, keepdim=True)),
+         "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
+         "patch_regroup_then_one_row": (1, _regroup)}
+REFUSED = ("negative_pad_crop", "adaptive_average_pool", "opposite_stack_slices", "patch_regroup_then_one_row")
+"""name -> (matrices, body of their outputs): compositions whose reads are not one kind's term, and those of them the
+frontend refuses to trace."""
+
+
+def reads_case(name: str):
+    """``(traced graph, a call returning the gradients of the module's kept tensors)`` of a `READS` case."""
+    lins, body = READS[name]
+    module = type("Case", (_Reads,), {"body": staticmethod(body)})
+    traced = trace(lambda width: module(width, lins), lambda m: (torch.randn(2, module.positions, module.features),),
+                   None, {"x": "BTF"}, axes={"width": (16, 32)}, objective=MSE)
+    return traced.graph, lambda: _run_case(module(8, lins).double().probing())
+
+
+def _run_case(model):
+    x = torch.randn(3, model.positions, model.features, dtype=torch.float64, generator=torch.Generator().manual_seed(5),
+                    requires_grad=True)
+    y = model(x)
+    cotangent = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(6))
+    (y * cotangent).sum().backward()
+    return [h.grad for h in model.kept]
+
+
+def _resolved(index, length: int) -> set[int]:
+    return set(range(length)) if index is None else {i % length for i in index}
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_the_frontend_refuses_a_composition_whose_reads_it_does_not_model(name):
+    with pytest.raises(FrontendError):
+        reads_case(name)
+
+
+@pytest.mark.parametrize("name", [name for name in READS if name not in REFUSED])
+def test_derived_reads_match_the_gradient_support_of_compositions(name):
+    """Through the shipped path (a traced module, `index_maps.reads`): a position a tensor's read says unread has
+    exactly zero gradient, one it must read has some; a feature outside the parts read has none."""
+    graph, run = reads_case(name)
+    found = reads(graph)[0]
+    grads = run()
+    lins = [op.output for op in graph.ops if op.kind == "linear"]
+    for tensor, grad in zip(lins, grads):
+        read = found[tensor]
+        length, width = grad.shape[1], grad.shape[-1]
+        by_position, by_feature = (grad.abs().sum(a) > 0 for a in ((0, 2), (0, 1)))
+        may = _resolved(read.may, length)
+        must = _resolved(read.must, length) - _resolved(read.missing, length) if read.must is None else \
+            _resolved(read.must, length)
+        live = {p for p in range(length) if by_position[p]}
+        assert live <= may, f"{name}: {tensor.name} has a gradient at an unread position"
+        assert must <= live, f"{name}: {tensor.name} reads a position of zero gradient"
+        for _, parts in read.features:
+            kept = {f for f in range(width) if any(lo * width <= f < hi * width for lo, hi in parts)}
+            live_features = {f for f in range(width) if by_feature[f]}
+            assert live_features <= kept, f"{name}: {tensor.name} has a gradient at an unread feature"

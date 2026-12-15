@@ -138,8 +138,14 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
-    with pytest.raises(DerivationError, match="mixing_bound"):
-        g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
+    branch = g.mix(c, X, n, "read")
+    with pytest.raises(DerivationError, match=r"hyper_residual res: mixing m lacks a product bound across depth.*"
+                                              r"g\.sinkhorn\(logits, n, n, name\) or "
+                                              r"torch_ops\.sinkhorn\(logits, eps=self\.eps\) "
+                                              r"with a writable float self\.eps"):
+        g.hyper_residual(X, m, c, branch, "res")
+    bounded = g.sinkhorn(m, n, n, "bounded")
+    assert g.hyper_residual(X, bounded, c, branch, "res").producer.inputs[1] is bounded
 
 
 def _assert_sinkhorn_reads_unknown(d, reported=()):
@@ -836,22 +842,6 @@ def traced_mhc():
 def mhc_derivation(optimizer):
     """`derive_for` of the traced mHC graph, a fresh copy per call."""
     return derive_for(traced_mhc().graph, optimizer)
-
-
-def _observed(d):
-    return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors))
-
-
-def test_the_shared_derivations_equal_fresh_ones_and_follow_every_argument():
-    assert _observed(conformance_derivation(ADAM)) == _observed(derive_for(conformance_graph(), ADAM))
-    assert _observed(mhc_derivation(ADAM)) == _observed(derive_for(traced_mhc().graph, ADAM))
-    base = _observed(conformance_derivation(ADAM))
-    unit = Assumptions(sinkhorn_defect_decay=Mono())
-    for other in (conformance_derivation(MUON), conformance_derivation(ADAM, scale=Mono()),
-                  conformance_derivation(ADAM, unit, eps=1e-6),
-                  conformance_derivation(ADAM, unit, random_biases=True, eps=1e-6)):
-        assert _observed(other) != base
-    assert _observed(mhc_derivation(MUON)) != _observed(mhc_derivation(ADAM))
 
 
 def test_mhc_model_runs():

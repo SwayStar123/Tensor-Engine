@@ -2,13 +2,10 @@
    nondegenerate (every needed pivot by the later-use pivot lemma `pivot_ne_of_dep`: the forward use of W at step t
    depends on the Gaussian coordinate of the transposed use at step t − 1, the transposed use at step t on that of
    the forward use at step t), so the NETSOR⊤+ master theorem and moment convergence apply (`mlpT_limit`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MPivot
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.Programs.General.X.PivotRow
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -371,16 +368,13 @@ lemma tPhi_bIdx {t : ℕ} (ht : t < T) (m u : Fin (bIdx T t) → ℝ) :
     stepOf_bIdx]
 
 lemma tRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    tRow act dact dl η T u (Function.update ξ j x) i = tRow act dact dl η T u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    tRow act dact dl η T u (Function.update ξ j x) i = tRow act dact dl η T u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma tRow_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     tRow act dact dl η T u (Function.update ξ j x) j
-      = tRow act dact dl η T u ξ j + pg (tTh act dact dl η T u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = tRow act dact dl η T u ξ j + pg (tTh act dact dl η T u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 lemma tK_ge : 2 + (2 * T + 3) ≤ tK T := by
   unfold tK bsz
@@ -477,20 +471,6 @@ section Piv
 
 variable {act dact dl : ℝ → ℝ} {η : ℝ} {T : ℕ}
 
-lemma piv_stage (hφ : JointPL (tPhi act dact dl η T)) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls (tMat T) (tTr T)) (gramG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) u
-        (tTh act dact dl η T u)) s s
-      = cholRec (cls (tMat T) (tTr T)) (gramG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) s
-        (tTh act dact dl η T s)) s s :=
-  cholRec_congr (cls (tMat T) (tTr T)) s
-    (fun c d hc hd => gramGM_stage (tMat T) (tTr T) (fun _ => 1) hφ hsu.le hc hd) s
-
-/-- The slope of the G-var of instruction j at stage u is its pivot (nonzero when the stage-j pivot is). -/
-lemma slope_ne (hφ : JointPL (tPhi act dact dl η T)) {j u : ℕ} (hju : j < u) (hp : tPiv act dact dl η T j) :
-    pg (tTh act dact dl η T u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (tMat T) (tTr T) (fun _ => 1) (tPsi act dact dl η T) hφ hju le_rfl, piv_stage hφ hju]
-  exact hp
-
 variable (hφ : JointPL (tPhi act dact dl η T)) (hη : η ≠ 0) (hinj : Function.Injective act)
   (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ f, dl f ≠ 0)
   (hbd : ∃ B, ∀ x, |act x| ≤ B)
@@ -518,7 +498,7 @@ theorem t_pivots : ∀ t < T, tPiv act dact dl η T (fIdx T t) ∧ tPiv act dact
           rcases (not_lt.1 h).lt_or_eq with h | h
           · exact (fIdx_lt_fIdx T h).le
           · rw [h]))
-      rw [piv_stage hφ hs]
+      rw [chol_stage _ _ _ _ hφ hs]
       exact (ih t' ht' (ht'.trans htT)).1
     cases t with
     | zero =>
@@ -554,7 +534,7 @@ theorem t_pivots : ∀ t < T, tPiv act dact dl η T (fIdx T t) ∧ tPiv act dact
             exact fIdx_lt_bIdx_of_le T (Nat.lt_succ_iff.1 this)) ⟨fun _ => 0, 1, ?_⟩
         rw [t_inp, t_inp, tPhi_fIdx, tPhi_fIdx]
         set L := pg (tTh act dact dl η T (fIdx T (t' + 1))) 0 (bIdx T t') (bIdx T t') with hL
-        have hLne : L ≠ 0 := slope_ne hφ hj hBp
+        have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hBp
         have hsh := h1F_shift (act := act) (dact := dact) (η := η) (T := T)
           (tRow act dact dl η T (fIdx T (t' + 1)) (fun _ => 0))
           (tRow act dact dl η T (fIdx T (t' + 1)) (Function.update (fun _ => (0 : ℝ)) ⟨bIdx T t', hj⟩ 1))
@@ -586,7 +566,7 @@ theorem t_pivots : ∀ t < T, tPiv act dact dl η T (fIdx T t) ∧ tPiv act dact
         rcases (not_lt.1 h).lt_or_eq with h | h
         · exact (bIdx_lt_bIdx T h).le
         · rw [h]))
-    rw [piv_stage hφ hs]
+    rw [chol_stage _ _ _ _ hφ hs]
     exact (ih t' ht' ht'T).2
   have hjs : ∀ s < bIdx T t, cls (tMat T) (tTr T) s = cls (tMat T) (tTr T) (bIdx T t) → s < fIdx T t := by
     intro s hs hc
@@ -605,7 +585,7 @@ theorem t_pivots : ∀ t < T, tPiv act dact dl η T (fIdx T t) ∧ tPiv act dact
   set R : ℝ := 1 + |η| * ∑ s : Fin t, |dl (mo (outIdx T s))| * B with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = 1 then R else 0 with hξ0
   set L := pg (tTh act dact dl η T u) 0 (fIdx T t) (fIdx T t) with hL
-  have hLne : L ≠ 0 := slope_ne hφ hj hF
+  have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hF
   set a := h2F act dact dl η T (tRow act dact dl η T u ξ0) mo t with ha
   obtain ⟨y1, y2, hy⟩ := hdact2
   obtain ⟨y, hya⟩ : ∃ y, dact y ≠ dact a := by

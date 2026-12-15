@@ -18,40 +18,39 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
-from tensor_engine import assumptions as A, calculus, rules, sde
+from tensor_engine import assumptions as A, calculus, core, rules
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
-from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
+from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
                                     with_settings)
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
-from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, \
+from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
-from tensor_engine.graph import POSITION_INDEX, IdMap
+from tensor_engine.graph import DENSE, POSITION_INDEX, IdMap
 from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.dropout import Dropout, drop_path
-from tensor_engine.rulelang import MaxOf, Var, lean
+from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
-from tensor_engine.step_correlation import decay_correlation_factor
-from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
+from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, ZeroGap, _pow
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
 from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
-from tests.step_constants_cases import _contract_head, _law as case_law, predict
+from tests.step_constants_cases import TWO_HEADS_BASE, _contract_head, _law as case_law, predict, two_heads
 from tests.derivation_grid import BASE as TRANSFORMER_BASE
 
 NOT_CHECKS = {
@@ -60,8 +59,6 @@ NOT_CHECKS = {
     for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
                                                                          "unconditionally, so no clean case returns"}
-
-H = sde.H
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------
@@ -74,7 +71,8 @@ def _supplied_mark(values=None):
 
 
 def _evidence(fields):
-    return Stated("floored divisor base branch", "s", **fields)._validate_evidence()
+    family = "floored divisor eps-free branch"
+    return Stated(f"{family} at h", "s", family=family, **fields)._validate_evidence()
 
 
 def _premised_evidence():
@@ -124,6 +122,15 @@ def routed_derivation():
     return derive_for(_tied_router(cut=False, top=2), ADAM)
 
 
+def _member_graph(recorded: bool):
+    """`unrecorded_member_graph`, or with its member's share recorded (2 of its 8 experts)."""
+    from tests.test_rank_reading import unrecorded_member_graph
+    graph = unrecorded_member_graph()
+    if recorded:
+        next(op for op in graph.ops if op.output.name == "up").attrs.update(exposure_scale=Mono(), exposure_constant=Fraction(1, 4))
+    return graph
+
+
 @cache
 def _in_batch_derivation():
     from tensor_engine.frontend import trace
@@ -149,7 +156,9 @@ SDE = {
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
         Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
-              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError)),
+              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError),
+        Plant(lambda: parameter_exposures(_member_graph(False), ["up"]),
+              lambda: parameter_exposures(_member_graph(True), ["up"]), raises=DerivationError)),
     "tensor_engine.sde:parameter_schedules": (
         Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError),
@@ -158,13 +167,16 @@ SDE = {
         Plant(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError)),
     "tensor_engine.sde:schedule": tuple(Plant(lambda a=a: _schedule(**a), _schedule, raises=ValueError) for a in (
-        {"exposure": 1},
+        {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono(), H))},
         {"transform": transform_rule_data(Elementwise(damped=False), memory_class="hybrid")},
         {"scale": replace(WEAK, displacement=Mono.of(width=1))},
         {"transform": Elementwise(memory_class="fixed"),
-         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})),
+         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
+             Plant(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
+                       _schedule),
+                   _schedule, raises=core.CoreError),),
 }
 
 
@@ -178,7 +190,7 @@ def _rope_op():
 
 @cache
 def _alibi_op():
-    from tests.test_tp_primitives import _alibi_attention
+    from tests.tp_primitive_cases import _alibi_attention
     return _alibi_attention().tensors["scores_alibi"].producer
 
 
@@ -211,9 +223,7 @@ SYMBOLIC = {
     "tensor_engine.symbolic_betas:Gaps.__pow__": guards(lambda x, n: x ** n, (GAP1, 2), [(GAP1, 0.5), (ZERO_GAP, -1)],
                                                         (NotRational, ZeroGap)),
     "tensor_engine.symbolic_betas:Gaps.__truediv__": guards(lambda x: GAP1 / x, (GAP2,), [(ZERO_GAP,)], ZeroGap),
-    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n), (2,), [(1000,)], NotEvaluated),
-    "tensor_engine.symbolic_betas:lead": guards(lambda c: lead(GAP1 - GAP2, (1, 1), c), ((1, 2),), [((1, 1),)],
-                                                VanishingLead),
+    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n, GAP1.size), (2,), [(1000,)], NotEvaluated),
 }
 
 
@@ -281,8 +291,6 @@ SMALL = {
           "v")]),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
-    "tensor_engine.step_correlation:decay_correlation_factor": guards(
-        lambda a: decay_correlation_factor(ADAM.transform, (0.9, 0.99), a, 2, 2), (0.0,), [(1.0,)]),
 }
 
 
@@ -460,7 +468,7 @@ def _fixed_buffer(name, value=None):
 
 @cache
 def _alibi_model():
-    from tests.test_tp_primitives import ALIBI_BASE, _alibi_attention
+    from tests.tp_primitive_cases import ALIBI_BASE, _alibi_attention
     model = _model(_alibi_attention(), ALIBI_BASE)
     model(torch.zeros(1, 3, dtype=torch.long))
     return model
@@ -620,6 +628,32 @@ def _feature_reduce(fault=None):
                             arguments["axes"], False)
 
 
+def reordered_feature_reduce(ambiguous: bool, both: bool = False, retain_repeated: bool = False):
+    g = Graph()
+    d = g.dim("repeated", base_size=3)
+    a = g.dim("unique", base_size=4, **({"width": 1} if retain_repeated else {}))
+    x = g.input("x", (d, d, a) if ambiguous else (d, a, d), encoding="dense")
+    x.layout = ("batch", g.seq, d, a, d)
+    if retain_repeated:
+        over, out, axes = (a,), (d, d), (3,)
+    else:
+        over, out, axes = ((d, d), (a,), (2, 4)) if both else ((d,), (a, d), (2,))
+    y = g.feature_reduce(x, over, out, "reduce", "sum", axes, False)
+    g.loss(y)
+    return g, y
+
+
+def _reduce_links(ambiguous: bool):
+    _, y = reordered_feature_reduce(ambiguous)
+    return PRIMITIVES["feature_reduce"].axis_links(y.producer)
+
+
+def _reduce_predict(ambiguous: bool):
+    _, y = reordered_feature_reduce(ambiguous)
+    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims), factor=lambda op: 1., ratios={})
+    return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
+
+
 def _offset_op(**attrs):
     g = Graph()
     op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", **({"value": 1.0} if not attrs else
@@ -657,6 +691,10 @@ def _offset_limit(value):
 
 
 OFFSETS = {
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
+        _reduce_links, (False,), [(True,)], UnlinkedAxes),
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
+        _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(
@@ -691,6 +729,9 @@ LEAN = {
     "tensor_engine.rulelang.lean:_modelled_axis": guards(lean._modelled_axis, ("copy_axis",), [("over",)]),
     "tensor_engine.rulelang.lean:_rank_argument": guards(lean._rank_argument, (Var("rank"),),
                                                          [(MaxOf(Var("rank")),)]),
+    "tensor_engine.rulelang.lean:expr": guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
+                                                                      Var("positions"), Var("rank")),),
+                                               {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError}),
     "tensor_engine.rulelang.lean:_fold": guards(lean._fold, ("add", (), {}, "zero"), [("add", (), {})]),
     "tensor_engine.rulelang.lean:rule_sets": Plant(_duplicate_rule_set, lean.rule_sets, raises=ValueError),
     "tensor_engine.rulelang.lean:parts": Plant(_aliased_parts, lean.parts, raises=ValueError),
@@ -729,12 +770,22 @@ def _identical_bias_copies():
     return g, {"d": 8, "f": 8, "one": 1, "classes": 8}
 
 
-def _two_losses():
+def _two_losses(targets=None):
+    """Two cross-entropy heads on one trunk (`step_constants_cases.two_heads`) under the target law ``targets``."""
+    return _step(two_heads(True), TWO_HEADS_BASE, batch=2, seq_len=4, data=DataLaw(targets=targets))
+
+
+_two_losses_once = cache(_two_losses)
+
+
+def _sliced_second():
+    """`_two_losses`' graph with its second head reading the first position alone: the losses' rows differ."""
     g = Graph()
-    x = g.input("x", g.dim("in"), encoding="dense")
-    g.loss(g.linear(x, g.dim("out"), "A"))
-    g.loss(g.linear(x, g.dim("out2"), "B"))
-    return g, {"in": 8, "out": 4, "out2": 4}
+    i, d, a, b = g.dim("in"), g.dim("d", width=1), g.dim("a"), g.dim("b")
+    h = g.act(g.linear(g.input("x", i, encoding="dense"), d, "W_h"), "tanh", name="h_h")
+    g.loss(g.linear(h, a, "head_a"), CROSS_ENTROPY)
+    g.loss(g.linear(g.slice(h, (d,), "first", position_index=(1, slice(0, 1))), b, "head_b"), CROSS_ENTROPY)
+    return _step(g, TWO_HEADS_BASE, batch=2, seq_len=4)
 
 
 def _tied_depth():
@@ -766,8 +817,20 @@ def _own_rows():
     return step_constants(_tied_heads()[0], ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
+def _pooled_two_losses():
+    """A pool's coupled gradient (`Stat.coupled`) reached by two readouts' losses."""
+    from tests.first_step_graphs import BASE, BATCH, SEQ
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
+    pooled = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), g.dim("block"), "pooled", out=(d,))
+    for classes in ("classes", "classes_b"):
+        g.loss(g.linear(pooled, g.dim(classes), f"W_{classes}"), CROSS_ENTROPY)
+    return predict(g, ADAM, {**BASE, "classes_b": BASE["classes"]}, {}, BATCH, SEQ)
+
+
 def _coupled_under_muon():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
 
 
@@ -819,19 +882,13 @@ def _clean_result():
 
 @cache
 def _pool_result():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(), ADAM, BASE, {}, BATCH, SEQ)
 
 
 def _cross(other):
     steps = _pool_result().params
     return steps[("W_v", 0)].cross_factor(steps[(other, 0)], 4.0)
-
-
-def _paired(draws_a, draws_b):
-    step = next(iter(_clean_result().params.values()))
-    a, b = (replace(step, drawn=tuple((w, step) for w in draws)) for draws in (draws_a, draws_b))
-    return a.paired(b, lambda x, y: 1.0)
 
 
 def _sc(**fields):
@@ -905,13 +962,17 @@ STEP = {
     "tensor_engine.step_constants:step_constants": (
         Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(), input_stats={"ghost": None}), _clean_step, raises=ValueError),
-        Plant(lambda: _step(*_two_losses()), _clean_step, raises=FirstStepRefused),
+        Plant(lambda: _two_losses((0.7, 0.1, 0.1, 0.1)), _two_losses, raises=FirstStepRefused),
         Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
         _own_rows, _correlated_product, lambda: _step(*_series()),
-        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon)),
+        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second, _pooled_two_losses)),
+    "tensor_engine.step_constants:StepConstants.loss": guards(lambda names: _two_losses_once().loss(names), ({"head_a"},),
+                                                              [(None,)], FirstStepRefused),
+    "tensor_engine.step_constants:ParamStep._one_loss": guards(
+        lambda name: _two_losses_once().params[(name, 0)].jacobian_ms, ("head_a",), [("W_h",)], FirstStepRefused),
     "tensor_engine.step_constants:_rule": (
         *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
         Plant(lambda: _step(*_identical_bias_copies()), lambda: _step(transformer(), TRANSFORMER_BASE),
@@ -924,8 +985,6 @@ STEP = {
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
-                                                            FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
         _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],
@@ -939,7 +998,7 @@ STEP = {
     "tensor_engine.step_constants:mix_uses": guards(
         lambda parts: mix_uses(_sc(), parts), (((Stat(1.0), 1.0), (Stat(1.0), 1.0)),),
         [(((Stat(1.0, positions=2), 1.0), (Stat(1.0, positions=3), 1.0)),)]),
-    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,),
+    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean((1,), 1.0, dof, 0.0), (8.0,),
                                                      [(2.0,)], FirstStepRefused),
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
@@ -964,7 +1023,17 @@ STEP = {
     "tensor_engine.step_constants:_total": guards(sc_module._total, ([Stat(1.0), Stat(1.0)],), [
         ([Stat(1.0, positions=2), Stat(1.0, positions=3)],), ([Stat(1.0, coupled=Coupling(None, 1.4)), Stat(1.0)],),
         ([Stat(1.0, profile=np.ones(2)), Stat(1.0, profile=np.ones(3))],)],
-        (ValueError, FirstStepRefused, ValueError)),
+        (ValueError, FirstStepRefused, ValueError)) + guards(        # one coupling of exactly the paths it sums
+        sc_module._total, ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2))] * 2,), [
+            ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(0.0, coupled=Coupling(None, 1.4, (), 2))],),
+            ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(1.0, coupled=Coupling(None, 1.5, (), 2))],)],
+        FirstStepRefused),
+    "tensor_engine.step_constants:coupled_population": guards(          # (K - 1) ceiling sqrt(kurtosis) against 5%
+        sc_module.coupled_population, ("W", 0.0003, 9.0, 50.0),
+        [("W", 0.0004, 9.0, 50.0), ("W", 0.0003, 16.0, 50.0), ("W", 0.0003, 9.0, 60.0)], FirstStepRefused),
+    "tensor_engine.step_constants:coherent_mean": guards(               # a low-rank mean under a step not entrywise
+        sc_module.coherent_mean, ("W", 0.1, True, True), [("W", 0.1, True, False)], FirstStepRefused)
+    + guards(sc_module.coherent_mean, ("W", 0.1, False, False), [("W", 0.1, True, False)], FirstStepRefused),
     "tensor_engine.step_constants:_total.<locals>.merged": guards(
         sc_module._total, ([Stat(1.0), Stat(1.0)],), [([Stat(1.0, loss_kernel=KERNEL), Stat(1.0)],)]),
     "tensor_engine.step_constants:_merged_along": guards(

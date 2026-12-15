@@ -22,11 +22,11 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap) {n
 
 /-- ⟨a, q_s⟩ q_t = ⟨a, e_s⟩_n e_t (Euclidean-unit directions q = e/√n). -/
 lemma dot_qd_smul_qd (G : Fin n → Fin k → ℝ) (a : Fin n → ℝ) (s t : ℕ) :
-    dot a (GenX.qd (cls mat tr) X G s) • GenX.qd (cls mat tr) X G t
+    dotProduct a (GenX.qd (cls mat tr) X G s) • GenX.qd (cls mat tr) X G t
       = ip a (gsDir (cls mat tr) (GenX.xin X G) s) • gsDir (cls mat tr) (GenX.xin X G) t := by
   have hn : (Real.sqrt n)⁻¹ * (Real.sqrt n)⁻¹ = (n : ℝ)⁻¹ := by
     rw [← mul_inv, Real.mul_self_sqrt (Nat.cast_nonneg n)]
-  simp only [GenX.qd, dot, ip, Pi.smul_apply, smul_eq_mul, smul_smul]
+  simp only [GenX.qd, dotProduct, ip, Pi.smul_apply, smul_eq_mul, smul_smul]
   congr 1
   simp_rw [mul_left_comm _ (Real.sqrt n)⁻¹, ← mul_sum]
   rw [mul_right_comm, hn, div_eq_mul_inv, mul_comm]
@@ -58,7 +58,7 @@ theorem newCoord_regression
     rw [GenX.gam, hadd, ip_sum_left, add_eq_left]
     refine sum_eq_zero fun t' _ => ?_
     split_ifs with hc'
-    · have hck : c t' = c k := GenX.cls_eq_of_opp mat tr (hcu.trans hct) hc'
+    · have hck : c t' = c k := cls_eq_of_opp mat tr (hcu.trans hct) hc'
       unfold GenX.qd
       rw [ip_smul_left, ip_smul_left, hr, ip_comm,
         (gs_orth c x k t' (by
@@ -75,7 +75,7 @@ theorem newCoord_regression
       · rw [hgam t ht u (Nat.lt_succ_iff.1 (mem_range.1 hu)) hcu htw]
       · rw [gsL_of_ne c x hcu, zero_mul, zero_mul]
   have hk : gsNrm c x k • (∑ t : Fin k, if c t = oppClass mat tr k then
-      dot (a t) (GenX.qd c X G k) • GenX.qd c X G t else 0) = ∑ t ∈ range k, d t • x t := by
+      dotProduct (a t) (GenX.qd c X G k) • GenX.qd c X G t else 0) = ∑ t ∈ range k, d t • x t := by
     rw [hU, smul_sum, ← Fin.sum_univ_eq_sum_range (fun u => (if c u = oppClass mat tr k then ip (a u) r else 0) •
       gsDir c x u)]
     refine sum_congr rfl fun t _ => ?_

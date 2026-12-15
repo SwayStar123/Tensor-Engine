@@ -17,14 +17,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-
-from tensor_engine.gaussian_quadrature import normal_nodes
-
 from tensor_engine import Mono, constants, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                                   ACT_KERNEL_POS, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, cdf_bracket, cdf_ok, gaussian_bracket
+from tensor_engine.gaussian_quadrature import normal_nodes
 from tests.cached import cache
 from tests.lean_runner import failure, lean_file, requires_lean
 from tensor_engine.model_zoo.models import mlp
@@ -67,15 +65,6 @@ def _derivative_moment(fn, v):
     return constants.gaussian_mean(lambda z: d(r * z) ** 2, feature=1.0 / r)
 
 
-def _legacy_gauss_hermite_mean(f):
-    """The 120-node Gauss-Hermite rule `constants.gaussian_mean` used before composite Gauss-Legendre replaced it: kept here
-    to document the finding below (nodes ~0.29 apart in z at the centre, so a feature of width 1/r < 0.3 is lost)."""
-    nodes, weights = normal_nodes(120)
-    return float(np.dot(weights, f(nodes)))
-
-
-# a dense trapezoid grid: accurate also at large variance, where 120-node Gauss-Hermite under-resolves the kinks of
-# tanh / sigmoid at scale 1/sqrt(v) (see test_finding_gauss_hermite_is_inaccurate_at_large_input_scale)
 _GRID = np.linspace(-12.0, 12.0, 400000)       # even: no node at the kink z = 0
 _GRID_W = np.exp(-_GRID ** 2 / 2) / np.exp(-_GRID ** 2 / 2).sum()
 
@@ -371,27 +360,6 @@ def test_kernel_lower_chain_stays_positive():
 
 
 # ----- findings -------------------------------------------------------------------------------------------------------
-
-def test_finding_gauss_hermite_was_inaccurate_at_large_input_scale_and_is_fixed():
-    """FINDING (fixed by the composite Gauss-Legendre rule of constants.gaussian_mean): the 120-node Gauss-Hermite rule was
-    inaccurate for E phi(r Z)^2 when r >~ 4: the integrand's kinks at scale 1/r fall between nodes. At r = 10 it gave
-    E tanh(10 Z)^2 = 0.9536, ABOVE the proved upper bound 1 - 1/sqrt(201) = 0.9295 (true value 0.9205, dense grid), and
-    E tanh'(10 Z)^2 = 0.0095 against the proved lower bound 1/sqrt(401) = 0.0499 (true 0.0531). The constants of unit scaling
-    were not affected (they are evaluated at input_rms ~ 1, where the old rule was exact to ~1e-10)."""
-    v = F(100)
-    lo, hi = gaussian_bracket("tanh_sq", v)
-    f = constants.ACTIVATIONS["tanh"]
-    legacy = _legacy_gauss_hermite_mean(lambda z: f(10.0 * z) ** 2)
-    assert legacy > float(hi)                                              # the old quadrature violated a theorem
-    assert _forward_moment("tanh", 100.0) < float(hi)                      # the current one does not
-    assert float(lo) <= _forward_moment("tanh", 100.0) <= float(hi)
-    assert _forward_moment("tanh", 100.0) == pytest.approx(_grid_forward("tanh", 100.0), abs=2e-8)   # = the dense grid
-    lo, hi = gaussian_bracket("tanh_d", v)
-    d = DERIVATIVES["tanh"]
-    assert _legacy_gauss_hermite_mean(lambda z: d(10.0 * z) ** 2) < float(lo)
-    assert float(lo) <= _derivative_moment("tanh", 100.0) <= float(hi)
-    assert _derivative_moment("tanh", 100.0) == pytest.approx(_grid_derivative("tanh", 100.0), abs=2e-8)
-
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
 @pytest.mark.parametrize("variance", ["0.01", "1", "25", "100", "1e4", "1e6"])

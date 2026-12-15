@@ -1150,7 +1150,7 @@ private theorem probe_fresh_variance {M m : ℕ} (mat : ℕ → Fin M) (tr : ℕ
   intro θ Z
   let θ₀ := thetaStarG mat tr σ φ ψ (m+1) m
   let P := zG mat tr σ φ m θ₀
-  let c := pg θ 0 m m
+  let c := GenX.pg θ 0 m m
   let b := fun u => Z (Fin.snoc (α := fun _ => ℝ) u 0) (Fin.last m)
   have hrest : restP θ = θ₀ := restP_growP _ _
   have hpre (u : Fin (m+1) → ℝ) : Fin.init (Z u) = P (Fin.init u) := by
@@ -1167,7 +1167,7 @@ private theorem probe_fresh_variance {M m : ℕ} (mat : ℕ → Fin M) (tr : ℕ
   have he (u : Fin m → ℝ) (v : ℝ) : Z (Fin.snoc u v) (Fin.last m) = b u + c*v := by
     have hc (i : Fin m) := hfirst i.val i.isLt
     simp only [Z, b, c, GenX.zG, GenX.stG, Fin.snoc_last, Matrix.cons_val_zero, Fin.init_snoc,
-      GenX.newG, hc, if_false, Finset.sum_const_zero, zero_add, GenX.aRow, GenX.eg_last, Fin.snoc_last]
+      GenX.newG, hc, if_false, Finset.sum_const_zero, zero_add, GenX.aRow, eg_last, Fin.snoc_last]
     ring
   have project (F : (Fin m → ℝ) → ℝ) (hF : Plx F) :
       (∫ u, F (Fin.init (Z u))^2 ∂stdPi (m+1)) = ∫ u, F (P u)^2 ∂stdPi m := by
@@ -1181,7 +1181,7 @@ private theorem probe_fresh_variance {M m : ℕ} (mat : ℕ → Fin M) (tr : ℕ
     have hgram : gramG mat tr σ φ m θ₀ m m = ∫ u, x (P u)^2 ∂stdPi m := by
       apply integral_congr_ae (ae_of_all _ fun u => ?_)
       simp only [inpM, dif_pos le_rfl, Fin.castLE_refl, hin, pow_two, P]
-    change pg θ 0 m m ^ 2 = _
+    change GenX.pg θ 0 m m ^ 2 = _
     rw [pivotStar_first mat tr σ φ ψ (Nat.lt_succ_self m) hfirst, hgram,
       Real.sq_sqrt (integral_nonneg fun _ => sq_nonneg _)]
   rw [project g hg, project x hx, ← hc]

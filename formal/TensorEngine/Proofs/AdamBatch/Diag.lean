@@ -131,7 +131,7 @@ theorem pivot_fI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
         (fI c.B d t b) (pTh c T Fs Gs (fI c.B d t b))) s s ≠ 0 := by
     intro s hs hcl
     obtain ⟨t', b', ht', hb', hst, hlt⟩ := hcls s hs hcl
-    rw [piv_stage hφ hs, hst]
+    rw [chol_stage _ _ _ _ hφ hs, hst]
     exact hprevF t' ht' b' hb' hlt
   -- independence of the earlier forward inputs from a coordinate j
   have hind_gen : ∀ (j : ℕ) (hju : j < fI c.B d t b),
@@ -195,7 +195,7 @@ theorem pivot_fI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
     have hmul : (t0 + 1) * c.B = t0 * c.B + c.B := Nat.succ_mul t0 c.B
     have hju : bI c.B d t0 b < fI c.B d (t0 + 1) b := by unfold bI fI; have := c.Bpos; omega
     have hpiv0 := hslope t0 rfl
-    have hLne := piv_slope_ne hφ hju hpiv0
+    have hLne := slope_ne _ _ _ _ hφ hju hpiv0
     refine pivot_ne_of_dep' (aMat c.B d T) (aTr d) (fun _ => 1) hφ hFK hju hprev ?_ ?_
     · intro s hs hcl ξ x
       obtain ⟨t', b', ht', hb', hst, hlt⟩ := hcls s hs hcl

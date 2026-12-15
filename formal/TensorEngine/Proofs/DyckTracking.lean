@@ -1,0 +1,46 @@
+import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.Theorem
+
+namespace TensorEngine
+
+theorem dyck_projected_exponential_identity_holds : dyck_projected_exponential_identity :=
+  fun hs hP hd _ hn hf _ _ hB hb hη => DyckTracking.projected_exponential hs hP hd hn hf hB hb hη
+
+theorem dyck_projected_variance_identity_holds : dyck_projected_variance_identity :=
+  fun hs hP hd _ hf hi => DyckTracking.projected_variance hs hP hd hf hi
+
+theorem dyck_projected_cube_identity_holds : dyck_projected_cube_identity :=
+  fun hs hP hd hn h hm hq hi hM hη hL r => DyckTracking.projected_cube hs hP hd hn h hm hq hi hM hη hL r
+
+theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
+  fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
+
+theorem dyck_population_identity_holds : dyck_population_identity :=
+  fun h _ _ _ _ hk hρ => ⟨DyckTracking.dyck_population h hk hρ, fun _ ht => DyckTracking.dyck_backward h hk ht hρ⟩
+
+theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
+  fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,
+    fun i => DyckTracking.lawAt_eq_hat h hk (hz i), DyckTracking.dual_reuse h hk hz hρ⟩
+
+theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identity :=
+  DyckTracking.source_obstruction
+
+theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
+  fun h a _ hA q => DyckTracking.dyck_rate_uniform h a hA q
+
+theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
+  fun h a _ hA q s => DyckTracking.dyck_rate_subpoly h a hA q s
+
+theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
+  fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s
+
+theorem vardim_dyck_moment_free_rate_identity_holds : vardim_dyck_moment_free_rate_identity :=
+  fun h c f hm hg _ hε s => DyckTracking.vardim_dyck_moment_free_rate h c f hm hg hε s
+
+theorem dyck_schedule_as_identity_holds : dyck_schedule_as_identity :=
+  fun h c f hm hg => DyckTracking.dyck_schedule_as h c f hm hg
+
+theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_witness_identity :=
+  DyckTracking.example_y_witness
+
+end TensorEngine

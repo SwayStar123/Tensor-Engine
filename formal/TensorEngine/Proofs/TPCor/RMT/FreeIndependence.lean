@@ -1,6 +1,6 @@
 import Mathlib.Probability.Independence.Integration
-import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Master
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TPCor.RMT.GaussianWords
 
 open Filter MeasureTheory ProbabilityTheory
@@ -756,7 +756,7 @@ private theorem sign_input_mean_as
       (∑ i, ψ (u i)) / ((n + 1 : ℕ) : ℝ)) (c := 0)
     (fun ε hε => ?_) P rows (fun n => (hrows n).measurable) (fun n => (hrows n).map_eq)
   obtain ⟨C, hC, hbound⟩ := Rate.lln_pi_fourth_le (Programs.stdPi 4) hLp hε
-  refine Rate.rateIdeal_summableRate.ofReal_inv_sq (fun _ => prob_le_one) (C := C) ?_
+  refine Rate.rateIdeal_summableRate.ofReal_inv_pow (fun _ => prob_le_one) (C := C) ?_
   intro n hn
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
   calc

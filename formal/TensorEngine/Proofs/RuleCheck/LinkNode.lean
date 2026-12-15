@@ -79,7 +79,7 @@ theorem nodeHyp_biasZero_real {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} 
     deltaHyp_bias_of_claim hk n X B ΔB DX hDX hΔB hmu, CQ_nonneg n _ _ 0, CQ_nonneg n _ _ 1, CQ_nonneg n _ _ 2, CQ_nonneg n _ _ 3⟩
 
 /-- **A ReLU's node hypotheses from its claims** (claims.ACT_RELU_CHANGE: forward at the base point 0, change). -/
-theorem nodeHyp_relu_real {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {n : ℝ → ℕ}
+theorem nodeHyp_relu_real (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {n : ℝ → ℕ}
     (hk : op.kind = "act") (hf : op.fn = "relu") (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hDX : ∀ c, MsInt Ω n (DX c))
     (hng : pretrainedShape p = false := by rfl) :
@@ -89,9 +89,9 @@ theorem nodeHyp_relu_real {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx 
   have e : actFn op.fn = Ops.relu := by rw [hf]; unfold actFn; simp
   refine ⟨?_, deltaHyp_act_relu_of_claim hk hf n X DX hDX, CQ_nonneg n _ _ 0, CQ_nonneg n _ _ 1,
     CQ_nonneg n _ _ 2, CQ_nonneg n _ _ 3⟩
-  have h := fwdHyp_act_relu_of_claim (A := A) (r := r) (p := p) (ctx := ctx) (rest := []) hk hf n X hX
+  have h := genFwdHyp_act_relu_of_claim hr (A := A) (r := r) (p := p) (ctx := ctx) (rest := []) hk hf n X hX
   simp only [List.map_cons, List.map_nil, CQ_fst]
   rw [e]
-  exact FwdHyp.prim h hng
+  exact FwdHyp.gen h hng
 
 end TensorEngine.Rules

@@ -11,7 +11,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimReal.SwapGram",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-_USED = "Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem; no rule consumes it."
+_USED = "Research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem; no rule consumes it"
 
 OPERATOR_NORM_TAIL = Claim(
     name="operator_norm_tail_kstar",

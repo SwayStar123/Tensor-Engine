@@ -1,6 +1,6 @@
 """Which engine code reads each claim: one parse (no import, so no torch) of every `tensor_engine` module outside
 `claims/`. A function naming a claim (or a dataclass field a call fills with its name,
-``Activation.second_moment_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
+``Activation.lipschitz_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
 followed through locals, resolved calls, fields and returns (`_Flow`); otherwise it *mentions* it (a listing, a
 message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate. A nested function
 counts with its enclosing one. Mutable field/slot stores without established receiver identity and lifetime stay
@@ -23,7 +23,7 @@ def _label(path: Path) -> str:
 
 
 def _all_sources() -> list[Path]:
-    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]  # test-select: tensor_engine
+    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]
 
 
 def engine_sources() -> list[Path]:
@@ -67,7 +67,7 @@ def _scan(tree: ast.Module, names: set[str]) -> tuple[dict[str, set[str]], list]
 
 def claim_fields(trees: list[ast.Module]) -> dict[str, set[str]]:
     """Dataclass field -> the claims (Python names) some call of that dataclass passes in it as a string (or tuple of
-    strings), e.g. ``second_moment_claim`` of `Activation`."""
+    strings), e.g. ``lipschitz_claim`` of `Activation`."""
     names = claim_names()
     scans = [_scan(tree, names) for tree in trees]
     dataclasses_ = {name: fields for classes, _ in scans for name, fields in classes.items()}
@@ -125,7 +125,7 @@ def _attributes(obj, attrs: list[str]) -> bool:
 
 
 def _engine_module(name: str):
-    return importlib.import_module("tensor_engine." + name)  # test-select: tensor_engine
+    return importlib.import_module("tensor_engine." + name)
 
 
 def resolves(dotted: str) -> bool:
@@ -843,6 +843,11 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
             out.setdefault(getattr(claims, attr).name, []).extend(found_labels)
         return {claim: tuple(dict.fromkeys(found_labels)) for claim, found_labels in out.items()}
     reads = by_name(read)
+    # The schedule executes the linear forms generated from the claims, not Python Claim.exponent calls.
+    from .claims.schedules import PROGRAM_FORMS, SDE_MOMENT_CANDIDATE
+    for claim in PROGRAM_FORMS:
+        reads[claim.name] = (*reads.get(claim.name, ()), "core.schedule")
+    reads[SDE_MOMENT_CANDIDATE.name] += ("core.dominant",)
 
     def besides_reads(found: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
         return {claim: only for claim, found_labels in by_name(found).items()

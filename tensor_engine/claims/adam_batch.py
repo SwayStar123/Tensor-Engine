@@ -39,7 +39,7 @@ _NET = ("Network (`Programs.AdamBatch`, `Cfg d` = (B > 0, act, act', per-sample 
 
 ADAM_BATCH_GRADIENT = Claim(
     name="adam_batch_gradient",
-    used_by="`adam_batch_executed`: the executed Adam step uses the gradient of the batch-mean loss",
+    used_by="`adam_batch_pw_limit`: the executed Adam step uses the gradient of the batch-mean loss",
     statement=("For act differentiable with derivative act' and per-sample losses ℓ_b differentiable with derivatives "
                "ℓ'_b (b ∈ ℕ), at every width n, input dimension d, batch size B and weight value, the partial "
                "derivative of the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (`batchLoss`; f the executed forward "
@@ -63,76 +63,28 @@ ADAM_BATCH_GRADIENT = Claim(
 """),
 )
 
-ADAM_BATCH_EXECUTED = Claim(
-    name="adam_batch_executed",
-    used_by=("makes `adam_batch_limit` a statement about T executed Adam steps of the network computed with `Ops.linear` "
-             "/ `Ops.linearT` on a batch of B > 1 inputs"),
-    statement=("Exact, every width n, every weight value. " + _NET + " The executed program (`AdamBatch.Xexec`, a `GenX` "
-               "program with an abstract input map, `K B d T = d + 1 + 3 (T + 1) B` instructions, layout `aMat`, "
-               "`aTr`): instructions 0..d−1 are the columns of U_0, d is v_0, then per slot p = tB + b (t ≤ T, b < B) "
-               "`fI t b` (W forward on act(h1_(t,b))), `oI t b` (a placeholder hosting the moment f_(t,b)) and `bI t b` "
-               "(W transposed on δh2_(t,b)); every G-var is the executed op (`Ops.linear (1/√n)`, `Ops.linearT` for "
-               "transposed uses) on phiRow_k of the rows, and its events are the exact finite-n OUTER averages "
-               "yF_(t,b),i = (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x1_(t,b),j with qW_ij(s) = adS(((1/B) Σ_b' δh2_(r,b'),i "
-               "x1_(r,b'),j)_(r≤s)) (an entrywise nonlinearity of the BATCH-MEAN gradient history), f_(t,b) and "
-               "yB_(t,b),j. From the program's arrays as weights (`AdamBatch.init`: U = [g_0, ..., g_(d−1)], W = W_0, "
-               "v = g_d, moments 0), after t ≤ T executed Adam steps (`run_identity`): U_t = `hh t`, v_t, and for every "
-               "b < B the output on x_b, h1_(t,b), h2_(t,b) = g^(fI t b) − η yF_(t,b), δh2_(t,b) = ℓ'_b(f_(t,b)) v_t "
-               "act'(h2_(t,b)) and δx1_(t,b) = g^(bI t b) − η yB_(t,b) are row functions of the program's rows and "
-               "events. The layout is uniform: it includes the transposed uses at step T, which the trained quantities "
-               "do not read. Not covered: the iid N(0, 1) initialization (`adam_batch_network_law`)."),
-    terms=(),
-    lean_identity=lean_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ),
-  (∀ k < §K c.B d T, ∀ i : Fin n,
-    §aA c T Ws i k = (if §aTr d k then
-        Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws (§aMat c.B d T k))
-          (fun j => §phiRow c k (§aA c T Ws j) (§aZ c T Ws j))
-      else Ops.linear (1 / Real.sqrt n) (Programs.blk Ws (§aMat c.B d T k))
-          (fun j => §phiRow c k (§aA c T Ws j) (§aZ c T Ws j))) i) ∧
-  (∀ (i : Fin n) (t b : ℕ), b < c.B →
-    §aZ c T Ws i (§eF c.B t b)
-      = (∑ j, (∑ s : Fin t, §qW c (§aA c T Ws) (§aZ c T Ws) i j s) * §x1 c (§aA c T Ws j) (§aZ c T Ws j) t b) / n ∧
-    §aZ c T Ws i (§eO c.B t b)
-      = (∑ l, §vv c (§aA c T Ws l) (§aZ c T Ws l) t * c.act (§h2 c (§aA c T Ws l) (§aZ c T Ws l) t b)) / n ∧
-    §aZ c T Ws i (§eB c.B t b)
-      = (∑ l, (∑ s : Fin t, §qW c (§aA c T Ws) (§aZ c T Ws) l i s) * §dd c (§aA c T Ws l) (§aZ c T Ws l) t b) / n) ∧
-  (∀ t : ℕ, t ≤ T →
-    (∀ (i : Fin n) (j : Fin d), (§run c (§init c T Ws) t).U i j = §hh c (§aA c T Ws i) (§aZ c T Ws i) t j) ∧
-    (∀ i, (§run c (§init c T Ws) t).v i = §vv c (§aA c T Ws i) (§aZ c T Ws i) t) ∧
-    ∀ b < c.B,
-      BatchLimit.netOut c.act (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (§run c (§init c T Ws) t).v (c.xs b)
-        = (∑ l, §vv c (§aA c T Ws l) (§aZ c T Ws l) t * c.act (§h2 c (§aA c T Ws l) (§aZ c T Ws l) t b)) / n ∧
-      (∀ i, BatchLimit.netH1 (§run c (§init c T Ws) t).U (c.xs b) i = §h1 c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
-      (∀ i, BatchLimit.netH2 c.act (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (c.xs b) i
-        = §h2 c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
-      (∀ i, BatchLimit.netDelta2 c.act c.dact (c.dl b) (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U
-          (§run c (§init c T Ws) t).v (c.xs b) i = §dd c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
-      (∀ j, BatchLimit.netDx1 c.act c.dact (c.dl b) (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U
-          (§run c (§init c T Ws) t).v (c.xs b) j = §d1 c (§aA c T Ws j) (§aZ c T Ws j) t b))
-"""),
-)
-
 ADAM_BATCH_OUTER_CONSISTENT = Claim(
     name="adam_batch_outer_consistent",
     used_by=("the limit outer functions of `adam_batch_limit` and `adam_batch_pw_limit` exist (the ideal program is "
              "well defined); non-vacuity of their hypotheses on Fs, Gs"),
     statement=("For every configuration with act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`; B > 0 "
-               "is part of `Cfg`) and act' a well-formed piecewise expression e (`NonSmooth.PExpr`: pseudo-Lipschitz "
-               "functions and unit steps, so act' may jump, e.g. relu' = step(var 0); a Lipschitz act' is "
-               "`fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, `Gstar`, indexed by the slot "
-               "(t, b), by recursion over the events, `EventRec.star`) are Lipschitz (`OuterPL`, sup norm on the flat "
-               "history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
+               "is part of `Cfg`), act' bounded and equal to a piecewise expression e whose function nodes are "
+               "Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps, so act' may jump, e.g. relu' = "
+               "step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, "
+               "`Gstar`, indexed by the slot (t, b); the `AdamNet.Net.Ostar` of the batch net `AsNet.net`, with "
+               "e = `fnE act' (var 0)`) are Lipschitz (`OuterPL`, sup norm on the flat history) and CONSISTENT "
+               "(`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
                "Gs_(t,b)(a) = E[Uf_t(P(Δ_(<t), a)) Δ_(t,b)] (`Outer.outerLim` of the Adam outer forms QF, QG, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s), P(a, w)_s = (1/B) Σ_b' a_(s,b') w_(s,b') the batch-mean gradient "
                "history), where (X1_(r,b'), Δ_(r,b')) = (x1_(r,b'), δh2_(r,b')) of the limit row (`uStar`, `zStar`) of "
-               "the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: every outer average of "
-               "`adam_batch_executed` replaced by Fs / Gs of the row). act and act' need not be bounded or continuous "
-               "(no atom condition: the rows are piecewise expressions of the limit row map, square integrable)."),
+               "the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: the width averages "
+               "(1/n) Σ_j (Adam update of W)_(ij) x1_(t,b,j) and (1/n) Σ_i (Adam update of W)_(ij) δh2_(t,b,i) replaced "
+               "by Fs_(t,b) / Gs_(t,b) of the row). Consistency holds with no hypothesis on Fs, Gs or the "
+               "inputs. act need not be bounded."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c → e.WF →
-  (∀ x, e.eval ![x] = c.dact x) →
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
   §OuterPL (§Fstar c T) ∧ §OuterPL (§Gstar c T) ∧ §Consistent c T (§Fstar c T) (§Gstar c T)
 """),
 )
@@ -167,7 +119,7 @@ _CONCL = ("Then (1) the executed output on every training input x_b after t ≤ 
           "E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, `zStar` of the ideal program; ξ ~ N(0, I_K)); (2) every "
           "degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed network's trained quantities q ∈ "
           "{h1_(t,b) = BatchLimit.netH1, act(h1_(t,b)), h2_(t,b) = BatchLimit.netH2, v_t, δh2_(t,b) = "
-          "BatchLimit.netDelta2 : t ≤ T, b < B} (`netQ`, the rows of `Xexec`) converges in probability to "
+          "BatchLimit.netDelta2 : t ≤ T, b < B} (`netQ`) converges in probability to "
           "E f(q(limit row)) (`trainQ`). ")
 
 _TAIL = ("No hypothesis on β₁; ε → 0 (pure sign) is excluded (ε > 0 makes Adam's update Lipschitz in the gradient "
@@ -181,7 +133,7 @@ ADAM_BATCH_PW_LIMIT = Claim(
              "MLP with an n x n hidden matrix have a width-independent limit; `adam_batch_limit` (Lipschitz act') is its "
              "instance with e = `fnE act' (var 0)`, and `adam_batch_relu_limit` (act' = relu' = step(var 0), `NullTop` for `KinkFree`) "
              "is its relu instance"),
-    statement=("Network, optimizer and gauge of `adam_batch_executed`. Hypotheses: act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`); act' bounded "
+    statement=(_NET + " Hypotheses: act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`); act' bounded "
                "and equal to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: "
                "Lipschitz maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); no atom of e along the limit "
                "pre-activations (`AdamBatch.KinkFree`: every step of e has P(κ(h1*_(r,b)) = 0) = 0 for r < T and "
@@ -229,7 +181,9 @@ RELU_HYP = lean_ns("""c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav
 
 _RELU_NET = ("Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = "
              "`NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: "
-             "P(h1*_(r,b) = 0) = 0 for r < T and P(h2*_(t,b) = 0) = 0 for t ≤ T, b < B, under the limit law. `NullTop` "
+             "P(h1*_(r,b) = 0) = 0 for r < T and "
+             "P(h2*_(t,b) = 0) = 0 "
+             "for t ≤ T, b < B, under the limit law. `NullTop` "
              "is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not "
              "say that the limit fails without it.")
 
@@ -620,7 +574,7 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
 """),
 )
 
-CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT,
+CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_OUTER_CONSISTENT,
                              ADAM_BATCH_PW_LIMIT, ADAM_BATCH_LIMIT, ADAM_BATCH_RELU_LIMIT,
                              ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_LIMIT_DISJOINT, ADAM_BATCH_RELU_WITNESS,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS,

@@ -65,7 +65,8 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
-    confirmed = {s.name for s in stated.values() if s.check and getattr(validate, s.check)(run).confirmed}
+    confirmed = {s.name for s in stated.values()
+                 if s.check and reach.reading_of(s, getattr(validate, s.check)(run)).confirmed}
     assert reach.unchecked(analysed) == (sum(1 for s in stated.values()
                                              if s.rung is not Rung.IRREDUCIBLE and s.name not in confirmed)
                                          + sum(o.outcome is Decision.FAILED and o.name not in stated
@@ -83,6 +84,23 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
     clash = replace(d, stated=(*d.stated, replace(first, check="conformance")))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
+
+
+def test_rests_on_merges_a_joint_rule_stated_with_different_owners():
+    """A joint rule (`assumptions.joint_rule`) names every owner and its reason on the derivation, only its own on each
+    rule; those copies are one assumption."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT
+    from tensor_engine.model_zoo.models import readout_into_stack
+    d = derive_for(readout_into_stack(), SGD)
+    rules = parameterize(d, SGD)
+    stated = (*d.stated, *(item for rule in rules.values() for item in rule.assumes))
+    copies = {s for s in stated if s.name == PER_AXIS_PRODUCT_KEPT.name}
+    assert len({s.reasons for s in copies}) > 1, copies
+    found = reach.rests_on(d, [rules])
+    owners = {name for s in d.stated if s.name == PER_AXIS_PRODUCT_KEPT.name for name in s.at}
+    carriers = {name for name, rule in rules.items() if any(s.name == PER_AXIS_PRODUCT_KEPT.name for s in rule.assumes)}
+    assert found[PER_AXIS_PRODUCT_KEPT.name][1] == sorted(carriers) and owners <= carriers and owners
 
 
 def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):
@@ -274,10 +292,12 @@ def test_an_input_not_wholly_supplied_does_not_decide_its_assumption(law):
     assert law.statements()[0].rung is Rung.STATED
 
 
-@pytest.mark.parametrize("law", [(), (0.0,), (float("nan"), 1.0), (float("inf"),), (-0.5, 1.5), (0.5, 0.4)],
-                         ids=["empty", "zero", "nan", "inf", "negative", "short of one"])
+@pytest.mark.parametrize("law", [(), (0.0,), (float("nan"), 1.0), (float("inf"),), (-0.5, 1.5), (0.5, 0.4),
+                                 [0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]],
+                         ids=["empty", "zero", "nan", "inf", "negative", "short of one", "list", "int", "bool", "mixed",
+                              "list one"])
 @pytest.mark.parametrize("name", ["tokens", "targets"])
-def test_a_data_law_is_a_probability_vector(law, name):
+def test_a_data_law_is_a_probability_vector_of_floats(law, name):
     with pytest.raises(ValueError, match="probability vector"):
         DataLaw(**{name: law})
 
@@ -335,13 +355,6 @@ def test_an_irreducible_subclass_carrying_the_token_is_refused():
 
     with pytest.raises(ValueError, match="at the use"):
         replace(decided, irreducible=Sub(DataLaw, decided.irreducible.values))
-
-
-@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]], ids=["list", "int", "bool", "mixed", "list one"])
-@pytest.mark.parametrize("name", ["tokens", "targets"])
-def test_a_data_law_is_a_tuple_of_floats(law, name):
-    with pytest.raises(ValueError, match="probability vector"):
-        DataLaw(**{name: law})
 
 
 def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
@@ -420,7 +433,7 @@ def test_compare_counts_removed_instances_by_the_record_that_replaces_them():
         a: {"removed": 2, "removed, bounded record": 1, "removed, no record": 1},
         b: {"removed": 1, "removed, no record": 1, "added": 1}}
     text = reach.compare(before, after)
-    assert f"| {a} | 2 | 0 | 1 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 2 | 1 |" in text
+    assert f"| {a} | 2 | 0 | 1 | 0 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 0 | 2 | 1 |" in text
 
 
 def test_capture_premises_are_attributed_to_their_parameters():
@@ -503,7 +516,12 @@ def test_a_decided_concat_is_counted_derived_and_its_gap_bounded():
 
 # ----- checks run on the model (#168): only a confirming run discharges an assumption -----
 
-BRANCH = "floored divisor base branch"      # the shipped checked statement (`assumptions.floor_branch`)
+BRANCH = "floored divisor eps-free branch at norm"      # the shipped checked statement (`assumptions.floor_branch`)
+
+
+def _branches(dump: dict) -> list[dict]:
+    """``dump``'s branch statements, one per floored op (`assumptions.floor_branch`'s families)."""
+    return [a for name, a in dump["stated"].items() if name.startswith(validate.floor_branch.checks)]
 
 
 def _assess(d, rules_list, executed, model: str = MODEL) -> dict:
@@ -525,15 +543,15 @@ def _exp_of_data() -> Graph:
 
 
 def test_undeclared_data_facts_count_unchecked():
-    """Uniform ids and bounded dense entries are facts of data the derivation is not given: the first's check reads
-    no undeclared ids, the second is stated; both unchecked."""
+    """A fixed id law and bounded dense entries are facts of data the derivation is not given: the first's check reads
+    no undeclared sweep laws, the second is stated; both unchecked."""
     _, ids = reach.analyse(MODEL)
     d = derive_for(_exp_of_data(), ADAM)
     dense = _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
-    for data, name, status in ((ids, "uniform ids", "unmeasured"), (dense, "bounded data entries at x", "stated")):
+    for data, name, status in ((ids, "fixed id law", "unmeasured"), (dense, "bounded data entries at x", "stated")):
         assert data["stated"][name]["status"] == status
         assert reach.unchecked(data) == reach.unchecked(_without(data, name)) + 1
-    assert set(ids["stated"]["uniform ids"]["unmeasured"].values()) == {"ids are not declared data"}
+    assert set(ids["stated"]["fixed id law"]["unmeasured"].values()) == {"the sweep's token laws are not declared"}
 
 
 def test_a_counterfactual_zero_mean_is_never_reported_declared():
@@ -632,14 +650,28 @@ def test_the_branch_statement_counts_as_checked_only_where_its_check_confirms():
                                                               golden_only=True)
 
 
+def test_a_per_op_branch_statement_reads_its_own_op_only(monkeypatch):
+    """A check covering another site too, refuted there: the statement at norm reads norm's site alone."""
+    real = validate.floor_branch
+
+    def with_other(model):
+        found = real(model)
+        return validate.CheckReading({**found.margins, "other": (0.5,)}, found.unmeasured)
+
+    with_other.checks = real.checks
+    monkeypatch.setattr(validate, "floor_branch", with_other)
+    found = _assessed()["stated"][BRANCH]
+    assert found["status"] == "checked" and found["refuted"] == []
+
+
 def test_a_grid_model_is_checked_at_its_declared_base_build():
     """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): a check runs there, and the norms
     after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
     d, rules_list = derived("attnres", "adam")
     run = validate.ShippedModel(d, OPTIMIZERS["adam"], *BASE_BUILDS["attnres"])
-    found = _assess(d, rules_list, run)["stated"][BRANCH]
-    assert found["status"] == "unmeasured" and found["unmeasured"] and not found["partial"]
-    assert all("joint law is not declared" in why for why in found["unmeasured"].values())
+    found = _branches(_assess(d, rules_list, run))
+    assert found and all(a["status"] == "unmeasured" and a["unmeasured"] and not a["partial"] for a in found)
+    assert all("joint law is not declared" in why for a in found for why in a["unmeasured"].values())
 
 
 class _SoftmaxNormMLP(nn.Module):
@@ -687,8 +719,9 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
     """``control``'s branch check reads ``status``: unchecked in its report row and the totals, one more than the
     confirmed model's per checkable assumption it confirms and the control does not (the branch one among them); a
     tool counting availability would see none of the control's unconfirmed checkable ones."""
-    assert confirmed["stated"][BRANCH]["status"] == "checked" and control["stated"][BRANCH]["status"] == status
-    assert control["stated"][BRANCH]["rung"] == Rung.CHECKABLE.value
+    (confirmed_branch,), (control_branch,) = _branches(confirmed), _branches(control)
+    assert confirmed_branch["status"] == "checked" and control_branch["status"] == status
+    assert control_branch["rung"] == Rung.CHECKABLE.value
     lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
                and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
                if name in confirmed["stated"])

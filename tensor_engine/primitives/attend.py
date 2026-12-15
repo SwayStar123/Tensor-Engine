@@ -22,11 +22,11 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
-from ..index_maps import IndexMap, Map
+from ..defn import term
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
-from .base import ForwardSum
+                   forward_accumulation, rescaled, weights_logits)
+from .base import visible_keys
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -62,18 +62,20 @@ class Attend(Primitive):
     def keeps_entries(self, op):
         return False
 
-    def key_consumed(self, op):
-        return (0,)                         # the weights' keys summed against the values
-
-    def index_map(self, op):
-        # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
-
-    def axis_links(self, op):
-        links = same_axes(op, [1])                       # the output has v's dims; probs prefix them
-        for k in range(len(op.inputs[0].dims)):
-            links[k].append(("in", 0, k))
-        return links
+    def defn(self, op):
+        """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
+        trailing dims)."""
+        probs, v = op.inputs
+        shown = visible_keys(probs)
+        key = term.Label("k", term.KEY, count=op.attrs["keys"],
+                         shows=("all",) if shown is None else ("window", shown.empty or shown.pairs is None))
+        query = term.position(op.attrs["queries"])
+        values = term.features(v.dims)
+        heads = values[:len(probs.dims)]
+        out = term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
+                       term.Input((term.B, key, *values), 1), name="values",
+                       grads=("probability gradient", "value gradient"))
+        return term.Defn(out, lambda xs, w, ctx: attend(*xs))
 
     builders = ("attend",)
 
@@ -98,7 +100,9 @@ class Attend(Primitive):
         return None
 
     def overlap_carry(self, op, i):
-        return Carry((Role.WEIGHTS, Role.VALUES)[i])
+        # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
+        counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
+        return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
 
     @staticmethod
     def _score_sizes(op):
@@ -196,9 +200,6 @@ class Attend(Primitive):
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
-    def forward_sums(self, op):
-        return (ForwardSum("values", semantics.quantity(softmax.VISIBLE, op), False),)
-
     def sum_rule(self, op, d):
         """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
         queries that see it and the weights' gradient over the value dims."""
@@ -259,9 +260,6 @@ class Attend(Primitive):
         p, v = _factors(step)
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-    def run(self, op, xs, w, ctx):
-        return attend(*xs)
 
     def predict(self, op, xs, ctx):
         score_rms, mask = ctx.notes[op.inputs[0]]
@@ -439,7 +437,7 @@ def attend_overlap(law: RowLaw) -> float:
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
     # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
+    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
     power = (1 - value_rho) * energy + value_rho * np.diag(mass)
     return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
                                                                      power, 1.0)

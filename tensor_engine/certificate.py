@@ -1,10 +1,11 @@
 """Derivation certificates (`docs/research/derivation_certificates.md`): each final solve of a derivation written over
 the derivation's graph IR with what justifies every LP row, for the verified core's checker
-(`formal/TensorEngine/Core/Cert.lean`) to report each solved exponent certified or uncertified with its first rejected
-row, and each pinned one uncertified.
+(`formal/TensorEngine/Core/Chain.lean`) to report each solved exponent certified or uncertified with its first rejected
+row, including exponents pinned to inputs or to products of earlier solves.
 
-The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `var`: each LP
-variable's kind and owner; the axis, the assumptions, the lex order, the pins, the stated and decided premises) are the
+The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `stream`: the repeated
+blocks; `var`: LP variables; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`,
+whose update structure and rank the core decides), lex order, pins, given values and premises) are the
 trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
 other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
 the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -16,21 +17,30 @@ premise is the core's own table (`Generated/Rests.lean`, per-op premises by fami
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from urllib.parse import quote, unquote
 
-from . import core, solve
-from .assumptions import Assumptions, Decision
+from . import core, measurable, overlap, primitives, rules, solve
+from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .desiderata import lazy_along
+from .exponents import Mono
 from .graph import Op
-from .roles import stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
+from .lp import Inexact, Polyhedron, bounding_dual, dual_value
+from .onset import gradient_reach, zero_at_init, zero_init_params
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
+from .primitives.linear import drawn, limit_square
+from .provenance import local_sources
+from .roles import blocks, stream_maps
+from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
+from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
-BOUND = ("op ", "var ", "axis ", "assume ", "order ", "pin ", "stated ", "decided ")    # the bound lines' prefixes
+PASSES = ("forward", "backward")     # the passes whose init rows the core may read through the master theorem
+BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
 
 
 @dataclass(frozen=True)
@@ -46,6 +56,7 @@ class Call:
     p: object
     assumptions: Assumptions
     deviation_axis: str | None
+    tied: bool
     deviations: tuple | None
     feeds: int
 
@@ -55,35 +66,30 @@ def _record(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> Call:
                                                              for t in op.inputs))
             if "copy_axis" in op.attrs else None)
     return Call(op, direction, None if direction == "forward" else str(ctx.channel), tuple(xs),
-                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, devs, id(ctx.feeds))
+                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, ctx.tied, devs,
+                id(ctx.feeds))
 
 
 def _fields(call: Call, enc: Along) -> str:
     """The call's own fields (its inputs and context) in the rulecheck protocol (`Rules/Fields.lean`): the core adds its
     op's and the certificate's assumptions (`assume`)."""
     fields = {"xs": monos(call.xs, enc), **param_fields(call.p, enc), "channel": call.channel or "shared",
-              "deviation_axis": call.deviation_axis or "-",
+              "deviation_axis": token(call.deviation_axis) if call.deviation_axis is not None else "-",
               "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
     if call.direction != "forward":
         fields["dxs"] = monos(call.dxs, enc)
+    if call.tied:       # a tied update read as its copy deviation (`copies.trained_terms`): a decided field
+        fields["tie"] = "1"
     return " ".join(f"{k}={v}" for k, v in fields.items())
 
 
 def _assume(a: Assumptions, enc: Along) -> str:
     """The derivation's assumptions as the core reads them (`assume`): rulecheck fields, each op's own activation
     alignment (`aas`) and the enabled desiderata (`ds`)."""
-    fields = {**assumption_fields(a, enc),
+    fields = {**assumption_fields(a, None, enc),
               "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
               "ds": "|".join(a.desiderata) or "-"}
     return " ".join(f"{k}={v}" for k, v in fields.items())
-
-
-def _token(text: str) -> str:
-    return quote(text, safe="")
-
-
-def _form(entries: dict[int, Fraction]) -> str:
-    return ",".join(f"{i}:{q}" for i, q in sorted(entries.items()) if q != 0) or "-"
 
 
 def _deciders(reason: str) -> str:
@@ -91,26 +97,110 @@ def _deciders(reason: str) -> str:
     return ", ".join(dict.fromkeys(re.findall(r"`([^`]+)`", reason))) or reason
 
 
-def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
-    """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
-    under the derivation's assumptions), inputs, output, stream (`-`: none), factor (`_` none, `free` the engine
-    derives it), own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter
-    is mapped (`Graph.fixed_inits`) and whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`),
-    then each LP variable's kind and owner."""
+def _param_sums(op) -> bool:
+    """Every coordinate ``op`` sums over has a parameter axis (`rules.summed_links`), and it sums over no count."""
+    return (all(any(end[0] == "param" for end in ends) for ends in rules.summed_links(op))
+            and not primitives.of(op).count_dims(op))
+
+
+def _law(op, zero_params: frozenset[str]) -> str:
+    """How the op's parameter is initialised: `zero`, `gaussian` (an i.i.d. draw: the engine's default law, a stated
+    premise of the certificate, not a fact it proves) or `undrawn` (a constant or kept tensor); `-` without a parameter."""
+    p = op.param
+    return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
+
+
+def _loss_law(graph, op) -> tuple[str, str]:
+    """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
+    (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
+    class count as more than one class; 0 for a growing one), the core's trusted `lossLaw` / `lossDim` fields."""
+    if not any(t is op.output for t in graph.loss_inputs):
+        return "-", "0"
+    law = graph.objectives[op.output].law
+    width = 0 if any(d.size.powers for d in op.output.dims) else math.prod(
+        2 if d.base_size is None else d.base_size for d in op.output.dims)
+    return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
+
+
+def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
+    """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
+    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
+    parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`: `Core/Product.lean`'s trusted flag) and every
+    coordinate it sums over parameter-indexed, its slice facts and its overlap carries."""
+    stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
+    return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
+            "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
+            "passes": "-" if (passes := measurable.init_passes(op)) is None else str(passes),
+            "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
+            "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
+            "psum": "1" if op.param is not None and _param_sums(op) else "0",
+            "odd": ";".join("p" if i == PARAM else str(i) for i in measurable.init_odd_slots(op)) or "-",
+            "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
+                              for k, src in measurable.slice_carries(op)) or "-",
+            "sums": "?" if (sums := rules.summed_slots(op)) is None else
+                    ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
+            "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
+            "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
+            "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
+                              for k, srcs in measurable.joint_carries(op)) or "-",
+            **overlap.fields(op, enc)}
+
+
+def stream_lines(graph) -> list[str]:
+    """The repeated blocks (`stream` lines): start, output, local parameters and ops."""
+    return [f"stream {token(name)} {token(block.output.name)} "
+            f"{';'.join(token(p) for p in sorted(local_sources(graph, block))) or '-'} "
+            f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
+
+
+def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
+                zeros: dict[str, bool]) -> list[str]:
+    """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
+    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set), then each repeated
+    block and each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
+    gradients, live_uses = gradient_reach(graph)
+    inputs, own = solve.copy_cut_sites(graph, a)
+    losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
-        stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
-        head = {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
-                "stream": "-" if stream is None else token(stream), "factor": factor,
-                "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
+        reads = rules.operands(op)[len(op.inputs):]
+        head = {"reads": ";".join(token(t.name) for t in reads) or "-",
+                "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
+                "factor": factor, "budget": enc(solve._own_budget(op, maps)),
+                "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
-                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0"}
+                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
+                **node_fields(graph, op, zeros[op.output.name], enc),
+                "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param
+                           else "0",
+                "loss": "1" if op.output.name in losses else "0",
+                "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
+                                  for stopped in backward_cuts(op)[0]) or "-",
+                "csum": "1" if op.output.name in inputs else "0",
+                "osum": "1" if op.output.name in own else "0",
+                "live": "1" if op.output.name in live_uses else "0",
+                "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
+                **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
+    lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
+
+
+def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
+    """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
+    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
+    blocks, and a `sigma` variable for every other parameter."""
+    zero, zeros = zero_at_init(graph, zero)
+    lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
+        **node_fields(graph, op, zeros[op.output.name]),
+        "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
+    lines += stream_lines(graph)
+    kept = [p for p in graph.params if p not in zero]
+    return lines + [f"var {i} sigma {token(p)}" for i, p in enumerate(kept)]
 
 
 def digest(lines: list[str]) -> str:
@@ -129,23 +219,33 @@ class Emitted:
 
 @dataclass(frozen=True)
 class Report:
-    """The core's report of one certificate: whether it is a what-if (decided reads accepted, not a verdict), rows
-    justified of all, the assumptions and premises it echoes, why each rejected row is (by index), each solved or
-    pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and, for a certified one, the claims
-    its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
-    (`Expr.substFrag`)."""
-    what_if: bool
+    """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else
+    not a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by
+    index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
+    family of that rejection (`Cert.Rejection`) with whether a what-if may accept it. Certified steps list their
+    pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
+    give their justification. ``covered``: the tensors shown covered by the non-laziness desideratum. ``indep``:
+    the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
+    init forward rows, or whose ops' init backward calls, the core reads through the master theorem
+    (`Core/NetsorLimit.lean`), and why none is, when none is."""
+    accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
-    stated: tuple[str, ...]
+    stated: tuple[str, ...]                 # premise names, whether stated for the whole derivation or one op
     verdicts: dict
     rejected: dict = field(default_factory=dict)
     reads: dict = field(default_factory=dict)
     fragment: dict = field(default_factory=dict)
+    blockers: dict = field(default_factory=dict)
+    covered: tuple[str, ...] = ()
+    indep: tuple[str, ...] = ()
+    limit: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
+    pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
+    justified: dict = field(default_factory=dict)  # per certified pin: given or product
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
-    """One justification per certificate row (`Core/Cert.lean`'s `Why`)."""
+    """One justification per certificate row (`Core/CertData.lean`'s `Why`)."""
     rows, sources, records, _ = build
     by_op: dict[int, list[int]] = {}
     for (op_id, _), made in records.items():
@@ -154,36 +254,91 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     whys = []
     for (_, reason), (op, _, source) in zip(rows, sources):
         candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
-        if isinstance(reason, solve.Frozen):
-            whys.append("none " + _token("reads the previous solve's exact scale (frozen_reads), not replayed"))
-        elif source is not None and source.kind == "bound":
+        if source is not None and source.kind == "bound":
             whys.append(f"bound {index[source.var]}")
         elif source is not None:
             whys.append(f"rule {index[source.var]} {candidates}")
         elif op is not None:
             whys.append(f"require {candidates}")
         else:
-            whys.append("none " + _token(f"no rule emitted it: {reason}"))
+            whys.append("none unemitted " + token(f"no rule emitted it: {reason}"))
     plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
-    for k, reason in enumerate(cert.whys[len(rows):]):
-        if k >= len(plain):
-            whys.append("none " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
-        elif plain[k][1] != 0:
-            whys.append("none " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
+    for k, reason in enumerate(cert.whys[len(rows):cert.base_row_count]):
+        if plain[k][1] != 0:
+            whys.append("none relaxed " + token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
         else:
             whys.append(f"desideratum {plain[k][0].family}")
     return whys
+
+
+def _premise_lines(d) -> list[str]:
+    """The `stated` lines: a premise an op's own hooks state (`measurable.stated`) is stated for those ops, one only a
+    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, any other for the whole derivation."""
+    facts = measurable.analyse(d.graph)
+    scopes: dict = {}
+    for op in d.graph.ops:
+        for s in measurable.stated(op, facts, d.assumptions):
+            if (op.output.name, s.name) not in d.refuted_premises:      # refuted at its op: never stated there
+                scopes.setdefault(s, []).append(op.output.name)
+    for name, held in d.param_stated.items():
+        uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+        for s in held:
+            if s not in d.stated:
+                scopes.setdefault(s, []).extend(uses)
+    every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
+    return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
+                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+
+
+def _rank_source(a: Assumptions) -> None:
+    """Every parameter with a descriptor has its core rank as its `update_ranks` entry (an exact rank: an `ExactRank`):
+    a manually set entry has no descriptor, else the certificate would read the descriptor's in its place."""
+    entries = dict(a.update_ranks)
+    for name, descriptor in a.transforms:
+        rank, entry = core.update_rank(descriptor), entries.get(name)
+        if not (isinstance(entry, ExactRank) if rank == core.EXACT else entry == rank):
+            raise ValueError(f"parameter {name}: update rank {entry} is not its descriptor's ({descriptor}); an entry "
+                             "set by hand has no descriptor")
+
+
+def _given(d, axis: str, index: dict) -> list[str]:
+    """Single-axis inputs, independent of the LP's pins. Pretraining and attained stream changes are not inputs."""
+    given = solve._given_pins(d.graph, axis, index, *d.derived_with)
+    return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
+
+
+def _decisions(d, lexes):
+    """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
+    failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
+    scoped = {non_lazy_tensor(t).name: [] for t in d.lazy()} if failed else {}
+    if scoped:
+        for lex in lexes:
+            rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
+            for t in lazy_along(d, rates):
+                if (name := non_lazy_tensor(t).name) in scoped:
+                    scoped[name].append(token(mono(Mono.from_dict(rates))))
+    for item in d.decided:
+        if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
+            continue
+        if item.outcome is not Decision.FAILED:
+            yield item.name, _deciders(item.reason)
+        elif item.name in scoped:
+            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
+        else:
+            yield item.name, "failed"
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
     with solve.row_log(_record) as log:
-        lexes = sc.capture(lambda: box.setdefault("d", run()))
+        lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
     derivation = box["d"]
+    _rank_source(derivation.assumptions)
     graph = derivation.graph
-    stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
-    decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
+    zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
+    stated = _premise_lines(derivation)
+    decided = list(_decisions(derivation, lexes))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):
@@ -196,71 +351,223 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
-        lines += [f"axis {axis}", f"assume {_assume(derivation.assumptions, enc)}",
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
+        lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
+                  f"assume {_assume(derivation.assumptions, enc)}",
+                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
                   "order " + (",".join(map(str, cert.order)) or "-")]
+        if isinstance(lex.axis, str):
+            lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
-        premises = [f"stated {_token(s.name)}" for s in stated]
-        premises += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
+        premises = list(stated)
+        premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
         bound = digest(lines + pins + premises)
-        lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
+        lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows[:cert.base_row_count]]
         lines += pins
         lines.append("point " + " ".join(str(q) for q in cert.point))
-        lines += [f"step {t} {_form(y)}" for t, y in cert.steps]
-        lines += [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
-        lines += [f"why {w}" for w in _whys(lex, cert, build, calls)]
-        index = {v: i for i, v in enumerate(lex.variables)}
-        solution = {index[v]: q for v, q in [*lex.pinned.items(), *((v, lex.solution[v]) for v in lex.order)]
-                    if v in index}
-        out.append(Emitted("\n".join(lines + premises), list(lex.variables), bound, solution))
-    return derivation, out
+        tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
+        tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+        solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
+
+        steps, proofs = _bounds(cert)
+        disjunctions = [f"disj {'|'.join(f'{b}@{sc.form_text(form)}' for form, b in alternatives)}"
+                        for alternatives in cert.disjunctions]
+        step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
+        text = "\n".join(lines + step_lines + disjunctions + proofs + tail + premises)
+        out.append(Emitted(text, list(lex.variables), bound, solution))
+    return derivation, redual(out)
+
+
+def _proof_tokens(proof) -> list[str]:
+    """A bound proof (`solver_certificates.Proof`) in prefix order, as `Core/CertData.lean`'s `proofP` reads it."""
+    if proof[0] != "split":
+        return ["L" if proof[0] == "leaf" else "E", sc.form_text(proof[1])]
+    return ["S", str(proof[1]), str(len(proof[2])), *(t for child in proof[2] for t in _proof_tokens(child))]
+
+
+def _bounds(cert) -> tuple[list, list[str]]:
+    """Each step's duals over the base rows, else (where its dual weighs a selected alternative's row) its bound over
+    the union the desiderata make (`uniqueness.Space`): a leaf is its duals, a case split is the step with no duals and
+    its proof's line."""
+    base = cert.base_row_count
+    space = None
+    steps, proofs = [], []
+    for k, (target, dual) in enumerate(cert.steps):
+        if all(r < base for r in dual):
+            steps.append((target, dual))
+            continue
+        space = space or Space(cert)
+        proof = space.prove({target: Fraction(1)}, tuple(cert.order[:k]))
+        if proof[0] == "leaf":
+            steps.append((target, proof[1]))
+        else:
+            steps.append((target, {}))
+            proofs.append(f"proof {k} " + " ".join(_proof_tokens(proof)))
+    return steps, proofs
+
+
+def entries(text: str) -> dict[int, Fraction]:
+    """The entries `sc.form_text` wrote."""
+    return {} if text == "-" else {int(i): Fraction(q) for i, q in (e.split(":") for e in text.split(","))}
+
+
+def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emitted]:
+    """Re-solve over accepted rows, repeating downstream as earlier duals justify new pins."""
+    if not core.available():
+        return emitted
+    previous = {}
+    out = emitted.copy()
+    while True:
+        reports = check(out, accept)
+        changed = False
+        for k, report in enumerate(reports):
+            if previous.get(k) != report.justified:
+                previous[k] = report.justified
+                new = _redual(out[k], report)
+                changed |= new != out[k]
+                out[k] = new
+        if not changed or not any("\npin " in e.text for e in out[1:]):
+            return out
+
+
+def _redual(emitted: Emitted, report: Report) -> Emitted:
+    """An untrusted choice of duals fixing justified pins and earlier targets bounded using accepted rows."""
+    lines = emitted.text.split("\n")
+    rows = [(entries(form), Fraction(b)) for _, b, form in (line.split() for line in lines if line.startswith("row "))]
+    point = [Fraction(q) for q in next(line for line in lines if line.startswith("point ")).split()[1:]]
+    keep = [r for r in range(len(rows)) if r not in report.rejected]
+    kept = [rows[r] for r in keep]
+    poly = Polyhedron(kept, len(emitted.variables))
+    accepted = {i: q for i, q in emitted.solution.items() if emitted.variables[i] in report.justified}
+    proved = {int(line.split()[1]) for line in lines if line.startswith("proof ")}
+    out = []
+    step = -1
+    for line in lines:
+        if not line.startswith("step "):
+            out.append(line)
+            continue
+        step += 1
+        _, target, form = line.split()
+        t = int(target)
+        if step in proved:
+            out.append(line)
+            continue
+        try:
+            z = bounding_dual(poly, accepted, {t: Fraction(1)})
+        except Inexact:
+            z = None
+        if z is not None and dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
+            accepted[t] = point[t]
+            form = sc.form_text({keep[r]: q for r, q in z.items()})
+        out.append(f"step {t} {form}")
+    return replace(emitted, text="\n".join(out))
+
+
+def _decode(text: str) -> str:
+    """One canonical percent-encoded field, after splitting the report into records."""
+    value = untoken(text)
+    if token(value) != text:
+        raise core.CoreError("cert: malformed encoded field")
+    return value
 
 
 def _names(text: str) -> tuple[str, ...]:
-    return () if text == "-" else tuple(unquote(n) for n in text.split(","))
+    return () if text == "-" else tuple(_decode(n) for n in text.split(","))
 
 
-WHAT_IF = "what-if (decided reads accepted) "
+DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
 
 
-def check(emitted: Emitted, what_if: bool = False) -> Report:
-    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core); ``what_if``: with the reads
-    the engine decided accepted (`cert-whatif`, not a verdict). Raises unless the report is of the bound lines, in the
-    mode asked, with one verdict per exponent the solve solved or pinned and every certified value the engine's."""
+def what_if_head(accept: frozenset) -> str:
+    """The prefix of a what-if report's head (`Cert.report`)."""
+    return f"what-if (accepted {'|'.join(map(token, sorted(accept)))}) " if accept else ""
+
+
+def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Report]:
+    """Check one derivation in solve order. A nonempty ``accept`` gives a what-if, never a verdict."""
+    if not emitted:
+        return []
     if not core.available():
-        return Report(what_if, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
-                                               if i in emitted.solution})
-    status, _, answer = core.request(("cert-whatif" if what_if else "cert") + "\n" + emitted.text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"cert: {answer}")
-    head, assume, *lines = answer.split("\n")
-    if head.startswith(WHAT_IF) != what_if:
-        raise core.CoreError(f"cert: a {'strict' if what_if else 'what-if'} report to a "
-                             f"{'what-if' if what_if else 'strict'} request")
-    _, justified, total, _, bound = head.removeprefix(WHAT_IF).split()
+        return [Report(accept, None, "", (), {e.variables[i]: UNAVAILABLE for i in e.solution}) for e in emitted]
+    request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
+    separator = "\nsolve\n"
+    replies = core.ask(request + "\n" + separator.join(e.text for e in emitted)).split(separator)
+    if len(replies) != len(emitted):
+        raise core.CoreError(f"cert: {len(replies)} reports for {len(emitted)} solves")
+    try:
+        return [_report(e, accept, reply) for e, reply in zip(emitted, replies)]
+    except (ValueError, KeyError, ZeroDivisionError) as error:
+        raise core.CoreError("cert: malformed report") from error
+
+
+def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
+    """Bind the reply to its solve, mode, exponents and values."""
+    head, assume, *lines = reply.split("\n")
+    prefix = what_if_head(accept)
+    header = re.fullmatch(re.escape(prefix) + r"rows ([0-9]+) ([0-9]+) graph (\S+)", head)
+    if not header or not assume.startswith("assume "):
+        raise core.CoreError(f"cert: malformed header or another mode than {prefix or 'strict'}")
+    justified, total, bound = header.groups()
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
-    stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
-    rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
-    verdicts, reads, fragment = {}, {}, {}
+    targets = {str(i): emitted.variables[i] for i in emitted.solution}
+    stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
+    verdicts, reads, fragment, pins, justified_pins = {}, {}, {}, {}, {}
+    step = 0
+    rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
     for line in lines:
-        if line.startswith(("stated ", "rejected ")):
-            continue
-        _, target, verdict = line.split(" ", 2)
-        variable = emitted.variables[int(target)]
+        fields = line.split(" ")
+        match fields if all(fields) else []:
+            case ["stated", name, *_] if indep is None:     # for the whole derivation or one op
+                if (premise := _decode(name)) not in stated:
+                    stated.append(premise)
+                continue
+            case ["indep", names] if indep is None:
+                indep = _names(names)
+                continue
+            case ["limit", name, names, *why] if (
+                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)] and len(why) <= 1):
+                limit[name] = (_names(names), _decode(why[0]) if why else "")
+                continue
+            case ["covered", names] if len(limit) == len(PASSES) and covered is None:
+                covered = _names(names)
+                continue
+            case ["rejected", i, why] if i.isdecimal() and int(i) < int(total) and int(i) not in rejected:
+                rejected[int(i)] = _decode(why)
+                continue
+            case ["blocker", target, family, ("open" | "refused") as state]:
+                blocked.append((targets[target], (_decode(family), state == "open")))
+                continue
+            case [kind, target, "uncertified:", why] if kind in ("pin", str(step)):
+                verdict = "uncertified: " + _decode(why)
+            case ["pin" as kind, target, "certified", value, ("given" | "product") as how] if rational.fullmatch(value):
+                justified_pins[targets[target]] = how
+                verdict = "certified"
+            case [kind, target, "certified", value, ("fragment" | "syntactic") as frag, claims, premises, fixed] \
+                    if kind == str(step) and rational.fullmatch(value):
+                variable = targets[target]
+                reads[variable] = _names(claims), _names(premises)
+                fragment[variable] = frag == "fragment"
+                pins[variable] = tuple(targets[i] for i in _names(fixed))
+                verdict = "certified"
+            case _:
+                raise core.CoreError("cert: malformed report line")
+        variable = targets[target]
         if variable in verdicts:
             raise core.CoreError(f"cert: two verdicts of variable {target}")
-        if verdict.startswith("certified "):
-            _, value, frag, claims, premises = verdict.split(" ")
-            if Fraction(value) != emitted.solution.get(int(target)):
-                raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is "
-                                     f"{emitted.solution.get(int(target))}")
-            verdict, reads[variable], fragment[variable] = "certified", (_names(claims), _names(premises)), \
-                frag == "fragment"
+        if verdict == "certified" and Fraction(value) != emitted.solution[int(target)]:
+            expected = emitted.solution[int(target)]
+            raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is {expected}")
         verdicts[variable] = verdict
-    solved = {emitted.variables[i] for i in emitted.solution}
-    if set(verdicts) != solved:
-        raise core.CoreError(f"cert: verdicts of {sorted(map(str, set(verdicts) ^ solved))}, not of exactly the "
-                             f"exponents the solve solved or pinned")
-    return Report(what_if, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
-                  reads, fragment)
+        if kind != "pin":
+            step += 1
+    if covered is None or int(justified) + len(rejected) != int(total):
+        raise core.CoreError("cert: missing coverage or inconsistent row counts")
+    if set(verdicts) != set(targets.values()):
+        raise core.CoreError("cert: verdicts not of exactly the exponents the solve solved or pinned")
+    uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
+    blockers = dict(blocked)
+    if len(blocked) != len(blockers) or blockers.keys() != uncertified:
+        raise core.CoreError("cert: blocker lines not one per uncertified exponent")
+    return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
+                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins)

@@ -23,15 +23,16 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
-from ..assumptions import Stated
+from ..assumptions import DROPOUT_EVAL_SUPPORT, Stated
 from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from ..index_maps import IndexMap, Map
-from .base import first_order, CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
+from ..index_maps import position_wise
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
+                   weights_logits)
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -71,10 +72,17 @@ class Dropout(Primitive):
         return False
 
     def index_map(self, op):
-        return IndexMap((Map(passes=True),), None)      # a fresh mask per entry
+        decl = position_wise(op, rows=None, origins=(0,))      # a fresh mask per entry
+        return replace(decl, inputs=tuple(replace(m, assumes=(DROPOUT_EVAL_SUPPORT,)) for m in decl.inputs))
 
     def axis_links(self, op):
         return same_axes(op, [0])
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
+
+    def entry_ceiling(self, op, floors, ceilings):
+        return ceilings[0]
 
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
 
@@ -124,7 +132,7 @@ class Dropout(Primitive):
         return rescaled(op, {0: 1})  # m x / q
 
     def hidden_after(self, op, hidden):
-        return KEPT if hidden == ZERO else None     # a kept or dropped zero weight stays 0; -inf times 0 is NaN
+        return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
 
     def linear_inputs(self, op):
         return (0,)

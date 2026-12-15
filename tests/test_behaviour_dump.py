@@ -13,7 +13,6 @@ from functools import partial
 import pytest
 
 from tests.derivation_grid import GRAPHS
-from tests.prebuild import default_derivation_case
 from tools import behaviour_dump
 
 
@@ -95,27 +94,115 @@ def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise(defaul
 
 
 @pytest.mark.parametrize("stock", [None, "SGD", "AdamW"])
-def test_frozen_rules_round_trip_stock(monkeypatch, tmp_path, stock):
+def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
     from types import SimpleNamespace
     from tensor_engine import Mono
+    from tensor_engine.assumptions import Decided, Stated
     from tensor_engine.parameterization import Rule, Status
+    from tensor_engine.sde import Undetermined
+    from tensor_engine.solve import RayLimit
+    from tensor_engine.verification import Level, Verification
     import tensor_engine
 
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.roles import parameter_roles
 
     role = parameter_roles(mlp(2))["W_h1"]
-    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, stock=stock, status=Status.STEPPED)
+    limits = (RayLimit("o", Mono.of(width=1, depth=-1), "grows"),)
+    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, stock=stock, status=Status.STEPPED,
+                ray_limits=limits, refused=("why",), decided=(Decided("obligation", "bounded", "a bound", "n"),),
+                verification={"lr": Verification(Level.STATED, stated=("unrecorded",))},
+                assumes=(Stated("premise", "what it says"),), memory_class="slow")
     monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
     monkeypatch.setattr(behaviour_dump, "_optimizers", lambda: {"opt": None})
-    monkeypatch.setattr(tensor_engine, "derive_for", lambda *args, **kw: SimpleNamespace(factors={}, numeric_scales={}))
+    derivation = SimpleNamespace(factors={"f": Mono.of(width=-1)}, numeric_scales={("op", "a"): (Mono(), "r")},
+                                 copy_sites=(frozenset({"s", "t"}), frozenset({"t"})), ray_limits=limits,
+                                 outside_domain=Undetermined("refused"))
+    monkeypatch.setattr(tensor_engine, "derive_for", lambda *args, **kw: derivation)
     monkeypatch.setattr(tensor_engine, "parameterize", lambda *args, **kw: {"w": rule})
     behaviour_dump.freeze_rules()
     loaded = behaviour_dump._load_frozen()
     assert loaded["model/opt/mup"][1]["w"] == rule
     assert loaded["model/opt/unit"][1]["w"] == rule
+    assert loaded["model/opt/mup"][1]["w"].verification == {"lr": Verification(Level.STATED)}    # levels only
+    assert {f: getattr(loaded["model/opt/mup"][0], f) for f in behaviour_dump.DERIVATION_RECORD} == vars(derivation)
+
+
+def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch):
+    """On these runs, the model section on live derivations reads only what the frozen record holds: a derivation field
+    it lacks would fail the frozen run, a rule field would read its default. Unseen: reads through a class's own methods
+    (none on `Rule`, `Verification`), ``vars`` / ``__dict__``, and private names."""
+    import dataclasses
+    import sys
+    from tensor_engine.parameterization import Rule
+    from tensor_engine.solve import Derivation
+    from tensor_engine.verification import Verification
+
+    # the small cases under every optimizer, the deep ones under a sphere (Muon inside, Adam edges); the unit gauge as
+    # the dump runs it, but not on gated activations: certifying their correlation maps takes minutes
+    optimizers, cases = behaviour_dump._optimizers(), behaviour_dump._model_cases()
+    unit_gauge, gated = behaviour_dump.UNIT_GAUGE_OPTIMIZERS, ("deep_modern", "deep_normalized")
+    runs = [(case, oname, oname in unit_gauge) for case in ("mlp", "attn_unit") for oname in optimizers]
+    runs += [(case, "hyperp", case not in gated) for case in cases if case not in ("mlp", "attn_unit")]
+    live = {f"{case}/{oname}/{gauge}": derived for case, oname, _ in runs
+            for gauge, derived in behaviour_dump.derived_cases(cases[case][0], optimizers[oname]).items()}
+    reads = {Derivation: set(), Rule: set(), Verification: set()}
+
+    def recording(cls):
+        real, fields = cls.__getattribute__, {f.name for f in dataclasses.fields(cls)}
+        own = {code for member in vars(cls).values() for f in (member, getattr(member, "fget", None))
+               if (code := getattr(f, "__code__", None)) is not None}
+
+        def tracked(name):      # a derivation is frozen as a namespace: every public name it is read by
+            return not name.startswith("_") if cls is Derivation else name in fields
+
+        def get(self, name):
+            if tracked(name):
+                caller = sys._getframe(1).f_code
+                copying = caller.co_filename == dataclasses.__file__ and caller.co_name in ("replace", "_replace")
+                if not copying and caller not in own:
+                    reads[cls].add(name)
+            return real(self, name)
+        return get
+
+    for cls in reads:
+        monkeypatch.setattr(cls, "__getattribute__", recording(cls))
+    for case, oname, unit in runs:
+        monkeypatch.setattr(behaviour_dump, "_model_cases", lambda case=case: {case: cases[case]})
+        monkeypatch.setattr(behaviour_dump, "_optimizers", lambda oname=oname: {oname: optimizers[oname]})
+        monkeypatch.setattr(behaviour_dump, "UNIT_GAUGE_OPTIMIZERS", (oname,) if unit else ())
+        behaviour_dump.model_section(live)
+    frozen = next(iter(behaviour_dump._load_frozen().values()))[0]
+    recorded = {Derivation: {*vars(frozen), "assumptions"},     # the model section sets the assumptions, a rule's
+                Rule: {*behaviour_dump.RULE_RECORD, "param", "contract"},       # contract (and its name is its key)
+                Verification: {"level"}}        # `RULE_RECORD` freezes a rule's verification levels
+    assert all(reads.values())
+    assert {cls.__name__: sorted(reads[cls] - recorded[cls]) for cls in reads} == {cls.__name__: [] for cls in reads}
+
+
+def test_model_builds_from_the_frozen_derivation():
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    make, base, base_depth = behaviour_dump._model_cases()["mlp"]
+    graph = make()
+    derivation, rules = behaviour_dump._load_frozen()["mlp/adam/mup"]
+    model = GraphModel(graph, derivation, rules, Shape(base, behaviour_dump.model_ratios(), base_depth))
+    assert (model.coherent_copies, model.bounded_copies) == derivation.copy_sites
+
+
+def test_param_groups_read_axes_the_model_cases_leave_at_base():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+
+    make, base, base_depth = behaviour_dump._model_cases()["attn_unit"]
+    graph = make()
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
+    assert "seq" in {axis for r in rules.values() if r.eps is not None for axis in r.eps.axes}
+    model = GraphModel(graph, derivation, rules, Shape(base, behaviour_dump.model_ratios(), base_depth))
+    assert param_groups(model, 0.01, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
 
 
 def test_table_dump_distinguishes_executed_contents():

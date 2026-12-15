@@ -36,6 +36,7 @@ class Dim:
     name: str
     size: Mono  # how the dimension grows, e.g. Mono.of(width=1)
     base_size: int | None = None  # exact size at the reference point (frontend traces record this)
+    built_gcd: int | None = field(default=None, repr=False, compare=False)    # a growing dim's extents' gcd over builds
 
     @property
     def extent(self) -> int | None:
@@ -69,6 +70,11 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 CountExpr = Union[None, int, str, tuple, Dim]
 
 
+def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -> tuple:
+    """A convolution's output extent over ``source`` positions, as an add / floordiv expression."""
+    return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
+
+
 def count_value(expr: CountExpr, leaf) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
@@ -92,8 +98,7 @@ def count_value(expr: CountExpr, leaf) -> int:
     if kind == "mod":
         return values[0] % values[1]
     if kind == "conv":
-        source, kernel, stride, padding, dilation = values
-        return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
+        return count_value(conv_extent(*values), leaf)
     if kind == "pool":
         source, kernel, stride, padding, dilation, ceil_mode = values
         output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
@@ -124,6 +129,11 @@ class Count:
     scale: Mono
     expr: CountExpr = None
 
+    def __post_init__(self):
+        if "batch" in self.scale.axes and self.expr != "batch":
+            raise ValueError(f"a count scaling as {self.scale} with expression {self.expr!r}: the batch's count is the "
+                             "expression 'batch'")
+
 
 @dataclass(frozen=True)
 class Reduction:
@@ -134,13 +144,26 @@ class Reduction:
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
+    rank: int | None = None         # the executed tensor's rank (required where ``axes`` name its axes)
+
+    def __post_init__(self):
+        if self.axes is None:
+            if self.rank is not None and self.rank < len(self.extents):
+                raise ValueError(f"a trailing reduction over {len(self.extents)} dims in a tensor of rank {self.rank}")
+            return
+        if self.rank is None:
+            raise ValueError(f"reduction axes {self.axes} name the axes of a tensor of no recorded rank")
+        if (len(self.axes) != len(self.extents) or len(set(self.axes)) != len(self.axes)
+                or any(not 0 <= a < self.rank for a in self.axes)):
+            raise ValueError(f"reduction axes {self.axes} of rank {self.rank} do not match the {len(self.extents)} "
+                             "reduced axes")
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
-           executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1) -> "Reduction":
+           executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1, rank: int | None = None) -> "Reduction":
         """A checked reduction: every count evaluable from ``graph``'s recorded input extents; ``executed``: the
         (axes, rank) of the executed tensor holding the extents, one distinct axis per extent (None: the extents are
-        the trailing feature dims)."""
+        the trailing feature dims of a tensor of ``rank`` axes, where known)."""
         if any(not isinstance(extent, (Dim, Count)) for extent in extents):
             raise ValueError(f"{name}: reduction extents {extents} are neither feature dims nor counts")
         if type(groups) is not int or groups < 1:
@@ -159,12 +182,8 @@ class Reduction:
         if executed is None:
             if any(not isinstance(extent, Dim) for extent in extents):
                 raise ValueError(f"{name}: a reduction over the trailing dims reduces feature dims only")
-            return Reduction(tuple(extents), groups=groups)
-        axes, rank = executed
-        if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
-            raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
-                             "axes")
-        return Reduction(tuple(extents), tuple(axes), groups)
+            return Reduction(tuple(extents), groups=groups, rank=rank)
+        return Reduction(tuple(extents), tuple(executed[0]), groups, executed[1])
 
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""
@@ -225,6 +244,7 @@ class Param:
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
+    init_constant: float | None = None      # its entries' value under a traced "const" init (`constant_start`)
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
@@ -298,6 +318,7 @@ class Tensor:
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+    placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
     @property
     def physical_layout(self):
@@ -367,6 +388,7 @@ class Op:
 
 ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
 INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
+LAW_RHO = frozenset({ONE_HOT, POSITION_INDEX})    # encodings whose law gives their position correlation (DENSE: assumed)
 # what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
 # projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
 INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
@@ -452,10 +474,10 @@ class Graph:
         self.base_uses: dict[str, int] = {}
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
-        self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
+        self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
 
     # ----- declarations -------------------------------------------------------------
-    def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
+    def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:
         """A feature dimension; ``dim("hidden", width=1)`` grows with width, ``dim("vocab")`` is fixed."""
         if name in self.dims:
             raise ValueError(f"duplicate dim {name!r}")
@@ -464,7 +486,7 @@ class Graph:
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
         _unreserved(f"dimension {name!r}", axes)
-        d = Dim(name, Mono.from_dict(axes), base_size)
+        d = Dim(name, Mono.from_dict(axes), base_size, built_gcd)
         self.dims[name] = d
         return d
 
@@ -629,7 +651,10 @@ class Graph:
             return p
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")
-        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
+        if self.init_laws.get(name) == "const" and name not in self.init_constants:
+            raise ValueError(f"parameter {name!r}: a traced constant init law without its value (`init_constants`)")
+        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name),
+                  init_constant=self.init_constants.get(name))
         self.params[name] = p
         return p
 
@@ -740,10 +765,11 @@ class Graph:
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
             if op.free_axes is not None:
-                op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
+                op.attrs["free_axes"] = (axis,) if any(rates.get(a) for a in op.free_axes) else ()
             if op.own_pairs is not None:
                 own = op.own_pairs
-                op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
+                op.own_pairs = own._replace(keys=mapped(own.keys),
+                                            queries=None if own.queries is None else mapped(own.queries))
         rederive_positions(g)
         return g
 
@@ -956,6 +982,21 @@ class Graph:
     def free_scales(self) -> list[Op]:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
         return [op for op in self.ops if op.is_free_scale]
+
+
+def graph_inputs(ts) -> list[Tensor]:
+    """The graph inputs ``ts`` are computed from."""
+    seen, stack, found = set(), list(ts), []
+    while stack:
+        t = stack.pop()
+        if t.name in seen:
+            continue
+        seen.add(t.name)
+        if t.producer is None:
+            found.append(t)
+        else:
+            stack.extend(t.producer.inputs)
+    return found
 
 
 # The op builders (`Graph.linear`, `Graph.norm`, ...) are defined by the primitives (`tensor_engine.primitives`), one

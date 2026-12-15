@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.alphaCh0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def alphaCh : Channel := ⟨[alphaCh_0, alphaCh_1],
   [⟨8566637046774045306, 8566805566746744192⟩]⟩

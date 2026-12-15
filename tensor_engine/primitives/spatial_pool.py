@@ -6,7 +6,7 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, keys_of
 from .base import first_order, Dependence, Primitive, Sums, passes, rescaled, same_axes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -116,6 +116,21 @@ def _windows(op, shape, out_shape):
                  for i in range(2))
 
 
+def covers(config, sizes) -> bool:
+    """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
+    windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
+    the end in ceil mode or where the remainder (n + 2p - k) mod s is at most the padding (any remainder below s where
+    the extent n is not fixed)."""
+    if config["kind"].startswith("adaptive"):
+        return True
+    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
+                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
+    stride = _pair(config.get("stride") or kernel)
+    ceil = bool(config.get("ceil_mode", False))
+    return all((d == 1 or k == 1) and s <= k and (ceil or (n + 2 * p - k if type(n) is int else s - 1) % s <= p)
+               for n, k, s, p, d in zip(sizes, kernel, stride, padding, dilation))
+
+
 class SpatialPool(Primitive):
     limit_masked = False
     kind = "spatial_pool"
@@ -129,8 +144,11 @@ class SpatialPool(Primitive):
     builders = ("spatial_pool",)
 
     def index_map(self, op):
-        # each (batch, channel) slot pools its own spatial axes
-        return IndexMap((Map(keys="top"),), None)
+        # each output position (row-major over the spatial axes) pools a window of input positions per channel; a max's
+        # backward reaches only each window's argmax, so only an average's windows cover
+        config = op.attrs["spatial_pool"]
+        covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
+        return IndexMap((Map(("window", covered), keys_of(op), passes=True),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -183,6 +201,12 @@ class SpatialPool(Primitive):
                              "requires verified (batch, channel, height, width) axis roles")
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
+
+    def kinked(self, op):
+        return "max" in op.attrs["spatial_pool"]["kind"]       # the maximum jumps where two entries cross
+
+    def dead_entries(self, op):
+        return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
 
     def keeps_entries(self, op):
         return False

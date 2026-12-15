@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.lo_row0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def lo_row : Channel := ⟨[lo_row_0, lo_row_1, lo_row_2, lo_row_3, lo_row_4, lo_row_5, lo_row_6, lo_row_7, lo_row_8,
     lo_row_9, lo_row_10, lo_row_11, lo_row_12, lo_row_13],

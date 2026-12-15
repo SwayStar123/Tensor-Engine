@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.errors import DerivationError
@@ -15,10 +16,21 @@ from tensor_engine.channel_law import ISOTROPIC_SOURCE, NORM_LIMIT, ChannelLaw, 
 from tensor_engine.primitives import delta_rule, of
 from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY, gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import ERROR_RATE
 from tests import bands
-from tests.test_recurrence import POWER_RESOLUTION, _mean_band
 
 pytestmark = pytest.mark.torch_threads(1)
+
+# the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
+# decay or gate-mean term at these laws
+POWER_RESOLUTION = 0.01
+
+
+def _mean_band(values, comparisons):
+    """The mean and its two-sided Student-t half-width at `validate.ERROR_RATE` split over ``comparisons``."""
+    x = torch.tensor(values, dtype=torch.float64)
+    k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(x) - 1)
+    return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
 
 BASE = {"heads": 4, "dk": 4, "dv": 4, "hv": 16, "out": 4, "c": 8, "rank": 4, "wide": 16}
 # the decay source's RMS (wide pre-activations, where the channel laws move the energy by more than the band), the
@@ -182,3 +194,20 @@ def test_the_growth_guard_is_the_coupled_steps_spectral_radius():
         assert delta_rule._grows(lam, coupling, sa, wa, True) == (radius > 1)
         misread += (sa.max() * (lam + coupling).max() > 1) != (radius > 1)
     assert misread > 0
+
+
+def test_the_growth_guard_reads_the_decays_certified_moments_at_their_growing_end(monkeypatch):
+    """`DeltaRule.predict` decides growth at the high end of each atom's certified E[alpha^2] (`act_moment_range`):
+    the same model predicts at the enclosures the core gives and is refused once their high ends could grow."""
+    from tensor_engine import constants
+    from tensor_engine.errors import FirstStepRefused
+    g = graph("head")
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
+    assert model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] > 0
+    certified = constants.act_moment_range
+    monkeypatch.setattr(constants, "act_moment_range",
+                        lambda fn, p, r: (lambda lo, hi: (lo, 4 * hi if fn == "bounded_decay" else hi))(
+                            *certified(fn, p, r)))
+    with pytest.raises(FirstStepRefused, match="radius > 1"):
+        model.predicted_rms(T, inputs={"c": SCALE ** 2})

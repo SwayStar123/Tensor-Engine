@@ -2,9 +2,10 @@
 of the explicit form the frontend already traced; the forms it still refuses are refused by their reason."""
 import pytest
 
-from tensor_engine import ADAM, derive_for, trace
+from tensor_engine import ADAM, derive_for, frontend, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import MSE
+from tensor_engine.primitives import reshape
 from tests.cached import cache
 from tests.frontend_cases_broadcast import (ActivatedCopies, HeadWrite, Modulate, Outer, Pairwise, ReducedAgainstHeads,
                                             SelectWrite, SSD, TokenAttention, image_example, modulate_example,
@@ -24,11 +25,13 @@ CASES = {
 }
 
 
-@cache
-def derived(case, form):
+def _derive(case, form):
     module, example, layouts, objective = CASES[case]
     return derive_for(trace(lambda width: module(width, form), example, WIDTHS, layouts, objective=objective).graph,
                       ADAM)
+
+
+derived = cache(_derive)
 
 
 @pytest.mark.parametrize("form, explicit", [
@@ -37,6 +40,42 @@ def derived(case, form):
     ("three", "three_expand"), ("three_reversed", "three_expand")])
 def test_an_outer_product_or_sum_of_broadcast_operands_is_that_of_their_expansions(form, explicit):
     assert rendered(derived("outer", form)) == rendered(derived("outer", explicit))
+
+
+def _unskipped_single_axes(monkeypatch):
+    """Plants #676's earlier reshape links: `reshape.row_major_kept` matching single-entry axes too, so one ends its
+    kept run."""
+    kept = reshape.row_major_kept
+
+    def unskipped(before, after):
+        with monkeypatch.context() as m:
+            m.setattr(reshape, "_single", lambda axis: False)
+            return kept(before, after)
+    monkeypatch.setattr(reshape, "row_major_kept", unskipped)
+
+
+def _first_operands_axes(monkeypatch):
+    """Plants #676's earlier broadcast result: an implicit broadcast's axes its first operand's, not the operand's torch
+    does not broadcast (`_Builder.broadcast_result`)."""
+    monkeypatch.setattr(frontend._Builder, "broadcast_result", lambda self, n, a, b: list(a.axes))
+
+
+@pytest.mark.parametrize("plant, case, form, explicit, moved", [
+    (_unskipped_single_axes, "outer", "three", "three_expand", {"B.weight"}),
+    (_unskipped_single_axes, "outer", "three_reversed", "three_expand", {"B.weight"}),
+    (_first_operands_axes, "modulate", "tokens_first_reversed", "batch_first",
+     {"attn.in_proj_weight", "attn.in_proj_bias"})],
+    ids=["single-axes-three", "single-axes-three-reversed", "result-axes-modulate"])
+def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(plant, case, form, explicit, moved,
+                                                                        monkeypatch):
+    """Planted faults of the equivalences above: a broadcast's size-1 axis losing its lineage (a reshape link ended at
+    it; the result on the first operand's axes) changes how the copies it makes are read: the parameters ``moved``,
+    and only they, get another eps than the expansion's."""
+    plant(monkeypatch)
+    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive(case, f)) for f in (form, explicit))
+    assert factors == expanded_factors
+    assert {name: [c for c in rule if rule[c] != expanded[name][c]] for name, rule in implicit.items()
+            if rule != expanded[name]} == dict.fromkeys(moved, ["eps"])
 
 
 @pytest.mark.parametrize("form", ["broadcast", "reversed"])

@@ -14,7 +14,7 @@ Momentum and EMAs change no exponents.
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass (or a
 `Wrapper` of another): its exponents (above), its step and damping over its states (`grades`), and the declarations
 and hooks `Transform` documents (assumptions, vector and per-geometry forms, execution, its steps' filter and
-correlation on Gaussian gradients (`step_correlation`), the Tensor Programs limit).
+the Tensor Programs limit).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -27,41 +27,46 @@ import copy
 import dataclasses
 import functools
 import math
+import sys
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-import numpy as np
 
+from . import certified, core
 from ._scalar import full_rank_rms_width
-from . import certified
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
                           Monotonicity, Stated, Structure)
 from .capture import Law
+from .checks import Passed
 from .crossover import BaseCount, Crossover
-from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+from .claims import (ADAM_DAMPING, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
                      ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
                      ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
-                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, ENTRY_FROBENIUS,
-                     FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE,
-                     KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ROTATED_DAMPING,
-                     ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
+                     GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, POWER_DIRECTION_BOUND,
+                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, STEP_BOUND, ENTRY_FROBENIUS,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .claims.core import BetaRange, claims_used
+from .claims.core import BetaHypothesis, Claim, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .intervals import INF, ONE as DECIMAL_ONE, I, exp, ln_bounds
+from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
+from .symbolic_betas import Gaps
 from .unit_ball import UnitBall
 from .working_precision import working_dtype
 
@@ -243,6 +248,10 @@ class Optimizer:
             return None
         return {OneUseDirection.GRADIENT: 1, OneUseDirection.SIGN: 0}.get(transform.one_use_direction)
 
+    def matched_memory(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's transform has matched memory (`Transform.matched_memory`)."""
+        return self.transform_for(param, geometry).matched_memory()
+
     def keeps_damping(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's executed step keeps its transform's damping (not where a constraint drops it,
         `Constraint.undamped`)."""
@@ -262,6 +271,8 @@ class Optimizer:
                 raise DerivationError(f"optimizer {self.name}: an undamped step of gradient degree {degree} grows "
                                       "without bound as the gradient vanishes")
             assumptions += (FALLING_STEP,)
+            if self.memory_class_for(param, geometry) is MemoryClass.HYBRID:
+                assumptions += (HYBRID_FALLING_STEP,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         reading = self.rank_reading(param, geometry)
@@ -360,13 +371,13 @@ class MemoryClass(Choice):
 
 
 class GapOrder(Choice):
-    """A beta's gap order a in the horizon K = D/B, 1 - beta ~ K^-a: how long its state remembers relative to the run
-    (pro answer p15 §4.1, unverified). It classifies a declared clock; the memory class stays the declared choice."""
-    FIXED = "fixed"                             # a = 0: O(1) steps
-    FAST = "fast relative to the horizon"       # 0 < a < 1: K^a steps
-    SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
-    BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction set its state
-    OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
+    """The gap against 1/K, uniformly in the parameter's batch. The memory class stays declared."""
+    FIXED = "fixed"
+    FAST = "fast relative to the horizon"
+    SLOW = "slow"
+    BEYOND = "beyond the horizon"
+    CROSSING = "crosses the horizon"
+    BATCH = "moves with batch alone"
 
 
 def scaled_l2(u, dim=None, *, mean: bool = False):
@@ -381,25 +392,17 @@ def scaled_l2(u, dim=None, *, mean: bool = False):
     return (scaled / size.masked_fill(size == 0, 1)).to(u.dtype), (top * size).to(u.dtype)
 
 
-def horizon_power(clock: Mono) -> Fraction | None:
-    """a in clock = (B/D)^a; None where the clock is not a power of B/D."""
-    a = clock.get("batch")
-    return a if clock == Mono.of(batch=1, tokens=-1) * a else None
-
-
 def gap_order(clock: Mono) -> GapOrder:
-    a = horizon_power(clock)
-    if a is None:
-        return GapOrder.OFF_HORIZON
-    if a < 0:
-        raise ValueError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
-                         "saturates at O(1) instead of following its power (a gap must not grow along the run's path)")
-    return GapOrder.FIXED if a == 0 else GapOrder.FAST if a < 1 else GapOrder.SLOW if a == 1 else GapOrder.BEYOND
+    kind, reading = core.clock_reading(clock)
+    if kind in ("growing", "unavailable"):
+        raise ValueError(f"memory_clocks: {reading}")
+    return GapOrder[kind.upper()]
 
 
 @dataclass(frozen=True)
 class MemoryClocks:
-    """Exponents of the first- and second-moment update rates."""
+    """Gaps in the parameter's units: B^b K^s with b,s ≤ 0, effective batch B ≥ 1 and K = D/B growing.
+    A moving gap must shrink with K, not with batch alone. Horizon powers do not depend on B."""
     first: Mono
     second: Mono
 
@@ -427,6 +430,18 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
     return classes[0]
 
 
+def checked_memory_class(owner: str, memory, keeps_second_moment: bool = True) -> MemoryClass:
+    """``memory`` as a class, refused if unknown or hybrid without a running second moment (the hybrid clock is the
+    second moment's)."""
+    try:
+        memory = MemoryClass(memory)
+    except ValueError:
+        raise ValueError(f"transform {owner}: unknown memory class {memory!r}") from None
+    if memory is MemoryClass.HYBRID and not keeps_second_moment:
+        raise ValueError(f"transform {owner} cannot use hybrid memory: it has no running second moment")
+    return memory
+
+
 # ----- transforms ------------------------------------------------------------------------------------------
 
 MOMENTUM = State("m", Grade(first=1))     # the filtered gradient (an EMA, heavy ball, Nesterov, Lion's argument)
@@ -448,12 +463,6 @@ def _bias_correction(state: dict, moment: str, beta: float) -> float:
         state[constant_key] = None
         state[product_key] *= beta
     return 1 - state[product_key]
-
-
-def _linear_map(rows: int, cols: int) -> Callable:
-    """Linear directions, and Adam / Shampoo / SOAP preconditioning assuming slowly varying second-moment
-    statistics (an approximation, checked against the executed steps in tests/test_step_correlation.py)."""
-    return lambda rho: rho
 
 
 _TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
@@ -564,13 +573,14 @@ class MomentStatistic:
 
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
-    structure = Structure.ALIGNED
+    descriptor = "plain"    # the fields its update structure reads (`Core/Structure.lean`'s `Desc`): the core decides it
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     input_law: Law | None = None  # the input law its rule needs, checked by `capture.require_input_laws` (None: any)
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
+    second_moment_entrywise = False     # its running second moment is one entry's EMA of squares (`check_betas`' reading)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
     # the param group's lr, eps, betas and weight decay fix the step (SGD, Adam, Lion: `stock_class`); not one with
@@ -585,6 +595,8 @@ class Transform:
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
+    # it fixes or clips its step's size, so `check_betas` owes no whole-run bound
+    step_size_fixed = False
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
     second_moment_sized = False     # a running second moment sets the step size
     # its real update formula is the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
@@ -596,6 +608,10 @@ class Transform:
     # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
+    separate_damping = False    # a first-grade damping site may read another filter than step_scale_filter
+    # claims its own executed step rests on beyond those its entry and eps read (`beta_domain`; a held transform
+    # declares its own): SOAP's flat model reads none, yet its step is Adam in the rotated slots (`rotated_damping`)
+    also_reads: tuple[Claim, ...] = ()
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
@@ -623,10 +639,21 @@ class Transform:
         _TRANSFORMS.append(cls)
 
     @property
+    def structure(self) -> Structure:
+        """How Q(G) acts on inputs (`rules.update_gains`): the verified core's decision of its `descriptor`."""
+        return core.structure(self.descriptor)
+
+    @property
     def keeps_sign(self) -> bool:
         """Its first step on one sample's (rank-one) gradient has, entry by entry, the sign of -G (zero where G is):
         a positive multiple of G or Sign(G) has; a positive diagonal or block rescaling of one also has (overrides)."""
         return self.one_use_direction is not None
+
+    def sign_type(self, eps_vanishing: bool) -> bool:
+        """Its step is invariant to the gradient's scale per entry or per small block, at a relative eps vanishing along
+        width or not (``eps_vanishing``): not pseudo-Lipschitz in the gradient, and a CLT-scale gradient entry moves a
+        full step (`kernel_regularity`). Every transform declares it."""
+        raise NotImplementedError(f"transform {self}: sign type not declared")
 
     @property
     def output(self) -> Expression:
@@ -694,15 +721,24 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
-    def beta_domain(self) -> dict[str, tuple[BetaRange, ...]]:
-        """The beta intervals (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
-        by claim name. Only what claims state: a transform whose claims state no beta hypothesis (`Rotated`'s, whose
-        executed step is Adam's in the rotated basis) gets none."""
+    def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
+        """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
+        and of the `also_reads` of it and of every transform it holds, each bound (`at`) at the transform declaring
+        it, by claim name. A claim its own entry or eps reads is bound at this transform."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
             self.eps(probe, ONE, ONE)
-        return {claim.name: claim.betas for claim in read if claim.betas}
+        domain: dict[str, dict] = {}
+        for claim, owner in (*((claim, self) for claim in read), *self.owned_reads()):
+            domain.setdefault(claim.name, {}).update(dict.fromkeys(h.at(owner) for h in claim.betas))
+        return {name: tuple(hypotheses) for name, hypotheses in domain.items() if hypotheses}
+
+    def owned_reads(self) -> tuple[tuple[Claim, Transform], ...]:
+        """(claim, owner): the `also_reads` of this transform and of every transform it holds, with its declarer."""
+        parts = (getattr(self, f.name) for f in dataclasses.fields(self))
+        return (*((claim, self) for claim in self.also_reads),
+                *(read for part in parts if isinstance(part, Transform) for read in part.owned_reads()))
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -711,6 +747,12 @@ class Transform:
     def entry_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where its step's entry exponent (`entry`) holds only past a size: none."""
         return ()
+
+    def matched_memory(self) -> bool:
+        """Whether its damped statistic carries every gradient its momentum does at every step, so a falling step stays
+        within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
+        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `TimeStep.lean` `stepOrder`)."""
+        return False
 
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
@@ -750,13 +792,13 @@ class Transform:
         return None if lifted_by is None else read_rank(geometry, lifted_by)
 
     def lifted_by(self, geometry: ParamGeometry) -> Transform | None:
-        """The transform whose `lag_response` lifts R past step one where its exponents at this geometry rest on a rank
+        """The transform whose `lag_lift` lifts R past step one where its exponents at this geometry rest on a rank
         reading: itself, if its ``rank`` is "auto"; None: they rest on none."""
         return self if self.unresolved_rank else None
 
-    def lag_response(self, t: int, uses: float):
-        """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
-        directions each (`LAG_LIFT`), a numpy array; None: not derived."""
+    @property
+    def lag_lift(self) -> LagLift | None:
+        """Its step's lag lift on a history of fresh lags (`LAG_LIFT`); None: not derived."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -810,8 +852,8 @@ class Transform:
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
         `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
-        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
-        (`Wrapper.scalar_reads_step`)."""
+        hard count and `crossover.DIAGNOSTIC_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's
+        RMS (`Wrapper.scalar_reads_step`)."""
         return None
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -824,29 +866,32 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise FirstStepRefused(f"first-step coefficients of transform {self}")
+        raise FirstStepRefused(
+            f"first-step coefficients of transform {self}: it defines no first-step rule, so none exists for an "
+            "optimizer containing it")
 
     def step_scale_filter(self, betas) -> Filter:
-        """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
+        """The filter of the first moment that sets the step's scale (`core.schedule`): its own by default."""
         return self.momentum_filter(betas)
 
     def momentum_filter(self, betas) -> Filter:
-        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`)."""
         raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
+
+    def second_moment_filter(self, betas) -> Filter | None:
+        """The linear filter its running second moment applies to the squares of the sequence its numerator filters;
+        None: no running second moment sizes its step."""
+        return None
+
+    def step_bounds(self, betas) -> tuple[tuple[Filter, Filter], ...]:
+        """(numerator, denominator) pairs, each on one sequence: a step dividing the first's output by the root of the
+        second's on its squares, whose bound over the run the core decides (`check_betas`, claim `step_bound`)."""
+        denominator = self.second_moment_filter(betas)
+        return () if denominator is None else ((self.momentum_filter(betas), denominator),)
 
     def zero_state_term(self, betas) -> Filter | None:
         """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
         (`capture.MOMENTUM_LEDGER`). None: the two agree."""
-        return None
-
-    def correlation_map(self, rows: int, cols: int) -> Callable:
-        """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
-        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
-
-    def stateless_step(self) -> Callable | None:
-        """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
-        gradient in, the step out), whose map is measured at each matrix's shape (`step_correlation.shape_map`).
-        None: the stated map is used as it is."""
         return None
 
     def unit_rows(self, geometry: ParamGeometry) -> bool:
@@ -930,6 +975,7 @@ class Wrapper(Transform):
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
+    second_moment_entrywise = _inner("second_moment_entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
@@ -938,11 +984,13 @@ class Wrapper(Transform):
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damped_quantities = _inner("damped_quantities")
+    separate_damping = _inner("separate_damping")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
-    structure = _inner("structure")
+    descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
+    step_size_fixed = _inner("step_size_fixed")
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
@@ -960,11 +1008,11 @@ class Wrapper(Transform):
     second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
+    step_bounds = _inner_hook("step_bounds")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
-    correlation_map = _inner_hook("correlation_map")
-    stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+    sign_type = _inner_hook("sign_type")
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -974,7 +1022,7 @@ class Wrapper(Transform):
         return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
 
     def lifted_by(self, geometry):
-        """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
+        """This wrapper over the inner's (its own `lag_lift`: none unless it declares one)."""
         inner = self.inner.lifted_by(geometry)
         return None if inner is None else dataclasses.replace(self, inner=inner)
 
@@ -1042,8 +1090,9 @@ SHARED_DAMPING = Stated(
 
 def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: float — numeric cap constant
     """The largest x (x^p + eps)^((d - 1) / p) over gradients x at or below the training scale, over its value at x = 1
-    (eps = k): the peak sits at x^p = k / -d, so the cap is 1 where k >= -d and
-    (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at d = -1, p = 2)."""
+    (eps = k), for one gradient (a history adds `FALLING_STEP`'s C_m): the peak sits at x^p = k / -d, so the cap is 1
+    where k >= -d and (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at
+    d = -1, p = 2)."""
     if degree >= 0 or k <= 0:
         raise ValueError(f"falling step cap: degree {degree} < 0 and k {k} > 0 expected")
     if k >= -degree:
@@ -1053,12 +1102,21 @@ def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: f
 
 FALLING_STEP = Stated(
     "step falling with the gradient",
-    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. Its "
-    "damping, which tracks the training-scale damped quantity (degree p), caps it where that quantity meets eps: the "
-    "exponents hold, and the largest step over the training-scale one is the constant `falling_step_cap(d, p, k)` for a "
-    "step damped like Shampoo's (x (x^p + eps)^((d - 1) / p) per direction x), k = eps over the damped quantity per "
-    "direction at the training scale (c r for eps = c ||G||_F^2 on a flat rank-r gradient: large where c r is small); "
-    "another damping shape is capped without this number")
+    "An update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
+    "Where its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping "
+    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (a theorem from a referee "
+    "report), at most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = "
+    "eps over the damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and "
+    "statistic filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a "
+    "root reused between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (the same theorem): "
+    "the step is read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading "
+    "unless the gradient sits at eps's size.")
+
+HYBRID_FALLING_STEP = Stated(
+    "falling step's memory constant under hybrid memory",
+    "Under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) (C_inf^2 = (1 - "
+    "beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents along the horizon "
+    "hold only up to that H^(1/2) factor (a theorem from a referee report).")
 
 
 @dataclass(frozen=True)
@@ -1078,13 +1136,11 @@ class Identity(Transform):
     centred_response = True
     covariant = True
 
+    def sign_type(self, eps_vanishing):
+        return False        # linear in the gradient
+
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        if self.memory_class is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory: it has no running second moment")
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 
     @property
     def name(self):
@@ -1129,10 +1185,6 @@ class Identity(Transform):
 
     def momentum_filter(self, betas):
         return Momentum.HEAVY_BALL.filter(betas[0])
-
-    def correlation_map(self, rows, cols):
-        return _linear_map(rows, cols)
-
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -1342,7 +1394,7 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
-    structure = Structure.SIGN
+    descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
@@ -1352,18 +1404,13 @@ class Elementwise(Transform):
         return self.damped
 
     def __post_init__(self):
-        memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
-        try:
-            memory = MemoryClass.FIXED if memory is None else MemoryClass(memory)
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
-        object.__setattr__(self, "memory_class", memory)
-        if not self.damped and memory is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
         try:
             object.__setattr__(self, "moment", SecondMoment(self.moment))
         except ValueError:
             raise ValueError(f"Elementwise moment {self.moment!r}: one of {[m.value for m in SecondMoment]}") from None
+        memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
+        memory = checked_memory_class(self.name, MemoryClass.FIXED if memory is None else memory, self.damped)
+        object.__setattr__(self, "memory_class", memory)
         if self.power not in (1, 2):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
         if not self.damped and (not self.moment.entrywise or self.power != 1):
@@ -1372,6 +1419,12 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    second_moment_entrywise = entrywise
+
+    def sign_type(self, eps_vanishing):
+        # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (P450 R2-A §7)
+        return not self.damped or eps_vanishing
 
     @property
     def monotonicity(self):
@@ -1522,6 +1575,11 @@ class Elementwise(Transform):
         (root,) = ADAM_DAMPING.exponent(grad=g)
         return root * self.power
 
+    @property
+    def also_reads(self):
+        # a wrapper (`Relative`) scales this step without reading its entry; the certificates rest on the pairing
+        return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING) if self.damped else ()
+
     def below_damping_degree(self):
         return 1 if self.damped else None
 
@@ -1641,7 +1699,7 @@ class Elementwise(Transform):
             raise ValueError(f"{self.name}'s first step is damped by eps: declare damping=u, u = eps / sqrt(Var G) of "
                              "each row's gradient entries at init (0 declares the sign limit, eps negligible)")
         if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
-            raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
+            raise ValueError(f"damping {damping} on {self.name}: its law is the first step of bias-corrected Adam "
                              "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
         return SignAction(declared, damping or 0.0)
 
@@ -1650,11 +1708,10 @@ class Elementwise(Transform):
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
-    def correlation_map(self, rows, cols):  # boundary: float — executed direction's map
-        if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
-            return _linear_map(rows, cols)
-        return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
-
+    def second_moment_filter(self, betas):
+        # per entry the step bound itself; a factored or block V is the entry EMA on a gradient even over the matrix or
+        # block, so its refusal holds there too (its bound over other gradients is stated: `SecondMoment.assumption`)
+        return Filter.ema(betas[1]) if self.damped else None
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -1739,9 +1796,17 @@ RANK_READING = Stated(
 LAG_LIFT = Stated(
     "lag lift",
     "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
-    "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
-    "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
-    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.",
+    "(`Transform.lag_lift`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts; each side's crossing is the "
+    "more conservative end's, from enclosures of every meeting on the whole ray, in real arithmetic for the filter's "
+    "and the transform's coefficients as given float64 reals (not at the executed precision). Premise: the lags "
+    "bring fresh directions while L R is below the term it meets. Without a lag lift L is undetermined and each "
+    "crossing R could move is unknown.",
+    gradient_rank=True)
+
+LAG_LIFT_UNDAMPED = Stated(
+    "lag lift undamped",
+    "The history lift assumes negligible damping at step one and later. Its undamped enclosure does not bound the "
+    "lift under damping; the damping-to-signal ratio is an undetermined base constant.",
     gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
@@ -1756,13 +1821,14 @@ INPUT_SET_DRIFT = Stated(
 @dataclass(frozen=True)
 class RankCrossing:
     """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
-    base (None: unknown), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    base (None: unknown), a safe-side enclosure of a meeting of ``counts`` with a term of exponent ``other``."""
     axis: str
     holds: str
     derived: Fraction
     other: Fraction
     ratio: float | None
     counts: tuple[BaseCount, ...]
+    uses_lift: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -1770,7 +1836,7 @@ class RankReading:
     """`read_rank`'s or `full_rank_reading`'s result: ``rank`` "full", "one" or an `ExactRank`; ``size``: r's scale;
     ``base``: r at the base build (None: unknown); ``limits``: per axis, the term r is along it alone in the limit;
     ``crossings``: where its exponents start or stop holding at step one; ``premises``: what it rests on (`stated`);
-    ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`; None: R declared); ``terms``:
+    ``lifted_by``: the transform whose `lag_lift` lifts R past step one (`LAG_LIFT`; None: R declared); ``terms``:
     the min's terms (R first, if read); ``derived``: the rank exponent along each axis; ``drifting``: the input-set
     term's inputs depend on trained parameters."""
     rank: str | ExactRank
@@ -1792,20 +1858,19 @@ class RankReading:
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
-        conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
-        undetermined there (R without a lag response along that axis, a drifting input set), unknown ones
+        conservative of those, the lifted ones from `lag_lift` (`_lifted_crossings`) and, for a term undetermined
+        there (R without a lag lift over its range along that axis, a drifting input set), unknown ones
         (`_unknown_lift`); regime "any" where the two coincide. A declared R has no lift: step one's crossings hold
         at every step."""
         read = self.lifted_by is not None
         moved = {"input_set"} if self.drifting and read else set()
-        determined = read and self.lifted_by.lag_response(1, self.terms[0].base) is not None
         out = []
         for axis, derived in self.derived:
             ones = [(c, 1.0) for c in self.crossings if c.axis == axis]  # boundary: float — step one's constant
             try:
                 lifted = ([pair for end in (0, 1) for pair in
-                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if determined else None)
-            except _MissingLagResponse:
+                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if read else None)
+            except _NoLagLift:
                 lifted = None
             unknown_terms = moved | {self.terms[0].input} if read and lifted is None else moved
             # each moving term's crossings, the others held: every crossing both cause involves the unknown one's side
@@ -1815,7 +1880,8 @@ class RankReading:
                     return unknown if pair[0].ratio is None else pair[0].ratio
                 one = pick((pair for pair in ones if pair[0].holds == holds), key=ratio, default=None)
                 past = pick((pair for pair in later if pair[0].holds == holds), key=ratio, default=None)
-                out += ([(*one, "any")] if one is not None and one == past else
+                conditional = past is not None and past[0].uses_lift and self.lifted_by.damped_quantities is not None
+                out += ([(*one, "any")] if one is not None and one == past and not conditional else
                         [(*pair, regime) for pair, regime in ((one, "step one"), (past, "past step one"))
                          if pair is not None])
         return tuple(out)
@@ -1843,17 +1909,18 @@ class RankReading:
         return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ()) + ((ROUTED_SELECTION,) if selected else ())
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"). A
-        lifted reading's ratios come from a float grid search (`_lifted_crossings`): approximate, not certified."""
+        """The `bounds` as change crossovers of a min (`Claim.terms_kind` "alternatives"): the lifted ones from
+        `LAG_LIFT`'s enclosures, step one's from `_crossings`."""
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
-        return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
-                               c.counts, c.ratio, 1, None if constant is None else Fraction(constant), (), True, stated,
-                               c.holds, regime)
-                     for c, constant, regime in self.bounds)
+        damped = self.lifted_by is not None and self.lifted_by.damped_quantities is not None
+        return tuple(Crossover(
+            tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
+            c.counts, c.ratio, 1, None if constant is None else Fraction(constant), (), True,
+            stated + ((LAG_LIFT_UNDAMPED,) if damped and c.uses_lift and regime == "past step one" else ()),
+            c.holds, regime) for c, constant, regime in self.bounds)
 
 
-_SETTLED = 2 ** 40          # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
@@ -1863,8 +1930,8 @@ def _meets(a: BaseCount, b: BaseCount, axis: str) -> list[certified.Term]:
 
 
 def _compare(p: list[certified.Term], q: list[certified.Term]) -> int:
-    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`certified.sign_of_log`)."""
-    return certified.sign_of_log([*p, *((x, -g) for x, g in q)])
+    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`core.sign_of_product`)."""
+    return core.sign_of_product([*p, *((x, -g) for x, g in q)])
 
 
 def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> float:
@@ -1873,76 +1940,112 @@ def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> f
     return certified.product(terms) if up is None else certified.bound(terms, up)
 
 
-class _MissingLagResponse(Exception):
+class _NoLagLift(Exception):
     """A crossover search reaches a count with no derived lag lift."""
+
+
+def _scaled(base, ratios: I, exponent: Fraction) -> I:
+    """base ratio^exponent over ``ratios`` (positive), enclosed outward: by directed floats (`certified.bound`) inside
+    the normal float range, else through enclosed logs, which do not saturate."""
+    if ratios.hi < INF:
+        ends = [certified.bound([(Fraction(base), 1), (Fraction(end), exponent)], up) for end in ratios
+                for up in (0, 1)]
+        if sys.float_info.min <= min(ends) and max(ends) < sys.float_info.max:   # boundary: float — unsaturated
+            return I(Decimal(min(ends)), Decimal(max(ends)))
+    log_base = I.of(base)
+    logs = [I(ln_bounds(log_base.lo).lo, ln_bounds(log_base.hi).hi) + I.of(exponent) * ln_bounds(end)
+            for end in ratios]
+    return exp(I(min(x.lo for x in logs), max(x.hi for x in logs)))
+
+
+def _met(a: BaseCount, b: BaseCount, axis: str) -> I:
+    """`_meeting` enclosed outward."""
+    return I(Decimal(_meeting(a, b, axis, False)), Decimal(_meeting(a, b, axis, True)))
 
 
 @functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
-                      transform: Transform, which: int) -> tuple[tuple[RankCrossing, float], ...]:
-    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
-    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_bounds`; each with its
-    constant (L at it where R is one of its terms, else 1). The first stretch of ``derived`` ends in a "below"
-    crossing, the last starts with an "above" one. Fixed terms meet in closed form; L(R) R is not monotone, so R's
-    meetings are bracketed on a 2^(1/8) grid (two within one step are missed) and bisected, up to R = `_SETTLED`, past
-    which L is taken settled and the meeting is closed form; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`)."""
-    uses, others = terms[0], terms[1:]
-    e_r = float(uses.size.get(axis))
-    # L settles past R = `_SETTLED` (Muon's: 1 to 1e-4 from R = 2^28); a shrinking R's reading ends at R = 1
-    end = _SETTLED if e_r > 0 else 1.0
-    settled = max(0.0, (math.log(end) - math.log(uses.base)) / e_r) if e_r != 0 else math.inf
+                      transform: Transform, which: int) -> tuple[tuple[RankCrossing, float | None], ...]:
+    """Safe-side crossings of the min of ``terms`` with R lifted by the selected end of L. Refuse unresolved
+    meetings, unenclosed lifts and out-of-range ratios; leave the constant unknown where R may tie another term."""
+    if not all(math.isfinite(term.base) for term in terms):    # boundary: float — a float base count's finiteness
+        raise DerivationError(f"lifted crossings along {axis}: a non-finite base count in {terms}")
+    uses, lift = terms[0], transform.lag_lift
+    exponents = [Fraction(term.size.get(axis)) for term in terms]
+    e_r = exponents[0]
+    if lift is None or uses.base < 1 or lift.single_direction and (e_r > 0 or uses.base != 1):
+        raise _NoLagLift
+    if e_r >= 0 and all(e == derived for e in exponents):
+        return ()
+    r_one = _met(uses, _ONE_TERM, axis) if e_r < 0 else None         # where R = 1
+    found = [meeting for other, e in zip(terms[1:], exponents[1:]) if e != e_r  # a tie in exponent changes no exponent
+             for meeting in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
+    boxes = [meeting.box for meeting in found]
+    for i, (a, e_a) in enumerate(zip(terms[1:], exponents[1:])):
+        for b, e_b in zip(terms[i + 2:], exponents[i + 2:]):
+            if e_a != e_b and a.base != b.base:
+                box = _met(a, b, axis)
+                if box.hi >= 1 and (r_one is None or box.lo <= r_one.hi):
+                    boxes.append(box)
+    if any(box.hi > Decimal(sys.float_info.max) for box in boxes):     # boundary: float — no float ratio holds it
+        raise DerivationError(f"lifted crossings along {axis} of {terms}: a meeting may lie past the float range")
+    if unresolved := [meeting.box for meeting in found if not meeting.isolated]:
+        raise DerivationError(f"lifted crossings along {axis} of {terms}: R L may meet a term zero, one or several "
+                              f"times in the ratio box {unresolved[0]} (a double root or an unsplit near-tangency)")
+    top = r_one.lo if r_one is not None else INF
+    points = sorted({DECIMAL_ONE, *(p for box in boxes for p in box if DECIMAL_ONE <= p < top)}
+                    | ({top} if r_one is not None else set()))
 
-    def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
-        bounds = lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))
-        if bounds is None:
-            raise _MissingLagResponse
-        return bounds[which]
+    def lifted(ratios: I) -> I:        # L over ``ratios``
+        q = _scaled(Fraction(1) / Fraction(uses.base), ratios, -e_r)
+        ends = lift.enclose(float_bound(q.lo, False), float_bound(q.hi, True))
+        value = ends.high if which == 1 else ends.low
+        return I(Decimal(value[0]), Decimal(value[1]))
 
-    def log_value(term, s):
-        own = math.log(term.base) + float(term.size.get(axis)) * s
-        return own + math.log(lift(s)) if term is uses else own
+    def least(ratios: I) -> list[tuple[BaseCount, Fraction]]:     # the terms that may be the min over ``ratios``
+        values = [_scaled(term.base, ratios, e) * (lifted(ratios) if term is uses else I(DECIMAL_ONE, DECIMAL_ONE))
+                  for term, e in zip(terms, exponents)]
+        ceiling = min(value.hi for value in values)
+        return [(term, e) for term, e, value in zip(terms, exponents, values) if value.lo <= ceiling]
 
-    meetings = {0.0: 1.0} | ({settled: math.exp(settled)} if e_r < 0 else {})       # log ratio -> ratio
-    for i, a in enumerate(others):
-        for b in others[i + 1:]:
-            if a.size.get(axis) != b.size.get(axis):
-                ratio = _meeting(a, b, axis)
-                meetings[math.log(ratio)] = ratio
-    step = math.log(2) / 8
-    for other in others:
-        slope = e_r - float(other.size.get(axis))
+    mins, holds = [], []
+    for lo, hi in zip(points, points[1:] + ([] if r_one is not None else [INF])):
+        uncertain = any(box.lo < hi and lo < box.hi for box in boxes)
+        possible = least(I(lo, hi) if uncertain else (I.of((Fraction(lo) + Fraction(hi)) / 2) if hi < INF
+                                                       else I.of(2 * lo)))
+        holds.append(all(e == derived for _, e in possible))
+        mins.append(next((term for term, e in possible if e != derived), possible[0][0]))
+    if r_one is not None:
+        mins.append(_ONE_TERM)
+        holds.append(False)
 
-        def gap(s):
-            return log_value(uses, s) - log_value(other, s)
-        if e_r == 0:            # L constant along the axis: one meeting in closed form, if the slopes differ
-            if slope != 0:
-                meetings[-gap(0.0) / slope] = math.exp(-gap(0.0) / slope)
-            continue
-        grid = np.append(np.arange(0.0, settled, step), settled)
-        values = [gap(s) for s in grid]
-        if slope != 0 and (beyond := settled - values[-1] / slope) > settled:      # L settled: one closed-form meeting
-            meetings[beyond] = math.exp(beyond)
-        for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
-            if g0 == 0:
-                meetings[float(s0)] = math.exp(s0)
-            elif g0 * g1 < 0:
-                for _ in range(60):
-                    mid = (s0 + s1) / 2
-                    s0, s1 = (mid, s1) if gap(mid) * g0 > 0 else (s0, mid)
-                meetings[float((s0 + s1) / 2)] = math.exp((s0 + s1) / 2)
-    points = sorted(m for m in meetings if m >= 0)
-    mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
-    mins = [_ONE_TERM if e_r < 0 and s > settled else min(terms, key=lambda term: log_value(term, s)) for s in mids]
-    holds = [term is not _ONE_TERM and Fraction(term.size.get(axis)) == derived for term in mins]
+    def crossing(i, side):      # at points[i], between the min terms of segments i - 1 and i
+        counts, point = [mins[i - 1], mins[i]], points[i]
+        mates = []      # the terms of R's class (of ``derived`` or not) that may be least over the meeting's box
+        if _ONE_TERM not in counts:
+            around = [box for box in boxes if box.lo <= point <= box.hi]
+            meeting = I(min(b.lo for b in around), max(b.hi for b in around)) if around else I(point, point)
+            mates = [term for term, e in least(meeting) if (e == derived) == (e_r == derived)]
+            ours = 0 if (e_r == derived) == (side == "below") else 1        # the side of R's class
+            if mates == [uses] or counts[ours] is uses and mates and uses not in mates:
+                counts[ours] = mates[0]     # R surely is, or is not, the term of its class that meets
+        other = Fraction(counts[side == "below"].size.get(axis))
+        c = RankCrossing(axis, side, derived, other, float_bound(point, side == "above"), tuple(counts),
+                         uses_lift=not lift.constant)
+        if uses not in mates:
+            return c, 1.0  # boundary: float — the crossing's lift constant (R = 1, or R not least there: unlifted)
+        value = lifted(I(point, point))
+        if mates != [uses]:         # R or a term of its class meets: L or 1
+            return c, 1.0 if value.lo == value.hi == DECIMAL_ONE else None  # boundary: float — the lift exactly one
+        return c, float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)
 
-    def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
-        before, after = mins[i - 1], mins[i]
-        other = Fraction((after if side == "below" else before).size.get(axis))
-        c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
-        return c, lift(points[i]) if uses in c.counts and _ONE_TERM not in c.counts else 1.0  # boundary: float — the crossing's lift constant (R = 1: unlifted)
     if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
         counts = tuple(dict.fromkeys((mins[0], uses)))
-        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)  # boundary: float — base crossing's ratio and constant
+        value = lifted(I(DECIMAL_ONE, DECIMAL_ONE))
+        base = 1.0  # boundary: float — the base's crossing ratio
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), base, counts,
+                              uses_lift=not lift.constant),
+                 float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)),)
     out = []
     first = holds.index(True)
     end = next((i for i in range(first, len(holds)) if not holds[i]), None)
@@ -1958,7 +2061,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
 
 def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) in the limit (`RANK_READING`): R the use count and the distinct-input
-    cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past step one
+    cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_lift` lifts R past step one
     (`LAG_LIFT`). r is the terms' min on every ray: "full" if it is the fans' min there and a fan is r along every
     axis alone (`_limit`), "one" if r is fixed at one and the lag lift cannot raise it, else an `ExactRank` of it.
     Along each axis alone it holds above the last meeting with a term of larger exponent smaller at the base
@@ -1972,12 +2075,13 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
                                                                        for term in ends)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(size)
     if not fan and size == ONE and all(term.base == 1 for term in ends):
-        if lifted_by is None or memoryless(lifted_by, 1):
+        if lifted_by is None or (lift := lifted_by.lag_lift) is not None and lift.constant:
             rank = "one"
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
-    return RankReading(rank, size, min(count.base for count in terms), limits, crossings, (*premises, LAG_LIFT),
-                       lifted_by, tuple(terms), derived, geometry.input_set is not None and geometry.input_drifts)
+    return RankReading(rank, size, min(count.base for count in terms), limits, crossings,
+                       (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
+                       geometry.input_set is not None and geometry.input_drifts)
 
 
 def _limit(terms, axis: str | None) -> BaseCount:
@@ -2102,56 +2206,6 @@ def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | 
     return full_rank_reading(geometry) if FULL_RANK_GRADIENT in assumes else None
 
 
-@functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
-def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:  # boundary: float — numeric lag lift
-    """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
-    per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
-    None where the response is not derived."""
-    stationary = lag_count(transform, uses)
-    if stationary is None:
-        return None
-    first, low, high, t = transform.lag_response(1, uses)[0] ** 2, 1.0, stationary, 1
-    while True:
-        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / first)
-        low, high = min(low, partial), max(high, partial)
-        if abs(partial - stationary) <= 1e-9 * stationary:
-            return low, high
-        t += 1
-
-
-LAG_WINDOW = 64     # the steps whose amplitudes `memoryless` reads
-
-
-def memoryless(transform: Transform, uses: float) -> bool | None:
-    """Whether L_t = 1 (`lag_bounds`) at steps 1 to `LAG_WINDOW`, read as sup_t L_t = 1 (a filter's memory shows in its
-    first lags): L_t is a sum of squares from lag 0 on, so it is 1 iff its amplitudes (exact rationals of the floats)
-    are zero past the first lag and its square is a_0(1)^2; None where the response is not derived or a_0(1) is 0."""
-    first = transform.lag_response(1, uses)
-    if first is None or first[0] == 0:
-        return None
-    unit = Fraction(first[0]) ** 2
-    return all(sum((Fraction(a) ** 2 for a in transform.lag_response(t, uses)), Fraction(0)) == unit
-               for t in range(1, LAG_WINDOW + 1))
-
-
-@functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R
-def lag_count(transform: Transform, uses: float) -> float | None:  # boundary: float — numeric lag lift
-    """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
-    per lag (refused where it is not summable); None where the response is not derived."""
-    first = transform.lag_response(1, uses)
-    if first is None:
-        return None
-
-    def at(t):
-        return float(np.sum(transform.lag_response(t, uses) ** 2) / first[0] ** 2)
-    t, count = 64, at(64)
-    while t < 1 << 20:
-        t *= 2
-        longer = at(t)
-        if abs(longer - count) <= 1e-9 * longer:
-            return longer
-        count = longer
-    raise DerivationError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
 
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
@@ -2204,6 +2258,13 @@ def _rank_cap(rank) -> Mono | ExactRank | None:
     if rank == "auto":
         raise ValueError("rank 'auto' is unresolved: it is read off a parameter's geometry (`Transform.resolved`)")
     return None if rank == "full" else ONE if rank == "one" else rank
+
+
+def descriptor_cap(cap: Mono | ExactRank | None) -> str:
+    """A rank cap as a descriptor token (`Core/Structure.lean`'s `Cap`): `_` none, `exact` an `ExactRank` (whose value
+    the core does not read), else the cap's mono (`Fields.parseMono`'s syntax)."""
+    from .rulecheck_fields import mono         # (imports the primitives, which import this module)
+    return "_" if cap is None else "exact" if isinstance(cap, ExactRank) else mono(cap)
 
 
 def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Scale:
@@ -2301,13 +2362,11 @@ class Orthogonal(Transform):
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
+    def sign_type(self, eps_vanishing):
+        return False        # normalised as a whole: the polar factor (P450: Muon reads no non-PL kernel)
+
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        if self.memory_class is MemoryClass.HYBRID:
-            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
         if self.memory_class is not MemoryClass.FIXED and self.momentum != ORTHOGONAL_MOMENTUM:
             raise ValueError(f"transform {self.name}: momentum {self.momentum} with {self.memory_class.value} memory: "
                              "it runs the emitted beta1; momentum applies to fixed memory only")
@@ -2413,8 +2472,8 @@ class Orthogonal(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE over r directions; polar: unit singular values; linear: a^K times those of
@@ -2469,13 +2528,15 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
-    def lag_response(self, t, uses):  # boundary: float — numeric lag amplitudes
-        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F);
-        None unless the executed filter is fixed (slow memory runs the emitted beta1, not ``momentum``)."""
-        if self.memory_class is not MemoryClass.FIXED:
+    @property
+    def lag_lift(self) -> LagLift | None:
+        """Its orthogonaliser's spectral energy over the filter's lags; None unless the executed filter is fixed (slow
+        memory runs the emitted beta1, not ``momentum``) or, past one lag, without a declared energy."""
+        filt = self.form.filter(self.momentum)
+        lift = LagLift(filt, self.orthogonaliser.rules.lag_energy)
+        if self.memory_class is not MemoryClass.FIXED or lift.energy is None and not lift.constant:
             return None
-        h = self.form.filter(self.momentum)(np.arange(t))
-        return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
+        return lift
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -2487,7 +2548,8 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise FirstStepRefused("first-step coefficients of Muon on a vector")
+            raise FirstStepRefused("first-step coefficients of Muon on a vector: it orthogonalises matrices (give "
+                                   "vector parameters another optimizer with an `Assignment`)")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
@@ -2501,13 +2563,6 @@ class Orthogonal(Transform):
 
     def momentum_filter(self, betas):
         return self.form.filter(self._mu(betas))
-
-    def correlation_map(self, rows, cols):
-        from .newton_schulz import correlation_map
-        return correlation_map(rows, cols, self.orthogonaliser)
-
-    def stateless_step(self):
-        return self.orthogonaliser        # the higher-chaos table is for one shape
 
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted
@@ -2591,15 +2646,22 @@ class Kronecker(Transform):
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
+    @property
+    def also_reads(self):
+        # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
+        # the roots lack; a diagonal gradient's entry m^ / (v^ + eps)^e of degree 1 - 2e != 0 is bounded over the run
+        # for b1 < b2^min(e, 1/2); at e = 1/2 (degree 0) `check_betas`' step bound decides it
+        total = self.e_left + self.e_right
+        return (SHAMPOO_STEP_BOUND, *((POWER_DIRECTION_BOUND,) if step_degree(self, None) != 0 else ())) if total > 0 else ()
+
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
 
+    def sign_type(self, eps_vanishing):
+        return self.block is not None and eps_vanishing     # a block normalised by its own norm + eps (unblocked: whole)
+
     def __post_init__(self):
-        try:
-            memory = MemoryClass(self.memory_class)
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
-        object.__setattr__(self, "memory_class", memory)
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class))
         object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank, self.block))
         for side in ("e_left", "e_right"):
             if isinstance(value := getattr(self, side), float):     # 0.3 + 0.2 is not 1/2: the spelling would decide
@@ -2664,8 +2726,8 @@ class Kronecker(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
@@ -2696,6 +2758,10 @@ class Kronecker(Transform):
 
     def below_damping_degree(self):
         return 1
+
+    def matched_memory(self) -> Passed:
+        """Refreshed every step (``every`` 1): a reused root misses the gradients momentum carries since."""
+        return self.every == 1
 
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
@@ -2756,10 +2822,10 @@ class Kronecker(Transform):
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
 
-    def correlation_map(self, rows, cols):
-        self._executed()
-        return _linear_map(rows, cols)
-
+    def second_moment_filter(self, betas):
+        # L and R; on a gradient diagonal in their eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) each eigenvalue is one
+        # coordinate's EMA of g^2, the step that coordinate's m / lambda^(e_left + e_right)
+        return Filter.ema(betas[1]) if self.e_left + self.e_right > 0 else None
 
 DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
@@ -2768,12 +2834,21 @@ DEGENERATE_EIGENBASIS = Stated(
     "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Another "
     "basis re-mixes O(1) entries within the space, which changes no exponent only while the damping sits above the "
     "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True)
+STABLE_EIGENBASES = Stated(
+    "stable_eigenbases",
+    "The statistics' eigenbases and their slot order carry over each refresh within the moments' memory. The first "
+    "moment is kept in the original coordinates and the second moment per rotated slot, so a crossing of eigenvalues "
+    "divides a direction's history by another direction's second moment: the step is then unbounded (`rotated_damping`'s "
+    "bound holds before the first refresh, and past it only at beta1 = 0).", gradient_rank=True)
 EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "eigenbasis_diagonal_gradient",
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True,
+    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
+    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
+    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
+    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True,
     consequence=("gram_eigenvalue", "kronecker_singular_map"))
 
 
@@ -2799,8 +2874,9 @@ class Rotated(Transform):
     `gradient_spectrum.participation` gives the finite-width value).
     ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
     collect the rotated side into one coordinate.
-    Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
-    it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
+    Vectors run Adam. Executed two-sided and unblocked. No `lag_lift`: its second moment stays in the coordinates
+    it was accumulated in, which a basis refresh reorders, so past the first refresh (at beta1 > 0) an older lag can be
+    divided by ~eps."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
@@ -2821,11 +2897,11 @@ class Rotated(Transform):
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
 
+    def sign_type(self, eps_vanishing):
+        return eps_vanishing        # Adam in the rotated basis
+
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
+        object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class))
         if self.decay is not None and self.spread != 0:
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
@@ -2867,6 +2943,10 @@ class Rotated(Transform):
         return basis * MOMENTUM / self._root * basis
 
     @property
+    def also_reads(self):
+        return (ROTATED_DAMPING,)       # its step bound, which the flat model does not read
+
+    @property
     def name(self):
         return "soap"
 
@@ -2881,7 +2961,7 @@ class Rotated(Transform):
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
             regime = (RANK_ONE_GRADIENT, *derived, *(diagonal if self._own_eigenbases else ()))
-        return (*regime, DEGENERATE_EIGENBASIS)
+        return (*regime, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         reading = self.rank_reading(geometry)
@@ -2896,7 +2976,8 @@ class Rotated(Transform):
     @property
     def _flat(self) -> bool:
         """Two-sided at a rank other than one: Adam on the singular values, U V^T while the gradient stays diagonal in
-        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`)."""
+        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`). The
+        entry and eps model's split, not the structure (the core's, which reads the same fields)."""
         return self.left and self.right and self.cap != ONE
 
     @property
@@ -2929,17 +3010,15 @@ class Rotated(Transform):
 
     @property
     def _own_eigenbases(self) -> bool:
-        """Both sides rotated into the gradient's own eigenbases (spread 0)."""
+        """Both sides rotated into the gradient's own eigenbases (spread 0): the eps's one rotated coordinate, blocked
+        or not (the structure is the core's)."""
         return self.left and self.right and self._spreads == (0, 0)
 
     @property
-    def structure(self):
-        if self._flat:
-            return Structure.FLAT
-        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
-        unit_rank_one = (self._own_eigenbases and self.block is None
-                         and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
-        return Structure.ALIGNED if unit_rank_one else Structure.SIGN
+    def descriptor(self):
+        sides = " ".join(str(int(side)) for side in (self.left, self.right))
+        return (f"rotated {sides} {' '.join(map(str, self._spreads))} {int(self.block is not None)} "
+                f"{descriptor_cap(self.cap)}")
 
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
@@ -3003,13 +3082,13 @@ class Rotated(Transform):
         state["L"].mul_(b2).add_(g @ g.T, alpha=1 - b2)
         state["R"].mul_(b2).add_(g.T @ g, alpha=1 - b2)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        _bias_correction(state, "stat", b2)
+        stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
             if (t - 1) % self.every:
                 reused(gram)
                 continue
-            stat = state[key].to(working_dtype(self.eigenbasis_formed, g.dtype))
+            stat = (state[key] / stat_correction).to(working_dtype(self.eigenbasis_formed, g.dtype))
             eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
             state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
@@ -3035,10 +3114,8 @@ class Rotated(Transform):
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
 
-    def correlation_map(self, rows, cols):
-        self._executed()
-        return _linear_map(rows, cols)
-
+    def second_moment_filter(self, betas):
+        return Filter.ema(betas[1])     # each rotated slot's v (`STABLE_EIGENBASES`: the slot keeps its history)
 
 @dataclass(frozen=True)
 class Grafted(Transform):
@@ -3098,6 +3175,12 @@ class Grafted(Transform):
                                for key, found in parts.items() for statistic in found)
 
     @property
+    def separate_damping(self):
+        # The norm supplies the step scale. The direction's first moment need not have that filter or correction.
+        direction_first = any(g.first for q in self.direction.damping or () for g in q.grades)
+        return self.norm.separate_damping or (direction_first and not self.fixed_multiple)
+
+    @property
     def damped_quantities(self):
         parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
@@ -3113,6 +3196,9 @@ class Grafted(Transform):
     @property
     def covariant(self):
         return self.norm.covariant and self.direction.covariant     # ||Q1|| Q2 / ||Q2||: both parts' states run
+
+    def sign_type(self, eps_vanishing):
+        return self.direction.sign_type(eps_vanishing)    # ||Q1|| Q2 / ||Q2||: Q2's entries up to one global scale
 
     @property
     def keeps_row_space(self):
@@ -3162,8 +3248,8 @@ class Grafted(Transform):
                                                      self.direction.assumes)))
 
     @property
-    def structure(self):
-        return self.direction.structure
+    def descriptor(self):
+        return self.direction.descriptor
 
     @property
     def keeps_sign(self):
@@ -3244,6 +3330,13 @@ class Grafted(Transform):
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's
 
+    def step_bounds(self, betas):
+        return self.norm.step_bounds(betas)      # its size is the norm part's
+
+    @property
+    def step_size_fixed(self):
+        return self.norm.step_size_fixed
+
     def zero_state_term(self, betas):
         return self.direction.zero_state_term(betas)
 
@@ -3259,12 +3352,38 @@ class Grafted(Transform):
 # ----- executed transform registry -------------------------------------------------------------------------
 
 def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
-    """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis."""
-    for claim, ranges in transform.beta_domain().items():
-        for r in ranges:
-            if not r.holds(betas[r.index]):
+    """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis, and where
+    the core proves a step of gradient degree 0 unbounded over the run (claim `step_bound` (e); for bias-corrected Adam
+    on its executed step, `Core.Time.stepBound_adam_unbounded`), naming the witness."""
+    for claim, hypotheses in transform.beta_domain().items():
+        for r in hypotheses:
+            if not r.holds(betas):
                 raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
-                                 f"{r} (its step reading, which {transform.name} reads, holds only there)")
+                                 f"{r.describe(betas)} (a step reading {transform.name} rests on holds only there)")
+    if not all(0 <= b < 1 for b in betas):
+        return      # the range is the beta-domain claims' (above); the core decides at betas in [0, 1)
+    bounds = () if transform.step_size_fixed else transform.step_bounds(Gaps.betas())
+    if bounds and step_degree(transform, None) != 0:
+        return      # a step of gradient degree d != 0 is bounded against the history's scale M^d: its beta domain carries it
+    for numerator, denominator in bounds:
+        bound = core.step_bound(tuple(betas), numerator, denominator)
+        if bound.verdict == "unavailable":
+            raise DerivationError(f"param group {name!r}: {core.UNAVAILABLE.name}: {transform.name}'s step bound "
+                                  f"(claim {STEP_BOUND.name}) is decided {core.NOT_BUILT}")
+        if bound.verdict == "unsupported":
+            witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (a large gradient there, a unit one at a supported lag)"
+        elif bound.verdict == "growing":
+            r, rho = bound.ratios
+            witness = (f"a numerator ratio {float(r):.6g} with r^2 >= the second moment's {float(rho):.6g} (the "  # boundary: float — witness message text
+                       "gradient a_k / b_k at lag k)")
+        else:
+            continue        # bounded, or undecided: the step's stated bound carries it
+        reading = "" if transform.second_moment_entrywise else ", on a one-entry gradient, where its second moment is the entry's"
+        factor = (f", times a positive factor (stated: {', '.join(a.name for a in transform.own_assumptions)})"
+                  if isinstance(transform, Wrapper) and transform.scalar_multiple and transform.own_assumptions else "")
+        proof = ", proved on its executed step by `Core.Time.stepBound_adam_unbounded`" if transform.stock == "AdamW" else ""
+        raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
+                         f"run (claim {STEP_BOUND.name} (e){reading}{factor}{proof}): {witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:
@@ -3338,14 +3457,15 @@ def clip_binds(transform: Transform, rms) -> str | None:
     uncapped rules hold: no clip, a gradient-free step (bounded: the clip meets its constant or not, stated) or an RMS
     growing along no axis."""
     premise = transform.clip_premise
-    if premise is None or transform.gradient_free_step:
+    if premise is None:
+        return None
+    if not core.clip_binds(transform.gradient_free_step, rms if is_mono(rms) else None):
         return None
     if not is_mono(rms):
         why = f"its step RMS is not derived ({rms.reason})"
-    elif grows := [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]:
-        why = f"its step RMS grows like {rms} along {', '.join(grows)}"
     else:
-        return None
+        grows = [axis for axis, power in rms.powers if power > 0]
+        why = f"its step RMS grows like {rms} along {', '.join(grows)}"
     return f"transform {transform.name}: {why}, so its clip may bind (`{premise.name}`)"
 
 
@@ -3441,8 +3561,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).structure
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
+        """The verified core's decision of the transform's `descriptor`; an exact rank's value is the transform's."""
         transform = self._for(param, geometry)
-        return transform.cap if transform.structure == Structure.FLAT else None
+        rank = core.update_rank(transform.descriptor)
+        return transform.cap if rank == core.EXACT else rank
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform = self._for(param, geometry)
@@ -3867,15 +3989,23 @@ class Assignment(Optimizer):
         # Raw retractions keep the inner step; normalised and tangent steps set their own size.
         return (manifold is None or manifold.step == ManifoldStep.RAW) and optimizer.second_moment_sized(param, geometry)
 
+    @staticmethod
+    def _fixes_memory(manifold) -> bool:
+        """Whether the manifold normalises the step after its filter, which fixes the memory."""
+        return manifold is not None and manifold.normalises_after_filter(False)
+
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        if manifold is not None and manifold.normalises_after_filter(False):
-            return MemoryClass.FIXED
-        return optimizer.memory_class_for(param, geometry)
+        return MemoryClass.FIXED if self._fixes_memory(manifold) else optimizer.memory_class_for(param, geometry)
 
     def memory_clocks_for(self, param, geometry):
-        optimizer, _ = self._update(param, geometry)
-        return optimizer.memory_clocks_for(param, geometry)
+        optimizer, manifold = self._update(param, geometry)
+        clocks = optimizer.memory_clocks_for(param, geometry)
+        if clocks is not None and self._fixes_memory(manifold) and clocks != MemoryClocks.default(MemoryClass.FIXED):
+            raise ValueError(f"memory_clocks {clocks} declared for {param.name}, whose manifold normalises the step "
+                             "after its filter: the normalisation fixes the memory (fixed), so no scaling clock "
+                             "applies")
+        return clocks
 
     def gradient_coupled_l2_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
@@ -3889,7 +4019,7 @@ class Assignment(Optimizer):
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
-        if manifold is not None and manifold.normalises_after_filter(False):
+        if self._fixes_memory(manifold):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
                                        centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
         return data

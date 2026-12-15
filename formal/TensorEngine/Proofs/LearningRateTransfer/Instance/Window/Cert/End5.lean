@@ -5,6 +5,8 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Format
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 
+open TensorEngine.Core.Interval
+
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 def end5_pt_0 : Chunk where

@@ -14,6 +14,7 @@ from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance
 from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf,
                                     Not, Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM
+from tensor_engine.primitives.scale import Scale
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
 
@@ -72,7 +73,7 @@ def _executed(build, probe: str, seam: str) -> Plant:
     """One step's executed change against the derived trained deviation, the fault without the reading ``seam``."""
     case = audit.Case(build, probe, audit.TRAINED, executed=True)
     return Plant(lambda: _without(copies, seam, _NOTHING, audit.deviation_misses, case),
-                 lambda: audit.deviation_misses(case), slow=True)
+                 lambda: audit.deviation_misses(case))
 
 
 def _whole_share(check, *args):
@@ -116,7 +117,24 @@ _MHC = conformance_graph(eps=0.0)
 _SINKHORN = audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)
 _ZERO_MAP = audit.Case(audit.zero_init_map, "W_zero", audit.INIT)
 
+def _alike(self, op, axis) -> bool:
+    """`Primitive.equivariant_at` blind to fixed tables."""
+    return True
+
+
+def _undrawn(op) -> bool:
+    """`differs_at_init` with no per-copy draw: the tie decider's ``drawn`` flag dropped."""
+    return False
+
+
 PLANTS = {
+    "tests.copy_deviation_audit:tie_refuted": (
+        # a per-copy random readout read as undrawn: the decider claims a tie that one executed step refutes
+        Plant(lambda: _without(copies, "differs_at_init", _undrawn, audit.tie_refuted, audit.tied_copies("drawn")),
+              lambda: audit.tie_refuted(audit.tied_copies()), core=True),
+        # a per-copy table read as treating the copies alike
+        Plant(lambda: _without(Scale, "equivariant_at", _alike, audit.tie_refuted, audit.tied_copies("table")),
+              lambda: audit.tie_refuted(audit.tied_copies(table=audit.OFF_AXIS_TABLE)), core=True)),
     "tests.copy_deviation_audit:deviation_misses": (
         # per-copy draws met by a coherent change, read at the init reading (CLT)
         _executed(audit.FrozenReadouts, "w", "draws_meet_changes"),
@@ -125,32 +143,32 @@ PLANTS = {
         _executed(audit.OuterGain, "mean", "init_meets_linear"),
         # a fixed-sum mixing's deviation through its forward rule: the exact cancellation lost
         Plant(lambda: _without(copies, "deviation_rule", lambda op, axis: False, audit.deviation_misses, _SINKHORN),
-              lambda: audit.deviation_misses(_SINKHORN), slow=True),
+              lambda: audit.deviation_misses(_SINKHORN)),
         # the init-only pass reading live updates
         Plant(lambda: _without(solve, "at_init", lambda scales: scales, audit.deviation_misses, _ZERO_MAP),
-              lambda: audit.deviation_misses(_ZERO_MAP), slow=True),
+              lambda: audit.deviation_misses(_ZERO_MAP)),
         # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2, infeasible
         Plant(lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.deviation_misses, audit.GATE),
-              lambda: audit.deviation_misses(audit.GATE), slow=True),
+              lambda: audit.deviation_misses(audit.GATE)),
     ),
     "tests.copy_deviation_audit:lp_misses_deviation": (
         Plant(lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation,
                                audit.gained_mix()),
-              lambda: audit.lp_misses_deviation(audit.gained_mix()), slow=True),
+              lambda: audit.lp_misses_deviation(audit.gained_mix())),
         # a repeated mHC stream starting from exact copies: its variable registered after its consumers
         Plant(lambda: _no_stream_deviation(audit.lp_misses_deviation, _MHC),
-              lambda: audit.lp_misses_deviation(_MHC), slow=True),
+              lambda: audit.lp_misses_deviation(_MHC)),
         # a stream whose branch alone updates a per-copy parameter: the stream ops' own parameters do not tell it
         Plant(lambda: _without(copies, "deviating_streams", _stream_ops_only, audit.lp_misses_deviation,
                                audit.branch_biased_stream()),
-              lambda: audit.lp_misses_deviation(audit.branch_biased_stream()), slow=True)),
+              lambda: audit.lp_misses_deviation(audit.branch_biased_stream()))),
     "tests.copy_deviation_audit:mixing_drops_stream_deviation": (
         Plant(lambda: _no_stream_deviation(audit.mixing_drops_stream_deviation, _MHC, "stream", "B"),
-              lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B"), slow=True),
+              lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B")),
         # a stream deviating only through another stream's feedback: the upstream walk misses that stream's update
         Plant(lambda: _without(copies, "deviating_streams", _upstream_only, audit.mixing_drops_stream_deviation,
                                audit.cross_fed_streams(), "A", "M"),
-              lambda: audit.mixing_drops_stream_deviation(audit.cross_fed_streams(), "A", "M"), slow=True)),
+              lambda: audit.mixing_drops_stream_deviation(audit.cross_fed_streams(), "A", "M"))),
     "tests.copy_deviation_audit:centered_readout_understated": Plant(
         lambda: _whole_share(audit.centered_readout_understated), audit.centered_readout_understated),
     "tests.copy_deviation_audit:surviving_product_missed": tuple(

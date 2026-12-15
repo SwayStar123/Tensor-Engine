@@ -421,8 +421,9 @@ def _starved(graph, rules, training) -> list[Finding]:
         if follows:
             found.append(Finding(
                 "exposure", tuple(sorted(names)), f"{falls}: fine-grained sparsity, by design, often beneficial",
-                f"the batch and duration clocks already follow it (`sde.schedule` reads B*E and D*E: lr, eps, weight "
-                f"decay and betas), vanishing on the ray {ray_label(ray)}",
+                f"the batch and duration rules read B*E and D*E, vanishing on the ray {ray_label(ray)}. "
+                "On the matched noise-dominated family with fixed displacement and token noise, exposure leaves "
+                "lr unchanged in the rule's gradient units",
                 "none needed; more total tokens (D*E per member) may be needed if per-member sample efficiency matters",
                 stated))
             continue
@@ -576,7 +577,7 @@ def _order_choices(derivation) -> list[Finding]:
         for item in items:
             if item.name in kinds:
                 by_statement.setdefault(item, []).append(name)
-    return [Finding(kinds[item.name], tuple(sorted(names)), f"{item.name}: {item.statement}", scaling[item.name],
+    return [Finding(kinds[item.name], tuple(sorted(names)), item.line, scaling[item.name],
                     fix[item.name], (item,)) for item, names in by_statement.items()]
 
 

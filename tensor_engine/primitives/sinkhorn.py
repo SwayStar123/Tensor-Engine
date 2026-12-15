@@ -4,9 +4,6 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import replace
-from fractions import Fraction
-
-import numpy as np
 
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
@@ -92,19 +89,6 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     return root * root if root > 0 and tau + e / x <= root else None
 
 
-SINKHORN_QUADRATURE = Stated(
-    "sinkhorn first-step quadrature",
-    "the executed Sinkhorn's moments at init and those of its Jacobian are expectations over the logits' law: i.i.d. "
-    "Gaussian entries of the predicted fluctuation RMS (a mean every entry shares cancels in the row normalisation), "
-    "read by scrambled-Sobol quasi-Monte Carlo (`SAMPLES` draws, seed 0) through `torch_ops.sinkhorn` and its autograd "
-    "Jacobian, averaged over the cyclic shifts of rows and columns (an exact symmetry); its error is not bounded: "
-    "re-scrambling over 6 seeds at n = 4 moves the moments by a relative 0 to 8e-4; across two "
-    "uses the logits' fluctuations are equicorrelated by their use correlation; the cotangent is read as Gaussian given "
-    "its covariance and independent of the logits (gradient independence)")
-SAMPLES = 1 << 12
-QUADRATURE_COST = 1 << 31       # SAMPLES n^8: the shift-averaged Jacobian moments' operations, refused above
-
-
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
@@ -131,7 +115,8 @@ class Sinkhorn(Primitive):
 
     def forward_sums(self, op):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
-        return (ForwardSum("rows", op.attrs["rows"].size, True), ForwardSum("columns", op.attrs["cols"].size, True))
+        return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
+                ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
 
     def index_map(self, op):
         return position_wise(op)  # projects one position's (rows, cols) logits
@@ -145,7 +130,7 @@ class Sinkhorn(Primitive):
     def capture_stated(self, op, laws, scales):
         return (BOUNDED_LOGITS,)
 
-    def equivariant_at(self, op):
+    def equivariant_at(self, op, axis):
         """A square matrix is equivariant only to the same permutation on both axes."""
         return op.attrs["rows"] == op.attrs["cols"]
 
@@ -325,70 +310,37 @@ class Sinkhorn(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`): the output's mean, mean
-        square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
-        logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
-        from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
-        from ..step_constants import UNPROJECTED, StepRule, sign_mean
-        from ..use_kernels import Uses, mean_offdiagonal
-        from .base import UnsupportedFirstStepError
-        z = xs[0]
-        if fixed_dims(op.output.dims) != op.output.dims[-2:]:
-            raise UnsupportedFirstStepError(self.kind, op, "fixed-size dims besides its (rows, cols): the matrices' "
-                                            "joint moments along them are not composed")
-        if z.along is None or z.along.cov is not None or z.along.mean is None:
-            raise UnsupportedFirstStepError(self.kind, op, "logits correlated along its (rows, cols), or their "
-                                            "correlation or mean not derived: the quadrature reads i.i.d. entries of "
-                                            "a derived fluctuation")
-        n = sc.ctx.size(op.attrs["rows"])
-        if SAMPLES * n ** 8 > QUADRATURE_COST:
-            raise UnsupportedFirstStepError(self.kind, op, f"{n} x {n} matrices: the quadrature's Jacobian moments "
-                                            f"cost SAMPLES n^8 > {QUADRATURE_COST} operations")
-        sc.state(SINKHORN_QUADRATURE)
-        mean = z.along.mean
-        sigma = z.rms * math.sqrt(1.0 - mean ** 2)
-        law = executed_law(n, op.attrs["iters"], sc.ctx.numeric(op, "eps"), sigma)
-        uz = sc.uses_of(z)
-        vz = [fluctuation(m, mean) for m in (uz.within, uz.across_matrix)]
-        within, across = (_by_value(law.output_correlation, v) for v in vz)
-        np.fill_diagonal(within, 1.0)
-        kept = (1.0 - law.output_correlation(0.0)) ** 2      # two uses that held one index still do, others not
-        spread = None if uz.spread_within is None else kept * uz.spread_within
-        rms = math.sqrt(law.ms)
+        """The executed map's moments over Gaussian logits as certified small-sigma enclosures (`sinkhorn_moments`,
+        P474): the output's mean, covariance over its 16 entries, fourth moment and use correlations; the logits'
+        gradient from E[J^T S J] (S the cotangent's second moments over the entries), its use correlations, and where
+        a trained gradient reads its law, E sqrt((J^T S J)_bb) and E (J^T S J)_bb^2 (a Gaussian cotangent)."""
+        from .. import sinkhorn_moments as moments
+        from ..along import of_second
+        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
+        sigma = _logit_rms(op, xs[0], sc)
+        sc.state(SMALL_LOGITS)
+        iters, eps = op.attrs["iters"], float(sc.ctx.numeric(op, "eps"))
+        out = moments.forward(iters, eps, sigma)
+        ms, along = of_second(out.second, out.mean)
+        z = sc.uses_of(xs[0])
 
         def backward(g):
-            if g.along is None:
-                raise UnsupportedFirstStepError(self.kind, op, "its cotangent's correlation over the matrix entries "
-                                                "is not derived")
-            cotangent, scale = Along(0.0, g.along.cov).second(law.size), 0
-            if self.fixed_sums(op):
-                # exact column sums: J^T annihilates a cotangent constant along the rows; at uniform logits (the law's
-                # are all 0 at sigma 0) J = D / n, D double-centring (softmax and each normalisation at 1 / n centre
-                # their axis), so also one constant along the columns
-                centred = _centred(cotangent, n, columns=sigma <= 0)
-                if centred is None:     # exactly annihilated
-                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
-                cotangent, scale = centred
-            covariance, root, square = law.backward(cotangent)
-            ms = float(np.mean(np.diag(covariance)))
-            rms_out = math.ldexp(g.rms * math.sqrt(max(ms, 0.0)), scale // 2)     # the cotangent's 2^scale read back
-            if ms <= 0 or rms_out <= 0:
-                raise UnsupportedFirstStepError(self.kind, op, "a cotangent its exact column sums do not annihilate "
-                                                "whose gradient's mean square rounds to <= 0: its size is not resolved")
-            def transmission(c):
-                return _by_value(lambda value: law.transmission(cotangent, value), c)
-            unit = float(transmission(1.0))
-            ug = sc.uses_of(g)
-            gw, ga = (u * transmission(v) / unit for u, v in zip((ug.within, ug.across_matrix), vz))
-            np.fill_diagonal(gw, np.diag(ug.within))
-            return (replace(g, rms=rms_out, abs_mean=math.ldexp(g.rms * sign_mean() * root, scale // 2),
-                            kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
-                            rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
-                            score_rows=None, along=Along(0.0, covariance / ms), **UNPROJECTED),)
-        return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
-                        uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
-                        along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
-                        atom=None, row_atom=None)   # positive entries: no atom at 0
+            s = _cotangent(op, g)
+            if _row_constant(s):
+                return (_column_defect(sc, g, z, iters, eps, sigma),)
+            ms_g, g_along = of_second(moments.backward(iters, eps, sigma, s), 0.0)
+            abs_mean, kurt = None, 3.0                  # unread (`StepContext.reads`)
+            if sc.reads(op.inputs[0], g):
+                _centred_cotangent(op, g)
+                root, square = moments.backward_roots(iters, eps, sigma, s)
+                abs_mean, kurt = sign_mean() * g.rms * root, 3.0 * square / ms_g ** 2
+            dz = mapped_signal(sc, g, z, moments.backward_correlation(iters, eps, sigma, s), math.sqrt(ms_g),
+                               abs_mean, kurt)
+            # orthogonal to row constants, not derived along the logits themselves
+            return (replace(dz, along=g_along, radial=None, projected=True, oblique=False),)
+        return StepRule(backward, abs_mean=out.mean, kurt=out.fourth / ms ** 2,
+                        uses=mapped_uses(z, moments.forward_correlation(iters, eps, sigma)), rms=math.sqrt(ms),
+                        structured=True, along=along)
 
     def noncancelling(self, op):
         return True                         # positive entries: exp of the logits, then positive normalisations
@@ -442,111 +394,6 @@ class Sinkhorn(Primitive):
                                        ("batch", 2), ("seq", 4), ("seeds", 8), ("gradient_scale", "init")))
 
 
-class ExecutedLaw:
-    """The executed Sinkhorn of an n x n matrix of i.i.d. N(0, sigma^2) logits on a fixed scrambled-Sobol sample
-    (`SINKHORN_QUADRATURE`): the output's moments (``mean``, ``ms``, ``fourth`` per entry, ``second`` = E[B_a B_b]) and
-    its Jacobian J_s[a, b] = dB_a / dZ_b per draw (forward-mode autograd of `torch_ops.sinkhorn`). Expectations are
-    averaged over the cyclic shifts of rows and columns: the map commutes with permutations of either and the logits'
-    law is invariant under them, so the expectations are."""
-
-    def __init__(self, n: int, iters: int, eps: float, sigma: float):
-        from ..gaussian_quadrature import scrambled_normals
-        from ..torch_ops import sinkhorn
-        self.size = n * n
-        self._map = lambda z: sinkhorn(z, iters, eps)
-        normal = scrambled_normals(2 * self.size, SAMPLES, 0) * sigma
-        self._z, self._w = (normal[:, k * self.size:(k + 1) * self.size].reshape(SAMPLES, n, n) for k in (0, 1))
-        index = np.arange(self.size).reshape(n, n)
-        self._shifts = [np.roll(index, (r, c), (0, 1)).reshape(-1) for r in range(n) for c in range(n)]
-        self._out = self._outputs(1.0)
-        self.mean, self.ms, self.fourth = (float(np.mean(self._out ** k)) for k in (1, 2, 4))
-        self.second = self._symmetric(self._out.T @ self._out / SAMPLES)
-        self._jacobian = self._jacobian_at(1.0)
-        self._correlations, self._kernels = {}, {}
-
-    def _symmetric(self, matrix: np.ndarray) -> np.ndarray:
-        """``matrix`` over the entries averaged over the shifts (P M P^T)."""
-        return sum(matrix[np.ix_(p, p)] for p in self._shifts) / len(self._shifts)
-
-    def _logits(self, c: float):
-        """The logits c Z + sqrt(1 - c^2) W, correlated c entrywise with Z."""
-        return c * self._z + math.sqrt(1.0 - c * c) * self._w
-
-    def _outputs(self, c: float) -> np.ndarray:
-        return self._map(self._logits(c)).reshape(SAMPLES, self.size).numpy()
-
-    def _jacobian_at(self, c: float) -> np.ndarray:
-        """J_s[a, b] at the logits correlated c with the sample's."""
-        import torch
-        import torch.autograd.forward_ad as forward
-        z = self._logits(c)
-        shape = (SAMPLES, self.size, *z.shape[1:])
-        tangents = torch.eye(self.size, dtype=z.dtype).reshape(1, *shape[1:]).expand(shape).contiguous()
-        with forward.dual_level():
-            out = self._map(forward.make_dual(z.unsqueeze(1).expand(shape).contiguous(), tangents))
-            tangent = forward.unpack_dual(out).tangent
-        return tangent.reshape(SAMPLES, self.size, self.size).transpose(1, 2).numpy()
-
-    def output_correlation(self, c: float) -> float:
-        """E[B_a(Z) B_a(Z')] / E B_a^2, averaged over the entries, at logits correlated c."""
-        if c not in self._correlations:
-            self._correlations[c] = float(np.mean(self._out * self._outputs(c))) / self.ms
-        return self._correlations[c]
-
-    def backward(self, cotangent: np.ndarray) -> tuple[np.ndarray, float, float]:
-        """For a Gaussian cotangent of covariance ``cotangent`` (per unit mean square) independent of the logits: the
-        logits' gradient's covariance E[J^T S J], E sqrt(v_b) and E v_b^2 averaged over the entries b, v_b = (J^T S
-        J)_bb its variance given the logits."""
-        covariance, root, square = 0.0, 0.0, 0.0
-        for p in self._shifts:          # E[J^T S J] = mean over shifts P of P E[J^T (P^T S P) J] P^T
-            back = np.argsort(p)
-            given = np.einsum("sab,ac,scd->sbd", self._jacobian, cotangent[np.ix_(back, back)], self._jacobian,
-                              optimize=True)
-            variance = np.clip(np.einsum("sbb->sb", given), 0.0, None)
-            covariance = covariance + given.mean(0)[np.ix_(p, p)]
-            root, square = root + float(np.sqrt(variance).mean()), square + float((variance ** 2).mean())
-        k = len(self._shifts)
-        return covariance / k, root / k, square / k
-
-    def transmission(self, cotangent: np.ndarray, c: float) -> float:
-        """sum_b E[(J(Z)^T g)_b (J(Z')^T g')_b] for cotangents of cross covariance ``cotangent`` at logits correlated c:
-        sum_aa' S_aa' Q_aa'(c), Q(c) = E[J(Z) J(Z')^T] averaged over the shifts."""
-        if c not in self._kernels:
-            paired = self._jacobian if c == 1.0 else self._jacobian_at(c)
-            self._kernels[c] = self._symmetric(np.einsum("sab,scb->ac", self._jacobian, paired, optimize=True)
-                                               / SAMPLES)
-        return float(np.sum(cotangent * self._kernels[c]))
-
-
-def _by_value(f, values) -> np.ndarray:
-    """``f`` of each entry of ``values``, evaluated once per distinct value (clipped to [-1, 1])."""
-    values = np.clip(np.asarray(values, dtype=float), -1.0, 1.0)
-    distinct, index = np.unique(values, return_inverse=True)
-    return np.array([f(float(v)) for v in distinct])[index].reshape(values.shape)
-
-
-def _centred(second: np.ndarray, n: int, columns: bool) -> tuple[np.ndarray, int] | None:
-    """P S P, P removing each column's mean over the rows (``columns``: also each row's over the columns) of an n x n
-    matrix ((rows, cols) flattened, on both sides of S), exactly on the floats' binary values: None where it is exactly
-    0, else (P S P 2^-e as floats, e) for the even e putting its largest entry in (1/2, 4): the moments read from it
-    are ratios, its scale read back exactly, so a residual far below the cotangent's neither underflows nor rounds."""
-    s = np.vectorize(Fraction, otypes=[object])(second).reshape(n, n, n, n)
-    for axis in (0, 2, 1, 3) if columns else (0, 2):
-        s = s - s.sum(axis=axis, keepdims=True) / n
-    peak = max(abs(x) for x in s.flat)
-    if not peak:
-        return None
-    e = peak.numerator.bit_length() - peak.denominator.bit_length()        # 2^(e - 1) < peak < 2^(e + 1)
-    e -= e % 2
-    unit = Fraction(2) ** -e
-    return np.array([float(x * unit) for x in s.flat]).reshape(n * n, n * n), e
-
-
-@functools.lru_cache(maxsize=8)
-def executed_law(n: int, iters: int, eps: float, sigma: float) -> ExecutedLaw:
-    return ExecutedLaw(n, iters, eps, sigma)
-
-
 def _conformance_graph() -> Graph:
     """Logits from a learned linear (n x n per position), projected, then used as the weights of a mix of n x n
     learned vectors."""
@@ -557,3 +404,82 @@ def _conformance_graph() -> Graph:
     y = g.mix(b, g.linear(x, (n, n, m), "W_v"), (n, n), "read")
     g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g
+
+
+SMALL_LOGITS = Stated(
+    "small gaussian sinkhorn logits",
+    "First-step Sinkhorn (n = 4, iters >= 20, 0 <= eps <= 1e-6, logit RMS sigma <= 0.05): each position's 16 logits "
+    "i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits Z' = c Z + sqrt(1 - c^2) Y with c their predicted "
+    "correlation; the output's gradient independent of the logits and, where its law is read, Gaussian of zero mean "
+    "given them. Every moment is a certified enclosure (`sinkhorn_moments`: exact sigma^(2k), k <= 5, by cubature, "
+    "a refereed majorant and Gaussian-complement remainder) read at its midpoint.")
+
+
+COPIED_COTANGENT = Stated(
+    "sub-damping Sinkhorn column defect",
+    "a cotangent constant along the Sinkhorn output's rows (copied streams) reaches the logits only through the column "
+    "sums' defect, bounded in exact arithmetic (`sinkhorn_defect`, refereed) and read as a zero first step for an "
+    "optimizer of sub-damping degree >= 1 (`step_constants._sub_damping`); the executed rounding residue (~ the "
+    "dtype's resolution times the cotangent) is not modelled, as nowhere in the first step")
+
+
+def _logit_rms(op, x, sc) -> float:
+    """sigma of logits P474's certificate covers (`SMALL_LOGITS`), else refused."""
+    from .. import sinkhorn_moments as moments
+    from ..along import fixed_size
+    from .base import UnsupportedFirstStepError
+    n = sc.ctx.size(op.attrs["rows"])
+    if n != moments.STREAMS or fixed_size(op.output.dims, sc.ctx) != moments.CELLS:
+        raise UnsupportedFirstStepError(op.kind, op, f"{n} x {n} logits beside {fixed_size(op.output.dims, sc.ctx)} "
+                                        "fixed entries: the certified moments are for one 4 x 4 matrix per position "
+                                        "(the certificate's cubature and constants)")
+    if x.along is None or x.along.mean is None or abs(x.along.mean) > 0.0 or x.along.cov is not None:
+        raise UnsupportedFirstStepError(op.kind, op, "logits whose entries are not derived independent of zero mean")
+    moments.premises(op.attrs["iters"], float(sc.ctx.numeric(op, "eps")), x.rms)
+    return x.rms
+
+
+def _cotangent(op, g):
+    """S: the output gradient's second moments over the 16 entries per unit mean square."""
+    from ..sinkhorn_moments import CELLS
+    from .base import UnsupportedFirstStepError
+    if g.along is None or g.along.mean is None:
+        raise UnsupportedFirstStepError(op.kind, op, "an output gradient whose second moments over the entries are "
+                                        "not derived")
+    return g.along.second(CELLS)
+
+
+def _row_constant(s) -> bool:
+    """Whether the cotangent's second moments over the n x n entries (row-major) depend only on the entries' columns:
+    G_ij = c_j (copied source streams), which the logits see only through the column sums."""
+    import numpy as np
+    from ..sinkhorn_moments import STREAMS
+    cols = np.arange(STREAMS * STREAMS) % STREAMS
+    s = np.asarray(s, dtype=float)
+    return bool(np.all(s == s[np.ix_(cols, cols)]))
+
+
+def _column_defect(sc, g, z, iters: int, eps: float, sigma: float):
+    """The logits' gradient of a row-constant cotangent c: h = sum_j c_j dC_j/dZ, |h|^2 <= n |c|^2 G^2 (G = max_j
+    |dC_j/dZ|), so by Hoelder E h^2 <= n sqrt(E |c|^4 E G^4) <= n^2 sqrt(kurt) rms^2 sqrt(E G^4) whatever c's dependence
+    on Z (`sinkhorn_defect`); read as 0 with that bound (`Stat.below`), its uses fully coherent (the largest sum)."""
+    import numpy as np
+    from ..sinkhorn_defect import gradient_moment
+    from ..sinkhorn_moments import STREAMS
+    from ..step_constants import mapped_signal
+    from ..use_kernels import Uses
+    sc.state(COPIED_COTANGENT)
+    bound = STREAMS * g.kurt ** 0.25 * g.rms * gradient_moment(iters, eps, sigma, 4) ** 0.25
+    signal = mapped_signal(sc, g, z, lambda c: np.ones_like(np.asarray(c, dtype=float)), 1.0, None, 3.0)
+    coherent = Uses(np.ones_like(signal.uses.within), np.ones_like(signal.uses.across_matrix))
+    return replace(signal, rms=0.0, uses=coherent, rho=1.0, rho_across=1.0, along=None, radial=None, projected=True,
+                   oblique=False, below=bound)
+
+
+def _centred_cotangent(op, g) -> None:
+    """Refuses reading the logit gradient's law from a cotangent of nonzero mean (E |J^T g| is then not
+    sqrt(2/pi) E sqrt((J^T S J)_bb))."""
+    from .base import UnsupportedFirstStepError
+    if abs(g.along.mean) > 0.0:
+        raise UnsupportedFirstStepError(op.kind, op, "a read logit gradient law from an output gradient of nonzero "
+                                        "mean")

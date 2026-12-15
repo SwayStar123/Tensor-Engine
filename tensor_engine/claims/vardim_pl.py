@@ -1,6 +1,6 @@
-"""The real-ratio VarDim master theorem for pseudo-Lipschitz moment-free programs and tests (p7c rounds C and D), and
-width-uniform all-order moments with jointly pseudo-Lipschitz moment feedback from the shared ClipMom proof of
-P71 Prop 9. Truncation and law stability give the moment-free limit. No rule computes from these claims; the
+"""The real-ratio VarDim master theorem for pseudo-Lipschitz moment-free programs and tests, and
+width-uniform all-order moments with jointly pseudo-Lipschitz moment feedback from the shared ClipMom
+proof. Truncation and law stability give the moment-free limit. No rule computes from these claims; the
 headline's evaluator is checked against the TP calculator's VarDim limit.
 """
 from .core import Claim, claim_exports
@@ -12,14 +12,14 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.BPLikePlus.VarDimScalars",
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 LEAN_UNIVERSES = ("u",)
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
-         "tests; no engine rule consumes it.")
+         "tests; no engine rule consumes it")
 
 UNIFORM_MOMENTS_FEEDBACK = Claim(
     name="uniform_moments_feedback",
     used_by=("Bounds the executed and frozen feedback programs in executed_frozen_gap and gives uniform_moments_pl "
              "for moment-free programs. No engine rule consumes it directly"),
     statement=(
-        "P71 Proposition 9 on the shipped evaluator, for programs with no initial arrays: if every input sigma_k "
+        "On the shipped evaluator, for programs with no initial arrays: if every input sigma_k "
         "phi_k(mu, u) and every moment map psi_b(mu, u) is jointly pseudo-Lipschitz of degree p with constant L in "
         "(scalar moments, history row) (sup norm on R^(k+k)), with arbitrary matrix reuse and transposes, there are "
         "constants M such that at every width profile with class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical "
@@ -151,10 +151,10 @@ LIPSCHITZ_PROGRAM_MOMENTS = Claim(
 
 CLIPPING_DEFECT = Claim(
     name="clipping_defect_from_predecessor_moments",
-    used_by=("Explicit-coefficient P71 Lemma 8 (bias-free, predecessor tables as hypotheses); "
+    used_by=("Explicit clipping coefficient (bias-free, predecessor tables as hypotheses); "
              "no theorem or engine rule consumes it"),
     statement=(
-        "P71 Lemma 8 / p7c (5.7): for a program with jointly pseudo-Lipschitz inputs and moment maps, the normalised "
+        "For a program with jointly pseudo-Lipschitz inputs and moment maps, the normalised "
         "l2 gap e_k between the execution and the K-clipped execution (every argument clipped, moment reads "
         "included; same seed), K >= 1, satisfies E e_k^2 <= clipErr K^(2(k+1)p) / K^(2 beta) for every integer beta, "
         "where clipErr uses only the empirical-moment bounds Mo j r of vectors j < k and the absolute-moment bounds "
@@ -222,7 +222,7 @@ PROGRAM_ESTIMATES = Claim(
     name="lipschitz_program_estimates",
     used_by=_USED,
     statement=(
-        "p7c (3.8) and (3.17) for the shipped evaluator with moment feedback (P71 Lemma 6), discharging #96's "
+        "Execution stability with moment feedback under the following "
         "deterministic hypotheses: for a program whose inputs are l1-Lipschitz with constant L in the history row "
         "and Lm in the moments, and whose moment maps are jointly l1-Lipschitz with constant Lm, biases <= B, at "
         "class sizes in [nu, R nu], on the operator event at K >= 0 the k-th vector is "
@@ -249,7 +249,7 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
     name="netsor_master_vardim_real_pl",
     used_by=("the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py "
              "LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against "
-             "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it."),
+             "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it"),
     statement=(
         "p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose "
         "nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such "
@@ -374,16 +374,16 @@ VardimReal.PLProgram VardimReal.gegluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.PLProg
 
 EXECUTED_FROZEN_GAP = Claim(
     name="executed_frozen_gap",
-    used_by=("Ingredient of cdc_plus_master_real_ratios (P71 Theorem 1 with moment feedback at real ratios); no engine "
-             "rule consumes it."),
+    used_by=("Ingredient of cdc_plus_master_real_ratios (moment feedback at real ratios); no engine "
+             "rule consumes it"),
     statement=(
-        "P71 Proposition 12 on the shipped evaluator: for a program whose inputs and moment maps are jointly "
+        "On the shipped evaluator: for a program whose inputs and moment maps are jointly "
         "pseudo-Lipschitz of any degree in (moments, history row) (VardimReal.FeedbackPLProgram) and widths "
         "n_c(m)/m -> rho_c > 0, the executed program and the program frozen at the limit scalars alpha "
         "(VardimReal.Spec.freeze, Spec.alpha), run on the same weights, agree asymptotically: for every instruction k "
         "and natural q >= 1 the empirical gap moment (1/n) sum_i |h_i^k - hbar_i^k|^q (VardimReal.gapMoment) tends to "
         "zero, and every scalar mu_b tends to alpha_b, in probability. No rank hypothesis. Proof, in instruction "
-        "order: P71 Lemma 11 (VardimReal.rowGap_sq_le, Cauchy-Schwarz in place of Hoelder) bounds a jointly "
+        "order: VardimReal.rowGap_sq_le (Cauchy-Schwarz) bounds a jointly "
         "pseudo-Lipschitz map's squared empirical gap by the growth budgets of both executions (bounded in "
         "probability by uniform_moments_feedback; the frozen program is again a feedback program, "
         "FeedbackPLProgram.freeze) times the scalar and vector gaps it reads; a matrix moves the L^2 gap by its "

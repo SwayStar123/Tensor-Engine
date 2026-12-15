@@ -18,8 +18,8 @@ from tensor_engine.rules_data import _crossovers
 from tensor_engine.parameterization import DerivationError, require_branch
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import pool as pool_module
-from tensor_engine.primitives.base import (AT_LEAST, UNIT, Premise, declared_base, floor_bound, lower_premises,
-                                          premised_base)
+from tensor_engine.primitives.base import (AT_LEAST, UNIT, Premise, declared_base,
+                                          floor_bound, lower_premises, premised_base)
 from tensor_engine.primitives.pool import LOGIT_SHARE, pool, tail_mean
 from tensor_engine.validate import ShippedModel, pool_output_floor
 from tests.test_norm_eps_dominance import Replayed, _base_sizes

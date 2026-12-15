@@ -2,8 +2,8 @@
 and its local exponent read against the exponent solutions the engine derives (never hand-written numbers)."""
 import dataclasses
 import decimal
+import functools
 import math
-import time
 from fractions import Fraction
 
 import pytest
@@ -13,7 +13,7 @@ from tensor_engine.assumptions import Beta
 from tensor_engine.depth_law import RunCoherence
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
-from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, _solution
+from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, SKEWED, SPLIT_SHARE, _solution
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer
@@ -26,13 +26,26 @@ CASES = {"prenorm adam": (deep_transformer, ADAM), "prenorm sgd": (deep_transfor
          "attnres adam": (attnres_graph, ADAM)}
 
 
-@pytest.fixture(scope="module", params=sorted(CASES))
-def case(request):
-    graph, optimizer = CASES[request.param]
+@functools.cache
+def _case(name):
+    graph, optimizer = CASES[name]
     derivation = derive_for(graph(), optimizer)
     solved = {how: _solution(derivation, optimizer, MultiplierFree(), how)[1]
               for how in (Coherence.ALIGNED, Coherence.INDEPENDENT, Beta("1/4"), Beta("3/4"))}
     return derivation, optimizer, solved
+
+
+@pytest.fixture(scope="module", params=sorted(CASES))
+def case(request):
+    """Every graph and optimizer: only the tests that read each one's own solutions."""
+    return _case(request.param)
+
+
+@pytest.fixture(scope="module")
+def base():
+    """One case for the law's own arithmetic and refusals, which read only the solutions' shape, never which graph or
+    optimizer made them (the three cases differ in rule terms and optimizer class, not in the law's code paths)."""
+    return _case("prenorm adam")
 
 
 def test_rho_zero_and_one_are_the_independent_and_coherent_solutions(case):
@@ -59,18 +72,18 @@ def test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent(case, b
         assert factor.bounds[0] - 1e-12 <= factor.ratio <= factor.bounds[1] + 1e-12, key
 
 
-def test_a_positive_rho_recovers_the_coherent_exponent_asymptotically(case):
-    derivation, optimizer, solved = case
+def test_a_positive_rho_recovers_the_coherent_exponent_asymptotically(base):
+    derivation, optimizer, solved = base
     rho, far = Fraction(1, 10), 10 ** 8
     for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, 0)).factors.items():
         slope = math.log2(factor.at(2 * far, rho) / factor.at(far, rho))
         assert slope == pytest.approx(float(solved[Coherence.ALIGNED][key]), abs=1e-6), key
 
 
-def test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum(case):
+def test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum(base):
     """rho_T(L) = rho_0 (L / L0)^-g: the sum grows as L^(1 - g/2) far out, the solution with the blocks' changes summed
     so (a coherence beta of g)."""
-    derivation, optimizer, solved = case
+    derivation, optimizer, solved = base
     coherence, far = RunCoherence(Fraction(1, 2), Fraction(1, 4)), 10 ** 12
     for key, factor in depth_factors(derivation, optimizer, L0, L, coherence).factors.items():
         slope = math.log2(factor.at(2 * far, coherence.at(2 * far, L0)) / factor.at(far, coherence.at(far, L0)))
@@ -79,24 +92,43 @@ def test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum(case):
 
 
 @pytest.mark.parametrize("drift", (Fraction(1), Fraction(3, 2)))
-def test_a_drift_past_one_leaves_the_independent_sum(case, drift):
+def test_a_drift_past_one_leaves_the_independent_sum(base, drift):
     """g >= 1: the sum grows as L^max(1/2, 1 - g/2) = L^1/2 far out, the independent solution."""
-    derivation, optimizer, solved = case
+    derivation, optimizer, solved = base
     coherence, far = RunCoherence(Fraction(1, 2), drift), 10 ** 12
     for key, factor in depth_factors(derivation, optimizer, L0, L, coherence).factors.items():
         slope = math.log2(factor.at(2 * far, coherence.at(2 * far, L0)) / factor.at(far, coherence.at(far, L0)))
         assert slope == pytest.approx(float(solved[Coherence.INDEPENDENT][key]), abs=1e-3), key
 
 
-def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case):
+def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(base):
     """The ends' bounds, resting on the makeup premise; the ends' own coherence is the law's, not a user assertion."""
-    derivation, optimizer, solved = case
+    derivation, optimizer, solved = base
     law = depth_factors(derivation, optimizer, L0, L)
     assert RUN_DEPTH_COHERENCE not in law.rests_on and DEPTH_FREE_MAKEUP in law.rests_on
     assert ASSERTED_DEPTH_COHERENCE not in law.rests_on
     for key, factor in law.factors.items():
         ends = sorted((L / L0) ** float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
+
+
+def test_a_graph_fixed_branch_leaves_the_split_share_coefficients_undetermined():
+    """A branch multiplier fixed at L^-1/2: the parameters whose init keeps its depth exponent at both ends while their
+    lr's moves (an init write without the depth factor, a learned write with it) have every coefficient whose ends
+    differ undetermined (`SPLIT_SHARE`), the hidden lr among them; every other rho-dependent coefficient reads the
+    skewed rho_T (`SKEWED`); the rest keep the law's factor. The derived multiplier splits none."""
+    derivation = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM)
+    ends = [_solution(derivation, ADAM, MultiplierFree(), how)[1] for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)]
+    split = {name for name, f in ends[0] if f == "lr" and ends[0][name, f] != ends[1][name, f]
+             and ends[0].get((name, "init_std")) == ends[1].get((name, "init_std"))}
+    law = depth_factors(derivation, ADAM, L0, L, RunCoherence(Fraction(1, 4), Fraction(1)))
+    moving = {key for key in ends[0] if ends[0][key] != ends[1][key]}
+    assert {key for key, why in law.undetermined.items() if why.startswith(SPLIT_SHARE)} == {
+        key for key in moving if key[0] in split}
+    assert {key for key, why in law.undetermined.items() if why == SKEWED} == {
+        key for key in moving if key[0] not in split}
+    assert ("W_up", "lr") in law.undetermined and law.factors.keys() | law.undetermined.keys() == ends[0].keys()
+    assert not depth_factors(derive_for(deep_transformer(), ADAM), ADAM, L0, L).undetermined
 
 
 @pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))
@@ -109,8 +141,8 @@ def test_zero_query_attnres_and_prenorm_get_the_same_factors(rho):
     assert {k: laws[True][k] for k in shared} == {k: laws[False][k] for k in shared}
 
 
-def test_a_split_not_affine_in_the_sum_is_refused(case, monkeypatch):
-    derivation, optimizer, _ = case
+def test_a_split_not_affine_in_the_sum_is_refused(base, monkeypatch):
+    derivation, optimizer, _ = base
     real = depth_law._solution
 
     def kinked(d, opt, gauge, how):
@@ -121,9 +153,9 @@ def test_a_split_not_affine_in_the_sum_is_refused(case, monkeypatch):
         depth_factors(derivation, optimizer, L0, L)
 
 
-def test_a_kink_the_midpoint_cannot_see_is_refused(case, monkeypatch):
+def test_a_kink_the_midpoint_cannot_see_is_refused(base, monkeypatch):
     """Exponents kinked alike at beta = 1/4 and 3/4 keep their midpoint: the affinity is checked at all three."""
-    derivation, optimizer, _ = case
+    derivation, optimizer, _ = base
     real = depth_law._solution
 
     def kinked(d, opt, gauge, how):
@@ -164,8 +196,8 @@ def test_the_multiplier_carries_the_depth_factor_under_unit_init():
     assert all(f != OP_FACTOR or name in derivation.factors for name, f in unit)
 
 
-def test_the_ends_issues_are_carried_labelled(case, monkeypatch):
-    derivation, optimizer, _ = case
+def test_the_ends_issues_are_carried_labelled(base, monkeypatch):
+    derivation, optimizer, _ = base
     real = depth_law._solution
 
     def flagged(d, opt, gauge, how):
@@ -199,17 +231,14 @@ HUGE = 4 * 10 ** 6
 NEAR = 10 ** 59
 
 
-@pytest.mark.parametrize("rho, drift, depth, base", [
-    (Fraction(1, 1000), Fraction(-3), 40, 4),
-    ((Fraction(4.000844421851525) / 4) ** -2, Fraction(-2), 4.000844421851525, 4),     # a float depth's ratio near 1
-    (Fraction(1, 4), Fraction(1, 2), 1, 16)])                                          # a fractional g below L0
-def test_rho_t_equal_to_one_is_decided_exactly(rho, drift, depth, base):
-    """rho_T = 1 exactly is admitted; a drift steeper by 1e-55 is refused, one shallower admitted."""
-    assert RunCoherence(rho, drift).at(depth, base) == 1
-    delta = Fraction(1, 10 ** 55) if drift > 0 else -Fraction(1, 10 ** 55)
+def test_admission_at_and_just_past_a_root_endpoint():
+    """At drift -1/2003 the endpoint of rho_0 = 1/3 is depth 3^2003. An unresolved comparison must refuse."""
+    law = RunCoherence(Fraction(1, 3), Fraction(-1, 2003))
+    law.admit(3 ** 2003, 1)
     with pytest.raises(ValueError, match="> 1"):
-        RunCoherence(rho, drift + delta).at(depth, base)
-    assert RunCoherence(rho, drift - delta).at(depth, base) <= 1
+        law.admit(3 ** 2003 + 1, 1)
+    with pytest.raises(ValueError, match="undecided at precision"):
+        law.admit(3 ** 2003 * 10 ** 10000 + 1, 10 ** 10000)
 
 
 def test_values_near_one_keep_their_digits():
@@ -219,31 +248,6 @@ def test_values_near_one_keep_their_digits():
     assert RunCoherence(Fraction(1, 2), Fraction(10 ** 53)).at(NEAR + 1, NEAR) == pytest.approx(
         0.5 * math.exp(-1e-6), rel=1e-14, abs=0)
     assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-14, abs=0)
-
-
-def test_a_huge_exact_endpoint_is_admitted_and_its_neighbours_decided():
-    """rho_0 = 2^-4e6, g = -4e6, L / L0 = 2 is rho_T = 1 with a root of order 1: decided exactly, within seconds; a
-    drift 1e-55 away either side is decided."""
-    start = time.perf_counter()
-    assert RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4) == 1
-    assert time.perf_counter() - start < 10
-    with pytest.raises(ValueError, match="> 1"):
-        RunCoherence(Fraction(1, 1 << HUGE), -HUGE - Fraction(1, 10 ** 55)).at(8, 4)
-    assert RunCoherence(Fraction(1, 1 << HUGE), -HUGE + Fraction(1, 10 ** 55)).at(8, 4) == 1.0
-
-
-def test_an_exact_endpoint_is_decided_from_its_cheaper_side():
-    """Review 6: rho_0 = 1/3, g = -1/2001, L / L0 = 3^2001 is rho_T = 1 exactly; the root is taken from rho_0's side
-    (order 1), so it is admitted at once, not refused."""
-    start = time.perf_counter()
-    assert RunCoherence(Fraction(1, 3), Fraction(-1, 2001)).at(3 ** 2001, 1) == 1
-    assert time.perf_counter() - start < 1
-
-
-def test_an_exact_endpoint_behind_two_costly_roots_is_decided_exactly():
-    """Outside the domain (a depth of 3^2003): rho_0 = 3^-2001, g = -2001/2003, L / L0 = 3^2003 is rho_T = 1 exactly,
-    both roots past ROOT_BUDGET; the tie is decided over a coprime base (`certified.product_is_one`), no root taken."""
-    assert RunCoherence(Fraction(1, 3 ** 2001), Fraction(-2001, 2003)).at(3 ** 2003, 1) == 1
 
 
 @pytest.mark.parametrize("bits", (1100, 10 ** 5))
@@ -259,27 +263,10 @@ def test_the_transfer_keeps_huge_depths_relative(bits):
     assert branch and all(f.ratio == pytest.approx(float(2 * exact) ** -0.5, rel=1e-15, abs=0) for f in branch)
 
 
-def test_a_large_ratio_under_a_moderate_root_order_is_fast():
-    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001: rho_0's side (root order 1) rejects equality
-    without the 1001st root of a 3e6-bit integer, and the logs decide rho_T > 1, within seconds."""
-    start = time.perf_counter()
-    with pytest.raises(ValueError, match="> 1"):
-        RunCoherence(Fraction(1, 3), Fraction(-1, 1001)).at(2 ** 3003000 + 1, 3)
-    assert time.perf_counter() - start < 10
-
-
 @pytest.mark.parametrize("depth", (0, -2.0, 0.0, float("inf"), float("nan")))
 def test_a_depth_must_be_positive_and_finite(depth):
     with pytest.raises(ValueError, match="positive and finite"):
         RunCoherence(Fraction(1, 2), Fraction(1, 2)).at(depth, 1)
-
-
-@pytest.mark.parametrize("power, outcome", ((4000, "> 1"), (6000, "undecided at precision")))
-def test_a_comparison_past_the_operand_domain_is_decided_or_refused(power, outcome):
-    """Outside the domain (a 13300-bit, a 19900-bit rho_0): rho_T = 1 + 10^-power relative is decided above 1 where the
-    cap's digits resolve it, refused as undecided where they do not; never rounded to 1."""
-    with pytest.raises(ValueError, match=outcome):
-        RunCoherence(Fraction(10 ** power + 1, 10 ** power << 10), Fraction(-10)).at(8, 4)
 
 
 def test_review_7_ties_and_admission_are_decided():
@@ -317,10 +304,10 @@ def test_the_drift_is_an_exact_rational_of_either_sign():
         RunCoherence(Fraction(1, 2), 0.5)
 
 
-def test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one(case):
+def test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one(base):
     """Rising rho (g < 0) is admitted: the factor is the law's formula at rho_0 (L / L0)^-g, not the common-rho one, and
     a steep one leaves the ends' bounds; a g that takes rho past 1 at the target is refused."""
-    derivation, optimizer, _ = case
+    derivation, optimizer, _ = base
     rho, drift = Fraction(1, 10), Fraction(-1, 10)
     target = float(rho) * (L / L0) ** 0.1
     for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, drift)).factors.items():

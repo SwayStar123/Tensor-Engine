@@ -4,7 +4,9 @@ import operator
 import weakref
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 from functools import partial
+from threading import Lock
 from types import MethodType, SimpleNamespace
 
 import pytest
@@ -17,6 +19,7 @@ from tests import bands
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.setup_runtime import FactorHook
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
@@ -30,15 +33,21 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
                                     _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
-                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
+                                    executed_extents, expected_quantities, fired, measured, module_conformance, off,
+                                    powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
+
 
 
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
-# Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
+# The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
+# 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
+# passed): 0.2 is the least allowance the damped row's margin is powered at, below the fault's 0.35 - its margin
+DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
+# Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
@@ -123,7 +132,6 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
-@pytest.mark.slow
 def test_user_module_conformance_small_frontend_model(mlp_case):
     traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
@@ -132,7 +140,6 @@ def test_user_module_conformance_small_frontend_model(mlp_case):
     assert off(checks["width"], MODULE_SIZES) == []
 
 
-@pytest.mark.slow
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa(gpt_case):
     build, traced, derivation, rules = gpt_case
     result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
@@ -492,6 +499,719 @@ def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
     assert True in modes and False in modes
 
 
+class NormedMLP(BiaslessMLP):
+    """A BatchNorm between the layers: running statistics a step moves, which a carrier loads as buffers."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.norm = nn.BatchNorm1d(width)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.norm(self.up(x))))
+
+
+class ShiftedMLP(BiaslessMLP):
+    """A plain tensor attribute the forward adds: torch.export stores it on the traced model as a constant buffer."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.shift = torch.tensor(0.5)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x))) + self.shift
+
+
+def _carrier(build, example=EXAMPLE, layouts=(("x", "BF"),), width=16, **options):
+    """A `validate._Carrier` over ``build`` traced at ``width`` and twice it, with what `_fresh` sets a seed up from."""
+    from tensor_engine import validate
+    traced = trace(build, example, (width, 2 * width), dict(layouts), **options)
+    d = derive_for(traced.graph, ADAM)
+    base = build(width)
+    layout = _node_layout(canonical_graph(base, example(base), use_export=traced.use_export)[0], traced.stack_outside)
+    return SimpleNamespace(carrier=validate._Carrier(traced, layout[1]), build=build, example=example,
+                           setup=(d, parameterize(d, ADAM)), width=2 * width)
+
+
+def _fresh(case, seed) -> tuple:
+    """Seed ``seed``'s build at the case's larger width and its inputs, set up as `_module_measured` sets it up."""
+    from tensor_engine import validate
+    torch.manual_seed(seed)
+    return validate._initialised(case.build(case.width), case.example, case.carrier.traced, *case.setup,
+                                 {"width": case.width}, "cpu", "gaussian")
+
+
+def _carried(case, seed, edit=lambda model, inputs: inputs) -> tuple:
+    """(the fresh build, the build measured, its eval graph, the inputs) of seed ``seed`` through the case's carrier,
+    the build and its inputs first given to ``edit``."""
+    fresh, inputs = _fresh(case, seed)
+    inputs = edit(fresh, inputs)
+    return (fresh, *case.carrier.graphs(fresh, inputs, f"seed {seed}")[:2], inputs)
+
+
+def _run(graph, traced, inputs) -> list:
+    """Every node's value and gradient and every parameter's gradient under a fixed cotangent on the output."""
+    recorder = _ModuleRecorder(graph, traced)
+    recorder.run(*inputs)
+    (out,) = [recorder.values[node] for node in recorder.returned]
+    (out * torch.linspace(-1, 1, out.numel()).reshape(out.shape)).sum().backward()
+    return [*((name, x.detach(), x.grad) for name, x in recorder.values.items()),
+            *((name, p.grad) for name, p in graph.named_parameters())]
+
+
+def _as_fresh(case, seed, graph, inputs, edit=lambda model, inputs: inputs) -> bool:
+    """Whether ``graph`` on ``inputs`` runs to the bit as seed ``seed``'s fresh build's own trace (``edit`` given),
+    through a fresh carrier (`validate._Carrier.graphs`), on equal inputs."""
+    from tensor_engine import validate
+    alone, own_inputs = _fresh(case, seed)
+    own_inputs = edit(alone, own_inputs)
+    own_graph = validate._Carrier(case.carrier.traced, case.carrier.base_structure).graphs(alone, own_inputs, "")[1]
+    if not all(torch.equal(x, y) for x, y in zip(inputs, own_inputs)):
+        return False
+    case.carrier.traced.hold_modes(alone.eval())
+    found = _run(graph, case.carrier.traced, inputs)
+    expected = _run(own_graph, case.carrier.traced, own_inputs)
+    return [entry[0] for entry in found] == [entry[0] for entry in expected] and all(
+        (x is None and y is None) or torch.equal(x, y) for a, b in zip(found, expected) for x, y in zip(a[1:], b[1:]))
+
+
+@pytest.mark.parametrize("build, use_export", [(NormedMLP, False), (ShiftedMLP, True)], ids=["batch_norm", "export"])
+def test_a_carried_seed_runs_as_its_fresh_trace(build, use_export):
+    """`validate._Carrier`: a later seed runs on the first seed's build and graphs with its own parameters and buffers
+    loaded over a step and a training pass (moved weights and running statistics, gradients left), as its fresh build's
+    own trace to the bit; under torch.export the carrier also holds the constant buffer its trace stored."""
+    case = _carrier(build, use_export=use_export)
+    for seed in (0, 1):
+        fresh, model, graph, inputs = _carried(case, seed)
+        assert (model is fresh) == (seed == 0)
+        assert _as_fresh(case, seed, graph, inputs)
+        torch.optim.SGD(model.parameters(), lr=0.1).step()
+        model.train()(*inputs)
+        case.carrier.traced.hold_modes(model.eval())     # as a measured seed leaves it
+
+
+class GainedMLP(BiaslessMLP):
+    """A forward reading a Python gain (FX bakes it into the trace as a literal) and a normalisation between the
+    layers (a called module: its settings and running statistics are read when the graph runs)."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.norm, self.gain = nn.BatchNorm1d(width), 1.0
+
+    def forward(self, x):
+        return self.down(torch.relu(self.norm(self.up(x)))) * self.gain
+
+
+def _gain(model, inputs):
+    model.gain = 2.0
+    return inputs
+
+
+def _statistics(model, inputs):
+    model.norm.running_var.fill_(2.0)
+    return inputs
+
+
+EDITS = {"literal": _gain, "buffer": _statistics,
+         "module setting": lambda model, inputs: setattr(model.norm, "eps", 1e-3) or inputs,
+         "none": lambda model, inputs: inputs}
+
+
+@pytest.mark.parametrize("edit", [*EDITS, "carrier"])
+def test_a_seed_is_carried_only_where_its_traces_and_what_they_read_are_the_carriers(edit):
+    """Planted: seed 1 edited after seed 0 set the carrier up (a literal its trace bakes in, a buffer or a setting of a
+    module its graph calls), or the carrier's module setting changed since its trace, traces and runs its own graphs;
+    clean: an unedited seed is carried. Either way each seed runs as its fresh trace to the bit."""
+    case = _carrier(GainedMLP)
+    _carried(case, 0)
+    if edit == "carrier":
+        case.carrier.held.model.norm.eps = 1e-3
+    fresh, model, graph, inputs = _carried(case, 1, EDITS.get(edit, EDITS["none"]))
+    assert (model is fresh) == (edit != "none")
+    assert _as_fresh(case, 1, graph, inputs, EDITS.get(edit, EDITS["none"]))
+    if edit == "literal":       # the edited build carries the next edited seed; an unedited one traces its own
+        assert [fresh is not model for fresh, model, *_ in (_carried(case, 2, _gain), _carried(case, 3),
+                                                            _carried(case, 4))] == [True, False, True]
+
+
+def test_a_carrier_whose_rewrites_draw_is_not_held_and_draws_as_two_fresh_traces():
+    """Planted: rewriting the training graph runs its dropout, drawing random numbers (no carrier is held); each seed
+    leaves the generators as its two fresh canonical traces do."""
+    case = _carrier(TrainingDropout)
+    for seed in (0, 1):
+        fresh, inputs = _fresh(case, seed)
+        alone = deepcopy(fresh)
+        before = torch.get_rng_state()
+        model = case.carrier.graphs(fresh, inputs, f"seed {seed}")[0]
+        after = torch.get_rng_state()
+        torch.set_rng_state(before)
+        for mode in (False, True):
+            case.carrier.traced.hold_modes(alone.train(mode))
+            canonical_graph(alone, inputs)
+        assert model is fresh and case.carrier.held is None and torch.equal(after, torch.get_rng_state())
+
+
+class ParameterLiteral(nn.Module):
+    """A forward reaching its weight's entries as a Python number: FX bakes each build's own into its trace."""
+
+    def __init__(self, read):
+        super().__init__()
+        self.lin, self.read = nn.Linear(16, 16, bias=False), read
+
+    def forward(self, x):
+        return self.read(self.lin(x), list(self.parameters())[0])
+
+
+LITERALS = {"float": lambda h, w: h * float(w.abs().sum()), "item": lambda h, w: h * w.abs().sum().item(),
+            "argmax slice": lambda h, w: h[..., :int(w.abs().argmax()) % 16 + 1],
+            "signed zero": lambda h, w: (h.abs() + 1) / float(w.detach().sum() * 0)}     # -0.0 at seed 0, 0.0 at 1
+
+
+class Stateful(nn.Module):
+    """Attributes `_deep_copy` refuses (a non-leaf tensor, a lock), the first read by the forward."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin, self.t, self.lock = nn.Linear(16, 16, bias=False), torch.ones(16, requires_grad=True) * 2, Lock()
+
+    def forward(self, x):
+        return self.lin(x) * self.t.detach().sum()
+
+
+@pytest.mark.parametrize("name", [*LITERALS, "stateful"])
+def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
+    """Planted: a forward whose trace holds a value its weight computes (`LITERALS`) traces each seed's own; clean: a
+    build holding uncopyable state is carried. Each seed runs as its fresh trace."""
+    build = (lambda: ParameterLiteral(LITERALS[name])) if name in LITERALS else Stateful
+    carrier = _stub(build, (torch.randn(3, 16),))
+    for seed in (0, 1):
+        torch.manual_seed(seed)
+        fresh, inputs = build(), (torch.randn(3, 16),)
+        model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+        torch.manual_seed(seed)
+        assert torch.equal(graph(*inputs), canonical_graph(build().eval(), inputs)[0](*inputs))
+    assert (model is fresh) == (name in LITERALS)
+
+
+class Direct(nn.Module):
+    """Two maps, the first with a setup hook, a weight fetched directly (`F.linear`), a gain read in training mode only
+    and an unused parameter."""
+
+    def __init__(self):
+        super().__init__()
+        self.a, self.b = nn.Linear(16, 16, bias=False), nn.Linear(16, 16, bias=False)
+        self.w, self.unused, self.boost = nn.Parameter(torch.randn(16, 16)), nn.Parameter(torch.zeros(4)), 1.0
+        self.a.register_forward_hook(FactorHook(1.0))
+
+    def forward(self, x):
+        h = F.linear(self.b(self.a(x)), self.w)
+        return h * (self.boost if self.training else 1.0)
+
+
+def _tie(model):
+    model.b.weight = model.a.weight
+
+
+def _restride(model):
+    model.w = nn.Parameter(model.w.detach().t().contiguous().t())
+
+
+def _hook(model):
+    next(iter(model.a._forward_hooks.values())).value = 2.0
+
+
+DIRECT_EDITS = {"tie": _tie, "requires_grad": lambda model: model.w.requires_grad_(False), "stride": _restride,
+                "training trace": lambda model: setattr(model, "boost", 2.0), "setup hook": _hook,
+                "none": lambda model: None}
+
+
+@pytest.mark.parametrize("edit", [*DIRECT_EDITS, "carrier layout"])
+def test_a_build_shared_laid_out_set_up_or_trained_otherwise_is_not_carried(edit):
+    """Planted: seed 1 edited after seed 0 set the carrier up (two modules' weights tied, a directly fetched weight's
+    grad flag or strides, a literal of the training trace, a setup hook's factor on a called module), or the carrier's
+    unused parameter reshaped since, traces and runs its own graphs; clean: an unedited seed is carried. Either way
+    each seed's graphs run as its fresh traces."""
+    carrier = _stub(Direct, (torch.randn(3, 16),))
+    for seed in (0, 1):
+        torch.manual_seed(seed)
+        fresh, alone, inputs = Direct(), Direct(), (torch.randn(3, 16),)
+        alone.load_state_dict(fresh.state_dict())
+        if seed == 1:
+            for build in (fresh, alone):
+                DIRECT_EDITS.get(edit, DIRECT_EDITS["none"])(build)
+            if edit == "carrier layout":
+                carrier.held.model.unused = nn.Parameter(torch.zeros(5))
+        model, *graphs = carrier.graphs(fresh, inputs, f"seed {seed}")
+        for graph, training in zip(graphs, (False, True)):
+            alone.train(training)
+            assert torch.equal(graph(*inputs), canonical_graph(alone, inputs)[0](*inputs))
+    assert (model is fresh) == (edit != "none")
+
+
+def test_a_non_tensor_input_holds_no_carrier():
+    """Planted: inputs without a signature (`frontend.input_signature`: a number, which a trace may bake in) hold no
+    carrier; each seed traces its own."""
+    carrier = _stub(Scaled, (torch.randn(3, 16), 2.0))
+    for seed in (0, 1):
+        fresh = Scaled()
+        assert carrier.graphs(fresh, (torch.randn(3, 16), 2.0), f"seed {seed}")[0] is fresh
+        assert carrier.held is None
+
+
+class Scaled(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x, scale):
+        return self.lin(x) * scale
+
+
+class _Relu(nn.Module):
+    def forward(self, x):
+        return torch.relu(x)
+
+
+class Placed(nn.Module):
+    """A stack's one block, its output's activation made by a parameterless module inside the block or outside it: the
+    same operations, at another layout position."""
+
+    def __init__(self, inner):
+        super().__init__()
+        self.inp, self.layers, self.act, self.inner = nn.Linear(16, 16, bias=False), nn.ModuleList(
+            [nn.Linear(16, 16, bias=False)]), _Relu(), inner
+        self.layers[0].act = _Relu()
+
+    def forward(self, x):
+        h = self.layers[0](self.inp(x))
+        return (self.layers[0].act if self.inner else self.act)(h)
+
+
+def _stub(build, inputs, stacks=None):
+    """A `validate._Carrier` over ``build()``'s layout without a trace (the stacks' members all inside)."""
+    from tensor_engine import validate
+    outside = {prefix: frozenset() for prefix in stacks or ()}
+    return validate._Carrier(SimpleNamespace(use_export=False, stack_outside=outside, hold_modes=lambda model: None),
+                             _node_layout(canonical_graph(build(), inputs)[0], outside)[1])
+
+
+class Selected(nn.Module):
+    """A map's rows selected by its input's sign, then normalised over them: an extent the input's values set."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        h = self.lin(x)[x[:, 0] > 0]
+        return h * torch.rsqrt((h ** 2).mean(dim=0, keepdim=True) + 1e-5)
+
+
+def test_a_seed_whose_extents_its_input_values_set_differently_is_not_carried():
+    """The norm's shape is the selected row count (`frontend._canonical_norms`). Planted: a seed selecting another
+    count traces its own; clean: one selecting the carrier's count is carried. Each runs as its fresh trace."""
+    carrier = _stub(Selected, (torch.ones(4, 16),))
+    for seed, rows in ((0, 2), (1, 3), (2, 3)):
+        torch.manual_seed(seed)
+        fresh, inputs = Selected(), (torch.randn(4, 16),)
+        inputs[0][:, 0] = torch.tensor([1.0] * rows + [-1.0] * (4 - rows))
+        model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+        torch.manual_seed(seed)
+        assert torch.equal(graph(*inputs), canonical_graph(Selected().eval(), inputs)[0](*inputs))
+        assert (model is fresh) == (seed < 2)
+
+
+class Viewed(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        return self.lin(x)
+
+
+class Writing(nn.Module):
+    """A forward writing into its input before reading it (`frontend.trace` refuses it; a carrier may still run it)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        x.add_(1.0)
+        return self.lin(x)
+
+
+def test_a_forward_writing_its_input_leaves_the_given_inputs_as_they_were():
+    """A trace, record or rewrite runs on its own copy of the inputs (`frontend.owned_inputs`): fresh and carried seeds
+    leave them as given, and the carried graph runs as a fresh carrier's."""
+    from tensor_engine import validate
+    carrier = _stub(Writing, (torch.randn(3, 16),))
+    for seed in (0, 1):
+        torch.manual_seed(seed)
+        fresh, given = Writing(), (torch.randn(3, 16),)
+        kept = given[0].clone()
+        model, graph, _ = carrier.graphs(fresh, given, f"seed {seed}")
+        assert (model is fresh) == (seed == 0) and torch.equal(given[0], kept)
+        torch.manual_seed(seed)
+        alone = validate._Carrier(carrier.traced, carrier.base_structure).graphs(Writing(), (kept.clone(),), "")[1]
+        assert torch.equal(graph(kept.clone()), alone(kept.clone()))
+
+
+def test_a_record_form_tells_storages_apart_by_their_first_appearance():
+    """`frontend.record_form` numbers storages as they first appear: planted, a pair of two storages each read again
+    differs from a pair of one read twice; clean, renaming the storages leaves the form as it was."""
+    from tensor_engine.frontend import record_form
+    graph = torch.fx.Graph()
+    for name in ("a", "b", "c"):
+        graph.placeholder(name)
+    graph.output(None)
+    gm = torch.fx.GraphModule(nn.Module(), graph)
+    one, two, three = torch.zeros(2), torch.zeros(2), torch.zeros(2)
+    forms = [record_form(gm, {"a": (a, b), "b": a, "c": b}) for a, b in ((one, two), (one, one), (three, two))]
+    assert forms[0] != forms[1] and forms[0] == forms[2]
+
+
+class Convolved(nn.Module):
+    """A convolution's module weight convolved functionally at a stride: refolded into the module where its stride is
+    the module's."""
+
+    def __init__(self):
+        super().__init__()
+        self.conv = nn.Conv1d(4, 4, 3, bias=False)
+
+    def forward(self, x):
+        return F.conv1d(x, self.conv.weight, None, 2)
+
+
+def test_a_seed_whose_consulted_module_differs_is_not_carried():
+    """`frontend._refold_convolutions` reads the convolution module a functional call's weight belongs to, which the
+    graph does not call (`frontend.CONSULTED`). Planted: a seed whose module's stride makes the call its own is traced
+    afresh (and refolded: another layout); clean: an unedited seed is carried."""
+    carrier = _stub(Convolved, (torch.randn(2, 4, 9),))
+    for seed, stride in ((0, (1,)), (1, (1,)), (2, (2,))):
+        torch.manual_seed(seed)
+        fresh, inputs = Convolved(), (torch.randn(2, 4, 9),)
+        fresh.conv.stride = stride
+        if seed < 2:
+            assert (carrier.graphs(fresh, inputs, f"seed {seed}")[0] is fresh) == (seed == 0)
+        else:
+            with pytest.raises(UnsupportedMeasurementError, match="do not correspond"):
+                carrier.graphs(fresh, inputs, f"seed {seed}")
+
+
+class Sized(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x, size):
+        return self.lin(x) * size.numel()
+
+
+def test_a_size_input_reaches_the_forward_as_a_size():
+    """`frontend.owned_inputs` copies tensors only: a ``torch.Size`` input stays one through the trace and records (no
+    carrier is held: it has no input signature), and the graph runs as the forward."""
+    inputs = (torch.randn(3, 16), torch.Size([2, 4]))
+    carrier = _stub(Sized, inputs)
+    fresh = Sized()
+    model, graph, _ = carrier.graphs(fresh, inputs, "seed 0")
+    assert model is fresh and carrier.held is None and torch.equal(graph(*inputs), fresh(*inputs))
+
+
+def test_owned_inputs_keep_the_module_s_tensors_and_copy_the_others_alike():
+    """`frontend.owned_inputs`: the module's own parameter stays itself; another parameter is copied as a parameter
+    with its grad flag (under no_grad too), and two views of one storage stay views of one copy."""
+    from tensor_engine.frontend import owned_inputs
+    module, other, base = nn.Linear(2, 2), nn.Parameter(torch.ones(2)), torch.arange(4.0)
+    with torch.no_grad():
+        own, copied, first, second = owned_inputs((module.weight, other, base[:2], base[1:]), module)
+    assert own is module.weight and type(copied) is nn.Parameter and copied.requires_grad
+    assert copied.data_ptr() != other.data_ptr() and torch.equal(copied, other)
+    first.add_(1.0)
+    assert second[0] == 2.0 and torch.equal(base, torch.arange(4.0))
+
+
+class Clamped(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.table = nn.Embedding(4, 2)
+
+    def forward(self, ids):
+        return self.table(ids.clamp_(max=1))
+
+
+def test_a_float64_record_leaves_an_integer_input_it_writes_as_given():
+    """`frontend._exact_record` runs on owned inputs (copied before its float64 mode, in their own dtype)."""
+    from tensor_engine.frontend import _exact_record
+    ids = torch.tensor([0, 3])
+    gm = torch.fx.symbolic_trace(Clamped())
+    values = _exact_record(gm, (ids,))
+    assert ids.tolist() == [0, 3] and values["clamp_"].tolist() == [0, 1]
+
+
+def _forms_of_a_dropped_model():
+    """(a weak reference to a model, the `trace_form` of a graph whose call takes the model, with the model and graph
+    dropped, and two of the same graph built on a live model)."""
+    import gc
+
+    model = Viewed()
+    dropped, held = weakref.ref(model), _call_form(model)
+    del model
+    gc.collect()
+    live = Viewed()
+    return dropped, held, (_call_form(live), _call_form(live))
+
+
+def _call_form(argument):
+    """The `trace_form` of a graph calling a function on ``argument``."""
+    from tensor_engine.frontend import trace_form
+
+    graph = torch.fx.Graph()
+    graph.output(graph.call_function(callable, (argument,)))
+    return trace_form(SimpleNamespace(graph=graph))
+
+
+def test_a_trace_form_holds_no_model_alive():
+    """`frontend.trace_form` compares an argument object by identity without holding it (`frontend._Same`): a carried
+    or passed form keeps no seed's model alive, a form of it then equals no other nor itself (`same_form`), and one of
+    a live object equals itself."""
+    from tensor_engine.frontend import same_form
+
+    dropped, held, (first, again) = _forms_of_a_dropped_model()
+    assert dropped() is None and held != first and not same_form(held, held) and same_form(first, again)
+
+
+def test_two_collected_objects_of_one_id_compare_unequal():
+    """A form's collected argument equals nothing, not even one of another collected object that had its id."""
+    import gc
+
+    from tensor_engine.frontend import _Same
+
+    objects = [Viewed(), Viewed()]
+    one, other = map(_Same, objects)
+    del objects
+    gc.collect()
+    other.id = one.id
+    assert one != other
+
+
+def test_an_argument_that_cannot_be_weakly_referenced_is_compared_by_identity():
+    """A descriptor or a range (no weak reference) is held, so forms of it equal each other; distinct ones differ."""
+    from tensor_engine.frontend import same_form
+
+    shape, steps = torch.Tensor.shape, range(3)
+    assert same_form(_call_form(shape), _call_form(shape)) and same_form(_call_form(steps), _call_form(steps))
+    assert _call_form(steps) != _call_form(range(3))
+
+
+def test_tensors_of_distinct_classes_sharing_a_name_differ_in_signature():
+    """`frontend.input_signature` reads a tensor's class itself, not its name."""
+    from tensor_engine.frontend import input_signature
+
+    def subclass():
+        class Tensor(torch.Tensor):
+            pass
+        return Tensor
+    x = torch.zeros(2)
+    assert input_signature((x.as_subclass(subclass()),)) != input_signature((x.as_subclass(subclass()),))
+
+
+def test_an_input_sharing_a_parameter_storage_holds_no_carrier():
+    """Planted: an input viewing the model's weight (a load into the carrier would part them) holds no carrier; clean:
+    a copy of it is carried."""
+    carrier = _stub(Viewed, (torch.randn(3, 16),))
+    for shared in (True, False):
+        carrier.held = None
+        for seed in (0, 1):
+            torch.manual_seed(seed)
+            fresh = Viewed()
+            x = fresh.lin.weight.detach()[:3]
+            model = carrier.graphs(fresh, (x if shared else x.clone(),), f"seed {seed}")[0]
+        assert (model is fresh) == shared
+
+
+def test_a_seed_whose_operations_run_in_another_module_is_not_carried():
+    """Planted: seed 1 makes the same operations in a module outside the stack (another `nn_module_stack`), so it is
+    traced itself and its layout refused, not carried onto the carrier's; clean: seed 2, as the carrier, is carried."""
+    inputs = (torch.randn(3, 16),)
+    carrier = _stub(lambda: Placed(True), inputs, ["layers"])
+    carrier.graphs(Placed(True), inputs, "seed 0")
+    with pytest.raises(UnsupportedMeasurementError, match="node positions differ"):
+        carrier.graphs(Placed(False), inputs, "seed 1")
+    fresh = Placed(True)
+    assert carrier.graphs(fresh, inputs, "seed 2")[0] is not fresh
+
+
+OPAQUE = {"gain": 1.0}
+
+
+def _opaque(h):
+    return h * OPAQUE["gain"]
+
+
+torch.fx.wrap("_opaque")
+
+
+class Opaque(nn.Module):
+    """A forward calling a wrapped function of the user's, which the trace calls without reading what it reads."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        return _opaque(self.lin(x))
+
+
+def test_a_seed_whose_opaque_function_reads_other_state_is_not_carried(monkeypatch):
+    """Planted: a global the wrapped function reads changes before seed 1, which traces and runs its own graphs; clean:
+    seed 2, as seed 1, is carried. Each runs as its fresh trace."""
+    inputs = (torch.randn(3, 16),)
+    carrier = _stub(Opaque, inputs)
+    for seed in (0, 1, 2):
+        if seed == 1:
+            monkeypatch.setitem(OPAQUE, "gain", 2.0)
+        torch.manual_seed(seed)
+        fresh, alone = Opaque(), Opaque()
+        alone.load_state_dict(fresh.state_dict())
+        model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+        assert (model is fresh) == (seed < 2)
+        assert torch.equal(graph(*inputs), canonical_graph(alone.eval(), inputs)[0](*inputs))
+
+
+class CastMLP(BiaslessMLP):
+    """Two inputs, cast to the weights' dtype: builds that trace alike for each input's dtype, grad flag and aliasing."""
+
+    def forward(self, x, y):
+        return self.down(torch.relu(self.up(x.float()) + self.up(y.float())))
+
+
+@pytest.mark.parametrize("variant", ["same", "dtype", "requires_grad", "aliased", "strided"])
+def test_a_carrier_is_reused_only_for_inputs_of_its_signature(variant):
+    """Seed 1's inputs changed after seed 0 set the carrier up: carried only unchanged (clean), traced for itself at
+    another dtype, grad flag, aliasing or layout (planted: a trace may read each), and as its fresh trace either way."""
+    edit = {"same": lambda x, y: (x, y), "dtype": lambda x, y: (x.double(), y),
+            "requires_grad": lambda x, y: (x.requires_grad_(), y), "aliased": lambda x, y: (x, x),
+            "strided": lambda x, y: (x.t().contiguous().t(), y)}[variant]
+    pair = lambda model: (torch.randn(8, 16), torch.randn(8, 16))  # noqa: E731
+    case = _carrier(CastMLP, pair, (("x", "BF"), ("y", "BF")))
+    _carried(case, 0)
+    fresh, model, graph, inputs = _carried(case, 1, lambda model, inputs: edit(*inputs))
+    assert (model is fresh) == (variant != "same")
+    assert _as_fresh(case, 1, graph, inputs, lambda model, inputs: edit(*inputs))
+
+
+def test_a_top_k_dispatch_decided_on_its_scores_is_not_carried():
+    """DeepSeek-V3's grouped selection: the dispatch rewrite drops the group mask on its recorded value, which the
+    router computes, so the graph is noted (`fx_ops.decided_on`) and each seed traces its own."""
+    from tensor_engine.fx_ops import VARYING_READS
+    from tests.test_frontend_moe import TOKENS, _MoE
+    case = _carrier(partial(_MoE, variant="grouped"), TOKENS, (("tokens", "BT"),), width=8)
+    fresh, model, graph, _ = _carried(case, 0)
+    assert graph.meta[VARYING_READS] and case.carrier.held is None
+    fresh, model = _carried(case, 1)[:2]
+    assert model is fresh
+
+
+class _Decided(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(4, 4)
+        self.register_buffer("table", torch.ones(4))
+
+    def forward(self, x):
+        return self.lin(x) + x.sum() + x.size(0) + self.table
+
+
+def test_a_rewrite_deciding_on_an_input_or_parameter_value_is_noted():
+    """`fx_ops.decided_on` notes a value an input or a module's parameters compute (planted: what a carried graph may
+    not rest on), not a shape read or a buffer the graph loads (clean: a carrier's state holds its entries)."""
+    from tensor_engine.fx_ops import VARYING_READS, Recorded, decided_on
+    gm = torch.fx.symbolic_trace(_Decided())
+    nodes = {node.name: node for node in gm.graph.nodes}
+    assert nodes["table"].op == "get_attr" and nodes["table"].target in dict(gm.named_buffers())
+    record = Recorded(dict.fromkeys(nodes))
+    for name in ("lin", "sum_1", "size", "table"):
+        decided_on(nodes[name], record)
+    assert gm.meta[VARYING_READS] == {"lin", "sum_1"}
+
+
+class _ValueRead(nn.Module):
+    """A top-k whose axis or count, or an arange whose length, its input's entries compute (``site``)."""
+
+    def __init__(self, site):
+        super().__init__()
+        self.w, self.site = nn.Parameter(torch.ones(4, 4)), site
+
+    def forward(self, x):
+        n = x.sum().mul(0).long().item()        # zero, from the input's entries
+        if self.site == "slot arange":
+            return torch.where(x > 0, x, torch.arange(n + 4))
+        h = F.linear(x, self.w)
+        return torch.topk(h, 1, dim=n + 1) if self.site == "selection axis" else torch.topk(h, n + 1)
+
+
+def _selection_axis(gm, record, node):
+    from tensor_engine.topk_dispatch import off_members
+    off_members(node, record)
+
+
+def _top_k_count(gm, record, node):
+    from tensor_engine.topk_dispatch import _Region
+    _Region.number(SimpleNamespace(record=record), node, 1, "k")
+
+
+def _slot_arange(gm, record, node):
+    from tensor_engine.topk_dispatch import SLOT, Slots, _Region
+    region = SimpleNamespace(record=record, values={}, slots=4, index=lambda node, index: Slots(SLOT),
+                             reject=lambda node, reason: FrontendError(reason))
+    with pytest.raises(FrontendError, match="fresh one"):
+        _Region.scatter(region, node)
+
+
+@pytest.mark.parametrize("site, read, noted", [("selection axis", _selection_axis, "add"),
+                                               ("top-k count", _top_k_count, "add"),
+                                               ("slot arange", _slot_arange, "arange")],
+                         ids=["selection axis", "top-k count", "slot arange"])
+def test_a_top_k_dispatch_reading_a_value_its_input_computes_notes_it(site, read, noted):
+    """`topk_dispatch` reads each value it decides on through `fx_ops.decided_on`: one the input computes is noted,
+    so no carrier holds the graph rewritten on it."""
+    from tensor_engine.frontend import _record
+    from tensor_engine.fx_ops import VARYING_READS, Recorded
+    gm = torch.fx.symbolic_trace(_ValueRead(site))
+    record = Recorded(_record(gm, (torch.ones(2, 4) if site != "slot arange" else torch.ones(4),)))
+    (node,) = [n for n in gm.graph.nodes if n.target in (torch.topk, torch.where)]
+    read(gm, record, node)
+    assert gm.meta[VARYING_READS] == {noted}
+
+
+def _evasions(record):
+    """Reads of a recorded value past `fx_ops.decided_on`: aliased, by iteration, under another name, by a callee."""
+    alias = record
+    yield lambda: alias["k"][0, 0].item()
+    yield lambda: next(iter(record.values())).sum().item()
+    yield lambda: [bool(value.any()) for _, value in record.items()]
+    yield lambda: (lambda values: float(values.get("k")[0, 0]))(record)
+
+
+def test_a_rewrite_reads_a_recorded_value_only_through_decided_on():
+    """A rewrite's record (`fx_ops.Recorded`) gives each tensor's metadata and storages, and its entries only through
+    `decided_on`, which notes what a carrier may not rest on. Planted: each evasion reads no entry; clean: the
+    metadata, storages and `decided_on`'s value are the recorded tensor's."""
+    from tensor_engine.fx_ops import Recorded, decided_on, storages
+    gm = torch.fx.symbolic_trace(_Relu())
+    value = torch.arange(6.0).reshape(2, 3).t()
+    record = Recorded({"k": value, "x": value})
+    for read in _evasions(record):
+        with pytest.raises(RuntimeError, match="cannot be called on meta tensors"):
+            read()
+    held = record["k"]
+    assert (held.shape, held.stride(), held.dtype, held.is_meta) == (value.shape, value.stride(), value.dtype, True)
+    assert record.held("k") == storages(value)
+    (x, *_) = gm.graph.nodes
+    assert decided_on(x, record) is value
+
+
 class UnitBiased(nn.Module):
     """Biased linear layers over tokens: under the unit gauge each weight's multiplier is a parametrization."""
 
@@ -628,6 +1348,44 @@ def test_the_pre_bias_tensors_of_biased_convolutions_and_channel_norms_are_measu
     assert traced.internal_nodes == internal
     assert not {u.name for u in result.unobservable} & internal.keys()
     assert {(q, name) for q in ("forward", "grad", "delta") for name in internal} <= measured(result["width"])
+
+
+class UnfoldedConvolution(nn.Module):
+    """A convolution's 2 x 2 windows gathered by nn.Unfold (channels and taps packed into one axis), then a linear map."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.unfold = nn.Unfold(2, stride=2)
+        self.head = nn.Linear(4 * width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.unfold(self.conv(x)).transpose(1, 2))
+
+
+def test_a_packed_feature_axis_is_no_position_axis_of_the_executed_extents():
+    """The unfold gather's packed (channel, tap) axis is a feature axis: its extents are compared over its windows and
+    the module measured, not refused."""
+    traced, result = _conformance(UnfoldedConvolution, lambda model: (torch.randn(4, 3, 4, 4),), {"x": "BCHW"},
+                                  seeds=1, ratios=(1, 2, 4))
+    assert {(q, name) for q in ("forward", "grad", "delta") for name in ("conv.weight", "head.weight")} <= measured(
+        result["width"])
+    refuted, compared, unexecuted = executed_extents(traced)
+    gather = next(op.output.name for op in traced.graph.ops if op.kind == "unfold")
+    assert (refuted, gather in compared, unexecuted) == ([], True, None)
+
+
+def test_executed_extents_say_why_they_compared_nothing():
+    class Perceptron(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden, self.out = nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(self.hidden(x))
+
+    traced = trace(Perceptron, lambda _: (torch.randn(2, 3),), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    assert executed_extents(traced) == ([], frozenset(), "no tensor's extent is derived at the executed sizes")
 
 
 def test_a_batch_norm_reference_path_updates_the_running_statistics_once():
@@ -1234,7 +1992,6 @@ def test_masked_scores_do_not_move_and_do_not_make_the_change_nan():
     assert _rms([_change(after, before)]) == pytest.approx(((0.25 + 0.25 + 1.0) / 3) ** 0.5)
 
 
-@pytest.mark.slow
 def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules(gpt_case):
     build, traced, derivation, wrong = gpt_case
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
@@ -1301,7 +2058,6 @@ def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
     _MULTIPLIERS.clear()
 
 
-@pytest.mark.slow
 def test_user_module_conformance_detects_wrong_initialization(mlp_case):
     traced, derivation, rules = mlp_case
     wrong = dict(rules)
@@ -1310,7 +2066,6 @@ def test_user_module_conformance_detects_wrong_initialization(mlp_case):
     assert fired(checks["width"], MODULE_SIZES)
 
 
-@pytest.mark.slow
 def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
     traced, derivation, wrong = mlp_case
     wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
@@ -1320,7 +2075,6 @@ def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
     assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
 
 
-@pytest.mark.slow
 def test_user_module_conformance_multiple_steps_and_explicit_cpu(mlp_case):
     traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
@@ -1443,26 +2197,26 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
               axes={"width": (8, 16), "depth": (1, 2)})
 
 
-@pytest.mark.slow
 def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
-                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios=DEPTH_RATIOS, seeds=MODULE_SEEDS)
+    checks = run(rules, ADAM)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert off(checks["depth"], MODULE_SIZES) == []
-    # an extra L^-1 per branch moves the stream's delta exponent by 1, clear of the 0.4 allowance
+    assert off(checks["depth"], DEPTH_SIZES) == []
+    # an extra L^-1 per branch moves the stream's delta exponent by 1
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
-    wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
-                                      ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
+    assert any(f.startswith("delta ") for f in fired(run(wrong, ADAM)["depth"], DEPTH_SIZES))
+    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows
+    sqrt_init = {name: replace(rule, init_std=rule.init_std + Mono.of(depth=Fraction(1, 2)))
+                 if name.endswith("proj.weight") else rule for name, rule in rules.items()}
+    assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
 
 
-@pytest.mark.slow
 def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     """A `multiplier` marker repeated in every block may depend on depth: with inits held along depth it carries the
     depth scaling the unmarked stack puts on the branch weight (abc symmetry), and the module executes it."""
@@ -1492,10 +2246,11 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
+    for model in models:
+        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors,
+                                 branches=factor_branches(derivation), derivation=derivation)
     traced.init_(models[0], rules, {"width": 32})
     models[1].load_state_dict(models[0].state_dict())
-    for model in models:
-        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
@@ -1553,7 +2308,6 @@ def _prenorm_case():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
-@pytest.mark.slow
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
@@ -1581,7 +2335,6 @@ class RootPreNormStack(nn.Module):
         return self.norm(x)
 
 
-@pytest.mark.slow
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},

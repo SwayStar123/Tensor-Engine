@@ -6,6 +6,7 @@ certificate, split into their parameter-only preludes and main parts (`program.h
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- `qProg`, its slots on the first 0 parameters only in the prelude. -/
 def qSplit : Split where

@@ -6,7 +6,7 @@
    1 + ‖(u, m_*(u) + √q_* z)‖ ≤ (1 + A + √q_*)(1 + ‖u‖)^(d+1)(1 + |z|).
    So every Borel polynomially bounded function is μ_k-integrable. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 
 open Finset MeasureTheory ProbabilityTheory Filter
 
@@ -67,6 +67,33 @@ lemma PolyBounded.comp {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PolyBounded
     gcongr
     exact hr u)⟩
 
+lemma PolyBounded.sub (hf : PolyBounded f) (hg : PolyBounded g) : PolyBounded fun u => f u - g u := by
+  simpa [sub_eq_add_neg] using hf.add ((PolyBounded.const (-1)).mul hg)
+
+lemma PolyBounded.pow (hf : PolyBounded f) (q : ℕ) : PolyBounded fun u => f u ^ q := by
+  induction q with
+  | zero => simpa using PolyBounded.const (k := k) 1
+  | succ q ih => simpa only [pow_succ] using ih.mul hf
+
+lemma PolyBounded.of_abs_le (hg : PolyBounded g) (h : ∀ u, |f u| ≤ |g u|) : PolyBounded f := by
+  obtain ⟨A, p, hp⟩ := hg
+  exact ⟨A, p, fun u => (h u).trans (hp u)⟩
+
+/-- f ∘ r is polynomially bounded for a polynomially bounded f and a polynomially bounded norm of r. -/
+lemma PolyBounded.comp_norm {m : ℕ} {f : (Fin m → ℝ) → ℝ} {r : (Fin k → ℝ) → Fin m → ℝ} (hf : PolyBounded f)
+    (hr : PolyBounded fun u => ‖r u‖) : PolyBounded fun u => f (r u) := by
+  obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
+  obtain ⟨B, hB, e, he⟩ := hr.exists_nonneg
+  refine ⟨A * (1 + B) ^ p, e * p, fun u => ?_⟩
+  have hx : 1 ≤ (1 + ‖u‖) ^ e := one_le_pow₀ (one_le_one_add_norm u)
+  have hn : ‖r u‖ ≤ B * (1 + ‖u‖) ^ e := by simpa only [abs_norm] using he u
+  have h1 : 1 + ‖r u‖ ≤ (1 + B) * (1 + ‖u‖) ^ e := by nlinarith
+  calc |f (r u)| ≤ A * (1 + ‖r u‖) ^ p := hp _
+    _ ≤ A * ((1 + B) * (1 + ‖u‖) ^ e) ^ p := by gcongr
+    _ = _ := by
+      rw [mul_pow, ← pow_mul]
+      ring
+
 lemma polyBounded_eg (j : ℕ) : PolyBounded fun u : Fin k → ℝ => eg u j := by
   refine ⟨1, 1, fun u => ?_⟩
   unfold eg
@@ -110,13 +137,6 @@ lemma polyBounded_meanStar {k : ℕ} (ν : Measure (Fin k → ℝ)) : PolyBounde
   (PolyBounded.sum _ fun j _ => (PolyBounded.const _).mul (polyBounded_eg j)).add
     (PolyBounded.sum _ fun t _ => (PolyBounded.const _).mul (polyBounded_inp hφ t))
 
-/-- ‖(u, y)‖ ≤ ‖u‖ + |y|. -/
-lemma norm_snoc_le {k : ℕ} (u : Fin k → ℝ) (y : ℝ) : ‖Fin.snoc (α := fun _ => ℝ) u y‖ ≤ ‖u‖ + |y| := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
-  refine Fin.lastCases ?_ (fun j => ?_) i
-  · simp [norm_nonneg]
-  · simpa using (norm_le_pi_norm u j).trans (le_add_of_nonneg_right (abs_nonneg y))
-
 /-- 1 + ‖(u, m(u) + sz)‖ ≤ (1 + A + s)(1 + ‖u‖)^(d+1)(1 + |z|) for |m(u)| ≤ A(1 + ‖u‖)^d. -/
 lemma one_add_norm_snoc_le {k d : ℕ} {m : (Fin k → ℝ) → ℝ} {A s : ℝ} (hA : 0 ≤ A) (hs : 0 ≤ s)
     (hm : ∀ u, |m u| ≤ A * (1 + ‖u‖) ^ d) (u : Fin k → ℝ) (z : ℝ) :
@@ -130,11 +150,25 @@ lemma one_add_norm_snoc_le {k d : ℕ} {m : (Fin k → ℝ) → ℝ} {A s : ℝ}
   have hmz : |m u + s * z| ≤ A * T ^ d + s * |z| := by
     refine (abs_add_le _ _).trans (add_le_add (hm u) ?_)
     rw [abs_mul, abs_of_nonneg hs]
-  have hn := norm_snoc_le u (m u + s * z)
+  have hn := Limits.norm_snoc_le u (m u + s * z)
   nlinarith [mul_le_mul_of_nonneg_left hTd hA, mul_nonneg hA (mul_nonneg (sub_nonneg.2 hT0) hz),
     mul_nonneg (sub_nonneg.2 hT1) hz, mul_nonneg hs (mul_nonneg (sub_nonneg.2 hT0) hz),
     mul_nonneg hA (mul_nonneg (by positivity : (0 : ℝ) ≤ T ^ (d + 1)) hz), mul_nonneg hs (sub_nonneg.2 hT0),
     mul_nonneg (by positivity : (0 : ℝ) ≤ T ^ (d + 1)) hz]
+
+/-- A Gaussian step `(u, z) ↦ (u, m u + s z)` with a polynomially bounded mean keeps every polynomial moment finite. -/
+lemma polyMoments_step {k d : ℕ} {μ : Measure (Fin k → ℝ)} (hμ : PolyMoments μ) {m : (Fin k → ℝ) → ℝ} {s A : ℝ}
+    (hS : Measurable fun x : (Fin k → ℝ) × ℝ => Fin.snoc (α := fun _ => ℝ) x.1 (m x.1 + s * x.2)) (hA : 0 ≤ A)
+    (hs : 0 ≤ s) (hb : ∀ u, |m u| ≤ A * (1 + ‖u‖) ^ d) :
+    PolyMoments ((μ.prod (gaussianReal 0 1)).map fun x => Fin.snoc (α := fun _ => ℝ) x.1 (m x.1 + s * x.2)) := by
+  intro p
+  refine (integrable_map_measure (by fun_prop) hS.aemeasurable).2 ?_
+  refine Integrable.mono' (((hμ ((d + 1) * p)).mul_prod (Limits.integrable_one_add_abs_pow p 1)).const_mul
+    ((1 + A + s) ^ p)) ((by fun_prop : Continuous fun u : Fin (k + 1) → ℝ => (1 + ‖u‖) ^ p).measurable.comp
+      hS).aestronglyMeasurable (Eventually.of_forall fun x => ?_)
+  rw [Function.comp_apply, Real.norm_eq_abs, abs_of_nonneg (by positivity), pow_mul, ← mul_pow, ← mul_pow,
+    ← mul_assoc]
+  exact pow_le_pow_left₀ (by positivity) (one_add_norm_snoc_le hA hs hb x.1 x.2) p
 
 include hφm hφ in
 /-- **Polynomial moments of the limit law** (P76 §5.2): E_μ_k(1 + ‖u‖)^p < ∞ for every p. -/
@@ -150,13 +184,6 @@ theorem polyMoments_limLaw : ∀ k, PolyMoments (limLaw mat tr σ φ θ k)
     obtain ⟨A, hA, d, hm⟩ := (polyBounded_meanStar (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ ν).exists_nonneg
     set s := √(qStar mat tr σ φ ν)
     rw [limLaw]
-    refine (integrable_map_measure (by fun_prop) (measurable_stepRow hφm ν).aemeasurable).2 ?_
-    refine Integrable.mono' (((ih ((d + 1) * p)).mul_prod (Limits.integrable_one_add_abs_pow p 1)).const_mul
-      ((1 + A + s) ^ p)) ((by fun_prop : Continuous fun u : Fin (k + 1) → ℝ => (1 + ‖u‖) ^ p).measurable.comp
-        (measurable_stepRow hφm ν)).aestronglyMeasurable (Eventually.of_forall fun x => ?_)
-    rw [Function.comp_apply, Real.norm_eq_abs, abs_of_nonneg (by positivity), pow_mul, ← mul_pow, ← mul_pow,
-      ← mul_assoc]
-    exact pow_le_pow_left₀ (by positivity)
-      (one_add_norm_snoc_le hA (Real.sqrt_nonneg _) hm x.1 x.2) p
+    exact polyMoments_step ih (measurable_stepRow hφm ν) hA (Real.sqrt_nonneg _) hm p
 
 end TensorEngine.Programs.Measurable

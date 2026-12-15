@@ -4,16 +4,20 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, derive_for, onset, parameterize, primitives, roles,
+                           rules, solve)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (
-    DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation)
+    DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
-from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tensor_engine.model_zoo.models import prenorm_mlp_stack, readout_into_stack, two_stage_stack
 from tensor_engine.primitives import depth_read, residual
+from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
 from tests.patching import patch_claim, patch_depth_coherence
+
+WIDTH_RAYS = ((), ("inner",), ("outer",), ("inner", "outer"))
 
 
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
@@ -104,7 +108,7 @@ def test_grown_near_identity_is_stated_only_on_a_growing_stream():
 def test_grown_near_identity_premise_and_certificate_hypothesis_are_the_full_operator_norm():
     reading = GROWN_MAP_NEAR_IDENTITY.statement
     hypothesis = next(line for line in FORCED_RESPONSE_NEAR_IDENTITY.lean_identity.splitlines() if "A L l - 1" in line)
-    assert "||A_l^(L) - I|| <= K / L" in reading and "sandwiched gate term" in reading
+    assert "||A_l^(L) - I|| <= K / L" in reading
     assert GROWN_MAP_NEAR_IDENTITY.special_cases == ("grown_depth_certificate", "grown_step_certificate",
                                                      "grown_block_jacobian")
     assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
@@ -142,7 +146,7 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
     init = {"W_b": "zero"} if "W_b" in g.params else None
     derivation = derive_for(g, ADAM, init_independent_of=("depth",), init=init)
     updates = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
-    unchecked = [s.statement.split(":")[0] for s in derivation.stated if s.name == "grown response unchecked"]
+    unchecked = [", ".join(s.at) for s in derivation.stated if s.name == "grown response unchecked"]
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert fired == [] and unchecked == [", ".join(updates)]
 
@@ -176,7 +180,7 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     pushes = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert bool(checked) == checks and all(t.le(stream) for t, stream in checked)
-    assert [s.statement.split(":")[0] for s in unchecked] == ([] if checks else [", ".join(pushes)])
+    assert [", ".join(s.at) for s in unchecked] == ([] if checks else [", ".join(pushes)])
     derived = [o.reason.split(":")[0] for o in derivation.decided if o.name == "grown response unchecked"]
     assert derived == ([", ".join(pushes)] if checks else [])
     envs, excess = list(stored), Mono.of(depth="1/2")
@@ -475,7 +479,6 @@ def _propagation_coherence(depth, seed, zero_init):
         return coherence.item(), (coefficients, relative.item(), ratio_bound.item())
 
 
-@pytest.mark.slow
 def test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not():
     import math
 
@@ -608,3 +611,41 @@ def test_a_failed_near_identity_check_keeps_the_grown_response_unchecked(monkeyp
     assert any(issue.startswith("violated: ") for issue in derivation.issues)
     assert "grown response unchecked" not in {o.name for o in derivation.decided}
     assert "grown response unchecked" in {s.name for s in derivation.stated}
+
+
+def _zero_init_write_excess(graph, how, gain_how):
+    """The largest excess, over the zero-init stream updates of ``graph`` derived under depth coherence ``how`` and the
+    rays of `WIDTH_RAYS`, of their writes' depth sum read at ``gain_how`` (`rules.sum_gains`) over the stream."""
+    g = graph()
+    d = derive_for(g, SGD, Assumptions(depth_coherence=how))
+    zeros = onset.zero_at_init(g)[1]
+    excess = []
+    for op in g.ops:
+        if primitives.of(op).stream_role != "update":
+            continue
+        depth = op.attrs["depth"]
+        for i in (i for i in roles.summed_writes(op) if zeros[op.inputs[i].name]):
+            for rates in ({a: Fraction(1) for a in axes} for axes in ((*depth.axes, *w) for w in WIDTH_RAYS)):
+                gain = max(t.at(rates) for t in rules.sum_gains(depth, gain_how))
+                write, stream = (d.exponent_at("forward", t.name, rates) for t in (op.inputs[i], op.inputs[0]))
+                excess.append(derived_factor(op, d).at(rates) + gain + write - stream)
+    assert excess
+    return max(excess)
+
+
+@pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
+@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
+    """A zero-init block's write is what its updates build: L of them add at the stated depth coherence (L when
+    aligned), not as a CLT sum of independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis), so on every ray that
+    sum stays within the stream they are added to."""
+    assert _zero_init_write_excess(graph, how, how) <= 0
+
+
+@pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
+@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+def test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream(graph, how, monkeypatch):
+    """Planted: without the built writes' coherent reading (`solve._built_writes`), they are read as a CLT sum, and
+    their depth sum at the stated coherence exceeds the stream on some ray."""
+    monkeypatch.setattr(solve, "_built_writes", lambda *args: {})
+    assert _zero_init_write_excess(graph, how, how) > 0

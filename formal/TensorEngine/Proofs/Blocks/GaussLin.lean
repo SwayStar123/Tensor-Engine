@@ -2,7 +2,6 @@
    (`integral_proj_lin`, from `Blocks.integral_mul_perp`), and independence of a coordinate the form does not read. -/
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Programs.General.X.MPivot
-import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory Finset
 

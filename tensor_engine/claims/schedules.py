@@ -1,12 +1,8 @@
 """Schedules (`sde.py`, `calculus.py`): the iso-horizon exponent algebra of the batch / duration rules, the
 gradient noise scale and the weight-decay equilibrium.
 
-The ``terms`` of the `sde_*` claims are the linear forms `sde.schedule` evaluates (Monomial exponents over the
-axes batch B and tokens D). Where a rule is bilinear in an optimizer parameter (the update's gradient degree e,
-the damping's degree p) the engine passes the product as its own input (``update_gain`` = e * (gradient
-exponent), ``damped`` = p * (gradient exponent)), so that the claim stays a linear form in exponents. The Lean
-``scaling`` statements hold for ARBITRARY exponent inputs, so any composition of the claims (as `schedule`
-does) is covered.
+The schedule compiles its linear forms directly from the claims' terms. A grade times an exponent
+is supplied as one input so the forms remain linear.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; proofs in
 `formal/TensorEngine/Proofs/Schedules.lean`."""
@@ -79,7 +75,7 @@ SDE_MOMENT_CANDIDATE = Claim(
 SDE_TRANSFORM_RESPONSE = Claim(
     name="sde_transform_response",
     used_by=("sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first "
-             "moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`)"),
+             "moment's scale: times its filter's gain, heavy ball's partial sum)"),
     statement=("A transform's declared homogeneity is evaluated by adding its already-multiplied first- and "
                "second-moment contributions. Exponent reading: response = first_contribution + "
                "second_contribution. Passing the products as inputs keeps this claim linear in exponents."),
@@ -94,7 +90,7 @@ SDE_TRANSFORM_RESPONSE = Claim(
 
 SDE_FIXED_MEAN_RESPONSE = Claim(
     name="sde_fixed_mean_response",
-    used_by=("sde._readout_response (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state "
+    used_by=("core.schedule (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state "
              "of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b)"),
     statement=("Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) "
                "and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where "
@@ -137,7 +133,7 @@ SDE_HORIZON_RESPONSE = Claim(
     statement=("For step-count exponent K = -h, drift matching gives lr = h - m + Delta, with m = u for drift "
                "alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) "
                "times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of the "
-               "baseline lr plus gain minus Delta."),
+               "baseline lr plus the output first grade times the filter gain, minus Delta."),
     bounds=Bounds.EXACT,
     terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1)), ("duration_shift", F(1))),),
     lean_identity="""
@@ -178,9 +174,9 @@ SDE_DECAY_DISPLACEMENT = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
-    used_by=("sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2) and "
-             "sde._filtered_state (the readout's filtered state, averaging = its filter's squared-weight ratio "
-             "exponent, `sde._squared_weight_ratio`; the Lean statement covers the EMA's)"),
+    used_by=("core.schedule (the bias-corrected first moment's noise: noise + averaging / 2) and "
+             "(the readout's filtered state, averaging = its filter's squared-weight ratio "
+             "exponent; the Lean statement covers the EMA's)"),
     statement=("Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and "
                "their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. "
                "Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, "
@@ -202,16 +198,15 @@ SDE_FILTERED_NOISE = Claim(
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     name="sde_fixed_integrated_covariance",
-    used_by=("sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, "
-             "`sde._squared_weight_ratio`)"),
+    used_by=("core.schedule (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio)"),
     statement=("Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, "
                "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
                "shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain "
                "squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich "
                "gives it for nonnegative taps (both stated, not proved here). The product r is passed already "
                "multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with "
-               "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain as "
-               "sde._filtered_state adds it), 2 (1 + p_b) b + 2 gamma: v cancels."),
+               "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), "
+               "2 (1 + p_b) b + 2 gamma: v cancels."),
     terms=((("readout", F(2)), ("averaging", F(-1))),),
     constants=(("filtered_noise", dict(SDE_FILTERED_NOISE.terms[0])["noise"]),
                ("filtered_averaging", dict(SDE_FILTERED_NOISE.terms[0])["averaging"])),
@@ -230,9 +225,8 @@ SDE_STEP_RMS = Claim(
     name="sde_step_rms",
     used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
     statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
-               "filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock "
-               "(B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or "
-               "hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second "
+               "filtered states' RMS scales: the first moment's (its filter sum times the larger of the mean and "
+               "the noise at its squared-weight ratio, the sum divided out for bias correction) and the root second "
                "moment b. "
                "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
                "already multiplied (composition only; the content is in sde_filtered_noise)."),
@@ -262,7 +256,7 @@ SDE_STEP_DIFFUSION = Claim(
                "a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
                "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
                "displacement of one step's batch noise is lr times the update's response to it times that weight "
-               "(truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response "
+               "(truncated at the run's end). Exponent reading: step_diffusion = lr + response "
                "+ gain."),
     terms=((("lr", F(1)), ("response", F(1)), ("gain", F(1))),),
     evaluator=_filter_dc_gain,
@@ -273,28 +267,6 @@ SDE_STEP_DIFFUSION = Claim(
 """,
     lean_scaling="""
 ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
-""",
-)
-
-SDE_FILTER_PARTIAL_SUM = Claim(
-    name="sde_filter_partial_sum",
-    bounds=Bounds.EXACT,
-    used_by=("sde._run_sum (each geometric tail's sum over the run: the executed first moment's weight in "
-             "sde._filter_gain, the readout's sums in sde._squared_weight_ratio)"),
-    statement=("Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to "
-               "between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). The engine applies it to "
-               "each tail, its coefficient's and 1 - r's leading orders read exactly at symbolic betas "
-               "(tensor_engine.symbolic_betas). Stated: the clock's constant is dropped when 1 - r is compared with "
-               "1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = "
-               "max(clock, -steps)."),
-    terms=((("coefficient", F(1)), ("averaging", F(-1))),),
-    lean_identity="""
-∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
-  min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
-  a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
-""",
-    lean_scaling="""
-∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ({c0_coefficient} * c + {c0_averaging} * v)
 """,
 )
 
@@ -396,7 +368,7 @@ GRADIENT_NOISE_SCALE = Claim(
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
     bounds=Bounds.EXACT,
-    used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
+    used_by=("calculus.Optimizer.weight_decay (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
              "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it; "
@@ -498,7 +470,7 @@ CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
     SDE_HORIZON_RESPONSE, SDE_DECAY_DISPLACEMENT, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION,
-    SDE_FILTER_PARTIAL_SUM, SDE_BETA_CLOCK,
+    SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
     WEIGHT_DECAY_EQUILIBRIUM,
 )
@@ -509,3 +481,31 @@ EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())
+
+
+PROGRAM_FORMS = tuple(c for c in CLAIMS if c.terms and c.name.startswith("sde_") and c is not SDE_GRADIENT_NOISE)
+
+
+def extra_generated_files():
+    """Compile the schedule's linear forms directly from the claim terms."""
+    from pathlib import Path
+
+    lines = ["/- GENERATED by `python -m tensor_engine.claims --write` from the schedule claims. -/",
+             "import TensorEngine.Rules.Exp", "", "namespace TensorEngine.Core.Time.Forms", "",
+             "open TensorEngine.Rules", ""]
+    for claim in PROGRAM_FORMS:
+        (terms,) = claim.terms
+        args = " ".join(name for name, _ in terms)
+        lines.append(f"def {claim.name[4:]} ({args} : Exp) : Exp :=")
+        expression = ""
+        for name, coefficient in terms:
+            term = name if abs(coefficient) == 1 else f"(Exp.smul ({abs(coefficient)}) {name})"
+            if expression:
+                expression += " + " if coefficient > 0 else " - "
+            elif coefficient < 0:
+                expression = "Exp.neg "
+            expression += term
+        lines.extend([f"  {expression}", ""])
+    lines.append("end TensorEngine.Core.Time.Forms")
+    path = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Core" / "TimeForms.lean"
+    return {path: "\n".join(lines) + "\n"}

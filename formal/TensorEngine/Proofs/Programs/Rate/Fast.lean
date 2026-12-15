@@ -1,8 +1,7 @@
 /- Superpolynomial rates: bad-event probabilities that are O(n⁻ˢ) for every s (P76 Theorem A at every polynomial
    order, gap G5a). They are closed under domination, sums and finite sums, contain the indicator of n < N, and give
    the rate n⁻². -/
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import TensorEngine.Proofs.Programs.Rate.Defs
+import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open scoped ENNReal
 
@@ -12,7 +11,12 @@ namespace TensorEngine.Rate
 
 /-- Rate n⁻ˢ for every s. -/
 def FastRate (a : ℕ → ℝ≥0∞) : Prop :=
-  ∀ s : ℕ, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n : ℕ, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ s
+  ∀ s : ℕ, InvPowRate s a
+
+theorem rateClosed_fastRate : RateClosed FastRate where
+  zero s := (rateClosed_invPow s).zero
+  mono h hb s := (rateClosed_invPow s).mono h (hb s)
+  add ha hb s := (rateClosed_invPow s).add (ha s) (hb s)
 
 namespace FastRate
 
@@ -21,22 +25,11 @@ variable {a b : ℕ → ℝ≥0∞}
 lemma mono (h : ∀ n, 1 ≤ n → a n ≤ b n) (hb : FastRate b) : FastRate a := fun s =>
   (hb s).imp fun _ ⟨hC, hb⟩ => ⟨hC, fun n hn => (h n hn).trans (hb n hn)⟩
 
-lemma add (ha : FastRate a) (hb : FastRate b) : FastRate fun n => a n + b n := fun s => by
-  obtain ⟨C, hC, h⟩ := ha s
-  obtain ⟨D, hD, h'⟩ := hb s
-  exact ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn =>
-    (add_le_add (h n hn) (h' n hn)).trans_eq ENNReal.add_div.symm⟩
-
-lemma zero : FastRate fun _ => 0 := fun _ => ⟨0, ENNReal.zero_ne_top, fun _ _ => bot_le⟩
-
-lemma finset_sum {ι : Type*} {a : ι → ℕ → ℝ≥0∞} (S : Finset ι) (h : ∀ i ∈ S, FastRate (a i)) :
-    FastRate fun n => ∑ i ∈ S, a i n := by
-  classical
-  induction S using Finset.induction_on with
-  | empty => simpa using zero
-  | insert j S hj ih =>
-    simp only [Finset.sum_insert hj]
-    exact (h j (Finset.mem_insert_self j S)).add (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
+lemma of_pos (h1 : ∀ n, a n ≤ 1) (h : ∀ s : ℕ, 1 ≤ s → InvPowRate s a) : FastRate a := by
+  intro s
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · exact ⟨1, ENNReal.one_ne_top, fun n _ => by simpa using h1 n⟩
+  exact h s hs
 
 /-- The indicator of n < N is O(n⁻ˢ) for every s. -/
 lemma below (N : ℕ) : FastRate fun n => if n < N then 1 else 0 := fun s => by
@@ -52,11 +45,5 @@ lemma below (N : ℕ) : FastRate fun n => if n < N then 1 else 0 := fun s => by
 lemma invSqRate (h : FastRate a) : InvSqRate a := h 2
 
 end FastRate
-
-/-- `Rate.ofReal_div_sq` at every power. -/
-lemma ofReal_div_pow (C : ℝ) {m : ℕ} (hm : m ≠ 0) (s : ℕ) :
-    ENNReal.ofReal (C / (m : ℝ) ^ s) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ s := by
-  have hm' : (0 : ℝ) < m := by exact_mod_cast Nat.pos_of_ne_zero hm
-  rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hm'.le, ENNReal.ofReal_natCast]
 
 end TensorEngine.Rate

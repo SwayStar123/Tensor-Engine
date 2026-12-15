@@ -70,7 +70,8 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
 
     def add(item: Stated, param: str | None = None) -> None:
         first = found.setdefault(item.name, (item, set()))[0]
-        if replace(first, statement="") != replace(item, statement=""):  # the text names the parameters it covers
+        same = (replace(first, statement="", at=(), reasons=()) == replace(item, statement="", at=(), reasons=()))
+        if not same:      # its sites, their reasons and the values its text quotes per site differ by use
             raise ValueError(f"two different stated assumptions are named {item.name!r}")
         if param is not None:
             found[item.name][1].add(param)
@@ -120,6 +121,15 @@ def run_check(check: str, model: str, executed) -> CheckRun:
     return run
 
 
+def reading_of(item: Stated, reading: validate.CheckReading) -> validate.CheckReading:
+    """``item``'s part of its check's reading: a per-op premise's (`assumptions.per_op`) its op's site alone."""
+    if not item.family:
+        return reading
+    site = item.name.removeprefix(f"{item.family} at ")
+    return validate.CheckReading(*({k: v for k, v in getattr(reading, f).items() if k == site}
+                                   for f in ("margins", "unmeasured", "partial", "failures")))
+
+
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
     """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
     checkable assumption's status is that run's (`CheckRun.status`; unmeasured without one), with the run's refuted
@@ -136,6 +146,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
                              "params": params}
         if item.rung is Rung.CHECKABLE:
             run = runs.get(name)
+            if run is not None:
+                run = replace(run, verdict=reading_of(item, run.verdict))
             entry["status"] = "unmeasured" if run is None else run.status
             if run is not None:
                 v = run.verdict
@@ -151,7 +163,7 @@ def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dic
     decided = tuple(dict.fromkeys((*derivation.decided, *(o for rules in rules_list for rule in rules.values()
                                                           for o in rule.decided))))
     for o in decided:
-        if o.outcome is not Decision.FAILED and o.name not in decided_only():
+        if o.outcome in (Decision.DERIVED, Decision.BOUNDED) and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
             "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided],
@@ -199,9 +211,10 @@ def _derive(model: str):
 
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
-    """Each checkable assumption's check run on ``executed``, ``model``'s executable form."""
-    return {name: run_check(item.check, model, executed) for name, (item, _) in rests_on(derivation, rules_list).items()
-            if item.check}
+    """Each checkable assumption's check run on ``executed``, ``model``'s executable form, each check once."""
+    found = {name: item.check for name, (item, _) in rests_on(derivation, rules_list).items() if item.check}
+    ran = {check: run_check(check, model, executed) for check in set(found.values())}
+    return {name: ran[check] for name, check in found.items()}
 
 
 def analyse(model: str) -> tuple[str, dict]:
@@ -341,7 +354,7 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
 def removals(before: dict[str, dict], after: dict[str, dict]) -> dict[str, dict[str, int]]:
     """Per family, over the models in both dumps: the instances stated before and not after ("removed", and by the
     worst outcome among the decision records of the same name after, or "no record") and stated after only ("added")."""
-    worst = {d.value: rank for rank, d in enumerate(Decision)}     # DERIVED < BOUNDED < FAILED
+    worst = {d.value: rank for rank, d in enumerate(Decision)}     # DERIVED < BOUNDED < UNDECIDED < FAILED
     out: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for model in sorted(before.keys() & after.keys()):
         was, now = before[model]["stated"], after[model]["stated"]

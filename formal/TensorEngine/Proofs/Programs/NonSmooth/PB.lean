@@ -2,7 +2,8 @@
    unit steps and piecewise expressions (`PB.eval`); a vector of them is square integrable (`integrable_sq_of_pb`),
    so a regular outer average of such rows has a Lipschitz limit (`outerLim_pl_of_pb`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Proofs.Programs.GaussianGrowth
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
@@ -103,7 +104,7 @@ lemma PB.eval {d : ℕ} {u : Fin d → (Fin m → ℝ) → ℝ} (hu : ∀ i, PB 
 lemma PB.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) :
     Integrable (fun ξ => f ξ * g ξ) (stdPi m) := by
   obtain ⟨hm, C, p, hC, hb⟩ := hf.mul hg
-  exact integrable_of_bound hm hb
+  exact integrable_stdPi_of_growth hm.aestronglyMeasurable hb
 
 lemma PB.of_pl {f : (Fin m → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) : PB f :=
   PB.comp_pl hf (f := fun i ξ => ξ i) PB.coord
@@ -122,8 +123,8 @@ lemma integrable_sq_of_pb {k : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (h 
       rw [Real.norm_eq_abs]
       exact (hb i ξ).trans (bnd_mono ξ (hC i) (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
         (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
-  refine integrable_of_bound (C := (1 + Ca) ^ 2) (p := 2 * Q)
-    ((measurable_const.add hm.norm).pow_const 2) fun ξ => ?_
+  refine integrable_stdPi_of_growth (C := (1 + Ca) ^ 2) (r := 2 * Q)
+    ((measurable_const.add hm.norm).pow_const 2).aestronglyMeasurable fun ξ => ?_
   have h1 : 1 ≤ (1 + ‖ξ‖) ^ Q := one_le_pow₀ (by linarith [norm_nonneg ξ])
   have h2 : 1 + ‖Φ ξ‖ ≤ (1 + Ca) * (1 + ‖ξ‖) ^ Q := by
     have := hnorm ξ
@@ -141,5 +142,36 @@ lemma outerLim_pl_of_pb {k n : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (h�
   exact ⟨_, Outer.pl_comp_lip (Outer.outerLim_pl (stdPi m) Φ hmeas.aemeasurable hmom hQ) hemb⟩
 
 end PBcalc
+
+lemma PB.comp_pb {r m : ℕ} {g : (Fin r → ℝ) → ℝ} (hg : PB g) {f : Fin r → (Fin m → ℝ) → ℝ}
+    (hf : ∀ i, PB (f i)) : PB fun ξ => g fun i => f i ξ := by
+  obtain ⟨hgm, Cg, p, hCg, hgb⟩ := hg
+  choose hm C q hC hb using hf
+  set Ca := ∑ i, C i
+  set Q := ∑ i, q i
+  have hCa : 0 ≤ Ca := sum_nonneg fun i _ => hC i
+  refine ⟨hgm.comp (measurable_pi_iff.2 hm), Cg * (1 + Ca) ^ p, Q * p, by positivity, fun ξ => ?_⟩
+  have hv : ‖fun i => f i ξ‖ ≤ Ca * (1 + ‖ξ‖) ^ Q :=
+    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
+      rw [Real.norm_eq_abs]
+      exact (hb i ξ).trans (bnd_mono ξ (hC i) (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
+        (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
+  have h1 : 1 + ‖fun i => f i ξ‖ ≤ (1 + Ca) * (1 + ‖ξ‖) ^ Q := by
+    have : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ Q := one_le_pow₀ (one_le_one_add_norm ξ)
+    nlinarith
+  calc |g fun i => f i ξ| ≤ Cg * (1 + ‖fun i => f i ξ‖) ^ p := hgb _
+    _ ≤ Cg * ((1 + Ca) * (1 + ‖ξ‖) ^ Q) ^ p := by gcongr
+    _ = Cg * (1 + Ca) ^ p * (1 + ‖ξ‖) ^ (Q * p) := by
+      rw [mul_pow, ← pow_mul]
+      ring
+
+lemma PB.comp_fn {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {F : ℝ → ℝ} (hF : Continuous F)
+    (hb : ∀ y, |F y| ≤ 1 + |y|) : PB fun ξ => F (f ξ) := by
+  obtain ⟨hm, C, q, hC, hbd⟩ := hf
+  refine ⟨hF.measurable.comp hm, 1 + C, q, by positivity, fun ξ => ?_⟩
+  have h1 : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ q := one_le_pow₀ (one_le_one_add_norm ξ)
+  calc |F (f ξ)| ≤ 1 + |f ξ| := hb _
+    _ ≤ 1 + C * (1 + ‖ξ‖) ^ q := by linarith [hbd ξ]
+    _ ≤ (1 + C) * (1 + ‖ξ‖) ^ q := by nlinarith
 
 end TensorEngine.Programs.GenX.NonSmooth

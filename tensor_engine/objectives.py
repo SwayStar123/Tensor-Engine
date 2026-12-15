@@ -6,9 +6,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .checks import Passed
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
+ATTAINED_SEED_LAWS = ("cross_entropy", "value")      # derivative Theta(1) per entry at init (`seed_attained`)
 REDUCTIONS = ("sum", "mean")
 
 
@@ -44,6 +46,22 @@ def law(graph, t) -> str | Callable:
     return found
 
 
+def seed_attained(graph, t) -> Passed:
+    """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
+    cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
+    capped at one that does not grow, as `solve._auxiliary_loss_premises` reads it), else its dims; mse's vanishes as
+    the output nears its target (P452 Ex Z), an undeclared or supplied law's is not known."""
+    from .graph import Dim
+    from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
+    law = graph.objectives[t].law
+    if law != "cross_entropy":
+        return law in ATTAINED_SEED_LAWS
+    count, keys = loss_key_count(t)
+    if keys or count is not None or pairwise_contractions(t):
+        return (count.extent if isinstance(count, Dim) else count) != 1 and bool(keys) and all(k.le(ONE) for k in keys)
+    return not all(dim.base_size == 1 and not dim.size.powers for dim in t.dims)
+
+
 def seed(graph, t) -> Mono:
     """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
     feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
@@ -62,11 +80,12 @@ def seed(graph, t) -> Mono:
 def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
     """Loss input ``t``'s seed per entry in absolute counts at a concrete shape (a finite prediction compared with
     measurement): over its ``features`` entries under a feature mean, times its ``positions`` under a position sum and
-    its ``batch`` under a batch sum. Every reduction it has entries for must be declared."""
+    its ``batch`` under a batch sum. A reduction over more than one entry must be declared (over one, sum = mean)."""
     objective = graph.objectives[t]
-    for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):
-        if getattr(objective, axis) is None:
-            raise ValueError(f"{t.name}: its objective's {axis} reduction is undeclared: a count at a shape reads it")
+    for axis, count in (("features", features if t.dims else 1), ("positions", positions), ("batch", batch)):
+        if getattr(objective, axis) is None and count != 1:
+            raise ValueError(f"{t.name}: its objective's {axis} reduction over {count} entries is undeclared: a count "
+                             "at a shape reads it")
     return ((1 / features if objective.features == "mean" else 1.0) * (positions if objective.positions == "sum" else 1)
             * (batch if objective.batch == "sum" else 1))
 

@@ -9,7 +9,9 @@ from scipy import special, stats
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
+from tests.summed_objective import objective_factor, reduce_batch
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
+from tensor_engine.assumptions import ROW_STEP_HITS
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import PostSecondMoment
@@ -333,10 +335,12 @@ def test_exponents_on_gpt():
     assert q.freeze == Mono.of(batch=1, tokens=-1)
     assert q.flush == Mono.of(width=-1, tokens="-1/2")       # n^-1 gradient, B^-1/2 minibatch mean, (B/D)^1/2
     assert q.update == Mono.of(width="-1/2", batch="1/2", tokens="-1/2")     # the SDE lr factor (B/D)^1/2
-    # eps tracks the gradient, so its margin moves with it; a lookup's gradient has no batch law (`sde.sparse_batch_law`)
+    # eps tracks the gradient, so its margin moves with it; a token table's batch law rests on `ROW_STEP_HITS`, a
+    # position table (every row read by every example) on nothing (`sde.row_premises`)
     lookups = {name for name, r in d.params.items() if r.geometry.lookup_only}
-    assert lookups == {"wte", "wpe"} and all(isinstance(trained[name].flush, Undetermined) for name in lookups)
-    assert all(e.eps == e.flush for name, e in trained.items() if name not in lookups)
+    assert lookups == {"wte", "wpe"} and trained["wte"].flush == trained["wpe"].flush == q.flush
+    assert ROW_STEP_HITS in trained["wte"].assumes and ROW_STEP_HITS not in trained["wpe"].assumes
+    assert all(e.eps == e.flush for e in trained.values())
     sgd = exponents(derive_for(gpt(), SGD), SGD, training=MATCHED_SCALE)["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update
@@ -570,3 +574,17 @@ def test_an_atom_zero_at_the_base_holds_everywhere_and_leaves_the_others_to_set_
     alone = _onset(((width, 0.25, 1.0),), "width", 64.0)        # (exponent, value^2, threshold^2)
     assert _onset(((width, 0.0, 1.0), (width, 0.25, 1.0)), "width", 64.0) == alone == 128.0
     assert _onset(((width, 0.0, 1.0),), "width", 64.0) is None
+
+
+def test_a_batch_summed_objective_moves_the_stored_gradient_by_its_loss_factor():
+    """A sum is B times the mean (`objective_factor`): the stored gradient, and so the flush onset it sets, carries that
+    factor; the step's clocks (`freeze`) do not."""
+    found = {}
+    for batch in ("mean", "sum"):
+        graph = reduce_batch(mlp(biases=False), batch)
+        found[batch] = objective_factor(graph), exponents(derive_for(graph, ADAM), ADAM, training=MATCHED_SCALE)["W_h1"]
+    shift = found["sum"][0] - found["mean"][0]
+    assert shift == Mono.of(batch=1)
+    mean, summed = found["mean"][1], found["sum"][1]
+    assert summed.flush == mean.flush + shift
+    assert summed.freeze == mean.freeze

@@ -10,9 +10,10 @@ from importlib import import_module
 from . import graph  # noqa: F401  (first: it anchors the import cycle through the primitives it installs)
 from ._version import __version__
 
-# submodule -> the public names it defines (literal: tools/test_select.py reads it)
+# submodule -> the public names it defines
 _EXPORTS = {
-    "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure"),
+    "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure",
+                    "format_stated"),
     "graph": ("Graph",),
     "objectives": ("CROSS_ENTROPY", "MSE", "Objective"),
     "init_law": ("InitLaw",),
@@ -34,14 +35,14 @@ _EXPORTS = {
     "solve": ("Derivation", "DerivationError", "derive", "derive_for"),
     "step_damping": ("damping",),
     "frontend": ("trace", "Traced"),
-    "errors": ("FrontendError",),
+    "errors": ("CoreUnavailableWarning", "FrontendError"),
     "torch_optim": ("EngineOptimizer",),
     "linting": ("lint",),
     "precision.lint": ("Precision",),
     "tp.reference": ("derive_in_limit_regime", "limit_reference"),
 }
 _MODULES = ("codegen", "validate", "verification", "lipschitz", "lipschitz_growth", "min_width",
-            "finite_width")  # public whole modules
+            "finite_width", "formats")  # public whole modules
 # public name -> (module, attribute); attribute None means the module itself
 _LAZY = {name: (module, name) for module, names in _EXPORTS.items() for name in names} | {
     module: (module, None) for module in _MODULES}
@@ -54,7 +55,7 @@ def __getattr__(name):
         raise AttributeError(name)
     module, attribute = _LAZY[name]
     try:
-        value = import_module(f".{module}", __name__)  # test-select: the targets are _EXPORTS and _MODULES
+        value = import_module(f".{module}", __name__)
     except ModuleNotFoundError as error:
         if error.name != "torch":
             raise

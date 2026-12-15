@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 
-from .calculus import Assignment, MemoryClocks, Optimizer, Transform, stock_of, update_descriptor
+from .calculus import Assignment, MemoryClocks, Optimizer, Transform, stock_of
 from .errors import DerivationError
 from .param_geometry import ParamGeometry
 
@@ -111,12 +111,15 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
 
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """The contract of ``optimizer`` for one parameter: the schema, the selected descriptors, its resolved update
-    (`calculus.update_descriptor`: transform, manifold, coupled L2, clocks; undeclared clocks as its memory class's,
-    `MemoryClocks.default`), the torch.optim class executing it (`calculus.stock_of`), its coupled L2 lambda, memory class and rank reading. A read the descriptor refuses (a
-    grafted step's two memory classes) is recorded as that refusal, which a rule reading it raises too."""
-    update = transform, manifold, coupled, clocks = update_descriptor(optimizer, param, geometry)
+    (transform, manifold, coupled L2, clocks; undeclared clocks as its memory class's, `MemoryClocks.default`), the
+    torch.optim class executing it (`calculus.stock_of`), its coupled L2 lambda, memory class and rank reading. A read
+    the descriptor refuses (a grafted step's two memory classes, clocks declared under a normalising manifold) is
+    recorded as that refusal, which a rule reading it raises too."""
+    transform, manifold = optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry)
+    coupled = optimizer.gradient_coupled_l2_for(param, geometry)
     reads = {"coupled l2 decay": optimizer.coupled_l2_decay, "memory class": optimizer.memory_class_for,
-             "memory clocks": lambda *at: clocks or MemoryClocks.default(optimizer.memory_class_for(*at)),
+             "memory clocks": lambda *at: (optimizer.memory_clocks_for(*at)
+                                           or MemoryClocks.default(optimizer.memory_class_for(*at))),
              "rank reading": optimizer.rank_reading}
 
     def read(label: str, read) -> str:
@@ -128,7 +131,7 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
             return f"{label}: refused ({type(error).__name__}: {error})"
     declared = (item("schema", SCHEMA), item("descriptor", _selected(optimizer, param, geometry)),
                 item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)),
-                item("stock", stock_of(update)))
+                item("stock", stock_of((transform, manifold, coupled, None))))
     return Contract(optimizer.name, declared + tuple(read(label, r) for label, r in reads.items()))
 
 

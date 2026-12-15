@@ -4,6 +4,8 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Quad
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 
+open TensorEngine.Core.Interval
+
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 def qCh_0 : Chunk where

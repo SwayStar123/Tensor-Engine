@@ -1,10 +1,10 @@
 """Generality audit 2, area calculus (ids GA2-O-n): the executed state and declarations the audit found wrong."""
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
+from tests.beta_domains import domain_betas
 from tensor_engine import ADAM, Mono, Sphere, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
 from tensor_engine.calculus import (SHAMPOO2, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal,
@@ -39,7 +39,7 @@ def _state_tensors(state):
 def _executed_state(descriptor, transform, manifold=None, grad_scale=1.0):
     """The tensors in the EngineOptimizer state after one step on a fixed gradient times ``grad_scale``; ``descriptor``
     executes ``transform`` (and ``manifold``)."""
-    group = {"optimizer": descriptor, "transform": transform, "betas": (0.9, 0.99), "eps": 1e-8, "lr": 1e-3}
+    group = {"optimizer": descriptor, "transform": transform, "betas": domain_betas(transform), "eps": 1e-8, "lr": 1e-3}
     if manifold is not None:
         group |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
     generator = torch.Generator().manual_seed(0)
@@ -103,13 +103,12 @@ def _rule_or_refused(graph, optimizer, param: str):
     return rule.lr, rule.eps
 
 
-def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
-    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), so its lag response is undetermined or not the fixed
+def test_slow_orthogonal_has_no_fixed_momentum_lag_lift():
+    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), so its lag lift is undetermined, not the fixed
     momentum's; the derived rank crossovers past step one are then the unknown lift's (the two-term oracle with no
     ends: an unknown crossing), where fixed memory's are its lag count's."""
     fixed, slow = Orthogonal(rank="auto"), Orthogonal(rank="auto", memory_class="slow")
-    assert slow.lag_response(16, 64.0) is None or not np.allclose(slow.lag_response(16, 64.0),
-                                                                  fixed.lag_response(16, 64.0))
+    assert slow.lag_lift is None and fixed.lag_lift is not None
     geometry = param_geometry(_graph(FEW))["W"]
     found = {}
     for transform, ends in ((fixed, _muon_ends), (slow, None)):

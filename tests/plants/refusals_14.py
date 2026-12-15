@@ -8,7 +8,6 @@ from decimal import Decimal
 from fractions import Fraction
 from types import SimpleNamespace
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import fx, nn
@@ -25,7 +24,8 @@ from tensor_engine.effective_positions import declared
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import canonical_graph, stream_inputs, stream_positions
 from tensor_engine.fx_rewrites import narrows_as_slices, stacks_as_cat, summed_stacks_promote_nothing
-from tensor_engine.primitives.depth_read import key_share, query_moments
+from tensor_engine.key_share import _quadrature, enclosure, key_share
+from tensor_engine.primitives.depth_read import query_moments
 from tensor_engine.primitives.expand import check_repeat
 from tensor_engine.rules_data import _load_conformance
 from tensor_engine.sde import Undetermined
@@ -42,11 +42,11 @@ from tests.test_frontend_reach import _recorded
 P_EFF = declared(50.0, "a plant's declared P_eff")
 
 
-def _interval(low: int, high: int, is_exactly=None, run: bool = True):
+def _interval(low: int, high: int, compare=None, run: bool = True):
     """`certified.nearest` of the interval [low, high] at every precision (``run``: else the interval itself)."""
     def value(a):
         return Decimal(low), Decimal(high)
-    return nearest(value, is_exactly) if run else value
+    return nearest(value, compare) if run else value
 
 
 SCALARS = {
@@ -55,13 +55,13 @@ SCALARS = {
     "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
     "tensor_engine._scalar:finite_real": guards(finite_real, (1.5,), {("1.5",): TypeError, (math.inf,): ValueError}),
     "tensor_engine.certified:nearest": guards(_interval, (3, 3), [
-        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: True), (1, 2)], slow=True),
+        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: 1), (1, 2)]),
     "tensor_engine.certified:directed": guards(lambda low, high: directed(_interval(low, high, run=False), True),
-                                               (3, 3), [(1, 2)], slow=True),
+                                               (3, 3), [(1, 2)]),
     "tensor_engine.certified:sign": guards(lambda low, high: sign(_interval(low, high, run=False)), (1, 2),
-                                           [(-1, 1)], slow=True),
+                                           [(-1, 1)]),
     "tensor_engine.certified:_floor": guards(   # 10^6000.5: no precision up to CAP brings it within a few integers
-        lambda g: certified._floor([(Fraction(10), g)]), (Fraction(5, 2),), [(Fraction(12001, 2),)], slow=True),
+        lambda g: certified._floor([(Fraction(10), g)]), (Fraction(5, 2),), [(Fraction(12001, 2),)]),
     "tensor_engine.calculus:Elementwise.action_law": (
         Plant(lambda: Elementwise().action_law(None, P_EFF),
               lambda: Elementwise().action_law(None, P_EFF, damping=0.5), raises=ValueError),
@@ -167,13 +167,8 @@ def _moments(after: int = 1, partial: float = 1.0, written: float = 2.0):
     """`query_moments` at the predicted RMS of the partial and the written sum given (growing: ``written`` above it)."""
     g, names = _read_stack(after)
     rms = {names["embed"]: [1.0], names["partial"]: [partial], names["written"]: [written]}
-    model = SimpleNamespace(graph=g, predicted_rms=lambda seq: rms, ctx=SimpleNamespace(numel=lambda dims: 4))
-    return query_moments(model, names["start"], 8, cosines=False)
-
-
-def _share(rms, features):
-    with np.errstate(invalid="ignore", divide="ignore"):    # a zero share's control variate is 0 / 0
-        return key_share(rms, features)
+    model = SimpleNamespace(graph=g, predicted_rms=lambda seq: rms, ctx=SimpleNamespace(numel=lambda dims: 16))
+    return query_moments(model, names["start"], 8)
 
 
 @functools.cache
@@ -187,9 +182,13 @@ def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
 
 
 DEPTH_READS = {
-    # one feature: the keys are signs, so two equal sources cancel in some draw; 1 + 2 never does, but its share is 0
-    "tensor_engine.primitives.depth_read:key_share": guards(_share, ([2.0, 2.0], 4), [([1.0, 1.0], 1),
-                                                                                      ([1.0, 2.0], 1)]),
+    "tensor_engine.key_share:key_share": guards(key_share, ([1.0, 1.0], 16), [([1.0, 1.0], 8)], DerivationError),
+    "tensor_engine.key_share:enclosure": guards(  # uncached: the call is seen
+        enclosure.__wrapped__, ((1.0, 1.0), 16),
+        [((1.0, 1.0), 1), ((1.0, -1.0), 16), ((math.nan, 1.0), 16), ((1.0, 1e-320), 16)], DerivationError),
+    "tensor_engine.key_share:_quadrature": guards(_quadrature, ((((1.0, 20), (1.0, 16)),), 1e-13),
+                                                  [((((1.0, 7), (1.0, 3)),), 1e-13), ((((1.0, 11), (1.0, 7)),), 1e-13)],
+                                                  DerivationError),
     "tensor_engine.primitives.depth_read:query_moments": guards(_moments, (), [(2,), (1, 2.0, 1.0)]),
     "tensor_engine.solve:state_reads": Plant(
         lambda: state_reads(_unwritten_read(), SimpleNamespace(assumptions=Assumptions())),

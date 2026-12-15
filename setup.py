@@ -1,5 +1,9 @@
 """Builds the verified core's library into the package where a Lean toolchain is present (`tools/build_core.py`); the
-wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes)."""
+wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes).
+
+On Linux the built wheel is tagged with the host platform (`linux_x86_64`), which PyPI rejects, and its library links
+gmp and libuv dynamically. Release it from a manylinux image (its glibc sets the floor) through `auditwheel repair
+<wheel>`, which vendors both and retags it `manylinux_2_N_x86_64`."""
 import importlib.util
 import shutil
 from pathlib import Path
@@ -48,4 +52,5 @@ class CoreWheel(bdist_wheel):
 
 
 setup(cmdclass={"build_py": BuildPy, "bdist_wheel": CoreWheel}, distclass=CoreDistribution,
-      package_data={"tensor_engine": ["_core/*.so", "_core/*.dylib", "_core/*.dll"]})
+      package_data={"tensor_engine": ["_core/*.so", "_core/*.dylib", "_core/*.dll", "_core/quad_table.stamp",
+                                       "quad_table.json"]})

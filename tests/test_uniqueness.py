@@ -3,8 +3,8 @@
 
 `solve._solve_axis` maximises the objectives (sigma, mu, alpha, ...) one after another over the stability rows and the
 desiderata (nondegenerate reads, non-lazy tensors: `Assumptions.desiderata`). Here: for every certified derivation
-(tools/solver_certificates.py) each solve's choices and gauge directions are classified, its uniqueness data verifies
-in exact arithmetic (as Lean's `Solver.uniqueOk`), the negative controls are rejected, the pivots and the symmetry
+(tests/solver_corpus.py) each solve's choices and gauge directions are classified, its uniqueness data is accepted by
+the verified core (`Solver.uniqueOk`), the pivots and the symmetry
 directions are what the analysis says they are, and the engine's solver agrees with the gauge-fixed corollary on random
 priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a rigid pivot, a case split, a forced
 violation), the hook that lets `report` re-run a derivation's solves, and the derivation's own report."""
@@ -21,12 +21,19 @@ from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
+from tensor_engine.lp import carriers, complete_point, satisfies, verify
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
 from tests.witnessed_rows import witnessed
-from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
+from tests.solver_corpus import CERTIFIED, analyses, certificates, derivations, solve_verdict, uniqueness
 
 F = Fraction
+
+
+def _in_space(cert, point):
+    """``point`` is in S: the rows of the solve (not the desiderata's carriers) and one alternative of each disjunction."""
+    rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
+    return satisfies(rows, point) and all(any(satisfies([r], point) for r in d) for d in cert.disjunctions)
 
 
 # ----- every certified derivation --------------------------------------------------------------------
@@ -66,33 +73,11 @@ def test_every_certified_solve_classifies_each_pivot(name):
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
-def test_uniqueness_certificates_verify(name):
-    certs = uniqueness(name)
-    assert len(certs) == len(certificates(name)[3])
-    for u in certs:
-        assert sc.verify_uniqueness(u) == [], u.label
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_negative_controls_are_rejected(name):
-    """Each way of making the data wrong is caught (`_uniqueness_controls` raises if one is not), and some more."""
-    certs = list(uniqueness(name))
-    sc._uniqueness_controls(certs)
-    for u in certs:
-        for k, b in enumerate(u.bounds[:3]):
-            mangled = dataclasses.replace(b, proof=("leaf", {}))
-            assert sc.verify_uniqueness(dataclasses.replace(u, bounds=u.bounds[:k] + [mangled] + u.bounds[k + 1:])) != []
-        if u.pivots:
-            assert sc.verify_uniqueness(dataclasses.replace(u, pivots=u.pivots[:-1])) != []
-        for g in u.gauge[:2]:
-            rest = [h for h in u.gauge if h is not g]
-            unlowered = list(g.dir)
-            unlowered[g.pivot] = F(0)
-            assert sc.verify_uniqueness(dataclasses.replace(u, gauge=[sc.Gauge(g.pivot, unlowered)] + rest)) != []
-            for i in u.lp.pins[:1]:       # a symmetry that moves a pin
-                moved = list(g.dir)
-                moved[i] = F(1)
-                assert sc.verify_uniqueness(dataclasses.replace(u, gauge=[sc.Gauge(g.pivot, moved)] + rest)) != []
+def test_uniqueness_certificates_are_accepted_by_the_core(name):
+    """The uniqueness data of every solve (with its certificate and pruning trace) passes the core's `solve` check."""
+    assert len(uniqueness(name)) == len(certificates(name)[3])
+    for a in analyses(name):
+        assert solve_verdict(a).startswith("ok")
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -142,8 +127,8 @@ def test_gauge_directions_are_symmetries_of_the_rows(name):
                 assert value <= 0 and (len(form) < 2 or r in cert.frozen or value == 0), cert.whys[r]
             for t in (1, 1000):
                 moved = [xi + t * di for xi, di in zip(x, d)]
-                assert sc._feasible(cert.rows, moved)
-                assert all(any(sc._holds(r, moved) for r in alternatives) for alternatives in cert.disjunctions)
+                assert satisfies(cert.rows, moved)
+                assert all(any(satisfies([r], moved) for r in alternatives) for alternatives in cert.disjunctions)
 
 
 def _direction(a, g) -> dict[Var, F]:
@@ -156,7 +141,8 @@ def test_gauge_directions_are_symmetries_of_the_derivations_tensors(name):
     (`solve.evaluate` at x* + direction, exact scales, not the LP): every tensor read against an O(1) scale (a norm's eps
     included) and every tensor the loss reads keeps its forward scale, its change and its gradient; at every op whose forward rule has several terms
     (a sum, a max) all terms move together with the output; the direction does move some tensor. Only tensors that power-law
-    ops (linear, gain, norm, ...) read alone move."""
+    ops (linear, gain, norm, ...) read alone move, each as a rescaling (forward and change by c, gradient by 1/c), and
+    every parameter's init and update move together."""
     _, d, _, _ = certificates(name)
     checked = 0
     for a in analyses(name):
@@ -183,6 +169,18 @@ def test_the_symmetry_check_rejects_what_is_not_one():
     alone = {Var("sigma", "W_in"): F(-1)}
     relu = certificates("MlpAdam")[1]
     assert any("terms move" in p for p in uq.symmetry_problems(relu, a.call, alone))
+
+
+def test_the_symmetry_check_rejects_a_lazier_update_and_an_unrescaled_tensor():
+    """A rescaling moves a parameter's init and update together, and a tensor's forward, change and inverse gradient
+    together: lowering a hidden weight's update alone (its change dominated, no tensor scale moves) breaks the first;
+    lowering the input layer's update moves its output's change and not its forward, which breaks the second."""
+    a = analyses("MlpAdam")[0]
+    relu = certificates("MlpAdam")[1]
+    assert uq.symmetry_problems(relu, a.call, {Var("mu", "W_h1"): F(-1)}) == [
+        "W_h1's init and update move apart: t^(-1/2), t^-1 to t^(-1/2), t^-2"]
+    problems = uq.symmetry_problems(relu, a.call, {Var("mu", "W_in"): F(-1)})
+    assert any(p.startswith("W_in is not rescaled") for p in problems), problems
 
 
 def test_symmetry_check_rejects_one_term_rule_disagreeing_with_output():
@@ -294,7 +292,7 @@ def test_the_gauge_cone_stays_in_S_with_the_slack_of_every_exact_row(name):
         for _ in range(3):
             c = [F(rng.randint(0, 4), rng.randint(1, 3)) for _ in gauge]
             z = [x[i] + sum(ck * g.dir[i] for ck, g in zip(c, gauge)) for i in range(len(x))]
-            assert sc._in_space(cert, z)
+            assert _in_space(cert, z)
             assert all(z[i] == x[i] for i in cert.pins + cert.loss)
             for r, (form, _) in enumerate(cert.rows):
                 if len(form) >= 2 and r not in cert.frozen:
@@ -374,7 +372,7 @@ def test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone():
 
     assert analysis.has_no_tradeoffs
     assert analysis.gauge == [uq.GaugeDirection(A, {A: F(-1), B: F(1), c: F(-1)})]
-    assert sc.verify_uniqueness(analysis.certificate) == []
+    assert solve_verdict(analysis).startswith("ok")
     assert alternative == {c: 1, A: -1, B: 0}
     assert _gauge_cone_problems(analysis, alternative) == [
         "mu[b]: expected 1 on the gauge cone, got 0",
@@ -421,7 +419,7 @@ def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
         u = a.certificate
         assert [b.form for b in u.lex] == [{t: F(1)} for t in a.lp.order]
         assert all(b.extra == a.lp.order[:k] for k, b in enumerate(u.lex))
-        assert sc.verify_uniqueness(u) == []
+        assert solve_verdict(a).startswith("ok")
 
 
 # ----- exactness: S relaxes the exact requirements ---------------------------------------------------------------
@@ -488,8 +486,8 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
             fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
             fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
             rows = cert.rows[:cert.base_row_count]
-            carriers = sc._carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
-            sc._complete_point(rows + carriers, len(cert.names), fixed)
+            chosen = carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
+            complete_point(rows + chosen, len(cert.names), fixed)
             tested += 1
     assert tested >= 3, tested
 
@@ -563,7 +561,7 @@ def test_a_single_layer_is_determined():
 
 def test_the_residual_multipliers_are_determined_on_depth():
     """alpha[res_attn] and alpha[res_mlp] are determined at L^-1 on depth, with no pivot: the non-laziness desideratum
-    decides what the order used to (`test_uniqueness_anomalies.py` has the same model without it)."""
+    decides what the order used to."""
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     depth = [s for s in d.uniqueness().solves if s.call.axis == "depth"][0]
     assert depth.pivots == [] and {Var("alpha", "res_attn"), Var("alpha", "res_mlp")} <= set(depth.determined)
@@ -634,7 +632,7 @@ def test_a_chain_is_a_gauge():
     assert a.has_no_tradeoffs and [str(v) for v in a.pivots] == ["mu[a]"] and a.determined == [A]
     (g,) = a.gauge
     assert g.pivot == A and g.direction == {A: -1, B: 1}
-    assert sc.verify_uniqueness(a.certificate) == []
+    assert solve_verdict(a).startswith("ok")
 
 
 def test_a_bounded_tradeoff_is_a_choice():
@@ -645,7 +643,7 @@ def test_a_bounded_tradeoff_is_a_choice():
     assert (t.objective, t.partner, t.engine, t.gain) == (A, B, 1, 1)
     assert t.alternative[B] == 1 and t.alternative[A] < t.engine        # any point of S where b rises costs a something
     assert t.competitors == {A: t.alternative[A] - t.engine} and t.comoving == {B: 1}
-    assert sc.verify_uniqueness(a.certificate) == [] and "choice" in str(t)
+    assert solve_verdict(a).startswith("ok") and "choice" in str(t)
 
 
 @pytest.mark.parametrize("relaxed_cap", [None, 3])
@@ -662,7 +660,7 @@ def test_tradeoff_gain_is_the_union_maximum(relaxed_cap):
     (tradeoff,) = analysis.tradeoffs
     assert (tradeoff.objective, tradeoff.partner, tradeoff.gain) == (A, B, 2)
     assert "up to 2" in str(tradeoff) and "unbounded" not in str(tradeoff)
-    assert sc.verify_uniqueness(analysis.certificate) == []
+    assert solve_verdict(analysis).startswith("ok")
 
 
 def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(monkeypatch):
@@ -695,7 +693,7 @@ def test_a_pivot_determined_both_ways_is_rigid():
     too, so there may be no pivot at all)."""
     a = uq.analyse(_lp([A, B], [({A: 1}, 0), ({A: -1}, 0), ({A: 1, B: 1}, 0)]))
     assert a.has_no_tradeoffs and a.gauge == [] and a.pivots == []
-    assert sc.verify_uniqueness(a.certificate) == []
+    assert solve_verdict(a).startswith("ok")
 
 
 def test_a_case_split_bounds_what_the_rows_do_not():
@@ -706,7 +704,7 @@ def test_a_case_split_bounds_what_the_rows_do_not():
     assert a.pivots == [] and a.determined == [A, B]
     (b,) = [b for b in a.certificate.bounds if b.form == {1: F(1)}]
     assert b.proof[0] == "split" and len(b.proof[2]) == 2
-    assert sc.verify_uniqueness(a.certificate) == []
+    assert solve_verdict(a).startswith("ok")
 
 
 def test_a_forced_violation_is_held_to_its_level():
@@ -714,7 +712,7 @@ def test_a_forced_violation_is_held_to_its_level():
     forced = witnessed("nondegenerate", (_alt({B: -1}),), "b >= 0")
     call = _lp([B], [({B: 1}, -1)], [forced])
     cert = sc.certify(call, "lp")
-    assert cert.levels == [-1] and sc.verify(cert) == []
+    assert cert.levels == [-1] and verify(cert) == []
     assert uq.analyse(call, cert).has_no_tradeoffs
 
 
@@ -724,15 +722,6 @@ def test_a_violation_is_per_desideratum():
     met = witnessed("nondegenerate", (_alt({A: -1}),), "a >= 0")
     call = _lp([A, B], [({A: 1}, 0), ({B: 1}, -1)], [forced, met])
     assert sc.certify(call, "lp").levels == [-1, 0]
-
-
-def test_the_checkers_reject_a_wrong_proof():
-    u = uq.analyse(_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)])).certificate
-    assert sc.verify_uniqueness(u) == []
-    unfixed = dataclasses.replace(u, bounds=[b if b.form != {1: F(1)} else dataclasses.replace(b, extra=[])
-                                             for b in u.bounds])
-    assert any("free coefficients" in p for p in sc.verify_uniqueness(unfixed))
-    assert sc.verify_uniqueness(dataclasses.replace(u, gauge=[])) != []
 
 
 # ----- the derivation's report ---------------------------------------------------------------------------
@@ -803,7 +792,7 @@ def test_a_witness_skips_a_tied_alternative_that_rounding_breaks(first):
     a = uq.analyse(_rounding_tie(*((broken, held) if first else (held, broken))))
     (t,) = a.tradeoffs
     assert (t.objective, t.partner, t.alternative) == (A, B, {A: 0, B: 1})
-    assert sc.verify_uniqueness(a.certificate) == []
+    assert solve_verdict(a).startswith("ok")
 
 
 def test_a_bound_neither_alternative_decides_once_rounded_is_refused():

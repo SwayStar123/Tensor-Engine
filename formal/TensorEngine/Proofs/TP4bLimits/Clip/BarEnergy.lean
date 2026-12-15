@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
-import TensorEngine.Proofs.Programs.Training.LocPoly
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import Mathlib.MeasureTheory.Measure.Portmanteau
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -231,7 +231,7 @@ private lemma prefix_vstat {K r J : ℕ} (P : PrimitiveProgram H (d+1) 0)
   have hbad := Outer.unif_vstat hZ hrows r hq (‖c₀‖ + 1) (ε / 2) (half_pos hε)
   have hfar : Outer.Vanish (primitiveLaw H (d+1))
       (fun n => {z | min δ 1 ≤ ‖c n z - c₀‖}) :=
-    Training.tendsto_norm_of_cvP hc (lt_min hδ one_pos)
+    GenX.NonSmooth.tendsto_norm_of_cvP hc (lt_min hδ one_pos)
   apply (hbad.union hfar).mono
   intro n z hz
   by_contra hn

@@ -7,15 +7,19 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-import weakref
+from dataclasses import replace
 
-from .. import measurable, provenance, rulelang, rules
+import weakref
+from typing import Annotated
+
+from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
+from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
-from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Op, Tensor
+from ..exponents import ONE, Mono, mono_max, ray_label
+from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
@@ -126,6 +130,48 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
+def _copy_term(op, zero):
+    x, b = op.inputs
+    terms = affine_lineage.terms(b, zero, stop=x)
+    coords = coordinates.source(x.name, x.dims)
+    copies = [term for term in terms if term.source is x and term.coordinates == coords]
+    if not copies:
+        return None
+    return {copy.power: terms.pop(copy) for copy in copies}, terms
+
+
+def _initial_stream(x):
+    """The first block's stream input; a later update has no such identity."""
+    from . import of
+    op = x.producer
+    return op.inputs[0] if op is not None and of(op).stream_role == "start" else x
+
+
+def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
+    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
+    if not _normalized(op):
+        return None
+    x, b = op.inputs
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        read = _copy_term(op, lambda t: rows.zeros[t.name])
+    if not read:
+        return None
+    coefficients, rest = read
+    lower = d.attained_forward.get(x.name)
+    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
+        return None
+    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
+    ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
+                                             centred=fresh)
+    if ray is None:
+        return None
+    polynomial = " + ".join(f"{coef} * {power}" for power, coef in coefficients.items())
+    why = ("there is no remainder" if not rest else
+           "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
+    return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
+
+
 class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
@@ -177,7 +223,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     builders = ("residual",)
 
     def index_map(self, op):
-        return position_wise(op)
+        decl = position_wise(op, origins=(0,))       # a plain sum: each entry its own coordinate of both operands
+        return replace(decl, inputs=tuple(replace(m, passes=not _normalized(op)) for m in decl.inputs))
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
@@ -188,6 +235,10 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         (`backward_sum`), and the step's weight gradient its uses."""
         if not _normalized(op):
             return stream_depth_sums(op, d, op.inputs[1].name)
+        if reason := _write_correlation_failure(op, d):
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(self.kind, f"{UNCORRELATED_WRITES.name}{where}: {why}")
         depth, size = op.attrs["depth"], op.output.size
         x, branch = (d.trained(t.name) for t in op.inputs)
         inverse = -(derived_factor(op, d) + d.scales[op.param.name].trained)       # 1 / c
@@ -284,7 +335,13 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
+    def premise_scale_inputs(self, op, zero):
+        return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
+
     def post_solve_premises(self, op, d, readers):
+        from ..solve import refute_premise
+        if reason := _write_correlation_failure(op, d):
+            return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers) if _normalized(op) else ()
 
     def init_rows(self, op, over, rows):
@@ -386,6 +443,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def renormalises_output(self, op):
         return _normalized(op)
 
+    def projects_backward(self, op):
+        return _normalized(op)          # nGPT's RMS norm of the updated stream over its features
+
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 
@@ -400,10 +460,14 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def carried(self, op):
         return op.inputs
 
+    def count_dims(self, op):
+        return (Dim(SUMMED_COUNT, op.attrs["depth"]),)
+
     def forward_sums(self, op):
         # one write per block; a normalised stream's renormalisation (unbounded) over its features
-        depth = (ForwardSum("depth", op.attrs["depth"], False),)
-        return depth + ((ForwardSum("mean square", op.output.size, False),) if _normalized(op) else ())
+        depth = (ForwardSum("depth", op.attrs["depth"], False, None),)
+        axes = tuple(("in", 0, k) for k in range(len(op.output.dims)))
+        return depth + ((ForwardSum("mean square", op.output.size, False, axes),) if _normalized(op) else ())
 
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
@@ -498,8 +562,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
-        ~1, as for nGPT's alpha ~ 1/n_layers."""
-        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
+        ~1, as for nGPT's alpha ~ 1/n_layers; a traced init starts at its own value (`constant_start`)."""
+        traced = op.param.init_law is not None
+        return constant_start(op, shape, (1.0 if traced else 1 / ctx.base_residuals(op)) * scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

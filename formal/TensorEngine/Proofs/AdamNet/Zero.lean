@@ -7,7 +7,7 @@
    Adam update of an entry is t times its first step `adS₁` (`kern_static`, Align's `adS_const_hist`).
    Limit: the executed identity and the averaged limit (`AvgLimit`, `Net.avg_limit`) force the limit rows of the frozen
    ideal program to be static a.e. (`static_ae`), and the limit event of a use at step t to be t times the step-1
-   direction `dir` a.e. (`zStar_static`), `dir` being Align's `ownVec` for a forward use (`dir_fwd_eq_ownVec`). -/
+   direction `dir` a.e. (`zStar_static`), `dir` being Align's `ownVec` for a forward use. -/
 import TensorEngine.Proofs.AdamNet.Align
 import TensorEngine.Proofs.AdamNet.Consistent
 
@@ -62,8 +62,9 @@ end Executed
 
 /-! ### Program rows: static rows, constant gradient histories -/
 
-lemma stepReg_acfg {net : Net Tag Mat Vec} (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) : StepReg (net.acfg ε) :=
-  ⟨hreg.β₁nonneg, hreg.β₁lt, hreg.β₂pos.le, hreg.β₂lt, hε⟩
+lemma stepReg_acfg {net : Net Tag Mat Vec} (hreg : net.Reg) (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {ε : ℝ} (hε : 0 < ε) :
+    StepReg (net.acfg ε) :=
+  ⟨hβ₁.1, hβ₁.2, hreg.β₂pos.le, hreg.β₂lt, hε⟩
 
 section Static
 
@@ -261,12 +262,12 @@ def dir (T : ℕ) (Of : net.OuterFns) (k : Mat) (tr : Bool) (e : RE Tag Vec) (ξ
 
 /-- **At zero lr the limit event of a use at step t is t times the step-1 direction, a.e.** (the limit of the own
     update divided by lr). -/
-theorem zStar_static (hcons : net.Consistent T Of) {a : Tag} {k : Mat}
+theorem zStar_static (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) (hcons : net.Consistent T Of) {a : Tag} {k : Mat}
     {e : RE Tag Vec} {tr : Bool} (h : net.ins a = .fwd k e ∧ tr = false ∨ net.ins a = .bwd k e ∧ tr = true)
     (ht : t ≤ T) :
     ∀ᵐ ξ ∂(stdPi (net.K T)), net.zStar T Of ξ (net.slot a t) = t * net.dir T Of k tr e ξ := by
   have hst := static_ae hreg hO hz hA
-  have hc := stepReg_acfg hreg (hreg.meps k)
+  have hc := stepReg_acfg hreg hβ₁ (hreg.meps k)
   filter_upwards [hst] with ξ hξ
   have h1 : net.zStar T Of ξ (net.slot a t) = ∫ ξ', net.oQ k t
       (net.oRow k tr e t (net.uStar T Of ξ) (net.zStar T Of ξ))
@@ -317,16 +318,6 @@ theorem exists_ownVec_sq_pos {P : ℕ} {fl fr : Fin P → RE Tag Vec} (hfl : ∀
   by_contra hne
   simp only [not_exists, not_lt] at hne
   exact absurd hsum (not_lt.2 (sum_nonpos fun p _ => hne p))
-
-omit hreg hO hz hA in
-/-- **A forward use on the input r_p: its step-1 direction is Align's own-update vector** of the gradient factors
-    L = (l_q at step 0), R = (r_q at step 0), at coordinate p. -/
-theorem dir_fwd_eq_ownVec (k : Mat) (p : Fin (net.oP k)) (ξ : Fin (net.K T) → ℝ) :
-    net.dir T Of k false ((net.mgrad k).r p) ξ = ownVec (net.acfg (net.meps k)) (stdPi (net.K T))
-      (net.rowsAt T Of 0 (net.mgrad k).l) (net.rowsAt T Of 0 (net.mgrad k).r) ξ p := by
-  unfold dir ownVec
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rfl
 
 end Limit
 

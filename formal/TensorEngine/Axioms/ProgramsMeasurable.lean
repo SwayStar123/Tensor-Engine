@@ -3,11 +3,16 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.ProgramsMeasurable
+import TensorEngine.Proofs.BorelFeedback.DeadWitness
+import TensorEngine.Proofs.BorelFeedback.Witness
+import TensorEngine.Proofs.BorelFeedback.VarDim.Witness
 
 namespace TensorEngine
 
 #print axioms netsor_measurable_master_rate_identity_holds
 #print axioms netsor_measurable_pl_limit_identity_holds
+#print axioms netsor_measurable_rank_stability_identity_holds
+#print axioms netsor_measurable_gram_rank_stability_identity_holds
 #print axioms netsor_measurable_witness_identity_holds
 #print axioms netsor_controlled_master_rate_identity_holds
 #print axioms netsor_controlled_witness_identity_holds
@@ -16,6 +21,72 @@ namespace TensorEngine
 #print axioms zdot_ae_derivative_counterexample_identity_holds
 #print axioms netsor_controlled_gaussian_limit_identity_holds
 #print axioms netsor_bplike_gaussian_limit_identity_holds
+#print axioms borel_feedback_identification_identity_holds
+#print axioms borel_feedback_selector_identity_holds
+#print axioms borel_feedback_master_identity_holds
+#print axioms borel_feedback_constant_identity_holds
+#print axioms borel_feedback_relation_identity_holds
+#print axioms borel_feedback_prefix_rank_identity_holds
+#print axioms borel_feedback_hybrid_identity_holds
+#print axioms borel_feedback_smoothing_identity_holds
+#print axioms borel_feedback_transfer_identity_holds
+#print axioms borel_feedback_rank_stability_identity_holds
+#print axioms borel_feedback_modes_identity_holds
+#print axioms borel_feedback_modes_constant_identity_holds
+#print axioms borel_feedback_interpolation_identity_holds
+#print axioms borel_feedback_cutoff_identity_holds
+#print axioms vardim_null_ratio_invariance_identity_holds
+#print axioms vardim_class_factor_identity_holds
+#print axioms vardim_borel_rank_box_identity_holds
+#print axioms vardim_feedback_local_identity_holds
+#print axioms vardim_hybrid_local_identity_holds
+#print axioms vardim_rank_local_identity_holds
+#print axioms vardim_feedback_box_identity_holds
+#print axioms vardim_hybrid_box_identity_holds
+#print axioms vardim_exact_rank_identity_holds
+#print axioms vardim_feedback_rank_box_identity_holds
+#print axioms vardim_dominating_rank_rigidity_identity_holds
+#print axioms vardim_rankfree_box_identity_holds
+#print axioms vardim_directed_moment_free_identity_holds
+#print axioms vardim_directed_rankfree_identity_holds
+#print axioms vardim_initial_scalars_identity_holds
+#print axioms vardim_convention_i_directed_identity_holds
+#print axioms vardim_feedback_ratio_modes_identity_holds
+#print axioms vardim_rank_box_identity_holds
+#print axioms vardim_controlled_forward_identity_holds
+#print axioms vardim_directed_feedback_identity_holds
 #print axioms Programs.IV.zdot_witness
+#print axioms BorelFeedback.counterexample_c1
+#print axioms BorelFeedback.counterexample_c1b
+#print axioms BorelFeedback.counterexample_c1c
+#print axioms BorelFeedback.counterexample_c3
+#print axioms BorelFeedback.witness_11a
+#print axioms BorelFeedback.witness_11b
+#print axioms BorelFeedback.witness_11b_rel
+#print axioms BorelFeedback.witness_12
+#print axioms BorelFeedback.witness_13
+#print axioms BorelFeedback.witness_14
+#print axioms BorelFeedback.witness_15
+#print axioms BorelFeedback.witness_24
+#print axioms BorelFeedback.witness_interp
+#print axioms BorelFeedback.witness_cutoff
+#print axioms BorelFeedback.witness_smoothing
+#print axioms BorelFeedback.witness_selector
+#print axioms BorelFeedback.witness_transfer
+#print axioms BorelFeedback.VarDim.active_prefix_induction_uniform
+#print axioms BorelFeedback.VarDim.instance_dead_hybrid
+#print axioms BorelFeedback.VarDim.instance_balanced_feedback
+#print axioms BorelFeedback.VarDim.instance_box_rank
+#print axioms BorelFeedback.VarDim.instance_controlled
+#print axioms BorelFeedback.VarDim.instance_momentfree
+#print axioms BorelFeedback.VarDim.instance_directed_feedback
+#print axioms BorelFeedback.VarDim.instance_companion
+#print axioms BorelFeedback.VarDim.instance_initial_scalars
+#print axioms BorelFeedback.VarDim.instance_necessity
+#print axioms BorelFeedback.VarDim.refocusing_self_loop
+#print axioms BorelFeedback.VarDim.instance_reordering_boxes
+#print axioms BorelFeedback.VarDim.instance_nontrivial_rank_event
+#print axioms BorelFeedback.VarDim.square_hybrid
+#print axioms BorelFeedback.VarDim.square_valid
 
 end TensorEngine

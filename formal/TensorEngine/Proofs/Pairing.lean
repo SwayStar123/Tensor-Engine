@@ -233,7 +233,7 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
       exact div_nonneg (mul_self_nonneg _) hden
     · rw [← mul_div_assoc]
       refine div_pos (mul_self_pos.2 hg) ?_
-      have hpow : b2 ^ (t + 1) < 1 := pow_lt_one₀ hb2.le hb2' (Nat.succ_ne_zero t)
+      have hpow : b2 ^ (t + 1) < 1 := pow_lt_one₀ hb2 hb2' (Nat.succ_ne_zero t)
       have hVpos : 0 < V (t + 1) i j := by
         rw [hV]
         have := hVnn t i j

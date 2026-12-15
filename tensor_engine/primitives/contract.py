@@ -3,14 +3,14 @@ attention scores); the ``factor`` is fused, as in attention kernels."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
 
-from .. import certified, measurable, provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
-from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -21,8 +21,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation, unknown_value)
-from .base import ForwardSum
+                   forward_accumulation)
+from .base import ForwardSum, coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -30,35 +30,7 @@ from .softmax import ScoreClasses
 
 def _coherent(op, assumptions) -> bool:
     """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions)
-                                            and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
-
-
-def _distinct_sources(facts, op) -> Passed:
-    """Whether the operands' rows share no random source beyond their common upstream (else
-    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): every op reached from one operand only whose weight is unknown at
-    init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of
-    (`measurable.independent_of_weight`) and the other operand is independent of too (through a stream, say). An
-    operand read at a grown size (`measurable.Facts.grown`) refuses: training builds it through the other's weights."""
-    if any(t.name in facts.grown for t in op.inputs):
-        return False
-    sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
-    common = sides[0].keys() & sides[1].keys()
-    return all(measurable.independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
-               for i, side in enumerate(sides) for key, u in side.items()
-               if key not in common and u.param is not None and unknown_value(u) is not None)
-
-
-def _producers(tensor: Tensor):
-    """The ops ``tensor`` is computed from (its producer chain, without stream writes), each once."""
-    pending, seen = [tensor], set()
-    while pending:
-        t = pending.pop()
-        if id(t) in seen or t.producer is None:
-            continue
-        seen.add(id(t))
-        yield t.producer
-        pending.extend(t.producer.inputs)
+    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -95,8 +67,10 @@ class Contract(Primitive):
         return False
 
     def index_map(self, op):
-        # at the queries, every key's position read
-        return IndexMap((Map(), Map("all")), None)
+        # A visible query under a key restriction witnesses some key, not which one.
+        keys = Map(("window", False), unlocated=True) if op.attrs.get("restricted_keys") else Map("all")
+        over = tuple(op.attrs["over"])      # summed in full; the other dims pass by coordinate
+        return IndexMap((Map(passes=True, whole=over), replace(keys, passes=True, whole=over)), None)
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
@@ -167,7 +141,7 @@ class Contract(Primitive):
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
+        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
@@ -184,7 +158,8 @@ class Contract(Primitive):
         return (0, 1) if alike else ()
 
     def forward_sums(self, op):
-        return (ForwardSum("contraction", semantics.quantity(OVER, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("contraction", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
@@ -263,7 +238,7 @@ class Contract(Primitive):
                                               for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
-        return {}                           # an LLN limit is deterministic
+        return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
 
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
@@ -301,7 +276,9 @@ class Contract(Primitive):
         return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
+        # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
+        # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
+        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
 
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
@@ -387,8 +364,8 @@ class Contract(Primitive):
                         sc.state(softmax.QUERY_SHARED_INPUT)
                         reason = None
                     if reason is not None:
-                        detail = f"{op.output.name} drops the shared-input Gram term because {reason}."
-                        sc.state(replace(rows.stated, statement=detail))
+                        sc.state(replace(rows.stated, statement="The contraction drops the shared-input Gram term.",
+                                         at=(op.output.name,), reasons=(f"{op.output.name}: {reason}",)))
             q = sc.uses_of(a).within
             return (through_rows(g, 0, b, query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))

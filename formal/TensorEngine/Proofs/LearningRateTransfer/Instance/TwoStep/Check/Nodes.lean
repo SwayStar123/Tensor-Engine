@@ -6,6 +6,7 @@ and 1/3180 (d), 16 per theorem. -/
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- The node check at j/128. -/
 def fineNodeOk : ℕ → Bool := nodeOkAt 128 (1 / 5200 : ℚ) (1 / 3180 : ℚ)
