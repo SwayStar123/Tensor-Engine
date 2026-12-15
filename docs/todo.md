@@ -133,7 +133,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
-  the two-use slice; P479's converses, Theorem 4 and the refocusing combinatorics are in progress, Theorem 1 next.
+  the two-use slice and Theorem 1 (via the uniform rate, Theorem 1'); P479's converses, Theorem 4 and the refocusing
+  combinatorics are in progress, Theorem 3 / Lemma 3.1 (the θ feedback, P484) next.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -970,6 +971,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **A rule reading a stated coefficient through its gradient is unqualified.** readout_stack/SGD's mid.up lr
+  (L outer^1/2) rests on mid.down's kept product (`mu[mid.down] ... pieces not identified`) but carries no premise.
+  Qualify a rule by the premises of every coefficient its rendering reads. The joint mid.down rule (jumps across the
+  cone, no min / max of monomials) needs a per-cell envelope. → findings_log 2026-12-14 "readout_stack/SGD".
 - **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
   `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
   0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the

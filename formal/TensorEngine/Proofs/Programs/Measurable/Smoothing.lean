@@ -19,6 +19,8 @@ namespace TensorEngine.Programs.Measurable
 /-- m_j = E(1 + |N|)^j. -/
 def gaussAbsMoment (j : ℕ) : ℝ := ∫ x, (1 + |x|) ^ j ∂gaussianReal 0 1
 
+lemma gauss_moment_nonneg (j : ℕ) : 0 ≤ gaussAbsMoment j := integral_nonneg fun _ => by positivity
+
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
 
 /-- The smoothed test K_f(a, s; u) = E f(u, ⟪a, v(u)⟫ + sN) (4.10). -/
@@ -134,7 +136,7 @@ theorem abs_smoothK_sub_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ 
       ((hfm u).comp (by fun_prop)).aestronglyMeasurable (Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs]
         exact (abs_smoothing_integrand_le hf hd hV hv hb hσ0 hσS u x))
-  have hm0 : 0 ≤ gaussAbsMoment (p + 2) := integral_nonneg fun x => by positivity
+  have hm0 : 0 ≤ gaussAbsMoment (p + 2) := gauss_moment_nonneg _
   have e1 : ⟪a', v u⟫ + ⟪a - a', v u⟫ = ⟪a, v u⟫ := by
     rw [inner_sub_left]
     ring
