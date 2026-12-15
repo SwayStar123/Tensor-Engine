@@ -212,6 +212,7 @@ namespace TensorEngine.Core.Cert
 #print axioms bwdLift_mask_nil
 #print axioms verdict_none_lexMax
 #print axioms ubVerdict_none_bound
+#print axioms reach_isSome
 #print axioms masked_row
 #print axioms feasible_masked
 #print axioms masked_holds
