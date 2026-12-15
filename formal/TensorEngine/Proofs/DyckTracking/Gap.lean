@@ -11,7 +11,8 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t p q : ℕ} {R : WithTop ℝ} {U : Usage C M L}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t p q : ℕ} {R : WithTop ℝ}
+  {U : Usage C M L} {N : ι → PosProfile C}
 
 /-- At a dead step the fitted scale and shift vanish, so the fitted law and the common law agree. -/
 lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ}
@@ -77,35 +78,35 @@ theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : S
   gap_of_test h hk ht hB hsz hρ hr hdg hdf hε hς hG.nonneg
     ⟨hrd, (hG.at (base p) hz).1, (hG.at (base p) hz).2⟩ hd hV hv hD
 
-variable {E : FitData U p} {ch : Chains E K R}
+variable {E : FitData U N p} {ch : Chains E K R} {ix : ι}
 
 /-- The leverage gap field of `ChkSetup`: on seeds with the dead steps, a step record and the energy bound `Dg`, the gap
 of every chain reading the class of a step is at most the bound of `gap_of_record` at `Dg`. -/
 theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hB : ∀ j, 0 < E.B j)
-    (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}
-    (hε : ∀ j < K, E.coef i.val j * ε ≤ 1 / (2 * E.ρ i.val))
-    (hς : ∀ j < K, 2 * E.ρ i.val * √(E.coef i.val j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
+    (hsz : size U K i.val ≤ E.ρ ix) (hρ : 1 ≤ E.ρ ix) {ε : ℝ}
+    (hε : ∀ j < K, E.coef ix j * ε ≤ 1 / (2 * E.ρ ix))
+    (hς : ∀ j < K, 2 * E.ρ ix * √(E.coef ix j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)
     (Dg : ℕ → TestIdx L → ℕ → ℝ) {m : ℕ} (hm : m < K + 1) (a : TestIdx L) {n' : ℕ} (hn' : n' < m)
     (hcl : testClass U E.cls m a = U.skeleton.outputClass n')
     {e : StageSeed i n'}
     (hD : emp (⟨i, e⟩ : Sample U K R n') (U.skeleton.outputClass n')
       (energy U (U.skeleton.outputClass n') (d n' * ((ch.pkg m hm).r a (n'+1) + 1))) ≤ Dg m a n')
     (hdd : Dead E.tt (⟨i, e⟩ : Sample U K R n'))
-    (hr : StepRecord (E.B n') (E.c n') ε (E.ρ i.val) (E.tt n') (⟨i, e⟩ : Sample U K R n'))
+    (hr : StepRecord (E.B n') (E.c n') ε (E.ρ ix) (E.tt n') (⟨i, e⟩ : Sample U K R n'))
     (hv : ∀ u, |feature U n' (E.tt n') (thetaHat (⟨i, e⟩ : Sample U K R n')) u| ≤ V n' * (1 + ‖u‖)^(d n'))
     {z : Param p} (hz : inside z) :
-    |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z) -
-      common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z)| ≤
-      gapCoef ((ch.pkg m hm).gcoef a (E.ρ i.val)) ((ch.pkg m hm).r a (n'+1)) (V n')
-        (E.coef i.val n') (E.ρ i.val) * Dg m a n' / √(width i (U.skeleton.outputClass n')) := by
+    |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a ix (n'+1) u (base p) z) -
+      common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a ix (n'+1) u (base p) z)| ≤
+      gapCoef ((ch.pkg m hm).gcoef a (E.ρ ix)) ((ch.pkg m hm).r a (n'+1)) (V n')
+        (E.coef ix n') (E.ρ ix) * Dg m a n' / √(width i (U.skeleton.outputClass n')) := by
   have hn'K : n' < K := hn'.trans_le (Nat.lt_succ_iff.mp hm)
-  have hrd : Reads U (U.skeleton.outputClass n') fun u => (ch.pkg m hm).G a i.val (n'+1) u (base p) z := by
-    have := (ch.pkg m hm).reads a i.val (n'+1) hn' (base p) z hz
+  have hrd : Reads U (U.skeleton.outputClass n') fun u => (ch.pkg m hm).G a ix (n'+1) u (base p) z := by
+    have := (ch.pkg m hm).reads a ix (n'+1) hn' (base p) z hz
     rwa [hcl] at this
-  exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a i.val (n'+1)) h hn'K (htt n' hn'K)
+  exact gap_of_record (y := (⟨i, e⟩ : Sample U K R n')) (G := (ch.pkg m hm).G a ix (n'+1)) h hn'K (htt n' hn'K)
     (hB n') hsz hρ hr hdd.1 hdd.2 (hε n' hn'K) (hς n' hn'K)
-    ((ch.pkg m hm).fam a i.val (n'+1) hn') hz hrd (hd n') (hV n') hv hD
+    ((ch.pkg m hm).fam a ix (n'+1) hn') hz hrd (hd n') (hV n') hv hD
 
 end TensorEngine.DyckTracking

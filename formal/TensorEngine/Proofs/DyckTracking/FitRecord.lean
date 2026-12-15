@@ -12,7 +12,8 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
+  {N : ι → PosProfile C}
 
 /-- P483 (59): the Stein factor carries the input floor to the output floor. -/
 lemma edgeRatio_mul_profFloor (n : PosProfile C) (k : ℕ) :
@@ -39,76 +40,78 @@ lemma edgeRatio_budget_le {k t : ℕ} (hk : k < K) (ht : U.Opp t k) (n : PosProf
 
 namespace FitData
 
-variable (D : FitData U p)
+variable (D : FitData U N p)
 
 /-- The chain laws of the fitted chain are probability measures at every parameter of the cube. -/
-lemma isProbability (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K)
-    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j)
-    (H : Population U id D.ρ K) {k : ℕ} (hk : k ≤ K) (n : PosProfile C) {x : Param p} (hx : inside x) :
-    IsProbabilityMeasure (chainLaw D.Mn D.Sd k n x) :=
-  isProbability_chainLaw n k fun j hj => ((D.psteps hJ hθ h htt h1 hρ hB H K le_rfl j (hj.trans_le hk)).bounds n hx).1
+lemma isProbability (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) (h : Admissible U K)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ i, 1 ≤ D.ρ i) (hρ : ∀ i, size U K (N i) ≤ D.ρ i) (hB : ∀ j, 0 ≤ D.B j)
+    (H : Population U N D.ρ K) {k : ℕ} (hk : k ≤ K) (i : ι) {x : Param p} (hx : inside x) :
+    IsProbabilityMeasure (chainLaw D.Mn D.Sd k i x) :=
+  isProbability_chainLaw i k fun j hj => ((D.psteps hJ hθ h htt h1 hρ hB H K le_rfl j (hj.trans_le hk)).bounds i hx).1
 
 /-- A bound on an average of one test about the chain integral of another at the cube centre is one about the
 population average of the second. -/
 lemma centre_close (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
-    (H : Population U id D.ρ K) {a : C} {f f' : Row k → ℝ} {X : ℝ} {n : PosProfile C} (x : Sample U K R k)
-    (hx : x.i.val = n) (hb : |emp x a f - ∫ u, f' u ∂chainLaw D.Mn D.Sd k n (fun _ => 1 / 2)| ≤ X) :
+    (H : Population U N D.ρ K) {a : C} {f f' : Row k → ℝ} {X : ℝ} {i : ι} (x : Sample U K R k)
+    (hx : x.i.val = N i) (hb : |emp x a f - ∫ u, f' u ∂chainLaw D.Mn D.Sd k i (fun _ => 1 / 2)| ≤ X) :
     |emp x a f - pop x.i f'| ≤ X := by
-  subst hx
   rw [D.chain_centre hJ h htt hk (fun j hj => H.steps j (hj.trans_le hk))] at hb
+  rw [← hx] at hb
   exact hb
 
 /-- A parametrised test reading class `a`, through the fitted chain at a sample matching the cube. -/
-theorem theta_test_close (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K)
-    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j)
-    (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C) :
-    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p),
+theorem theta_test_close (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) (h : Admissible U K)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ i, 1 ≤ D.ρ i) (hρ : ∀ i, size U K (N i) ≤ D.ρ i) (hB : ∀ j, 0 ≤ D.B j)
+    (H : Population U N D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C) :
+    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (i : ι) (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p),
       POsc A q (fun _ => w) F → (∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0) →
       ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ),
-        (∀ j ≤ k, POsc (A * B₁ * D.ρ n ^ c₁) (r j) (v j) (G j)) ∧
+        (∀ j ≤ k, POsc (A * B₁ * D.ρ i ^ c₁) (r j) (v j) (G j)) ∧
         (∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G j u a' y) ∧
-        ∀ (x : Sample U K R k), x.i.val = n → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
-          (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
+        ∀ (x : Sample U K R k), x.i.val = N i → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
+          (∀ j, |z j - 1 / 2| ≤ d) → Matches i D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
           (∀ j, 0 ≤ thr j + ε j) →
           |emp x a (fun u => F u (base p) z) - pop x.i (fun u => F u (base p) fun _ => 1 / 2)| ≤
-            ∑ j ∈ range k, (thr j + ε j) + p * (A * B * D.ρ n ^ c) * d := by
+            ∑ j ∈ range k, (thr j + ε j) + p * (A * B * D.ρ i ^ c) * d := by
   have hs := D.psteps hJ hθ h htt h1 hρ hB H K le_rfl
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ :=
-    test_close (R := R) (Λ := chainLaw D.Mn D.Sd) (bw := fitWeights U id profFloor)
+    test_close (R := R) (Λ := chainLaw D.Mn D.Sd) (bw := fitWeights U N fun i => profFloor (N i))
     h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
-    (fun j hj n x hx => D.isProbability hJ hθ h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
+    (fun j hj i x hx => D.isProbability hJ hθ h htt h1 hρ hB H (hj.trans hk) i hx) (fun i x => by
       rw [chainLaw, Subsingleton.elim (0 : Row 0) Fin.elim0])
-    (fun n k' j hj => floorSpan_class U hj) q a
-  refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun n A w F hF hw => ?_⟩
-  obtain ⟨G, v, -, hG, hR, T'⟩ := T n A (fun _ => w) F hF (fun _ j hj hc => hw j hj hc)
+    (fun i k' j hj => floorSpan_class U hj) q a
+  refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun i A w F hF hw => ?_⟩
+  obtain ⟨G, v, -, hG, hR, T'⟩ := T i A (fun _ => w) F hF (fun _ j hj hc => hw j hj hc)
   exact ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close hJ h htt hk H x hx
-    (T' x hx thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη)⟩
+    (T' x thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη)⟩
 
 /-- The coordinate of a first use times a parametrised test of its class, through the fitted chain. -/
-theorem theta_cross_test_close (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K)
-    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j)
-    (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C) :
-    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (t : ℕ), t < k → U.partners t = ∅ →
+theorem theta_cross_test_close (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) (h : Admissible
+    U K)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ i, 1 ≤ D.ρ i) (hρ : ∀ i, size U K (N i) ≤ D.ρ i) (hB : ∀ j, 0 ≤ D.B j)
+    (H : Population U N D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C) :
+    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (i : ι) (t : ℕ), t < k → U.partners t = ∅ →
       U.skeleton.outputClass t = a → ∀ (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p), POsc A q (fun _ => w) F →
       (∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0) →
       ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ),
-        (∀ j ≤ k, POsc (A * B₁ * D.ρ n ^ c₁) (r j) (v j) (G j)) ∧
+        (∀ j ≤ k, POsc (A * B₁ * D.ρ i ^ c₁) (r j) (v j) (G j)) ∧
         (∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G j u a' y) ∧
-        ∀ (x : Sample U K R k), x.i.val = n → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
-          (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
+        ∀ (x : Sample U K R k), x.i.val = N i → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
+          (∀ j, |z j - 1 / 2| ≤ d) → Matches i D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
           (∀ j, 0 ≤ thr j + ε j) →
           |emp x a (tag t fun u => F u (base p) z) - pop x.i (tag t fun u => F u (base p) fun _ => 1 / 2)| ≤
-            ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ n ^ c * A * wbudget (fitWeights U id profFloor n) k t w) * d := by
+            ∑ j ∈ range k, (thr j + ε j) + p * (B * D.ρ i ^ c * A * wbudget (fitWeights U N (fun i => profFloor (N
+                i)) i) k t w) * d := by
   have hs := D.psteps hJ hθ h htt h1 hρ hB H K le_rfl
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := test_cross (R := R) (Λ := chainLaw D.Mn D.Sd)
-    (bw := fitWeights U id profFloor) h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
-    (fun j hj n x hx => D.isProbability hJ hθ h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
+    (bw := fitWeights U N fun i => profFloor (N i)) h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
+    (fun j hj i x hx => D.isProbability hJ hθ h htt h1 hρ hB H (hj.trans hk) i hx) (fun i x => by
       rw [chainLaw, Subsingleton.elim (0 : Row 0) Fin.elim0])
-    (fun n k' j hj => floorSpan_class U hj) q a
-  refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun n t htk hu hta A w F hF hw => ?_⟩
-  obtain ⟨G, v, hG, hR, T'⟩ := T n t htk hu hta A w F hF (fun j hj hc => hw j hj hc)
+    (fun i k' j hj => floorSpan_class U hj) q a
+  refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun i t htk hu hta A w F hF hw => ?_⟩
+  obtain ⟨G, v, hG, hR, T'⟩ := T i t htk hu hta A w F hF (fun j hj hc => hw j hj hc)
   exact ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close hJ h htt hk H x hx
-    (T' x hx thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη)⟩
+    (T' x thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη)⟩
 
 end FitData
 

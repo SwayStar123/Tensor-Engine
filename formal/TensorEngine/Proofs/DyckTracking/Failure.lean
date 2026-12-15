@@ -11,16 +11,16 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
-  {E : FitData U p} {ch : Chains E K R} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {ε : ℝ}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+  {N : ι → PosProfile C} {E : FitData U N p} {ix : ι} {ch : Chains E K R} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {ε : ℝ}
 
 /-- The constant of the failure recursion of `K` steps. -/
 def recConst (K : ℕ) : ℕ := (rec_bound K).choose
 
 /-- A good sample with a step record and the dead steps has an ok step. -/
 lemma stepOk_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K) {e : StageSeed i k}
-    (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) :
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En) (hk : k < K) {e : StageSeed i k}
+    (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) :
     StepOk E.tt (⟨i, e⟩ : Sample U K R k) := by
   obtain ⟨hr, hl⟩ := chk_record h htt S k hk.le e hc
   obtain ⟨hstep, hlv⟩ := chk_step h htt S hk hc hd hr (fun ℓ => ℓ.elim0) hl
@@ -29,32 +29,33 @@ lemma stepOk_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i
 /-- The good event fails with probability at most `recConst K` times `β`, when at every step the energy checks fail
 and the local sampling events fail on the earlier good seeds with total probability at most `β`. -/
 theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    (Ens : ℕ → Finset (ℕ × ℝ)) (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ε thr ε' (EnergyOk Ens))
+    (Ens : ℕ → Finset (ℕ × ℝ)) (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ix ε thr ε' (EnergyOk Ens))
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 ≤ E.B j)
     (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {bN : ℕ → ℝ≥0∞}
-    (hN : ∀ k < K, ∀ e ∈ ChkSet i ch thr (EnergyOk Ens) k ∩ PreSet i (EnergyOk Ens) E k,
-      stdPi (Width i.val) {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
+    (hN : ∀ k < K, ∀ e ∈ ChkSet i ch ix thr (EnergyOk Ens) k ∩ PreSet i (EnergyOk Ens) E k,
+      stdPi (Width i.val) {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R
+          (k+1))}ᶜ} ≤
         bN k) {β : ℝ≥0∞}
-    (hβ : ∀ k < K, ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef i.val) V
-      (E.coef i.val) d k pr.1 / pr.2) + bN k ≤ β) :
-    seedLaw i K (ChkSet i ch thr (EnergyOk Ens) K)ᶜ ≤ recConst K * β := by
-  set q : ℕ → ℝ≥0∞ := fun k => seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k)ᶜ with hq
+    (hβ : ∀ k < K, ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef ix) V
+      (E.coef ix) d k pr.1 / pr.2) + bN k ≤ β) :
+    seedLaw i K (ChkSet i ch ix thr (EnergyOk Ens) K)ᶜ ≤ recConst K * β := by
+  set q : ℕ → ℝ≥0∞ := fun k => seedLaw i k (ChkSet i ch ix thr (EnergyOk Ens) k)ᶜ with hq
   set δ : ℕ → ℝ≥0∞ := fun k => seedLaw i k {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)} with hδ
   have hEn := fun k (hk : k < K) => measurableSet_energyOk i h Ens hk.le
   have hstepOk (j : ℕ) (hj : j < K) : seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)} ≤ q j + δ j := by
     refine (measure_mono fun e he => ?_).trans (measure_union_le _ _)
-    by_cases hc : e ∈ ChkSet i ch thr (EnergyOk Ens) j
+    by_cases hc : e ∈ ChkSet i ch ix thr (EnergyOk Ens) j
     · exact Or.inr fun hd' => he (stepOk_of_chk h htt S hj hc hd')
     · exact Or.inl hc
   have hE (k : ℕ) (hk : k < K) := energy_prob i h htt Ens hT S hd hV hv hB hk.le
-  have hD (k : ℕ) (hk : k < K) : seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k ∩
+  have hD (k : ℕ) (hk : k < K) : seedLaw i k (ChkSet i ch ix thr (EnergyOk Ens) k ∩
       {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)}) ≤ δ k := measure_mono Set.inter_subset_right
   have hprob := chk_prob i h htt hEn hE hD hN
   have hq1 (k : ℕ) (hk : k ≤ K) : q k ≤ k * β + ∑ j ∈ range k, δ j := by
     refine (hprob k hk).trans ?_
-    calc _ = ∑ j ∈ range k, (∑ pr ∈ Ens j, ENNReal.ofReal (momConst (E.coef i.val) V
-          (E.coef i.val) d j pr.1 / pr.2) + bN j) + ∑ j ∈ range k, δ j := by
+    calc _ = ∑ j ∈ range k, (∑ pr ∈ Ens j, ENNReal.ofReal (momConst (E.coef ix) V
+          (E.coef ix) d j pr.1 / pr.2) + bN j) + ∑ j ∈ range k, δ j := by
           rw [← sum_add_distrib]
           exact sum_congr rfl fun j _ => by ring
       _ ≤ k * β + ∑ j ∈ range k, δ j := by
@@ -84,8 +85,8 @@ lemma rowScale_le {x : Sample U K R k} {t : ℕ} {S : ℝ} (hS : scaleHat x ≤ 
 /-- The local sampling events of the later chains reading the class of step `k` fail, given a good prefix with its
 checks, with probability at most the sum of their floor bounds. -/
 theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K)
-    {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En) (hk : k < K)
+    {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
     {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) 0 u| ≤ V * (1 + ‖u‖)^dk)
     (s : ℕ → TestIdx 0 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → TestIdx 0 → ℝ) (hη : ∀ m a, 0 < η m a)
     (hthr : ∀ m a, k < m → testClass U E.cls m a = U.skeleton.outputClass k →
@@ -93,21 +94,21 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     (hE : ∀ m : Fin (K + 1), ∀ a, k < m.val → testClass U E.cls m a = U.skeleton.outputClass k →
       emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
         (energy U (U.skeleton.outputClass k) ((4 * s m a + 4) * dk * (ch.pkg m m.2).r a (k+1))) ≤ Eg m a)
-    (hr : Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k))
+    (hr : Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k))
     (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
     stdPi (Width i.val) {z | snocCol (e, z) ∈
-        {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
+        {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
       ∑ m : Fin (K + 1), ∑ a : TestIdx 0, if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
-        floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).gcoef a (E.ρ i.val))
-          (E.coef i.val k) V (E.coef i.val k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
+        floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).gcoef a (E.ρ ix))
+          (E.coef ix k) V (E.coef ix k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
   obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr (fun ℓ => ℓ.elim0) hl
   set T : Fin (K + 1) → TestIdx 0 → Set (Row (Width i.val)) := fun m a =>
     if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
       {z | thr m a k ≤ ⨆ y : {y : Param p // inside y}, |emp (push (⟨i, e⟩ : Sample U K R k) z)
-          (U.skeleton.outputClass k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y) -
-        predict (⟨i, e⟩ : Sample U K R k) (E.tt k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y)|}
+          (U.skeleton.outputClass k) (fun u => (ch.pkg m m.2).G a ix (k+1) u (base p) y) -
+        predict (⟨i, e⟩ : Sample U K R k) (E.tt k) (fun u => (ch.pkg m m.2).G a ix (k+1) u (base p) y)|}
           else ∅ with hT
-  have hsub : {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ⊆
+  have hsub : {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ⊆
       ⋃ m, ⋃ a, T m a := by
     intro z hz
     simp only [Set.mem_ofPred_eq, Set.mem_compl_iff, NoBad, not_forall, not_not] at hz
@@ -124,9 +125,9 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
   refine (measure_iUnion_fintype_le _ _).trans (sum_le_sum fun a _ => ?_)
   by_cases hcond : k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k
   · simp only [hT, hcond, and_self, ite_true]
-    have hF := (ch.pkg m m.2).fam a i.val (k+1) hcond.1
-    have hR : ∀ a' y, inside y → Reads U (U.skeleton.outputClass k) fun u => (ch.pkg m m.2).G a i.val (k+1) u a' y :=
-      fun a' y hy => hcond.2 ▸ (ch.pkg m m.2).reads a i.val (k+1) hcond.1 a' y hy
+    have hF := (ch.pkg m m.2).fam a ix (k+1) hcond.1
+    have hR : ∀ a' y, inside y → Reads U (U.skeleton.outputClass k) fun u => (ch.pkg m m.2).G a ix (k+1) u a' y :=
+      fun a' y hy => hcond.2 ▸ (ch.pkg m m.2).reads a ix (k+1) hcond.1 a' y hy
     have H := local_floor_energy (htt k hk) h hk (x := (⟨i, e⟩ : Sample U K R k)) hF hR hlev hmL (hη m a) hdk hV hv
       hstep.slope_ctl (rowScale_le hstep.scale_ctl) (hE m a hcond.1 hcond.2)
     rw [hthr m a hcond.1 hcond.2]
