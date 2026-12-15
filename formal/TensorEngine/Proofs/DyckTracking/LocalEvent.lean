@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1
 
@@ -22,7 +22,7 @@ def branch (x : Sample U K R k) (t : ℕ) (F : Row (k+1) → Jet p) (j : Fin (wi
   F (append (focus x j) (slopeHat x t * feature U k t (focus x j) + rowScale x t j * y))
 
 /-- The pointwise majorant of every mask of a parametrised test reading class `a`. -/
-def dom (U : Usage C M) (a : C) (A : ℝ) (q : ℕ) (u : Row k) : ℝ := A * energy U a q u
+def dom (U : Usage C M 0) (a : C) (A : ℝ) (q : ℕ) (u : Row k) : ℝ := A * energy U a q u
 
 lemma dom_test {r : ℕ} (hA : 0 ≤ A) : Test (k := r) U outC A q (dom (k := r) U outC A q) := by
   refine ⟨fun u v h => ?_, ?_, fun u => ?_⟩

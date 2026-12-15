@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback.VarDim Programs VardimReal.Forward
 
-variable {C : Type} [DecidableEq C] {M : ℕ} (U : Usage C M)
+variable {C : Type} [DecidableEq C] {M : ℕ} (U : Usage C M 0)
 
 /-- One plus the refocusing sums of the first k returns. -/
 def refocusMass (k : ℕ) (n : PosProfile C) : ℝ :=

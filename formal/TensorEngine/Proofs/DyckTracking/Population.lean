@@ -13,15 +13,15 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {U : Usage C M}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {U : Usage C M 0}
   {N : ι → PosProfile C} {ρ : ι → ℝ}
 
 /-- One Gaussian step whose channel constants are controlled by the size: the parametrised step with no parameters. -/
-abbrev BoundedStep (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
+abbrev BoundedStep (U : Usage C M 0) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
   PStep U ρ (popW U N) (popLaws U N) (popMean U N) (popStd U N) k
 
 /-- Population invariants, indexed by the prefix length. -/
-structure Population (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop where
+structure Population (U : Usage C M 0) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop where
   regular : RegularLaws ρ (lawsAt U N k)
   cancel : PCancellation U ρ (popW U N) (popLaws U N) k
   pivots : ∀ j < k, PivotBounds U N ρ j

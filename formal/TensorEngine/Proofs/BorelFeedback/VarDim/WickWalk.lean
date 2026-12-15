@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 open Programs VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-variable (U : Usage C M) (n : PosProfile C)
+variable (U : Usage C M 0) (n : PosProfile C)
 
 /-- Restrict a padded walk to the active rows without evaluating the matrix draw. -/
 abbrev Dyck.windowRows (c : C) (X : WalkRow M n) (i : Fin (n.1 c)) :=

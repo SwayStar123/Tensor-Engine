@@ -44,7 +44,7 @@ private lemma readMeas {Ω : Type} [MeasurableSpace Ω] (N : ℕ) (E : List ℕ)
 
 namespace Witness
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
 variable (W : Witness U k r) (n : PosProfile C)
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
