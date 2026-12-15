@@ -8,11 +8,6 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
-lemma envC_nonneg (n : ℕ) {B l : ℝ} (hB : 0 ≤ B) (hl : 0 < l) : 0 ≤ envC n B l := by
-  have := hc_nonneg n
-  unfold envC
-  positivity
-
 lemma hasDerivAt_integral_mul_hn {Φ Φ' : ℝ → ℝ → ℝ} {M c t₀ C R l s S : ℝ} {e : ℕ}
     (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) (hC : 0 ≤ C) (hR : 0 ≤ R)
     (hΦm : ∀ t, Measurable (Φ t)) (hΦ'm : Measurable (Φ' t₀))

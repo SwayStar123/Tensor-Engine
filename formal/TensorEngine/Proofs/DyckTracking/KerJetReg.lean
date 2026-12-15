@@ -40,11 +40,6 @@ theorem kerJ_meas {Ω : Type} [MeasurableSpace Ω] (n : ℕ) {G : Ω → ℝ →
         (JM.mulJ (JM.toSlice hS true) (JM.mulJ (JM.toSlice hS false)
           (ih (n+2) (hGc false) (JM.toSlice hM false) (JM.toSlice hS false))))
 
-lemma envC_nonneg {B l : ℝ} (n : ℕ) (hB : 0 ≤ B) (hl : 0 < l) : 0 ≤ envC n B l := by
-  have := hc_nonneg n
-  unfold envC
-  positivity
-
 lemma abs_hn_poly {B l S m s : ℝ} (hl : 0 < l) (hm : |m| ≤ B) (hs : l ≤ s) (hS : s ≤ S) {j k : ℕ} (hjk : j ≤ k)
     (y : ℝ) : |hn j m s y| ≤ envC j B l * ((1 + |y|)^k * exp (-(1 / (4 * S^2)) * y^2)) :=
   (abs_hn_le hl hm hs hS j y).trans (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right

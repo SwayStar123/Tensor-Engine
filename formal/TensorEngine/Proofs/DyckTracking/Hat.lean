@@ -18,6 +18,9 @@ open TensorEngine.Programs.GenX (restrRow measurable_restrRow stdPi_map_restr eg
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k m : ℕ} (U : Usage C M) (n : PosProfile C)
 
+/-- The frozen gates before K and zero after. -/
+local notation "clip" => clippedFrozen U.skeleton (moving U n) K
+
 /-- The frozen gates at the moving population scales. -/
 abbrev frz : (a : ℕ) → Row a → ℝ := U.skeleton.freeze (moving U n)
 
@@ -67,69 +70,54 @@ def hatOf (k : ℕ) (z : Fin k → ℝ) (j : Fin k) : ℝ :=
 
 /-! ### Gates clipped at K -/
 
-/-- The frozen gates before K and zero after: Borel and polynomially bounded at every index. -/
-private def clip (K : ℕ) (a : ℕ) : Row a → ℝ := fun u => if a < K then frz U n a u else 0
-
 variable {U n}
-
-private lemma clip_of_lt {a : ℕ} (ha : a < K) : clip U n K a = frz U n a := funext fun _ => if_pos ha
-
-private lemma clip_of_ge {a : ℕ} (ha : ¬ a < K) : clip U n K a = fun _ => 0 := funext fun _ => if_neg ha
 
 private lemma lawAt_eq_limLaw (k : ℕ) :
     lawAt U n k = limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (moving U n).γ k :=
   pop_law_of_frozen U.skeleton (moving U n) (frz U n) fun _ _ => rfl
 
 private lemma limLaw_clip (hk : k ≤ K) :
-    limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k = lawAt U n k :=
-  (pop_law_of_frozen U.skeleton (moving U n) (clip U n K) fun _ hj => clip_of_lt (hj.trans_le hk)).symm
-
-private lemma inp_clip (j : ℕ) {a : ℕ} (ha : a < K) :
-    inp (moving U n).σ (clip U n K) j a = inp (moving U n).σ (frz U n) j a := by
-  funext u
-  unfold inp
-  split_ifs
-  · rw [clip_of_lt ha]
-  · rfl
+    limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k = lawAt U n k :=
+  (pop_law_of_frozen U.skeleton (moving U n) (clip) fun _ hj => clippedFrozen_before (hj.trans_le hk)).symm
 
 private lemma inp_clip_stage (hk : k < K) :
-    inp (moving U n).σ (clip U n K) k = inp (moving U n).σ (frz U n) k := by
+    inp (moving U n).σ (clip) k = inp (moving U n).σ (frz U n) k := by
   funext a
   by_cases ha : a ≤ k
-  · exact inp_clip k (ha.trans_lt hk)
+  · exact inp_clippedFrozen_eq (j := k) (ha.trans_lt hk)
   · funext u
     simp only [inp, dif_neg ha]
 
 private lemma popGram_clip (hk : k < K) :
-    popGram (moving U n).σ (clip U n K)
-        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k) =
+    popGram (moving U n).σ (clip)
+        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) =
       popGram (moving U n).σ (frz U n) (lawAt U n k) := by
   rw [limLaw_clip hk.le]
   funext a b
   simp only [popGram, inp_clip_stage hk]
 
 private lemma retained_clip (hk : k < K) (w : Fin (2 * M)) :
-    retained U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K)
-        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k) w =
+    retained U.skeleton.mat U.skeleton.tr (moving U n).σ (clip)
+        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) w =
       retained U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (lawAt U n k) w := by
   simp only [retained, popGram_clip hk]
 
 private lemma cStar_clip (hk : k < K) :
-    cStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K)
-        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k) =
+    cStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip)
+        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) =
       cStar U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (lawAt U n k) := by
   simp only [cStar, retained_clip hk, popGram_clip hk]
 
 private lemma stepRow_clip (hk : k < K) :
-    stepRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ
-        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k) =
+    stepRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ
+        (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) =
       stepRow U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (moving U n).γ
         (limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (moving U n).γ k) := by
   rw [limLaw_clip hk.le, lawAt_eq_limLaw]
   exact stepRow_congr_inp _ (inp_clip_stage hk)
 
 private lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
-    zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m = rowAt U n m := by
+    zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m = rowAt U n m := by
   induction m with
   | zero => rfl
   | succ m ih =>
@@ -138,21 +126,21 @@ private lemma zRow_clip {m : ℕ} (hm : m ≤ K) :
     rw [stepRow_clip (Nat.lt_of_succ_le hm), ih (Nat.le_of_succ_le hm)]
 
 private lemma cholStar_clip {m : ℕ} (hm : m ≤ K) {a : ℕ} (ha : a < m) (s : ℕ) :
-    cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m a s = cholAt U n m a s := by
+    cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m a s = cholAt U n m a s := by
   refine cholRec_congr _ a (fun c d hc hd => ?_) s
   rw [limLaw_clip hm, ← lawAt_eq_limLaw]
   simp only [popGram]
-  rw [inp_clip m (hc.trans_lt (ha.trans_le hm)), inp_clip m (hd.trans_lt (ha.trans_le hm))]
+  rw [inp_clippedFrozen_eq (j := m) (hc.trans_lt (ha.trans_le hm)), inp_clippedFrozen_eq (j := m) (hd.trans_lt (ha.trans_le hm))]
 
 private lemma zHat_clip {m : ℕ} (hm : m ≤ K) {j : ℕ} (hj : j < m) :
-    zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m j = hatAt U n m j :=
+    zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m j = hatAt U n m j :=
   funext fun ξ => sum_congr rfl fun s _ => congrArg (· * ξ s) (cholStar_clip hm hj s)
 
 private lemma xRow_clip {m : ℕ} (hm : m ≤ K) {t : ℕ} (ht : t < K) :
-    xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m t = xAt U n m t := by
+    xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t = xAt U n m t := by
   funext ξ
   simp only [xAt, xRow]
-  rw [zRow_clip hm, inp_clip m ht]
+  rw [zRow_clip hm, inp_clippedFrozen_eq (j := m) ht]
 
 /-! ### Bridge facts from the reusable prefix -/
 
@@ -161,25 +149,9 @@ section Reusable
 variable (h : Reusable U K)
 include h
 
-private lemma measurable_clip (a : ℕ) : Measurable (clip U n K a) := by
-  by_cases ha : a < K
-  · rw [clip_of_lt ha]
-    change Measurable (U.skeleton.freeze (moving U n) a)
-    rw [moment_free_freeze]
-    exact h.regular.1 a ha
-  · rw [clip_of_ge ha]
-    exact measurable_const
-
-private lemma polyBounded_clip (a : ℕ) : PolyBounded (clip U n K a) := by
-  by_cases ha : a < K
-  · rw [clip_of_lt ha]
-    exact h.growth n a ha
-  · rw [clip_of_ge ha]
-    exact PolyBounded.const 0
-
-private lemma testClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ
+private lemma testClass : TestClass U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ
     (fun _ => PolyBounded) :=
-  polyClass (measurable_clip h) (polyBounded_clip h)
+  polyClass (measurable_clippedFrozen h.borel) (polynomial_clippedFrozen (h.growth n))
 
 omit h in
 private lemma gamma_cls {a b : ℕ} (hab : cls U.skeleton.mat U.skeleton.tr a = cls U.skeleton.mat U.skeleton.tr b) :
@@ -210,14 +182,14 @@ private lemma cholAt_diag_eq (hk : k < K) : cholAt U n (k + 1) k k = √(pivot U
 
 private lemma measurable_xAt (hk : k ≤ K) {t : ℕ} (ht : t < K) : Measurable (xAt U n k t) := by
   rw [← xRow_clip hk ht]
-  exact (measurable_inp (measurable_clip h) k t).comp (measurable_zRow (mat := U.skeleton.mat)
-    (tr := U.skeleton.tr) (σ := (moving U n).σ) (θ := (moving U n).γ) (measurable_clip h) k)
+  exact (measurable_inp (measurable_clippedFrozen h.borel) k t).comp (measurable_zRow (mat := U.skeleton.mat)
+    (tr := U.skeleton.tr) (σ := (moving U n).σ) (θ := (moving U n).γ) (measurable_clippedFrozen h.borel) k)
 
 private lemma integrable_hat_mul (hk : k < K) (j : Fin k) :
     Integrable (fun ξ => hatAt U n k j ξ * xAt U n k k ξ) (stdPi k) := by
   have hT := testClass (n := n) h
-  have hmem := (memLp_l2Fun (hatL U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k j)).integrable_mul
-    (memLp_l2Fun (xL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ (measurable_clip h) hT k k))
+  have hmem := (memLp_l2Fun (hatL U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k j)).integrable_mul
+    (memLp_l2Fun (xL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ (measurable_clippedFrozen h.borel) hT k k))
   refine Integrable.congr hmem (ae_of_all _ fun ξ => ?_)
   change zHat _ _ _ _ _ k j ξ * xRow _ _ _ _ _ k k ξ = _
   rw [zHat_clip hk.le j.isLt, xRow_clip hk.le hk]
@@ -302,21 +274,21 @@ private lemma hatCov_eq (hk : k ≤ K) {i j : Fin k}
     (hij : cls U.skeleton.mat U.skeleton.tr i = cls U.skeleton.mat U.skeleton.tr j) :
     (hatMat U n k * (hatMat U n k)ᵀ) i j = ∫ ξ, xAt U n k i ξ * xAt U n k j ξ ∂stdPi k := by
   have hT := testClass (n := n) h
-  have h1 := integral_zHat_mul (measurable_clip h) hT i j
+  have h1 := integral_zHat_mul (measurable_clippedFrozen h.borel) hT i j
   rw [if_pos hij] at h1
   rw [Matrix.mul_apply]
   calc ∑ s, hatMat U n k i s * (hatMat U n k)ᵀ s j
-      = ∑ s : Fin k, cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k i s *
-          cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k j s :=
+      = ∑ s : Fin k, cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k i s *
+          cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k j s :=
         sum_congr rfl fun s _ => by
           simp only [hatMat, Matrix.of_apply, Matrix.transpose_apply]
           rw [cholStar_clip hk i.isLt, cholStar_clip hk j.isLt]
-    _ = ∫ ξ, zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k i ξ *
-          zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k j ξ ∂stdPi k :=
-        (integral_mv_mul (fun a s : Fin k => cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K)
+    _ = ∫ ξ, zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k i ξ *
+          zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k j ξ ∂stdPi k :=
+        (integral_mv_mul (fun a s : Fin k => cholStar U.skeleton.mat U.skeleton.tr (moving U n).σ (clip)
           (moving U n).γ k a s) i j).symm
-    _ = ∫ ξ, xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k i ξ *
-          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k j ξ ∂stdPi k := h1
+    _ = ∫ ξ, xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k i ξ *
+          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k j ξ ∂stdPi k := h1
     _ = _ := by
         rw [xRow_clip hk (i.isLt.trans_le hk), xRow_clip hk (j.isLt.trans_le hk)]
 
@@ -450,17 +422,17 @@ private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
       ∀ t' : oppIdx U.skeleton.mat U.skeleton.tr k,
         ∑ t, b t * ∫ ξ, xAt U n m t'.1 ξ * xAt U n m t.1 ξ ∂stdPi m =
           (moving U n).γ k * ∫ ξ, hatAt U n m t'.1 ξ * xAt U n m k ξ ∂stdPi m := by
-  have hφm := measurable_clip h (n := n)
+  have hφm := measurable_clippedFrozen (p := moving U n) h.borel
   have hT := testClass (n := n) h
   have hkK : k < K := hkm.trans_le hmK
   obtain ⟨b, hb⟩ : ∃ b : oppIdx U.skeleton.mat U.skeleton.tr k → ℝ, ∀ ξ : Fin m → ℝ,
-      zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m ξ ⟨k, hkm⟩ =
-        zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m k ξ +
-          ∑ t, b t * xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m t.1 ξ :=
+      zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m ξ ⟨k, hkm⟩ =
+        zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m k ξ +
+          ∑ t, b t * xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t.1 ξ :=
     zRow_eq_zHat_add hφm hT ⟨k, hkm⟩
   have hx (t : oppIdx U.skeleton.mat U.skeleton.tr k) := xRow_clip (U := U) (n := n) hmK (t.1.isLt.trans hkK)
   refine ⟨b, fun ξ => ?_, fun t' => ?_⟩
-  · calc rowAt U n m ξ ⟨k, hkm⟩ = zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m ξ
+  · calc rowAt U n m ξ ⟨k, hkm⟩ = zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m ξ
           ⟨k, hkm⟩ := by rw [zRow_clip hmK]
       _ = _ := hb ξ
       _ = _ := by
@@ -473,20 +445,20 @@ private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
       funext ξ
       simp only [Submodule.coe_sum, Submodule.coe_smul, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, coe_xL]
       have hcd : (dotL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ hφm hT m k :
-          (Fin m → ℝ) → ℝ) ξ = zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m ξ
-            ⟨k, hkm⟩ - zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m k ξ :=
+          (Fin m → ℝ) → ℝ) ξ = zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m ξ
+            ⟨k, hkm⟩ - zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m k ξ :=
         coe_dotL hφm hT ⟨k, hkm⟩ ξ
       rw [hcd, hb ξ]
       ring
     have hadj := adjoint hφm hT (fun _ _ => gamma_cls (n := n)) k hkm t'.1 (t'.1.isLt.trans hkm) t'.2
     rw [hd] at hadj
     simp only [map_sum, map_smul, smul_eq_mul] at hadj
-    have hadj' : ∑ t, b t * ∫ ξ, xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m t'.1 ξ *
-          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m t.1 ξ ∂stdPi m =
-        (moving U n).γ k * ∫ ξ, zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m t'.1 ξ *
-          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m k ξ ∂stdPi m := hadj
+    have hadj' : ∑ t, b t * ∫ ξ, xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t'.1 ξ *
+          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t.1 ξ ∂stdPi m =
+        (moving U n).γ k * ∫ ξ, zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t'.1 ξ *
+          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m k ξ ∂stdPi m := hadj
     have hx' : ∀ (t : oppIdx U.skeleton.mat U.skeleton.tr k) (ξ : Fin m → ℝ),
-        xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ m t.1 ξ = xAt U n m t.1 ξ :=
+        xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t.1 ξ = xAt U n m t.1 ξ :=
       fun t ξ => congrFun (hx t) ξ
     simp only [hx'] at hadj'
     rw [zHat_clip hmK (t'.1.isLt.trans hkm), xRow_clip hmK hkK] at hadj'
@@ -563,7 +535,7 @@ theorem yang_form {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ
   change hatAt U n k j ξ = rowAt U n k ξ j - ∑ t : Fin j, yangLink U n j t * xAt U n k t ξ
   linarith
 
-private lemma measurable_rowOf : ∀ {k : ℕ}, k ≤ K → Measurable (rowOf U n k)
+lemma measurable_rowOf : ∀ {k : ℕ}, k ≤ K → Measurable (rowOf U n k)
   | 0, _ => measurable_const
   | k + 1, hk => by
     have hA : Measurable fun z : Fin (k + 1) → ℝ => rowOf U n k (Fin.init z) :=
@@ -572,18 +544,18 @@ private lemma measurable_rowOf : ∀ {k : ℕ}, k ≤ K → Measurable (rowOf U 
     refine (measurable_snoc k).comp (hA.prodMk ((measurable_pi_apply _).add
       (Finset.measurable_sum _ fun t _ => measurable_const.mul ?_)))
     have e : (fun z : Fin (k + 1) → ℝ => inpAt U n k t (rowOf U n k (Fin.init z))) =
-        fun z => inp (moving U n).σ (clip U n K) k t (rowOf U n k (Fin.init z)) :=
-      funext fun z => (congrFun (inp_clip (U := U) (n := n) k (t.isLt.trans_le (Nat.le_of_succ_le hk))) _).symm
+        fun z => inp (moving U n).σ (clip) k t (rowOf U n k (Fin.init z)) :=
+      funext fun z => (congrFun (inp_clippedFrozen_eq (j := k) (t.isLt.trans_le (Nat.le_of_succ_le hk))) _).symm
     rw [e]
-    exact (measurable_inp (measurable_clip h) k t).comp hA
+    exact (measurable_inp (measurable_clippedFrozen h.borel) k t).comp hA
 
 /-- **The population row is the Yang image of the Gaussian hats.** -/
 theorem lawAt_eq_hat {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) :
     lawAt U n k = (hatLaw U n k).map (rowOf U n k) := by
-  have hφm := measurable_clip h (n := n)
-  calc lawAt U n k = limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k :=
+  have hφm := measurable_clippedFrozen (p := moving U n) h.borel
+  calc lawAt U n k = limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k :=
         (limLaw_clip hk).symm
-    _ = (stdPi k).map (zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ k) :=
+    _ = (stdPi k).map (zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ k) :=
         limLaw_eq_map_zRow hφm k
     _ = (stdPi k).map (rowAt U n k) := by rw [zRow_clip hk]
     _ = (stdPi k).map (rowOf U n k ∘ (hatMat U n k).mulVec) :=
@@ -599,14 +571,14 @@ def hatStep (U : Usage C M) (n : PosProfile C) (k : ℕ) (p : (Fin k → ℝ) ×
       U.skeleton.coef (moving U n) k t * eg p.1 t) + √(pivot U n k) * p.2)
 
 omit h in
-private lemma measurable_hatStep (k : ℕ) : Measurable (hatStep U n k) :=
+lemma measurable_hatStep (k : ℕ) : Measurable (hatStep U n k) :=
   (measurable_snoc k).comp (measurable_fst.prodMk ((Finset.measurable_sum _ fun t _ =>
     ((measurable_eg k t).comp measurable_fst).const_mul _).add (measurable_snd.const_mul _)))
 
 /-- **The hats are a causal Gaussian recursion**: Ẑ_k = Σ_(t ∈ same-class) c_t Ẑ_t + √q_k ξ_k. -/
 theorem hat_kernel {k : ℕ} (hk : k < K) :
     hatLaw U n (k + 1) = ((hatLaw U n k).prod (gaussianReal 0 1)).map (hatStep U n k) := by
-  have hφm := measurable_clip h (n := n)
+  have hφm := measurable_clippedFrozen (p := moving U n) h.borel
   have hT := testClass (n := n) h
   have hk' : k + 1 ≤ K := hk
   have hpt (v : Fin k → ℝ) (z : ℝ) :
@@ -626,7 +598,7 @@ theorem hat_kernel {k : ℕ} (hk : k < K) :
       rw [Fin.snoc_last]
       refine congrArg (· + _) (sum_congr rfl fun t ht => ?_)
       have htk : t < k := (mem_retained_iff.1 ht).1
-      have e : zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip U n K) (moving U n).γ (k + 1) t
+      have e : zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ (k + 1) t
           (Fin.snoc (α := fun _ => ℝ) v z) = eg (hatMat U n k *ᵥ v) t := by
         rw [zHat_clip hk' (htk.trans (Nat.lt_succ_self k)), hatAt_restr h (Nat.le_succ k) hk' htk, hinit,
           eg_fin _ htk]

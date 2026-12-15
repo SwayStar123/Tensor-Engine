@@ -181,6 +181,11 @@ lemma integrable_poly_gauss (k : ℕ) {b : ℝ} (hb : 0 < b) :
 /-- The constant of the envelope below. -/
 def envC (n : ℕ) (B l : ℝ) : ℝ := hc n * (1 + (1 + B) / l)^n / l^n * ((√(2 * π) * l)⁻¹ * exp (B^2 / (2 * l^2)))
 
+lemma envC_nonneg (n : ℕ) {B l : ℝ} (hB : 0 ≤ B) (hl : 0 < l) : 0 ≤ envC n B l := by
+  have := hc_nonneg n
+  unfold envC
+  positivity
+
 lemma abs_hn_le {B l S m s : ℝ} (hl : 0 < l) (hm : |m| ≤ B) (hs : l ≤ s) (hS : s ≤ S) (n : ℕ) (y : ℝ) :
     |hn n m s y| ≤ envC n B l * ((1 + |y|)^n * exp (-(1 / (4 * S^2)) * y^2)) := by
   have hs0 : 0 < s := hl.trans_le hs
