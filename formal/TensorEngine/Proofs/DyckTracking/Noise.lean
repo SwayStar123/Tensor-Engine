@@ -111,7 +111,8 @@ lemma lipRaw_nonneg {a V S l : ℝ} (hA : 0 ≤ A) (hV : 0 ≤ V) (ha : 0 ≤ a)
 def smoothed (U : Usage C M L) (t : ℕ) (θ : Row L) (a s : ℝ) (f : Row (k+1) → ℝ) :=
   kernel (fun u => a * feature U k t θ u) s f
 
-lemma smooth_gap_raw {θ : Row L} {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable f) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
+lemma smooth_gap_raw {θ : Row L} {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable f)
+    (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t θ u| ≤ V * (1 + ‖u‖)^d) {a a' s s' : ℝ}
     (ha : |a| ≤ α) (ha' : |a'| ≤ α) (hl : 0 < l) (hs : l ≤ s) (hs' : l ≤ s') (hu : s ≤ S) (hu' : s' ≤ S)
     (u : Row k) :

@@ -16,7 +16,8 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0}
 
-/-- Fit data with the size as the controlling quantity and pairwise distinct slope, scale and scalar coordinates in a cube
+/-- Fit data with the size as the controlling quantity and pairwise distinct slope, scale and scalar coordinates in a
+    cube
 of `2K+2+L` parameters, with unit scalar radius. -/
 def fbFit {L : ℕ} (U : Usage C M L) (K : ℕ) (a : C) (tt : ℕ → ℕ) (Γ : ∀ j, Row j → Mask L → Row L → ℝ) :
     FitData U (2 * K + 2 + L) where
@@ -84,29 +85,18 @@ lemma fbFit_distinct {L : ℕ} {U : Usage C M L} (a : C) (tt : ℕ → ℕ) (Γ 
     (∀ ℓ, ∀ j < K, (fbFit U K a tt Γ).κθ ℓ ≠ (fbFit U K a tt Γ).κ j) ∧
     (∀ ℓ, ∀ j < K, (fbFit U K a tt Γ).κθ ℓ ≠ (fbFit U K a tt Γ).κ' j) ∧ StrictMono (fbFit U K a tt Γ).κθ := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro j hj j' hj' he
-    have := congrArg Fin.val he
-    simp only [fbFit] at this
-    omega
-  · intro j hj j' hj' he
-    have := congrArg Fin.val he
-    simp only [fbFit] at this
-    omega
-  · intro j hj j' hj' he
-    have := congrArg Fin.val he
-    simp only [fbFit] at this
-    omega
-  · intro ℓ j hj he
-    have := congrArg Fin.val he
-    simp only [fbFit] at this
-    omega
-  · intro ℓ j hj he
-    have := congrArg Fin.val he
-    simp only [fbFit] at this
-    omega
-  · intro ℓ ℓ' hℓ
-    simp only [fbFit, Fin.mk_lt_mk]
-    omega
+  all_goals first
+    | exact fun ℓ ℓ' hℓ => by
+        simp only [fbFit, Fin.mk_lt_mk]
+        omega
+    | (intro j hj j' hj' he
+       have := congrArg Fin.val he
+       simp only [fbFit] at this
+       omega)
+    | (intro ℓ j hj he
+       have := congrArg Fin.val he
+       simp only [fbFit] at this
+       omega)
 
 /-- Every step of an admissible program has a θ-jet of its link feature: some scalar jets make `fbFit` jet-regular. -/
 lemma fbFit_jets {L : ℕ} {U : Usage C M L} (h : Admissible U K) (a : C) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
@@ -150,7 +140,8 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   obtain ⟨Γ, hJ⟩ := fbFit_jets h a (fun j hj => htt j)
   have h1 : ∀ n, 1 ≤ (fbFit U K a tt Γ).ρ n := fun n => one_le_size
   have hρ : ∀ n, size U K n ≤ (fbFit U K a tt Γ).ρ n := fun _ => le_rfl
-  have H : Population U id (fbFit U K a tt Γ).ρ K := dyck_population (N := id) h (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
+  have H : Population U id (fbFit U K a tt Γ).ρ K := dyck_population (N := id) h
+      (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
   obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) a tt Γ
   obtain ⟨B, c, σ, hB, hch⟩ :=
     exists_chains_test (R := ⊤) (fbFit U K a tt Γ) hJ h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA

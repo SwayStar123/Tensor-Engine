@@ -68,7 +68,8 @@ lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : R
 /-- The test chain is the fitted kernel of every prefix of the sample. -/
 def Fits (tt : ℕ → ℕ) (Gs : ∀ j, Row j → ℝ) : ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
-  | k+1, x => smoothed U (tt k) (thetaHat x.prev) (slopeHat x.prev (tt k)) (scaleHat x.prev) (Gs (k+1)) = Gs k ∧ Fits tt Gs x.prev
+  | k+1, x => smoothed U (tt k) (thetaHat x.prev) (slopeHat x.prev (tt k)) (scaleHat x.prev) (Gs (k+1)) = Gs k ∧ Fits
+      tt Gs x.prev
 
 /-- Every prefix has local error at most `η` against the test chain of every parameter of the cube. -/
 def Bounded (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ → ℝ) : ∀ {k}, Sample U K R k → Prop

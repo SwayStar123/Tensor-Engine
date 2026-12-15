@@ -69,15 +69,13 @@ lemma fit_osc (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ ρ i) (h
       Ctl ρ V := by
   rcases (U.partners k).eq_empty_or_nonempty with he | ⟨r, hr⟩
   · refine ⟨fun _ => 0, fun i => ?_, Ctl.const ρ 0⟩
-    have hf : ∀ u, mulJ (Fe i u) (affJ κ (lc i) (lr i)) = constJ 0 := fun u => by
+    have hf : ∀ u, mulJ (Fe i u) (affJ κ (lc i) (lr i)) = 0 := fun u => by
       have : Fe i u = 0 := funext fun a => funext fun x => hz he i u a x
       rw [this, mulJ_zero_left]
-      funext a x
-      simp [constJ]
     have hw : (fun _ : Mask p => fitWeights U N fl i k) = fun _ _ => 0 := funext fun _ => funext fun j => by
       rw [fitWeights, floorSpan_none he]
     simp only [hf, hw]
-    exact POsc.zero rfl
+    exact POsc.zero (fun _ _ => le_rfl) fun _ _ _ _ => le_rfl
   · have ho : U.Opp t k := by
       rcases ht with ⟨rfl, he'⟩ | ht
       · exact (notMem_empty _ (he' ▸ hr)).elim
@@ -176,7 +174,7 @@ theorem pstep_affine (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ �
       rfl
     exact { mean := fun i => by
               rw [hm0 i]
-              exact POsc.zero_family (hosc' i).weights (hosc' i).mono
+              exact POsc.zero (hosc' i).weights (hosc' i).mono
             degree := hd
             low_pos := fun _ => one_pos
             scale_nonneg := fun _ => le_rfl
@@ -218,7 +216,8 @@ theorem psteps_affine (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h
     rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
     · exact hprev j hj
     · obtain ⟨V₀, d, hd, hV₀, hF⟩ := hjet j hkK
-      exact pstep_affine h hkK (htt _ hkK) h1 hρ hfl hfl1 hd hV₀ hF (hFz j hkK) (hMn _ hkK) (hSd _ hkK) (hmean _ hkK) (hstd _ hkK) hprev
+      exact pstep_affine h hkK (htt _ hkK) h1 hρ hfl hfl1 hd hV₀ hF (hFz j hkK) (hMn _ hkK) (hSd _ hkK) (hmean _ hkK)
+          (hstd _ hkK) hprev
 
 end Steps
 

@@ -55,7 +55,8 @@ lemma pop_zero (i : Region U K R) (f : Row 0 → ℝ) : pop i f = f 0 := by
   have he : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl
   rw [pop, he, integral_dirac, Subsingleton.elim (Fin.elim0 : Row 0) 0]
 
-lemma Link.smooth_reads (ht : Link U k t) (hf : Reads U outC f) (θ : Row 0) (a s : ℝ) : Reads U outC (smoothed U t θ a s f) :=
+lemma Link.smooth_reads (ht : Link U k t) (hf : Reads U outC f) (θ : Row 0) (a s : ℝ) : Reads U outC
+    (smoothed U t θ a s f) :=
   hf.kernel (fun u v h => congrArg (a * ·) (ht.read θ u v h)) _
 
 /-- The population kernel of a step keeps a test reading any class reading it. -/

@@ -40,11 +40,11 @@ def Slot.zero (U : Usage C M 0) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k
   Bg := 0
   cg := 0
   r := fun _ => 0
-  G := fun _ _ _ => constJ 0
+  G := fun _ _ _ => 0
   g_nonneg := le_rfl
   fam _ _ _ := by
     simp only [zero_mul]
-    exact ⟨le_rfl, fun _ => measurable_const, fun _ => JReg.constJ (p := p) 0, fun _ _ _ _ => by simp [constJ]⟩
+    exact ⟨le_rfl, fun _ => measurable_const, fun _ => JReg.zero, fun _ _ _ _ => by simp⟩
   reads _ _ _ _ _ _ _ _ _ := rfl
 
 /-- The controlled constants of the four tests of a step and of one extra Borel test. -/
@@ -128,10 +128,10 @@ def ChainPkg.ofFour {ρ : PosProfile C → ℝ} {c : C} (Bsm : ℝ) (csm : ℕ) 
 
 /-- The package with zero oscillating chains and the given fifth chain. -/
 def ChainPkg.ofSlot {ρ : PosProfile C → ℝ} {c : C} (S : Slot U p ρ c k) : ChainPkg U p ρ c k :=
-  ChainPkg.ofFour 0 0 le_rfl (fun _ => 0) (fun _ => 0) (fun _ _ => 0) (fun _ _ _ _ _ => 0) (fun _ _ _ _ => constJ 0)
+  ChainPkg.ofFour 0 0 le_rfl (fun _ => 0) (fun _ => 0) (fun _ _ => 0) (fun _ _ _ _ _ => 0) (fun _ _ _ _ => 0)
     (fun _ => le_rfl) (fun i n j hj => by
       simp only [zero_mul]
-      exact POsc.zero rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl) S
+      exact POsc.zero (fun _ _ => le_rfl) fun _ _ _ _ => le_rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl) S
 
 /-- The statement of one step of the induction: for every fifth chain of the given constants, chains of the given
 constants whose good events give the step record. -/
@@ -158,7 +158,8 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
   have hDd1 : 1 ≤ Dd := by
     have := sum_nonneg fun j (_ : j ∈ range k) => (hB j).le
     linarith
-  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ h htt h1 hρ (fun j => (hB j).le) H hk
+  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ h htt h1 hρ (fun j => (hB j).le) H
+      hk
     (D.κ 0) (zero_le_one.trans hDd1) cd
   obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ hBt ct
   refine ⟨Bk, ck, PkgBounds.snoc (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r hBg b, hBk, fun S hSb => ?_⟩
@@ -219,7 +220,8 @@ theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Lin
   | succ n ih =>
     intro hn
     obtain ⟨B, c, Q, hB, hS⟩ := ih (Nat.le_of_succ_le hn)
-    obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) (hJ.withB B c) h htt h1 hρ hB H hκ hκ' hκκ' hn (b n)
+    obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) (hJ.withB B c) h htt h1 hρ hB H hκ hκ' hκκ' hn
+        (b n)
     refine ⟨Function.update B n Bk, Function.update c n ck, Function.update Q n Qk, fun j => ?_, fun k hk => ?_⟩
     · by_cases hj : j = n
       · subst hj

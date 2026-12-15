@@ -38,7 +38,7 @@ structure Reusable (K : ℕ) : Prop where
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
     gate U k u θ = gate U k v θ
-  gate_jet : ∀ k < K, PolyJetReads (U.reads k) (gate U k)
+  gate_jet : ∀ k < K, PolyJet (gate U k)
   moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
   map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
 
@@ -120,10 +120,7 @@ lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skelet
       { at_base := fun _ => rfl
         meas := fun _ => (moment_free_borel hr.1).1.1 k hk
         reg := fun _ => trivial
-        growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u },
-      fun u v huv => funext fun _ => funext fun θ => by
-        rw [Subsingleton.elim θ 0]
-        exact hreads k hk u v huv⟩
+        growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
   moment_jet ℓ := Fin.elim0 ℓ
   map_lip ℓ := Fin.elim0 ℓ
 
@@ -140,7 +137,7 @@ omit [Fintype C] [Nonempty C] in
 /-- The envelope of a gate at a fixed scalar vector is polynomial in that vector. -/
 lemma Reusable.gate_bound (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |gate U k u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
-  exact (h.gate_jet k hk).polyJet.bound
+  exact (h.gate_jet k hk).bound
 
 omit [Fintype C] [Nonempty C] in
 /-- With `touched` weights, a gate has a coordinate oscillation at every scalar vector. -/

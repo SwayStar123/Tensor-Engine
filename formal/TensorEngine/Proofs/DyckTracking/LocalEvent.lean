@@ -50,7 +50,8 @@ lemma family_branch (x : Sample U K R k) (hF : PFam A q F) (hr : ∀ a y, inside
     exact (hF.meas a).comp (h1.prodMk measurable_snd)
   ac y := (hF.reg _).along
   bound y a z hz := by
-    have h := hF.growth (U.skeleton.mask outC (append (focus x j) (slopeHat x t * feature U k t (thetaHat x) (focus x j) +
+    have h := hF.growth (U.skeleton.mask outC
+        (append (focus x j) (slopeHat x t * feature U k t (thetaHat x) (focus x j) +
       rowScale x t j * y))) a z hz
     rw [(hr a z hz).mask] at h
     exact h

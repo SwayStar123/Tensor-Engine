@@ -73,7 +73,8 @@ abbrev Chains.bounds {E : FitData U p} (ch : Chains E K R) : Fin (K + 1) → Fit
 
 /-- Constants of the first `K` steps and the constants of their chains, which depend on the fifth chain only through its
 constants: for every fifth chain of the given constants, chains with the given fifth chain at every step. -/
-lemma exists_chains (D : FitData U p) (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+lemma exists_chains (D : FitData U p) (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
+    (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : ℕ → FitData.SlotBounds) :

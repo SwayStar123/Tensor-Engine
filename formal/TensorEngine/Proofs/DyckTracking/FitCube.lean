@@ -208,7 +208,8 @@ lemma mean_ctl (H : Population U id D.ρ K) (h1 : ∀ n, 1 ≤ D.ρ n) (hB : ∀
     have := hB j
     positivity
 
-lemma featJ_zero (hJ : D.Jets K) (hj : j < K) (he : D.tt j = j) (n : PosProfile C) (u : Row j) (a : Mask p) (x : Param p) :
+lemma featJ_zero (hJ : D.Jets K) (hj : j < K) (he : D.tt j = j) (n : PosProfile C) (u : Row j) (a : Mask p)
+    (x : Param p) :
     D.featJ j n u a x = 0 := by
   simp [featJ, pullJ, cubeJ, hJ.zero j hj he]
 
@@ -227,7 +228,8 @@ lemma hjet (hJ : D.Jets K) (h1 : ∀ n, 1 ≤ D.ρ n) (hθ : ∀ j < K, Ctl D.ρ
   exact P'.unscale (fun j' => by unfold touched; split_ifs <;> norm_num) (by norm_num)
 
 /-- Every step of the fitted chain is a parametrised transition. -/
-theorem psteps (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem psteps (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) :
     ∀ k ≤ K, ∀ j < k, PStep U D.ρ (fitWeights U id profFloor) (chainLaw D.Mn D.Sd) D.Mn D.Sd j :=
   psteps_affine (N := id) (fl := profFloor) (lc := D.lc) (lr := D.lr) (qc := scaleLo U) (qr := scaleLen U)
@@ -364,7 +366,8 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
 /-- With the scalar coordinates fixed, a record sample has a cube parameter within `d` of the centre that reproduces
 its fitted slopes and scales. -/
 lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C)
-    (hρ : 1 ≤ D.ρ n) (hsz : size U K n ≤ D.ρ n) (htt : ∀ j < K, Link U j (D.tt j)) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
+    (hρ : 1 ≤ D.ρ n) (hsz : size U K n ≤ D.ρ n) (htt : ∀ j < K, Link U j (D.tt j))
+        (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
     (hθκ : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j) (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j)
     {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) {zθ : Param p} (hin : inside zθ)

@@ -51,6 +51,23 @@ lemma feature_visible (htk : t ≤ k) {θ θ' : Row L} (h : ∀ ℓ, U.skeleton.
   · exact gate_visible U t _ fun ℓ hℓ => h ℓ (hℓ.trans htk)
   · rfl
 
+/-- The row with the coordinates outside `S` zeroed. -/
+def keepRow (S : Finset ℕ) (u : Row t) : Row t := fun i => if i.val ∈ S then u i else 0
+
+lemma norm_keepRow_le (S : Finset ℕ) (u : Row t) : ‖keepRow S u‖ ≤ ‖u‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg u)).mpr fun i => by
+    unfold keepRow
+    split_ifs
+    · exact norm_le_pi_norm u i
+    · simpa using norm_nonneg u
+
+lemma measurable_keepRow (S : Finset ℕ) : Measurable (keepRow (t := t) S) :=
+  measurable_pi_iff.mpr fun i => by
+    unfold keepRow
+    split_ifs
+    · exact measurable_pi_apply i
+    · exact measurable_const
+
 /-- The feature of a link has a θ-jet on every box, reading the coordinates the linked gate reads, and zero at the
 first use of a class. -/
 lemma Link.tjet (ht : Link U k t) (h : Admissible U K) (hk : k < K) :
@@ -60,23 +77,31 @@ lemma Link.tjet (ht : Link U k t) (h : Admissible U K) (hk : k < K) :
       (∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads t → u i = v i) → Γ u = Γ v) ∧
       (t = k → ∀ u a θ, Γ u a θ = 0) := by
   by_cases htk : t < k
-  · obtain ⟨Γ, A, d, e, hT, hS⟩ := h.gate_jet t (htk.trans hk)
+  · obtain ⟨Γ, A, d, e, hT⟩ := h.gate_jet t (htk.trans hk)
     have hn := norm_restrRow_le (k := k) htk.le
     have hA : 0 ≤ A := by
       have := (hT 0 1 one_pos le_rfl).nonneg zero_le_one
       exact (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp this
-    refine ⟨fun u => Γ (GenX.restrRow htk.le u), A, max d 1, e, hA, le_max_right _ _, fun c r hr hr1 => ?_,
+    let pr : Row k → Row t := fun u => keepRow (U.reads t) (GenX.restrRow htk.le u)
+    have hpr : Measurable pr := (measurable_keepRow _).comp (GenX.measurable_restrRow _)
+    have hprn (u : Row k) : ‖pr u‖ ≤ ‖u‖ := (norm_keepRow_le _ _).trans (hn u)
+    refine ⟨fun u => Γ (pr u), A, max d 1, e, hA, le_max_right _ _, fun c r hr hr1 => ?_,
       fun u v huv => ?_, fun he => absurd he htk.ne⟩
     · have hc := hT c r hr hr1
-      refine ⟨fun u => ?_, fun a => (hc.meas a).comp ((GenX.measurable_restrRow htk.le).comp measurable_fst |>.prodMk
-        measurable_snd), fun u => hc.reg _, fun u a θ hθ => ?_⟩
+      refine ⟨fun u => ?_, fun a => (hc.meas a).comp ((hpr.comp measurable_fst).prodMk measurable_snd),
+        fun u => hc.reg _, fun u a θ hθ => ?_⟩
       · funext θ
         simp only [feature, dif_pos htk]
-        exact congrFun (hc.at_base _) θ
+        rw [congrFun (hc.at_base _) θ]
+        exact h.reads t (htk.trans hk) θ _ _ fun i hi => by simp [pr, keepRow, hi]
       · refine (hc.growth _ a θ hθ).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
-        exact (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (hn u)) d).trans
+        exact (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (hprn u)) d).trans
           (pow_le_pow_right₀ (by linarith [norm_nonneg u]) (le_max_left _ _))
-    · exact congrArg (fun F => fun a θ => F a θ) (hS _ _ fun i hi => huv (Fin.castLE htk.le i) hi)
+    · have : pr u = pr v := funext fun i => by
+        by_cases hi : i.val ∈ U.reads t
+        · simpa [pr, keepRow, hi, GenX.restrRow] using huv (Fin.castLE htk.le i) hi
+        · simp [pr, keepRow, hi]
+      simp only [this]
   · have he : t = k := by
       rcases ht with ⟨he, _⟩ | ht
       · exact he

@@ -269,16 +269,6 @@ def PolyJet (g : Row k → Row L → ℝ) : Prop :=
   ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
     TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
-/-- A polynomial jet whose derivatives read only the coordinates in `S`. -/
-def PolyJetReads (S : Finset ℕ) (g : Row k → Row L → ℝ) : Prop :=
-  ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ),
-    (∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ) ∧
-    ∀ u v : Row k, (∀ i : Fin k, i.val ∈ S → u i = v i) → Γ u = Γ v
-
-lemma PolyJetReads.polyJet {S : Finset ℕ} {g : Row k → Row L → ℝ} (h : PolyJetReads S g) : PolyJet g :=
-  let ⟨Γ, A, d, e, hT, _⟩ := h
-  ⟨Γ, A, d, e, hT⟩
-
 /-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
 lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
@@ -346,17 +336,6 @@ lemma POsc.reweight {b : ℕ → ℝ} {F : Row k → Jet p} (h : POsc A q (fun _
       have := mul_le_mul_of_nonneg_left hM (mul_nonneg h.nonneg (h.weights (base p) j))
       linarith
     exact (h.osc j hj u v huv a x hx).trans (mul_le_mul_of_nonneg_right h1 (by positivity))
-
-/-- The zero family is a parametrised oscillation of amplitude zero for any monotone nonnegative weights. -/
-lemma POsc.zero_family {q : ℕ} {w : Mask p → ℕ → ℝ} (hw : ∀ a j, 0 ≤ w a j) (hm : ∀ j, Monotone fun a => w a j) :
-    POsc 0 q w (0 : Row k → Jet p) where
-  nonneg := le_rfl
-  weights := hw
-  mono := hm
-  meas a := measurable_const
-  reg _ := JReg.zero
-  growth u a x _ := by simp
-  osc j _ u v _ a x _ := by simp
 
 /-- Constant weights `c * w` give the weights `w` at the price of the factor `c`. -/
 lemma POsc.unscale {w : ℕ → ℝ} {F : Row k → Jet p} {c : ℝ} (hw : ∀ j, 0 ≤ w j) (hc : 1 ≤ c)
