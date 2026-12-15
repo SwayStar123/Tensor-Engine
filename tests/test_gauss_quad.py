@@ -65,7 +65,7 @@ def test_nested_laplace_integral_over_a_box(shift):
     a = Fraction(1, 4), Fraction(17, 64)
     b = Fraction(-1, 2), Fraction(-31, 64)
     zs = range(-48, 49, 2)
-    lo, hi = gauss_quad.nested([(g, inner, 0, 0, 2)], f, outer, left=0, right=0, grid=3, z_grid=3, start=-48,
+    lo, hi = gauss_quad.nested([(g, inner, 0, 0, 2, 1)], f, outer, left=0, right=0, grid=3, z_grid=3, start=-48,
                               blocks=[(zs, (i + 1, i + 2)) for i in range(-48, 56, 2)], box=(a, b), shift=shift)
     with mpmath.workdps(30):
         assert _mp(lo) <= mpmath.exp(_mp(b[0] - a[1]) + 0.5)
@@ -97,7 +97,7 @@ def test_nested_refuses_undefined_gaussian_tails(op):
     z = g.var()
     bad = g.log1p(z) if op == "log1p" else g.inv(g.sub(g.abs(z), z))
     with pytest.raises(gauss_quad.DerivationError, match="inner program lacks a certified domain"):
-        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0)], f, out, left=0, right=2, grid=1, z_grid=1,
+        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0, 1)], f, out, left=0, right=2, grid=1, z_grid=1,
                           start=-1, blocks=[([-1, 12], [1])])
 
 
