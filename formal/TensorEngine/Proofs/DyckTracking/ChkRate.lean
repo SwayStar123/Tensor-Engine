@@ -107,7 +107,8 @@ lemma gapPoly_le {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j) (σ : Fin (K + 1) →
     (fun m _ => sum_nonneg fun a _ => sum_nonneg fun j _ => gapPoly_nonneg h1 hB hV σ m a j ix) (mem_univ m)
   exact h3.trans (h2.trans h1')
 
-lemma ctl_polyBound {V : ℕ → ℝ} (σ : Fin (K + 1) → FitData.PkgBounds L) : Ctl E.ρ (polyBound E σ V) := by
+lemma ctl_polyBound {V : ι → ℕ → ℝ} (hVc : ∀ j, Ctl E.ρ fun ix => V ix j) (σ : Fin (K + 1) → FitData.PkgBounds L) :
+    Ctl E.ρ fun ix => polyBound E σ (V ix) ix := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun ix => zero_le_one.trans (h1 ix)
   have hc (j : ℕ) : Ctl E.ρ fun ix => E.coef ix j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
   have hs (j : ℕ) : Ctl E.ρ fun ix => √(E.coef ix j) :=
@@ -119,8 +120,8 @@ lemma ctl_polyBound {V : ℕ → ℝ} (σ : Fin (K + 1) → FitData.PkgBounds L)
     (Ctl.sum h1 _ fun m _ => Ctl.sum h1 _ fun a _ => Ctl.sum h1 _ fun j _ => ?_)
   · exact (((Ctl.const E.ρ _).mul h1 (hρ.pow h1 _)).add h1 (((Ctl.const E.ρ 2).mul h1 hρ).mul h1 (hc k))).add h1
       (((Ctl.const E.ρ 4).mul h1 hρ).mul h1 (hs k))
-  · have e : gapPoly E σ V m a j = fun ix => 2 * K * (((σ m).gcoef a (E.ρ ix) *
-        (1 + E.coef ix j * V j + E.coef ix j) ^ (σ m).r a (j + 1) * (V j + 1) *
+  · have e : (fun ix => gapPoly E σ (V ix) m a j ix) = fun ix => 2 * K * (((σ m).gcoef a (E.ρ ix) *
+        (1 + E.coef ix j * V ix j + E.coef ix j) ^ (σ m).r a (j + 1) * (V ix j + 1) *
         gaussAbsMoment ((σ m).r a (j + 1) + 2) * (2 * E.coef ix j)) * E.coef ix j *
         (2 * E.ρ ix * √(E.coef ix j))) := by
       funext ix
@@ -128,10 +129,10 @@ lemma ctl_polyBound {V : ℕ → ℝ} (σ : Fin (K + 1) → FitData.PkgBounds L)
       have := hB j
       rw [gapPoly, gapCoef, lipRaw_inv (by positivity)]
     rw [e]
-    have hX : Ctl E.ρ fun ix => (1 + E.coef ix j * V j + E.coef ix j) ^ (σ m).r a (j + 1) :=
-      (((Ctl.const E.ρ 1).add h1 ((hc j).mul h1 (Ctl.const E.ρ (V j)))).add h1 (hc j)).pow h1 _
+    have hX : Ctl E.ρ fun ix => (1 + E.coef ix j * V ix j + E.coef ix j) ^ (σ m).r a (j + 1) :=
+      (((Ctl.const E.ρ 1).add h1 ((hc j).mul h1 (hVc j))).add h1 (hc j)).pow h1 _
     have hL := ((((((Ctl.const E.ρ ((σ m).Bg a)).mul h1 (hρ.pow h1 ((σ m).cg a))).mul h1 hX).mul h1
-      (Ctl.const E.ρ (V j + 1))).mul h1 (Ctl.const E.ρ (gaussAbsMoment ((σ m).r a (j + 1) + 2)))).mul h1
+      ((hVc j).add h1 (Ctl.const E.ρ 1))).mul h1 (Ctl.const E.ρ (gaussAbsMoment ((σ m).r a (j + 1) + 2)))).mul h1
       ((Ctl.const E.ρ 2).mul h1 (hc j)))
     exact (Ctl.const E.ρ _).mul h1 ((hL.mul h1 (hc j)).mul h1 (((Ctl.const E.ρ 2).mul h1 hρ).mul h1 (hs j)))
 
@@ -249,6 +250,30 @@ lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Li
     · exact ⟨0, 1, 0, le_rfl, le_rfl, fun h' => absurd h' hj⟩
   choose A d e hA hd hg using H
   exact ⟨A, d, e, hA, hd, hg⟩
+
+/-- The features of a profile are bounded by the global growth at the population scalars of the last step, at every
+seed whose scalars are within `1`. -/
+lemma featBound_of_growth {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) {A : ℕ → ℝ} {d e : ℕ → ℕ}
+    (hg : ∀ j < K, ∀ c θ : Row L, ‖θ - c‖ ≤ 1 → ∀ u, |feature U j (tt j) θ u| ≤ A j * (2 + ‖c‖) ^ e j * (1 + ‖u‖) ^ d j)
+    (hA : ∀ j, 0 ≤ A j) (i : Region U K R) {εc : ℝ} (hε : εc ≤ 1) :
+    FeatBound i tt (fun j => A j * (2 + ‖thetaStar U i.val K‖) ^ e j) d εc := by
+  intro j hj x hθ u
+  set c := thetaStar U i.val j with hc
+  set θ' : Row L := fun ℓ => if U.skeleton.time ℓ ≤ j then thetaHat (⟨i, x⟩ : Sample U K R j) ℓ else c ℓ with hθ'
+  have hvis : feature U j (tt j) (thetaHat (⟨i, x⟩ : Sample U K R j)) = feature U j (tt j) θ' :=
+    feature_visible (htt j hj).le fun ℓ hℓ => by simp [hθ', hℓ]
+  have hball : ‖θ' - c‖ ≤ 1 := by
+    refine (pi_norm_le_iff_of_nonneg zero_le_one).mpr fun ℓ => ?_
+    by_cases hℓ : U.skeleton.time ℓ ≤ j
+    · have := hθ ℓ hℓ
+      simp only [Pi.sub_apply, hθ', hℓ, if_true, Real.norm_eq_abs]
+      exact this.trans hε
+    · simp [hθ', hℓ]
+  have hcK : ‖c‖ ≤ ‖thetaStar U i.val K‖ := norm_thetaStar_le (U := U) i.val hj.le
+  rw [hvis]
+  refine (hg j hj c θ' hball u).trans ?_
+  exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (by positivity) (by linarith) _) (hA j)) (by positivity)
 
 /-- Each step polynomial is at most `ν^(1/16)` under the polynomial bound. -/
 lemma stepPoly_le_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)

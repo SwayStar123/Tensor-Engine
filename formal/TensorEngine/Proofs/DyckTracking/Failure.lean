@@ -102,12 +102,15 @@ namespace FbSetup
 variable (F : FbSetup ch i ix ε₀ εc thr ε' En Cm cm ω)
 include F
 
+/-- The facts of the setup at the forward tolerance of step `k`. -/
+def localSetup (k : ℕ) : ChkSetup ch i ix (F.σ.ev k) (F.σ.ev k) thr ε' En :=
+  F.setup.at (fun j => (F.fitted.pos j).le) (F.σ.le_ev k) (F.σ.ev_le_cap F.cap k)
+
 /-- A good sample with its dead steps has an ok step. -/
 lemma stepOk {k : ℕ} (hk : k < K) {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k))
     (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) : StepOk E.tt (⟨i, e⟩ : Sample U K R k) := by
   obtain ⟨hr, hθ, hl⟩ := F.record hk.le hc
-  have S' := F.setup.at (fun j => (F.fitted.pos j).le) (F.σ.le_ev k) (F.σ.ev_le_cap F.cap k)
-  obtain ⟨hstep, hlv⟩ := chk_step F.fitted.adm F.fitted.link S' hk hc hd hr hθ hl
+  obtain ⟨hstep, hlv⟩ := chk_step F.fitted.adm F.fitted.link (F.localSetup k) hk hc hd hr hθ hl
   exact fun hp => ⟨hlv, hstep.pos.mpr hp⟩
 
 /-- The good prefixes fail their dead checks with probability at most the earlier failed steps: the gate part by the
