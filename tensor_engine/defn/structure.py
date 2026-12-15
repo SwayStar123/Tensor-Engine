@@ -264,14 +264,35 @@ def splits(op, out):
     return ()
 
 
+def _position_move(ix):
+    """The position map a move applies, by kind: `radix` (digits), `drop` (a singleton axis), `crop`, `range` (an
+    integer or a slice pick) or `table` (a pick list); None for any other."""
+    if isinstance(ix, Radix):
+        return "radix"
+    if isinstance(ix, Drop):
+        return "drop"
+    if isinstance(ix, Aff) and ix.tap is None and ix.stride == ix.kernel == 1:
+        return "crop"
+    if isinstance(ix, Gat):
+        return "range" if isinstance(ix.ids, (Integral, slice)) else "table"
+    return None
+
+
+def position_moves(out):
+    """The kinds of position map (`_position_move`) ``out``'s moves apply when ``out`` only moves one input's entries
+    (digits, crops, picks, dropped singletons), else None; a pick table may name an entry twice (`repeats_positions`)."""
+    kinds = []
+    for t in walk(out):
+        if isinstance(t, Move) and (kind := _position_move(t.ix)) is not None:
+            kinds.append(kind)
+        elif not isinstance(t, Input):
+            return None
+    return tuple(kinds)
+
+
 def selects(out):
-    """``out`` only moves one input's entries (digits, crops, picks, dropped singletons); a pick table may name an
-    entry twice (`repeats_positions`)."""
-    def moves(t):
-        ix = getattr(t, "ix", None)
-        crop = isinstance(ix, Aff) and ix.tap is None and ix.stride == ix.kernel == 1
-        return isinstance(ix, (Radix, Gat, Drop)) or crop
-    return all(isinstance(t, Input) or isinstance(t, Move) and moves(t) for t in walk(out))
+    """``out`` only moves one input's entries (`position_moves`)."""
+    return position_moves(out) is not None
 
 
 def repeats_positions(out):
@@ -284,6 +305,14 @@ def repeats_positions(out):
         return table.dtype != bool and (len(np.unique(table)) < table.size
                                         or bool((table < 0).any() and (table >= 0).any()))
     return any(isinstance(t, Move) and isinstance(t.ix, Gat) and repeats(t.ix.ids) for t in walk(out))
+
+
+def op_position_moves(op):
+    """`position_moves` of the op's own term, None where it has none or reads more than one input."""
+    from ..primitives import of
+    from .memo import term_for
+    defn = term_for(of(op), op)
+    return None if defn is None or len(op.inputs) != 1 else position_moves(defn.out)
 
 
 def op_repeats_positions(op):

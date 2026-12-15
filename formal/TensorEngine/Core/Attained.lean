@@ -286,11 +286,11 @@ def structuralHolds (g : GOp) : String → Bool
   | "two entries" | "three centred entries" => g.group.any Gradient.grows
   | _ => false
 
-/-- Row `r` is attained for op `g` on structural conditions it meets and premises each stated for it and not decided by
-    the engine. -/
+/-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or stated for
+    it and not decided by the engine. -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
   (r.attained && r.structural.all (structuralHolds g) &&
-    r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
+    r.premises.all fun p => g.shows p || c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
 
 /-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the
@@ -309,7 +309,7 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
       (rows.find? fun r =>
         let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
         r.role == expected && readingAttained c g r).elim (throw s!"passthrough {role}") pure
-  pure (used.flatMap (·.premises))
+  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
 
 /-- Claim `claim`'s attained rows at this use and the roles of its listed rows (those reading no absent change)
     that some variant has no attained row for (`none`: the use needs a decision this does not make). A claim the op
@@ -344,7 +344,7 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
   guard (gaps.all skip.contains)
   let used := rows.filter (!skip.contains ·.role)
   guard (!used.isEmpty || (rows.isEmpty && gaps.isEmpty))
-  pure (used.flatMap (·.premises))
+  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
 
 /-- The roles of the claims in `used` no attained row covers (`attainment`). -/
 def unattainedRoles (c : Cert) (g : GOp) (direction : String) (used : List String) (slot : Option Nat := Option.none)

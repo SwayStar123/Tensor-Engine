@@ -26,6 +26,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
 from .graph import Op
@@ -122,6 +123,13 @@ def _loss_law(graph, op) -> tuple[str, str]:
     return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
 
 
+def _moves(op: Op) -> str:
+    """The kinds of position map its term applies where it only moves its one input's entries (`?` otherwise, `-` for
+    none): the core's `GOp.moves`."""
+    moves = op_position_moves(op)
+    return "?" if moves is None else ";".join(moves) or "-"
+
+
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
@@ -143,7 +151,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
             "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
                               for k, srcs in measurable.joint_carries(op)) or "-",
-            "grp": group(op), **overlap.fields(op, enc)}
+            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:

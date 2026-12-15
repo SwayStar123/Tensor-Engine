@@ -474,6 +474,76 @@ def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_sh
     assert (blocked(report) > 0) == fixed
 
 
+def _unreached(e, report) -> set[str]:
+    """The parameters whose update the core refuses as attained for want of a gradient path."""
+    lines = e.text.splitlines()
+    calls, ops = ([line for line in lines if line.startswith(kind)] for kind in ("call ", "op "))
+    refused = (re.match(r"call (\d+) reads its update", why) for why in report.rejected.values()
+               if "no attained gradient path" in why)
+    return {re.search(r"pname=(\S+)", ops[int(calls[int(m[1])].split()[1])])[1] for m in refused}
+
+
+def _attention():
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge"), vocab, "unembed"),
+           CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+def test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated():
+    """W_q and W_k reach the loss through the softmax's backward, attained under `spread attention beyond the sample`
+    (trained attention need not stay spread, P49) and the sums over positions the path reads
+    (`INDEPENDENT_POSITIONS`, which no op here states); without the first no path passes the softmax, and W_v, which
+    bypasses it, keeps its path."""
+    from tensor_engine.rulecheck_fields import token
+
+    _, (e,) = certificate.emit(lambda: derive_for(_attention(), ADAM, Assumptions(desiderata=())))
+    lines = [*e.text.splitlines(), f"stated {token(INDEPENDENT_POSITIONS.name)}"]
+    spread = token(assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE.name)
+    clean = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
+    unstated = plants._checked([line for line in lines if line.split()[:2] != ["stated", spread]], frozenset(),
+                               rebound=True, of=lambda: e)
+    assert _unreached(e, clean) == set()
+    assert _unreached(e, unstated) == {"W_q", "W_k"}
+
+
+@needs_core
+def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
+    """The core shows `injective selection` at a regroup (the op line's `mv`: its term's position maps are digits), so the
+    update below it is attained; a term applying a pick table, or one the core does not read, is not shown it."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    merged = g.reshape(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (heads, head_dim), "W_v"), (d,), "merge")
+    g.loss(g.linear(merged, vocab, "unembed"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    lines = e.text.splitlines()
+    assert "mv=radix" in next(line for line in lines if "kind=reshape" in line).split()
+    assert _unreached(e, certificate.check([e])[0]) == set()
+    for moves in ("table", "radix;table", "?"):
+        planted = [line.replace("mv=radix", f"mv={moves}") if "kind=reshape" in line else line for line in lines]
+        assert _unreached(e, plants._checked(planted, frozenset(), rebound=True, of=lambda: e)) == {"W_v"}, moves
+
+
+@needs_core
+@pytest.mark.parametrize("index, moves", [(slice(0, 2), "range;radix"), ((0, 1, 1), "table;radix")])
+def test_a_position_selection_reports_its_position_maps(index, moves):
+    """A slice or integer pick is a `range` move, a pick list (repeating or not) a `table` move the core does not read."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
+    g.loss(g.linear(g.slice(h, (d,), "pick", position_index=(1, index)), g.dim("y"), "head"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    reshape, = (line.split() for line in e.text.splitlines() if "kind=reshape" in line)
+    assert f"mv={moves}" in reshape
+
+
 @needs_core
 @pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
 def test_a_direct_gradient_needs_a_passthrough_witness(route):

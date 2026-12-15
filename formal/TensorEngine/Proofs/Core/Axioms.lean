@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarSweep
+import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
@@ -333,6 +334,12 @@ namespace TensorEngine.Rules
 #print axioms pruneKept_terms
 
 end TensorEngine.Rules
+
+namespace TensorEngine.Core.Selection
+
+#print axioms once_injective
+
+end TensorEngine.Core.Selection
 
 namespace TensorEngine.Core.Gradient
 

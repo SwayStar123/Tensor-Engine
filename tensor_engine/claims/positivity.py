@@ -23,7 +23,8 @@ from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_D
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
-                           SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
+                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -685,6 +686,9 @@ _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # attention); over one member J = 0
 SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
                            SPREAD_MEMBERS_DERIVATIVE}
+# the softmax's backward under its op's stated spread and the cotangent's noncancellation: the e^(-4M) bound of
+# `softmax_derivative` (the delta row stays upper_only: a change constant along the keys cancels)
+SPREAD_ATTENTION_READINGS = {('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'): SPREAD_ATTENTION_BEYOND_SAMPLE}
 
 
 # a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
@@ -1407,10 +1411,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but trained '
          'attention need not stay spread (P49: it concentrates), giving dS -> 0 (and ds parallel to a constant shift '
          'cancels)'),
-    ('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'):
-        ('upper_only: attained at init (softmax_backward_lower_init: constant 1 - 1/K) and for spread '
-         "attention (softmax_derivative's e^(-4M) bound), but trained attention need not stay spread (P49: it "
-         "concentrates), giving dS -> 0 (R3)"),
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SPREAD_ATTENTION_READINGS.items()},
     # ----- spatial pool -----
     ('spatial_pool', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('spatial_pool', 'delta', 'passthrough', 0, 'dx0'): 'exact',
@@ -1481,7 +1482,7 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
        if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
-    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS,
+    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
     SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
 assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
     key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
