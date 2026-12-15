@@ -22,6 +22,9 @@ lemma thetaStar_zero {U : Usage C M 0} (n : PosProfile C) (k : ℕ) : thetaStar 
 /-- The error of an empirical scalar against its population value. -/
 def θerr (x : Sample U K R k) (ℓ : Fin L) : ℝ := |thetaHat x ℓ - thetaStar U x.i.val k ℓ|
 
+/-- The executed scalars of a sample are within `ε` of the population scalars. -/
+def ThetaRecord (ε : ℝ) (x : Sample U K R k) : Prop := ∀ ℓ, U.skeleton.time ℓ ≤ k → θerr x ℓ ≤ ε
+
 /-- A moment scalar is the population average of its function at the earlier scalars. -/
 lemma thetaStar_moment (i : Region U K R) {ℓ : Fin L} {ψ} (hs : U.skeleton.scalar ℓ = .moment ψ)
     (hℓ : U.skeleton.time ℓ = k) :
@@ -79,5 +82,12 @@ lemma thetaHat_prev (x : Sample U K R (k+1)) {ℓ : Fin L} (hℓ : U.skeleton.ti
     rw [hrows j']
     funext i
     simp [VarDim.Program.mask, GenX.restrRow, Fin.init]
+
+/-- The scalar record of a sample gives that of its prefix. -/
+lemma ThetaRecord.prev {ε : ℝ} {x : Sample U K R (k+1)} (h : ThetaRecord ε x) : ThetaRecord ε x.prev := fun ℓ hℓ => by
+  have e : thetaStar U x.i.val (k + 1) ℓ = thetaStar U x.i.val k ℓ :=
+    windowPopulation_slot_preserved (moving U x.i.val) k.le_succ ℓ hℓ
+  have := h ℓ (hℓ.trans k.le_succ)
+  rwa [θerr, thetaHat_prev x hℓ, e] at this
 
 end TensorEngine.DyckTracking

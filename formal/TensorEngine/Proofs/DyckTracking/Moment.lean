@@ -50,7 +50,7 @@ lemma integral_deviation (hs : Pᵀ = P) (hP : P * P = P) (hd : ∀ i, P i i ≤
     simp [integral_sub (hint _) (integrable_const _), hm]
   rw [integral_const_mul, hs', mul_zero]
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
   {x : Sample U K R k} {g : Row (k+1) → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 
@@ -96,7 +96,7 @@ variable {p : ℕ} {A : ℝ}
 /-- The expectation of a test of the next prefix is at most a raw constant times the earlier energy, off a bad fit. -/
 lemma integral_emp_push_le (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hA : 0 ≤ A) (hg : Test U outC A p g) {d : ℕ} {V a S D : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
+    (hv : ∀ u, |feature U k t (thetaHat x) u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
     (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S) (hD : emp x outC (energy U outC (1*d*p)) ≤ D) :
     Integrable (fun z => emp (push x z) outC g) (stdPi (Width x.i.val)) ∧
       ∫ z, emp (push x z) outC g ∂stdPi (Width x.i.val) ≤ rawMoment A a V S p 1 * D := by
@@ -113,7 +113,7 @@ lemma integral_emp_push_le (ht : Link U k t) (ha : Admissible U K) (hk : k < K) 
   rw [← div_eq_inv_mul, div_le_iff₀ hn]
   linarith
 
-lemma measurable_energy (U : Usage C M 0) (c : C) (h : ℕ) {r : ℕ} : Measurable (energy (k := r) U c h) :=
+lemma measurable_energy (U : Usage C M L) (c : C) (h : ℕ) {r : ℕ} : Measurable (energy (k := r) U c h) :=
   (measurable_const.add (measurable_mask (P := U.skeleton) c).norm).pow_const _
 
 /-- A column of another class does not enlarge the energy of class `c`. -/
@@ -157,7 +157,7 @@ lemma emp_push_energy_le {c : C} (hc : outC ≠ c) (h : ℕ) (z : Row (Width x.i
 stopped set, is a raw constant times the expected energy of degree `d h` before it. -/
 theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Region U K R)
     {Gd : Set (StageSeed i k)} (hGm : MeasurableSet Gd) {d : ℕ} {V a S : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖)^d)
+    (hv : ∀ e ∈ Gd, ∀ u, |feature U k t (thetaHat (⟨i, e⟩ : Sample U K R k)) u| ≤ V * (1 + ‖u‖)^d)
     (hG : ∀ e ∈ Gd, (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧
       |slopeHat (⟨i, e⟩ : Sample U K R k) t| ≤ a ∧ scaleHat (⟨i, e⟩ : Sample U K R k) ≤ S) (c : C) (h : ℕ) :
     ∫⁻ e in initCol ⁻¹' Gd, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R (k+1)) c (energy (k := k+1) U c h))
@@ -193,7 +193,7 @@ theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Regio
       have hg : Test (k := k+1) U outC 1 h (energy (k := k+1) U outC h) := by
         have e : dom (k := k+1) U outC 1 h = energy (k := k+1) U outC h := funext fun u => one_mul _
         exact e ▸ dom_test (U := U) (k := k) (r := k+1) (A := 1) (q := h) zero_le_one
-      obtain ⟨hint, hle⟩ := integral_emp_push_le ht ha hk hlev zero_le_one hg hd hV hv hsl
+      obtain ⟨hint, hle⟩ := integral_emp_push_le ht ha hk hlev zero_le_one hg hd hV (hv e he) hsl
         (fun j => ⟨(rowScale_nonneg_le _ t j).1, (rowScale_nonneg_le _ t j).2.trans hsc⟩)
           (D := emp (⟨i, e⟩ : Sample U K R k) outC (energy (k := k) U outC (d*h)))
         (by rw [one_mul])
@@ -220,24 +220,6 @@ def stopped (i : Region U K R) (tt : ℕ → ℕ) (a S : ℕ → ℝ) : ∀ k, S
   | 0 => Set.univ
   | k+1 => initCol ⁻¹' (stopped i tt a S k ∩ stepSet i (tt k) (a k) (S k) k)
 
-lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S : ℝ) :
-    MeasurableSet (stepSet i t a S k) := by
-  unfold stepSet
-  refine MeasurableSet.inter ?_ (MeasurableSet.inter ?_ ?_)
-  · refine (MeasurableSet.iInter fun j : Fin (width i outC) =>
-      measurableSet_le (measurable_projDiag ha hk ht i j) (measurable_const (a := (1 / 2 : ℝ)))).congr ?_
-    ext
-    simp only [Set.mem_iInter, Set.mem_setOf_eq]
-    exact Iff.rfl
-  · exact measurableSet_le (measurable_slopeHat ha hk ht i).abs measurable_const
-  · exact measurableSet_le (measurable_scaleHat ha hk i) measurable_const
-
-lemma measurableSet_stopped (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
-    (a S : ℕ → ℝ) : ∀ k ≤ K, MeasurableSet (stopped i tt a S k)
-  | 0, _ => MeasurableSet.univ
-  | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S k (Nat.le_of_succ_le hk)).inter
-      (measurableSet_stepSet ha hk (htt k hk) i _ _))
-
 /-- The constant of the stopped moment of degree `h` after `k` steps, by the recursion of `mom_step`. -/
 def momConst (a V S : ℕ → ℝ) (d : ℕ → ℕ) : ℕ → ℕ → ℝ
   | 0, _ => 1
@@ -250,28 +232,6 @@ lemma momConst_nonneg {a V S : ℕ → ℝ} {d : ℕ → ℕ} :
     obtain ⟨ha, hV, hS⟩ := hj k (Nat.lt_succ_self k)
     exact mul_nonneg (by linarith [rawMoment_nonneg ha hV hS h 1])
       (momConst_nonneg k (fun j hjk => hj j (hjk.trans (Nat.lt_succ_self k))) _)
-
-/-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
-recursion constant, for every degree at once. -/
-theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
-    {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
-    (hv : ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) :
-    ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
-        (energy (k := k) U c h)) ∂seedLaw i k ≤ ENNReal.ofReal (momConst a V S d k h)
-  | 0, _, c, h => by
-    have h1 (e : StageSeed i 0) : emp (⟨i, e⟩ : Sample U K R 0) c (energy (k := 0) U c h) = 1 := by
-      rw [emp_zero]
-      simp [DyckTracking.energy, norm_of_subsingleton]
-    simp only [stopped, Measure.restrict_univ, h1, ENNReal.ofReal_one, lintegral_const, measure_univ, mul_one,
-      momConst, le_refl]
-  | k+1, hk, c, h => by
-    have hk' : k < K := hk
-    have hGm := (measurableSet_stopped ha htt i a S k hk'.le).inter
-      (measurableSet_stepSet ha hk' (htt k hk') i (a k) (S k))
-    refine (mom_step (htt k hk') ha hk' i hGm (hd k) (hV k) (hv k hk') (fun e he => he.2) c h).trans ?_
-    rw [momConst, ENNReal.ofReal_mul (by linarith [rawMoment_nonneg (ha0 k) (hV k) (hS k) h 1])]
-    exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
-      (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
 
 /-- The sum of the Gaussian absolute moments up to degree `N`, plus one each: a monotone cap for every smaller
 degree. -/
@@ -349,6 +309,51 @@ lemma momConst_pow_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c �
   · rw [mul_pow, mul_pow, ← pow_mul, mul_pow, ← pow_mul]
     ring
 
+section ZeroScalars
+
+variable {U : Usage C M 0}
+
+lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S : ℝ) :
+    MeasurableSet (stepSet i t a S k) := by
+  unfold stepSet
+  refine MeasurableSet.inter ?_ (MeasurableSet.inter ?_ ?_)
+  · refine (MeasurableSet.iInter fun j : Fin (width i (U.skeleton.outputClass k)) =>
+      measurableSet_le (measurable_projDiag ha hk ht i j) (measurable_const (a := (1 / 2 : ℝ)))).congr ?_
+    ext
+    simp only [Set.mem_iInter, Set.mem_setOf_eq]
+    exact Iff.rfl
+  · exact measurableSet_le (measurable_slopeHat ha hk ht i).abs measurable_const
+  · exact measurableSet_le (measurable_scaleHat ha hk i) measurable_const
+
+lemma measurableSet_stopped (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+    (a S : ℕ → ℝ) : ∀ k ≤ K, MeasurableSet (stopped i tt a S k)
+  | 0, _ => MeasurableSet.univ
+  | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S k (Nat.le_of_succ_le hk)).inter
+      (measurableSet_stepSet ha hk (htt k hk) i _ _))
+
+/-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
+recursion constant, for every degree at once. -/
+theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+    {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
+    (hv : ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) :
+    ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
+        (energy (k := k) U c h)) ∂seedLaw i k ≤ ENNReal.ofReal (momConst a V S d k h)
+  | 0, _, c, h => by
+    have h1 (e : StageSeed i 0) : emp (⟨i, e⟩ : Sample U K R 0) c (energy (k := 0) U c h) = 1 := by
+      rw [emp_zero]
+      simp [DyckTracking.energy, norm_of_subsingleton]
+    simp only [stopped, Measure.restrict_univ, h1, ENNReal.ofReal_one, lintegral_const, measure_univ, mul_one,
+      momConst, le_refl]
+  | k+1, hk, c, h => by
+    have hk' : k < K := hk
+    have hGm := (measurableSet_stopped ha htt i a S k hk'.le).inter
+      (measurableSet_stepSet ha hk' (htt k hk') i (a k) (S k))
+    refine (mom_step (htt k hk') ha hk' i hGm (hd k) (hV k)
+      (fun e _ u => by rw [thetaHat_zero]; exact hv k hk' u) (fun e he => he.2) c h).trans ?_
+    rw [momConst, ENNReal.ofReal_mul (by linarith [rawMoment_nonneg (ha0 k) (hV k) (hS k) h 1])]
+    exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
+      (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
+
 /-- Markov: the stopped event on which the average energy of degree `H` exceeds `T` has probability at most the
 stopped moment over `T`. -/
 theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
@@ -373,5 +378,7 @@ theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
   rw [ENNReal.ofReal_div_of_pos hT, ENNReal.le_div_iff_mul_le (Or.inl (ENNReal.ofReal_pos.mpr hT).ne')
     (Or.inl ENNReal.ofReal_ne_top), mul_comm]
   exact h
+
+end ZeroScalars
 
 end TensorEngine.DyckTracking

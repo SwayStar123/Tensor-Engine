@@ -965,7 +965,8 @@ ADD_BOUND = Claim(
                "correlated by construction): (x + y)^2 <= 2 (x^2 + y^2) per entry and "
                "ms(x + y) <= 2 (ms(x) + ms(y)) for vectors (`Ops.biasAdd`). The scale of a sum is at most the "
                "max of the parts' scales up to the constant 2 (the rule's max of the terms); a lower bound "
-               "needs the parts not to cancel (independent mean-zero parts: `add_forward`). If one part is "
+               "needs the parts not to cancel (independent mean-zero parts: `add_forward`; a nonnegative inner "
+               "product: ms(x + y) >= ms(x), ms(y), the lower credit on `change terms not anticorrelated`). If one part is "
                "zero (an absent change) the sum is the other, exactly."),
     terms=((("a", F(1)),), (("b", F(1)),)),
     counts=(),
@@ -980,6 +981,14 @@ ADD_BOUND = Claim(
 ∀ (N α β : ℝ), 0 < N →
   2 * ((N ^ α) ^ 2 + (N ^ β) ^ 2) = 2 * ((N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2)
 """,
+    lower=LowerCredit(
+        conditions=(NONCANCELLING_CHANGE_TERMS.name,),
+        lean="""
+∀ (n : ℕ) (x y : Fin n → ℝ), 0 ≤ ∑ i, x i * y i →
+  Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧
+    Ops.meanSquare n y ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
+""",
+    ),
 )
 
 ADD_BACKWARD = Claim(
