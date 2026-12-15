@@ -261,9 +261,11 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
       | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
       | Option.none => (taken, [], terms, eff)
-    let read := match lowered with
-      | some (es, _, _, _) => (branchClaims branches ++ (es.flatMapM fun (env, e) => (usedExpr env [] e).all).getD []).eraseDups
-      | Option.none => read
+    let read ← match lowered with
+      | some (es, _, _, _) =>
+        let some low := es.flatMapM (fun (env, e) => (usedExpr env [] e).all) | throw unresolved
+        pure (branchClaims branches ++ low).eraseDups
+      | Option.none => pure read
     -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
     -- this op (`lowerConditions`); a replay missing one is unattained
     let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
