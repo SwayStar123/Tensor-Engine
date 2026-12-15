@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix GenX
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L} {a : C}
 
 omit [DecidableEq C] [Nonempty C] in
 lemma push_prev (y : Sample U K R (k+1)) : push y.prev (lastCol y.e) = y := by
@@ -35,7 +35,7 @@ lemma emp_zero (x : Sample U K R 0) (a : C) (g : Row 0 → ℝ) : emp x a g = g 
 
 /-- The error of one empirical step: the average after the step against the fitted kernel before it. -/
 def localErr (a : C) (t : ℕ) (y : Sample U K R (k+1)) (g : Row (k+1) → ℝ) : ℝ :=
-  emp y a g - emp y.prev a (smoothed U t (slopeHat y.prev t) (scaleHat y.prev) g)
+  emp y a g - emp y.prev a (smoothed U t (thetaHat y.prev) (slopeHat y.prev t) (scaleHat y.prev) g)
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 /-- A kernel of a step of another class leaves a test reading class `a` unchanged, whatever its mean and scale. -/
@@ -59,7 +59,7 @@ lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : R
     | last => exact absurd hj hc
     | cast i => simp [append]
   unfold localErr
-  rw [show smoothed U t (slopeHat y.prev t) (scaleHat y.prev) g = fun u => g (append u 0) from
+  rw [show smoothed U t (thetaHat y.prev) (slopeHat y.prev t) (scaleHat y.prev) g = fun u => g (append u 0) from
     kernel_inactive hr hc _ _, sub_eq_zero]
   unfold emp
   refine winAvg_congr _ fun j _ => ?_
@@ -68,7 +68,8 @@ lemma localErr_inactive {y : Sample U K R (k+1)} {g : Row (k+1) → ℝ} (hr : R
 /-- The test chain is the fitted kernel of every prefix of the sample. -/
 def Fits (tt : ℕ → ℕ) (Gs : ∀ j, Row j → ℝ) : ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
-  | k+1, x => smoothed U (tt k) (slopeHat x.prev (tt k)) (scaleHat x.prev) (Gs (k+1)) = Gs k ∧ Fits tt Gs x.prev
+  | k+1, x => smoothed U (tt k) (thetaHat x.prev) (slopeHat x.prev (tt k)) (scaleHat x.prev) (Gs (k+1)) = Gs k ∧ Fits
+      tt Gs x.prev
 
 /-- Every prefix has local error at most `η` against the test chain of every parameter of the cube. -/
 def Bounded (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (η : ℕ → ℝ) : ∀ {k}, Sample U K R k → Prop

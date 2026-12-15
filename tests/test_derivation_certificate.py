@@ -17,7 +17,6 @@ from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, co
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
-from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
@@ -54,32 +53,19 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
-def _stating(emitted, premise: str):
-    """``emitted`` with ``premise`` stated for the whole derivation (its bound lines' digest recomputed)."""
-    lines = emitted.text.split("\n") + ["stated " + quote(premise, safe="")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return replace(emitted, text="\n".join(lines), bound_digest=bound)
-
-
 @needs_core
 def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
     """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
-    every point of the feasible set. Its proof weighs the first layer's non-laziness row, so it is uncertified without
-    that premise stated, and strictly while the row's claim `propagation_split` is credited only for its upper side;
-    in the what-if accepting that credit, certified at the derivation's own exponents."""
+    every point of the feasible set, certified at the derivation's own exponents with no non-laziness premise (the
+    first layer's non-laziness row is covered)."""
     derivation, emitted = _emitted()
     (line,) = [line for line in emitted.text.split("\n") if line.startswith("ub ")]
     chain = [emitted.variables[i] for i in certificate.entries(line.split()[1])]
     assert {(v.kind, v.owner) for v in chain} == {("sigma", w) for w in ("W_in", "W_h1", "W_out")}
-    report, = certificate.check([emitted])
-    assert "non-lazy tensor at W_in, not stated" in report.bounds[0].verdict
-    stated = _stating(emitted, "non-lazy tensor at W_in")
-    strict, = certificate.check([stated])
-    assert "propagation_split: proved upper only, read in a lower-bound row" in strict.bounds[0].verdict
-    accepted, = certificate.check([stated], ACCEPTED_CREDIT)
-    assert accepted.bounds[0].verdict == "certified"
-    assert accepted.bounds[0].value == sum(getattr(derivation.scales[v.owner], v.kind).get("width") for v in chain)
-    assert "non-lazy tensor at W_in" in accepted.bounds[0].premises
+    (bound,) = certificate.check([emitted])[0].bounds
+    assert bound.verdict == "certified"
+    assert bound.value == sum(getattr(derivation.scales[v.owner], v.kind).get("width") for v in chain)
+    assert "non-lazy tensor at W_in" not in bound.premises
 
 
 @needs_core
@@ -366,6 +352,21 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 
 
 @needs_core
+def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
+    """W_in (x is an input of exact scale 1) is covered: a listed non-lazy row is justified, none is refused for its
+    member, and no read carries it, whether or not the derivation states it (the uncovered `ln` above needs it)."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    member = assumptions.non_lazy_tensor("W_in").name
+    for drop in ((), (member,)):
+        report = _members(e, certificate.DECIDED, drop=drop)
+        assert set(report.verdicts.values()) == {"certified"}
+        whys = [line for line in e.text.splitlines() if line.startswith("why ")]
+        listed = [i for i, why in enumerate(whys) if why == "why desideratum non_lazy"]
+        assert set(listed) - set(report.rejected) and not any(member in why for why in report.rejected.values())
+        assert not any(member in premises for _, premises in report.reads.values())
+
+
+@needs_core
 @pytest.mark.parametrize("kind", ["sink", "delta"])
 def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     g = Graph()
@@ -581,8 +582,8 @@ def test_a_known_value_side_parameter_is_no_draw_to_be_independent_of():
 def test_the_cores_limit_route_names_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     names = {key: re.search(rf'def {key} : String := "([^"]+)"', source).group(1)
-             for key in ("limitPremise", "bwdClaim", "bwdPremise")}
-    assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name, "bwdClaim": LINEAR_BACKWARD_RANDOM.name,
+             for key in ("limitPremise", "bwdPremise")}
+    assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name,
                      "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name}
 
 

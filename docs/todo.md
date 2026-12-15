@@ -126,7 +126,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     enclosures (`abs` / `sign`, growth bounds for exp(-u^2) and 1/sqrt(softplus)). Uncertified reads left: scalar
     maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
     premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
-    `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
+    `softmax_moments.MehlerSeries`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
     the Mehler tail bound is a certified core op (`Mehler.sound`); the Mehler status is in (h) below.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
@@ -165,9 +165,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
   the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
-  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`). Next: Corollary 2*(2) (`reuse_region`),
-  Theorem 3's remaining stages (S7 waits on P485), an L > 0 `Admissible` witness, the L = 0 `Branched` corollary in
-  the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`; an L = 1 witness). Next:
+  Theorem 3's remaining stages (P485 refereed: program-order scalar tolerances, two-tolerance `ChkSetup`, an
+  inactive radius in `Admissible` for Theorem 3′, one family per live pattern since `Branched` fails globally at
+  L > 0), Corollary 2*(2) (P486: the uniform floor needs a limit-parameter argument), the L = 0 `Branched` corollary
+  in the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -227,13 +229,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
-      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed. The
-      bound is uncertified on every grid graph: its proof weighs the first layer's non-laziness row, whose premise
-      ("non-lazy tensor at W_in") `_decide_desiderata` does not state and whose claim `propagation_split` is credited
-      only for its upper side. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
-      point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Cleanups: a per-kernel homogeneity flag in
-      place of hard-coded relu; `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`);
-      make the refusal test's docstring match its `any` assertion.
+      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
+      core coverage fixes certify the bound on mlp2_relu. 3c, the core checking each marked call's term is the chain
+      sum (log_n F at a feasible point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Its slice A
+      landed: reads' premises carry their update-path edge (`Source`), the backward mask is decided after the solve
+      (`bwdLift`, `Solved.lift`, empty) and `relabel` rewrites the report's premises (`relabel_iff`). Next: `bwdLift`
+      marks ops once a certified `ub` equals the gain form, with its pins justified and Gaussian init draws stated
+      there. Gates before it marks any op:
+      - (a) a theorem about the relabelled report: a Named premise other than RBI is reported, RBI unless all its
+        sources are lifted (`named_reported*` speak pre-relabel);
+      - (b) `report`'s gain branch requires the ub certified (`s.ubs[j] = none`) and carries its claims, not only
+        premises; `Lift` forbids a nonempty mask with `ub = none`; `report_relabel_sound` ties a dropped RBI to a
+        certified ub and `bwdLimitOps_lift_bounded`;
+      - (c) credit conditions (e.g. `linear_backward_random`'s, conditioned on RBI) re-checked against the relabelled
+        list or proved implied by the lift;
+      - (d) `Source.lifted` no longer checks the claim (old `bwdClaim`): carry it in `Source` or prove only
+        `linear_backward_random` rests on RBI;
+      - (e) `EndToEnd.premises` restated on the relabelled premises, with the bridge lemma (every reported premise
+        holds implies every pre-relabel premise holds).
+      Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
+      docstring match its `any` assertion.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
@@ -434,7 +449,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
+    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_moments.MehlerSeries`, Mehler series
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
@@ -601,6 +616,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Core claim lists (O34 review).** `branchClaims` drops `.helper` reads in decided branch conditions (latent: nothing enforces no gain helper there). Mechanise `Replayed.used`: `evalProv` + `usedExpr_covers`, so `matching`'s credit lemma discharges "the row's claims list holds every claim its check relies on". `usedExpr .require` drops the bound's claims under an absent sum/sub (no generated bound reads one today). Plant `_require_unstated`: match only the dropped premise on `require` rows, and its clean case should assert certified verdicts. `test_a_covered_ops_non_lazy_row_needs_no_member_premise`: tie the justified row to W_in.
 - **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory

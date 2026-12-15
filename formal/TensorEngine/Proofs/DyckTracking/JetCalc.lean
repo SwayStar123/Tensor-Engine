@@ -151,6 +151,10 @@ lemma mulJ_sub_right (f g h : Jet p) : mulJ f (g - h) = mulJ f g - mulJ f h := b
       rw [e', slice_mulJ_true, slice_mulJ_true, e, e, ih, ih]
       abel
 
+lemma mulJ_zero_left (f : Jet p) : mulJ 0 f = 0 := by
+  have := mulJ_sub_left 0 0 f
+  simpa using this
+
 lemma mulJ_zero_right (f : Jet p) : mulJ f 0 = 0 := by
   have := mulJ_sub_right f 0 0
   simpa using this

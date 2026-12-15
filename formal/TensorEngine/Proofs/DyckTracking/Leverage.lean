@@ -10,25 +10,25 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
   {x : Sample U K R k} {l E : ℝ}
 local notation "outC" => U.skeleton.outputClass k
 local notation "nW" => (width x.i outC : ℝ)
 
 /-- Every diagonal entry is at most `√E / (l √n)`, deterministically. -/
 lemma proj_diag_le (hl : 0 < l) (hD : l ≤ empiricalD x t)
-    (hE : emp x outC (fun u => (feature U k t u ^ 2)^2) ≤ E)
+    (hE : emp x outC (fun u => (feature U k t (thetaHat x) u ^ 2)^2) ≤ E)
     (j : Fin (width x.i outC)) :
     proj x t j j ≤ √E / (l * √(width x.i outC)) := by
   have hn := width_pos x.i outC
-  have hz : (feature U k t (rows x (Fin.castLE (le_outerWidth _ _) j)) ^ 2)^2 ≤ nW * E := by
+  have hz : (feature U k t (thetaHat x) (rows x (Fin.castLE (le_outerWidth _ _) j)) ^ 2)^2 ≤ nW * E := by
     unfold emp at hE
     rw [winAvg_eq (le_outerWidth _ _), inv_mul_le_iff₀ hn] at hE
     exact (single_le_sum (f := fun i : Fin (width x.i outC) =>
-      (feature U k t (rows x (Fin.castLE (le_outerWidth _ _) i)) ^ 2)^2) (fun _ _ => sq_nonneg _)
+      (feature U k t (thetaHat x) (rows x (Fin.castLE (le_outerWidth _ _) i)) ^ 2)^2) (fun _ _ => sq_nonneg _)
       (mem_univ j)).trans hE
   rw [proj_D]
-  set z := feature U k t (rows x (Fin.castLE (le_outerWidth _ _) j))
+  set z := feature U k t (thetaHat x) (rows x (Fin.castLE (le_outerWidth _ _) j))
   have hs : 0 < √nW := sqrt_pos.mpr hn
   have hsq : z ^ 2 ≤ √nW * √E := by
     rw [← sqrt_mul hn.le]

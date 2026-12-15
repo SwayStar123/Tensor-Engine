@@ -85,16 +85,24 @@ def Pass.name : Pass → String
   | .backward => "backward"
   | .change => "change"
 
-/-- What a pass reads, in a refusal's words. -/
-def Pass.reads : Pass → String
-  | .forward => "init forward row"
-  | .backward => "init backward call"
-  | .change => "change"
+/-- A premise a read rests on, and the op and pass of the gradient edge (`.backward`) or parameter use (`.change`) on an
+    update's attained path that read it (`Attained.gradNode`; `none`: read elsewhere). -/
+structure Source where
+  premise : String
+  site : Option (Nat × Pass) := none
+deriving DecidableEq
 
-/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`), and why none is, when none is. -/
+/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and why none
+    is, when none is. -/
 structure Limit where
   mask : List Bool := []
   why : String := ""
+
+/-- The backward route (`Netsor.bwdLift`): the ops whose backward edges' `bwdPremise` a report relabels (`relabel`), and
+    the certified upper bound (`ub`) on the logits' gain whose premises it adds with `limitPremise`. -/
+structure Lift where
+  limit : Limit
+  ub : Option Nat := none
 
 structure Cert where
   graph : List String                     -- the bound lines, in order (the digest's input)
@@ -118,7 +126,7 @@ structure Cert where
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
-  limit : Pass → Limit := fun _ => {}     -- per pass, the ops whose init rows the master theorem reads (`withLimit`)
+  limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
@@ -126,7 +134,7 @@ structure Cert where
   averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
-  updated : List (String × List String) := []  -- parameter and attained gradient path premises
+  updated : List (String × List Source) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
@@ -342,6 +350,9 @@ structure Replayed where
   terms : List (Exp × Exp)               -- the minimum of each pair (equal operands for an ordinary term)
   effects : Effects
   claims : List String
+  /-- The claims the replay's results read (`usedExpr`, the branch conditions, a floor or average reading): a term of
+      an unchanged operand is absent, so its claim is not. What a row justified by this replay is credited against. -/
+  used : List String
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
@@ -400,25 +411,24 @@ def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise)
 
-/-- The premise at a call whose row the master theorem reads, in place of what the pass replaces. -/
+/-- The premise at a row the master theorem reads, in place of what its route replaces. -/
 def limitPremise : String := "Gaussian init draws"
 
-/-- The claim a backward call reads its input's gradient through, and the premise it rests on there. -/
-def bwdClaim : String := "linear_backward_random"
-
+/-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
 
-/-- Whether a pass's master-theorem route replaces (claim, premise): a forward call, the two forward premises; a backward
-    call, `bwdPremise` of `bwdClaim`. -/
-def Pass.replaces : Pass → String → String → Bool
-  | .forward, _, premise => independentPremises.contains premise
-  | .backward, claim, premise => claim == bwdClaim && premise == bwdPremise
-  | .change, _, _ => false
+/-- `s` was read by the backward edge of an op `marked` marks. -/
+def Source.lifted (marked : List Bool) (s : Source) : Bool :=
+  match s.site with
+  | some (op, .backward) => marked.getD op false
+  | _ => false
 
-/-- What a pass's route puts in its place, once per claim that had a replaced premise. -/
-def Pass.adds : Pass → List String
-  | .forward | .backward => [limitPremise]
-  | .change => []
+/-- `ps` as reported: `bwdPremise` replaced by `adds` where every source of it is `lifted` (`Proofs/Core/Verdict.lean`,
+    `relabel_iff`). A report-time relabelling only: no row's check reads it. -/
+def relabel (marked : List Bool) (adds : List String) (ps : List Source) : List String :=
+  let rbi := ps.filter (·.premise == bwdPremise)
+  let names := ps.map (·.premise)
+  (if !rbi.isEmpty && rbi.all (·.lifted marked) then names.filter (· != bwdPremise) ++ adds else names).eraseDups
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
@@ -430,14 +440,14 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); at a call of a pass (`pass`) of an op in its limit mask, the premises the pass replaces are replaced
-    by what it adds (`Pass.adds`), once per claim. -/
+    (`discharged`); at a forward call of an op in the forward limit mask, the two forward premises are replaced by
+    `limitPremise`, once per claim. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
-  let limit := (c.limit pass).mask.getD op false
-  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && pass.replaces k q
-  rests.filter (fun (cl, premise) => !(c.discharged op premise || limit && pass.replaces cl premise)) ++
-    (if limit then swapped.flatMap fun cl => pass.adds.map (cl, ·) else [])
+  let limit := pass == .forward && c.limit.mask.getD op false
+  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
+  rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
+    (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
@@ -505,7 +515,7 @@ def incomplete (c : Cert) (k : Nat) : Option String := do
   left.map fun (_, t) => s!"call {k} leaves out the change of {t} in channel {channel}"
 
 /-- The selected gradient path for a live update, empty if the call reads none. -/
-def updatePath (c : Cert) (k : Nat) : Option (List String) := do
+def updatePath (c : Cert) (k : Nat) : Option (List Source) := do
   let call ← c.calls[k]?
   if Protocol.str call.fields "mu" "_" == "_" then return []
   let g ← c.ops[call.op]?

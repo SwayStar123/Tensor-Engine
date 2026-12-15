@@ -43,4 +43,7 @@ theorem dyck_schedule_as_identity_holds : dyck_schedule_as_identity :=
 theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_witness_identity :=
   DyckTracking.example_y_witness
 
+theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
+  DyckTracking.rms_usage_witness
+
 end TensorEngine
