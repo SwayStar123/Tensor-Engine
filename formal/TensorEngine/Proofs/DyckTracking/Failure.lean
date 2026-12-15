@@ -66,7 +66,8 @@ end FbSetup
 /-- A good prefix has its dead steps: every earlier prefix of the sample is a sample with the same rows restricted
 and the same earlier scalars, and it is dead where its pivot is zero. -/
 lemma chk_prefix : ∀ k (x : Sample U K R k), Chk ch ix thr En x → ∀ t (ht : t < k), ∃ e' : StageSeed x.i t,
-    Dead E.tt (⟨x.i, e'⟩ : Sample U K R t) ∧ (∀ j, rows (⟨x.i, e'⟩ : Sample U K R t) j = GenX.restrRow ht.le (rows x j)) ∧
+    Dead E.tt (⟨x.i, e'⟩ : Sample U K R t) ∧ (∀ j, rows (⟨x.i, e'⟩ : Sample U K R t) j =
+        GenX.restrRow ht.le (rows x j)) ∧
       ∀ ℓ, U.skeleton.time ℓ ≤ t → thetaHat (⟨x.i, e'⟩ : Sample U K R t) ℓ = thetaHat x ℓ
   | 0, _, _, t, ht => absurd ht (Nat.not_lt_zero t)
   | k+1, x, hc, t, ht => by
@@ -190,9 +191,13 @@ theorem chk_fail {Ens : ℕ → Finset (ℕ × ℝ)} (F : FbSetup ch i ix ε₀ 
           refine mul_le_mul' le_rfl (sum_le_sum fun j hj => ?_)
           have hjK := (mem_range.mp hj).trans hk
           refine (add_le_add (hstepOk j hjK) (hθ j hjK)).trans ?_
-          calc q j + δ j + q j ≤ (q j + δ j) + (q j + δ j) := by gcongr; exact le_add_right le_rfl
+          calc q j + δ j + q j ≤ (q j + δ j) + (q j + δ j) := by
+                gcongr
+                exact le_add_right le_rfl
             _ = 2 * (q j + δ j) := (two_mul _).symm
-      _ = _ := by rw [← mul_sum]; ring
+      _ = _ := by
+        rw [← mul_sum]
+        ring
   exact ((rec_bound K).choose_spec β q δ hq1 hδ1).1 K le_rfl
 
 /-- The probability bound of `local_floor_energy` for a test of growth `A`, degree `q`, fitted shift and scale bounds
@@ -212,7 +217,9 @@ checks, with probability at most the sum of their floor bounds. -/
 theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ε : ℝ}
     (S : ChkSetup ch i ix ε ε thr ε' En) (hk : k < K)
     {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
-    {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) (thetaHat (⟨i, e⟩ : Sample U K R k)) u| ≤ V * (1 + ‖u‖)^dk)
+    {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V)
+    (hv : ∀ u, |feature U k (E.tt k) (thetaHat (⟨i, e⟩ : Sample U K R k)) u| ≤
+        V * (1 + ‖u‖)^dk)
     (s : ℕ → TestIdx L → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → TestIdx L → ℝ) (hη : ∀ m a, 0 < η m a)
     (hthr : ∀ m a, k < m → testClass U E.cls m a = U.skeleton.outputClass k →
       thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → TestIdx L → ℝ)

@@ -103,7 +103,7 @@ theorem moment_slot (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, s
   cases hs : U.skeleton.scalar ℓ with
   | map Φ => exact ⟨Slot.zero U p D.ρ _ _, 0, 0, le_rfl, fun ψ h => by cases h⟩
   | moment ψ =>
-    obtain ⟨A, d, e, hψ⟩ := (hF.adm.moment_jet ℓ ψ hs).exists_by
+    obtain ⟨A, d, e, hψ⟩ := hF.adm.moment_jet ℓ ψ hs
     obtain ⟨Γ, hP, hv⟩ := D.pulled_class_posc hF.jets (ι' := fun i => D.κθ (Fin.castLT i (i.isLt.trans ℓ.isLt)))
       (fun _ _ hab => hF.jets.mono hab) (cen := fun m => prior ℓ (thetaStar U (N m) (U.skeleton.time ℓ)))
       (g := fun u θ => ψ (u, θ)) (g' := fun u θ => ψ (U.skeleton.mask (U.skeleton.momentClass ℓ) u, θ)) hψ

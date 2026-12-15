@@ -3,7 +3,6 @@
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.Matrices
-import TensorEngine.Proofs.DyckTracking.NullSet
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.Source
 import TensorEngine.Proofs.DyckTracking.Witness
@@ -82,8 +81,8 @@ def dyck_source_obstruction_identity : Prop :=
     ∀ a : PosProfile Bool → ℝ, ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, matsLaw 1 (Width n)
       {W | 1 ≤ |oneUsage.skeleton.average .source n false firstRead W - a n|} ≤ ENNReal.ofReal (B / minDim n.val)
 
-/-- Convention II on an admissible simple finite prefix with L scalars, every scalar read at a time at most K, and an inactivity radius r (positive, at most one) around the population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the program, a, r and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables and every positive profile with minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
-    Used by: No rule reads it: P485 Theorem 3', the quantitative rate at every positive profile with feedback scalars. -/
+/-- Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, and an inactivity radius r (positive, at most one) around the population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it (PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the program, a, r and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables and every positive profile with minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
+    Used by: No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars. -/
 def dyck_rate_uniform_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
     Admissible U K → ∀ {r : PosProfile C → ℝ}, InactiveRadius U K (fun n => n) r →
@@ -98,7 +97,7 @@ def dyck_rate_uniform_identity : Prop :=
         ENNReal.ofReal (K' / (minDim n.val : ℝ) ^ s)
 
 /-- The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, scalar times at most K, inactivity radius r, class a, per-profile observables under one polynomial theta-jet envelope). For every order s there is a K', independent of the profile family, the filter, the tolerance and the observables, such that along any filter of positive profiles whose minimum width nu tends to infinity and whose size/r (size of the first K instructions) is nu^o(1) (at most nu^delta eventually for every delta > 0), for every tolerance eventually every such observable family, and the final scalars, deviate from their population values by that tolerance with probability at most K'/nu^s.
-    Used by: No rule reads it: P485 Theorem 3', every-order tracking when size/r is subpolynomial in the width. -/
+    Used by: No rule reads it: P485 Theorem 3′, every-order tracking when size/r is subpolynomial in the width. -/
 def dyck_rate_subpoly_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
     Admissible U K → ∀ {r : PosProfile C → ℝ}, InactiveRadius U K (fun n => n) r →
@@ -149,10 +148,11 @@ def dyck_region_unbounded_witness_identity : Prop :=
     (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
     Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop
 
-/-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, and every family of profiles is branched at both gates, so the hypotheses of dyck_population are not vacuous at L = 1.
+/-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar (inactivity radius one), and the scalar is available by step K = 2, so the structural hypotheses of dyck_population and dyck_rate_uniform are not vacuous at L = 1.
     Used by: No rule reads it: shows the scalar-feedback hypotheses of dyck_population are satisfiable at L = 1. -/
 def dyck_feedback_witness_identity : Prop :=
-  Admissible rmsUsage 2 ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
+  Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
+    (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
 
 end TensorEngine

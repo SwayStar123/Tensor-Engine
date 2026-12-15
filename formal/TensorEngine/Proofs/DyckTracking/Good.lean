@@ -335,7 +335,8 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     MeasurableSet {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R (k+1))} := by
   have hlast : Measurable (lastCol (n := Width i.val) (k := k)) :=
     measurable_pi_iff.2 fun j => (measurable_pi_apply _).comp (measurable_pi_apply j)
-  have hA (m : ℕ) (hm : m < K + 1) (a : TestIdx L) (hkm : k < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass k) :
+  have hA (m : ℕ) (hm : m < K + 1) (a : TestIdx L) (hkm : k < m) (hcl : testClass U E.cls m a =
+      U.skeleton.outputClass k) :
       MeasurableSet {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
         |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
           (fun u => (ch.pkg m hm).G a ix (k+1) u (base p) y) -
@@ -352,7 +353,8 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     simp only [Set.preimage_ofPred_eq, e1] at hJ
     exact hJ
   have e : {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R (k+1))} =
-      ⋂ m, ⋂ (hm : m < K + 1), ⋂ a : TestIdx L, ⋂ (hkm : k < m), ⋂ (hcl : testClass U E.cls m a = U.skeleton.outputClass k),
+      ⋂ m, ⋂ (hm : m < K + 1), ⋂ a : TestIdx L, ⋂ (hkm : k < m), ⋂ (hcl : testClass U E.cls m a =
+          U.skeleton.outputClass k),
         {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
           |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
             (fun u => (ch.pkg m hm).G a ix (k+1) u (base p) y) -

@@ -1,4 +1,4 @@
-/- P483 Theorem 1' and P485 Theorem 3': the tracking error of an observable and of the scalars at every positive
+/- P483 Theorem 1' and P485 Theorem 3′: the tracking error of an observable and of the scalars at every positive
    profile, with `cc`, `c₀`, `C₀` independent of the tolerance exponent, the order and the observables. -/
 import TensorEngine.Proofs.DyckTracking.FbCore
 
@@ -24,7 +24,7 @@ lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProba
     rw [le_div_iff₀ (by positivity)]
     linarith [abs_nonneg K', pow_le_pow_left₀ hν.le (not_le.mp hl).le s]
 
-/-- P485 Theorem 3': for every positive profile with `ν ≥ 2` and `(size/r)^c₀ ≤ √ν / C₀` the average of every observable
+/-- P485 Theorem 3′: for every positive profile with `ν ≥ 2` and `(size/r)^c₀ ≤ √ν / C₀` the average of every observable
 with the polynomial θ-jet envelope `(A, q, e)` and the terminal scalars are within `ν^(-κ) (size/r)^cc` of their limits
 except on probability `K' / ν^s`. The constants `cc`, `c₀`, `C₀` depend on the program, the class, the radius and the
 envelope, `K'` also on `s`, and none on `κ` or on the observables. -/
@@ -47,15 +47,16 @@ theorem dyck_rate_uniform (h : Admissible U K) {r : PosProfile C → ℝ} (hI : 
         (minDim n.val.val : ℝ) ^ (-κ) * (size U K n.val / r n.val) ^ cc ≤
           ‖U.skeleton.parameters .input n.val K W - thetaStar U n.val K‖} ≤
         ENNReal.ofReal (K' / (minDim n.val.val : ℝ) ^ s) := fun Z => by
-    refine fb_rate_core (N := fun n : P Z => n.val) (r := fun n => r n.val) h ⟨fun n => hI.pos n.val, fun n k hk hz θ hθ => ?_⟩
+    refine fb_rate_core (N := fun n : P Z => n.val) (r := fun n => r n.val) h
+      ⟨fun n => hI.pos _, fun n => hI.dead _⟩
       htime (fun j hj => ?_) a A q e
-    · exact hI.dead n.val k hk hz θ hθ
     · intro _
       by_cases hm : (⟨j, hj⟩ : Fin K) ∈ Z
       · exact Or.inl fun n => (n.2 ⟨j, hj⟩).2 hm
       · exact Or.inr fun n => lt_of_le_of_ne (h.pivot_nonneg hj n.val) fun hz => hm ((n.2 ⟨j, hj⟩).1 hz.symm)
   choose cc c₀ C₀ hC₀ HK using hZ
-  refine ⟨∑ Z, cc Z, ∑ Z, c₀ Z, 1 + ∑ Z, C₀ Z, add_pos_of_pos_of_nonneg one_pos (sum_nonneg fun Z _ => (hC₀ Z).le), fun s => ?_⟩
+  refine ⟨∑ Z, cc Z, ∑ Z, c₀ Z, 1 + ∑ Z, C₀ Z, add_pos_of_pos_of_nonneg one_pos (sum_nonneg fun Z _ => (hC₀ Z).le),
+      fun s => ?_⟩
   choose K' hK' using fun Z => HK Z s
   refine ⟨∑ Z, |K' Z|, fun κ hκ0 hκ1 F hF n hν hsz => ?_⟩
   set Z : Finset (Fin K) := univ.filter fun j : Fin K => pivot U n j = 0 with hZd
@@ -75,12 +76,15 @@ theorem dyck_rate_uniform (h : Admissible U K) {r : PosProfile C → ℝ} (hI : 
         |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)| ∨
       (minDim n.val : ℝ) ^ (-κ) * ρ ^ cc Z ≤ ‖U.skeleton.parameters .input n K W - thetaStar U n K‖} := by
     have : (minDim n.val : ℝ) ^ (-κ) * ρ ^ cc Z ≤ (minDim n.val : ℝ) ^ (-κ) * ρ ^ (∑ Z, cc Z) :=
-      mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hρ1 (single_le_sum (f := cc) (fun _ _ => Nat.zero_le _) (mem_univ Z)))
+      mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hρ1 (single_le_sum (f := cc)
+          (fun _ _ => Nat.zero_le _) (mem_univ Z)))
         (Real.rpow_nonneg hν0.le _)
     exact fun W hW => hW.imp this.trans this.trans
-  refine (measure_mono hmono).trans <| (hK' Z κ hκ0 hκ1 (fun m => F m.val) (fun m => hF m.val) ⟨n, hnZ⟩ hν hsz').trans ?_
+  refine (measure_mono hmono).trans <| (hK' Z κ hκ0 hκ1 (fun m => F m.val) (fun m => hF m.val) ⟨n, hnZ⟩
+      hν hsz').trans ?_
   exact ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right
-    ((le_abs_self _).trans (single_le_sum (f := fun Z => |K' Z|) (fun _ _ => abs_nonneg _) (mem_univ Z))) (by positivity))
+    ((le_abs_self _).trans (single_le_sum (f := fun Z => |K' Z|)
+        (fun _ _ => abs_nonneg _) (mem_univ Z))) (by positivity))
 
 /-- Along profiles with `ν → ∞` and size `ν^o(1)` the average of every observable under the envelope tracks at every
 tolerance and order, with `K'` depending on the program, the class, the envelope and the order alone (P483 §16.2). -/
@@ -109,7 +113,8 @@ theorem dyck_rate_subpoly (h : Admissible U K) {r : PosProfile C → ℝ} (hI : 
   have hpow : ∀ c : ℕ, c ≤ c₀ + cc → (size U K (N i) / r (N i)) ^ c ≤ (minDim (N i).val : ℝ) ^ (1 / 32 : ℝ) := by
     intro c hc
     have hc' : (c : ℝ) ≤ ((c₀ + cc : ℕ) : ℝ) + 1 := by exact_mod_cast hc.trans (Nat.le_succ _)
-    calc (size U K (N i) / r (N i)) ^ c ≤ ((minDim (N i).val : ℝ) ^ δ) ^ c := pow_le_pow_left₀ (zero_le_one.trans hs1) hsz c
+    calc (size U K (N i) / r (N i)) ^ c ≤ ((minDim (N i).val : ℝ) ^ δ) ^ c :=
+        pow_le_pow_left₀ (zero_le_one.trans hs1) hsz c
       _ = (minDim (N i).val : ℝ) ^ (δ * c) := by rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
       _ ≤ (minDim (N i).val : ℝ) ^ (1 / 32 : ℝ) := Real.rpow_le_rpow_of_exponent_le hν1 (by
           calc δ * c ≤ δ * (((c₀ + cc : ℕ) : ℝ) + 1) := mul_le_mul_of_nonneg_left hc' hδ0.le
@@ -126,7 +131,8 @@ theorem dyck_rate_subpoly (h : Admissible U K) {r : PosProfile C → ℝ} (hI : 
         _ < ε := (inv_lt_comm₀ hε (lt_of_le_of_lt (inv_nonneg.mpr hε.le) hib)).mp hib
     exact hW.imp hlt.le.trans hlt.le.trans
   · rw [Real.sqrt_eq_rpow, le_div_iff₀ hC₀]
-    calc (size U K (N i) / r (N i)) ^ c₀ * C₀ ≤ (minDim (N i).val : ℝ) ^ (1 / 32 : ℝ) * (minDim (N i).val : ℝ) ^ (15 / 32 : ℝ) :=
+    calc (size U K (N i) / r (N i)) ^ c₀ * C₀ ≤ (minDim (N i).val : ℝ) ^ (1 / 32 : ℝ) *
+        (minDim (N i).val : ℝ) ^ (15 / 32 : ℝ) :=
           mul_le_mul (hpow c₀ (Nat.le_add_right _ _)) hia hC₀.le (Real.rpow_nonneg (by linarith) _)
       _ = (minDim (N i).val : ℝ) ^ (1 / 2 : ℝ) := by
         rw [← Real.rpow_add (by linarith)]

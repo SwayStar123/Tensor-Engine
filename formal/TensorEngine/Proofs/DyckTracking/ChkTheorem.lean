@@ -125,7 +125,8 @@ theorem chk_prob_rate {V : ℕ → ℝ} {d : ℕ → ℕ}
   have hβ : ∀ k < K, ∑ pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
       ENNReal.ofReal (momConst (E.coef ix) V (E.coef ix) d k pr.1 / pr.2) +
       ((K + 1 : ℕ) : ℝ≥0∞) * (((4 + (L + 1) : ℕ) : ℝ≥0∞) * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) ≤
-      (((K + 1) * (2 * (4 + (L + 1))) : ℕ) : ℝ≥0∞) * ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) +
+      (((K + 1) * (2 * (4 + (L + 1))) : ℕ) : ℝ≥0∞) * ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) /
+          ν ^ s₁) +
         ((K + 1 : ℕ) : ℝ≥0∞) * (((4 + (L + 1) : ℕ) : ℝ≥0∞) * ENNReal.ofReal (floorCap p K s₁ α rm / ν ^ s₁)) := by
     intro k hk
     refine add_le_add ?_ le_rfl
@@ -135,7 +136,8 @@ theorem chk_prob_rate {V : ℕ → ℝ} {d : ℕ → ℕ}
         card_image_le.trans (by simp)
       have := add_le_add (h4 fun ma : Fin (K + 1) × TestIdx L => ((4 * (16 * s₁) + 4) * d k *
         (ch.pkg ma.1 ma.1.2).r ma.2 (k + 1), ν ^ (2 * s₁)))
-        (h4 fun ma : Fin (K + 1) × TestIdx L => (d k * ((ch.pkg ma.1 ma.1.2).r ma.2 (k + 1) + 1) * (32 * s₁), ν ^ (2 * s₁)))
+        (h4 fun ma : Fin (K + 1) × TestIdx L =>
+          (d k * ((ch.pkg ma.1 ma.1.2).r ma.2 (k + 1) + 1) * (32 * s₁), ν ^ (2 * s₁)))
       exact (card_union_le _ _).trans (this.trans_eq (by ring))
     calc _ ≤ ∑ _pr ∈ energyChecks ch d (16 * s₁) (32 * s₁) (ν ^ (2 * s₁)) k,
           ENNReal.ofReal (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) := sum_le_sum (hcE k hk)
@@ -153,7 +155,8 @@ theorem chk_prob_rate {V : ℕ → ℝ} {d : ℕ → ℕ}
   have hy : 0 ≤ floorCap p K s₁ α rm / ν ^ s₁ := by
     unfold floorCap
     positivity
-  have e : failConst L p K s₁ α δ rm / ν ^ s₁ = recConst K * ((((K + 1) * (2 * (4 + (L + 1))) : ℕ) : ℝ) * (momCap α δ K ((64 * s₁ + 4) *
+  have e : failConst L p K s₁ α δ rm / ν ^ s₁ = recConst K * ((((K + 1) * (2 * (4 + (L + 1))) : ℕ) : ℝ) *
+      (momCap α δ K ((64 * s₁ + 4) *
       (δ * (rm + 1))) / ν ^ s₁) + ((K + 1 : ℕ) : ℝ) * (((4 + (L + 1) : ℕ) : ℝ) * (floorCap p K s₁ α rm / ν ^ s₁))) := by
     unfold failConst
     push_cast
@@ -164,7 +167,8 @@ theorem chk_prob_rate {V : ℕ → ℝ} {d : ℕ → ℕ}
     ENNReal.ofReal_natCast]
 
 /-- The constants of the steps, features and chains, the step degrees and the chain degrees are uniformly bounded. -/
-lemma exists_uniform_consts (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ι → ℕ → ℝ} (hVc : ∀ j, Ctl E.ρ fun ix => V ix j) (hV : ∀ ix j, 0 ≤ V ix j)
+lemma exists_uniform_consts (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ι → ℕ → ℝ} (hVc : ∀ j,
+    Ctl E.ρ fun ix => V ix j) (hV : ∀ ix j, 0 ≤ V ix j)
     {d : ℕ → ℕ} (σ : Fin (K + 1) → FitData.PkgBounds L) :
     ∃ (α : ℝ) (c δ rm : ℕ), 0 ≤ α ∧ 1 ≤ δ ∧
       (∀ ix, (∀ j < K, E.coef ix j ≤ α * E.ρ ix ^ c ∧ V ix j ≤ α * E.ρ ix ^ c) ∧
@@ -258,8 +262,11 @@ theorem chk_rate (hF : E.Fitted K) (h1 : ∀ m, 1 ≤ E.ρ m) (hρ : ∀ m, size
     calc _ ≤ (least i : ℝ) ^ (-(1 / 16) : ℝ) * (least i : ℝ) ^ (1 / 16 : ℝ) :=
           mul_le_mul hε1 (stepPoly_le_of_poly h1 hB (hV ix) ch i ix hP k hk) (stepPoly_nonneg h1 hB _ _ _)
             (Real.rpow_nonneg hν0.le _)
-      _ = 1 := by rw [← Real.rpow_add hν0]; simp
-  have S := chkSetup_of_poly (s₁ := s + 1) (mL := mL) hF.adm hF.link h1 hB hd (hV ix) ch i ix hix (hix ▸ hρ ix) (by omega) hν hP hm1 hε0
+      _ = 1 := by
+        rw [← Real.rpow_add hν0]
+        simp
+  have S := chkSetup_of_poly (s₁ := s + 1)
+      (mL := mL) hF.adm hF.link h1 hB hd (hV ix) ch i ix hix (hix ▸ hρ ix) (by omega) hν hP hm1 hε0
     hcapP hv
   refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i ix (V ix) ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))), S, ?_⟩

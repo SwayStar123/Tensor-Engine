@@ -1,4 +1,4 @@
-/- P485 Theorem 13.1: the tracking rate of the observable and of the scalars of a feedback program on the good event,
+/- P485 Theorem 3′: the tracking rate of the observable and of the scalars of a feedback program on the good event,
    at every profile of a family whose gates are all dead or all live, for observables with a polynomial θ-jet
    envelope. -/
 import TensorEngine.Proofs.DyckTracking.ChkTheorem
@@ -117,14 +117,17 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
     | moment ψ => exact ⟨0, 0, le_rfl, fun Φ h' => by cases h'⟩
     | map Φ =>
       obtain ⟨Am, em, hAm, -, hlip⟩ := h.map_lip ℓ Φ hs
-      exact ⟨Am, em, hAm, fun Φ' h' x y => by cases h'; exact hlip x y⟩
+      refine ⟨Am, em, hAm, fun Φ' h' x y => ?_⟩
+      cases h'
+      exact hlip x y
   choose Am em hAm hlip using hmapd
   set Kn : ℕ → ℝ := fun n => if hn : n < L then |Cm ⟨n, hn⟩| + Am ⟨n, hn⟩ * (2 + 2 * Zθ) ^ em ⟨n, hn⟩ else 0 with hKn
   set en : ℕ → ℕ := fun n => if hn : n < L then cm ⟨n, hn⟩ + cθ * em ⟨n, hn⟩ else 0 with hen
   have hKℓ (ℓ : Fin L) : Kn ℓ = |Cm ℓ| + Am ℓ * (2 + 2 * Zθ) ^ em ℓ := by simp [hKn, ℓ.2]
   have heℓ (ℓ : Fin L) : en ℓ = cm ℓ + cθ * em ℓ := by simp [hen, ℓ.2]
   have hZ0 := hZθ0
-  refine ⟨∏ j ∈ range L, max 1 (Kn j), ∑ j ∈ range L, en j, fun i ℓ t => Am ℓ * (2 + 2 * ‖thetaStar U (N i) K‖) ^ em ℓ * t,
+  refine ⟨∏ j ∈ range L, max 1 (Kn j), ∑ j ∈ range L, en j, fun i ℓ t => Am ℓ * (2 + 2 *
+      ‖thetaStar U (N i) K‖) ^ em ℓ * t,
     Finset.prod_induction _ (fun x => 1 ≤ x) (fun a b ha hb => one_le_mul_of_one_le_of_one_le ha hb) le_rfl
       (fun j _ => le_max_left _ _), fun i ℓ Φ hΦ t ht0 ht1 y hy => ?_, fun i ε₀ h0 σ => ?_⟩
   · have hyn : ‖y - prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ ≤ t :=
@@ -139,7 +142,9 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
     have hb : 1 + ‖y‖ + ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖ ≤ 2 + 2 * ‖thetaStar U (N i) K‖ := by
       linarith
     exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hb _) (hAm ℓ)) hyn
-      (norm_nonneg _) (by have := hAm ℓ; positivity)
+      (norm_nonneg _) (by
+        have := hAm ℓ
+        positivity)
   · have hρ1 := h1 i
     have hρ0 : 0 ≤ ρ i := by linarith
     have hnorm : 2 + 2 * ‖thetaStar U (N i) K‖ ≤ (2 + 2 * Zθ) * ρ i ^ cθ := by
@@ -153,17 +158,22 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
         positivity
       · simp [hKn, hj]
     · rw [hKℓ, heℓ, pow_add]
-      have : 0 ≤ Am ℓ * (2 + 2 * Zθ) ^ em ℓ := by have := hAm ℓ; positivity
+      have : 0 ≤ Am ℓ * (2 + 2 * Zθ) ^ em ℓ := by
+        have := hAm ℓ
+        positivity
       have h3 : 1 ≤ ρ i ^ (cθ * em ℓ) := one_le_pow₀ hρ1
       have h4 : 0 ≤ ρ i ^ cm ℓ := by positivity
-      nlinarith [mul_nonneg (abs_nonneg (Cm ℓ)) h4, mul_nonneg this h4, mul_le_mul_of_nonneg_left h3 (abs_nonneg (Cm ℓ)),
+      nlinarith [mul_nonneg (abs_nonneg (Cm ℓ)) h4, mul_nonneg this h4,
+          mul_le_mul_of_nonneg_left h3 (abs_nonneg (Cm ℓ)),
         le_abs_self (Cm ℓ), mul_nonneg (abs_nonneg (Cm ℓ)) (mul_nonneg h4 (sub_nonneg.2 h3))]
     · rw [hKℓ, heℓ, pow_add]
       have hA' := hAm ℓ
       calc Am ℓ * (2 + 2 * ‖thetaStar U (N i) K‖) ^ em ℓ * t ≤
             Am ℓ * ((2 + 2 * Zθ) * ρ i ^ cθ) ^ em ℓ * t :=
             mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hnorm _) hA') ht
-        _ = Am ℓ * (2 + 2 * Zθ) ^ em ℓ * ρ i ^ (cθ * em ℓ) * t := by rw [mul_pow, ← pow_mul]; ring
+        _ = Am ℓ * (2 + 2 * Zθ) ^ em ℓ * ρ i ^ (cθ * em ℓ) * t := by
+          rw [mul_pow, ← pow_mul]
+          ring
         _ ≤ _ := by
           refine mul_le_mul_of_nonneg_right ?_ ht
           have h3 : 0 ≤ ρ i ^ cm ℓ := by positivity
@@ -173,7 +183,7 @@ lemma exists_sched_consts {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ
             one_le_pow₀ (n := cm ℓ) hρ1, mul_le_mul_of_nonneg_left (one_le_pow₀ (n := cm ℓ) hρ1) (mul_nonneg h6 h5)]
 
 
-/-- P485 Theorem 13.1: on a family of profiles whose gates are all dead or all live, every observable with the
+/-- P485 Theorem 3′: on a family of profiles whose gates are all dead or all live, every observable with the
 polynomial θ-jet envelope `(A, q, e)` and every scalar is within `ν^(-κ) (size/r)^cc` of its limit except on probability
 `K' / ν^s`, for `ν ≥ 2` and `(size/r)^c₀ ≤ √ν / C₀`; the constants depend on the program, the class and the envelope,
 `K'` also on `s`, and none on `κ` or the observables. -/
@@ -230,7 +240,9 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
       (by nlinarith [abs_nonneg Mf]) (by positivity)
     calc _ ≤ ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) :=
           mul_le_mul_of_nonneg_right (h2.trans h1) (Real.rpow_nonneg hν0.le _)
-      _ = _ := by rw [← Real.rpow_add hν0]; norm_num
+      _ = _ := by
+        rw [← Real.rpow_add hν0]
+        norm_num
   have hε₀ : 0 ≤ ν ^ (-(3 / 8) : ℝ) := Real.rpow_nonneg hν0.le _
   set σs : Sched U (ν ^ (-(3 / 8) : ℝ)) (D.ρ i) Cm cm (ω i) := Sched.ofData U _ (D.ρ i) Cm cm (ω i) with hσs
   have hTup : σs.τ L ≤ Q * ρ ^ E * ν ^ (-(3 / 8) : ℝ) := hτ i _ hε₀ σs
@@ -244,9 +256,10 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
     calc σs.τ L * ρ ≤ Q * ρ ^ E * ν ^ (-(3 / 8) : ℝ) * ρ := mul_le_mul_of_nonneg_right hTup hρ0.le
       _ = Q * ρ ^ (E + 1) * ν ^ (-(3 / 8) : ℝ) := by ring
       _ ≤ _ := (hgen (E + 1) (by omega)).trans hn1
-  have hrρ : r i * ρ = size U K (N i) := by rw [hρd, mul_div_cancel₀ _ (hr i).1.ne']
   have hεr : σs.τ L ≤ r i := by
-    have : σs.τ L * ρ ≤ r i * ρ := by rw [hrρ]; exact hT2.trans one_le_size
+    have : σs.τ L * ρ ≤ r i * ρ := by
+      rw [hρd, mul_div_cancel₀ _ (hr i).1.ne']
+      exact hT2.trans one_le_size
     exact le_of_mul_le_mul_right this hρ0
   have hεc2 : σs.τ L ≤ ν ^ (-(1 / 16) : ℝ) :=
     hT1.trans (Real.rpow_le_rpow_of_exponent_le hν1.le (by norm_num))
@@ -274,7 +287,9 @@ theorem fb_rate_core {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h :
           have h1 := poly_le hc0 hρi hC hsz hZ0 hZC (e := 0) (by omega)
           rw [pow_zero, mul_one] at h1
           calc _ ≤ ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) := mul_le_mul_of_nonneg_right h1 hε₀
-            _ = _ := by rw [← Real.rpow_add hν0]; norm_num
+            _ = _ := by
+              rw [← Real.rpow_add hν0]
+              norm_num
       _ < ρ ^ (cf + E) * ν ^ (-κ) :=
           mul_lt_mul_of_pos_left (Real.rpow_lt_rpow_of_exponent_lt hν1 (by linarith)) (by positivity)
       _ = _ := by ring

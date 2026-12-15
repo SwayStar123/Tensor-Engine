@@ -280,25 +280,20 @@ lemma TJet.continuousOn (h : TJet A d c r g Γ) (hr : 0 < r) (u : Row k) :
   calc _ ≤ _ := mul_le_mul_of_nonneg_left hs hB0
     _ = _ := by ring
 
-/-- Jets on every box of radius at most one, with a constant polynomial in the centre. Shrinking a radius-one jet needs
-`JReg` of an affine sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the
-size worth carrying here), and the rate theorems (S4-S8) need boxes of radius `r n ≤ 1` around the population scalars. -/
-def PolyJet (g : Row k → Row L → ℝ) : Prop :=
-  ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
-    TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
-
 /-- A polynomial θ-jet with the given envelope constants. -/
 def PolyJetBy (A : ℝ) (d e : ℕ) (g : Row k → Row L → ℝ) : Prop :=
   ∃ Γ : Row k → Mask L → Row L → ℝ, ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
-lemma PolyJet.exists_by {g : Row k → Row L → ℝ} (h : PolyJet g) : ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e g := by
-  obtain ⟨Γ, A, d, e, hT⟩ := h
-  exact ⟨A, d, e, Γ, hT⟩
+/-- Jets on every box of radius at most one, with a constant polynomial in the centre. Shrinking a radius-one jet needs
+`JReg` of an affine sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the
+size worth carrying here), and the rate theorems (S4-S8) need boxes of radius `r n ≤ 1` around the population scalars. -/
+def PolyJet (g : Row k → Row L → ℝ) : Prop :=
+  ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e g
 
 /-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
 lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨Γ, A, d, e, hT⟩ := h
+  obtain ⟨A, d, e, Γ, hT⟩ := h
   refine ⟨A, d, e, ?_, fun θ u => ?_⟩
   · exact (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp
       ((hT 0 1 one_pos le_rfl).nonneg zero_le_one)

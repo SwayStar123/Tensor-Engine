@@ -8,7 +8,6 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.FeedbackWitness",
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
-    "TensorEngine.Proofs.DyckTracking.NullSet",
     "TensorEngine.Proofs.DyckTracking.Reuse",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.Witness",
@@ -168,10 +167,10 @@ Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded
 
 DYCK_RATE_UNIFORM = Claim(
     name="dyck_rate_uniform",
-    used_by="No rule reads it: P485 Theorem 3', the quantitative rate at every positive profile with feedback scalars",
+    used_by="No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars",
     statement=(
-        "Convention II on an admissible simple finite prefix with L scalars, every scalar read at a time at most "
-        "K, and an inactivity radius r (positive, at most one) around the population scalars of each profile "
+        "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
+        "and an inactivity radius r (positive, at most one) around the population scalars of each profile "
         "within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q "
         "(2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it "
         "(PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the "
@@ -199,7 +198,7 @@ DYCK_RATE_UNIFORM = Claim(
 
 DYCK_RATE_SUBPOLY = Claim(
     name="dyck_rate_subpoly",
-    used_by="No rule reads it: P485 Theorem 3', every-order tracking when size/r is subpolynomial in the width",
+    used_by="No rule reads it: P485 Theorem 3′, every-order tracking when size/r is subpolynomial in the width",
     statement=(
         "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, scalar "
         "times at most K, inactivity radius r, class a, per-profile observables under one polynomial theta-jet "
@@ -306,11 +305,13 @@ DYCK_FEEDBACK_WITNESS = Claim(
         "One matrix used forward then transposed, with a single moment scalar (the mean square of the first row "
         "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
         "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
-        "and every family of profiles is branched at both gates, so the hypotheses of dyck_population are not "
-        "vacuous at L = 1."),
+        "every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar "
+        "(inactivity radius one), and the scalar is available by step K = 2, so the structural hypotheses of "
+        "dyck_population and dyck_rate_uniform are not vacuous at L = 1."),
     terms=(),
     lean_identity="""
-Admissible rmsUsage 2 ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
+Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
+  (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
   ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
 """,
 )

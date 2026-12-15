@@ -78,7 +78,7 @@ theorem rms_fb_chains {ι : Type} {R : WithTop ℝ} (N : ι → PosProfile Bool)
       (PolyBounded.const 1) rmsScale_continuous.measurable measurable_rmsDeriv
       (fun s => ⟨(abs_of_pos (rmsScale_pos s)).trans_le (rmsScale_le_one s), abs_rmsDeriv_le s⟩)
       fun b r hr => acPair_rmsScale b hr
-  obtain ⟨A, d, e, hJ⟩ := hJ.exists_by
+  obtain ⟨A, d, e, hJ⟩ := hJ
   obtain ⟨B, c, σ, Cm, cm, Mf, cf, hB, H⟩ := (rmsFit N ρ).exists_fb_chains (R := R) (rms_fitted N h1) h1 hρ
     (dyck_population rms_admissible (fun k hk => rms_branched N ρ hk) le_rfl hρ)
     (fun k hk => rms_branched N ρ hk) A d e
