@@ -226,12 +226,6 @@ lemma energy_cap {ch : Chains E K R} {i : Region U K R} {d : ℕ → ℕ} {s₁ 
   push_cast
   ring
 
-/-- The checks `Ens` of a prefix bound the energy at the degree every chain needs by `ν^(1/16)`. -/
-def EnergyCap (ch : Chains E K R) (d : ℕ → ℕ) (i : Region U K R) (Ens : ℕ → Finset (ℕ × ℝ)) : Prop :=
-  ∀ m (hm : m < K + 1) (a : TestIdx L) (k : ℕ) (e : StageSeed i k), EnergyOk Ens k (⟨i, e⟩ : Sample U K R k) →
-    emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
-      (energy U (U.skeleton.outputClass k) (d k * ((ch.pkg m hm).r a (k + 1) + 1))) ≤ (least i : ℝ) ^ (1 / 16 : ℝ)
-
 omit [Fintype C] [Nonempty C] in
 /-- Polynomial growth constants of the features of the first `K` steps within unit distance of any scalar vector `c`,
 total in the step. -/

@@ -19,21 +19,6 @@ def observe (U : Usage C M L) (c : C) (f : Observable K L) (θ : Row L) (u : Row
 
 variable (h : Admissible U K) (c : C)
 
-omit h in
-lemma observe_test {U : Usage C M 0} {A : ℝ} {p : ℕ} {f : Observable K 0} (hA : 0 ≤ A)
-    (hm : Measurable fun u => f (u,0)) (hg : ∀ u, |f (u,0)| ≤ A * (1 + ‖u‖)^p) :
-    Test U c A p (observe U c f 0) := by
-  refine ⟨?_, hm.comp (measurable_mask c),fun u => ?_⟩
-  · intro u v h
-    have he : U.skeleton.mask c u = U.skeleton.mask c v := by
-      funext i
-      unfold VarDim.Program.mask
-      split_ifs with hi
-      exacts [h i hi, rfl]
-    rw [observe,observe,he]
-  · exact (hg _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-      (add_le_add le_rfl (norm_window_mask_le _ _)) _) hA)
-
 include h
 
 /-- The matrix run has the law of the resampled rows of its Dyck stage seed. -/
@@ -66,25 +51,5 @@ lemma on_matrices (i : Region U K R) (f : Observable K L) (hm : Measurable f) (�
       hobs.comp ((measurable_pi_apply j).prodMk hs)).sub_const _).abs).union
       (measurableSet_le measurable_const (hs.sub_const _).norm)
   exact matsLaw_run h i he
-
-omit h in
-/-- Without scalars the observable is tested at the origin and the scalar event is empty. -/
-lemma on_matrices₀ {U : Usage C M 0} (h : Admissible U K) (c : C) (i : Region U K R) (f : Observable K 0)
-    (hm : Measurable fun u => f (u,0)) {ε : ℝ} (hε : 0 < ε) :
-    matsLaw M (Width i.val) {W | ε ≤ |U.skeleton.average .input i.val c f W -
-      U.skeleton.realLimit (moving U i.val) c f|} =
-      seedLaw i K {e | ε ≤ |follows ⟨i,e⟩ c (observe U c f 0)|} := by
-  have hf : Measurable f := by
-    have e : f = fun p : Row K × Row 0 => f (p.1, 0) :=
-      funext fun p => congrArg f (Prod.ext rfl (Subsingleton.elim _ _))
-    rw [e]
-    exact hm.comp measurable_fst
-  have h0 (a b : Row 0) : ¬ ε ≤ ‖a - b‖ := by
-    rw [Subsingleton.elim (a - b) 0, norm_zero]
-    exact not_le.mpr hε
-  have H := on_matrices h c i f hf ε
-  simp only [h0, or_false] at H
-  rw [H]
-  simp only [follows, Subsingleton.elim (thetaHat _) 0, Subsingleton.elim (thetaStar U i.val K) 0]
 
 end TensorEngine.DyckTracking
