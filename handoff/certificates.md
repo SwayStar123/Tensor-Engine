@@ -1,37 +1,38 @@
 # Handoff: R0 certified derivations (certificates lead)
 
-## State (master 0e6ecb9bfd)
-- Strict (`python -m tools.cert_whatif --strict`): all 15/355 (update attained 80, across overlap 75, depth tying 74,
-  desideratum coverage 57, depth 38, unstated premise 11); gpt 0/57 (desideratum coverage); llama-dense 0/78 (75 across
-  overlap, 3 unstated premise). gpt rejected desideratum rows 67: 36 no attained gradient path, 2 wte/wpe update
-  attained, 18 equicorrelated_sum, 9 add_bound upper only, 2 attend_mean_plus_noise.
-- gpt's "desideratum coverage" (True = one rejected desideratum row blocks every coefficient) is 122 rejected rows:
-  55 union piece, 36 no attained gradient path, 18 equicorrelated_sum premises, 9 add_bound proved upper only,
-  2 attend_mean_plus_noise conditional, 2 wte/wpe own change "no core fact checker". Measure with
-  `r = certificate.check(tools.cert_whatif.emit("gpt"))[0]; r.rejected`.
-- Landed this session: f2e55ed18e (limit/discharge union), da9717b8ce (guards: lower change replays keep attained roles
-  on stated noncancellation), ad8a4e8aba (claims read with arguments route by result slots; attend keeps dx0·dx1),
-  bb502313db (conditional lower credits; mul_delta_lower). The R0 branch equals master.
+## State (master 10287e1a2e + win-align 28cb3b6741)
+- Strict (`python -m tools.cert_whatif --strict`, at 28cb3b6741): all 15/355 (update attained 80, across overlap 75,
+  depth tying 74, desideratum coverage 57, depth 38, certified 15, unstated premise 11); mlp 9/9; lookup_mlp 6/6;
+  gpt 0/57 (57 desideratum coverage); llama-dense 0/78 (75 across overlap, 3 unstated premise); attention_block 0/51
+  (45 update attained, 3 unstated premise, 1 given, 2 credit).
+- Landed: guards (da9717b8ce), muldelta (ad8a4e8aba), mulcredit (bb502313db: `LowerCredit`, `mul_delta_lower`),
+  union2 (0e6ecb9bfd: union rows as emitted disjunctions), win-align (28cb3b6741, H2: update-input alignment stated
+  wherever the aligned reading is used; mlp3_tanh_nobias / mlp2_relu under SGD fully certified).
+- End-to-end target (`formal/TensorEngine/EndToEnd.lean`, `docs/research/end_to_end.md`): mlp under plain SGD on
+  width first to meet `Accepted ∧ Scope`. `Accepted` holds now (on the stated alignment premise: the certificate has
+  no batch configuration, so it cannot be derived). `Scope` open: row W (MLP with biases fails `trainCheck`; S7
+  refuses biases with zero law), C1b (tanh outputs outside `limitOps_sound`), T1.
 
 ## Open branches
-- Landed `union2` (0e6ecb9bfd): union rows are emitted disjunctions the core rebuilds; gpt's 55 union rows gone.
-- `gradpath` (in progress, worktree /home/user/te-ovfix): attained gradient paths (`Core/Gradient.lean`, `gradNode`).
-- `ownpaths` (te-plaw 20044e5a89), `gramsum` (te-plaw2 a39e102d90, needs a scale-tie plant): wte/wpe coverage, old base.
+- `gradpath` (worktree /home/user/te-ovfix): a norm's backward passes a gradient where its group grows
+  (`Attained.structuralHolds`, op field `grp`). Reviewed, no blocker (items in todo R0). gpt rejected rows 122 -> 61
+  (no attained gradient path 36 -> 16, wte/wpe 2 -> 0; add_bound upper-only 9 -> 23 unmasked). Strict count unchanged.
+  Being landed after its merged-head gate (core, derivation_certificate, plants).
 
-## Next, by measured lever (gpt rows)
-1. attained gradient paths (36 on gpt, 80 first blockers; `Core/Gradient.lean`, "solve.unattained_gradients"). 2.
-equicorrelated_sum (18): derive position-reduction init independence and trained-change coherence in the core. 3.
-add_bound lower credit (9): reuse `LowerCredit` like mul_delta. 4. across overlap (75: llama-dense's wall). Then passthroughs (`ln_f` gain), wte/wpe.
-
-## Workflow (docs/cloud_leads/README.md at 902b83dd61)
-One review, one re-review of fixes; then only soundness bugs block, the rest goes to todo. Land each lever once
-verified; if master moves after, rerun only test files shared with master's delta.
+## Next
+1. gpt's last 16 gradient-path rows: softmax backward `softmax_derivative` row conditional given
+   `spread attention beyond the sample` (precedent `SPREAD_FEATURE_READINGS`); reshape scatter's `injective
+   selection` decided in the core from the op line.
+2. `add_bound` lower credit (23 gpt rows) via `LowerCredit` like `mul_delta_lower`.
+3. `equicorrelated_sum` (18 gpt rows). 4. across overlap (llama-dense's 75). 5. mlp `Scope` (row W, C1b).
 
 ## Traps
-- Master's own failures: test_release_tree (3 unlisted ray_restriction files), test_claims_positivity 3
-  sign_update_coherence cases, coefficient_certificates generator rewrites 6 Proofs/Coefficients files (comment drift),
-  test_plants SignAction.moments plant (may be fixed), test_code_check read-recording, formalization_map .olean errors.
-- Squash-merged branches conflict on files master took via the squash: cherry-pick only a branch's own commits.
-- Run tests with lake on PATH, else Lean-selecting files exit 4 with 0 run. Long commands: nohup setsid, poll the log
-  (background shells die after 30 min). Box: 4 CPU / 15 GB / ~8 GB disk free; Lean via the flock lock.
-- Lowered replays with no terms must stay desideratum gaps (refusing them breaks 15 certificate tests).
+- Master's own failures: test_release_tree (ray_restriction files), test_claims_positivity sign_update_coherence,
+  coefficient_certificates generator drift (6 Proofs/Coefficients files + TP4Class/MlpSgdSolve.lean: never commit),
+  test_code_check read-recording, test_formalization_map missing .oleans.
+- After merging master, rebuild changed Lean targets before test_core's axioms test (stale .olean = unknown constant).
+- Goldens: after merging master, regenerate only the shards the branch touched (`behaviour_dump.py derivation
+  --update --only ...`), then run the whole behaviour_dump: other shards may change order too (pretrained_mlp did).
+- Run tests with `export PATH=$HOME/.elan/bin:$PATH PYTHONPATH=.`; box 4 CPU / 15 GB; Lean via flock
+  /tmp/claude-0/s/342070328369/lean.lock, threads <= 4; long jobs `nohup setsid` (background shells die at 30 min).
+- Lowered replays with no terms must stay gaps (refusing them breaks 15 certificate tests).
