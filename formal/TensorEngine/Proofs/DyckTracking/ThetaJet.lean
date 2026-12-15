@@ -287,6 +287,14 @@ def PolyJet (g : Row k → Row L → ℝ) : Prop :=
   ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
     TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
+/-- A polynomial θ-jet with the given envelope constants. -/
+def PolyJetBy (A : ℝ) (d e : ℕ) (g : Row k → Row L → ℝ) : Prop :=
+  ∃ Γ : Row k → Mask L → Row L → ℝ, ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
+
+lemma PolyJet.exists_by {g : Row k → Row L → ℝ} (h : PolyJet g) : ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e g := by
+  obtain ⟨Γ, A, d, e, hT⟩ := h
+  exact ⟨A, d, e, Γ, hT⟩
+
 /-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
 lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
