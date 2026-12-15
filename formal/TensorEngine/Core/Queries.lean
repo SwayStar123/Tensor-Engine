@@ -6,9 +6,9 @@
    the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
    comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
    recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
-   `time.clock` and `time.filter`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and `time.clip`:
-   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`. Signed rays:
-   `Core/ExclusionApi.lean`; lineage: `Core/LineageApi.lean`; lag lifts: `Core/LagApi.lean`.
+   `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
+   `time.clip`: `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`. Signed
+   rays: `Core/ExclusionApi.lean`; lineage: `Core/LineageApi.lean`; lag lifts: `Core/LagApi.lean`.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -75,6 +75,8 @@ def proved : List (String × List String) :=
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
+   ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing",
+     "stepBound_growing_unbounded", "stepBound_unsupported_unbounded"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
    ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]

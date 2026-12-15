@@ -308,12 +308,19 @@ theorem integral_sq_lin_pos {a : ℕ} {F : ℝ → ℝ} (hF : Continuous F) (hb 
   simp only [h1']
   exact mul_ne_zero (mul_ne_zero hc h1) (mul_ne_zero hc h1)
 
+/-- The G-var coordinate, at any parameter point, of a stage with no earlier use of its matrix is its pivot there times
+    its own coordinate. -/
+theorem Spec.coord_zG {M : ℕ} (S : Spec M) {s : ℕ} (hf : ∀ t < s, S.mat t ≠ S.mat s) (a : ℕ) (θ : ParG a)
+    (ξ : Fin a → ℝ) : coord (zG S.mat S.tr S.σ S.φ a θ ξ) s = pg θ 0 s s * coord ξ s := by
+  by_cases hs : s < a
+  · simp only [coord, hs, dite_true, zG_first_use S.mat S.tr S.σ S.φ hf a hs]
+  · simp [coord, hs]
+
 /-- The limit row of a stage with no earlier use of its matrix: its G-var is its pivot times its own coordinate. -/
 theorem Spec.coord_row {M : ℕ} (S : Spec M) {s : ℕ} (hf : ∀ t < s, S.mat t ≠ S.mat s) (a : ℕ) (ξ : Fin a → ℝ) :
     coord (S.row a ξ) s = S.pivotStar s * coord ξ s := by
   by_cases hs : s < a
-  · simp only [coord, hs, dite_true, Spec.row, zG_first_use S.mat S.tr S.σ S.φ hf a hs,
-      pg_star_own_chol S.mat S.tr S.σ S.ψ hs le_rfl]
+  · simp only [Spec.row, Spec.coord_zG S hf, pg_star_own_chol S.mat S.tr S.σ S.ψ hs le_rfl]
   · simp [coord, hs]
 
 theorem Prog.pre_cases (d : ℕ) {np nv b : ℕ} {e : Expr} (h : e.pre np nv b = true) :

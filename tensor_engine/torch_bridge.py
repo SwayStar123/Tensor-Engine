@@ -13,7 +13,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified, core
-from .calculus import H, STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
+from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
@@ -133,8 +133,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if obligation == FILTER_BASE.name and not found and rule.memory_class is not None:
                 if not all(0 < beta < 1 for beta in base_betas):
                     raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
-        horizon = horizon_bound_record(base_betas)
-        on_run_clock = horizon in rule.decided
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
@@ -154,13 +152,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 check_betas(transform, betas, name)
             except ValueError as refusal:
                 raise DerivationError(str(refusal)) from refusal
-        if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
-            clocks = (rule.one_minus_beta1, rule.one_minus_beta2)
-            raise DerivationError(f"{name}: its rule's moving-beta step bound ({horizon.reason}) needs both beta "
-                                  f"clocks on the run's step clock {H}, got {clocks}")
-        if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):    # `adam_horizon_bound`: c_i h <= 1/2
-            raise DerivationError(f"{name}: its rule's moving-beta step bound ({horizon.reason}) needs rendered betas "
-                                  f">= 1/2, got {betas}")
         if stock:
             group["stock"] = _stock(name, rule, base_weight_decay, optimizer,
                                     *((graph.params[name], geometry[name]) if optimizer is not None else (None, None)))

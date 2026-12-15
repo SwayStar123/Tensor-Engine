@@ -2830,6 +2830,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
 - **O26(c) evaluate's zero sets (2026-12-13).** `evaluate` and `evaluate_resolved` declare sigma = None parameters as zero starts on the graph (`solve._zeroed`, as `derive`); only `slice_facts` keeps an as-if-zero probe.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
@@ -2864,3 +2872,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
   Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
   certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
+- **Rules restrict to their rays** (2026-12-14): `Graph.along` pinned a multiplier free on depth alone on a ray growing
+  depth with another axis, so readout_stack/SGD's merged derivation solved another problem; it now varies along a ray
+  one of its free axes grows on. `tests/ray_restriction_audit.py` derives per axis and on each diagonal: the separate
+  point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
+  which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
+  update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.

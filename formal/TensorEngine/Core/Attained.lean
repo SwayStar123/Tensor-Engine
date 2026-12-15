@@ -180,11 +180,30 @@ structure Routing where
   unchanged : List Nat := []
   /-- Roles as the attainment table names them (`directRoutes`): a gain helper is the factor `gain`, a claim none. -/
   gains : Bool := false
+  /-- With `some`, a claim read with arguments has only roles that are part of one of its listed roles (the attained
+      rows', which add the factors it is multiplied by): any other is `?`. -/
+  attained : Option (List (String × List String)) := Option.none
 
 /-- A product's role: the factors of both, sorted, without the unit. -/
 def joinRoles (x y : String) : String :=
   let atoms := ((x.splitOn "+") ++ (y.splitOn "+")).filter (· != "1")
   if atoms.isEmpty then "1" else "+".intercalate (atoms.mergeSort fun a b => !(b < a))
+
+/-- The atoms of role `r` are among those of `whole`, each as often (a product role is a sorted `+` of atoms). -/
+def roleWithin (r whole : String) : Bool :=
+  let atoms := fun x : String => (x.splitOn "+").filter (· != "1")
+  (atoms r).all fun a => ((atoms r).count a) ≤ ((atoms whole).count a)
+
+/-- The present terms of a claim read with arguments whose roles are `args` (an argument with none is left out, as
+    `Rules.combinations` leaves out one without terms), each with its index and roles: the product of its inputs'
+    arguments' roles. A term of an absent argument is not there; one read without `present`, or with a coefficient
+    other than 1, is unknown (`?`). -/
+def claimSlots (c : Claim) (args : List (String × List String)) (present : Bool) : List (Nat × List String) :=
+  c.terms.zipIdx.filterMap fun (term, i) =>
+    let rs := term.map fun (n, _) => (args.find? (·.1 == n)).bind fun (_, r) => if r.isEmpty then none else some r
+    if term.any (·.2 != 1) then some (i, ["?"])
+    else if rs.any Option.isNone then (if present then none else some (i, ["?"]))
+    else some (i, rs.filterMap id |>.foldl (fun acc r => acc.flatMap fun x => r.map (joinRoles x)) ["1"])
 
 /-- The channel `actOn` sends part `i` of an acting rule to. -/
 def partTarget (init grown : List Nat) (toInit toGrown : Option String) (i : Nat) : Option String :=
@@ -195,8 +214,9 @@ def routeTo (to : Option String) (rs : List String) : List String := rs.map ((to
 
 mutual
 /-- Possible claim-free returns, an emission's or acting part's with the channel it reaches. Only a claim or gain at the
-    root of a term covers that term: a claim buried in an unrecognised expression cannot rule out a direct route. The
-    change of an operand with none is absent (no route). -/
+    root of a term covers that term: a claim buried in an unrecognised expression cannot rule out a direct route. A
+    claim read with arguments is the sum of its present terms (`claimSlots`). The change of an operand with none is
+    absent (no route). -/
 def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr → List String
   | .input i => ["x" ++ (operandNames rt.g).getD i (toString i)]
   | .change i => if rt.unchanged.contains i then [] else ["dx" ++ (operandNames rt.g).getD i (toString i)]
@@ -219,12 +239,21 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .sum a b => (directRoutes rt lets a).flatMap fun x => (directRoutes rt lets b).map (joinRoles x)
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
-  | .claim _ args _ => if !rt.gains then [] else match args with
-    | .nil => ["1"]
-    | _ => ["?"]
+  | .claim c args present => if !rt.gains then [] else match args with
+    | .nil => ["1"]  -- a claim without arguments is the factor 1, whatever its terms
+    | _ =>
+      let rs := (claimSlots c (argRoutes rt lets args) present).flatMap (·.2)
+      match rt.attained with
+      | Option.none => rs
+      | some t => rs.map fun r => if ((t.lookup c.name).getD []).any (roleWithin r) then r else "?"
   | .effectiveCount .. | .updateGains .. | .sumGains .. | .propagationGain .. => if rt.gains then ["gain"] else []
   | .actingClaim .. => if rt.gains then ["?"] else []
   | _ => ["?"]
+
+/-- Each argument's routes. -/
+def argRoutes (rt : Routing) (lets : List (String × List String)) : Args → List (String × List String)
+  | .nil => []
+  | .cons n e rest => (n, directRoutes rt lets e) :: argRoutes rt lets rest
 
 /-- The routes of an acting rule's parts, from index `i`: each part's in the channel `actOn` sends it to. -/
 def directParts (rt : Routing) (lets : List (String × List String)) (init grown : List Nat)
@@ -324,7 +353,7 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
-def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) (slot : Option Nat)
+def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction : String) (slot : Option Nat)
     (env : Env) (e : Expr) : Option (List String) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
   guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
@@ -332,7 +361,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) 
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
   -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
-  let rests := (restsOn c j false claims).filter fun (claim, premise) =>
+  let rests := (restsOn c j pass claims).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
@@ -368,12 +397,12 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
       guard (i < xs.length && !g.csum && g.sends.getD i false)
       let rs ← Gen.backwardRules op.kind
       match rs.backward with
-      | .each e => attainedRun c j g own "backward" (some i) { env with item := some i } e
-      | .inputs es => attainedRun c j g own "backward" (some i) env (← es[i]?)
+      | .each e => attainedRun c j g own .backward "backward" (some i) { env with item := some i } e
+      | .inputs es => attainedRun c j g own .backward "backward" (some i) env (← es[i]?)
     let use := do
       guard (g.live && !g.osum)
       let rs ← Gen.paramActivationRules op.kind
-      attainedRun c j g own "param_activation" Option.none
+      attainedRun c j g own .change "param_activation" Option.none
         { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
         (← rs.paramActivation)
     pure { base with pass := (List.range g.ins.length).map edge, attains := use }

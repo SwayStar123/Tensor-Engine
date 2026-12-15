@@ -1,6 +1,5 @@
 import TensorEngine.Core.Mehler
 import Mathlib.Analysis.SpecificLimits.Basic
-import Mathlib.Data.Nat.Choose.Basic
 
 /-! Soundness of the Mehler tail checker (`Core/Mehler.lean`): the enclosure `answer` returns holds Σ_k a_k ρ^k for
 every nonnegative series whose leading coefficients and falling-factorial totals lie in the given intervals (`sound`).

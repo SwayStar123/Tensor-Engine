@@ -333,4 +333,35 @@ theorem Term.localRegAt (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.los
   obtain ⟨hm, hg, hc⟩ := e.regular μ hℓ p₀ r
   exact ⟨hm, by filter_upwards [hz] with ξ hξ using hc p₀ (z ξ) hξ, hg⟩
 
+theorem Kernel.vjp_mul (k : Kernel) (dy x : ℝ) : k.vjp dy x = dy * k.vjp 1 x := by
+  cases k
+  · simp only [Kernel.vjp, Ops.reluVjp_real]
+    split_ifs <;> simp
+  · simp only [Kernel.vjp, Ops.tanhVjp_real]
+    ring
+  · simp only [Kernel.vjp, Ops.siluVjp_real]
+    ring
+
+/-- Each VJP's derivative factor is nonzero on an open set holding 1. -/
+theorem Kernel.gate_open (k : Kernel) : ∃ U : Set ℝ, IsOpen U ∧ (1 : ℝ) ∈ U ∧ ∀ x ∈ U, k.vjp 1 x ≠ 0 := by
+  cases k
+  · refine ⟨Set.Ioi 0, isOpen_Ioi, by simp, fun x hx => ?_⟩
+    simp only [Kernel.vjp, Ops.reluVjp_real]
+    rw [ite_eq_left_iff.2 (fun h => absurd (show 0 < x from hx) h)]
+    exact one_ne_zero
+  · refine ⟨Set.univ, isOpen_univ, trivial, fun x _ => ?_⟩
+    simp only [Kernel.vjp, Ops.tanhVjp_real]
+    have := Real.tanh_sq_lt_one x
+    nlinarith
+  · have hc : Continuous fun x : ℝ => (Kernel.silu).vjp 1 x := by
+      simp only [Kernel.vjp, Ops.siluVjp_real]
+      exact (((continuous_const.mul _root_.continuous_sigmoid).mul
+        (continuous_const.add (continuous_id.mul (continuous_const.sub _root_.continuous_sigmoid)))))
+    refine ⟨{x | (Kernel.silu).vjp 1 x ≠ 0}, isOpen_ne_fun hc continuous_const, ?_, fun x hx => hx⟩
+    simp only [Kernel.vjp, Ops.siluVjp_real, Set.mem_ofPred_eq]
+    have h0 := Real.sigmoid_pos 1
+    have h1 := Real.sigmoid_lt_one 1
+    have : 0 < 1 * Real.sigmoid 1 * (1 + 1 * (1 - Real.sigmoid 1)) := by nlinarith
+    exact this.ne'
+
 end TensorEngine.Core.Netsor

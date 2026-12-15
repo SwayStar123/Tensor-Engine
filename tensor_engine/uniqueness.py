@@ -638,35 +638,53 @@ def _forward_term_problem(op, before, after, before_output, after_output) -> str
 
 def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fraction]) -> list[str]:
     """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
-    derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
-
-    A symmetry rescales what only covariant ops read. So: (a) every tensor with a regime-sensitive read and
-    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
-    forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
-    the output by that amount: the op sees one common rescaling.
-    Every other tensor may move (it is read by power-law ops only: linear, gain, norm, ...)."""
+    derivation's tensors, by `solve.evaluate` at x* and at x* + direction (`rescaling_problems`); empty if it is."""
     graph, assumptions, evaluate = _along(derivation, call)
     try:
-        base, solved_b, factors_b = evaluate(call.solution)
-        alt, solved_a, factors_a = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
+        base = evaluate(call.solution)
+        alt = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
     except (solve.DerivationError, KeyError) as error:
         return [f"does not evaluate: {error}"]
-    problems = []
     derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
-    pinned = [r.tensor for r in derivation.reads] + [t.name for t in graph.loss_inputs]
-    for name in dict.fromkeys(pinned):
-        for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
-                                    ("grad", base.grad, alt.grad)):
-            b, a = before.get(name), after.get(name)
+    return rescaling_problems(graph, assumptions, [r.tensor for r in derivation.reads], base, alt)
+
+
+def rescaling_problems(graph, assumptions, reads: list[str], base: tuple, alt: tuple) -> list[str]:
+    """Why two evaluations of ``graph`` (each its `solve._evaluated` derivation, scales and factors, exact scales, not
+    the LP) are not one rescaling of each other; empty if they are.
+
+    A symmetry rescales what only covariant ops read. So: (a) every tensor with a regime-sensitive read (``reads``) and
+    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
+    forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
+    the output by that amount: the op sees one common rescaling; (c) every other tensor moves as a rescaling by c does:
+    its forward scale and its change by c, its gradient by 1/c (it is read by power-law ops only: linear, gain, norm);
+    (d) every parameter's init and update scales move together."""
+    (before_run, solved_b, factors_b), (after_run, solved_a, factors_a) = base, alt
+    problems = []
+    pinned = dict.fromkeys([*reads, *(t.name for t in graph.loss_inputs)])
+    for name in (name for name in graph.tensors if name not in pinned):
+        moves = {kind: sign * (a.get("t") - b.get("t")) for kind, sign in (("forward", 1), ("delta", 1), ("grad", -1))
+                 if (b := getattr(before_run, kind).get(name)) is not None
+                 and (a := getattr(after_run, kind).get(name)) is not None}
+        if len(set(moves.values())) > 1:
+            problems.append(f"{name} is not rescaled: forward, change and inverse gradient move by {moves}")
+    for name, b in solved_b.items():
+        a = solved_a[name]
+        if None not in (b.sigma, b.mu, a.sigma, a.mu) and \
+                a.sigma.get("t") - b.sigma.get("t") != a.mu.get("t") - b.mu.get("t"):
+            problems.append(f"{name}'s init and update move apart: {b.sigma}, {b.mu} to {a.sigma}, {a.mu}")
+    for name in pinned:
+        for kind in ("forward", "delta", "grad"):
+            b, a = getattr(before_run, kind).get(name), getattr(after_run, kind).get(name)
             if b is not None and a is not None and a.get("t") != b.get("t"):
                 problems.append(f"{kind}[{name}] moves by {a.get('t') - b.get('t')}")
     runs = [({t: run.forward[t.name] for t in graph.tensors.values()}, solved,
              solve._EvalContext(graph, assumptions, factors))
-            for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a))]
+            for run, solved, factors in ((before_run, solved_b, factors_b), (after_run, solved_a, factors_a))]
     for op in graph.ops:
         before, after = (solve._evaluated_forward(graph, op, fwd, solved, ctx) for fwd, solved, ctx in runs)
         problem = _forward_term_problem(
-            op, before, after, base.forward[op.output.name], alt.forward[op.output.name])
+            op, before, after, before_run.forward[op.output.name], after_run.forward[op.output.name])
         if problem is not None:
             problems.append(problem)
     return problems

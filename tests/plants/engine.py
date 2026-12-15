@@ -9,6 +9,7 @@ from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 import torch
@@ -23,10 +24,10 @@ from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import contract, core
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
-from tensor_engine.claims.core import BetaPowerStep, BetaSlowStep
+from tensor_engine.claims.core import BetaPowerStep
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
@@ -634,11 +635,17 @@ def _hidden(optimizer):
     return derive_for(mlp(2), optimizer).params["W_h1"]
 
 
+def _unbuilt(check, *args):
+    """``check`` with no compiled core."""
+    with mock.patch.object(core, "_LIB", None):
+        return check(*args)
+
+
 CALCULUS = {
     "tensor_engine.calculus:check_betas": (
         *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
                 [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]),
+                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
         # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
         *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
         # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
@@ -646,11 +653,11 @@ CALCULUS = {
         # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
         *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
                 [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
-                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")])),
+                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")]),
+        Plant(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"),
+              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True)),
     "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
         lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
-    "tensor_engine.claims.core:BetaSlowStep._beta3": guards(
-        lambda h: h.holds((0.9, 0.99)), (BetaSlowStep(lambda b1: b1),), [(BetaSlowStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
