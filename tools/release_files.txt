@@ -1703,6 +1703,7 @@ formal/TensorEngine/Proofs/DyckTracking/ChkTheorem.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
+formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
 formal/TensorEngine/Proofs/DyckTracking/Feature.lean
@@ -1719,8 +1720,10 @@ formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
+formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
 formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
 formal/TensorEngine/Proofs/DyckTracking/HatOsc.lean
+formal/TensorEngine/Proofs/DyckTracking/HatRow.lean
 formal/TensorEngine/Proofs/DyckTracking/HatStep.lean
 formal/TensorEngine/Proofs/DyckTracking/HatStepOsc.lean
 formal/TensorEngine/Proofs/DyckTracking/Hermite.lean

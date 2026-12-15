@@ -1,6 +1,5 @@
 /- P479 Lemma 2* (B), (C): integrating the hats of the prefix from the last down, each step a `HOsc.step`: the chain of
    hat oscillations, with the row weights unrolled through the Yang links as the read-path budget. -/
-import TensorEngine.Proofs.DyckTracking.Bounds
 import TensorEngine.Proofs.DyckTracking.HatCost
 import TensorEngine.Proofs.DyckTracking.HatRow
 import TensorEngine.Proofs.DyckTracking.HatStepOsc

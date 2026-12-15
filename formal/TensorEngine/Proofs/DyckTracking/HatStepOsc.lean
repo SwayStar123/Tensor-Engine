@@ -66,22 +66,22 @@ lemma HOsc.osc_last (hD : HOsc A p w D) (α : Finset (Fin (H+1))) (x : Row H) (m
 /-- The shift lemma for the new row slot: the last hat's test, shifted in the row slot by `Δ`. -/
 lemma abs_integral_shift_hn_le (hD : HOsc A p w D) (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S)
     (β : Finset (Fin H)) (x : Row H) (z : Row k) (a Δ m : ℝ) (n : ℕ) :
-    |∫ y, (D (lift β) (append x y) (append z (y + a + Δ)) - D (lift β) (append x y) (append z (y + a))) *
+    |∫ y, (D (liftMask β) (append x y) (append z (y + a + Δ)) - D (liftMask β) (append x y) (append z (y + a))) *
         hn n m s y| ≤
       ShiftLemma.shiftConst (1 / (4 * S^2)) (p + (n+1)) * (envC n 0 l + envC (n+1) 0 l) *
         (A * w k * (1 + ‖x‖ + |m| + ‖z‖)^p) * |Δ| * (1 + |m + a| + |Δ|)^(p + (n+1)) := by
   have hs : 0 < s := hl.trans_le hls
   have hS : 0 < S := hs.trans_le hsS
   have hb : 0 < 1 / (4 * S^2) := by positivity
-  set G : ℝ → ℝ → ℝ := fun y ζ => D (lift β) (append x (m + y)) (append z ζ) with hG
-  set G' : ℝ → ℝ → ℝ := fun y ζ => D (insert (Fin.last H) (lift β)) (append x (m + y)) (append z ζ) with hG'
-  have hlast : Fin.last H ∉ lift β := by simp [lift, Fin.castSucc_ne_last]
+  set G : ℝ → ℝ → ℝ := fun y ζ => D (liftMask β) (append x (m + y)) (append z ζ) with hG
+  set G' : ℝ → ℝ → ℝ := fun y ζ => D (insert (Fin.last H) (liftMask β)) (append x (m + y)) (append z ζ) with hG'
+  have hlast : Fin.last H ∉ liftMask β := by simp [liftMask, Fin.castSucc_ne_last]
   have hmeas : ∀ α, Measurable fun q : ℝ × ℝ => D α (append x (m + q.1)) (append z q.2) := fun α =>
     (hD.meas α).comp (((measurable_snoc H).comp (measurable_const.prodMk (measurable_const.add measurable_fst))).prodMk
       ((measurable_snoc k).comp (measurable_const.prodMk measurable_snd)))
   have hP : ShiftLemma.PolyDiff G G' (A * w k * (1 + ‖x‖ + |m| + ‖z‖)^p) p := by
     refine ⟨fun y ζ ζ' => hD.osc_last _ x m y z ζ ζ', fun y ζ => ?_, fun y ζ ζ' => hD.osc_last _ x m y z ζ ζ'⟩
-    have h := hD.deriv (lift β) (Fin.last H) hlast (append x (m + y)) (append z ζ)
+    have h := hD.deriv (liftMask β) (Fin.last H) hlast (append x (m + y)) (append z ζ)
     simp only [append, Fin.update_snoc_last, Fin.snoc_last] at h
     exact h.comp_const_add m y
   have hE : ∀ y, |hn n 0 s y| ≤ (envC n 0 l + envC (n+1) 0 l) * ((1 + |y|)^(n+1) * exp (-(1 / (4 * S^2)) * y^2)) ∧
@@ -107,7 +107,7 @@ lemma abs_integral_shift_hn_le (hD : HOsc A p w D) (hl : 0 < l) (hls : l ≤ s) 
     ⟨fun y => hasDerivAt_hn_y hs n 0 y, fun y => hE y⟩
   have hshift := ShiftLemma.abs_integral_shift_le (G := G) (G' := G') (ψ := fun y => hn n 0 s y)
     (ψ' := fun y => -hn (n+1) 0 s y) (hmeas _) hP hψ hb (m + a) Δ
-  have htr : ∫ y, (D (lift β) (append x y) (append z (y + a + Δ)) - D (lift β) (append x y) (append z (y + a))) *
+  have htr : ∫ y, (D (liftMask β) (append x y) (append z (y + a + Δ)) - D (liftMask β) (append x y) (append z (y + a))) *
         hn n m s y =
       ∫ y, (G y (y + (m + a) + Δ) - G y (y + (m + a))) * hn n 0 s y := by
     rw [← integral_add_left_eq_self (μ := volume) _ m]
@@ -129,16 +129,16 @@ lemma HOsc.integrable_line (hD : HOsc A p w D) (hs : 0 < s) (α : Finset (Fin (H
 lemma abs_K1_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
     (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) {j : ℕ} (hj : j < k) (β : Finset (Fin H)) (n : ℕ) (x : Row H)
     {z z' : Row k} (hz : apart j z z') :
-    |∫ y, (D (lift β) (append x y) (append z (y + Ż z)) - D (lift β) (append x y) (append z' (y + Ż z))) *
+    |∫ y, (D (liftMask β) (append x y) (append z (y + Ż z)) - D (liftMask β) (append x y) (append z' (y + Ż z))) *
         hn n (c ⬝ᵥ x) s y| ≤
       A * growCost p V Cc l S n * w j * (1 + ‖x‖ + ‖(z, z')‖)^(d * p) := by
   have hA := hD.nonneg
   have hwj := hD.weights j
   have hz1 := norm_le_pair_left z z'
-  have hE : ∀ y, |D (lift β) (append x y) (append z (y + Ż z)) - D (lift β) (append x y) (append z' (y + Ż z))| ≤
+  have hE : ∀ y, |D (liftMask β) (append x y) (append z (y + Ż z)) - D (liftMask β) (append x y) (append z' (y + Ż z))| ≤
       A * w j * 2^p * (1 + (‖x‖ + ‖(z, z')‖ + |Ż z|) + |y|)^p := by
     intro y
-    refine (hD.osc (lift β) j (hj.trans (Nat.lt_succ_self k)) _ _ _ (apart_append hz _)).trans ?_
+    refine (hD.osc (liftMask β) j (hj.trans (Nat.lt_succ_self k)) _ _ _ (apart_append hz _)).trans ?_
     have h1 : ‖append x y‖ ≤ ‖x‖ + |y| := Limits.norm_snoc_le x y
     have h2 : ‖(append z (y + Ż z), append z' (y + Ż z))‖ ≤ ‖(z, z')‖ + |y + Ż z| := snoc_pair z z' le_rfl
     have h3 := abs_add_le y (Ż z)
@@ -151,8 +151,8 @@ lemma abs_K1_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : �
       _ = _ := by
           rw [mul_pow]
           ring
-  have hmeas : Measurable fun y => D (lift β) (append x y) (append z (y + Ż z)) -
-      D (lift β) (append x y) (append z' (y + Ż z)) :=
+  have hmeas : Measurable fun y => D (liftMask β) (append x y) (append z (y + Ż z)) -
+      D (liftMask β) (append x y) (append z' (y + Ż z)) :=
     (hD.measurable_line _ _ _ _).sub (hD.measurable_line _ _ _ _)
   refine (abs_integral_hn_le (c := c) (x := x) (p := p) hŻ hd hc hl hls hsS hz1 (C := A * w j * 2^p)
     (by positivity) hmeas hE n).trans_eq ?_
@@ -168,7 +168,7 @@ lemma shift_algebra (A SC Cψ u v V X wk bj : ℝ) (p d n : ℕ) :
 lemma abs_K2_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
     (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) {j : ℕ} (hj : j < k) (β : Finset (Fin H)) {n : ℕ} (hnH : n ≤ H)
     (x : Row H) {z z' : Row k} (hz : apart j z z') :
-    |∫ y, (D (lift β) (append x y) (append z' (y + Ż z)) - D (lift β) (append x y) (append z' (y + Ż z'))) *
+    |∫ y, (D (liftMask β) (append x y) (append z' (y + Ż z)) - D (liftMask β) (append x y) (append z' (y + Ż z'))) *
         hn n (c ⬝ᵥ x) s y| ≤
       A * shiftCost p V Cc l S n * (w k * b j) * (1 + ‖x‖ + ‖(z, z')‖)^(stepDeg H p d) := by
   have hs : 0 < s := hl.trans_le hls
@@ -252,13 +252,13 @@ lemma abs_hatTerm_sub_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d)
     unfold stepDeg
     nlinarith [Nat.zero_le (d * (H + 2)), Nat.zero_le p]
   have hXN := pow_le_pow_right₀ hX1 hN
-  have hA1 := hD.integrable_line hs (lift β) x z (Ż z) n (c ⬝ᵥ x)
-  have hB1 := hD.integrable_line hs (lift β) x z' (Ż z') n (c ⬝ᵥ x)
-  have hC1 := hD.integrable_line hs (lift β) x z' (Ż z) n (c ⬝ᵥ x)
+  have hA1 := hD.integrable_line hs (liftMask β) x z (Ż z) n (c ⬝ᵥ x)
+  have hB1 := hD.integrable_line hs (liftMask β) x z' (Ż z') n (c ⬝ᵥ x)
+  have hC1 := hD.integrable_line hs (liftMask β) x z' (Ż z) n (c ⬝ᵥ x)
   have hsplit : hatTerm s Ż D β n (c ⬝ᵥ x) x z - hatTerm s Ż D β n (c ⬝ᵥ x) x z' =
-      (∫ y, (D (lift β) (append x y) (append z (y + Ż z)) - D (lift β) (append x y) (append z' (y + Ż z))) *
+      (∫ y, (D (liftMask β) (append x y) (append z (y + Ż z)) - D (liftMask β) (append x y) (append z' (y + Ż z))) *
           hn n (c ⬝ᵥ x) s y) +
-        ∫ y, (D (lift β) (append x y) (append z' (y + Ż z)) - D (lift β) (append x y) (append z' (y + Ż z'))) *
+        ∫ y, (D (liftMask β) (append x y) (append z' (y + Ż z)) - D (liftMask β) (append x y) (append z' (y + Ż z'))) *
           hn n (c ⬝ᵥ x) s y := by
     simp only [sub_mul]
     rw [integral_sub hA1 hC1, integral_sub hC1 hB1]

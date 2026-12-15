@@ -52,7 +52,7 @@ lemma hatIntegral_empty (c : Fin j → ℝ) (s : ℝ) (Ż : Row j → ℝ)
     (D : Finset (Fin (j + 1)) → Row (j + 1) → Row (j + 1) → ℝ) (x : Row j) (z : Row j) :
     hatIntegral c s Ż D ∅ x z = ∫ y, gaussDens (c ⬝ᵥ x) s y * D ∅ (append x y) (append z (y + Ż z)) := by
   simp only [hatIntegral, powerset_empty, sum_singleton, sdiff_self, Finset.bot_eq_empty, prod_empty, one_mul,
-    card_empty, hatTerm, lift, map_empty, hn_zero]
+    card_empty, hatTerm, liftMask, map_empty, hn_zero]
   exact integral_congr_ae (ae_of_all _ fun y => mul_comm _ _)
 
 lemma PolyBounded.sub {f g : Row m → ℝ} (hf : PolyBounded f) (hg : PolyBounded g) : PolyBounded fun u => f u - g u := by
@@ -144,7 +144,7 @@ lemma abs_kernel_diff_le {D : Finset (Fin (t + 1)) → Row (t + 1) → Row (t + 
   have hc0 := envC_nonneg 0 (B := 0) le_rfl hl
   have hc1 := envC_nonneg 1 (B := 0) le_rfl hl
   have key := abs_integral_shift_hn_le hD hl hls hsS (∅ : Finset (Fin t)) x z (yangShift U n t z) h' m 0
-  simp only [lift, map_empty, hn_zero, zero_add] at key
+  simp only [liftMask, map_empty, hn_zero, zero_add] at key
   have e : ∫ y, gaussDens m (√(pivot U n t)) y * (D ∅ (append x y) (append z (y + yangShift U n t z + h')) -
       D ∅ (append x y) (append z (y + yangShift U n t z))) = ∫ y, (D ∅ (append x y) (append z (y + yangShift U n t z + h')) -
       D ∅ (append x y) (append z (y + yangShift U n t z))) * gaussDens m (√(pivot U n t)) y :=

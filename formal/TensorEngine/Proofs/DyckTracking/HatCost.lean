@@ -1,7 +1,6 @@
 /- The cost of one hat step is polynomial in the size when the kernel scales lie in a window `[l, S]` with `1 ≤ S`,
    `l⁻¹`, `S`, the coefficient bound and the row-test constants controlled. -/
 import TensorEngine.Proofs.DyckTracking.HatStep
-import TensorEngine.Proofs.DyckTracking.Control
 
 open MeasureTheory Real Finset
 

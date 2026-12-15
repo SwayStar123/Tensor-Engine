@@ -17,18 +17,18 @@ variable {H k p d : ℕ} {A V S l s Cc : ℝ} {w b : ℕ → ℝ} {c : Fin H →
   {D : Finset (Fin (H+1)) → Row (H+1) → Row (k+1) → ℝ}
 
 /-- A mask of the earlier hats as a mask of the hats with one more. -/
-def lift (β : Finset (Fin H)) : Finset (Fin (H+1)) := β.map Fin.castSuccEmb
+def liftMask (β : Finset (Fin H)) : Finset (Fin (H+1)) := β.map Fin.castSuccEmb
 
-lemma lift_insert (i : Fin H) (β : Finset (Fin H)) : insert i.castSucc (lift β) = lift (insert i β) :=
+lemma liftMask_insert (i : Fin H) (β : Finset (Fin H)) : insert i.castSucc (liftMask β) = liftMask (insert i β) :=
   (Finset.map_insert _ _ _).symm
 
-lemma castSucc_notMem_lift {i : Fin H} {β : Finset (Fin H)} (hi : i ∉ β) : i.castSucc ∉ lift β := by
-  simpa [lift] using hi
+lemma castSucc_notMem_lift {i : Fin H} {β : Finset (Fin H)} (hi : i ∉ β) : i.castSucc ∉ liftMask β := by
+  simpa [liftMask] using hi
 
 /-- The test against the `n`-th mean derivative of the last hat's kernel, the row slot being `y + Ż z`. -/
 def hatTerm (s : ℝ) (Ż : Row k → ℝ) (D : Finset (Fin (H+1)) → Row (H+1) → Row (k+1) → ℝ)
     (β : Finset (Fin H)) (n : ℕ) (m : ℝ) (x : Row H) (z : Row k) : ℝ :=
-  ∫ y, D (lift β) (append x y) (append z (y + Ż z)) * hn n m s y
+  ∫ y, D (liftMask β) (append x y) (append z (y + Ż z)) * hn n m s y
 
 /-- Integrating the last hat, of conditional law `N(c·x, s²)`, out of `D`; the new row slot is `y + Ż z`. -/
 def hatIntegral (c : Fin H → ℝ) (s : ℝ) (Ż : Row k → ℝ)
@@ -97,19 +97,19 @@ lemma hasDerivAt_hatTerm (hD : HOsc A p w D) (hl : 0 < l) (hls : l ≤ s) (hsS :
     linarith
   have hM : (c ⬝ᵥ x - c i * x i) + c i * x i = c ⬝ᵥ x := by ring
   have hupd : ∀ t, c ⬝ᵥ Function.update x i t = (c ⬝ᵥ x - c i * x i) + c i * t := dot_update c x i
-  have hdY (t y : ℝ) : HasDerivAt (fun τ => D (lift β) (append (Function.update x i τ) y) (append z (y + Ż z)))
-      (D (lift (insert i β)) (append (Function.update x i t) y) (append z (y + Ż z))) t := by
-    have h := hD.deriv (lift β) i.castSucc (castSucc_notMem_lift hi) (append (Function.update x i t) y)
+  have hdY (t y : ℝ) : HasDerivAt (fun τ => D (liftMask β) (append (Function.update x i τ) y) (append z (y + Ż z)))
+      (D (liftMask (insert i β)) (append (Function.update x i t) y) (append z (y + Ż z))) t := by
+    have h := hD.deriv (liftMask β) i.castSucc (castSucc_notMem_lift hi) (append (Function.update x i t) y)
       (append z (y + Ż z))
     have e : ∀ τ, Function.update (append (Function.update x i t) y) i.castSucc τ =
         append (Function.update x i τ) y := fun τ => by
       simp [append, Fin.snoc_update]
     have hv : (append (Function.update x i t) y) i.castSucc = t := by simp [append]
-    simpa only [e, hv, lift_insert] using h
+    simpa only [e, hv, liftMask_insert] using h
   have := hasDerivAt_integral_mul_hn (M := c ⬝ᵥ x - c i * x i) (c := c i) (t₀ := x i) (R := R) (s := s) (S := S)
     (l := l) (e := p) (C := A * 2^p)
-    (Φ := fun t y => D (lift β) (append (Function.update x i t) y) (append z (y + Ż z)))
-    (Φ' := fun t y => D (lift (insert i β)) (append (Function.update x i t) y) (append z (y + Ż z)))
+    (Φ := fun t y => D (liftMask β) (append (Function.update x i t) y) (append z (y + Ż z)))
+    (Φ' := fun t y => D (liftMask (insert i β)) (append (Function.update x i t) y) (append z (y + Ż z)))
     hl hls hsS (by positivity) hR0 (fun t => hD.measurable_line _ _ _ _)
     (hD.measurable_line _ _ _ _) (fun t y _ => hdY t y) (fun t y ht => hline t ht _ y)
     (fun t y ht => hline t ht _ y) n
@@ -155,8 +155,8 @@ lemma measurable_hatTerm (hD : HOsc A p w D) (hŻ : Measurable Ż) (β : Finset 
     (measurable_snoc k).comp ((measurable_snd.comp measurable_fst).prodMk
       (measurable_snd.add (hŻ.comp (measurable_snd.comp measurable_fst))))
   have hF : Measurable fun r : (Row H × Row k) × ℝ =>
-      D (lift β) (append r.1.1 r.2) (append r.1.2 (r.2 + Ż r.1.2)) * hn n (c ⬝ᵥ r.1.1) s r.2 :=
-    ((hD.meas (lift β)).comp (hx.prodMk hz)).mul
+      D (liftMask β) (append r.1.1 r.2) (append r.1.2 (r.2 + Ż r.1.2)) * hn n (c ⬝ᵥ r.1.1) s r.2 :=
+    ((hD.meas (liftMask β)).comp (hx.prodMk hz)).mul
       ((measurable_hn n).comp (((measurable_dot c).comp (measurable_fst.comp measurable_fst)).prodMk
         (measurable_const.prodMk measurable_snd)))
   exact hF.stronglyMeasurable.integral_prod_right'.measurable
@@ -288,8 +288,8 @@ lemma abs_hatTerm_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc
     |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ A * growCost p V Cc l S n * (1 + ‖x‖ + ‖z‖)^(d * p) := by
   have hA := hD.nonneg
   have h := abs_integral_hn_le (c := c) hŻ hd hc hl hls hsS (le_refl ‖z‖)
-    (by positivity : 0 ≤ A * 2^p) (hD.measurable_line (lift β) x z (Ż z))
-    (fun y => hD.abs_line_le (lift β) x z (Ż z) y) n
+    (by positivity : 0 ≤ A * 2^p) (hD.measurable_line (liftMask β) x z (Ż z))
+    (fun y => hD.abs_line_le (liftMask β) x z (Ż z) y) n
   refine (show |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ _ from h).trans_eq ?_
   unfold growCost
   ring

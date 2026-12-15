@@ -3,8 +3,6 @@
    Y = Σ⁻¹ Ẑ the Cameron–Martin dual of the hats before k. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 import TensorEngine.Proofs.Gaussian.CameronMartin
-import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical Matrix
