@@ -227,10 +227,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
-      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed. The
-      bound is uncertified on every grid graph: its proof weighs the first layer's non-laziness row, whose premise
-      ("non-lazy tensor at W_in") `_decide_desiderata` does not state and whose claim `propagation_split` is credited
-      only for its upper side. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
+      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
+      core coverage fixes certify the bound on mlp2_relu. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
       point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Cleanups: a per-kernel homogeneity flag in
       place of hard-coded relu; `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`);
       make the refusal test's docstring match its `any` assertion.
