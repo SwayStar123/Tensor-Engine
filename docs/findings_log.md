@@ -13,9 +13,7 @@ lr; on inner = outer = n mid.up's lr goes from L n^1/2 to L, mid.down's from L n
 on every moved factor. On the joint ray depth = outer (inner fixed) the two-axis rules (mid.res multiplier t^-1,
 mid.down lr t^1/2) are the ray graph's own (t^-3/2, t^3/2) up to SGD's rescaling (multiplier c, lr c^-2, mid.down zero
 at init): `tests/ray_restriction_audit.py` finds no difference on any diagonal, and the joint solve now equals the
-per-axis product on every sampled ray, so master's `per-axis product kept` (mid.down "pieces not identified", merge /
-split coupled through it) is gone; reverting this fix and the role drop (either alone restores it) brings it back.
-Executed
+per-axis product on every sampled ray (master's `per-axis product kept` at mid.down, merge and split is gone). Executed
 (`experiments/readout_stack_joint_ray.py`, 96 seeds, outer 32-512, L 2-32) the two arms' stream gradient and change
 agree within 4.4e-7 (relative). Against each arm's own derivation (band: null quantities within 0.006 of their predicted
 -1/2 and 0, plus 2 SE): the write change over the stream misses by -0.431 ± 0.014 in both (two-axis predicted 0,

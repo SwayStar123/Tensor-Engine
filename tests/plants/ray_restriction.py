@@ -1,7 +1,6 @@
 """Plants of the ray restriction audit (`tests.ray_restriction_audit`): a stack whose stream starts at a readout of the
-outer level, on the ray where outer and depth grow together; its separate rules restrict to the ray's. Fault: the engine
-before zero-init writes added coherently over depth (`solve._built_writes`) and dropped unattained roles
-(`solve._role_gaps`), either of which restores the restriction, with its per-axis product's statement dropped."""
+outer level, on the ray where outer and depth grow together. Fault: the engine before `solve._built_writes` and
+`solve._role_gaps` (each alone makes the separate rules restrict to the ray), its per-axis product's statement dropped."""
 from __future__ import annotations
 
 from fractions import Fraction

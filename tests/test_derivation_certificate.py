@@ -568,7 +568,8 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
     lawless = _unstated(e, {law}, "W_h1").rejected
-    refused = {i for i in rows if f"linear_init_forward rests on {law}, not stated for W_h1" in lawless.get(i, "")}
+    why = f"linear_init_forward rests on {law}, not stated for W_h1 (only for other ops)"
+    refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
