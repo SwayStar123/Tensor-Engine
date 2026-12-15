@@ -340,8 +340,8 @@ structure Replayed where
   terms : List (Exp × Exp)               -- the minimum of each pair (equal operands for an ordinary term)
   effects : Effects
   claims : List String
-  /-- The claims the replay's results actually read (`usedExpr`, the branch conditions, a floor or average reading):
-      a term of an unchanged operand is absent, so its claim is not. The claims a row justified by this replay rests on. -/
+  /-- The claims the replay's results read (`usedExpr`, the branch conditions, a floor or average reading): a term of
+      an unchanged operand is absent, so its claim is not. What a row justified by this replay is credited against. -/
   used : List String
   frag : Bool
   attained : Bool

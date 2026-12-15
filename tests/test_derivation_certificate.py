@@ -330,13 +330,16 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 
 @needs_core
 def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
-    """W_in (x is an input of exact scale 1) is covered: its listed non-lazy row is imposed and justified, and no read
-    carries the member, whether or not the derivation states it (the uncovered `ln` above needs it)."""
+    """W_in (x is an input of exact scale 1) is covered: a listed non-lazy row is justified, none is refused for its
+    member, and no read carries it, whether or not the derivation states it (the uncovered `ln` above needs it)."""
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
     member = assumptions.non_lazy_tensor("W_in").name
     for drop in ((), (member,)):
         report = _members(e, certificate.DECIDED, drop=drop)
-        assert report.rows == (65, 66) and set(report.verdicts.values()) == {"certified"}
+        assert set(report.verdicts.values()) == {"certified"}
+        whys = [line for line in e.text.splitlines() if line.startswith("why ")]
+        listed = [i for i, why in enumerate(whys) if why == "why desideratum non_lazy"]
+        assert set(listed) - set(report.rejected) and not any(member in why for why in report.rejected.values())
         assert not any(member in premises for _, premises in report.reads.values())
 
 

@@ -78,8 +78,9 @@ reports the member premises a solve uses with every certified step (`named_repor
   A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
   updates (`uncovered`, `Generated/Readings.lean`). At other ops, met rows are imposed; a miss or a row not
   rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
-  need coverage and a single alternative, no member premise (a covered op's rows are imposed without one), and rest on
-  the claims their replays used (`Replayed.used`), not the call's whole rule body. An empty set of alternatives
+  need coverage and a single alternative, no member premise (a covered op's rows are imposed without one), and are credited
+  against the claims their replays read (`Replayed.used`, `usedExpr`), not the call's whole rule body; that this list
+  holds every claim a row rests on is stated, not mechanised. An empty set of alternatives
   is allowed only with no change terms and no failure on this solve (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
   reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
