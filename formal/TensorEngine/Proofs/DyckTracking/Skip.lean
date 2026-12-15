@@ -67,7 +67,8 @@ lemma dead_hats (y : Sample U K R k) (hg : ∀ j : Fin (Width y.i.val), j.val < 
     unfold emp
     rw [winAvg_congr _ (h := fun _ => 0) fun i hi => by simp [tag, hg i hi]]
     simp [winAvg]
-  exact ⟨by rw [scaleHat, he, sqrt_zero], by rw [slopeHat, hc, mul_zero, zero_div]⟩
+  have hθ : thetaHat y = 0 := Subsingleton.elim _ _
+  exact ⟨by rw [scaleHat, hθ]; exact he ▸ sqrt_zero, by rw [slopeHat, hθ]; erw [hc]; rw [mul_zero, zero_div]⟩
 
 /-- A step whose input gate vanishes on the rows appends the zero coordinate on its output class. -/
 lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R (k+1))

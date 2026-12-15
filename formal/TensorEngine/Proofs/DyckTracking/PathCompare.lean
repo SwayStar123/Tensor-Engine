@@ -128,7 +128,7 @@ section Instance
 
 open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward
 
-variable {C : Type} {M : ℕ} (U : Usage C M 0)
+variable {C : Type} {M L : ℕ} (U : Usage C M L)
 
 /-- The transition weights of P484 (10): the refocusing weight plus the floor of the output class. -/
 def floorSpan (fl : C → ℝ) (n : PosProfile C) : ℕ → ℕ → ℝ :=

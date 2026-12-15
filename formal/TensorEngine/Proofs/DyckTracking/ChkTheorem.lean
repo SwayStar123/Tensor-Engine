@@ -18,7 +18,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : 
 `ν^s₁`. -/
 theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (hρ : size U K i.val ≤ E.ρ i.val) (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {s₁ mL : ℕ} (hs : 1 ≤ s₁)
     (hν : 1 ≤ (least i : ℝ)) (hP : polyBound E ch.bounds V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
     (hmL : 0 < mL) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) (hm2 : (least i : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * mL)
@@ -210,7 +210,7 @@ and the energy cap holds, outside an event of probability at most `K_s / ν^s`. 
 theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
     (hρ : ∀ n, size U K n ≤ E.ρ n) (σ : Fin (K + 1) → FitData.PkgBounds) :
     ∃ (c₀ : ℕ) (C₀ : ℝ) (V : ℕ → ℝ) (d : ℕ → ℕ), 0 < c₀ ∧ 1 ≤ C₀ ∧ (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
-      (∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) ∧
+      (∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖) ^ d j) ∧
       ∀ s : ℕ, ∃ Ks : ℝ, ∀ ch : Chains E K R, ch.bounds = σ → ∀ i : Region U K R, 2 ≤ (least i : ℝ) → E.ρ i.val ^ c₀ ≤
         √(least i : ℝ) / C₀ →
         ∃ (thr ε' : ℕ → Fin 5 → ℕ → ℝ) (Ens : ℕ → Finset (ℕ × ℝ)),

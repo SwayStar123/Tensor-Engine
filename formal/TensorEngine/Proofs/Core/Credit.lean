@@ -1,7 +1,8 @@
 /- Soundness of the credit decision (`Core/Credit.lean`): in the strict check, every claim a row of a certified
    coefficient's LP reads is credited by the table for the row's side, each of its own conditions a premise of the row stated for
    the row's ops and undecided. Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
-   (`checkRow`'s `read.1`) holding every claim its check relies on; a row reading no claim is vacuously credited. -/
+   (`checkRow`'s `read.1`) holding every claim its check relies on (for a replay, its `used`: the claims
+   `usedExpr` counts, a superset of those the engine logs; that it holds every claim a row rests on is not mechanised); a row reading no claim is vacuously credited. -/
 import TensorEngine.Proofs.Core.Cert
 
 namespace TensorEngine.Core.Cert
@@ -13,12 +14,12 @@ open TensorEngine.Generated
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
   ∃ read, checkRow c rs r w = .ok read ∧ ∀ name ∈ read.1, readingsAt.any (·.1 == name) = false →
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
-      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ conditionStated c (rowOps c w) cond = true
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true
 
 theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
     {name : String} (hn : name ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
-      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ conditionStated c (rowOps c w) cond = true := by
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true := by
   have hf := List.findSome?_eq_none_iff.mp hu name hn
   have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
   simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf

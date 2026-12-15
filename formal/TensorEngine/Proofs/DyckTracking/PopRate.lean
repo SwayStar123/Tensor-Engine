@@ -60,7 +60,7 @@ variable {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fi
 lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j)
     (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
     {g : ∀ j, Row j → ℝ}
     (hT : ∀ j < K, Test U E.cls ((lastPkg ch).gcoef (Fin.last 4) (E.ρ i.val))
       ((lastPkg ch).r (Fin.last 4) (j + 1)) (g (j + 1))) :
@@ -98,7 +98,7 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
 and the kernel errors: `ε` plus `ε ν^(1/16)` times the sum of the step coefficients. -/
 theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
     (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
     {g : ∀ j, Row j → ℝ} (hdown : ∀ j < K, g j = Qn U i.val j (g (j + 1)))
     (hgG : ∀ j ≤ K, (lastPkg ch).G (Fin.last 4) i.val j = fun u => constJ (g j u)) (e : StageSeed i K)
     (hc : Chk ch thr (EnergyOk Ens) (⟨i, e⟩ : Sample U K R K)) :

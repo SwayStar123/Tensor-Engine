@@ -21,6 +21,11 @@ abbrev pivot (n : PosProfile C) (k : ℕ) := U.skeleton.pivot (moving U n) k
 abbrev stein (n : PosProfile C) (k t : ℕ) := U.skeleton.stein (moving U n) k t
 abbrev gate (k : ℕ) (u : Row k) (θ : Row L) := U.skeleton.gate k u θ
 
+/-- A gate reads only the scalars executed by its own step. -/
+lemma gate_visible (k : ℕ) (u : Row k) {θ θ' : Row L} (h : ∀ ℓ, U.skeleton.time ℓ ≤ k → θ ℓ = θ' ℓ) :
+    gate U k u θ = gate U k u θ' :=
+  congrArg (fun t => U.skeleton.φ k (_, t)) (funext fun j => h j.val j.property)
+
 /-- The gate of a program without scalars. -/
 abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 
@@ -51,6 +56,11 @@ lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thet
   · have e : thetaStar U n t j = 0 := windowPopulation_future_zero (moving U n) j (lt_of_not_ge hj)
     rw [e, norm_zero]
     exact norm_nonneg _
+
+/-- A gate at a later population scalar vector is the gate at its own step's scalars. -/
+lemma gate_thetaStar (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) (u : Row t) :
+    gate U t u (thetaStar U n k) = gate U t u (thetaStar U n t) :=
+  gate_visible U t u fun j hj => windowPopulation_slot_preserved (moving U n) htk j hj
 
 def meanAt (n : PosProfile C) (k : ℕ) :=
   meanStar U.skeleton.mat U.skeleton.tr 1 (U.skeleton.freeze (moving U n)) (U.edgeRatio · n) (lawAt U n k)
@@ -90,6 +100,11 @@ lemma gate_ae_zero_of (hs : simplePrefix U K) (hb : U.skeleton.jointBorel K) {n 
   have hi := population_resStar_integrable hb hg hk
   filter_upwards [resStar_ae_zero hi hz] with u hu
   exact (hs.residual n hk u).symm.trans hu
+
+omit [Fintype C] [Nonempty C] in
+lemma Admissible.pivot_nonneg (h : Admissible U K) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
+  rw [h.simple.pivot_eq n hk]
+  exact integral_nonneg fun _ => sq_nonneg _
 
 /-- Without scalars, moment-free regularity and reads give reusability. -/
 lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K)

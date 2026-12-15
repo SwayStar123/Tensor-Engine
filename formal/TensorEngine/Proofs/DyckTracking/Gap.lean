@@ -15,7 +15,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p q : ℕ}
 
 /-- At a dead step the fitted scale and shift vanish, so the fitted law and the common law agree. -/
 lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ}
-    (hr : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) f))
+    (hr : Reads U (U.skeleton.outputClass k) (smoothed U t (thetaHat y) (slopeHat y t) (scaleHat y) f))
     (h0 : scaleHat y = 0) (h1 : slopeHat y t = 0) : predict y t f = common y t f := by
   rw [predict, common, empirical_focus _ _ hr]
   congr 1
@@ -39,7 +39,7 @@ theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sam
     (hdf : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
     (hς : 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) ≤ 1 / 2)
     {g : Row (k+1) → ℝ} {A : ℝ} (hA : 0 ≤ A) (hg : Test U (U.skeleton.outputClass k) A q g) {d : ℕ} {V : ℝ}
-    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
     (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
     |predict y t g - common y t g| ≤
       gapCoef A q V (B * ρ ^ c) ρ * D / √(width y.i (U.skeleton.outputClass k)) := by
@@ -57,8 +57,8 @@ theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sam
     · unfold gapCoef
       ring
   · have hs := hdg hP.symm
-    have hf : Reads U (U.skeleton.outputClass k) (smoothed U t (slopeHat y t) (scaleHat y) g) :=
-      hg.reads.kernel (fun u v huv => congrArg (slopeHat y t * ·) (ht.read u v huv)) _
+    have hf : Reads U (U.skeleton.outputClass k) (smoothed U t (thetaHat y) (slopeHat y t) (scaleHat y) g) :=
+      hg.reads.kernel (fun u v huv => congrArg (slopeHat y t * ·) (ht.read _ u v huv)) _
     rw [predict_eq_common_dead hf hs.1 hs.2, sub_self, abs_zero]
     exact hRHS
 
@@ -70,7 +70,7 @@ theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : S
     (hς : 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) ≤ 1 / 2)
     {G : Row (k+1) → Jet p} {A : ℝ} (hG : PFam A q G) {z : Param p} (hz : inside z)
     (hrd : Reads U (U.skeleton.outputClass k) fun u => G u (base p) z) {d : ℕ} {V : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
+    (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖)^d) {D : ℝ}
     (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
     |predict y t (fun u => G u (base p) z) - common y t (fun u => G u (base p) z)| ≤
       gapCoef A q V (B * ρ ^ c) ρ * D / √(width y.i (U.skeleton.outputClass k)) :=
@@ -83,7 +83,7 @@ variable {E : FitData U p} {ch : Chains E K R}
 of every chain reading the class of a step is at most the bound of `gap_of_record` at `Dg`. -/
 theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 < E.B j)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 < E.B j)
     (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}
     (hε : ∀ j < K, E.coef i.val j * ε ≤ 1 / (2 * E.ρ i.val))
     (hς : ∀ j < K, 2 * E.ρ i.val * √(E.coef i.val j) / √(width i (U.skeleton.outputClass j)) ≤ 1 / 2)

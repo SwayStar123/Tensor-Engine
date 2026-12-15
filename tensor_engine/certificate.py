@@ -246,8 +246,8 @@ class Report:
     give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
-    init forward rows, or whose ops' init backward calls, the core reads through the master theorem
-    (`Core/NetsorLimit.lean`), and why none is, when none is."""
+    init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
+    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), and why none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
