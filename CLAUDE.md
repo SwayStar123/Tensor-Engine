@@ -145,9 +145,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
   decides how many heavy jobs run at once on it.
 - **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
-  One box per lead, never a fleet; stop it the moment it idles. **A change's verification fits 15 min on one box;
-  the full suite (once per train and at the release) fits 1 h** (~$0.20); never sharded across boxes. Cost comes from
-  idle boxes, not runs: never cut coverage to save minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
+  One box per lead, never a fleet; stop it the moment it idles. **The full suite (once per train and at the release)
+  fits 1 h** (~$0.20); never sharded across boxes. Cost comes from idle boxes, not runs: never cut coverage to save
+  minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
   box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
   session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past 2 h and disabled
   auto-stop. Never route around it (scripts calling the CLI included).
@@ -177,9 +177,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
   projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
-  A change is verified by the full suite on a merge train: `python tools/land.py <branches...>` lands a batch after
-  one full run of the combined tree, baseline-relative (it passes when every failing node also fails on master, and
-  reports master's own), and bisects a failure to its branch.
+  A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
+  touched while developing): `python tools/land.py <branches...>` lands a batch after one full run of the combined tree,
+  baseline-relative (it passes when every failing node also fails on master, and reports master's own), and blames a
+  reproduced failure on its branch by a prefix scan. The release still runs the full suite.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

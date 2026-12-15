@@ -1,4 +1,4 @@
-"""tools/land.py lands a train of branches after one full run, bisects a red one, and pushes only while master is unmoved."""
+"""tools/land.py lands a train after one full run, blames only a reproduced failure, pushes only if master holds."""
 import os
 import subprocess
 import sys
@@ -19,6 +19,26 @@ def test_mover():
         for cmd in (["commit", "--allow-empty", "-m", "other lead"], ["push", "origin", "HEAD:master"]):
             subprocess.run(["git", *cmd], cwd=mover, check=True, capture_output=True)
 """
+FLAKY = """\
+import os, pathlib
+
+
+def test_flaky():
+    marker = pathlib.Path(os.environ["LAND_MARKER"] + ".flaky")
+    seen = marker.exists()
+    marker.write_text("")
+    assert seen
+"""
+COMBINED = """\
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def test_together():
+    assert not (ROOT / "a.txt").exists() or not (ROOT / "b.txt").exists()
+"""
+EXIT_ONE = "def pytest_sessionfinish(session):\n    session.exitstatus = 1\n"
 PASSING = "def test_fake():\n    assert True\n"
 FAILING = "def test_fake():\n    assert False\n"
 
@@ -77,7 +97,8 @@ def test_green_train_lands_one_squash_commit_per_branch_in_order(project, tmp_pa
     assert master_log(bare) == ["work", "one", "work"]
     assert git(bare, "diff", "--name-only", "master~2", "master~1").split() == ["a.txt", "a2.txt"]
     assert git(bare, "diff", "--name-only", "master~1", "master").split() == ["b.txt"]
-    assert "Co-Authored-By: Someone" in git(bare, "log", "-1", "--format=%B", "master")
+    tip = git(bare, "log", "-1", "--format=%B", "master")
+    assert "Co-Authored-By: Someone" in tip and "- work" not in tip
 
 
 def test_a_conflicting_branch_is_rejected_and_the_rest_land(project, tmp_path):
@@ -95,7 +116,7 @@ def test_a_conflicting_branch_is_rejected_and_the_rest_land(project, tmp_path):
     assert git(clone, "worktree", "list").count("\n") == 0
 
 
-def test_a_red_branch_is_bisected_dropped_and_the_pushed_tree_is_the_rerun_that_passed(project, tmp_path):
+def test_a_red_branch_is_scanned_dropped_and_the_pushed_tree_is_the_rerun_that_passed(project, tmp_path):
     bare, clone = project
     branch(clone, "first", {"a.txt": "a"})
     branch(clone, "red", {"tests/test_red.py": FAILING})
@@ -103,8 +124,9 @@ def test_a_red_branch_is_bisected_dropped_and_the_pushed_tree_is_the_rerun_that_
     done = land(clone, tmp_path, "first", "red", "last")
     assert done.returncode != 0
     assert "not landed: red: red; failing here and not on master: tests/test_red.py::test_fake" in done.stdout
-    assert "bisect: 0 file(s) on the first 1 squash(es), up to first" in done.stdout
-    assert "bisect: 1 file(s) on the first 2 squash(es), up to red" in done.stdout
+    assert "scan: the fault on the first 1 squash(es), up to first" in done.stdout
+    assert "scan: the fault on the first 2 squash(es), up to red" in done.stdout
+    assert "first fails on the first 2 squash(es); log " in done.stdout and "a1-r1-prefix2.log" in done.stdout
     assert master_log(bare) == ["work", "work", "work"]
     assert git(bare, "diff", "--name-only", "master~2", "master").split() == ["a.txt", "b.txt"]
     assert git(bare, "ls-tree", "--name-only", "master", "tests/").split() == ["tests/test_fake.py",
@@ -126,6 +148,7 @@ def test_a_node_failing_on_master_does_not_block_and_its_result_is_reused(projec
     done = land(clone, tmp_path, "feature")
     assert done.returncode == 0, done.stdout + done.stderr
     assert git(bare, "show", "master:a.txt") == "a"
+    assert git(clone, "worktree", "list").count("\n") == 0
 
 
 def test_a_failure_master_does_not_share_blocks_beside_excepted_ones(project, tmp_path):
@@ -141,15 +164,93 @@ def test_a_failure_master_does_not_share_blocks_beside_excepted_ones(project, tm
     assert git(bare, "rev-parse", "master") == before
 
 
-def test_a_run_crashed_workers_left_unfinished_stops_the_landing(project, tmp_path):
+def test_a_branch_whose_run_crashes_is_found_on_the_prefixes_and_dropped(project, tmp_path):
     bare, clone = project
     crashes = "".join(f"def test_crash{n}():\n    import os\n    os._exit(1)\n\n" for n in range(6))
+    branch(clone, "first", {"a.txt": "a"})
+    branch(clone, "crash", {"tests/test_crash.py": crashes})
+    branch(clone, "last", {"b.txt": "b"})
+    done = land(clone, tmp_path, "first", "crash", "last")
+    assert done.returncode != 0
+    assert "not landed: crash: run did not finish" in done.stdout and "a1-r1-prefix2.log" in done.stdout
+    assert git(bare, "diff", "--name-only", "master~2", "master").split() == ["a.txt", "b.txt"]
+
+
+def test_a_run_exiting_1_without_a_failed_node_is_not_green(project, tmp_path):
+    bare, clone = project
     before = git(bare, "rev-parse", "master")
-    branch(clone, "feature", {"tests/test_crash.py": crashes})
+    branch(clone, "feature", {"tests/conftest.py": EXIT_ONE})
     done = land(clone, tmp_path, "feature")
     assert done.returncode != 0
-    assert "did not finish" in done.stderr and "nodes unreported" in done.stderr
+    assert "not landed: feature: run did not finish (exit 1 without a failed node)" in done.stdout
     assert git(bare, "rev-parse", "master") == before
+
+
+def test_a_branch_that_breaks_the_core_build_is_found_on_the_prefixes_and_dropped(project, tmp_path):
+    bare, clone = project
+    branch(clone, "first", {"a.txt": "a"})
+    branch(clone, "broken", {"tools/build_core.py": "raise SystemExit(1)\n"})
+    branch(clone, "last", {"b.txt": "b"})
+    done = land(clone, tmp_path, "first", "broken", "last")
+    assert done.returncode != 0
+    assert "not landed: broken: core build failed on the combined tree" in done.stdout
+    assert "first fails on the first 2 squash(es)" in done.stdout
+    assert git(bare, "diff", "--name-only", "master~2", "master").split() == ["a.txt", "b.txt"]
+
+
+def test_several_red_branches_are_each_dropped_in_one_run(project, tmp_path):
+    bare, clone = project
+    branch(clone, "red1", {"tests/test_red1.py": FAILING})
+    branch(clone, "good", {"a.txt": "a"})
+    branch(clone, "red2", {"tests/test_red2.py": FAILING})
+    done = land(clone, tmp_path, "red1", "good", "red2")
+    assert done.returncode != 0
+    assert "not landed: red1: red; failing here" in done.stdout and "not landed: red2: red; failing here" in done.stdout
+    assert "a1-r1-prefix1.log" in done.stdout and "fails with red2 alone on master; log " in done.stdout
+    assert master_log(bare) == ["work", "work"] and git(bare, "show", "master:a.txt") == "a"
+    assert git(bare, "ls-tree", "--name-only", "master", "tests/").split() == ["tests/test_fake.py",
+                                                                              "tests/test_mover.py"]
+
+
+def test_a_failure_that_does_not_recur_on_the_full_train_blames_no_one(project, tmp_path):
+    bare, clone = project
+    before = git(bare, "rev-parse", "master")
+    branch(clone, "flaky", {"tests/test_flaky.py": FLAKY})
+    done = land(clone, tmp_path, "flaky")
+    assert done.returncode != 0
+    assert "not reproduced (flaky or order-dependent), no branch dropped" in done.stdout
+    assert "not landed" not in done.stdout
+    assert git(bare, "rev-parse", "master") == before
+
+
+def test_a_failure_only_the_combination_shows_blames_no_one(project, tmp_path):
+    bare, clone = project
+    before = git(bare, "rev-parse", "master")
+    branch(clone, "left", {"a.txt": "a"})
+    branch(clone, "right", {"b.txt": "b", "tests/test_together.py": COMBINED})
+    done = land(clone, tmp_path, "left", "right")
+    assert done.returncode != 0
+    assert "not with right alone on master: a combination of left, right, no branch dropped" in done.stdout
+    assert "not landed" not in done.stdout
+    assert git(bare, "rev-parse", "master") == before
+
+
+def test_a_local_branch_differing_from_origin_is_refused(project, tmp_path):
+    bare, clone = project
+    before = git(bare, "rev-parse", "master")
+    branch(clone, "feature", {"a.txt": "a"})
+    write(clone, {"b.txt": "b"})
+    done = land(clone, tmp_path, "feature")
+    assert done.returncode != 0
+    assert "local feature" in done.stderr and "is 1 ahead, 0 behind origin/feature" in done.stderr
+    assert git(bare, "rev-parse", "master") == before
+
+
+def test_a_branch_listed_twice_is_an_error(project, tmp_path):
+    _, clone = project
+    done = land(clone, tmp_path, "feature", "feature")
+    assert done.returncode != 0
+    assert "listed twice" in done.stderr
 
 
 def test_master_moving_during_the_run_retries_on_the_new_master(project, tmp_path):
