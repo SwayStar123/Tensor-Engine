@@ -88,16 +88,16 @@ variable (h : Reusable U K)
 include h
 
 /-- The positive-pivot opposite uses of an earlier step are retained. -/
-lemma Reusable.mem_block (ht : U.Opp t k) (hp : 0 < pivot U n t) : t ∈ J :=
+private lemma Reusable.mem_block (ht : U.Opp t k) (hp : 0 < pivot U n t) : t ∈ J :=
   (mem_keep_iff_positive h.borel (h.growth n) hk).mpr ⟨ht.1,ht.2,hp⟩
 
-lemma Reusable.stein_zero (hz : pivot U n t ≤ 0) : stein U n k t = 0 := by
+private lemma Reusable.stein_zero (hz : pivot U n t ≤ 0) : stein U n k t = 0 := by
   unfold stein VarDim.Program.stein dStar
   apply solveMat_of_not_mem
   exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel (h.growth n) hk).mp hi).2.2
 
 /-- The Gram solve defining the Stein vector on the retained opposite block. -/
-lemma Reusable.stein_normal (ht : t ∈ J) :
+private lemma Reusable.stein_normal (ht : t ∈ J) :
     ∑ j ∈ J, popGram (a).σ ((P).freeze a) (lawAt U n k) t j * stein U n k j =
       (a).γ k * ∫ u, eg u t * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k :=
   sum_mul_solveMat (isUnit_det_gramMat_retained (population_inp_memLp h.borel (h.growth n) hk) subset_rfl)
@@ -105,7 +105,7 @@ lemma Reusable.stein_normal (ht : t ∈ J) :
 
 omit h hk [Fintype C] [Nonempty C] in
 /-- The conditional mean: regression on the retained same-class hats plus the Stein sum over the opposite block. -/
-lemma meanAt_eq (u : Row k) :
+private lemma meanAt_eq (u : Row k) :
     meanAt U n k u = ∑ j ∈ (P).keep a k (cls (P).mat (P).tr k),
         cStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) j * eg u j +
       ∑ j ∈ J, stein U n k j * inp (a).σ ((P).freeze a) k j u := rfl

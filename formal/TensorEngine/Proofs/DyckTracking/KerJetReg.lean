@@ -1,6 +1,7 @@
 /- The kernel jet is measurable and absolutely continuous along every axis: differentiation under the integral. -/
 import TensorEngine.Proofs.DyckTracking.HermiteShift
 import TensorEngine.Proofs.DyckTracking.KerJet
+import TensorEngine.Proofs.Gaussian.PolyGauss
 
 open MeasureTheory Set Filter Real
 

@@ -1693,6 +1693,7 @@ formal/TensorEngine/Proofs/DyckTracking/AcCalc.lean
 formal/TensorEngine/Proofs/DyckTracking/Active.lean
 formal/TensorEngine/Proofs/DyckTracking/Affine.lean
 formal/TensorEngine/Proofs/DyckTracking/Avoid.lean
+formal/TensorEngine/Proofs/DyckTracking/BackwardChain.lean
 formal/TensorEngine/Proofs/DyckTracking/Bounds.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainLaw.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainReads.lean
@@ -1817,6 +1818,7 @@ formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Witness.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
 formal/TensorEngine/Proofs/Gaussian/CameronMartin.lean
 formal/TensorEngine/Proofs/Gaussian/Defs.lean
+formal/TensorEngine/Proofs/Gaussian/PolyGauss.lean
 formal/TensorEngine/Proofs/Gaussian/ShiftLemma.lean
 formal/TensorEngine/Proofs/Gelu/Cdf.lean
 formal/TensorEngine/Proofs/Gelu/CdfSeries.lean

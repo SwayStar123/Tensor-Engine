@@ -5,7 +5,7 @@ import TensorEngine.Proofs.DyckTracking.Regression
 import TensorEngine.Proofs.Gaussian.CameronMartin
 
 open MeasureTheory ProbabilityTheory Finset Real
-open scoped Classical Matrix
+open scoped Matrix
 
 noncomputable section
 
@@ -56,15 +56,14 @@ def yangLink (k : ℕ) (t : Fin k) : ℝ :=
   if cls U.skeleton.mat U.skeleton.tr t = oppClass U.skeleton.mat U.skeleton.tr k then (moving U n).γ k * yang U n k t
   else 0
 
+/-- The shift Ż_k z = Σ_t γ_k κ_{k,t} x_t(z) of the new row slot over the earlier opposite uses. -/
+def yangShift (k : ℕ) (z : Fin k → ℝ) : ℝ := ∑ t : Fin k, yangLink U n k t * inpAt U n k t z
+
 /-- The triangular map Ψ from hats to rows. -/
 def rowOf : (k : ℕ) → (Fin k → ℝ) → Fin k → ℝ
   | 0 => fun _ => Fin.elim0
   | k + 1 => fun z => Fin.snoc (α := fun _ => ℝ) (rowOf k (Fin.init z))
-      (z (Fin.last k) + ∑ t : Fin k, yangLink U n k t * inpAt U n k t (rowOf k (Fin.init z)))
-
-/-- The inverse of Ψ: Ẑ(z) = z − Ż(z). -/
-def hatOf (k : ℕ) (z : Fin k → ℝ) (j : Fin k) : ℝ :=
-  z j - ∑ t : Fin j, yangLink U n j t * inpAt U n k t z
+      (z (Fin.last k) + yangShift U n k (rowOf k (Fin.init z)))
 
 /-! ### Gates clipped at K -/
 
@@ -176,7 +175,9 @@ private lemma cholAt_diag_eq (hk : k < K) : cholAt U n (k + 1) k k = √(pivot U
       (popGram (moving U n).σ (frz U n) (lawAt U n k)) k k ^ 2 :=
     qStar_eq_cholRec_sq (population_inp_memLp h.borel (h.growth n) hk)
   rw [cholAt_eq_stage h (Nat.succ_le_of_lt hk) hk (Nat.le_succ k) k, hpiv,
-    Real.sqrt_sq (by rw [cholRec_diag]; exact Real.sqrt_nonneg _)]
+    Real.sqrt_sq (by
+      rw [cholRec_diag]
+      exact Real.sqrt_nonneg _)]
 
 private lemma measurable_xAt (hk : k ≤ K) {t : ℕ} (ht : t < K) : Measurable (xAt U n k t) := by
   rw [← xRow_clip hk ht]
@@ -225,41 +226,6 @@ lemma hatCov_eq_zero {i j : Fin k}
     rw [h0, mul_zero]
   · have h0 : cholAt U n k i s = 0 := cholAt_of_ne hs
     rw [h0, zero_mul]
-
-/-- The dual coordinate Y_t reads only the hats of t's class. -/
-theorem dual_block (hdet : IsUnit (hatMat U n k).det) (t : Fin k) {z z' : Fin k → ℝ}
-    (hz : ∀ j : Fin k, cls U.skeleton.mat U.skeleton.tr j = cls U.skeleton.mat U.skeleton.tr t → z j = z' j) :
-    dualAt U n k t z = dualAt U n k t z' := by
-  set S := hatMat U n k * (hatMat U n k)ᵀ with hSdef
-  have hS : IsUnit S.det := by
-    rw [hSdef, Matrix.det_mul, Matrix.det_transpose]
-    exact hdet.mul hdet
-  set v := S⁻¹ *ᵥ (z - z') with hv
-  have hSv : S *ᵥ v = z - z' := by
-    rw [hv, Matrix.mulVec_mulVec, Matrix.mul_nonsing_inv _ hS, Matrix.one_mulVec]
-  set w : Fin k → ℝ := fun j => if cls U.skeleton.mat U.skeleton.tr j = cls U.skeleton.mat U.skeleton.tr t then v j else 0
-    with hw
-  have hSw : S *ᵥ w = 0 := by
-    funext i
-    by_cases hi : cls U.skeleton.mat U.skeleton.tr i = cls U.skeleton.mat U.skeleton.tr t
-    · have e : (S *ᵥ w) i = (S *ᵥ v) i := by
-        simp only [Matrix.mulVec, dotProduct]
-        refine sum_congr rfl fun j _ => ?_
-        by_cases hj : cls U.skeleton.mat U.skeleton.tr j = cls U.skeleton.mat U.skeleton.tr t
-        · simp only [hw, hj, if_true]
-        · rw [show S i j = 0 from hatCov_eq_zero (fun e => hj (e.symm.trans hi)), zero_mul, zero_mul]
-      rw [e, hSv]
-      simp only [Pi.sub_apply, hz i hi, sub_self, Pi.zero_apply]
-    · simp only [Matrix.mulVec, dotProduct, Pi.zero_apply]
-      refine sum_eq_zero fun j _ => ?_
-      by_cases hj : cls U.skeleton.mat U.skeleton.tr j = cls U.skeleton.mat U.skeleton.tr t
-      · rw [show S i j = 0 from hatCov_eq_zero (fun e => hi (e.trans hj)), zero_mul]
-      · simp only [hw, hj, if_false, mul_zero]
-  have h0 : w = 0 := Matrix.eq_zero_of_mulVec_eq_zero hS.ne_zero hSw
-  have h1 : v t = 0 := by simpa only [hw, if_true, Pi.zero_apply] using congrFun h0 t
-  change (S⁻¹ *ᵥ z) t = (S⁻¹ *ᵥ z') t
-  rw [← sub_eq_zero, ← Pi.sub_apply, ← Matrix.mulVec_sub]
-  exact h1
 
 /-! ### Covariance of the hats and the Yang coefficients -/
 
@@ -341,7 +307,7 @@ private lemma sum_oppIdx {k : ℕ} (b : oppIdx U.skeleton.mat U.skeleton.tr k �
   exact sum_congr rfl fun t _ => by rw [h1 t]
 
 /-- A vector supported on the class o with (S b) = θ β on o is θ S⁻¹ β there, for S invertible and class-block diagonal. -/
-private lemma coeff_unique {ι κ : Type*} [Fintype ι] [DecidableEq ι] (c : ι → κ) (o : κ) (S : Matrix ι ι ℝ)
+private lemma coeff_unique {ι κ : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq κ] (c : ι → κ) (o : κ) (S : Matrix ι ι ℝ)
     (hS : IsUnit S.det) (hz : ∀ i j, c i ≠ c j → S i j = 0) (β b : ι → ℝ) (θ : ℝ)
     (hb : ∀ i, c i = o → (S *ᵥ b) i = θ * β i) (i : ι) (hi : c i = o) :
     b i = θ * (S⁻¹ *ᵥ β) i := by
@@ -412,7 +378,6 @@ private lemma integral_hat_xAt (hkm : k ≤ m) (hmK : m ≤ K) (hk : k < K) {j :
   refine integral_restr_meas hkm (Measurable.mul ?_ (measurable_xAt h hk.le (ht.trans_lt hk)))
   exact Finset.measurable_sum _ fun s _ => (measurable_pi_apply s).const_mul _
 
-
 /-- One row decomposes as Ż_k = Σ_t b_t x_t over the earlier opposite uses, with the normal equations in the hats. -/
 private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
     ∃ b : oppIdx U.skeleton.mat U.skeleton.tr k → ℝ,
@@ -423,11 +388,7 @@ private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
   have hφm := measurable_clippedFrozen (p := moving U n) h.borel
   have hT := testClass (n := n) h
   have hkK : k < K := hkm.trans_le hmK
-  obtain ⟨b, hb⟩ : ∃ b : oppIdx U.skeleton.mat U.skeleton.tr k → ℝ, ∀ ξ : Fin m → ℝ,
-      zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m ξ ⟨k, hkm⟩ =
-        zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m k ξ +
-          ∑ t, b t * xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t.1 ξ :=
-    zRow_eq_zHat_add hφm hT ⟨k, hkm⟩
+  obtain ⟨b, hb, hnorm⟩ := zRow_eq_zHat_add_normal hφm hT (fun _ _ => gamma_cls (n := n)) ⟨k, hkm⟩
   have hx (t : oppIdx U.skeleton.mat U.skeleton.tr k) := xRow_clip (U := U) (n := n) hmK (t.1.isLt.trans hkK)
   refine ⟨b, fun ξ => ?_, fun t' => ?_⟩
   · calc rowAt U n m ξ ⟨k, hkm⟩ = zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m ξ
@@ -436,31 +397,13 @@ private lemma row_normal (hmK : m ≤ K) {k : ℕ} (hkm : k < m) :
       _ = _ := by
         rw [zHat_clip hmK hkm]
         exact congrArg _ (sum_congr rfl fun t _ => by rw [hx t])
-  · have hd : dotL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ hφm hT m k =
-        ∑ t : oppIdx U.skeleton.mat U.skeleton.tr k, b t • xL U.skeleton.mat U.skeleton.tr (moving U n).σ
-          (moving U n).γ hφm hT m t.1 := by
-      apply Subtype.ext
-      funext ξ
-      simp only [Submodule.coe_sum, Submodule.coe_smul, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, coe_xL]
-      have hcd : (dotL U.skeleton.mat U.skeleton.tr (moving U n).σ (moving U n).γ hφm hT m k :
-          (Fin m → ℝ) → ℝ) ξ = zRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m ξ
-            ⟨k, hkm⟩ - zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m k ξ :=
-        coe_dotL hφm hT ⟨k, hkm⟩ ξ
-      rw [hcd, hb ξ]
-      ring
-    have hadj := adjoint hφm hT (fun _ _ => gamma_cls (n := n)) k hkm t'.1 (t'.1.isLt.trans hkm) t'.2
-    rw [hd] at hadj
-    simp only [map_sum, map_smul, smul_eq_mul] at hadj
-    have hadj' : ∑ t, b t * ∫ ξ, xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t'.1 ξ *
-          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t.1 ξ ∂stdPi m =
-        (moving U n).γ k * ∫ ξ, zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t'.1 ξ *
-          xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m k ξ ∂stdPi m := hadj
+  · have h := hnorm t'
     have hx' : ∀ (t : oppIdx U.skeleton.mat U.skeleton.tr k) (ξ : Fin m → ℝ),
         xRow U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ m t.1 ξ = xAt U n m t.1 ξ :=
       fun t ξ => congrFun (hx t) ξ
-    simp only [hx'] at hadj'
-    rw [zHat_clip hmK (t'.1.isLt.trans hkm), xRow_clip hmK hkK] at hadj'
-    exact hadj'
+    simp only [hx'] at h
+    rw [zHat_clip hmK (t'.1.isLt.trans hkm), xRow_clip hmK hkK] at h
+    exact h
 
 private lemma row_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin m → ℝ) :
     rowAt U n m ξ ⟨k, hkm⟩ = hatAt U n m k ξ + ∑ t : Fin k, yangLink U n k t * xAt U n m t ξ := by
@@ -522,16 +465,9 @@ private lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) 
     rw [hinit, ← ih']
     calc rowAt U n (k + 1) ξ = Fin.snoc (α := fun _ => ℝ) (rowAt U n k (Fin.init ξ))
           (rowAt U n (k + 1) ξ (Fin.last k)) := hs.symm
-      _ = _ := by rw [hlast]
-
-/-- **Yang form**: the row is the triangular image of the hats, and the hats are the row minus its Yang term. -/
-theorem yang_form {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin k → ℝ) :
-    rowAt U n k ξ = rowOf U n k (hatMat U n k *ᵥ ξ) ∧ hatMat U n k *ᵥ ξ = hatOf U n k (rowAt U n k ξ) := by
-  refine ⟨row_eq h hk hp ξ, funext fun j => ?_⟩
-  have hs : rowAt U n k ξ j = hatAt U n k j ξ + ∑ t : Fin j, yangLink U n j t * xAt U n k t ξ :=
-    row_step h hk j.isLt (fun i hi => hp i (hi.trans j.isLt)) ξ
-  change hatAt U n k j ξ = rowAt U n k ξ j - ∑ t : Fin j, yangLink U n j t * xAt U n k t ξ
-  linarith
+      _ = _ := by
+        rw [hlast]
+        rfl
 
 lemma measurable_rowOf : ∀ {k : ℕ}, k ≤ K → Measurable (rowOf U n k)
   | 0, _ => measurable_const
@@ -559,19 +495,36 @@ theorem lawAt_eq_hat {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) 
     _ = (stdPi k).map (rowOf U n k ∘ (hatMat U n k).mulVec) :=
         by rw [show rowAt U n k = rowOf U n k ∘ (hatMat U n k).mulVec from funext fun ξ => row_eq h hk hp ξ]
     _ = ((stdPi k).map (hatMat U n k).mulVec).map (rowOf U n k) :=
-        (Measure.map_map (measurable_rowOf h hk) (CameronMartin.measurable_mulVec _)).symm
+        (Measure.map_map (measurable_rowOf h hk) (Blocks.measurable_mulVec _)).symm
     _ = _ := rfl
+
+variable (U n) in
+/-- The coefficients of the earlier hats in the conditional mean of the hat k. -/
+def hatCoef (k : ℕ) : Fin k → ℝ := fun a =>
+  if a.val ∈ U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k) then
+    U.skeleton.coef (moving U n) k a else 0
+
+omit h in
+private lemma sum_keep_eq_dot (k : ℕ) (v : Fin k → ℝ) :
+    ∑ t ∈ U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k),
+      U.skeleton.coef (moving U n) k t * eg v t = hatCoef U n k ⬝ᵥ v := by
+  have hsub : U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k) ⊆ range k :=
+    fun t ht => mem_range.2 (mem_retained_iff.1 ht).1
+  rw [← inter_eq_right.2 hsub, ← sum_ite_mem, dotProduct]
+  simp_rw [hatCoef, ite_mul, zero_mul]
+  rw [← Fin.sum_univ_eq_sum_range (fun t => if t ∈ U.skeleton.keep (moving U n) k
+    (cls U.skeleton.mat U.skeleton.tr k) then U.skeleton.coef (moving U n) k t * eg v t else 0) k]
+  refine sum_congr rfl fun a _ => ?_
+  simp only [eg_fin _ a.isLt]
 
 /-- One hat step: the new hat is the same-class regression on the earlier hats plus √q fresh noise. -/
 def hatStep (U : Usage C M) (n : PosProfile C) (k : ℕ) (p : (Fin k → ℝ) × ℝ) : Fin (k + 1) → ℝ :=
-  Fin.snoc (α := fun _ => ℝ) p.1
-    ((∑ t ∈ U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k),
-      U.skeleton.coef (moving U n) k t * eg p.1 t) + √(pivot U n k) * p.2)
+  Fin.snoc (α := fun _ => ℝ) p.1 (hatCoef U n k ⬝ᵥ p.1 + √(pivot U n k) * p.2)
 
 omit h in
 lemma measurable_hatStep (k : ℕ) : Measurable (hatStep U n k) :=
-  (measurable_snoc k).comp (measurable_fst.prodMk ((Finset.measurable_sum _ fun t _ =>
-    ((measurable_eg k t).comp measurable_fst).const_mul _).add (measurable_snd.const_mul _)))
+  (measurable_snoc k).comp (measurable_fst.prodMk ((Finset.measurable_sum _ fun a _ =>
+    ((measurable_pi_apply a).comp measurable_fst).const_mul _).add (measurable_snd.const_mul _)))
 
 /-- **The hats are a causal Gaussian recursion**: Ẑ_k = Σ_(t ∈ same-class) c_t Ẑ_t + √q_k ξ_k. -/
 theorem hat_kernel {k : ℕ} (hk : k < K) :
@@ -594,7 +547,7 @@ theorem hat_kernel {k : ℕ} (hk : k < K) :
         cStar_clip hk, cholStar_clip hk' (Nat.lt_succ_self k) k, cholAt_diag_eq h hk, ez]
       change _ = Fin.snoc (α := fun _ => ℝ) (hatMat U n k *ᵥ v) _ (Fin.last k)
       rw [Fin.snoc_last]
-      refine congrArg (· + _) (sum_congr rfl fun t ht => ?_)
+      refine congrArg (· + _) ((sum_congr rfl fun t ht => ?_).trans (sum_keep_eq_dot k _))
       have htk : t < k := (mem_retained_iff.1 ht).1
       have e : zHat U.skeleton.mat U.skeleton.tr (moving U n).σ (clip) (moving U n).γ (k + 1) t
           (Fin.snoc (α := fun _ => ℝ) v z) = eg (hatMat U n k *ᵥ v) t := by
@@ -609,11 +562,11 @@ theorem hat_kernel {k : ℕ} (hk : k < K) :
       rfl
   have e : (hatLaw U n k).prod (gaussianReal 0 1) =
       ((stdPi k).prod (gaussianReal 0 1)).map (Prod.map (hatMat U n k).mulVec id) := by
-    rw [← TensorEngine.Programs.prod_map_left _ _ (CameronMartin.measurable_mulVec _)]
+    rw [← TensorEngine.Programs.prod_map_left _ _ (Blocks.measurable_mulVec _)]
     rfl
-  rw [e, Measure.map_map (measurable_hatStep k) ((CameronMartin.measurable_mulVec _).prodMap measurable_id)]
+  rw [e, Measure.map_map (measurable_hatStep k) ((Blocks.measurable_mulVec _).prodMap measurable_id)]
   change (stdPi (k + 1)).map (hatMat U n (k + 1)).mulVec = _
-  rw [← (measurePreserving_snocRow k).map_eq, Measure.map_map (CameronMartin.measurable_mulVec _) (measurable_snoc k)]
+  rw [← (measurePreserving_snocRow k).map_eq, Measure.map_map (Blocks.measurable_mulVec _) (measurable_snoc k)]
   congr 1
   funext p
   exact hpt p.1 p.2

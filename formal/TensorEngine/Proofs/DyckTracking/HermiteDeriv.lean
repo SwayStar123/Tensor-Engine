@@ -1,6 +1,7 @@
 /- Differentiating a test against the `n`-th mean derivative of the Gaussian density in a parameter that moves both the
 test and the mean: the derivative falls on the test and raises the Hermite order. -/
 import TensorEngine.Proofs.DyckTracking.HermiteShift
+import TensorEngine.Proofs.Gaussian.PolyGauss
 
 open MeasureTheory Real Filter Set
 

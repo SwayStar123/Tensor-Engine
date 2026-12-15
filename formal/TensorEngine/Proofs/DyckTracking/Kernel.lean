@@ -36,6 +36,52 @@ lemma Osc.relax {A' : ℝ} (h : Osc A p w f) (hA : A ≤ A') : Osc A' p w f wher
   osc j hj u v huv := (h.osc j hj u v huv).trans
     (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hA (h.weights j)) (by positivity))
 
+lemma Osc.lift_degree {p q : ℕ} {w : ℕ → ℝ} {f : Row k → ℝ} (h : Osc A p w f) (hpq : p ≤ q) : Osc A q w f where
+  meas := h.meas
+  nonneg := h.nonneg
+  weights := h.weights
+  growth u := (h.growth u).trans (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ (one_le_one_add_norm u) hpq) h.nonneg)
+  osc j hj u v huv := (h.osc j hj u v huv).trans (mul_le_mul_of_nonneg_left (pow_le_pow_right₀
+    (le_add_of_nonneg_right (norm_nonneg _)) hpq) (mul_nonneg h.nonneg (h.weights j)))
+
+open Finset in
+/-- A weighted sum of oscillations oscillates with the weighted sum of the weights. -/
+lemma Osc.weighted_sum {κ : Type} (S : Finset κ) {c : κ → ℝ} {f : κ → Row k → ℝ} {w : κ → ℕ → ℝ} (hA : 0 ≤ A)
+    (hf : ∀ i ∈ S, Osc A d (w i) (f i)) :
+    Osc (A * (1 + ∑ i ∈ S, |c i|)) d (fun j => ∑ i ∈ S, |c i| * w i j) fun z => ∑ i ∈ S, c i * f i z where
+  meas := Finset.measurable_sum _ fun i hi => measurable_const.mul (hf i hi).meas
+  nonneg := by positivity
+  weights j := sum_nonneg fun i hi => mul_nonneg (abs_nonneg _) ((hf i hi).weights j)
+  growth u := by
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    calc ∑ i ∈ S, |c i * f i u| ≤ ∑ i ∈ S, |c i| * (A * (1 + ‖u‖) ^ d) :=
+          sum_le_sum fun i hi => by
+            rw [abs_mul]
+            exact mul_le_mul_of_nonneg_left ((hf i hi).growth u) (abs_nonneg _)
+      _ ≤ A * (1 + ∑ i ∈ S, |c i|) * (1 + ‖u‖) ^ d := by
+          rw [← sum_mul, mul_comm A, ← mul_assoc]
+          have : 0 ≤ (∑ i ∈ S, |c i|) * A := mul_nonneg (sum_nonneg fun _ _ => abs_nonneg _) hA
+          have := mul_nonneg (mul_nonneg hA (pow_nonneg (by positivity : (0 : ℝ) ≤ 1 + ‖u‖) d)) zero_le_one
+          nlinarith [pow_nonneg (by positivity : (0 : ℝ) ≤ 1 + ‖u‖) d, mul_nonneg hA
+            (pow_nonneg (by positivity : (0 : ℝ) ≤ 1 + ‖u‖) d)]
+  osc j hj u v huv := by
+    rw [← sum_sub_distrib]
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    have hX : 0 ≤ (1 + ‖(u, v)‖) ^ d := by positivity
+    calc ∑ i ∈ S, |c i * f i u - c i * f i v| ≤ ∑ i ∈ S, |c i| * (A * w i j * (1 + ‖(u, v)‖) ^ d) :=
+          sum_le_sum fun i hi => by
+            rw [← mul_sub, abs_mul]
+            exact mul_le_mul_of_nonneg_left ((hf i hi).osc j hj u v huv) (abs_nonneg _)
+      _ = A * (∑ i ∈ S, |c i| * w i j) * (1 + ‖(u, v)‖) ^ d := by
+          rw [mul_sum, sum_mul]
+          exact sum_congr rfl fun i _ => by ring
+      _ ≤ A * (1 + ∑ i ∈ S, |c i|) * (∑ i ∈ S, |c i| * w i j) * (1 + ‖(u, v)‖) ^ d := by
+          have hw : 0 ≤ ∑ i ∈ S, |c i| * w i j := sum_nonneg fun i hi => mul_nonneg (abs_nonneg _) ((hf i hi).weights j)
+          have hs : 0 ≤ ∑ i ∈ S, |c i| := sum_nonneg fun _ _ => abs_nonneg _
+          have : 0 ≤ A * (∑ i ∈ S, |c i| * w i j) * (1 + ‖(u, v)‖) ^ d := by positivity
+          nlinarith [mul_nonneg this hs]
+      _ = _ := by ring
+
 def append (u : Row k) (y : ℝ) : Row (k+1) := Fin.snoc (α := fun _ => ℝ) u y
 
 def kernel (m : Row k → ℝ) (s : ℝ) (f : Row (k+1) → ℝ) (u : Row k) : ℝ :=

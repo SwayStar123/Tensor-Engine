@@ -66,7 +66,7 @@ lemma clippedFrozen_before {a : ℕ} (ha : a < K) :
   funext u
   exact if_pos ha
 
-lemma clippedFrozen_after {a : ℕ} (ha : ¬ a < K) :
+private lemma clippedFrozen_after {a : ℕ} (ha : ¬ a < K) :
     clippedFrozen P p K a = 0 := by
   funext u
   exact if_neg ha

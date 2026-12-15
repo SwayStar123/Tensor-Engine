@@ -3,6 +3,7 @@
    kernel depends on the earlier hats only through its mean c·x. -/
 import TensorEngine.Proofs.DyckTracking.HatOsc
 import TensorEngine.Proofs.DyckTracking.HermiteDeriv
+import TensorEngine.Proofs.Gaussian.CameronMartin
 import TensorEngine.Proofs.Gaussian.ShiftLemma
 
 open MeasureTheory Real Filter Finset Matrix
@@ -19,10 +20,10 @@ variable {H k p d : ℕ} {A V S l s Cc : ℝ} {w b : ℕ → ℝ} {c : Fin H →
 /-- A mask of the earlier hats as a mask of the hats with one more. -/
 def liftMask (β : Finset (Fin H)) : Finset (Fin (H+1)) := β.map Fin.castSuccEmb
 
-lemma liftMask_insert (i : Fin H) (β : Finset (Fin H)) : insert i.castSucc (liftMask β) = liftMask (insert i β) :=
+private lemma liftMask_insert (i : Fin H) (β : Finset (Fin H)) : insert i.castSucc (liftMask β) = liftMask (insert i β) :=
   (Finset.map_insert _ _ _).symm
 
-lemma castSucc_notMem_lift {i : Fin H} {β : Finset (Fin H)} (hi : i ∉ β) : i.castSucc ∉ liftMask β := by
+private lemma castSucc_notMem_lift {i : Fin H} {β : Finset (Fin H)} (hi : i ∉ β) : i.castSucc ∉ liftMask β := by
   simpa [liftMask] using hi
 
 /-- The test against the `n`-th mean derivative of the last hat's kernel, the row slot being `y + Ż z`. -/
@@ -35,7 +36,7 @@ def hatIntegral (c : Fin H → ℝ) (s : ℝ) (Ż : Row k → ℝ)
     (D : Finset (Fin (H+1)) → Row (H+1) → Row (k+1) → ℝ) (α : Finset (Fin H)) (x : Row H) (z : Row k) : ℝ :=
   ∑ β ∈ α.powerset, (∏ a ∈ α \ β, c a) * hatTerm s Ż D β (α \ β).card (c ⬝ᵥ x) x z
 
-lemma dot_update (c x : Fin H → ℝ) (i : Fin H) (t : ℝ) :
+private lemma dot_update (c x : Fin H → ℝ) (i : Fin H) (t : ℝ) :
     c ⬝ᵥ Function.update x i t = (c ⬝ᵥ x - c i * x i) + c i * t := by
   have h : ∀ a, c a * Function.update x i t a = c a * x a + if a = i then c i * (t - x i) else 0 := fun a => by
     by_cases ha : a = i
@@ -46,7 +47,7 @@ lemma dot_update (c x : Fin H → ℝ) (i : Fin H) (t : ℝ) :
   simp only [dotProduct, h, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
   ring
 
-lemma norm_update_le (x : Row H) (i : Fin H) {t : ℝ} (ht : |t - x i| < 1) :
+private lemma norm_update_le (x : Row H) (i : Fin H) {t : ℝ} (ht : |t - x i| < 1) :
     ‖Function.update x i t‖ ≤ ‖x‖ + 1 := by
   refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
   have hx := norm_le_pi_norm x j
@@ -69,7 +70,7 @@ lemma HOsc.abs_line_le (hD : HOsc A p w D) (α : Finset (Fin (H+1))) (x : Row H)
   refine (hD.growth _ _ _).trans ?_
   rw [mul_assoc]
   refine mul_le_mul_of_nonneg_left ?_ hD.nonneg
-  rw [← mul_pow] 
+  rw [← mul_pow]
   refine pow_le_pow_left₀ (by positivity) ?_ p
   have h1 := Limits.norm_snoc_le x y
   have h2 := Limits.norm_snoc_le z (y + a)
@@ -147,7 +148,7 @@ lemma measurable_dot (c : Fin H → ℝ) : Measurable fun x : Row H => c ⬝ᵥ 
   unfold dotProduct
   fun_prop
 
-lemma measurable_hatTerm (hD : HOsc A p w D) (hŻ : Measurable Ż) (β : Finset (Fin H)) (n : ℕ) :
+private lemma measurable_hatTerm (hD : HOsc A p w D) (hŻ : Measurable Ż) (β : Finset (Fin H)) (n : ℕ) :
     Measurable fun q : Row H × Row k => hatTerm s Ż D β n (c ⬝ᵥ q.1) q.1 q.2 := by
   have hx : Measurable fun r : (Row H × Row k) × ℝ => append r.1.1 r.2 :=
     (measurable_snoc H).comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd)
@@ -166,7 +167,7 @@ lemma measurable_hatIntegral (hD : HOsc A p w D) (hŻ : Measurable Ż) (α : Fin
   Finset.measurable_sum _ fun β _ => (measurable_hatTerm hD hŻ β _).const_mul _
 
 /-- Summing a nonnegative function of the complementary size over the sub-masks. -/
-lemma sum_powerset_card_le (f : ℕ → ℝ) (hf : ∀ n, 0 ≤ f n) (α : Finset (Fin H)) :
+private lemma sum_powerset_card_le (f : ℕ → ℝ) (hf : ∀ n, 0 ≤ f n) (α : Finset (Fin H)) :
     ∑ β ∈ α.powerset, f (α \ β).card ≤ 2^H * ∑ n ∈ range (H+1), f n := by
   have h1 : ∀ β ∈ α.powerset, f (α \ β).card ≤ ∑ n ∈ range (H+1), f n := fun β _ =>
     single_le_sum (fun n _ => hf n) (mem_range.2 (Nat.lt_succ_of_le
@@ -177,26 +178,19 @@ lemma sum_powerset_card_le (f : ℕ → ℝ) (hf : ∀ n, 0 ≤ f n) (α : Finse
   exact mul_le_mul_of_nonneg_right (pow_le_pow_right₀ one_le_two (card_le_univ α |>.trans (by simp)))
     (sum_nonneg fun n _ => hf n)
 
+lemma nonneg_of_sum_abs_le (hc : ∑ a, |c a| ≤ Cc) : 0 ≤ Cc := (sum_nonneg fun _ _ => abs_nonneg _).trans hc
+
 lemma abs_prod_le (hc : ∑ a, |c a| ≤ Cc) (t : Finset (Fin H)) : |∏ a ∈ t, c a| ≤ Cc ^ t.card := by
   rw [abs_prod]
   refine (Finset.prod_le_prod₀ (fun a _ => abs_nonneg _) fun a _ => ?_).trans_eq (prod_const _)
   exact (single_le_sum (f := fun a => |c a|) (fun a _ => abs_nonneg _) (mem_univ a)).trans hc
-
-lemma abs_dot_le (hc : ∑ a, |c a| ≤ Cc) (x : Row H) : |c ⬝ᵥ x| ≤ Cc * ‖x‖ := by
-  refine (abs_sum_le_sum_abs _ _).trans ?_
-  calc ∑ a, |c a * x a| ≤ ∑ a, |c a| * ‖x‖ := sum_le_sum fun a _ => by
-        rw [abs_mul]
-        exact mul_le_mul_of_nonneg_left (norm_le_pi_norm x a) (abs_nonneg _)
-    _ ≤ Cc * ‖x‖ := by
-        rw [← sum_mul]
-        exact mul_le_mul_of_nonneg_right hc (norm_nonneg _)
 
 /-- The cost of testing a degree `p` polynomial against the `n`-th mean derivative of a kernel with scale in `[l, S]`. -/
 def growCost (p : ℕ) (V Cc l S : ℝ) (n : ℕ) : ℝ := 2^p * ((1 + V + Cc + S)^p * hCost n p / l^n)
 
 /-- The cost of the shift lemma for the row-slot oscillation at Hermite order `n`. -/
 def shiftCost (p : ℕ) (V Cc l S : ℝ) (n : ℕ) : ℝ :=
-  ShiftLemma.shiftConst (1 / (4 * S^2)) (p + (n+1)) * (envC n 0 l + envC (n+1) 0 l) *
+  ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + (n+1)) * (envC n 0 l + envC (n+1) 0 l) *
     ((1 + Cc)^p * V * (1 + Cc + 3 * V)^(p + (n+1)))
 
 /-- The amplitude cost of one hat step over masks of at most `H` hats. -/
@@ -206,11 +200,6 @@ def stepCost (H p : ℕ) (V Cc l S : ℝ) : ℝ :=
 /-- The degree of one hat step. -/
 def stepDeg (H p d : ℕ) : ℕ := p + d * (p + H + 2)
 
-lemma shiftConst_nonneg (b : ℝ) (n : ℕ) : 0 ≤ ShiftLemma.shiftConst b n := by
-  unfold ShiftLemma.shiftConst ShiftLemma.phi
-  have : 0 ≤ ∫ y : ℝ, (1 + |y|) ^ n * Real.exp (-(b / 2) * y ^ 2) := integral_nonneg fun y => by positivity
-  positivity
-
 lemma growCost_nonneg (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (hS : 0 ≤ S) (n : ℕ) :
     0 ≤ growCost p V Cc l S n := by
   have := hCost_nonneg n p
@@ -218,7 +207,7 @@ lemma growCost_nonneg (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (hS : 0 ≤ S
   positivity
 
 lemma shiftCost_nonneg (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (n : ℕ) : 0 ≤ shiftCost p V Cc l S n := by
-  have := shiftConst_nonneg (1 / (4 * S^2)) (p + (n+1))
+  have := ShiftLemma.shiftConst_nonneg (1 / (4 * S ^ 2)) (p + (n+1))
   have := envC_nonneg n (B := 0) le_rfl hl
   have := envC_nonneg (n+1) (B := 0) le_rfl hl
   unfold shiftCost
@@ -234,7 +223,7 @@ lemma size_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc) (hs
     {z : Row k} {Z : ℝ} (hZ : ‖z‖ ≤ Z) :
     1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s ≤ (1 + V + Cc + S) * (1 + ‖x‖ + Z)^d := by
   have hZ0 : 0 ≤ Z := (norm_nonneg _).trans hZ
-  have hCc : 0 ≤ Cc := (sum_nonneg fun a _ => abs_nonneg (c a)).trans hc
+  have hCc : 0 ≤ Cc := nonneg_of_sum_abs_le hc
   set X := 1 + ‖x‖ + Z with hX
   have hX1 : 1 ≤ X := by
     rw [hX]
@@ -245,7 +234,7 @@ lemma size_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc) (hs
     refine (hŻ.growth z).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ d) hŻ.nonneg)
     rw [hX]
     linarith [norm_nonneg x]
-  have hm := abs_dot_le hc x
+  have hm := CameronMartin.abs_dot_le hc x
   have hS : s ≤ S * X^d := hsS.trans (le_mul_of_one_le_right (hs.trans hsS) h1d)
   have hxX : ‖x‖ ≤ X := by
     rw [hX]
@@ -270,7 +259,7 @@ lemma abs_integral_hn_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| 
   refine h.trans ?_
   have hsz := size_le hŻ hd hc hsS hs.le x hZ
   have hV := hŻ.nonneg
-  have hCc : 0 ≤ Cc := (sum_nonneg fun a _ => abs_nonneg (c a)).trans hc
+  have hCc : 0 ≤ Cc := nonneg_of_sum_abs_le hc
   have hS0 : 0 ≤ S := hs.le.trans hsS
   have hpow : (1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s)^p ≤ ((1 + V + Cc + S) * (1 + ‖x‖ + Z)^d)^p :=
     pow_le_pow_left₀ (by positivity) hsz p
@@ -283,7 +272,7 @@ lemma abs_integral_hn_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| 
         rw [mul_pow, ← pow_mul]
         ring
 
-lemma abs_hatTerm_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
+private lemma abs_hatTerm_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
     (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) (β : Finset (Fin H)) (n : ℕ) (x : Row H) (z : Row k) :
     |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ A * growCost p V Cc l S n * (1 + ‖x‖ + ‖z‖)^(d * p) := by
   have hA := hD.nonneg
@@ -309,7 +298,7 @@ lemma abs_hatIntegral_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d)
   have hs : 0 < s := hl.trans_le hls
   have hA := hD.nonneg
   have hV := hŻ.nonneg
-  have hCc : 0 ≤ Cc := (sum_nonneg fun a _ => abs_nonneg (c a)).trans hc
+  have hCc : 0 ≤ Cc := nonneg_of_sum_abs_le hc
   have hS0 : 0 ≤ S := hs.le.trans hsS
   have hX1 : 1 ≤ 1 + ‖x‖ + ‖z‖ := by linarith [norm_nonneg x, norm_nonneg z]
   have hN : d * p ≤ stepDeg H p d := by

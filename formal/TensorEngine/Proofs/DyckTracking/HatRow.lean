@@ -1,10 +1,9 @@
 /- P479 Lemma 2* (B): the hat recursion as a kernel step on the hat law, the Yang shift of the new row slot, and
    polynomial growth of the triangular map Ψ. -/
 import TensorEngine.Proofs.DyckTracking.Hat
-import TensorEngine.Proofs.DyckTracking.HatStep
 
 open MeasureTheory ProbabilityTheory Finset Real
-open scoped Classical Matrix
+open scoped Matrix
 
 noncomputable section
 
@@ -15,54 +14,11 @@ open TensorEngine.Programs.GenX (eg_fin)
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k m : ℕ} {U : Usage C M} {n : PosProfile C}
 
-variable (U n) in
-/-- The shift Ż_k z = Σ_t γ_k κ_{k,t} x_t(z) of the new row slot over the earlier opposite uses. -/
-def yangShift (k : ℕ) (z : Row k) : ℝ := ∑ t : Fin k, yangLink U n k t * inpAt U n k t z
-
 omit [Fintype C] [Nonempty C] in
 lemma rowOf_succ (z : Row (k + 1)) : rowOf U n (k + 1) z =
     append (rowOf U n k (Fin.init z)) (z (Fin.last k) + yangShift U n k (rowOf U n k (Fin.init z))) := rfl
 
-variable (U n) in
-/-- The coefficients of the earlier hats in the conditional mean of the hat k. -/
-def hatCoef (k : ℕ) : Fin k → ℝ := fun a =>
-  if a.val ∈ U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k) then
-    U.skeleton.coef (moving U n) k a else 0
-
-omit [Fintype C] [Nonempty C] in
-lemma hatStep_eq (p : (Fin k → ℝ) × ℝ) :
-    hatStep U n k p = append p.1 (hatCoef U n k ⬝ᵥ p.1 + √(pivot U n k) * p.2) := by
-  unfold hatStep append
-  congr 1
-  have hsub : U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k) ⊆ range k :=
-    fun t ht => mem_range.2 (mem_retained_iff.1 ht).1
-  have e : ∑ t ∈ U.skeleton.keep (moving U n) k (cls U.skeleton.mat U.skeleton.tr k),
-      U.skeleton.coef (moving U n) k t * eg p.1 t = hatCoef U n k ⬝ᵥ p.1 := by
-    rw [← inter_eq_right.2 hsub, ← sum_ite_mem, dotProduct]
-    simp_rw [hatCoef, ite_mul, zero_mul]
-    rw [← Fin.sum_univ_eq_sum_range (fun t => if t ∈ U.skeleton.keep (moving U n) k
-      (cls U.skeleton.mat U.skeleton.tr k) then U.skeleton.coef (moving U n) k t * eg p.1 t else 0) k]
-    refine sum_congr rfl fun a _ => ?_
-    simp only [eg_fin _ a.isLt]
-  rw [e]
-
 section Poly
-
-lemma PolyBounded.of_abs_le {f g : Row k → ℝ} (hg : PolyBounded g) (h : ∀ u, |f u| ≤ |g u|) : PolyBounded f := by
-  obtain ⟨A, p, hp⟩ := hg
-  exact ⟨A, p, fun u => (h u).trans (hp u)⟩
-
-lemma PolyBounded.comp_norm {f : Row m → ℝ} {r : Row k → Row m} (hf : PolyBounded f)
-    (hr : PolyBounded fun u => ‖r u‖) : PolyBounded fun u => f (r u) := by
-  obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
-  obtain ⟨B, hB, e, he⟩ := hr.exists_nonneg
-  refine ⟨A * (1 + B) ^ p, e * p, fun u => ?_⟩
-  have hx : 1 ≤ (1 + ‖u‖) ^ e := one_le_pow₀ (one_le_one_add_norm u)
-  have hn : ‖r u‖ ≤ B * (1 + ‖u‖) ^ e := by simpa only [abs_norm] using he u
-  have h1 : 1 + ‖r u‖ ≤ (1 + B) * (1 + ‖u‖) ^ e := by nlinarith
-  calc |f (r u)| ≤ A * (1 + ‖r u‖) ^ p := hp _
-    _ ≤ A * ((1 + B) * (1 + ‖u‖) ^ e) ^ p := by gcongr
-    _ = _ := by rw [mul_pow, ← pow_mul]; ring
 
 variable {f : Row (k + 1) → ℝ} (h : Reusable U K)
 include h
@@ -100,9 +56,9 @@ lemma integrable_hatStep (hf : Measurable f) (hb : PolyBounded f) :
     (Limits.integrable_one_add_abs_pow p 1)).const_mul (A * (1 + Cc + s) ^ p))
     ((hf.comp (measurable_hatStep k)).aestronglyMeasurable) (Filter.Eventually.of_forall fun q => ?_)
   obtain ⟨x, ξ⟩ := q
-  simp only [hatStep_eq, Real.norm_eq_abs]
+  simp only [hatStep, append, Real.norm_eq_abs]
   have hy : |hatCoef U n k ⬝ᵥ x + s * ξ| ≤ Cc * ‖x‖ + s * |ξ| :=
-    (abs_add_le _ _).trans (add_le_add (abs_dot_le le_rfl x) (by rw [abs_mul, abs_of_nonneg hs0]))
+    (abs_add_le _ _).trans (add_le_add (CameronMartin.abs_dot_le le_rfl x) (by rw [abs_mul, abs_of_nonneg hs0]))
   have h1 := Limits.one_add_norm_snoc_le x (hatCoef U n k ⬝ᵥ x + s * ξ)
   have h2 : 1 + |hatCoef U n k ⬝ᵥ x + s * ξ| ≤ (1 + Cc + s) * (1 + ‖x‖) * (1 + |ξ|) := by
     nlinarith [norm_nonneg x, abs_nonneg ξ, mul_nonneg hCc0 (norm_nonneg x), mul_nonneg hs0 (abs_nonneg ξ),
@@ -116,7 +72,9 @@ lemma integrable_hatStep (hf : Measurable f) (hb : PolyBounded f) :
       _ = _ := by ring
   calc |f (append x (hatCoef U n k ⬝ᵥ x + s * ξ))| ≤ A * (1 + ‖append x (hatCoef U n k ⬝ᵥ x + s * ξ)‖) ^ p := hp _
     _ ≤ A * ((1 + Cc + s) * ((1 + ‖x‖) ^ 2 * (1 + |ξ|))) ^ p := by gcongr
-    _ = _ := by rw [mul_pow, mul_pow, ← pow_mul, mul_comm 2 p]; ring
+    _ = _ := by
+      rw [mul_pow, mul_pow, ← pow_mul, mul_comm 2 p]
+      ring
 
 /-- Integrating over the hats of the next level is the kernel step of the hat recursion. -/
 lemma integral_hatLaw_succ (hk : k < K) (hf : Measurable f) (hb : PolyBounded f) :
@@ -125,7 +83,7 @@ lemma integral_hatLaw_succ (hk : k < K) (hf : Measurable f) (hb : PolyBounded f)
   rw [hat_kernel h hk, integral_map (measurable_hatStep k).aemeasurable hf.aestronglyMeasurable,
     integral_prod _ (integrable_hatStep hf hb)]
   refine integral_congr_ae (ae_of_all _ fun x => ?_)
-  simp only [kernel, hatStep_eq]
+  simp only [kernel, hatStep, append]
 
 end Poly
 
