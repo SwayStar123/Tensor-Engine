@@ -254,6 +254,7 @@ def credits : List Credit := [
   ⟨"sparse_aligned_sum", .upper, ["aligned members"], [("TensorEngine.sparse_aligned_sum_identity_holds", "TensorEngine.sparse_aligned_sum_identity"), ("TensorEngine.sparse_aligned_sum_scaling_holds", "TensorEngine.sparse_aligned_sum_scaling")]⟩,
   ⟨"sparse_rms", .exact, [], [("TensorEngine.sparse_rms_identity_holds", "TensorEngine.sparse_rms_identity"), ("TensorEngine.sparse_rms_scaling_holds", "TensorEngine.sparse_rms_scaling")]⟩,
   ⟨"spectral_entry_scale", .lower, [], [("TensorEngine.spectral_entry_scale_identity_holds", "TensorEngine.spectral_entry_scale_identity"), ("TensorEngine.spectral_entry_scale_scaling_holds", "TensorEngine.spectral_entry_scale_scaling")]⟩,
+  ⟨"step_bound", .upper, [], [("TensorEngine.step_bound_identity_holds", "TensorEngine.step_bound_identity")]⟩,
   ⟨"stochastic_rounding_variance", .upper, [], [("TensorEngine.stochastic_rounding_variance_identity_holds", "TensorEngine.stochastic_rounding_variance_identity")]⟩,
   ⟨"stream_mean_retention", .lower, ["the averaged bounds of one block: E||mean Y||^2 from the pointwise ||mean Y|| >= r_bar ||mu|| - delta sqrt(S / n), E S' from ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S), and the centred write's cross terms vanishing in expectation; their pointwise parts are not formalised"], [("TensorEngine.stream_mean_retention_identity_holds", "TensorEngine.stream_mean_retention_identity")]⟩,
   ⟨"substack_stream_bound", .upper, [], [("TensorEngine.substack_stream_bound_identity_holds", "TensorEngine.substack_stream_bound_identity")]⟩,

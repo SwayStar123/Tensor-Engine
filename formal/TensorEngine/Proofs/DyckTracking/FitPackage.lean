@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 namespace FitData
 
@@ -27,13 +27,13 @@ structure SlotBounds where
   g_nonneg : 0 ≤ Bg
 
 /-- The chain of the extra Borel test of step `k`, read class `c`: controlled constants, jets and read class. -/
-structure Slot (U : Usage C M 0) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) extends SlotBounds where
+structure Slot (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) extends SlotBounds where
   G : PosProfile C → ∀ j, Row j → Jet p
   fam : ∀ n, ∀ j ≤ k, PFam (Bg * ρ n ^ cg) (r j) (G n j)
   reads : ∀ n, ∀ j ≤ k, ∀ a' y, inside y → Reads U c fun u => G n j u a' y
 
 /-- The zero chain. -/
-def Slot.zero (U : Usage C M 0) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) : Slot U p ρ c k where
+def Slot.zero (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) : Slot U p ρ c k where
   Bg := 0
   cg := 0
   r := fun _ => 0
@@ -85,7 +85,7 @@ instance : Inhabited PkgBounds := ⟨PkgBounds.ofSlot ⟨0, 0, fun _ => 0, le_rf
 
 /-- The backward chains of the four tests of step `k` and of one extra Borel test of the class `c`: their controlled
 constants, jets and read classes. -/
-structure ChainPkg (U : Usage C M 0) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) extends PkgBounds where
+structure ChainPkg (U : Usage C M) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) extends PkgBounds where
   G : Fin 5 → PosProfile C → ∀ j, Row j → Jet p
   fam : ∀ i n, ∀ j ≤ k, PFam (Bg i * ρ n ^ cg i) (r i j) (G i n j)
   reads : ∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U c k i) fun u => G i n j u a' y

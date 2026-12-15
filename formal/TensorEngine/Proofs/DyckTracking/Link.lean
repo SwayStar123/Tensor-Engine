@@ -12,22 +12,22 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 open Matrix GenX
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
-def Link (U : Usage C M 0) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
+def Link (U : Usage C M) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
 
-lemma Link.exists (U : Usage C M 0) (k : ℕ) : ∃ t, Link U k t := by
+lemma Link.exists (U : Usage C M) (k : ℕ) : ∃ t, Link U k t := by
   rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t, ht⟩
   · exact ⟨k, .inl ⟨rfl, he⟩⟩
   · exact ⟨t, .inr (U.mem_partners.mp ht)⟩
 
-def feature (U : Usage C M 0) (k t : ℕ) (u : Row k) : ℝ :=
+def feature (U : Usage C M) (k t : ℕ) (u : Row k) : ℝ :=
   if ht : t < k then gate U t (restrRow ht.le u) else 0
 
-def slope (U : Usage C M 0) (k t : ℕ) (n : PosProfile C) : ℝ :=
+def slope (U : Usage C M) (k t : ℕ) (n : PosProfile C) : ℝ :=
   if t < k then stein U n k t else 0
 
 def empiricalD (x : Sample U K R k) (t : ℕ) :=

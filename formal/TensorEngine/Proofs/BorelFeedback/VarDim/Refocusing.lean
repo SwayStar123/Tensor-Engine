@@ -8,9 +8,9 @@ noncomputable section
 namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K L : ℕ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
-variable (U : Usage C M L)
+variable (U : Usage C M)
 
 /-- A rooted refocusing tree closes an opposite use reached by a derivation. -/
 structure Refocusing (k r : ℕ) where

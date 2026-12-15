@@ -68,7 +68,7 @@ private def innerProgram : BorelFeedback.VarDim.Program (Fin 3) 2 0 where
   φ := fun _ _ => 0
   momentClass := Fin.elim0
 
-private def innerUsage : Usage (Fin 3) 2 0 where
+private def innerUsage : Usage (Fin 3) 2 where
   skeleton := innerProgram
   reads j := if j ∈ Finset.Icc (1 : ℕ) 3 then {j-1} else ∅
   causal := by

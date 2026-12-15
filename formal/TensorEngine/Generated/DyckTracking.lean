@@ -55,7 +55,7 @@ def dyck_projected_floor_identity : Prop :=
 /-- On a simple executed prefix with polynomially bounded, moment-free Borel gates respecting the declared reads, at the exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a polynomial in rho. Every pivot is identically zero or everywhere positive, bounded by a polynomial in rho. Every return coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation of its conditional expectation in that coordinate are controlled by the read-path budget times a polynomial in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; taking every profile with rho = size makes them uniform over all profiles.
     Used by: No rule reads it: per-profile population bounds for moment-free variable-width programs (P479 Lemma 2, P483). -/
 def dyck_population_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
     Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
     (∀ i, size U k (N i) ≤ ρ i) → Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 
@@ -72,7 +72,7 @@ def dyck_source_obstruction_identity : Prop :=
 /-- Convention II on an admissible simple finite prefix: polynomially bounded, moment-free Borel gates respecting the declared reads. Fix a class a and an envelope A (1 + ||u||)^q with A >= 0, where ||u|| = max_i |u_i|. There are exponents cc, c0 and C0 > 0 (depending on the program, a and the envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the observables) such that for every kappa in (0, 1/8), every family of Borel observables under the envelope and every positive profile with minimum width nu >= 2 and size^c0 <= sqrt(nu)/C0 (size of the first K instructions, as in dyck_population), the class average deviates from its population centre by nu^(-kappa) size^cc or more with probability at most K'/nu^s. The bound is informative only where size^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline.
     Used by: No rule reads it: P483 Theorem 1', the quantitative rate at every positive profile. -/
 def dyck_rate_uniform_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
     Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q : ℕ,
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
       ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u,0)) →
@@ -85,7 +85,7 @@ def dyck_rate_uniform_identity : Prop :=
 /-- The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, class a, per-profile Borel observables under one envelope A (1 + ||u||)^q with A >= 0 and ||u|| = max_i |u_i|). For every order s there is a K', independent of the profile family, the filter, the tolerance and the observables, such that along any filter of positive profiles whose minimum width nu tends to infinity and whose size (of the first K instructions) is nu^o(1) (at most nu^delta eventually for every delta > 0), for every tolerance eventually every such observable family deviates from its population centre by that tolerance with probability at most K'/nu^s.
     Used by: No rule reads it: P483 section 16.2, every-order tracking when the size is subpolynomial in the width. -/
 def dyck_rate_subpoly_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
     Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q s : ℕ, ∃ K' : ℝ,
     ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
     Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
@@ -99,7 +99,7 @@ def dyck_rate_subpoly_identity : Prop :=
 /-- Convention II on a simple finite prefix with moment-free, polynomially bounded Borel gates respecting the declared reads. After choosing the tolerance, one may select a different Borel test for each profile in the Dyck region, subject to a common polynomial envelope. At each inverse minimum-width order a single constant bounds the deviation probabilities across the region.
     Used by: No rule reads it: the family version of P479 Theorem 1 with input normalization. -/
 def dyck_profile_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
     Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
     (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
     (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
@@ -110,7 +110,7 @@ def dyck_profile_rate_identity : Prop :=
 /-- The in-probability rate of P479 Theorem 1 (Convention II); the sample-coefficient clause is not formalised. On simple usages with moment-free, polynomially bounded Borel gates respecting the declared reads, every polynomially bounded Borel class average tracks its population centre at the exact input/output ratios. For each positive tolerance and every order s, the failure probability is at most B times the minimum width to power -s uniformly over the Dyck region. B may depend on the gates, but not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness).
     Used by: No rule reads it: the in-probability rate of P479 Theorem 1 on the executed rectangular Borel program. -/
 def vardim_dyck_moment_free_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
     Admissible U K → ∀ (c : C) (f : Observable K),
     (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
     ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -120,7 +120,7 @@ def vardim_dyck_moment_free_rate_identity : Prop :=
 /-- On every schedule of profiles in the Dyck region whose inverse minimum width is summable at some order, the class average tracks the moving population centre almost surely under every coupling of draws with the right matrix laws (Borel-Cantelli on the rate of vardim_dyck_moment_free_rate).
     Used by: No rule reads it: the almost sure clause of P479 Theorem 1 under every coupling. -/
 def dyck_schedule_as_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
     Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 

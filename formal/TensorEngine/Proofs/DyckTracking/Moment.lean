@@ -49,7 +49,7 @@ lemma integral_deviation (hs : Pᵀ = P) (hP : P * P = P) (hd : ∀ i, P i i ≤
     simp [integral_sub (hint _) (integrable_const _), hm]
   rw [integral_const_mul, hs', mul_zero]
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
   {x : Sample U K R k} {g : Row (k+1) → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 
@@ -112,7 +112,7 @@ lemma integral_emp_push_le (ht : Link U k t) (ha : Admissible U K) (hk : k < K) 
   rw [← div_eq_inv_mul, div_le_iff₀ hn]
   linarith
 
-lemma measurable_energy (U : Usage C M 0) (c : C) (h : ℕ) {r : ℕ} : Measurable (energy (k := r) U c h) :=
+lemma measurable_energy (U : Usage C M) (c : C) (h : ℕ) {r : ℕ} : Measurable (energy (k := r) U c h) :=
   (measurable_const.add (measurable_mask (P := U.skeleton) c).norm).pow_const _
 
 /-- A column of another class does not enlarge the energy of class `c`. -/

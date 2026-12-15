@@ -1092,7 +1092,7 @@ def vardim_companion_identify_identity : Prop :=
 def vardim_stein_direct_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-      (U : Usage C M 0) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
+      (U : Usage C M) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
       ChainAdmissible U [r,k] k ∧
       (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
         (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
@@ -1109,7 +1109,7 @@ def vardim_stein_direct_necessity_identity : Prop :=
 def vardim_stein_monomial_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-      (U : Usage C M 0) {k r : ℕ} (T : Refocusing U k r),
+      (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
       ChainAdmissible U T.chain k ∧
       (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
       (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
@@ -1156,7 +1156,7 @@ def vardim_counterexample_6b_identity : Prop :=
     Used by: No rule reads it: why vector reads alone do not describe scalar feedback. -/
 def vardim_counterexample_76_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
-      ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2 0),
+      ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
         U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
         U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
         U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧

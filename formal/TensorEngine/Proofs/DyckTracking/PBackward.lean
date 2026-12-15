@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {ι C : Type} {M k m : ℕ} {p : ℕ} {U : Usage C M 0} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
+variable {ι C : Type} {M k m : ℕ} {p : ℕ} {U : Usage C M} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
   {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 lemma norm_restrRow_le {n : ℕ} (h : n ≤ k) (u : Row k) : ‖GenX.restrRow h u‖ ≤ ‖u‖ :=

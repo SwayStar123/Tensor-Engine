@@ -101,7 +101,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
     premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
     `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
-    the Mehler tail bound is a certified core op (`Mehler.sound`); Mehler's formula and Parseval stay cited premises.
+    the Mehler tail bound is a certified core op (`Mehler.sound`); the Mehler status is in (h) below.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
@@ -120,8 +120,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
-  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. A claim read
-  with arguments (attend's `mul_delta`) has no role yet, so those replays are refused.
+  the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. Attend's
+  lowered replay keeps `dx0·dx1` and ends at `mul_delta`'s upper-only credit (a lower credit conditional on
+  noncancellation is next).
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
@@ -195,7 +196,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
     chi^2 log-coordinate identities uncredited, sinkhorn, key_share, lag_enclosure. The Mehler tail bound is a certified
-    core op (`Mehler.sound`); Mehler's formula and Parseval stay cited premises of its callers.
+    core op (`Mehler.sound`); the Mehler status is in (h) below.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
@@ -393,11 +394,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) #280's latent RQMC is deleted: a gated normalisation statistic refuses the first step until the exact
     conditional expectation given the common draw is derived. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
-    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the
-    Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
-    (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
-    degree 20 is the core's limit).
+    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); univariate Mehler /
+    Parseval / Stein proved (`correlation_mem_enclosure`); premises: the M_j and He_k programs denote their
+    quantities, each activation's program is C^j with polynomially bounded derivatives; cited: bounded_decay's M_1
+    (derivative kink) and the softmax rows' multivariate Mehler / Parseval; `act_corr` refuses where
+    `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the Mehler tails read the Parseval totals
+    M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid (r = 2) certify their derivative maps at
+    rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide: degree 20 is the core's limit).
     (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
     negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
     (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments: 1.32x high at V = 64, K = 8
@@ -968,6 +971,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **A rule reading a stated coefficient through its gradient is unqualified.** readout_stack/SGD's mid.up lr
+  (L outer^1/2) rests on mid.down's kept product (`mu[mid.down] ... pieces not identified`) but carries no premise.
+  Qualify a rule by the premises of every coefficient its rendering reads. The joint mid.down rule (jumps across the
+  cone, no min / max of monomials) needs a per-cell envelope. → findings_log 2026-12-14 "readout_stack/SGD".
 - **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
   `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
   0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the
@@ -1312,20 +1319,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
   - Muon's flat spectrum and saturated branch at a fixed fan: capture cannot entail them (scale-free); a claim
     proving a reading-level pair (comparable singular values, band fraction) from a sound parent would deduplicate them.
-  - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
-    Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
+  - P59's universal upper bracket (50), E u² ≤ C_univ R: its pathwise part is `step_bound`'s. Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
     not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
-  - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
-    though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
-  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
-    reachable via
-    `parameterize(base=)` (checked at render), conditional on `representable second moment` at rendered coefficients
-    and state dtype; open: the base on the optimizer descriptor and `Rule` so `param_groups` renders only from the
-    rule (rest of #328), and `ademamix
-    slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
-    `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
-    (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
+  - moving-beta step bounds (P45, task 114d): the core decides them from the step filters (`step_bound`,
+    `adam_clock_bound` (d)) via `parameterize(base=)`, conditional on `representable second moment`; open: the base on
+    the optimizer descriptor and `Rule` (rest of #328); a corrected numerator of several terms (AdEMAMix's, MARS's) and
+    filters outside EMA / EMA stay stated; `adamDirS` is a Python-checked mirror without a Lean differential; the
+    AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
   - AdEMAMix first-moment correction: the whole-filter `bias_corrected` is inherited True, but the slow EMA α·ema(β3)
     is uncorrected (constant-gradient step 0.56 off settled at t = 400). No exponent changes today (the corrected fast
     EMA dominates `core.schedule`, its only reader); False would break clocks beyond the run. Declare the uncorrected

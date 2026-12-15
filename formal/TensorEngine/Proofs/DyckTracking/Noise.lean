@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
 local notation "outC" => U.skeleton.outputClass k
 
 open Matrix
@@ -108,7 +108,7 @@ lemma lipRaw_nonneg {a V S l : ℝ} (hA : 0 ≤ A) (hV : 0 ≤ V) (ha : 0 ≤ a)
   unfold lipRaw
   positivity
 
-def smoothed (U : Usage C M 0) (t : ℕ) (a s : ℝ) (f : Row (k+1) → ℝ) :=
+def smoothed (U : Usage C M) (t : ℕ) (a s : ℝ) (f : Row (k+1) → ℝ) :=
   kernel (fun u => a * feature U k t u) s f
 
 lemma smooth_gap_raw {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable f) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)

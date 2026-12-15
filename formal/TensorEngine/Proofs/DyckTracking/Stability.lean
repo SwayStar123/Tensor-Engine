@@ -66,7 +66,7 @@ lemma JReg.lipschitz : ∀ {p : ℕ} {J : Jet p}, JReg J → ∀ {Φ d : ℝ}, (
 
 section Stability
 
-variable {ι C : Type} {M k t : ℕ} {p : ℕ} {U : Usage C M 0} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
+variable {ι C : Type} {M k t : ℕ} {p : ℕ} {U : Usage C M} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
   {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- Lemma 8.1 (43): an integral of a parametrised test moves by `p` times the descended bound per unit of parameter. -/

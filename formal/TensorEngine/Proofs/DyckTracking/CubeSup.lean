@@ -65,7 +65,7 @@ section Local
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
   {A : ℝ} {q : ℕ} {F : Row (k+1) → Jet p}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1

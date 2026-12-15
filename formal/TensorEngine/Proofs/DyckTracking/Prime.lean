@@ -14,10 +14,10 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M}
 
 /-- Fit data with the size as the controlling quantity and pairwise distinct slope and scale parameters. -/
-def sizeFit (U : Usage C M 0) (K : ℕ) (a : C) (tt : ℕ → ℕ) : FitData U (2 * K + 2) where
+def sizeFit (U : Usage C M) (K : ℕ) (a : C) (tt : ℕ → ℕ) : FitData U (2 * K + 2) where
   cls := a
   tt := tt
   B := fun _ => 1

@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M} {a : C}
 
 /-- The error of replacing the fitted kernel of a step by its population kernel under the empirical average. -/
 def StepErr (a : C) (t : ℕ) (x : Sample U K R k) (g : Row (k+1) → ℝ) : ℝ :=

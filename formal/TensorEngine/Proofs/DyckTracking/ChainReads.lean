@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {U : Usage C M 0}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {U : Usage C M}
 
 /-- An oscillation with zero weight on every coordinate outside a finite set depends only on that set's complement. -/
 lemma Osc.eq_of_zero {A : ℝ} {q : ℕ} {w : ℕ → ℝ} {f : Row k → ℝ} (h : Osc A q w f) (s : Finset (Fin k))

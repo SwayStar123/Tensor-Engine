@@ -106,6 +106,7 @@ def run : Parser String := do
   let answer ← match op with
     | "time.clock" => TimeFilterApi.classify
     | "time.filter" => TimeFilterApi.run
+    | "time.stepbound" => TimeFilterApi.stepBound
     | "time.class" => do
       let K ← nat
       let table ← params

@@ -11,7 +11,6 @@
    Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
-import TensorEngine.Core.Cert
 import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Verdict
 

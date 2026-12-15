@@ -11,7 +11,7 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable GenX.NonSmo
 
 local notation "γ" => gaussianReal 0 1
 
-variable {ι C : Type} {M k t : ℕ} {p : ℕ} {U : Usage C M 0} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
+variable {ι C : Type} {M k t : ℕ} {p : ℕ} {U : Usage C M} {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ}
   {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- The jet of the Gaussian integration by parts (26): `s² ∫ (G(u,y) - G(u,0)) hn 1 0 s y dy`. -/

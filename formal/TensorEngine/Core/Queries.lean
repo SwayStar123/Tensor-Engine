@@ -6,7 +6,8 @@
    the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
    comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
    recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
-   `time.clock` and `time.filter`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and `time.clip`:
+   `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
+   `time.clip`:
    `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
@@ -49,7 +50,8 @@ def proved : List (String × List String) :=
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
-   ("mehler", ["TensorEngine.Core.Mehler.sound"]),
+   ("mehler", ["TensorEngine.Core.Mehler.sound",
+               "TensorEngine.Core.HermiteGauss.correlation_mem_enclosure"]),
    ("time.dominant", time ["Program.dominant_sound"]),
    ("time.schedule", time ["Program.schedule_class", "Program.schedule_guards", "Program.schedule_certified",
      "Program.schedule_weights", "Program.schedule_follows", "Program.schedule_units", "Program.schedule_lr",
@@ -65,6 +67,8 @@ def proved : List (String × List String) :=
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
+   ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing",
+     "stepBound_growing_unbounded", "stepBound_unsupported_unbounded"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
    ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]

@@ -13,7 +13,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M}
 
 /-- The floor of a class at a profile: `floorScale` as a function of the profile. -/
 def profFloor (n : PosProfile C) (c : C) : ℝ := √((minDim n.val : ℝ) / n.val c)
@@ -26,7 +26,7 @@ lemma profFloor_le_one (n : PosProfile C) (c : C) : profFloor n c ≤ 1 :=
 
 /-- The data of the fitted cube: the links, the per-step constants, the size, the two cube coordinates of each step and
 the class read by the extra Borel test of every step. -/
-structure FitData (U : Usage C M 0) (p : ℕ) where
+structure FitData (U : Usage C M) (p : ℕ) where
   cls : C
   tt : ℕ → ℕ
   B : ℕ → ℝ
@@ -43,10 +43,10 @@ lemma FitData.coef_nonneg {D : FitData U p} (hB : ∀ j, 0 < D.B j) {n : PosProf
   mul_nonneg (hB j).le (pow_nonneg hρ _)
 
 /-- Lower end of the scale cube: `√pivot / 2`, zero at a dead step. -/
-def scaleLo (U : Usage C M 0) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) / 2 else 0
+def scaleLo (U : Usage C M) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) / 2 else 0
 
 /-- Length of the scale cube: `√pivot`, zero at a dead step. -/
-def scaleLen (U : Usage C M 0) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) else 0
+def scaleLen (U : Usage C M) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) else 0
 
 namespace FitData
 
