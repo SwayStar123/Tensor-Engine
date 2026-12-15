@@ -80,6 +80,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         b_k 1.68 ± 0.05 and W_out, W_v, W_in ~1.37. The row law matches execution (5-7% on E Σp²) and the same
         shared bias beside a zero key matches (W_out 1.02 ± 0.02), so the miss sits in the sink's hand-written
         gradient or cross-row rules; a sink beside a shared part stays refused until it is found.
+      - Attention key side, head 16, Adam, batch 3, seq 3, 400 hashed seeds (predicted / measured ± SE): plain unmasked
+        softmax W_k 1.23 ± 0.04, W_q 1.23 ± 0.04 (head 8: 1.19, 1.15; head 32: 1.30, 1.30; W_out 0.91-0.98, W_v 0.95-1.03);
+        a zero slot adds nothing (W_k 1.19), a shared key bias beside it gives W_k 1.22, W_q 1.20, b_k 1.21 (± 0.04), so
+        the shared-part rule is not its cause: the over-prediction is in the plain path and grows with the head width.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -241,6 +245,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (rho in (-1e-9, 0) refuses with a NaN RMS); a shared part below 1/32 RMS refuses instead of reading the heat
     series; `ScoreRows.query` reads full K or the centred share for non-equicorrelated rows depending on other
     rows' constant mass; `_key_scales` groups by chained isclose.
+    Cost: a sink-attention first step takes 1.5-2 h uncached at head 16 (~100 degree-4 nest-shift requests at
+    ~18 s, retried at levels 1-2; not in the suite): fewer requests (exchangeable entries), cheaper levels.
+    key_share onto the core: a global 0F1 Taylor product on [0, T] needs ~1.4T + 30 terms (T 9-331 at its tail
+    budget; ~60k-bit coefficients, 48 s per product in Python ints); route: unit cells with local Taylor from
+    phi'' + (D - 1)/x phi' + phi = 0, Landau cited as a premise.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates
