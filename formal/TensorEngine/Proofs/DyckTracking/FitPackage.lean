@@ -225,9 +225,10 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
         mul_nonneg (mul_nonneg hrθ.1.le (sub_nonneg.mpr hDd1)) (pow_nonneg hρ0.le cd)]
     nlinarith [mul_le_mul_of_nonneg_left h2 hε]
   obtain ⟨z, hin, hz, hzt, hm⟩ := D.exists_param hJ h hB m hρ1 (hρ m) htt hκ hκ' hκκ'
-    (fun l j hj => (hJ.sep l j hj).1) (fun l j hj => (hJ.sep l j hj).2) hε hdl hdle he y hx hk.le hd2' hrec hdf hθr
+    (fun l j hj => (hJ.sep l j hj).1) (fun l j hj => (hJ.sep l j hj).2) hε hdl hdle he y hx hk.le hd2'
+    hrec hdf (fun _ => True) (fun _ _ => trivial) (fun ℓ _ hℓ => hθr ℓ hℓ)
   have TC := T y hx (fun i => thr (i.castAdd (L + 1))) (fun i => ε' (i.castAdd (L + 1))) ε _ z hε hd0 le_rfl hin hz
-      hzt hm
+      (fun ℓ hℓ => hzt ℓ trivial hℓ) hm
     (fun i => by simpa [ChainPkg.ofFour] using hgood i) hη hS hSc hd1 hd2
   have e : D.ρ m * (ε * (Bt * D.ρ m ^ ct)) * 2 = ε * (2 * Bt * D.ρ m ^ (ct + 1)) := by ring
   exact Hs y hx ε hε (by linarith) TC

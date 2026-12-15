@@ -413,24 +413,25 @@ lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
     (hθκ : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j) (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j)
     {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) {zθ : Param p} (hin : inside zθ)
-    (hcl : ∀ c, |zθ c - 1 / 2| ≤ d) :
+    (hcl : ∀ c, |zθ c - 1 / 2| ≤ d) (Q : Fin L → Prop) :
     ∀ {k} (x : Sample U K R k), x.i.val = N i → k ≤ K → (∀ j < k, D.coef i j * ε * D.ρ i ≤ d) →
-      Record D.B D.c ε (D.ρ i) D.tt x → DeadFit D.tt x →
-      (∀ ℓ, U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
+      Record D.B D.c ε (D.ρ i) D.tt x → DeadFit D.tt x → (∀ ℓ, U.skeleton.time ℓ < k → Q ℓ) →
+      (∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
         1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)) →
       ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧ (∀ l, z (D.κθ l) = zθ (D.κθ l)) ∧ Matches i D.tt D.Mn D.Sd z x
-  | 0, _, _, _, _, _, _, _ => ⟨zθ, hin, hcl, fun _ => rfl, trivial⟩
-  | k+1, x, hn, hk, hd2, hr, hdf, hθ => by
+  | 0, _, _, _, _, _, _, _, _ => ⟨zθ, hin, hcl, fun _ => rfl, trivial⟩
+  | k+1, x, hn, hk, hd2, hr, hdf, hQ, hθ => by
     have hkK : k < K := hk
     have hn' : x.prev.i.val = N i := hn
     have hrθ := (hJ.rad i).1
-    have hθ' : ∀ ℓ, U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
-        1 / 2 + (thetaHat x.prev ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i) := fun ℓ hℓ => by
+    have hθ' : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
+        1 / 2 + (thetaHat x.prev ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i) := fun ℓ hQℓ hℓ => by
       have e : thetaStar U (N i) (k + 1) ℓ = thetaStar U (N i) k ℓ :=
         windowPopulation_slot_preserved (moving U (N i)) k.le_succ ℓ hℓ
-      rw [hθ ℓ (hℓ.trans k.le_succ), thetaHat_prev x hℓ, e]
-    obtain ⟨z0, hin0, hcl0, hθz, hm⟩ := exists_param_aux hJ h hB i hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl
-      x.prev hn' (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2 hθ'
+      rw [hθ ℓ hQℓ (hℓ.trans k.le_succ), thetaHat_prev x hℓ, e]
+    obtain ⟨z0, hin0, hcl0, hθz, hm⟩ := exists_param_aux hJ h hB i hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl Q
+      x.prev hn' (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2
+      (fun ℓ hℓ => hQ ℓ (hℓ.trans (Nat.lt_succ_self k))) hθ'
     obtain ⟨a, b, ha, hb, hmn, hsd⟩ := D.step_coords h hkK (hB k) hε hn' hρ hsz hr.step
       (fun hz => hdf.1 (by rw [hn]; exact hz)) hd1 (hd2 k (Nat.lt_succ_self k))
     have hmem {v : ℝ} (hv : |v - 1 / 2| ≤ d) : v ∈ Set.Icc (0 : ℝ) 1 := by
@@ -470,7 +471,7 @@ lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B
           exact hcl0 c
     · have hth : ∀ ℓ, U.skeleton.time ℓ ≤ k → D.thz k i z ℓ = thetaHat x.prev ℓ := fun ℓ hℓ => by
         have e1 : z (D.κθ ℓ) = 1 / 2 + (thetaHat x.prev ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i) :=
-          ((hzθ ℓ).trans (hθz ℓ)).trans (hθ' ℓ hℓ)
+          ((hzθ ℓ).trans (hθz ℓ)).trans (hθ' ℓ (hQ ℓ (Nat.lt_succ_of_le hℓ)) hℓ)
         simp only [thz, e1]
         field_simp
         ring
@@ -489,23 +490,23 @@ theorem exists_param (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j
     (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j) {ε d e : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2)
     (he : e ≤ 2 * D.rθ i * d) {k : ℕ} (x : Sample U K R k) (hn : x.i.val = N i) (hk : k ≤ K)
     (hc : ∀ j < k, D.coef i j * ε * D.ρ i ≤ d) (hr : Record D.B D.c ε (D.ρ i) D.tt x) (hdf : DeadFit D.tt x)
-    (hθ : ∀ ℓ, U.skeleton.time ℓ ≤ k → θerr x ℓ ≤ e) :
+    (Q : Fin L → Prop) (hQ : ∀ ℓ, U.skeleton.time ℓ < k → Q ℓ) (hθ : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → θerr x ℓ ≤ e) :
     ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧
-      (∀ ℓ, U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)) ∧
+      (∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)) ∧
       Matches i D.tt D.Mn D.Sd z x := by
   have hrθ := (hJ.rad i).1
   have hinj := hJ.mono.injective
   classical
-  let zθ : Param p := fun c => if hc : ∃ ℓ, D.κθ ℓ = c ∧ U.skeleton.time ℓ ≤ k then
+  let zθ : Param p := fun c => if hc : ∃ ℓ, D.κθ ℓ = c ∧ Q ℓ ∧ U.skeleton.time ℓ ≤ k then
     1 / 2 + (thetaHat x hc.choose - thetaStar U (N i) k hc.choose) / (2 * D.rθ i) else 1 / 2
-  have hzθ : ∀ ℓ, U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
-      1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i) := fun ℓ hℓ => by
-    have hc : ∃ l, D.κθ l = D.κθ ℓ ∧ U.skeleton.time l ≤ k := ⟨ℓ, rfl, hℓ⟩
+  have hzθ : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
+      1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i) := fun ℓ hQℓ hℓ => by
+    have hc : ∃ l, D.κθ l = D.κθ ℓ ∧ Q l ∧ U.skeleton.time l ≤ k := ⟨ℓ, rfl, hQℓ, hℓ⟩
     simp only [zθ, dif_pos hc, hinj hc.choose_spec.1]
   have hcl : ∀ c, |zθ c - 1 / 2| ≤ d := fun c => by
     simp only [zθ]
     split_ifs with hc
-    · have h1 := hθ hc.choose hc.choose_spec.2
+    · have h1 := hθ hc.choose hc.choose_spec.2.1 hc.choose_spec.2.2
       have h2 : |thetaHat x hc.choose - thetaStar U (N i) k hc.choose| ≤ e := by
         simpa only [θerr, hn] using h1
       rw [add_sub_cancel_left, abs_div, abs_of_pos (by positivity : 0 < 2 * D.rθ i), div_le_iff₀ (by positivity)]
@@ -514,9 +515,9 @@ theorem exists_param (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j
   have hin : inside zθ := fun c => by
     obtain ⟨h1, h2⟩ := abs_le.mp (hcl c)
     exact ⟨by linarith, by linarith⟩
-  obtain ⟨z, hz, hzc, hzt, hm⟩ := D.exists_param_aux hJ h hB i hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl x hn hk
-    hc hr hdf hzθ
-  exact ⟨z, hz, hzc, fun ℓ hℓ => (hzt ℓ).trans (hzθ ℓ hℓ), hm⟩
+  obtain ⟨z, hz, hzc, hzt, hm⟩ := D.exists_param_aux hJ h hB i hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl Q x hn hk
+    hc hr hdf hQ hzθ
+  exact ⟨z, hz, hzc, fun ℓ hQℓ hℓ => (hzt ℓ).trans (hzθ ℓ hQℓ hℓ), hm⟩
 
 end FitData
 

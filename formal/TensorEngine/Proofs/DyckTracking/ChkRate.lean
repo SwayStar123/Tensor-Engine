@@ -249,19 +249,24 @@ lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Li
   choose V d hV hd hg using H
   exact ⟨V, d, hV, hd, hg⟩
 
+/-- Each step polynomial is at most `ν^(1/16)` under the polynomial bound. -/
+lemma stepPoly_le_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
+    (ch : Chains E K R) (i : Region U K R) (ix : ι) (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
+    (k : ℕ) (hk : k < K) : stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ) :=
+  (stepPoly_le h1 hB hV ch.bounds ⟨k, hk⟩ ix).trans hP
+
 /-- The step polynomial at the tolerance `ν^(-3/8)` is at most one under the polynomial bound `ν^(1/16)`. -/
 lemma stepCap_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
     (ch : Chains E K R) (i : Region U K R) (ix : ι) (hν : 1 ≤ (least i : ℝ))
     (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (k : ℕ) (hk : k < K) :
     (least i : ℝ) ^ (-(3 / 8) : ℝ) * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1 := by
   have hν0 : 0 < (least i : ℝ) := by linarith
-  refine (mul_le_mul_of_nonneg_left ((stepPoly_le h1 hB hV ch.bounds ⟨k, hk⟩ ix).trans hP)
+  refine (mul_le_mul_of_nonneg_left (stepPoly_le_of_poly h1 hB hV ch i ix hP k hk)
     (Real.rpow_nonneg hν0.le _)).trans ?_
   rw [← Real.rpow_add hν0]
   exact Real.rpow_le_one_of_one_le_of_nonpos hν (by norm_num)
 
-/-- The facts of `ChkSetup` at tolerances `ν^(-3/8) ≤ εc` follow from the polynomial bound `ν^(1/16)` on the step and gap
-constants and the cap `εc * stepPoly ≤ 1`. -/
+/-- The facts of `ChkSetup` at tolerances `ν^(-3/8) ≤ εc` follow from the polynomial bound and `εc * stepPoly ≤ 1`. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ m, 1 ≤ E.ρ m)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
@@ -280,7 +285,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
   have hη : 0 ≤ 1 / (2 * (K : ℝ) + 2) := by positivity
   have hT0 : 0 ≤ ν ^ (1 / 16 : ℝ) := Real.rpow_nonneg hν0.le _
   have hstep (k : ℕ) (hk : k < K) : stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ ν ^ (1 / 16 : ℝ) :=
-    (stepPoly_le h1 hB hV ch.bounds ⟨k, hk⟩ ix).trans hP
+    stepPoly_le_of_poly h1 hB hV ch i ix hP k hk
   have hεc : 0 ≤ εc := hε0.trans h0
   have hlev (k : ℕ) (hk : k < K) : E.coef ix k * εc ≤ 1 / (2 * E.ρ ix) ∧
       2 * E.ρ ix * √(E.coef ix k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2 := by

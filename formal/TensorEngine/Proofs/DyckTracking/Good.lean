@@ -126,14 +126,12 @@ lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → TestIdx L → ℕ → ℝ} 
   | 0, _, _ => trivial
   | k+1, x, h => ⟨h.2.1.2.1, Chk.deadFit x.prev h.1⟩
 
-/-- The numerical facts at one profile under which a good sample has a record, at tolerances `ε₀ ≤ εc`: nonnegative local
-errors summing to at most `ε₀` (relative to the floor for the cross moment); smallness, the leverage floor and width bound,
-and the leverage gap of every chain at a sample with the checks `En` and a step record, at `εc`. -/
+/-- The numerical facts at one profile under which a good sample has a record, at tolerances `ε₀ ≤ εc`. -/
 structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ix : ι) (ε₀ εc : ℝ) (thr ε' : ℕ → TestIdx L → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) : Prop where
   site : i.val = N ix
   eps_nonneg : 0 ≤ ε₀
-  le : ε₀ ≤ εc
+  eps_le : ε₀ ≤ εc
   small : ∀ k (hk : k < K), εc *
     ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ ix ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm) ≤ 1
   nonneg : ∀ m a j, 0 ≤ thr m a j + ε' m a j
@@ -157,7 +155,7 @@ lemma ChkSetup.at {ch : Chains E K R} {i : Region U K R} {ε₀ εc e : ℝ} {th
     (h1 : e ≤ εc) : ChkSetup ch i ix e e thr ε' En where
   site := S.site
   eps_nonneg := S.eps_nonneg.trans h0
-  le := le_rfl
+  eps_le := le_rfl
   small k hk := (mul_le_mul_of_nonneg_right h1 (by
     have := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
     have := zero_le_one.trans S.rho.1
@@ -173,17 +171,27 @@ lemma ChkSetup.at {ch : Chains E K R} {i : Region U K R} {ε₀ εc e : ℝ} {th
   gap m hm a n' hn' hcl e' hEn hd hr hθ z hz :=
     S.gap m hm a n' hn' hcl e' hEn hd (hr.mono (hB n') (zero_le_one.trans S.rho.1) h1) (hθ.mono h1) z hz
 
-/-- A good sample with a record and leverage conditions has the good local events of every chain of a later step. -/
+/-- The error of an executed scalar is the same for a sample and its prefix. -/
+lemma θerr_prev (x : Sample U K R (k+1)) {ℓ : Fin L} (hℓ : U.skeleton.time ℓ ≤ k) : θerr x ℓ = θerr x.prev ℓ := by
+  have e : thetaStar U x.i.val (k + 1) ℓ = thetaStar U x.i.val k ℓ :=
+    windowPopulation_slot_preserved (moving U x.i.val) k.le_succ ℓ hℓ
+  rw [θerr, θerr, thetaHat_prev x hℓ, e]
+  rfl
+
+/-- A good sample with a record, leverage conditions and the scalars of earlier steps within `ε` has the good local events
+of every chain of a later step. -/
 lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ}
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) {m : ℕ} (hm : m < K + 1) (a : TestIdx L) :
     ∀ n, n ≤ m → ∀ e : StageSeed i n, Chk ch ix thr En (⟨i, e⟩ : Sample U K R n) →
-      Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R n) → ThetaRecord ε (⟨i, e⟩ : Sample U K R n) →
-      LevOk E.tt (⟨i, e⟩ : Sample U K R n) →
+      Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R n) →
+      (∀ ℓ, U.skeleton.time ℓ < n → θerr (⟨i, e⟩ : Sample U K R n) ℓ ≤ ε) → LevOk E.tt (⟨i, e⟩ : Sample U K R n) →
       LocalGood (testClass U E.cls m a) E.tt ((ch.pkg m hm).G a ix) (thr m a) (ε' m a) (⟨i, e⟩ : Sample U K R n)
   | 0, _, _, _, _, _, _ => trivial
   | n+1, hn, e, hc, hr, hθ, hl => ⟨fun hcl => ⟨hl.1, hc.2.2 m hm a (Nat.lt_of_succ_le hn) hcl.symm,
-      S.gap m hm a n (Nat.lt_of_succ_le hn) hcl.symm (initCol e) hc.2.1.1 hc.2.1.2 hr.step hθ.prev⟩,
-    localGood_of_chk S hm a n (Nat.le_of_succ_le hn) (initCol e) hc.1 hr.prev hθ.prev hl.2⟩
+      S.gap m hm a n (Nat.lt_of_succ_le hn) hcl.symm (initCol e) hc.2.1.1 hc.2.1.2 hr.step fun ℓ hℓ =>
+        (θerr_prev (⟨i, e⟩ : Sample U K R (n+1)) hℓ).symm.trans_le (hθ ℓ (Nat.lt_succ_of_le hℓ))⟩,
+    localGood_of_chk S hm a n (Nat.le_of_succ_le hn) (initCol e) hc.1 hr.prev (fun ℓ hℓ =>
+      (θerr_prev (⟨i, e⟩ : Sample U K R (n+1)) hℓ.le).symm.trans_le (hθ ℓ (hℓ.trans (Nat.lt_succ_self n)))) hl.2⟩
 
 /-- A good sample with a record, leverage conditions and dead steps has the record of its next step and its leverage. -/
 lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
@@ -196,7 +204,7 @@ lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : C
   have hs := (S.sums k hkK.le)
   have hstep := (ch.claims k hkK) (⟨i, e⟩ : Sample U K R k) S.site (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr hθ
     (Chk.deadFit _ hc)
-    (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) (a.castAdd (L + 1)) k le_rfl e hc hr hθ hl)
+    (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) (a.castAdd (L + 1)) k le_rfl e hc hr (fun ℓ hℓ => hθ ℓ hℓ.le) hl)
     (fun a j => S.nonneg k (a.castAdd (L + 1)) j)
     (fun a ha => hs.1 (a.castAdd (L + 1)) fun h' => ha (Fin.castAdd_injective _ _ h')) hs.2 hd.1 hd.2
   exact ⟨hstep, fun j => (StepRecord.proj_le (y := (⟨i, e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1

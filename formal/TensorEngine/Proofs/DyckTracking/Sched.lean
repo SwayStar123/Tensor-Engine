@@ -1,6 +1,7 @@
-/- P485 §7: the forward-tolerance schedule over the scalars in program order, and its two instantiations. -/
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import Mathlib.Topology.Algebra.Order.LiminfLimsup
+
+/-! P485 §7: the forward-tolerance schedule over the scalars in program order, and its two instantiations. -/
 
 open Filter Finset Topology
 
@@ -10,49 +11,44 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim
 
-variable {C : Type} {M L : ℕ} {U : Usage C M L}
+variable {C : Type} {M L k : ℕ} {U : Usage C M L}
 
 /-- The running tolerance `τ` after each scalar in program order: a moment multiplies it by its fitted-chain constant at
-size `X`, a map applies its modulus, and the last value stays within the cap `εc`. -/
-structure Sched (U : Usage C M L) (ε₀ εc X : ℝ) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (ω : Fin L → ℝ → ℝ) where
+size `X`, a map applies its modulus. -/
+structure Sched (U : Usage C M L) (ε₀ X : ℝ) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (ω : Fin L → ℝ → ℝ) where
   τ : ℕ → ℝ
   τ0 : τ 0 = ε₀
   mom : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → τ (ℓ.val + 1) = max (τ ℓ.val) (Cm ℓ * X ^ cm ℓ * τ ℓ.val)
   map : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → τ (ℓ.val + 1) = max (τ ℓ.val) (ω ℓ (τ ℓ.val))
-  cap : τ L ≤ εc
 
-namespace Sched
+/-- The recursion of a schedule, constant after the last scalar. -/
+def Sched.run (U : Usage C M L) (ε₀ X : ℝ) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (ω : Fin L → ℝ → ℝ) : ℕ → ℝ
+  | 0 => ε₀
+  | n + 1 =>
+    if h : n < L then
+      match U.skeleton.scalar ⟨n, h⟩ with
+      | .moment _ => max (Sched.run U ε₀ X Cm cm ω n) (Cm ⟨n, h⟩ * X ^ cm ⟨n, h⟩ * Sched.run U ε₀ X Cm cm ω n)
+      | .map _ => max (Sched.run U ε₀ X Cm cm ω n) (ω ⟨n, h⟩ (Sched.run U ε₀ X Cm cm ω n))
+    else Sched.run U ε₀ X Cm cm ω n
 
-variable {ε₀ εc X : ℝ} {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ → ℝ} (σ : Sched U ε₀ εc X Cm cm ω)
-
-include σ in
-lemma le_succ {n : ℕ} (hn : n < L) : σ.τ n ≤ σ.τ (n + 1) := by
-  cases hs : U.skeleton.scalar ⟨n, hn⟩ with
-  | moment ψ => exact (σ.mom ⟨n, hn⟩ ψ hs).symm ▸ le_max_left _ _
-  | map Φ => exact (σ.map ⟨n, hn⟩ Φ hs).symm ▸ le_max_left _ _
-
-lemma mono {m n : ℕ} (hmn : m ≤ n) (hn : n ≤ L) : σ.τ m ≤ σ.τ n := by
-  induction n, hmn using Nat.le_induction with
-  | base => exact le_rfl
-  | succ n hmn ih => exact (ih (n.le_succ.trans hn)).trans (σ.le_succ hn)
-
-lemma tol_nonneg (h0 : 0 ≤ ε₀) {n : ℕ} (hn : n ≤ L) : 0 ≤ σ.τ n := by
-  have := σ.mono n.zero_le hn
-  rw [σ.τ0] at this
-  exact h0.trans this
-
-lemma tol_le_cap {n : ℕ} (hn : n ≤ L) : σ.τ n ≤ εc := (σ.mono hn le_rfl).trans σ.cap
+/-- Every start, size, constants and moduli have a schedule; the cap `τ L ≤ εc` is a hypothesis where it is used. -/
+def Sched.ofData (U : Usage C M L) (ε₀ X : ℝ) (Cm : Fin L → ℝ) (cm : Fin L → ℕ) (ω : Fin L → ℝ → ℝ) :
+    Sched U ε₀ X Cm cm ω where
+  τ := Sched.run U ε₀ X Cm cm ω
+  τ0 := rfl
+  mom ℓ ψ hs := by simp [Sched.run, ℓ.2, hs]
+  map ℓ Φ hs := by simp [Sched.run, ℓ.2, hs]
 
 /-- The number of scalars executed by step `k`. -/
 def cnt (U : Usage C M L) (k : ℕ) : ℕ := (univ.filter fun ℓ : Fin L => U.skeleton.time ℓ ≤ k).card
-
-/-- The tolerance of the vector steps at step `k`: after every scalar of time at most `k`. -/
-def ev (k : ℕ) : ℝ := σ.τ (cnt U k)
 
 lemma cnt_le (k : ℕ) : cnt U k ≤ L := (card_le_univ _).trans_eq (Fintype.card_fin L)
 
 lemma cnt_mono {k k' : ℕ} (h : k ≤ k') : cnt U k ≤ cnt U k' :=
   card_le_card fun _ hℓ => mem_filter.2 ⟨mem_univ _, (mem_filter.1 hℓ).2.trans h⟩
+
+lemma cnt_eq (h : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ k) : cnt U k = L := by
+  rw [cnt, filter_true_of_mem fun ℓ _ => h ℓ, card_univ, Fintype.card_fin]
 
 /-- The scalars of time at most `k` are the first `cnt k`, because the time is monotone. -/
 lemma lt_cnt_iff (k : ℕ) (ℓ : Fin L) : ℓ.val < cnt U k ↔ U.skeleton.time ℓ ≤ k := by
@@ -71,9 +67,34 @@ lemma lt_cnt_iff (k : ℕ) (ℓ : Fin L) : ℓ.val < cnt U k ↔ U.skeleton.time
     rw [Fin.card_Iic] at this
     exact this
 
+namespace Sched
+
+variable {ε₀ X : ℝ} {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ → ℝ} (σ : Sched U ε₀ X Cm cm ω)
+
+include σ in
+lemma le_succ {n : ℕ} (hn : n < L) : σ.τ n ≤ σ.τ (n + 1) := by
+  cases hs : U.skeleton.scalar ⟨n, hn⟩ with
+  | moment ψ => exact (σ.mom ⟨n, hn⟩ ψ hs).symm ▸ le_max_left _ _
+  | map Φ => exact (σ.map ⟨n, hn⟩ Φ hs).symm ▸ le_max_left _ _
+
+lemma mono {m n : ℕ} (hmn : m ≤ n) (hn : n ≤ L) : σ.τ m ≤ σ.τ n := by
+  induction n, hmn using Nat.le_induction with
+  | base => exact le_rfl
+  | succ n hmn ih => exact (ih (n.le_succ.trans hn)).trans (σ.le_succ hn)
+
+lemma tol_nonneg (h0 : 0 ≤ ε₀) {n : ℕ} (hn : n ≤ L) : 0 ≤ σ.τ n := by
+  have := σ.mono n.zero_le hn
+  rw [σ.τ0] at this
+  exact h0.trans this
+
+lemma tol_le_cap {εc : ℝ} (hc : σ.τ L ≤ εc) {n : ℕ} (hn : n ≤ L) : σ.τ n ≤ εc := (σ.mono hn le_rfl).trans hc
+
+/-- The tolerance of the vector steps at step `k`: after every scalar of time at most `k`. -/
+def ev (k : ℕ) : ℝ := σ.τ (cnt U k)
+
 lemma ev_mono {k k' : ℕ} (h : k ≤ k') : σ.ev k ≤ σ.ev k' := σ.mono (cnt_mono h) (cnt_le k')
 
-lemma ev_le_cap (k : ℕ) : σ.ev k ≤ εc := σ.tol_le_cap (cnt_le k)
+lemma ev_le_cap {εc : ℝ} (hc : σ.τ L ≤ εc) (k : ℕ) : σ.ev k ≤ εc := σ.tol_le_cap hc (cnt_le k)
 
 lemma le_ev (k : ℕ) : ε₀ ≤ σ.ev k := by
   have := σ.mono (Nat.zero_le (cnt U k)) (cnt_le k)
@@ -112,25 +133,23 @@ lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → �
         _ ≤ Q * (max 1 (K n) * X ^ e n) := by
           have := le_max_right 1 (K n)
           nlinarith [mul_nonneg hQ0 (sub_nonneg.2 this), pow_nonneg hX0 (e n)]
+    have hQT : Q ≤ Q * (max 1 (K n) * X ^ e n) := by
+      nlinarith [mul_nonneg hQ0 (sub_nonneg.2 hm1), mul_nonneg hQ0 (sub_nonneg.2 hXe), mul_nonneg hQ0 (sub_nonneg.2 hm1)]
     refine le_trans ?_ hT
     cases hs : U.skeleton.scalar ⟨n, hnL⟩ with
     | moment ψ =>
       rw [show n + 1 = (⟨n, hnL⟩ : Fin L).val + 1 from rfl, σ.mom ⟨n, hnL⟩ ψ hs]
-      refine max_le (hQ.trans ?_) (le_trans ?_ hKX)
-      · nlinarith [mul_nonneg hQ0 (sub_nonneg.2 hm1), mul_nonneg hQ0 (sub_nonneg.2 hXe), mul_nonneg hQ0 (sub_nonneg.2 hm1)]
-      · exact mul_le_mul_of_nonneg_right (hmom ⟨n, hnL⟩ ψ hs) ht
+      exact max_le (hQ.trans hQT) (le_trans (mul_le_mul_of_nonneg_right (hmom ⟨n, hnL⟩ ψ hs) ht) hKX)
     | map Φ =>
       rw [show n + 1 = (⟨n, hnL⟩ : Fin L).val + 1 from rfl, σ.map ⟨n, hnL⟩ Φ hs]
-      refine max_le (hQ.trans ?_) (le_trans ?_ hKX)
-      · nlinarith [mul_nonneg hQ0 (sub_nonneg.2 hm1), mul_nonneg hQ0 (sub_nonneg.2 hXe), mul_nonneg hQ0 (sub_nonneg.2 hm1)]
-      · exact hmap ⟨n, hnL⟩ Φ hs _ ht
+      exact max_le (hQ.trans hQT) (le_trans (hmap ⟨n, hnL⟩ Φ hs _ ht) hKX)
 
 end Sched
 
 /-- A common modulus `ω` of the maps and a tolerance `ε₀ → 0` at bounded size give `τ L → 0` (the schedule of
 Theorem 3). -/
 theorem Sched.tendsto_zero {ι : Type*} {l : Filter ι} {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ → ℝ}
-    {ε₀ εc X : ι → ℝ} (σ : ∀ n, Sched U (ε₀ n) (εc n) (X n) Cm cm ω) (h0 : ∀ n, 0 ≤ ε₀ n)
+    {ε₀ X : ι → ℝ} (σ : ∀ n, Sched U (ε₀ n) (X n) Cm cm ω) (h0 : ∀ n, 0 ≤ ε₀ n)
     (hε : Tendsto ε₀ l (𝓝 0)) {X₀ : ℝ} (hX : ∀ n, 0 ≤ X n ∧ X n ≤ X₀)
     (hω : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → Tendsto (ω ℓ) (𝓝[≥] 0) (𝓝 0)) :
     Tendsto (fun n => (σ n).τ L) l (𝓝 0) := by
