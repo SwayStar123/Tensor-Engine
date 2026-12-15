@@ -636,10 +636,6 @@ class Primitive:
         remainder beside it (`assumptions.beside`)."""
         return beside(self.own_stated(op, assumptions))
 
-    def graph_stated(self, op: Op, graph) -> tuple[Stated, ...]:
-        """The assumptions this op makes that read the graph around it (its loss inputs), beside `stated`."""
-        return ()
-
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
         the kind), and `count_rate_stated`."""

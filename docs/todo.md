@@ -191,6 +191,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
+    - Backward lift across the feasible set (O34): seed linearity plus a fixed-loss K form. Cross-entropy needs a
+      bounded-in-probability statement at the logits-Θ(1) boundary and K = c·I; then lift the backward refusal
+      (`bwdRefusal`; `bwdLimitOps_sound` / `_abc` cover x* and the step-0 abc directions only).
+    - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
+      the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
