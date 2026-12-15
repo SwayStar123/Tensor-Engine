@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 
 open Matrix
@@ -39,7 +39,7 @@ lemma focus_energy (x : Sample U K R k) (p : ℕ) :
     emp x outC (energy U outC p) = (width x.i outC : ℝ)⁻¹ * ∑ j, (1+‖focus x j‖)^p :=
   winAvg_eq (le_outerWidth _ _) _
 
-lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+lemma on_fiber (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hr : Reads U outC f) (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
     f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) =
       conditional x t f j ((projStd (proj x t) *ᵥ trim (le_outerWidth _ _) z) j) := by
@@ -55,7 +55,7 @@ lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, 
     change U.skeleton.outputClass i = outC at hi
     simp [append,VarDim.Program.mask,hi]
 
-lemma centered_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+lemma centered_fiber (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hr : Reads U outC f) (z : Row (Width x.i.val)) :
     emp (push x z) outC f - predict x t f =
       deviation (proj x t) (conditional x t f) (trim (le_outerWidth _ _) z) := by
@@ -183,7 +183,7 @@ lemma leverage_gap (ht : Link U k t) (hA : 0 ≤ A) (hf : Test U outC A p f) {d 
   unfold c
   ring
 
-lemma emp_meas (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C)
+lemma emp_meas (h : Admissible U K rd) (hk : k ≤ K) (i : Region U K R) (a : C)
     {f : Row k → ℝ} (hf : Measurable f) :
     Measurable fun e : StageSeed i k => emp ⟨i,e⟩ a f :=
   measurable_winAvg (width i a) fun j => hf.comp ((measurable_pi_apply j).comp (rows_meas h hk i))

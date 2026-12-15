@@ -88,8 +88,9 @@ DYCK_POPULATION = Claim(
     used_by=(
         "No rule reads it: per-profile population bounds for moment-free variable-width programs (P479 Lemma 2, P483)"),
     statement=(
-        "On a simple executed prefix with polynomially bounded, moment-free Borel gates respecting the declared "
-        "reads, at the exact Convention II ratios, for any family of positive profiles and any bound rho on the "
+        "On a simple executed prefix with Borel gates and scalar moments that are polynomial jets in the scalars, "
+        "Lipschitz scalar maps, and declared reads, at the exact Convention II ratios, with every gate null at all "
+        "profiles or at none (automatic without scalars, or with equal population scalars), for any family of positive profiles and any bound rho on the "
         "profiles' size: the row laws are mutually absolutely continuous with moments at most a polynomial in rho. "
         "Every pivot is identically zero or everywhere positive, bounded by a polynomial in rho. Every return "
         "coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with polynomially "
@@ -101,9 +102,10 @@ DYCK_POPULATION = Claim(
         "taking every profile with rho = size makes them uniform over all profiles."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-  Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L} {rd : PosProfile C → ℝ},
+  Admissible U K rd → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
+  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
+  Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
 
@@ -118,7 +120,7 @@ DYCK_SOURCE_OBSTRUCTION = Claim(
         "This is not a counterexample to input normalization."),
     terms=(),
     lean_identity="""
-Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded fun u => firstRead (u,0)) ∧
+Admissible oneUsage 1 (fun _ => 1) ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded fun u => firstRead (u,0)) ∧
   (∀ j, wideTarget j ∈ DyckRegion oneUsage 1 1 ∧ minDim (stepProfile j) = j+1 ∧
     (matsLaw 1 (Width (wideTarget j))).map
       (oneUsage.skeleton.average .source (wideTarget j) false firstRead) = gaussianReal 0 1) ∧
@@ -142,8 +144,8 @@ DYCK_RATE_UNIFORM = Claim(
         "size^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-  Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q : ℕ,
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0} {rd : PosProfile C → ℝ},
+  Admissible U K rd → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q : ℕ,
   ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
     ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u,0)) →
     (∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^q) → ∀ n : PosProfile C,
@@ -167,8 +169,8 @@ DYCK_RATE_SUBPOLY = Claim(
         "centre by that tolerance with probability at most K'/nu^s."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-  Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q s : ℕ, ∃ K' : ℝ,
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0} {rd : PosProfile C → ℝ},
+  Admissible U K rd → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q s : ℕ, ∃ K' : ℝ,
   ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
   Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
   (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) l) →
@@ -190,8 +192,8 @@ DYCK_PROFILE_RATE = Claim(
         "order a single constant bounds the deviation probabilities across the region."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ},
+  Admissible U K rd → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
   (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
   (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
   ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -212,8 +214,8 @@ VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
         "not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness)."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → ∀ (c : C) (f : Observable K),
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ},
+  Admissible U K rd → ∀ (c : C) (f : Observable K),
   (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
   ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
     {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
@@ -230,8 +232,8 @@ DYCK_SCHEDULE_AS = Claim(
         "the right matrix laws (Borel-Cantelli on the rate of vardim_dyck_moment_free_rate)."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ},
+  Admissible U K rd → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
   BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 """,
 )
@@ -246,7 +248,7 @@ DYCK_REGION_UNBOUNDED_WITNESS = Claim(
         "without bound. Whether the return's Stein coefficient is nonzero is not formalised."),
     terms=(),
     lean_identity="""
-Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
+Admissible exampleYUsage 4 (fun _ => 1) ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
   (∀ j, wideProfile j ∈ DyckRegion exampleYUsage 4 1) ∧
   (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
   Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop

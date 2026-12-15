@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 
 /-- The product of two oscillations is an oscillation with the summed weights. -/
 lemma Osc.mul {V₁ V₂ : ℝ} {d₁ d₂ : ℕ} {b₁ b₂ : ℕ → ℝ} {f g : Row k → ℝ} (hf : Osc V₁ d₁ b₁ f) (hg : Osc V₂ d₂ b₂ g) :
@@ -48,7 +48,7 @@ lemma Osc.mul {V₁ V₂ : ℝ} {d₁ d₂ : ℕ} {b₁ b₂ : ℕ → ℝ} {f g
       _ = _ := by ring
 
 /-- A link's feature is an oscillation whose weights vanish off the class of the step. -/
-lemma Link.feature_osc_class (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
+lemma Link.feature_osc_class (h : Admissible U K rd) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
     ∃ (V : ℝ) (d : ℕ) (w : ℕ → ℝ), 1 ≤ d ∧ Osc V d w (feature U k t) ∧
       ∀ j < k, U.skeleton.outputClass j ≠ U.skeleton.outputClass k → w j = 0 := by
   rcases ht with ⟨rfl, he⟩ | ho
@@ -76,15 +76,15 @@ lemma ClassOsc.sq {a : C} {f : Row k → ℝ} (hf : ClassOsc U a f) : ClassOsc U
   exact ⟨A, q, w, by simpa only [pow_two] using hA, hw⟩
 
 /-- A link's feature is a test of the output class of its step. -/
-lemma Link.feature_classOsc (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
+lemma Link.feature_classOsc (h : Admissible U K rd) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
     ClassOsc U (U.skeleton.outputClass k) (feature U k t) := by
   obtain ⟨V, d, w, -, hf, hw⟩ := ht.feature_osc_class h hk
   exact ⟨V, d, w, hf, hw⟩
 
 /-- The gate of a step is a test of its input class. -/
-lemma Admissible.gate_classOsc (h : Admissible U K) {k : ℕ} (hk : k < K) :
-    ClassOsc U (U.skeleton.inputClass k) (gate U k) := by
-  obtain ⟨A, d, -, hg⟩ := h.gate_osc hk
+lemma Admissible.gate_classOsc (h : Admissible U K rd) {k : ℕ} (hk : k < K) :
+    ClassOsc U (U.skeleton.inputClass k) (gate₀ U k) := by
+  obtain ⟨A, d, -, hg⟩ := h.gate_osc₀ hk
   exact ⟨A, d, touched U k, hg, fun j _ hc => by
     simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
     exact fun hr => hc (U.causal k j hr).2⟩
@@ -117,13 +117,13 @@ namespace FitData
 variable (D : FitData U p)
 
 /-- The chain laws of the fitted chain are probability measures at every parameter of the cube. -/
-lemma isProbability (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+lemma isProbability (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) {k : ℕ} (hk : k ≤ K)
     (n : PosProfile C) {x : Param p} (hx : inside x) : IsProbabilityMeasure (chainLaw D.Mn D.Sd k n x) :=
   isProbability_chainLaw n k fun j hj => ((D.psteps h htt h1 hρ hB H K le_rfl j (hj.trans_le hk)).bounds n hx).1
 
 /-- A bound on the average of a test about its chain integral at the cube centre is one about its population. -/
-lemma centre_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
+lemma centre_close (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
     (H : Population U id D.ρ K) {a : C} {f : Row k → ℝ} {X : ℝ} {n : PosProfile C} (x : Sample U K R k)
     (hx : x.i.val = n) (hb : |emp x a f - ∫ u, f u ∂chainLaw D.Mn D.Sd k n (fun _ => 1 / 2)| ≤ X) :
     |emp x a f - pop x.i f| ≤ X := by
@@ -132,7 +132,7 @@ lemma centre_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k 
   exact hb
 
 /-- A test free of the parameter and reading class `a`, through the fitted chain at a sample matching the cube. -/
-theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem const_test_close (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C)
     (κ0 : Fin p) :
     ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (A : ℝ) (w : ℕ → ℝ) (f : Row k → ℝ),
@@ -159,7 +159,7 @@ theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
   simpa only [affJ_base, zero_mul, add_zero, mul_one] using this
 
 /-- The coordinate of a first use times a parameter-free test of its class, through the fitted chain at the centre. -/
-theorem cross_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem cross_test_close (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C)
     (κ0 : Fin p) :
     ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (t : ℕ), t < k → U.partners t = ∅ →

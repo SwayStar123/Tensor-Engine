@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
   {E : FitData U p}
 
 /-- The chain of the extra test of the prefix `K`. -/
@@ -57,7 +57,7 @@ lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBou
 variable {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {Ens : ℕ → Finset (ℕ × ℝ)}
 
 /-- The kernel errors of the prefixes of a good sample are at most `ε ν^(1/16)` times the step coefficients. -/
-lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
+lemma kernBounded_of_chk (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j)
     (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
@@ -96,7 +96,7 @@ lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
 
 /-- On the good event the average of the terminal test of the population ladder is its population up to the local floors
 and the kernel errors: `ε` plus `ε ν^(1/16)` times the sum of the step coefficients. -/
-theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
+theorem good_error (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
     (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) (cap : EnergyCap ch d i Ens)
     {g : ∀ j, Row j → ℝ} (hdown : ∀ j < K, g j = Qn U i.val j (g (j + 1)))

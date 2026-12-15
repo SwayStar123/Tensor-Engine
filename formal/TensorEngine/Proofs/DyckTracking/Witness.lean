@@ -75,8 +75,8 @@ private lemma gate_pos {k : ℕ} (hk1 : 1 ≤ k) (hk3 : k ≤ 3) (u : Row k) :
   rw [if_neg (by omega)]
   simp [eg, h1, BorelFeedback.VarDim.Program.mask, hc]
 
-private lemma example_y_admissible : Admissible exampleYUsage 4 := by
-  refine ⟨?_, ⟨fun k hk => ?_, fun k hk => ?_⟩, fun k hk u v huv => ?_⟩
+private lemma example_y_admissible : Admissible exampleYUsage 4 fun _ => 1 := by
+  refine Admissible.of_moment_free ?_  ⟨fun k hk => ?_, fun k hk => ?_⟩ fun k hk u v huv => ?_
   · intro a ha b hb hab
     simp only [Set.mem_Iio] at ha hb
     interval_cases a <;> interval_cases b <;> first | rfl | exact absurd hab (by decide)
@@ -90,7 +90,8 @@ private lemma example_y_admissible : Admissible exampleYUsage 4 := by
       exact PolyBounded.const _
     · simp only [gate_pos hk1 (by omega)]
       exact polyBounded_eg _
-  · rcases Nat.eq_zero_or_pos k with rfl | hk1
+  · change exampleYUsage.skeleton.gate k u 0 = exampleYUsage.skeleton.gate k v 0
+    rcases Nat.eq_zero_or_pos k with rfl | hk1
     · rw [gate_zero, gate_zero]
     · have hk3 : k ≤ 3 := by omega
       have h1 : k - 1 < k := by omega
@@ -177,7 +178,7 @@ private lemma monomial_return (j : ℕ) (T : Refocusing exampleYUsage 3 0) :
     exact edge_two_mul_three j
 
 theorem example_y_witness :
-    Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
+    Admissible exampleYUsage 4 (fun _ => 1) ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
     (∀ j, wideProfile j ∈ DyckRegion exampleYUsage 4 1) ∧
     (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
     Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) atTop atTop := by

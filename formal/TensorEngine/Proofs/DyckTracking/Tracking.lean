@@ -33,14 +33,14 @@ lemma Reads.kernel {f : Row (k+1) → ℝ} {m : Row k → ℝ} (hf : Reads U a f
   | cast j => simpa [append] using huv j
 
 omit [Fintype C] [Nonempty C] in
-lemma gate_reads (U : Usage C M 0) (k) : Reads U (U.skeleton.inputClass k) (gate U k) := by
+lemma gate_reads (U : Usage C M 0) (k) : Reads U (U.skeleton.inputClass k) (gate₀ U k) := by
   intro u v huv
   have he : U.skeleton.mask (U.skeleton.inputClass k) u = U.skeleton.mask (U.skeleton.inputClass k) v := by
     funext j
     simp only [VarDim.Program.mask]
     split_ifs with hj
     exacts [huv j hj,rfl]
-  unfold gate VarDim.Program.gate
+  unfold gate₀ gate VarDim.Program.gate
   rw [he]
 
 structure Test (U : Usage C M 0) (a : C) (A : ℝ) (p : ℕ) (f : Row k → ℝ) : Prop where

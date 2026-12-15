@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
@@ -24,7 +24,7 @@ def AvoidBad (i : Region U K R) (a : C) (F : Row k → ℝ) : Set (StageSeed i k
 def StepOk (tt : ℕ → ℕ) (x : Sample U K R k) : Prop :=
   0 < pivot U x.i.val k → (∀ j, proj x (tt k) j j ≤ 1/2) ∧ 0 < scaleHat x
 
-lemma measurableSet_avoidBad (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C) {F : Row k → ℝ}
+lemma measurableSet_avoidBad (h : Admissible U K rd) (hk : k ≤ K) (i : Region U K R) (a : C) {F : Row k → ℝ}
     (hm : Measurable F) : MeasurableSet (AvoidBad i a F) := by
   unfold AvoidBad
   rw [Set.setOf_exists]
@@ -34,8 +34,8 @@ lemma measurableSet_avoidBad (h : Admissible U K) (hk : k ≤ K) (i : Region U K
     exact ((hm.comp ((measurable_pi_apply j).comp (rows_meas h hk i))) (MeasurableSet.singleton 0).compl)
   · simp [hj]
 
-lemma Admissible.pivot_nonneg (h : Admissible U K) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
-  rw [h.pivot_eq n hk]
+lemma Admissible.pivot_nonneg (h : Admissible U K rd) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
+  rw [h.simple.pivot_eq₀ n hk]
   exact integral_nonneg fun _ => sq_nonneg _
 
 lemma avoidBad_zero (i : Region U K R) (a : C) {F : Row 0 → ℝ} (hz : F =ᵐ[laws U K R 0 i] 0)
@@ -61,7 +61,7 @@ private lemma arith (n : ℕ) (a b : ℝ≥0∞) :
 
 /-- The null relations of the next prefix hold off the bad steps: the bad seeds of `F` are bounded by the bad steps
 and, at a dead step, twice the earlier bad seeds. -/
-theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R) :
+theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R) :
     ∀ k ≤ K, ∀ (a : C) (F : Row k → ℝ), Measurable F → Reads U a F → F =ᵐ[laws U K R k i] 0 →
       seedLaw i k (AvoidBad i a F) ≤
         2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
@@ -89,19 +89,19 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
         have hgz := gate_ae_zero h hkK i hz0.symm
         have hsub : AvoidBad i (U.skeleton.outputClass k) F ⊆
             initCol ⁻¹'
-              (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) (gate U k)) := by
+              (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) (gate₀ U k)) := by
           rintro e ⟨j, hj, hne'⟩
           by_contra hcon
           have hc1 : initCol e ∉ AvoidBad i (U.skeleton.outputClass k) (drop F) := fun hh => hcon (Or.inl hh)
-          have hc2 : initCol e ∉ AvoidBad i (U.skeleton.inputClass k) (gate U k) := fun hh => hcon (Or.inr hh)
+          have hc2 : initCol e ∉ AvoidBad i (U.skeleton.inputClass k) (gate₀ U k) := fun hh => hcon (Or.inr hh)
           have hg : ∀ l : Fin (Width i.val), l.val < width i (U.skeleton.inputClass k) →
-              gate U k (rows (⟨i, e⟩ : Sample U K R (k+1)).prev l) = 0 :=
+              gate₀ U k (rows (⟨i, e⟩ : Sample U K R (k+1)).prev l) = 0 :=
             fun l hl => by_contra fun hx => hc2 ⟨l, hl, hx⟩
           refine hne' ?_
           rw [dead_row (htt k hkK) h hkK ⟨i, e⟩ hg j hj]
           exact by_contra fun hx => hc1 ⟨j, hj, hx⟩
         have hA := ih hkK.le _ (drop F) (drop_meas hm) hr.drop hdz
-        have hB := ih hkK.le _ (gate U k) (h.regular.1 k hkK) (gate_reads U k) hgz
+        have hB := ih hkK.le _ (gate₀ U k) ((h.gate_meas hkK 0)) (gate_reads U k) hgz
         calc seedLaw i (k+1) (AvoidBad i (U.skeleton.outputClass k) F)
             ≤ seedLaw i (k+1) (initCol ⁻¹' _) := measure_mono hsub
           _ ≤ seedLaw i k _ := seedLaw_initCol_le i _
@@ -161,12 +161,12 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
         _ ≤ _ := h1
 
 /-- At a dead step the fitted scale and slope are exactly zero, off the bad seeds of the earlier steps. -/
-theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     (hk : k < K) (hz : pivot U i.val k = 0) (t : ℕ) :
     seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)} ≤
       2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
   refine le_trans (measure_mono fun e he => ?_)
-    (avoid_prob h htt i k hk.le (U.skeleton.inputClass k) (gate U k) (h.regular.1 k hk) (gate_reads U k)
+    (avoid_prob h htt i k hk.le (U.skeleton.inputClass k) (gate₀ U k) ((h.gate_meas hk 0)) (gate_reads U k)
       (gate_ae_zero h hk i hz))
   by_contra hc
   exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩)

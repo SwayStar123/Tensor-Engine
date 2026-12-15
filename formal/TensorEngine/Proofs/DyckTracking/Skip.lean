@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
@@ -41,7 +41,7 @@ lemma reads_append_eq (hne : a ≠ outC) (hf : Reads U a f) (u : Row k) (y : ℝ
   | cast j => simp [append]
 
 /-- A population step with zero pivot appends the zero coordinate. -/
-lemma dead_extend (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k) (z : ℝ) :
+lemma dead_extend (h : Admissible U K rd) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) (u : Row k) (z : ℝ) :
     extend (meanAt U i.val k) (scale i k) (u, z) = append u 0 := by
   obtain ⟨_,_,l,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)
   have hc : l i ≤ √(pivot U i.val k) ∨ (√(pivot U i.val k) = 0 ∧ meanAt U i.val k = 0) :=
@@ -51,28 +51,27 @@ lemma dead_extend (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : piv
   simp [extend, scale, hz, hm]
 
 /-- A population step with zero pivot has a gate that vanishes almost everywhere. -/
-lemma gate_ae_zero (h : Admissible U K) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) :
-    gate U k =ᵐ[laws U K R k i] 0 := by
-  have hi := population_resStar_integrable h.borel (h.growth i.val) hk
-  filter_upwards [resStar_ae_zero hi hz] with u hu
-  exact (h.residual i.val hk u).symm.trans hu
+lemma gate_ae_zero (h : Admissible U K rd) (hk : k < K) (i : Region U K R) (hz : pivot U i.val k = 0) :
+    gate₀ U k =ᵐ[laws U K R k i] 0 := by
+  have he := gate_ae_zero_of h.simple h.borel (h.growth i.val) hk hz
+  rwa [Subsingleton.elim (thetaStar U i.val k) 0] at he
 
 /-- A gate that vanishes on the input rows makes the empirical scale and slope zero. -/
-lemma dead_hats (y : Sample U K R k) (hg : ∀ j : Fin (Width y.i.val), j.val < width y.i inC → gate U k (rows y j) = 0) :
+lemma dead_hats (y : Sample U K R k) (hg : ∀ j : Fin (Width y.i.val), j.val < width y.i inC → gate₀ U k (rows y j) = 0) :
     scaleHat y = 0 ∧ slopeHat y t = 0 := by
-  have he : emp y inC (fun u => gate U k u ^ 2) = 0 := by
+  have he : emp y inC (fun u => gate₀ U k u ^ 2) = 0 := by
     unfold emp
     rw [winAvg_congr _ (h := fun _ => 0) fun i hi => by simp [hg i hi]]
     simp [winAvg]
-  have hc : emp y inC (tag t (gate U k)) = 0 := by
+  have hc : emp y inC (tag t (gate₀ U k)) = 0 := by
     unfold emp
     rw [winAvg_congr _ (h := fun _ => 0) fun i hi => by simp [tag, hg i hi]]
     simp [winAvg]
   exact ⟨by rw [scaleHat, he, sqrt_zero], by rw [slopeHat, hc, mul_zero, zero_div]⟩
 
 /-- A step whose input gate vanishes on the rows appends the zero coordinate on its output class. -/
-lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R (k+1))
-    (hg : ∀ j : Fin (Width x.i.val), j.val < width x.i inC → gate U k (rows x.prev j) = 0)
+lemma dead_row (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (x : Sample U K R (k+1))
+    (hg : ∀ j : Fin (Width x.i.val), j.val < width x.i inC → gate₀ U k (rows x.prev j) = 0)
     (j : Fin (Width x.i.val)) (hj : j.val < width x.i outC) : rows x j = append (rows x.prev j) 0 := by
   obtain ⟨hs, hl⟩ := dead_hats (t := t) x.prev hg
   have hh := active_link ht h hk x.prev (lastCol x.e) ⟨j, hj⟩
@@ -84,7 +83,7 @@ lemma dead_row (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U
   rw [← hi, hh]
   simp
 
-lemma null_fiber (h : Admissible U K) (hk : k < K) (i : Region U K R) {f : Row (k+1) → ℝ}
+lemma null_fiber (h : Admissible U K rd) (hk : k < K) (i : Region U K R) {f : Row (k+1) → ℝ}
     (hz : f =ᵐ[laws U K R (k+1) i] 0) :
     ∀ᵐ u ∂laws U K R k i, ∀ᵐ z ∂γ, f (extend (meanAt U i.val k) (scale i k) (u,z)) = 0 := by
   obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)

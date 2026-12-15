@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
   {ρ : PosProfile C → ℝ} {bw : PosProfile C → ℕ → ℕ → ℝ} {Λ : ∀ k : ℕ, PosProfile C → Param p → Measure (Row k)}
   {Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p} {Sd : ℕ → PosProfile C → Jet p}
 
@@ -90,7 +90,7 @@ lemma POsc.tag {A : ℝ} {q : ℕ} {w : ℕ → ℝ} {F : Row k → Jet p} (h : 
 
 /-- The coordinate of a first use times a test of its class, through the chain: the local errors, and the parameter
 distance weighed by the read-path budget of the test's weights. -/
-theorem test_cross (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))
+theorem test_cross (ha : Admissible U K rd) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))
     (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0)

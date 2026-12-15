@@ -78,6 +78,11 @@ lemma branched_of_theta (hθ : ∀ i j, thetaStar U (N i) k = thetaStar U (N j) 
     exact .inr fun i => lt_of_le_of_ne (by rw [he i i]; exact integral_nonneg (hn i)) (h0 i).symm
 
 omit [Fintype C] [Nonempty C] in
+/-- Without scalars every gate is branched. -/
+lemma branched_of_subsingleton [Subsingleton (Row L)] : Branched U N ρ k :=
+  branched_of_theta h hk fun _ _ => Subsingleton.elim _ _
+
+omit [Fintype C] [Nonempty C] in
 lemma pivot_bounds (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖)
     (hu : RegularLaws ρ (lawsAt U N k)) (hbr : Branched U N ρ k) : PivotBounds U N ρ k := by
   obtain ⟨A,d,e,hA,hs⟩ := gate_sq h hk

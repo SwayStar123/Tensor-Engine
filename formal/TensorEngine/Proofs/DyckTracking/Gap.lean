@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p q : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p q : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 
 /-- At a dead step the fitted scale and shift vanish, so the fitted law and the common law agree. -/
 lemma predict_eq_common_dead {y : Sample U K R k} {f : Row (k+1) → ℝ}
@@ -33,7 +33,7 @@ lemma gapCoef_nonneg {A V c ρ : ℝ} (q : ℕ) (hA : 0 ≤ A) (hV : 0 ≤ V) (h
   positivity
 
 /-- A test at a sample with a step record has a leverage gap at most the energy bound times the record's constants. -/
-theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
+theorem gap_of_test (h : Admissible U K rd) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
     (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
     (hdg : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0)
     (hdf : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
@@ -63,7 +63,7 @@ theorem gap_of_test (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sam
     exact hRHS
 
 /-- A chain at a sample with a step record has a leverage gap at most the energy bound times the record's constants. -/
-theorem gap_of_record (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
+theorem gap_of_record (h : Admissible U K rd) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
     (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
     (hdg : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0)
     (hdf : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
@@ -81,7 +81,7 @@ variable {E : FitData U p} {ch : Chains E K R}
 
 /-- The leverage gap field of `ChkSetup`: on seeds with the dead steps, a step record and the energy bound `Dg`, the gap
 of every chain reading the class of a step is at most the bound of `gap_of_record` at `Dg`. -/
-theorem gap_of_energy (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
+theorem gap_of_energy (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 < E.B j)
     (hsz : size U K i.val ≤ E.ρ i.val) (hρ : 1 ≤ E.ρ i.val) {ε : ℝ}

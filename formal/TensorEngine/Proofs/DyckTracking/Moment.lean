@@ -49,7 +49,7 @@ lemma integral_deviation (hs : Pᵀ = P) (hP : P * P = P) (hd : ∀ i, P i i ≤
     simp [integral_sub (hint _) (integrable_const _), hm]
   rw [integral_const_mul, hs', mul_zero]
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
   {x : Sample U K R k} {g : Row (k+1) → ℝ}
 local notation "outC" => U.skeleton.outputClass k
 
@@ -58,7 +58,7 @@ lemma measurable_deviation (P : Matrix (Fin n) (Fin n) ℝ) (hf : ∀ i, Measura
   measurable_const.mul ((fluct_measurable hf).comp (measurable_innovation P))
 
 /-- A test of the next prefix is integrable over the new column, with expectation its prediction. -/
-lemma integral_emp_push (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+lemma integral_emp_push (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hr : Reads U outC g) (hm : Measurable g) (hi : ∀ j, Integrable (conditional x t g j) γ) :
     Integrable (fun z => emp (push x z) outC g) (stdPi (Width x.i.val)) ∧
       ∫ z, emp (push x z) outC g ∂stdPi (Width x.i.val) = predict x t g := by
@@ -93,7 +93,7 @@ lemma integral_emp_push (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h 
 variable {p : ℕ} {A : ℝ}
 
 /-- The expectation of a test of the next prefix is at most a raw constant times the earlier energy, off a bad fit. -/
-lemma integral_emp_push_le (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
+lemma integral_emp_push_le (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hA : 0 ≤ A) (hg : Test U outC A p g) {d : ℕ} {V a S D : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
     (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S) (hD : emp x outC (energy U outC (1*d*p)) ≤ D) :
@@ -154,7 +154,7 @@ lemma emp_push_energy_le {c : C} (hc : outC ≠ c) (h : ℕ) (z : Row (Width x.i
 
 /-- One step of the stopped moments: the expected energy of class `c` after the new column, on the preimage of a
 stopped set, is a raw constant times the expected energy of degree `d h` before it. -/
-theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Region U K R)
+theorem mom_step (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) (i : Region U K R)
     {Gd : Set (StageSeed i k)} (hGm : MeasurableSet Gd) {d : ℕ} {V a S : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d)
     (hG : ∀ e ∈ Gd, (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧
@@ -219,7 +219,7 @@ def stopped (i : Region U K R) (tt : ℕ → ℕ) (a S : ℕ → ℝ) : ∀ k, S
   | 0 => Set.univ
   | k+1 => initCol ⁻¹' (stopped i tt a S k ∩ stepSet i (tt k) (a k) (S k) k)
 
-lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S : ℝ) :
+lemma measurableSet_stepSet (ha : Admissible U K rd) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S : ℝ) :
     MeasurableSet (stepSet i t a S k) := by
   unfold stepSet
   refine MeasurableSet.inter ?_ (MeasurableSet.inter ?_ ?_)
@@ -231,7 +231,7 @@ lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t)
   · exact measurableSet_le (measurable_slopeHat ha hk ht i).abs measurable_const
   · exact measurableSet_le (measurable_scaleHat ha hk i) measurable_const
 
-lemma measurableSet_stopped (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+lemma measurableSet_stopped (ha : Admissible U K rd) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     (a S : ℕ → ℝ) : ∀ k ≤ K, MeasurableSet (stopped i tt a S k)
   | 0, _ => MeasurableSet.univ
   | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S k (Nat.le_of_succ_le hk)).inter
@@ -252,7 +252,7 @@ lemma momConst_nonneg {a V S : ℕ → ℝ} {d : ℕ → ℕ} :
 
 /-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
 recursion constant, for every degree at once. -/
-theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+theorem stopped_moment (ha : Admissible U K rd) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
     (hv : ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) :
     ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
@@ -350,7 +350,7 @@ lemma momConst_pow_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c �
 
 /-- Markov: the stopped event on which the average energy of degree `H` exceeds `T` has probability at most the
 stopped moment over `T`. -/
-theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+theorem stopped_markov (ha : Admissible U K rd) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
     (hv : ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hk : k ≤ K) (c : C) (H : ℕ) {T : ℝ}
     (hT : 0 < T) :

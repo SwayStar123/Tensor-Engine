@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 open Matrix GenX
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
@@ -25,7 +25,7 @@ lemma Link.exists (U : Usage C M 0) (k : ℕ) : ∃ t, Link U k t := by
   · exact ⟨t, .inr (U.mem_partners.mp ht)⟩
 
 def feature (U : Usage C M 0) (k t : ℕ) (u : Row k) : ℝ :=
-  if ht : t < k then gate U t (restrRow ht.le u) else 0
+  if ht : t < k then gate₀ U t (restrRow ht.le u) else 0
 
 def slope (U : Usage C M 0) (k t : ℕ) (n : PosProfile C) : ℝ :=
   if t < k then stein U n k t else 0
@@ -34,9 +34,9 @@ def empiricalD (x : Sample U K R k) (t : ℕ) :=
   emp x outC (fun u => feature U k t u ^ 2)
 
 def slopeHat (x : Sample U K R k) (t : ℕ) :=
-  U.edgeRatio k x.i.val * emp x inC (tag t (gate U k)) / empiricalD x t
+  U.edgeRatio k x.i.val * emp x inC (tag t (gate₀ U k)) / empiricalD x t
 
-def scaleHat (x : Sample U K R k) := √(emp x inC (fun u => gate U k u ^ 2))
+def scaleHat (x : Sample U K R k) := √(emp x inC (fun u => gate₀ U k u ^ 2))
 
 def scale (i : Region U K R) (k : ℕ) := √(pivot U i.val k)
 
@@ -56,16 +56,16 @@ lemma Link.read (ht : Link U k t) : Reads U outC (feature U k t) := by
   intro j hj
   exact huv (Fin.castLE ht.1.le j) (hj.trans (opp_classes ht).1)
 
-lemma Link.mean (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) :
+lemma Link.mean (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (n : PosProfile C) :
     meanAt U n k = fun u => slope U k t n * feature U k t u := by
   rcases ht with ⟨rfl,he⟩ | ht
   · simp [h.first_mean n hk he, slope]
     rfl
   funext u
-  rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1]
+  rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1, Subsingleton.elim (thetaStar U n t) 0]
 
 omit [Fintype C] [Nonempty C] in
-lemma Link.unique (ht : Link U k t) (h : Admissible U K) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
+lemma Link.unique (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
   rcases ht with ⟨rfl,he⟩ | ht
   · exact (notMem_empty _ (he ▸ U.mem_partners.mpr hj)).elim
   exact h.simple (hj.1.trans hk) (ht.1.trans hk) (hj.2.trans ht.2.symm)
@@ -75,7 +75,7 @@ def inputCols (x : Sample U K R k) :=
 
 lemma inputCols_eq (x : Sample U K R k) {j} (hj : j ≤ k) :
     inputCols x j = block (width x.i (U.skeleton.inputClass j))
-      (fun l => gate U j (restrRow hj (rows x l))) := by
+      (fun l => gate₀ U j (restrRow hj (rows x l))) := by
   funext l
   unfold inputCols
   rw [window_xin_eq _ _ _ hj,Subsingleton.elim (U.skeleton.scalarsWith _ _ _) 0]
@@ -88,10 +88,10 @@ lemma rows_next (x : Sample U K R k) (z : Row (Width x.i.val)) (i) :
   rw [initCol_snocCol] at H
   exact H
 
-lemma column_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R k)
+lemma column_link (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (x : Sample U K R k)
     (z : Row (Width x.i.val)) :
     let Y := block (width x.i outC) (fun l => feature U k t (rows x l))
-    let g := block (width x.i inC) (fun l => gate U k (rows x l))
+    let g := block (width x.i inC) (fun l => gate₀ U k (rows x l))
     colOf (rows (push x z)) k = (ip (colOf (rows x) t) g / ip Y Y) • Y +
       √(ip g g) • (z - (ip Y z / ip Y Y) • Y) := by
   intro Y g
@@ -121,7 +121,7 @@ lemma column_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sampl
   rw [← hx]
   exact H
 
-lemma active_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R k)
+lemma active_link (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (x : Sample U K R k)
     (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
     let hN := le_outerWidth x.i.val.val outC
     let l := Fin.castLE hN j

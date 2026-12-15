@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 
 /-- The fitted slope is within the record's relative error of the Stein coefficient. -/
 lemma slope_err_le (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
@@ -62,7 +62,7 @@ lemma scale_err_le {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ} (hB : 0 < B) (
     positivity
 
 /-- The kernel error of a step of a test reading the class of the step, from the step record and an energy bound. -/
-theorem stepErr_le (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
+theorem stepErr_le (h : Admissible U K rd) (hk : k < K) (ht : Link U k t) {y : Sample U K R k} {B ε ρ : ℝ} {c : ℕ}
     (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hε0 : 0 ≤ ε) (hr : StepRecord B c ε ρ t y)
     (hdg : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
     {g : Row (k+1) → ℝ} {A : ℝ} {q d : ℕ} (hA : 0 ≤ A) (hg : Test U (U.skeleton.outputClass k) A q g) {V : ℝ}

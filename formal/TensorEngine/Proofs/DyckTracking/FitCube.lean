@@ -13,7 +13,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
 
 /-- The floor of a class at a profile: `floorScale` as a function of the profile. -/
 def profFloor (n : PosProfile C) (c : C) : ℝ := √((minDim n.val : ℝ) / n.val c)
@@ -79,14 +79,14 @@ lemma Sd_base (j : ℕ) (n : PosProfile C) (z : Param p) :
 
 end FitData
 
-lemma slope_dead (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) {n : PosProfile C}
+lemma slope_dead (h : Admissible U K rd) {k t : ℕ} (hk : k < K) (ht : Link U k t) {n : PosProfile C}
     (hz : pivot U n k = 0) : slope U k t n = 0 := by
   rcases ht with ⟨rfl, -⟩ | ht
   · simp [slope]
   · simp only [slope, ht.1, ite_true]
     exact zero_stein h hk ht n hz
 
-lemma live_or_dead (h : Admissible U K) {k : ℕ} (hk : k < K) (n : PosProfile C) :
+lemma live_or_dead (h : Admissible U K rd) {k : ℕ} (hk : k < K) (n : PosProfile C) :
     0 < pivot U n k ∨ pivot U n k = 0 :=
   (h.pivot_nonneg hk n).lt_or_eq.imp id Eq.symm
 
@@ -94,7 +94,7 @@ namespace FitData
 
 variable (D : FitData U p) {j : ℕ}
 
-lemma Mn_centre (h : Admissible U K) (hj : j < K) (ht : Link U j (D.tt j)) (n : PosProfile C) (u : Row j) :
+lemma Mn_centre (h : Admissible U K rd) (hj : j < K) (ht : Link U j (D.tt j)) (n : PosProfile C) (u : Row j) :
     D.Mn j n u (base p) (fun _ => 1/2) = meanAt U n j u := by
   rw [Mn_base, ht.mean h hj n]
   rcases live_or_dead h hj n with hp | hz
@@ -103,7 +103,7 @@ lemma Mn_centre (h : Admissible U K) (hj : j < K) (ht : Link U j (D.tt j)) (n : 
   · simp only [lc, lr, (not_lt.mpr hz.le), ite_false, slope_dead h hj ht hz]
     ring
 
-lemma Sd_centre (h : Admissible U K) (hj : j < K) (n : PosProfile C) :
+lemma Sd_centre (h : Admissible U K rd) (hj : j < K) (n : PosProfile C) :
     D.Sd j n (base p) (fun _ => 1/2) = √(pivot U n j) := by
   rw [Sd_base]
   rcases live_or_dead h hj n with hp | hz
@@ -112,7 +112,7 @@ lemma Sd_centre (h : Admissible U K) (hj : j < K) (n : PosProfile C) :
   · simp [scaleLo, scaleLen, hz]
 
 /-- At the cube centre the fitted chain is the population chain. -/
-theorem chain_centre (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
+theorem chain_centre (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
     (hpop : ∀ j < k, BoundedStep U id D.ρ j) (n : PosProfile C) :
     chainLaw D.Mn D.Sd k n (fun _ => 1/2) = lawAt U n k :=
   chainLaw_centre (N := id) hpop (fun j hj i u => D.Mn_centre h (hj.trans_le hk) (htt j (hj.trans_le hk)) i u)
@@ -165,7 +165,7 @@ lemma mean_ctl (H : Population U id D.ρ K) (h1 : ∀ n, 1 ≤ D.ρ n) (hB : ∀
     positivity
 
 /-- Every step of the fitted chain is a parametrised transition. -/
-theorem psteps (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem psteps (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) :
     ∀ k ≤ K, ∀ j < k, PStep U D.ρ (fitWeights U id profFloor) (chainLaw D.Mn D.Sd) D.Mn D.Sd j :=
   psteps_affine (N := id) (fl := profFloor) (lc := D.lc) (lr := D.lr) (qc := scaleLo U) (qr := scaleLen U)
@@ -230,7 +230,7 @@ lemma matches_congr {z z0 : Param p} :
       exact h2
 
 /-- The slope and scale coordinates of one live or dead step of a record sample, within `d` of the centre. -/
-lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {ε d : ℝ}
+lemma step_coords (h : Admissible U K rd) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {ε d : ℝ}
     (hε : 0 ≤ ε) {y : Sample U K R k} (hρ : 1 ≤ D.ρ y.i.val)
     (hsz : size U K y.i.val ≤ D.ρ y.i.val) (hsr : StepRecord (D.B k) (D.c k) ε (D.ρ y.i.val) (D.tt k) y)
     (hdead : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0)
@@ -295,7 +295,7 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     · simp [scaleLo, scaleLen, hz, hs]
 
 /-- A record sample has a cube parameter within `d` of the centre that reproduces its fitted slopes and scales. -/
-theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C) (hρ : 1 ≤ D.ρ n)
+theorem exists_param (h : Admissible U K rd) (hB : ∀ j, 0 < D.B j) (n : PosProfile C) (hρ : 1 ≤ D.ρ n)
     (hsz : size U K n ≤ D.ρ n) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
     {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) :

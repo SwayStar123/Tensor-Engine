@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C} {rd : PosProfile C → ℝ}
 
 /-- The error of replacing the fitted kernel of a step by its population kernel under the empirical average. -/
 def StepErr (a : C) (t : ℕ) (x : Sample U K R k) (g : Row (k+1) → ℝ) : ℝ :=
@@ -39,7 +39,7 @@ def KernBounded (a : C) (tt : ℕ → ℕ) (g : ∀ j, Row j → ℝ) (e : ℕ �
 
 /-- The average of the terminal test of the population kernel chain is its population up to the sum of the local and
 kernel errors of the prefixes, the chain `g` being the parameter `z` of a jet chain `G`. -/
-theorem telescope_pop (h : Admissible U K) {p : ℕ} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} {g : ∀ j, Row j → ℝ}
+theorem telescope_pop (h : Admissible U K rd) {p : ℕ} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} {g : ∀ j, Row j → ℝ}
     {η e : ℕ → ℝ} {z : Param p} (hz : inside z) (hG : ∀ j ≤ K, ∀ u, G j u (base p) z = g j u)
     (hm : ∀ j ≤ K, Measurable (g j)) (hp : ∀ j ≤ K, PolyBounded (g j)) :
     ∀ {k}, k ≤ K → ∀ x : Sample U K R k, (∀ j < K, g j = Qn U x.i.val j (g (j+1))) → Bounded a tt G η x →

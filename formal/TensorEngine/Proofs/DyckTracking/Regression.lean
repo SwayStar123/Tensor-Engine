@@ -22,6 +22,9 @@ abbrev pivot (n : PosProfile C) (k : ℕ) := U.skeleton.pivot (moving U n) k
 abbrev stein (n : PosProfile C) (k t : ℕ) := U.skeleton.stein (moving U n) k t
 abbrev gate (k : ℕ) (u : Row k) (θ : Row L) := U.skeleton.gate k u θ
 
+/-- The gate of a program without scalars. -/
+abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
+
 /-- The population scalars after the first `k` instructions. -/
 abbrev thetaStar (n : PosProfile C) (k : ℕ) : Row L := (U.skeleton.pop (moving U n) k).θ
 
@@ -89,6 +92,31 @@ lemma gate_ae_zero_of (hs : simplePrefix U K) (hb : U.skeleton.jointBorel K) {n 
   filter_upwards [resStar_ae_zero hi hz] with u hu
   exact (hs.residual n hk u).symm.trans hu
 
+/-- Without scalars, moment-free regularity and reads give admissibility with unit radius. -/
+lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : MomentFreeRegular U.skeleton K)
+    (hreads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
+      gate U k u 0 = gate U k v 0) : Admissible U K fun _ => 1 where
+  simple := hs
+  borel := moment_free_borel hr.1
+  reads k hk θ u v h := by
+    rw [Subsingleton.elim θ 0]
+    exact hreads k hk u v h
+  gate_jet k hk := by
+    obtain ⟨A, d, hb⟩ := hr.2 k hk
+    exact ⟨fun u _ θ => gate U k u θ, A, d, 0, fun c r _ _ =>
+      { at_base := fun _ => rfl
+        meas := fun _ => (moment_free_borel hr.1).1.1 k hk
+        reg := fun _ => trivial
+        growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
+  moment_jet ℓ := Fin.elim0 ℓ
+  map_lip ℓ := Fin.elim0 ℓ
+  radius _ := ⟨one_pos, le_rfl⟩
+  inactive k hk n hz θ _ := by
+    rw [Subsingleton.elim θ (thetaStar U n k)]
+    exact gate_ae_zero_of hs (moment_free_borel hr.1) (fun j hj => by
+      rw [moment_free_freeze]
+      exact hr.2 j hj) hk hz
+
 variable {r : PosProfile C → ℝ} (h : Admissible U K r)
 include h
 
@@ -130,6 +158,19 @@ lemma Admissible.gate_osc (hk : k < K) :
         _ = _ := by ring
     · have eq := h.reads k hk θ u v fun i hi => huv i fun e => hj (e ▸ hi)
       simp [touched, hj, eq]
+
+omit h [Fintype C] [Nonempty C] in
+/-- Without scalars, a gate has a single coordinate oscillation. -/
+lemma Admissible.gate_osc₀ {U : Usage C M 0} (h : Admissible U K r) (hk : k < K) :
+    ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ Osc A d (touched U k) (gate₀ U k) :=
+  let ⟨_, d, _, _, hd, hg⟩ := h.gate_osc hk
+  ⟨_, d, hd, hg 0⟩
+
+omit h [Fintype C] [Nonempty C] in
+lemma simplePrefix.pivot_eq₀ {U : Usage C M 0} (hs : simplePrefix U K) (n : PosProfile C) (hk : k < K) :
+    pivot U n k = ∫ u, gate₀ U k u ^ 2 ∂lawAt U n k := by
+  rw [hs.pivot_eq n hk]
+  simp only [Subsingleton.elim (thetaStar U n k) 0]
 
 omit [Fintype C] [Nonempty C] in
 lemma Admissible.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
