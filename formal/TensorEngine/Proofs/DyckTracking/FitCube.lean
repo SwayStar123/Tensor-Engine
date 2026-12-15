@@ -69,9 +69,12 @@ def lr (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then 2 * D.rad j
 def thz (j : ℕ) (n : PosProfile C) (z : Param p) : Row L :=
   fun l => thetaStar U n j l + D.rθ n * (2 * z (D.κθ l) - 1)
 
-/-- The feature jet of step `j` on the cube: the θ-jet of the link feature on the box, pulled into the cube. -/
-def featJ (j : ℕ) (n : PosProfile C) (u : Row j) : Jet p :=
-  pullJ D.κθ (cubeJ (thetaStar U n j) (D.rθ n) (D.Γ j u))
+/-- A θ-jet at step `j` on the box around the population scalars of `j`, pulled into the cube. -/
+def pulled (j : ℕ) (n : PosProfile C) (Γ : Row j → Mask L → Row L → ℝ) (u : Row j) : Jet p :=
+  pullJ D.κθ (cubeJ (thetaStar U n j) (D.rθ n) (Γ u))
+
+/-- The feature jet of step `j` on the cube: the θ-jet of the link feature. -/
+abbrev featJ (j : ℕ) (n : PosProfile C) : Row j → Jet p := D.pulled j n (D.Γ j)
 
 /-- The fitted mean of step `j`: the feature jet times an affine coordinate. -/
 def Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p := fun j n u =>
@@ -80,11 +83,15 @@ def Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p := fun j n u =>
 /-- The fitted std of step `j`: an affine coordinate. -/
 def Sd : ℕ → PosProfile C → Jet p := fun j n => affJ (D.κ' j) (scaleLo U j n) (scaleLen U j n)
 
-lemma featJ_base (j : ℕ) (n : PosProfile C) (u : Row j) (z : Param p) :
-    D.featJ j n u (base p) z = D.Γ j u (base L) (D.thz j n z) := by
+lemma pulled_base (j : ℕ) (n : PosProfile C) (Γ : Row j → Mask L → Row L → ℝ) (u : Row j) (z : Param p) :
+    D.pulled j n Γ u (base p) z = Γ u (base L) (D.thz j n z) := by
   have hc : (univ.filter fun i : Fin L => base L i = true).card = 0 := by simp [base]
-  rw [featJ, pullJ_base, cubeJ, hc, pow_zero, one_mul]
+  rw [pulled, pullJ_base, cubeJ, hc, pow_zero, one_mul]
   rfl
+
+lemma featJ_base (j : ℕ) (n : PosProfile C) (u : Row j) (z : Param p) :
+    D.featJ j n u (base p) z = D.Γ j u (base L) (D.thz j n z) :=
+  D.pulled_base j n (D.Γ j) u z
 
 lemma Mn_base (j : ℕ) (n : PosProfile C) (u : Row j) (z : Param p) :
     D.Mn j n u (base p) z = D.Γ j u (base L) (D.thz j n z) * (D.lc j n + D.lr j n * z (D.κ j)) := by
@@ -111,6 +118,17 @@ namespace FitData
 
 variable (D : FitData U p) {j : ℕ}
 
+/-- The cube parameter places the scalar coordinates at the sample's scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
+def AtTheta {k : ℕ} (x : Sample U K R k) (z : Param p) : Prop :=
+  ∀ ℓ, U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U x.i.val k ℓ) / (2 * D.rθ x.i.val)
+
+/-- At such a parameter the box point is the sample's scalars, up to the scalars not yet executed. -/
+lemma thz_eq {k : ℕ} {x : Sample U K R k} {z : Param p} (hz : D.AtTheta x z) (hrθ : 0 < D.rθ x.i.val) (ℓ : Fin L)
+    (hℓ : U.skeleton.time ℓ ≤ k) : D.thz k x.i.val z ℓ = thetaHat x ℓ := by
+  simp only [thz, hz ℓ hℓ]
+  field_simp
+  ring
+
 /-- The θ-jets of the step features: the cube coordinates of the scalars are an order embedding, the radius is at most
 one, every box carries a θ-jet of the link feature reading what the linked gate reads, and a first use has none. -/
 structure Jets (D : FitData U p) (K : ℕ) : Prop where
@@ -127,6 +145,10 @@ lemma Jets.base (hJ : D.Jets K) (hj : j < K) (u : Row j) (θ : Row L) :
     D.Γ j u (base L) θ = feature U j (D.tt j) θ u := by
   obtain ⟨A, d, e, -, -, hT⟩ := hJ.tjet j hj
   exact congrFun ((hT 0 1 one_pos le_rfl).at_base u) θ
+
+lemma featJ_val (hJ : D.Jets K) (hj : j < K) (n : PosProfile C) (u : Row j) (z : Param p) :
+    D.featJ j n u (base p) z = feature U j (D.tt j) (D.thz j n z) u := by
+  rw [featJ_base, hJ.base hj]
 
 lemma Mn_base' (hJ : D.Jets K) (hj : j < K) (n : PosProfile C) (u : Row j) (z : Param p) :
     D.Mn j n u (base p) z = feature U j (D.tt j) (D.thz j n z) u * (D.lc j n + D.lr j n * z (D.κ j)) := by
@@ -211,7 +233,21 @@ lemma mean_ctl (H : Population U id D.ρ K) (h1 : ∀ n, 1 ≤ D.ρ n) (hB : ∀
 lemma featJ_zero (hJ : D.Jets K) (hj : j < K) (he : D.tt j = j) (n : PosProfile C) (u : Row j) (a : Mask p)
     (x : Param p) :
     D.featJ j n u a x = 0 := by
-  simp [featJ, pullJ, cubeJ, hJ.zero j hj he]
+  simp [featJ, pulled, pullJ, cubeJ, hJ.zero j hj he]
+
+/-- A pulled θ-jet, read at the coordinates `t` reads, is a parametrised oscillation with controlled amplitude. -/
+lemma pulled_posc (hJ : D.Jets K) (h1 : ∀ n, 1 ≤ D.ρ n) {j t : ℕ} {g : Row j → Row L → ℝ}
+    {Γ : Row j → Mask L → Row L → ℝ} {A : ℝ} {d e : ℕ}
+    (hT : ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ)
+    (hS : ∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads t → u i = v i) → Γ u = Γ v)
+    (hθ : Ctl D.ρ fun n => ‖thetaStar U n j‖) :
+    ∃ V₀ : PosProfile C → ℝ, Ctl D.ρ V₀ ∧ ∀ n, POsc (V₀ n) d (fun _ => touched U t) (D.pulled j n Γ) := by
+  refine ⟨fun n => 2 ^ L * (A * (2 + ‖thetaStar U n j‖) ^ e) * 2,
+    ((Ctl.const _ (2 ^ L)).mul h1 ((Ctl.const _ A).mul h1 (((Ctl.const _ 2).add h1 hθ).pow h1 e))).mul h1
+      (Ctl.const _ 2), fun n => ?_⟩
+  have P := TJet.posc (hT (thetaStar U n j) (D.rθ n) (hJ.rad n).1 (hJ.rad n).2) (hJ.rad n).1.le (hJ.rad n).2 hS
+  have P' : POsc _ d (fun _ j' => 2 * touched U t j') (D.pulled j n Γ) := P.pull hJ.mono
+  exact P'.unscale (fun j' => by unfold touched; split_ifs <;> norm_num) (by norm_num)
 
 /-- The feature jets of the steps are parametrised oscillations with controlled amplitude. -/
 lemma hjet (hJ : D.Jets K) (h1 : ∀ n, 1 ≤ D.ρ n) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) :
@@ -219,13 +255,8 @@ lemma hjet (hJ : D.Jets K) (h1 : ∀ n, 1 ≤ D.ρ n) (hθ : ∀ j < K, Ctl D.ρ
       ∀ n, POsc (V₀ n) d (fun _ => touched U (D.tt j)) (D.featJ j n) := by
   intro j hj
   obtain ⟨A, d, e, hA, hd, hT⟩ := hJ.tjet j hj
-  refine ⟨fun n => 2 ^ L * (A * (2 + ‖thetaStar U n j‖) ^ e) * 2, d, hd,
-    ((Ctl.const _ (2 ^ L)).mul h1 ((Ctl.const _ A).mul h1 (((Ctl.const _ 2).add h1 (hθ j hj)).pow h1 e))).mul h1
-      (Ctl.const _ 2), fun n => ?_⟩
-  have P := TJet.posc (hT (thetaStar U n j) (D.rθ n) (hJ.rad n).1 (hJ.rad n).2) (hJ.rad n).1.le (hJ.rad n).2
-    (hJ.reads j hj)
-  have P' : POsc _ d (fun _ j' => 2 * touched U (D.tt j) j') (D.featJ j n) := P.pull hJ.mono
-  exact P'.unscale (fun j' => by unfold touched; split_ifs <;> norm_num) (by norm_num)
+  obtain ⟨V₀, hV₀, hP⟩ := D.pulled_posc hJ h1 hT (hJ.reads j hj) (hθ j hj)
+  exact ⟨V₀, d, hd, hV₀, hP⟩
 
 /-- Every step of the fitted chain is a parametrised transition. -/
 theorem psteps (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K)

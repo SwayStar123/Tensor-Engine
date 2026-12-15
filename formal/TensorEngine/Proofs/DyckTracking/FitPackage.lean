@@ -158,10 +158,12 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
   have hDd1 : 1 ≤ Dd := by
     have := sum_nonneg fun j (_ : j ∈ range k) => (hB j).le
     linarith
-  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ h htt h1 hρ (fun j => (hB j).le) H
-      hk
-    (D.κ 0) (zero_le_one.trans hDd1) cd
-  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ hBt ct
+  have hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖ := fun j _ => by
+    simpa only [thetaStar_zero, norm_zero] using Ctl.const D.ρ 0
+  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ hθ h htt h1 hρ
+    (fun j => (hB j).le) H hk (zero_le_one.trans hDd1) cd
+  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) (fun _ hj => branched_of_subsingleton h hj) hθ
+    h1 hρ hBt ct
   refine ⟨Bk, ck, PkgBounds.snoc (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r hBg b, hBk, fun S hSb => ?_⟩
   refine ⟨ChainPkg.ofFour (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r v G hBg hP hR S,
     by simp [ChainPkg.ofFour, hSb],
@@ -200,7 +202,7 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
     positivity
   obtain ⟨z, hin, hz, -, hm⟩ := D.exists_param hJ h hB y.i.val hρ1 (hρ _) htt hκ hκ' hκκ' (fun l => l.elim0)
     (fun l => l.elim0) hε hdl hdle hd0' y rfl hk.le hd2' hrec hdf (fun l => l.elim0)
-  have TC := T y (fun i => thr i.castSucc) (fun i => ε' i.castSucc) ε _ z hε hd0 le_rfl hin hz hm
+  have TC := T y (fun i => thr i.castSucc) (fun i => ε' i.castSucc) ε _ z hε hd0 le_rfl hin hz (fun ℓ => ℓ.elim0) hm
     (fun i => by simpa [ChainPkg.ofFour] using hgood i) hη hS hSc hd1 hd2
   have e : D.ρ y.i.val * (ε * (Bt * D.ρ y.i.val ^ ct)) * 2 = ε * (2 * Bt * D.ρ y.i.val ^ (ct + 1)) := by ring
   exact Hs y ε hε (by linarith) TC
