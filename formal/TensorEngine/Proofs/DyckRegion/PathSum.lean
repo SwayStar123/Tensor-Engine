@@ -9,8 +9,8 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs VardimReal VardimReal.Forward
 
-variable {C : Type} {M : ℕ}
-variable (U : Usage C M)
+variable {C : Type} {M L : ℕ}
+variable (U : Usage C M L)
 
 /-- The Stein ratio `γ_j = √(n_{input class} / n_{output class})` of an instruction. -/
 def Usage.edgeRatio (j : ℕ) (n : PosProfile C) : ℝ :=

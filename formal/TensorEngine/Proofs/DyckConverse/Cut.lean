@@ -10,7 +10,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 open Programs VardimReal VardimReal.Forward DepthRay
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-variable (U : Usage C M) (n : PosProfile C)
+variable (U : Usage C M 0) (n : PosProfile C)
 
 namespace Dyck
 
