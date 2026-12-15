@@ -164,6 +164,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   read it. A selection's `injective selection` is shown for `radix` / `drop` / `crop` / `range` moves (`GOp.moves`,
   `Core/Selection.lean`); a unique pick table (`table`) stays the engine's. `tools/lean_imports.py --write` needs the
   full project build: rerun it on a train's head for `Core/Selection` and its proof.
+  Per-kind rests (`Stated.kinds`) is premise-side data on a primitive relation; declare it on the primitive (which of
+  its claims' readings rest on which of its `assumes`). Deriving it from `assumes` alone would scope away balanced
+  exposure (linear, grouped), input-proportional consumer update (reshape), spread pooling (sink_softmax).
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
