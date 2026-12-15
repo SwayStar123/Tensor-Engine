@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorSeed
+import TensorEngine.Proofs.Core.NetsorGain
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -236,6 +236,15 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.val_seed_linear
 #print axioms bwdLimitOps_gram
 #print axioms bwdLimitOps_abc
+#print axioms Prog.ev_gainK
+#print axioms Prog.bwd_gainK
+#print axioms Prog.val_gainK
+#print axioms bwdLimitOps_lift
+#print axioms bwdLimitOps_lift_logits
+#print axioms bwdLimitOps_lift_value
+#print axioms Prog.out_cv
+#print axioms Prog.out_gainK
+#print axioms bwdLimitOps_lift_bounded
 #print axioms lossLaw_proved
 #print axioms compile_lossLaw
 #print axioms Model.Proved.loss

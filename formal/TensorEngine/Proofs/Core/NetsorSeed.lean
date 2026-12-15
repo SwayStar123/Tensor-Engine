@@ -15,7 +15,7 @@ namespace TensorEngine.Core.Netsor
 open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX.ParamControlled TensorEngine.Rate
   TensorEngine.Core.Cert
 
-/-- `μ` with the constant loss gradient `s`: the traced value's seed `s`. -/
+/-- `μ` with the constant loss gradient `s`. -/
 def Model.unit (μ : Model) (s : Fin μ.dOut → ℝ) : Model := { μ with loss := fun _ => s }
 
 variable {p : Prog} {μ : Model} {n : ℕ}
@@ -206,7 +206,7 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
     seeds. -/
 theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
-    (hrow : (∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length)
+    (hrow : (∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length)
     (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
     p.val μ W t true i = ∑ k, p.gradAt μ W k * p.val (μ.unit (Pi.single k 1)) W t true i := by
   rw [Prog.val_backward W t i hfind]
@@ -216,7 +216,7 @@ theorem Prog.val_seed_linear (hG : p.Good) {t : String} {r : Row}
   simp only [hu]
   rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
   · rw [hj]
-    exact Prog.bwd_linear hG W j hok i
+    exact Prog.bwd_linear hG W j (Prog.bwdHom_ok hok) i
   · rw [hk]
     exact Prog.cot_linear hG W (ok := fun _ => false) (fun _ h => by cases h)
       (by simp [Expr.cot, Expr.cotBase, hkl]) i
@@ -250,7 +250,7 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit (Pi.single k 1)) W t true x *
         p.val (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
       ∀ v : Fin μ.dOut → ℝ, v ≠ 0 → 0 < ∑ k, ∑ l, v k * v l * K k l := by
-  obtain ⟨-, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  obtain ⟨-, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   have hG := compile_good c p hc
   have lim : ∀ w : Fin μ.dOut → ℝ, ∃ L : ℝ, w ≠ 0 → 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit w) W t true x ^ 2) / n) L := by
