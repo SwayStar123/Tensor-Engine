@@ -165,9 +165,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
   the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
-  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`). Next: Corollary 2*(2) (`reuse_region`),
-  Theorem 3's remaining stages (S7 waits on P485), an L > 0 `Admissible` witness, the L = 0 `Branched` corollary in
-  the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`; an L = 1 witness). Next:
+  Theorem 3's remaining stages (P485 refereed: program-order scalar tolerances, two-tolerance `ChkSetup`, an
+  inactive radius in `Admissible` for Theorem 3′, one family per live pattern since `Branched` fails globally at
+  L > 0), Corollary 2*(2) (P486: the uniform floor needs a limit-parameter argument), the L = 0 `Branched` corollary
+  in the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
