@@ -264,8 +264,14 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let read := match lowered with
       | some (es, _, _, _) => (branchClaims branches ++ (es.flatMapM fun (env, e) => (usedExpr env [] e).all).getD []).eraseDups
       | Option.none => read
-    let extra := if lowered.isSome then [Generated.noncancellingChange] else []
-    let witness := if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip).map (· ++ extra)
+    -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
+    -- this op (`lowerConditions`); a replay missing one is unattained
+    let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
+    let stated := conditions.all (conditionStated c [g.out])
+    let conditions := if stated then conditions else []
+    let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
+    let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
+      if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel, terms,
@@ -608,13 +614,21 @@ def solvePremises (c : Cert) (rs : List Replay) : List String :=
   (members.flatMap (·.assumed) ++ scalePremises c rs (members.flatMap (·.roots)) ++
     divisorPremises (lowerCall c) c rs).eraseDups
 
-/-- The claims coefficient `k`'s rows read (those its steps' duals weigh) and the stated premises they rest on. -/
+/-- The disjunctions a proof may split on (`splits`). -/
+def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ => lazyOf c rs (exacts c)) c rs
+
+/-- The claims coefficient `k`'s rows read (those its steps' duals weigh and the disjunctions its proofs split on) and
+the stated premises they rest on. -/
 def readsOf (c : Cert) (rs : List Replay) (solve : List String) (k : Nat) : List String × List String × Bool :=
-  let rows := (closure c.lp k).flatMap fun j => ((c.lp.steps[j]?).map fun s => s.dual.filterMap fun (i, y) =>
-    if y != 0 then some i else Option.none).getD []
+  let ds := splitsOf c rs
+  let steps := closure c ds k
+  let rows := steps.flatMap (c.stepRows ds)
   let read := rows.filterMap fun i => match c.lp.rows[i]?, c.whys[i]? with
     | some r, some w => (checkRow c rs r w).toOption
     | _, _ => Option.none
+  let unions := (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2))).eraseDups.filterMap
+    fun d => ((matched (fun _ => lazyOf c rs (exacts c)) c rs).getD d Option.none).map (·.2)
+  let read := read ++ unions
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
 
 end TensorEngine.Core.Cert

@@ -238,10 +238,10 @@ theorem Model.CrossEntropy.continuous {μ : Model} {y : Fin μ.dOut} (h : μ.Cro
   · exact continuous_finsetSum _ fun s _ => Real.continuous_exp.comp (continuous_apply s)
   · exact (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩).ne'
 
-/-- Over at least two classes the cross-entropy gradient at the zero readout is `1 / C - e_y`: nonzero at any class
-    other than the target. -/
-theorem Model.CrossEntropy.hℓ0 {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) (hC : 2 ≤ μ.dOut) :
-    ∃ r, μ.loss (fun _ => 0) r ≠ 0 := by
+/-- Over at least two classes the cross-entropy gradient is nowhere zero: `softmax - e_y` is positive at any class other
+    than the target. -/
+theorem Model.CrossEntropy.ne_zero {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) (hC : 2 ≤ μ.dOut)
+    (v : Fin μ.dOut → ℝ) : ∃ r, μ.loss v r ≠ 0 := by
   obtain ⟨r, hr⟩ : ∃ r : Fin μ.dOut, r ≠ y := by
     by_contra hne
     push Not at hne
@@ -249,10 +249,8 @@ theorem Model.CrossEntropy.hℓ0 {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEnt
     simp at this
     omega
   refine ⟨r, ?_⟩
-  rw [h, if_neg hr]
-  simp only [Real.exp_zero, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, sub_zero]
-  have : (0 : ℝ) < μ.dOut := by exact_mod_cast (by omega : 0 < μ.dOut)
-  positivity
+  rw [h, if_neg hr, sub_zero]
+  exact (div_pos (Real.exp_pos _) (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩)).ne'
 
 theorem Model.TracedValue.continuous {μ : Model} (h : μ.TracedValue) :
     Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
@@ -262,11 +260,12 @@ theorem Model.TracedValue.continuous {μ : Model} (h : μ.TracedValue) :
   rw [this]
   exact continuous_const
 
-theorem Model.TracedValue.hℓ0 {μ : Model} (h : μ.TracedValue) (hd : 0 < μ.dOut) :
-    ∃ r, μ.loss (fun _ => 0) r ≠ 0 :=
+/-- A traced value's gradient is nowhere zero. -/
+theorem Model.TracedValue.ne_zero {μ : Model} (h : μ.TracedValue) (hd : 0 < μ.dOut) (v : Fin μ.dOut → ℝ) :
+    ∃ r, μ.loss v r ≠ 0 :=
   ⟨⟨0, hd⟩, by rw [h]; exact one_ne_zero⟩
 
-/-- The compiled program's loss law is proved: continuous, and nonzero at some entry at the zero readout. -/
+/-- The compiled program's loss law is proved: continuous, with a nonzero gradient at every readout. -/
 theorem lossLaw_proved {c : Cert} {x : String × Nat} (h : lossLaw c = .ok x) : provedLoss x.1 x.2 = true := by
   unfold lossLaw at h
   split at h
@@ -294,16 +293,17 @@ def Model.Proved (μ : Model) (c : Cert) : Prop :=
   ∀ law d, lossLaw c = .ok (law, d) → μ.dOut = d ∧
     ((law = "cross_entropy" ∧ ∃ y, μ.CrossEntropy y) ∨ (law = "value" ∧ μ.TracedValue))
 
-/-- The model of a compiled program has the loss the theorems assume: continuous, with a nonzero entry at zero. -/
+/-- The model of a compiled program has the loss the theorems assume: continuous, with a nonzero gradient at every
+    readout. -/
 theorem Model.Proved.loss {c : Cert} {p : Prog} (hc : compile c = .ok p) {μ : Model} (hμ : μ.Proved c) :
-    Continuous (fun q : Fin μ.dOut → ℝ => μ.loss q) ∧ ∃ r, μ.loss (fun _ => 0) r ≠ 0 := by
+    Continuous (fun q : Fin μ.dOut → ℝ => μ.loss q) ∧ ∀ v, ∃ r, μ.loss v r ≠ 0 := by
   obtain ⟨⟨law, d⟩, hl⟩ := compile_lossLaw hc
   have hp := lossLaw_proved hl
   obtain ⟨hd, hlaw⟩ := hμ law d hl
   simp only [provedLoss] at hp
   rcases hlaw with ⟨rfl, y, hy⟩ | ⟨rfl, hv⟩
-  · exact ⟨hy.continuous, hy.hℓ0 (by simpa [hd] using hp)⟩
-  · exact ⟨hv.continuous, hv.hℓ0 (by simpa [hd] using hp)⟩
+  · exact ⟨hy.continuous, hy.ne_zero (by simpa [hd] using hp)⟩
+  · exact ⟨hv.continuous, hv.ne_zero (by simpa [hd] using hp)⟩
 
 /-- **A forward row at a limit op**: if `limitOps` marks op `i` of a certificate that compiles to `p`, then for nonzero
     base constants and a continuous loss gradient, the compiled value of its output has a mean square converging, at

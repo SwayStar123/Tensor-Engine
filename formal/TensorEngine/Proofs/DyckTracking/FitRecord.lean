@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 /-- The product of two oscillations is an oscillation with the summed weights. -/
 lemma Osc.mul {V₁ V₂ : ℝ} {d₁ d₂ : ℕ} {b₁ b₂ : ℕ → ℝ} {f g : Row k → ℝ} (hf : Osc V₁ d₁ b₁ f) (hg : Osc V₂ d₂ b₂ g) :
@@ -61,7 +61,7 @@ lemma Link.feature_osc_class (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht :
     exact fun hr => hc ((U.causal t j hr).2.trans (opp_classes ho).1)
 
 /-- A function of the row that is an oscillation with weights vanishing off the class `a`. -/
-def ClassOsc (U : Usage C M) (a : C) (f : Row k → ℝ) : Prop :=
+def ClassOsc (U : Usage C M 0) (a : C) (f : Row k → ℝ) : Prop :=
   ∃ (A : ℝ) (q : ℕ) (w : ℕ → ℝ), Osc A q w f ∧ ∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0
 
 lemma ClassOsc.mul {a : C} {f g : Row k → ℝ} (hf : ClassOsc U a f) (hg : ClassOsc U a g) :
