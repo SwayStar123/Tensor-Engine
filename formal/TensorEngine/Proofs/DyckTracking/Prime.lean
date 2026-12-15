@@ -125,7 +125,7 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   refine rate_of_large hν0 (by positivity) fun hl => ?_
   let i : Region U K ⊤ := ⟨n, fun _ _ _ _ => le_top⟩
   obtain ⟨thr, ε', Ens, S, hprob, cap⟩ := HK ch hσ i hν hsz
-  rw [on_matrices h a i (F n) (hm n)]
+  rw [on_matrices₀ h a i (F n) (hm n)]
   refine (measure_mono ?_).trans hprob
   intro e he hc
   have hgd := good_error h (fun j _ => htt j) h1' hB S hd hV hv cap (g := g n) (hdown n) (hG n) e hc
@@ -133,7 +133,7 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   have hP : ∑ j ∈ range K, stepW _ (σ (Fin.last K)) V n j ≤ Cp * size U K n ^ cp := (le_abs_self _).trans (hPb n)
   have hlt := rate_numeric (cp := cp) (by linarith) one_le_size hCp hP hκ1 hl
   have he' : (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cp ≤
-      |emp (⟨i, e⟩ : Sample U K ⊤ K) a (observe U a (F n)) - pop i (observe U a (F n))| := he
+      |emp (⟨i, e⟩ : Sample U K ⊤ K) a (observe U a (F n) 0) - pop i (observe U a (F n) 0)| := he
   exact lt_irrefl _ ((he'.trans hgd).trans_lt hlt)
 
 /-- Along profiles with `ν → ∞` and size `ν^o(1)` the average of every observable under the envelope tracks at every
