@@ -1,26 +1,24 @@
-"""Merge train: land ready branches on origin/master. `python tools/land.py BRANCH [BRANCH ...]` squashes each branch,
-in order, onto the current master in a temporary worktree (one commit per branch; a conflicting branch is rejected and
-the train goes on), builds the core and runs the whole suite once on the combined tree. Only nodes that fail there and
-pass on master block; master's own failures are excepted and reported (the files holding a failure also run on master,
-twice; a node failing once only is flaky there, reported and not excepted; results cached per master commit under the
-git directory).
+"""Merge train: `python tools/land.py BRANCH [BRANCH ...]` squashes each branch, in order, onto origin/master in a
+temporary worktree (a conflicting branch is rejected), builds the core, runs the whole suite once on the combined tree
+and pushes it (never forced). Nodes that fail on master are excepted and reported (run once per commit and file, cached
+under the git directory); the others block.
 
-A red train (blocking nodes, a failed core build, or a run that crashed: unreported nodes or an exit code other than 0
-or 1) is blamed only on a reproduced failure. The fault is first rerun on the full train; if it does not recur the
-landing stops ("not reproduced") with no branch dropped. Otherwise a linear scan over the prefix trees (master plus the
-first k squashes, k = 1..n-1; not a bisection, since a later branch may mask a fault) names the first k where the fault
-recurs (blocking nodes failing, the build failing, the crashed files' run not finishing); that branch is dropped and
-the train rebuilt and fully rerun until green or empty. A fault on the full train and on no proper prefix is blamed on
-the last branch if it recurs with that branch alone on master, else it is a combination: the landing stops without
-blaming a branch. The pushed tree is the one that passed a full run, pushed
-(never forced) only while master has not moved, else rebuilt and rerun on the new master. Outcomes come from a
-reporting plugin, not pytest's text. Exits non-zero if a branch was rejected or dropped, the landing stopped or nothing
-landed. Logs are numbered by attempt, round and prefix (a1-r1-full.log, a1-r1-prefix2.log, ...), each drop names its
-log, and they all stay in one temp directory printed at the start.
+A red train (blocking nodes, a failed build, a run that did not finish) is blamed only on a reproduced failure: it must
+recur on the full train and not on master, else the landing stops with nothing dropped (an order-dependent failure a
+branch introduces reads as "not reproduced" and blocks). A linear scan over the prefixes finds the first k where it
+recurs; branch k is dropped only if it fails alone on master too, so the blame does not depend on branch order, else
+the landing stops (a combination). A tree whose core does not build cannot be scanned: stop. The train is then rebuilt
+and rerun until green.
+
+If master moved before the push, the train is re-squashed onto it and pushed with no rerun when master's delta and the
+train share no file, else after rerunning only the touched test files; never a second full run. Exits non-zero if a
+branch was rejected or dropped, the landing stopped or nothing landed. Logs are numbered by attempt, round and prefix
+(a1-r1-full.log, a1-r1-prefix2.log, ...) in one temp directory printed at the start.
 Heavy: run it in a sandbox or cloud session, never on the Windows PC."""
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -33,6 +31,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 REMOTE = "origin"
+SUITE = ["tests"]
+BEHAVIOUR = "tests/test_behaviour_dump.py"
+# build state that survives a checkout: Lake rebuilds on content hashes
+KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
 TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
 # loaded into the pytest run (`-p`): on the controller, every collected node and every node's outcome, as JSON
 REPORTER = """import json, os, pytest
@@ -76,6 +78,7 @@ class Fault:
     files: list[str]
     red: set[str]
     log: Path
+    env: dict | None    # the core's environment on the tree the fault was found on, if it built
 
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -94,11 +97,10 @@ def stage(text: str) -> None:
 
 
 def checkout(worktree: Path, sha: str) -> None:
-    """Detach at ``sha`` with nothing left over: environment() rebuilds the core (tensor_engine/_core) for every tree,
-    so no build output needs to survive."""
+    """Detach at ``sha`` with nothing left over but Lake's state: environment() rebuilds the core for every tree."""
     git("checkout", "--detach", "--force", sha, cwd=worktree)
     git("reset", "--hard", cwd=worktree)
-    git("clean", "-fdx", cwd=worktree)
+    git("clean", "-fdx", *(arg for path in KEEP for arg in ("-e", path)), cwd=worktree)
 
 
 def remove_worktree(caller: Path, worktree: Path) -> None:
@@ -127,9 +129,11 @@ def environment(worktree: Path, log: Path) -> dict | None:
     return env
 
 
-def pytest(worktree: Path, env: dict, selected: list[str], workers: int, log: Path, scratch: Path) -> Run:
+def pytest(worktree: Path, env: dict, selected: list[str], workers: int, log: Path, scratch: Path,
+           empty_ok: bool) -> Run:
     """Run ``selected``: the nodes that fail (or error, collection included), the collected nodes never reported, and
-    why the run did not finish. Exit 5 (nothing collected) is a run without failures."""
+    why the run did not finish. Exit 5 (nothing collected) is a run without failures only if ``empty_ok`` (selected
+    files), else it did not finish."""
     plugin, report = scratch / "plugin", log.with_suffix(".json")
     plugin.mkdir(exist_ok=True)
     (plugin / "land_report.py").write_text(REPORTER, encoding="utf-8")
@@ -141,7 +145,7 @@ def pytest(worktree: Path, env: dict, selected: list[str], workers: int, log: Pa
         code = subprocess.run(command, cwd=worktree, env=env, stdout=out, stderr=subprocess.STDOUT).returncode
     lines = log.read_text(encoding="utf-8").strip().splitlines()
     stage(f"pytest log {log}: {lines[-1] if lines else '(empty)'}")
-    if code == 5:
+    if code == 5 and empty_ok:
         return Run(set(), set(), None)
     outcome = json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
     if code not in (0, 1):
@@ -165,8 +169,8 @@ def finished(done: Run, log: Path) -> set[str]:
 
 def base_failures(caller: Path, base: str, files: set[str], workers: int, logs: Path, tag: str,
                   scratch: Path) -> set[str]:
-    """The nodes of ``files`` that fail on master ``base`` and fail again on a rerun, run once per (commit, file) and
-    cached. A node failing once only is flaky there: reported, not excepted."""
+    """The nodes of ``files`` seen failing on master ``base``, run once per (commit, file) and cached. One that passes
+    on a rerun is flaky there: reported, still excepted."""
     cache = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=caller)) / "land" / f"{base}.json"
     try:
         known = json.loads(cache.read_text(encoding="utf-8"))
@@ -182,14 +186,13 @@ def base_failures(caller: Path, base: str, files: set[str], workers: int, logs: 
                 sys.exit(f"land: master {base[:10]} does not build: see {logs / (tag + '-base-build.log')}")
             present = [file for file in missing if (worktree / file).exists()]
             stage(f"running {len(present)} file(s) with a failure on master {base[:10]}")
-            failed = finished(pytest(worktree, env, present, workers, log, scratch), log) if present else set()
+            failed = finished(pytest(worktree, env, present, workers, log, scratch, True), log) if present else set()
             if failed:
                 again = logs / f"{tag}-base-rerun.log"
                 rerun = sorted({node.split("::")[0] for node in failed})
-                stable = failed & finished(pytest(worktree, env, rerun, workers, again, scratch), again)
-                for node in sorted(failed - stable):
-                    stage(f"flaky on master {base[:10]} (failed once, passed on rerun), not excepted: {node}")
-                failed = stable
+                passed = failed - finished(pytest(worktree, env, rerun, workers, again, scratch, True), again)
+                for node in sorted(passed):
+                    stage(f"flaky on master {base[:10]} (failed once, passed on rerun), excepted: {node}")
         finally:
             remove_worktree(caller, worktree)
         for file in missing:
@@ -203,19 +206,20 @@ def base_failures(caller: Path, base: str, files: set[str], workers: int, logs: 
     return {node for file in files for node in known[file]}
 
 
-def full_run(caller: Path, worktree: Path, base: str, workers: int, logs: Path, tag: str,
-             scratch: Path) -> Fault | None:
-    """Build and run the whole suite on the combined tree: the fault found there, or None when green (nodes failing on
-    master too are excepted and reported)."""
+def full_run(caller: Path, worktree: Path, base: str, workers: int, logs: Path, tag: str, scratch: Path,
+             selected: list[str]) -> Fault | None:
+    """Build and run ``selected`` (the whole suite, or the touched files) on the combined tree: the fault found there,
+    or None when green (nodes failing on master too are excepted and reported)."""
     build_log = logs / f"{tag}-full-build.log"
     env = environment(worktree, build_log)
     if env is None:
-        return Fault("build", "core build failed on the combined tree", [], set(), build_log)
+        return Fault("build", "core build failed on the combined tree", [], set(), build_log, None)
     log = logs / f"{tag}-full.log"
-    full = pytest(worktree, env, ["tests"], workers, log, scratch)
+    stage(f"verifying {' '.join(selected)} on the combined tree")
+    full = pytest(worktree, env, selected, workers, log, scratch, selected != SUITE)
     if full.problem:
-        files = sorted({node.split("::")[0] for node in full.unreported}) or ["tests"]
-        return Fault("crash", f"run did not finish ({full.problem})", files, set(), log)
+        files = sorted({node.split("::")[0] for node in full.unreported}) or list(selected)
+        return Fault("crash", f"run did not finish ({full.problem})", files, set(), log, env)
     if not full.failed:
         return None
     files = {node.split("::")[0] for node in full.failed}
@@ -225,45 +229,55 @@ def full_run(caller: Path, worktree: Path, base: str, workers: int, logs: Path, 
     if not (red := full.failed - excepted):
         return None
     return Fault("tests", "red; failing here and not on master: " + ", ".join(sorted(red)),
-                 sorted({node.split("::")[0] for node in red}), red, log)
+                 sorted({node.split("::")[0] for node in red}), red, log, env)
 
 
-def still_fails(fault: Fault, worktree: Path, workers: int, scratch: Path, log: Path) -> bool:
-    """Whether ``fault`` recurs on the tree checked out in ``worktree``. A tree that does not build cannot run tests:
-    reported, and counted as not failing."""
+def still_fails(fault: Fault, worktree: Path, workers: int, scratch: Path, log: Path, env: dict | None = None) -> bool:
+    """Whether ``fault`` recurs on the tree checked out in ``worktree`` (``env``: its core, if already built). Raises
+    Stop if the core does not build for a fault that is not a build fault: such a tree cannot be evaluated."""
     if fault.kind == "build":
         return environment(worktree, log) is None
-    env = environment(worktree, log.with_name(f"{log.stem}-build.log"))
+    build_log = log.with_name(f"{log.stem}-build.log")
+    if (env := env or environment(worktree, build_log)) is None:
+        raise Stop(f"cannot evaluate '{fault.what}' on a tree whose core does not build, no branch dropped: "
+                   f"see {build_log}")
     present = [file for file in fault.files if (worktree / file).exists()]
-    if env is None or not present:
-        stage(f"nothing to rerun on this tree ({'no build' if env is None else 'files absent'}): not failing")
+    if not present:
+        stage("files absent on this tree: not failing")
         return False
-    done = pytest(worktree, env, present, workers, log, scratch)
+    done = pytest(worktree, env, present, workers, log, scratch, fault.files != SUITE)
     return bool(done.failed & fault.red) if fault.kind == "tests" else done.problem is not None
 
 
 def blame(worktree: Path, base: str, tips: dict[str, str], train: list[tuple[str, str]], fault: Fault, workers: int,
           scratch: Path, logs: Path, tag: str) -> tuple[str, str]:
-    """The branch to drop and why. Raises Stop if the fault does not recur on the full train, or recurs there and on no
-    proper prefix and not with the last branch alone on master (a combination)."""
-    if not still_fails(fault, worktree, workers, scratch, logs / f"{tag}-rerun.log"):
+    """The branch to drop and why. Raises Stop if the fault does not recur on the full train, recurs on master, or first
+    recurs on a prefix whose last branch does not fail alone on master (a combination)."""
+    if not still_fails(fault, worktree, workers, scratch, logs / f"{tag}-rerun.log", fault.env):
         raise Stop(f"not reproduced (flaky or order-dependent), no branch dropped: {fault.what}; see {fault.log}")
+    checkout(worktree, base)
+    master_log = logs / f"{tag}-master.log"
+    if still_fails(fault, worktree, workers, scratch, master_log):
+        raise Stop(f"master's own fault, no branch dropped: {fault.what}; see {master_log}")
+    first, seen = len(train), fault.log
     for k, (branch, sha) in enumerate(train[:-1], 1):
         checkout(worktree, sha)
         stage(f"scan: the fault on the first {k} squash(es), up to {branch}")
-        log = logs / f"{tag}-prefix{k}.log"
-        if still_fails(fault, worktree, workers, scratch, log):
-            return branch, f"{fault.what}; first fails on the first {k} squash(es); log {log}"
-    last = train[-1][0]
-    if len(train) == 1:
-        return last, f"{fault.what}; the only branch in the train; log {fault.log}"
+        if still_fails(fault, worktree, workers, scratch, seen := logs / f"{tag}-prefix{k}.log"):
+            first = k
+            break
+    else:
+        seen = fault.log
+    branch, where = train[first - 1][0], f"first fails on the first {first} squash(es); log {seen}"
+    if first == 1:
+        return branch, f"{fault.what}; {where}"
     checkout(worktree, base)
-    log = logs / f"{tag}-alone.log"
-    if run(["git", "merge", "--squash", tips[last]], worktree).returncode == 0 and \
-            still_fails(fault, worktree, workers, scratch, log):
-        return last, f"{fault.what}; fails with {last} alone on master; log {log}"
-    raise Stop(f"{fault.what} reproduces on the full train, on no proper prefix and not with {last} alone on master: "
-               f"a combination of {', '.join(branch for branch, _ in train)}, no branch dropped; see {fault.log}")
+    alone = logs / f"{tag}-alone.log"
+    if run(["git", "merge", "--squash", tips[branch]], worktree).returncode == 0 and \
+            still_fails(fault, worktree, workers, scratch, alone):
+        return branch, f"{fault.what}; {where}; and fails with {branch} alone on master; log {alone}"
+    raise Stop(f"{fault.what} first fails on the first {first} squash(es) but not with {branch} alone on master: a "
+               f"combination of {', '.join(name for name, _ in train[:first])}, no branch dropped; see {seen}")
 
 
 def squash_train(caller: Path, worktree: Path, scratch: Path, base: str, tips: dict[str, str],
@@ -291,13 +305,60 @@ def squash_train(caller: Path, worktree: Path, scratch: Path, base: str, tips: d
     return train
 
 
-def attempt(args: argparse.Namespace, caller: Path, logs: Path, number: int,
-            dropped: dict[str, str]) -> list[tuple[str, str]] | None:
-    """One landing attempt: the (branch, commit) train that passed a full run (empty if every branch was rejected or
-    dropped), or None if master moved. Branches rejected or dropped as culprits are added to ``dropped``; Stop
-    propagates when no branch can be blamed."""
+def attempt(args: argparse.Namespace, caller: Path, logs: Path, number: int, base: str, tips: dict[str, str],
+            dropped: dict[str, str], selected: list[str]) -> tuple[list[tuple[str, str]], str | None]:
+    """One landing attempt on ``base``, verifying ``selected`` (the suite, or the touched test files, or nothing): the
+    (branch, commit) train that was pushed or verified (empty if every branch was rejected or dropped) and the master
+    that refused the push, if any. Branches rejected or dropped as culprits are added to ``dropped``; Stop propagates
+    when no branch can be blamed."""
+    with tempfile.TemporaryDirectory(prefix="land-") as tmp:
+        scratch = Path(tmp)
+        worktree = scratch / "worktree"
+        git("worktree", "add", "--detach", str(worktree), base, cwd=caller)
+        try:
+            rounds = 0
+            while train := squash_train(caller, worktree, scratch, base, tips, dropped):
+                files = selected if selected == SUITE else [file for file in selected if (worktree / file).exists()]
+                if not files:
+                    break
+                rounds += 1
+                tag = f"a{number}-r{rounds}"
+                if not (fault := full_run(caller, worktree, base, args.workers, logs, tag, scratch, files)):
+                    break
+                bad, reason = blame(worktree, base, tips, train, fault, args.workers, scratch, logs, tag)
+                dropped[bad] = reason
+                stage(f"dropped {bad}, rebuilding the train")
+            else:
+                return [], None
+            sha = train[-1][1]
+            stage(f"verified {sha[:10]}")
+            if args.dry_run:
+                return train, None
+            pushed = run(["git", "push", REMOTE, f"{sha}:refs/heads/master"], worktree)
+            if pushed.returncode:
+                git("fetch", REMOTE, "master", cwd=caller)
+                if (moved := git("rev-parse", f"{REMOTE}/master", cwd=caller)) == base:
+                    sys.exit(f"land: push refused with master unmoved: {pushed.stderr.strip()}")
+                return train, moved
+            stage(f"pushed {sha[:10]} to {REMOTE}/master")
+            return train, None
+        finally:
+            remove_worktree(caller, worktree)
+
+
+def touched(caller: Path, base: str, moved: str, train: list[tuple[str, str]]) -> list[str]:
+    """The files to verify on the train re-squashed onto ``moved`` (master since ``base``): none if master's delta and
+    the train's share no file, else the test files either changed plus the behaviour dump."""
+    theirs = set(git("diff", "--name-only", base, moved, cwd=caller).splitlines())
+    ours = set(git("diff", "--name-only", base, train[-1][1], cwd=caller).splitlines())
+    if not theirs & ours:
+        return []
+    return sorted({file for file in theirs | ours if fnmatch.fnmatch(file, "tests/test_*.py")} | {BEHAVIOUR})
+
+
+def land(args: argparse.Namespace, caller: Path, logs: Path, dropped: dict[str, str]) -> list[tuple[str, str]]:
+    """The train that landed (or would, with --dry-run): attempts on a master that moved only verify what it touched."""
     git("fetch", REMOTE, "master", *args.branches, cwd=caller)
-    base = git("rev-parse", f"{REMOTE}/master", cwd=caller)
     tips = {}
     for branch in args.branches:
         tips[branch] = git("rev-parse", f"{REMOTE}/{branch}", cwd=caller)
@@ -306,36 +367,16 @@ def attempt(args: argparse.Namespace, caller: Path, logs: Path, number: int,
             behind, ahead = git("rev-list", "--left-right", "--count", f"{tips[branch]}...{local}", cwd=caller).split()
             sys.exit(f"land: local {branch} ({local[:10]}) is {ahead} ahead, {behind} behind {REMOTE}/{branch} "
                      f"({tips[branch][:10]}): push or reset it")
-    with tempfile.TemporaryDirectory(prefix="land-") as tmp:
-        scratch = Path(tmp)
-        worktree = scratch / "worktree"
-        git("worktree", "add", "--detach", str(worktree), base, cwd=caller)
-        try:
-            rounds = 0
-            while train := squash_train(caller, worktree, scratch, base, tips, dropped):
-                rounds += 1
-                tag = f"a{number}-r{rounds}"
-                if not (fault := full_run(caller, worktree, base, args.workers, logs, tag, scratch)):
-                    break
-                bad, reason = blame(worktree, base, tips, train, fault, args.workers, scratch, logs, tag)
-                dropped[bad] = reason
-                stage(f"dropped {bad}, rebuilding the train")
-            else:
-                return []
-            sha = train[-1][1]
-            stage(f"full run green on {sha[:10]}")
-            if args.dry_run:
-                return train
-            pushed = run(["git", "push", REMOTE, f"{sha}:refs/heads/master"], worktree)
-            if pushed.returncode:
-                git("fetch", REMOTE, "master", cwd=caller)
-                if git("rev-parse", f"{REMOTE}/master", cwd=caller) != base:
-                    return None
-                sys.exit(f"land: push refused with master unmoved: {pushed.stderr.strip()}")
-            stage(f"pushed {sha[:10]} to {REMOTE}/master")
+    base, selected = git("rev-parse", f"{REMOTE}/master", cwd=caller), SUITE
+    for number in range(1, args.retries + 1):
+        train, moved = attempt(args, caller, logs, number, base, tips, dropped, selected)
+        if moved is None:
             return train
-        finally:
-            remove_worktree(caller, worktree)
+        selected = touched(caller, base, moved, train)
+        stage(f"master moved to {moved[:10]} (attempt {number}/{args.retries}): re-squashing the train onto it")
+        base = moved
+    stage("master kept moving; nothing landed")
+    return []
 
 
 def positive(text: str) -> int:
@@ -358,15 +399,8 @@ def main() -> int:
     stage(f"logs in {logs}")
     dropped, train = {}, []
     try:
-        for number in range(1, args.retries + 1):
-            if (train := attempt(args, caller, logs, number, dropped)) is not None:
-                break
-            stage(f"master moved (attempt {number}/{args.retries}), retrying on the new master")
-        else:
-            train = []
-            stage("master kept moving; nothing landed")
+        train = land(args, caller, logs, dropped)
     except Stop as stopped:
-        train = []
         stage(f"stopped: {stopped}")
     verb = "would land" if args.dry_run else "landed"
     for branch, sha in train:
