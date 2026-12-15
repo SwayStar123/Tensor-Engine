@@ -4,8 +4,8 @@
 statically (so the table does not depend on what a run imported or called); and, keyed by family, every premise stated
 per op (`assumptions.per_op`: `<family> at <op>`), from every one an activation's rules can state
 (`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, desiderata, divisor attainment
-and floor branches (`by_reading`). A `Stated` call with a computed name or consequence, or a `per_op` call of a family
-the table lacks, is `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
+and floor branches (`by_reading`). A `Stated` call with a computed name, consequence or kinds is an error; a `per_op`
+call of a family the table lacks is `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
 from __future__ import annotations
 
 import ast
@@ -46,7 +46,11 @@ def _literal(node: ast.Call) -> tuple[str, tuple[str, ...], tuple[str, ...]] | N
 
 @cache
 def _literals() -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
-    return tuple(found for _, node in _calls() if (found := _literal(node)))
+    """Each `Stated` call's (name, consequence, kinds); a computed one is an error, never a missing row."""
+    found = [(path, node, _literal(node)) for path, node in _calls()]
+    if bad := [f"{path}:{node.lineno}" for path, node, literal in found if literal is None]:
+        raise ValueError(f"a Stated with a computed name, consequence or kinds has no rests row: {', '.join(bad)}")
+    return tuple(literal for _, _, literal in found)
 
 
 @cache
@@ -87,10 +91,9 @@ def by_reading() -> tuple[tuple[str, str], ...]:
 
 
 def computed() -> list[tuple[str, int]]:
-    """(path, line) of each `Stated` call whose name or consequence is computed, and of each `per_op` call whose family
-    is not a literal the per-op table holds."""
+    """(path, line) of each `per_op` call whose family is not a literal the per-op table holds."""
     families = {family for _, family in (*by_family(), *by_reading())}
-    return [(path, node.lineno) for path, node in _calls() if _literal(node) is None] + [
+    return [
         (path, node.lineno) for path, node in _named("per_op")
         if not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in families)]
 
