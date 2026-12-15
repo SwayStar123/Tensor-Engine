@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
   {E : FitData U p}
 
 /-- Jensen: the `m`-th power of an empirical energy is at most the empirical energy of `m` times the degree. -/
@@ -33,7 +33,7 @@ lemma emp_energy_pow_le (y : Sample U K R k) (c : C) (h m : ℕ) :
 
 omit [Fintype C] [Nonempty C] in
 /-- Polynomial growth constants of the features of the first `K` steps, total in the step. -/
-lemma exists_growth (h : Admissible U K rd) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
+lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
     ∃ (V : ℕ → ℝ) (d : ℕ → ℕ), (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
       ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖) ^ d j := by
   have H : ∀ j, ∃ (V : ℝ) (d : ℕ), 0 ≤ V ∧ 1 ≤ d ∧ (j < K → ∀ u, |feature U j (tt j) u| ≤ V * (1 + ‖u‖) ^ d) := by
@@ -244,7 +244,7 @@ def EnergyCap (ch : Chains E K R) (d : ℕ → ℕ) (i : Region U K R) (Ens : �
 
 /-- The facts of `ChkSetup` at `ε = ν^(-3/8)` follow from the polynomial bound `ν^(1/16)` on the step and gap
 constants. -/
-theorem chkSetup_of_poly (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
+theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (hρ : size U K i.val ≤ E.ρ i.val) {s₁ mL : ℕ} (hs : 1 ≤ s₁) (hν : 1 ≤ (least i : ℝ))

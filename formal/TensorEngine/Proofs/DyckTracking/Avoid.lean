@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
@@ -24,7 +24,7 @@ def AvoidBad (i : Region U K R) (a : C) (F : Row k → ℝ) : Set (StageSeed i k
 def StepOk (tt : ℕ → ℕ) (x : Sample U K R k) : Prop :=
   0 < pivot U x.i.val k → (∀ j, proj x (tt k) j j ≤ 1/2) ∧ 0 < scaleHat x
 
-lemma measurableSet_avoidBad (h : Admissible U K rd) (hk : k ≤ K) (i : Region U K R) (a : C) {F : Row k → ℝ}
+lemma measurableSet_avoidBad (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) (a : C) {F : Row k → ℝ}
     (hm : Measurable F) : MeasurableSet (AvoidBad i a F) := by
   unfold AvoidBad
   rw [Set.setOf_exists]
@@ -34,7 +34,7 @@ lemma measurableSet_avoidBad (h : Admissible U K rd) (hk : k ≤ K) (i : Region 
     exact ((hm.comp ((measurable_pi_apply j).comp (rows_meas h hk i))) (MeasurableSet.singleton 0).compl)
   · simp [hj]
 
-lemma Admissible.pivot_nonneg (h : Admissible U K rd) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
+lemma Admissible.pivot_nonneg (h : Admissible U K) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
   rw [h.simple.pivot_eq₀ n hk]
   exact integral_nonneg fun _ => sq_nonneg _
 
@@ -61,7 +61,7 @@ private lemma arith (n : ℕ) (a b : ℝ≥0∞) :
 
 /-- The null relations of the next prefix hold off the bad steps: the bad seeds of `F` are bounded by the bad steps
 and, at a dead step, twice the earlier bad seeds. -/
-theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R) :
+theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R) :
     ∀ k ≤ K, ∀ (a : C) (F : Row k → ℝ), Measurable F → Reads U a F → F =ᵐ[laws U K R k i] 0 →
       seedLaw i k (AvoidBad i a F) ≤
         2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
@@ -161,7 +161,7 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, 
         _ ≤ _ := h1
 
 /-- At a dead step the fitted scale and slope are exactly zero, off the bad seeds of the earlier steps. -/
-theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     (hk : k < K) (hz : pivot U i.val k = 0) (t : ℕ) :
     seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)} ≤
       2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by

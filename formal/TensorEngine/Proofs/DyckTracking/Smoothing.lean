@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "outC" => U.skeleton.outputClass k
 
 /-- The population kernel of the step from prefix `k` at a profile, applied to a test of the longer prefix. -/
@@ -44,7 +44,7 @@ lemma emp_energy_nonneg (y : Sample U K R k) (c : C) (h : ℕ) : 0 ≤ emp y c (
 variable {f : Row (k+1) → ℝ}
 
 /-- The population law of the longer prefix integrates a Borel test as its population kernel does. -/
-lemma pop_Q (h : Admissible U K rd) (hk : k < K) (i : Region U K R) (hf : Measurable f) (hg : PolyBounded f) :
+lemma pop_Q (h : Admissible U K) (hk : k < K) (i : Region U K R) (hf : Measurable f) (hg : PolyBounded f) :
     pop i f = pop i (Q i f) := by
   obtain ⟨_,_,_,_,-,-,-,-,hs⟩ := (region_population (R := R) h hk).steps k (Nat.lt_succ_self _)
   have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
@@ -59,7 +59,7 @@ lemma Link.smooth_reads (ht : Link U k t) (hf : Reads U outC f) (a s : ℝ) : Re
   hf.kernel (fun u v h => congrArg (a * ·) (ht.read u v h)) _
 
 /-- The population kernel of a step keeps a test reading any class reading it. -/
-lemma Link.Qn_reads {a : C} (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (n : PosProfile C) (hf : Reads U a f) :
+lemma Link.Qn_reads {a : C} (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) (hf : Reads U a f) :
     Reads U a (Qn U n k f) := by
   by_cases hc : U.skeleton.outputClass k = a
   · subst hc
@@ -75,7 +75,7 @@ lemma Link.Qn_reads {a : C} (ht : Link U k t) (h : Admissible U K rd) (hk : k < 
 
 /-- The fitted kernel against the population kernel of a test, from the slope and scale bounds of a live step and
 exact zeros at a dead one. -/
-lemma common_sub_Q (h : Admissible U K rd) (hk : k < K) (ht : Link U k t) (y : Sample U K R k) {A : ℝ} {q d : ℕ}
+lemma common_sub_Q (h : Admissible U K) (hk : k < K) (ht : Link U k t) (y : Sample U K R k) {A : ℝ} {q d : ℕ}
     (hA : 0 ≤ A) (hg : Test U outC A q f) {V α S l D : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hα : |slopeHat y t| ≤ α) (hα' : |slope U k t y.i.val| ≤ α)
     (hl : 0 < l) (hS : 0 ≤ S)

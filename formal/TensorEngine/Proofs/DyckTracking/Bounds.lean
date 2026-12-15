@@ -38,7 +38,7 @@ def SteinBound (k t : ℕ) : Prop :=
 def Branched (k : ℕ) : Prop :=
   RegularLaws ρ (lawsAt U N k) → (∀ i, pivot U (N i) k = 0) ∨ ∀ i, 0 < pivot U (N i) k
 
-variable {U N ρ} {r : PosProfile C → ℝ} (h : Admissible U K r) (hk : k < K)
+variable {U N ρ} (h : Admissible U K) (hk : k < K)
 include h hk
 
 omit [Fintype C] [Nonempty C] in

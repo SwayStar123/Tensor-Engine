@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "outC" => U.skeleton.outputClass k
 
 local notation "γ" => gaussianReal 0 1
@@ -45,7 +45,7 @@ lemma rowScale_pos {x : Sample U K R k} (hs : 0 < scaleHat x) (hh : ∀ j, proj 
   mul_pos hs (sqrt_pos.mpr (by linarith [hh j]))
 
 /-- On a good prefix, a null section at a row of the input remains null for the next fresh Gaussian column. -/
-lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ} (ht : Link U k t) (ha : Admissible U K rd)
+lemma conditional_null {x : Sample U K R k} {f : Row (k+1) → ℝ} (ht : Link U k t) (ha : Admissible U K)
     (hk : k < K) (hh : ∀ j, proj x t j j ≤ 1/2) (hs : 0 < scaleHat x) (hr : Reads U outC f)
     (j : Fin (width x.i outC)) (hz : nullProbe f (focus x j) = 0) :
     ∀ᵐ z ∂stdPi (Width x.i.val), f (rows (push x z) (Fin.castLE (le_outerWidth _ outC) j)) = 0 := by

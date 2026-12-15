@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 open Matrix GenX
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
@@ -56,7 +56,7 @@ lemma Link.read (ht : Link U k t) : Reads U outC (feature U k t) := by
   intro j hj
   exact huv (Fin.castLE ht.1.le j) (hj.trans (opp_classes ht).1)
 
-lemma Link.mean (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (n : PosProfile C) :
+lemma Link.mean (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) :
     meanAt U n k = fun u => slope U k t n * feature U k t u := by
   rcases ht with ⟨rfl,he⟩ | ht
   · simp [h.first_mean n hk he, slope]
@@ -65,7 +65,7 @@ lemma Link.mean (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (n : PosP
   rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1, Subsingleton.elim (thetaStar U n t) 0]
 
 omit [Fintype C] [Nonempty C] in
-lemma Link.unique (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
+lemma Link.unique (ht : Link U k t) (h : Admissible U K) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
   rcases ht with ⟨rfl,he⟩ | ht
   · exact (notMem_empty _ (he ▸ U.mem_partners.mpr hj)).elim
   exact h.simple (hj.1.trans hk) (ht.1.trans hk) (hj.2.trans ht.2.symm)
@@ -88,7 +88,7 @@ lemma rows_next (x : Sample U K R k) (z : Row (Width x.i.val)) (i) :
   rw [initCol_snocCol] at H
   exact H
 
-lemma column_link (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (x : Sample U K R k)
+lemma column_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R k)
     (z : Row (Width x.i.val)) :
     let Y := block (width x.i outC) (fun l => feature U k t (rows x l))
     let g := block (width x.i inC) (fun l => gate₀ U k (rows x l))
@@ -121,7 +121,7 @@ lemma column_link (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (x : Sa
   rw [← hx]
   exact H
 
-lemma active_link (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) (x : Sample U K R k)
+lemma active_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R k)
     (z : Row (Width x.i.val)) (j : Fin (width x.i outC)) :
     let hN := le_outerWidth x.i.val.val outC
     let l := Fin.castLE hN j

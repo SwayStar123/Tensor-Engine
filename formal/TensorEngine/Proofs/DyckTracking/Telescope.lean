@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix GenX
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {a : C}
 
 omit [DecidableEq C] [Nonempty C] in
 lemma push_prev (y : Sample U K R (k+1)) : push y.prev (lastCol y.e) = y := by
@@ -107,7 +107,7 @@ lemma prev_push (x : Sample U K R k) (z) : (push x z).prev = x := by
 
 /-- Off the bad event of `local_floor`, the local error of every parameter is the CLT floor plus the leverage gap. -/
 theorem local_ok {p q : ℕ} {A : ℝ} {F : Row (k+1) → Jet p}
-    (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) {x : Sample U K R k}
+    (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
     (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U (U.skeleton.outputClass k) fun u => F u a y)
     (hlev : ∀ j, proj x t j j ≤ 1/2) {z : Row (Width x.i.val)} {thr ε : ℝ}
     (hz : ¬ thr ≤ ⨆ y : {y : Param p // inside y},

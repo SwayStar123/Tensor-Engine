@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} (U : Usage C M 0) {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} (U : Usage C M 0)
 
 abbrev Region (K : ℕ) (R : WithTop ℝ) := ↥(DyckRegion U K R)
 
@@ -20,7 +20,7 @@ abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U 
 variable {U}
 
 /-- The population invariants of the regions at the size of their first `k` instructions. -/
-theorem region_population (h : Admissible U K rd) (hk : k ≤ K) :
+theorem region_population (h : Admissible U K) (hk : k ≤ K) :
     Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
   dyck_population h (fun _ hj => branched_of_subsingleton h hj) hk fun _ => le_rfl
 
@@ -68,7 +68,7 @@ lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
     refocus_upper n ((mem_range.mp hj).trans_le hk) t)
 
 /-- Sizes are bounded on the region, and positive pivots stay uniformly separated from zero. -/
-theorem region_size (h : Admissible U K rd) (hk : k ≤ K) :
+theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     (∃ r : ℝ, ∀ i : Region U K R, size U k i.val ≤ r) ∧ Lower (laws U K R k) := by
   induction k with
   | zero =>

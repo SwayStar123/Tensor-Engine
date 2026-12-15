@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p : ℕ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p : ℕ} {U : Usage C M 0}
   {N : ι → PosProfile C} {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- Rescaling the weights of an oscillation by `κ` costs the factor `max 1 κ⁻¹` in the amplitude. -/
@@ -71,7 +71,7 @@ lemma Link.eq_of_partners_empty (ht : Link U k t) (he : U.partners k = ∅) : t 
 
 section Step
 
-variable (h : Admissible U K rd) (hk : k < K) (ht : Link U k t) {fl : ι → C → ℝ} {lc lr qc qr : ι → ℝ} {κ κ' : Fin p}
+variable (h : Admissible U K) (hk : k < K) (ht : Link U k t) {fl : ι → C → ℝ} {lc lr qc qr : ι → ℝ} {κ κ' : Fin p}
 include h hk ht
 
 omit [Fintype C] [Nonempty C] in
@@ -187,7 +187,7 @@ variable {tt : ℕ → ℕ} {fl : ι → C → ℝ} {lc lr qc qr : ℕ → ι �
 
 omit [Fintype C] [Nonempty C] in
 /-- Every step of the fitted chain is a parametrised transition. -/
-theorem psteps_affine (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ i, 1 ≤ ρ i)
+theorem psteps_affine (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ i, 1 ≤ ρ i)
     (hρ : ∀ i, size U K (N i) ≤ ρ i) (hfl : ∀ i c, 0 < fl i c) (hfl1 : ∀ i c, fl i c ≤ 1)
     (hMn : ∀ j < K, ∀ i, Mn j i = fun u a x => feature U j (tt j) u * affJ (κ j) (lc j i) (lr j i) a x)
     (hSd : ∀ j < K, ∀ i, Sd j i = affJ (κ' j) (qc j i) (qr j i))

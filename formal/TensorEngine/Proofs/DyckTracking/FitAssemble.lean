@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
@@ -28,7 +28,7 @@ structure TestsClose (y : Sample U K R k) (t : ℕ) (Q : ℝ) : Prop where
   dead_feature : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0
 
 /-- The fitted slope of one step, relative to the Stein coefficient, from the closeness of its tests. -/
-lemma slope_close (h : Admissible U K rd) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
+lemma slope_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
     (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {Bt Bs B : ℝ} {ct cs c : ℕ} (hBt : 0 ≤ Bt)
     (hBs : 0 ≤ Bs) (hsl : ∀ n, |slope U k t n| ≤ Bs * ρ n ^ cs * U.refocusSum n k t)
     (hB1 : 2 * (Bt * (1 + Bs)) ≤ B) (hB2 : 2 * Bs + 2 ≤ B) (hc1 : ct + 1 + cs ≤ c) (hc2 : cs + 1 ≤ c)
@@ -133,7 +133,7 @@ lemma slope_close (h : Admissible U K rd) {t : ℕ} (hk : k < K) (ht : Link U k 
     exact ⟨by positivity, hacn⟩
 
 /-- The record of one step from the closeness of its tests, with the constants fixed before the sample and `ε`. -/
-theorem step_record_close (h : Admissible U K rd) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
+theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {ρ : PosProfile C → ℝ}
     (h1 : ∀ n, 1 ≤ ρ n) (hsz : ∀ n, size U K n ≤ ρ n) {Bt : ℝ} (hBt : 0 ≤ Bt) (ct : ℕ) :
     ∃ (B : ℝ) (c : ℕ), 0 < B ∧ ∀ (y : Sample U K R k) (ε : ℝ), 0 ≤ ε →
       ρ y.i.val * (ε * (Bt * ρ y.i.val ^ ct)) ≤ 1 / 2 →
@@ -219,7 +219,7 @@ def CrossClose (K : ℕ) (R : WithTop ℝ) (k : ℕ) (T : TestChain U p D.ρ (U.
         (k * k * k * (1 + k * k * (D.ρ x.i.val + 1)) ^ (2 * k)) * profFloor x.i.val (U.skeleton.outputClass k))
 
 /-- One test of a class, through its backward chain: closeness at a matching parameter near the cube centre. -/
-theorem test_pkg (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem test_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (a : C)
     {f : Row k → ℝ} (hf : ClassOsc U a f) (κ0 : Fin p) :
     ∃ T : TestChain U p D.ρ a k, ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
@@ -233,7 +233,7 @@ theorem test_pkg (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h
     fun x thr ε z d hz hd hm hg hη => by simpa using hX x.i.val x rfl thr ε z d hz hd hm hg hη⟩
 
 /-- The tagged cross moment of a return, through its backward chain, after the Stein factor. -/
-theorem cross_pkg (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem cross_pkg (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k < K)
     (hopp : U.Opp (D.tt k) k) (κ0 : Fin p) :
     ∃ T : TestChain U p D.ρ (U.skeleton.inputClass k) k, D.CrossClose K R k T := by
@@ -275,7 +275,7 @@ theorem cross_pkg (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (
 
 /-- The four tests of a step, with their backward chains: under the good local events at a matching parameter within
 `d` of the centre, each is within `ε` times a controlled constant of its population. -/
-theorem tests_close (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem tests_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k < K)
     (κ0 : Fin p) {Dd : ℝ} (hDd : 0 ≤ Dd) (cd : ℕ) :
     ∃ (Bt : ℝ) (ct : ℕ) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ) (r : Fin 4 → ℕ → ℕ)

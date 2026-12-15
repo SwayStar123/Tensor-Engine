@@ -13,7 +13,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 /-- Every prefix step of a sample has leverage at most one half. -/
 def LevOk (tt : ℕ → ℕ) : ∀ {k}, Sample U K R k → Prop
@@ -33,7 +33,7 @@ lemma proj_zero_of_zero {y : Sample U K R k} {t : ℕ} (hz : empiricalD y t = 0)
 
 /-- The record of a step bounds the leverage by `2 ρ √(B ρ^c) / √width`: a dead feature has empirical Gram zero, a
 live one has the Gram floor `1/(2ρ)`. -/
-lemma StepRecord.proj_le (h : Admissible U K rd) {t : ℕ} (hk : k < K) (ht : Link U k t) {B ε ρ : ℝ} {c : ℕ}
+lemma StepRecord.proj_le (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link U k t) {B ε ρ : ℝ} {c : ℕ}
     {y : Sample U K R k} (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hr : StepRecord B c ε ρ t y)
     (hdead : U.Opp t k → pivot U y.i.val t = 0 → empiricalD y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ)) (j) :
     proj y t j j ≤ 2 * ρ * √(B * ρ ^ c) / √(width y.i (U.skeleton.outputClass k)) := by
@@ -72,7 +72,7 @@ abbrev Chains.bounds {E : FitData U p} (ch : Chains E K R) : Fin (K + 1) → Fit
 
 /-- Constants of the first `K` steps and the constants of their chains, which depend on the fifth chain only through its
 constants: for every fifth chain of the given constants, chains with the given fifth chain at every step. -/
-lemma exists_chains (D : FitData U p) (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : ℕ → FitData.SlotBounds) :
@@ -156,7 +156,7 @@ lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε
     localGood_of_chk S hm a n (Nat.le_of_succ_le hn) (initCol e) hc.1 hr.prev hl.2⟩
 
 /-- A good sample with a record, leverage conditions and dead steps has the record of its next step and its leverage. -/
-lemma chk_step (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
+lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
     {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En)
     {k : ℕ} (hkK : k < K) {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k))
     (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) (hr : Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k))
@@ -171,7 +171,7 @@ lemma chk_step (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {ch 
     hstep hd.2 (S.lev k hkK).1 j).trans (S.lev k hkK).2⟩
 
 /-- A good sample at a profile satisfying the numerical facts has a record and leverage at most one half. -/
-theorem chk_record (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
+theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
     {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) :
     ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch thr En (⟨i, e⟩ : Sample U K R k) →
       Record E.B E.c ε (E.ρ i.val) E.tt (⟨i, e⟩ : Sample U K R k) ∧ LevOk E.tt (⟨i, e⟩ : Sample U K R k)
@@ -183,7 +183,7 @@ theorem chk_record (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) 
 
 section Measurable
 
-variable (h : Admissible U K rd) {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} (i : Region U K R)
+variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} (i : Region U K R)
 include h
 
 /-- The dead-step checks of a prefix are a measurable set of seeds. -/
@@ -288,7 +288,7 @@ section Probability
 
 variable {ch : Chains E K R} {thr : ℕ → Fin 5 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
 
-lemma measurableSet_chkSet (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j))
+lemma measurableSet_chkSet (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     (hEn : ∀ k < K, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) :
     ∀ k ≤ K, MeasurableSet (ChkSet i ch thr En k)
   | 0, _ => by simp [ChkSet, Chk]
@@ -299,7 +299,7 @@ lemma measurableSet_chkSet (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E
 
 /-- The failure probability of the good event is the sum over steps of the failures of the checks `En`, of the dead
 steps, and of the local sampling events given the earlier good seeds. -/
-theorem chk_prob (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j))
+theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     (hEn : ∀ k < K, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) {cE cD bN : ℕ → ℝ≥0∞}
     (hE : ∀ k < K, seedLaw i k (ChkSet i ch thr En k ∩ {e | ¬ En k (⟨i, e⟩ : Sample U K R k)}) ≤ cE k)
     (hD : ∀ k < K, seedLaw i k (ChkSet i ch thr En k ∩ {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)}) ≤ cD k)
@@ -334,7 +334,7 @@ variable {ch : Chains E K R} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {ε : ℝ
 def EnergyOk (Ens : ℕ → Finset (ℕ × ℝ)) (k : ℕ) (y : Sample U K R k) : Prop :=
   ∀ pr ∈ Ens k, emp y (U.skeleton.outputClass k) (energy (k := k) U (U.skeleton.outputClass k) pr.1) ≤ pr.2
 
-lemma measurableSet_energyOk (h : Admissible U K rd) (Ens : ℕ → Finset (ℕ × ℝ)) {k : ℕ} (hk : k ≤ K) :
+lemma measurableSet_energyOk (h : Admissible U K) (Ens : ℕ → Finset (ℕ × ℝ)) {k : ℕ} (hk : k ≤ K) :
     MeasurableSet {e : StageSeed i k | EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} := by
   have e : {e : StageSeed i k | EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} =
       ⋂ pr ∈ Ens k, {e | emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
@@ -346,7 +346,7 @@ lemma measurableSet_energyOk (h : Admissible U K rd) (Ens : ℕ → Finset (ℕ 
     (emp_meas h hk i _ (measurable_energy U _ _)) measurable_const
 
 /-- The good seeds on which an energy check fails are bounded by the stopped moments over the thresholds. -/
-theorem energy_prob (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (Ens : ℕ → Finset (ℕ × ℝ))
+theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (Ens : ℕ → Finset (ℕ × ℝ))
     (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ}
     (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j))
     (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
@@ -373,7 +373,7 @@ end Energy
 section Dead
 
 /-- At a dead feature the empirical Gram is exactly zero, off the bad steps of the earlier prefixes. -/
-theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
+theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     (hk : k < K) (hopp : U.Opp (tt k) k) (hz : pivot U i.val (tt k) = 0) (hpoly : PolyMoments (laws U K R k i)) :
     seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (tt k) = 0} ≤
       2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
@@ -396,7 +396,7 @@ theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ 
     simp [this]
 
 /-- The dead-step checks of a prefix fail with probability at most twice the earlier bad steps. -/
-theorem dead_prob (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (i : Region U K R) (hk : k < K)
+theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i : Region U K R) (hk : k < K)
     (hpoly : PolyMoments (laws U K R k i)) :
     seedLaw i k {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)} ≤
       2 * (2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)}) := by

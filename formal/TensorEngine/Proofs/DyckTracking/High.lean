@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 abbrev StageSeed (i : Region U K R) (k : ℕ) := Fin (Width i.val) → Row k
 
@@ -44,7 +44,7 @@ def Sample.prev (x : Sample U K R (k+1)) : Sample U K R k := ⟨x.i,initCol x.e�
 abbrev rows (x : Sample U K R k) : Fin (Width x.i.val) → Row k :=
   U.skeleton.resampled .input x.i.val x.e
 
-lemma rows_meas (h : Admissible U K rd) (hk : k ≤ K) (i : Region U K R) :
+lemma rows_meas (h : Admissible U K) (hk : k ≤ K) (i : Region U K R) :
     Measurable (U.skeleton.resampled .input i.val (k := k)) :=
   measurable_window_resampled h.borel hk _
 

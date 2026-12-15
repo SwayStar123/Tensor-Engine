@@ -37,7 +37,7 @@ lemma lift_ne {f : Row m → ℝ} (g : ∀ j, Row j → ℝ) (h : j ≠ m) : lif
 
 /-- The population kernels of a Borel test of the prefix `m`, down every prefix: measurable, reading the class of the
 test, and polynomially bounded with constants controlled by the size and independent of the test. -/
-theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
+theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
     (H : Population U id ρ K) :
     ∀ m ≤ K, ∀ (B0 : ℝ) (c0 q : ℕ), 0 ≤ B0 →
       ∃ (Bg : ℝ) (cg : ℕ) (r : ℕ → ℕ), 0 ≤ Bg ∧ ∀ (f : PosProfile C → Row m → ℝ), (∀ n, Measurable (f n)) →
@@ -92,7 +92,7 @@ theorem exists_ladder {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < 
 /-- The population kernels of Borel tests of the prefix `m`, one per profile with a common growth bound, are the
 levels of a fifth chain of the step `m`, parameter free, whose top level is the test; its constants depend on the
 bound alone. -/
-theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
+theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ n, 1 ≤ ρ n)
     (H : Population U id ρ K) (hm : m ≤ K) {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
     ∃ b : FitData.SlotBounds, ∀ {f : PosProfile C → Row m → ℝ}, (∀ n, Measurable (f n)) → (∀ n, Reads U a (f n)) →
       (∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) →
@@ -137,7 +137,7 @@ lemma slotFamily_bounds (S : FitData.Slot U p ρ a K) (k : ℕ) :
 
 /-- Chains of every step whose last chain at the end is the population ladder of any Borel tests of the prefix `K` under
 the polynomial envelope: the constants of the chains do not depend on the tests. -/
-theorem exists_chains_test (D : FitData U p) (h : Admissible U K rd) (htt : ∀ j < K, Link U j (D.tt j))
+theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :

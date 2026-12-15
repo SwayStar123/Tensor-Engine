@@ -11,12 +11,12 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
   {E : FitData U p}
 
 /-- The good event fails with probability at most `failConst / ν^s₁`, given uniform constants and size powers below
 `ν^s₁`. -/
-theorem chk_prob_rate (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
+theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (hρ : size U K i.val ≤ E.ρ i.val) (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {s₁ mL : ℕ} (hs : 1 ≤ s₁)
@@ -207,7 +207,7 @@ lemma exists_uniform_consts (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {
 /-- Constants `c₀`, `C₀`, `V`, `d` independent of `s`, and for each `s` a `K_s` independent of the chains with
 constants `σ`: at every region profile with `ν ≥ 2` and `ρ^c₀ ≤ √ν / C₀` the `ChkSetup` facts hold at `ε = ν^(-3/8)`
 and the energy cap holds, outside an event of probability at most `K_s / ν^s`. -/
-theorem chk_rate (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
+theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j)
     (hρ : ∀ n, size U K n ≤ E.ρ n) (σ : Fin (K + 1) → FitData.PkgBounds) :
     ∃ (c₀ : ℕ) (C₀ : ℝ) (V : ℕ → ℝ) (d : ℕ → ℕ), 0 < c₀ ∧ 1 ≤ C₀ ∧ (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
       (∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖) ^ d j) ∧

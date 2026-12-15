@@ -27,9 +27,9 @@ abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 /-- The population scalars after the first `k` instructions. -/
 abbrev thetaStar (n : PosProfile C) (k : ℕ) : Row L := (U.skeleton.pop (moving U n) k).θ
 
-/-- Gates and moments have θ-jets, scalar maps are Lipschitz, reads cover the actual dependencies of the gates, and
-every null pivot stays null within the radius `r n` of the population scalars. -/
-structure Admissible (K : ℕ) (r : PosProfile C → ℝ) : Prop where
+/-- The population induction's hypotheses: gates and moments have θ-jets, scalar maps have polynomial growth and
+polynomially bounded difference quotients, and reads cover the actual dependencies of the gates. -/
+structure Admissible (K : ℕ) : Prop where
   simple : simplePrefix U K
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
@@ -37,6 +37,10 @@ structure Admissible (K : ℕ) (r : PosProfile C → ℝ) : Prop where
   gate_jet : ∀ k < K, PolyJet (gate U k)
   moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
   map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
+
+/-- The rate theorems' extension of `Admissible`: every null pivot stays null within the radius `r n` of the
+population scalars (stage S6 uses `inactive` at the fitted scalars, S8 the radius in the size). -/
+structure Inactivity (K : ℕ) (r : PosProfile C → ℝ) : Prop where
   radius : ∀ n, 0 < r n ∧ r n ≤ 1
   inactive : ∀ k < K, ∀ n, pivot U n k = 0 → ∀ θ, ‖θ - thetaStar U n k‖ ≤ r n →
     ∀ᵐ u ∂lawAt U n k, gate U k u θ = 0
@@ -91,10 +95,10 @@ lemma gate_ae_zero_of (hs : simplePrefix U K) (hb : U.skeleton.jointBorel K) {n 
   filter_upwards [resStar_ae_zero hi hz] with u hu
   exact (hs.residual n hk u).symm.trans hu
 
-/-- Without scalars, moment-free regularity and reads give admissibility with unit radius. -/
+/-- Without scalars, moment-free regularity and reads give admissibility. -/
 lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : MomentFreeRegular U.skeleton K)
     (hreads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
-      gate U k u 0 = gate U k v 0) : Admissible U K fun _ => 1 where
+      gate U k u 0 = gate U k v 0) : Admissible U K where
   simple := hs
   borel := moment_free_borel hr.1
   reads k hk θ u v h := by
@@ -109,6 +113,10 @@ lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : 
         growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
   moment_jet ℓ := Fin.elim0 ℓ
   map_lip ℓ := Fin.elim0 ℓ
+
+/-- Without scalars, a null pivot makes the gate vanish almost everywhere, so inactivity holds with unit radius. -/
+lemma Inactivity.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : MomentFreeRegular U.skeleton K) :
+    Inactivity U K fun _ => 1 where
   radius _ := ⟨one_pos, le_rfl⟩
   inactive k hk n hz θ _ := by
     rw [Subsingleton.elim θ (thetaStar U n k)]
@@ -116,7 +124,7 @@ lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : 
       rw [moment_free_freeze]
       exact hr.2 j hj) hk hz
 
-variable {r : PosProfile C → ℝ} (h : Admissible U K r)
+variable (h : Admissible U K)
 include h
 
 omit [Fintype C] [Nonempty C] in
@@ -160,7 +168,7 @@ lemma Admissible.gate_osc (hk : k < K) :
 
 omit h [Fintype C] [Nonempty C] in
 /-- Without scalars, a gate has a single coordinate oscillation. -/
-lemma Admissible.gate_osc₀ {U : Usage C M 0} (h : Admissible U K r) (hk : k < K) :
+lemma Admissible.gate_osc₀ {U : Usage C M 0} (h : Admissible U K) (hk : k < K) :
     ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ Osc A d (touched U k) (gate₀ U k) :=
   let ⟨_, d, _, _, hd, hg⟩ := h.gate_osc hk
   ⟨_, d, hd, hg 0⟩

@@ -11,14 +11,14 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
   {E : FitData U p} {ch : Chains E K R} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {ε : ℝ}
 
 /-- The constant of the failure recursion of `K` steps. -/
 def recConst (K : ℕ) : ℕ := (rec_bound K).choose
 
 /-- A good sample with a step record and the dead steps has an ok step. -/
-lemma stepOk_of_chk (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
+lemma stepOk_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K) {e : StageSeed i k}
     (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) :
     StepOk E.tt (⟨i, e⟩ : Sample U K R k) := by
@@ -28,7 +28,7 @@ lemma stepOk_of_chk (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j))
 
 /-- The good event fails with probability at most `recConst K` times `β`, when at every step the energy checks fail
 and the local sampling events fail on the earlier good seeds with total probability at most `β`. -/
-theorem chk_fail (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
+theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     (Ens : ℕ → Finset (ℕ × ℝ)) (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ε thr ε' (EnergyOk Ens))
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 ≤ E.B j)
@@ -83,7 +83,7 @@ lemma rowScale_le {x : Sample U K R k} {t : ℕ} {S : ℝ} (hS : scaleHat x ≤ 
 
 /-- The local sampling events of the later chains reading the class of step `k` fail, given a good prefix with its
 checks, with probability at most the sum of their floor bounds. -/
-theorem noBad_prob (h : Admissible U K rd) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
+theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K)
     {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
     {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) u| ≤ V * (1 + ‖u‖)^dk)

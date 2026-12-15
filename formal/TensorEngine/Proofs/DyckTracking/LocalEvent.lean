@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1
 
@@ -74,7 +74,7 @@ lemma fieldAvg_bdd {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} {G : Fin n → ℝ
 
 /-- (48) at one step: the empirical step error of a parametrised test is at most `η` times the CLT floor,
 uniformly on the cube, off an event of probability `(boundedCost/η^(4s) + tailCost M/η²)/m^s`. -/
-theorem local_floor (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) {x : Sample U K R k}
+theorem local_floor (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
     (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
     {s m : ℕ} (hm : 0 < m) {η Mo : ℝ} (hη : 0 < η)
     (hM : ∑ j, ∫ y, conditional x t (dom U outC A q) j y ^ (4*s+4) ∂γ ≤ width x.i outC * Mo) :
@@ -106,7 +106,7 @@ theorem local_floor (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) {x :
 
 /-- `local_floor` with its moment input supplied by raw bounds on the fitted shift and scale and the empirical
 energy. -/
-theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K rd) (hk : k < K) {x : Sample U K R k}
+theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
     (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
     {s m d : ℕ} (hm : 0 < m) {η V a S E : ℝ} (hη : 0 < η) (hd : 1 ≤ d) (hV : 0 ≤ V)
     (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)

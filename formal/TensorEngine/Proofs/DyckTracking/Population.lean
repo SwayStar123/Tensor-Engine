@@ -14,7 +14,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {U : Usage C M L}
-  {N : ι → PosProfile C} {ρ : ι → ℝ} {r : PosProfile C → ℝ}
+  {N : ι → PosProfile C} {ρ : ι → ℝ}
 
 /-- One Gaussian step whose channel constants are controlled by the size: the parametrised step with no parameters. -/
 abbrev BoundedStep (U : Usage C M L) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
@@ -36,7 +36,7 @@ lemma ctl_inv_sqrt_pivotFloor {k : ℕ} (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
     rw [abs_of_nonneg (inv_nonneg.mpr (sqrt_nonneg _)), abs_of_nonneg (zero_le_one.trans (h1 i))]
     exact inv_sqrt_pivotFloor_le_size.trans (hρ i)
 
-variable (h : Admissible U K r)
+variable (h : Admissible U K)
 include h
 
 /-- A dead gate has zero conditional mean. -/

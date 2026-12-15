@@ -13,13 +13,13 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
   {ρ : PosProfile C → ℝ} {bw : PosProfile C → ℕ → ℕ → ℝ} {Λ : ∀ k : ℕ, PosProfile C → Param p → Measure (Row k)}
   {Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p} {Sd : ℕ → PosProfile C → Jet p}
 
 /-- A parametrised test with zero weights off the class `a` reads chain levels of that class, and its empirical average
 is the chain integral at the matching parameter up to the local errors of the good local events. -/
-theorem test_core (ha : Admissible U K rd) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))
+theorem test_core (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))
     (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0)
@@ -42,7 +42,7 @@ theorem test_core (ha : Admissible U K rd) (hkK : k ≤ K) {tt : ℕ → ℕ} (h
       (Bounded.of_good hkK ha htt (fun j hj => (hG j hj).toPFam) hR hη x le_rfl hgood)⟩
 
 /-- The test of class `a` with weights zero off the class, at a parameter near the matching one. -/
-theorem test_close (ha : Admissible U K rd) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))
+theorem test_close (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j))
     (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j)
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0)

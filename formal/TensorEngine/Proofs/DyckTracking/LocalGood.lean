@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 /-- Every step of class `a` of the prefixes of a sample has leverage at most one half, a good local sampling event
 for every parameter of the cube, and a leverage gap of at most `ε`. -/
@@ -26,7 +26,7 @@ def LocalGood (a : C) (tt : ℕ → ℕ) (G : ∀ j, Row j → Jet p) (thr ε : 
 
 /-- Good local conditions at every prefix bound every local error by the floor plus the leverage gap. -/
 theorem Bounded.of_good {a : C} {tt : ℕ → ℕ} {G : ∀ j, Row j → Jet p} {thr ε : ℕ → ℝ} {Ac : ℝ} {r : ℕ → ℕ}
-    {n : ℕ} (hnK : n ≤ K) (ha : Admissible U K rd) (htt : ∀ j < K, Link U j (tt j))
+    {n : ℕ} (hnK : n ≤ K) (ha : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
     (hG : ∀ j ≤ n, PFam Ac (r j) (G j)) (hr : ∀ j ≤ n, ∀ a' y, inside y → Reads U a fun u => G j u a' y)
     (hη : ∀ j, 0 ≤ thr j + ε j) :
     ∀ {k} (x : Sample U K R k), k ≤ n → LocalGood a tt G thr ε x → Bounded a tt G (fun j => thr j + ε j) x

@@ -14,7 +14,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0}
 
 /-- Fit data with the size as the controlling quantity and pairwise distinct slope and scale parameters. -/
 def sizeFit (U : Usage C M 0) (K : ℕ) (a : C) (tt : ℕ → ℕ) : FitData U (2 * K + 2) where
@@ -97,7 +97,7 @@ lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProba
 `A·(1+‖u‖)^q`: for every positive profile with `ν ≥ 2` and `size^c₀ ≤ √ν / C₀` the average is within `ν^(-κ) size^cc`
 of its limit except on probability `K' / ν^s`. The constants `cc`, `c₀`, `C₀` depend on the program, the class and the
 envelope, `K'` also on `s`, and none on `κ` or on the observables. -/
-theorem dyck_rate_uniform (h : Admissible U K rd) (a : C) {A : ℝ} (hA : 0 ≤ A) (q : ℕ) :
+theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) (q : ℕ) :
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
       ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u, 0)) →
       (∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ q) → ∀ n : PosProfile C,
@@ -138,7 +138,7 @@ theorem dyck_rate_uniform (h : Admissible U K rd) (a : C) {A : ℝ} (hA : 0 ≤ 
 
 /-- Along profiles with `ν → ∞` and size `ν^o(1)` the average of every observable under the envelope tracks at every
 tolerance and order, with `K'` depending on the program, the class, the envelope and the order alone (P483 §16.2). -/
-theorem dyck_rate_subpoly (h : Admissible U K rd) (a : C) {A : ℝ} (hA : 0 ≤ A) (q s : ℕ) :
+theorem dyck_rate_subpoly (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) (q s : ℕ) :
     ∃ K' : ℝ, ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
       Tendsto (fun i => (minDim (N i).val : ℝ)) l atTop →
       (∀ δ : ℝ, 0 < δ → ∀ᶠ i in l, size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) → ∀ {ε : ℝ}, 0 < ε →

@@ -262,7 +262,9 @@ lemma TJet.continuousOn (h : TJet A d c r g Γ) (hr : 0 < r) (u : Row k) :
   calc _ ≤ _ := mul_le_mul_of_nonneg_left hs hB0
     _ = _ := by ring
 
-/-- Jets on every box of radius at most one, with a constant polynomial in the centre. -/
+/-- Jets on every box of radius at most one, with a constant polynomial in the centre. Shrinking a radius-one jet needs
+`JReg` of an affine sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the
+size worth carrying here), and the rate theorems (S4-S8) need boxes of radius `r n ≤ 1` around the population scalars. -/
 def PolyJet (g : Row k → Row L → ℝ) : Prop :=
   ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
     TJet (A * (2 + ‖c‖) ^ e) d c r g Γ

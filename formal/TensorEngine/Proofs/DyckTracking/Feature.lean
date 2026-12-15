@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "inC" => U.skeleton.inputClass k
 local notation "outC" => U.skeleton.outputClass k
 
@@ -25,7 +25,7 @@ lemma emp_square (x : Sample U K R k) (a : C) (f : Row k → ℝ) :
     0 ≤ emp x a (fun u => f u ^ 2) := winAvg_nonneg _ (fun _ => sq_nonneg _)
 
 omit [Fintype C] [Nonempty C] in
-lemma Link.feature_osc (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) :
+lemma Link.feature_osc (ht : Link U k t) (h : Admissible U K) (hk : k < K) :
     ∃ V d, 1 ≤ d ∧ Osc V d (touched U t) (feature U k t) := by
   rcases ht with ⟨rfl,_⟩ | ht
   · have he : feature U t t = 0 := by
@@ -40,7 +40,7 @@ lemma Link.feature_osc (ht : Link U k t) (h : Admissible U K rd) (hk : k < K) :
   unfold feature
   simpa only [dite_eq_left ht.1] using osc_restrict ht.1.le ho
 
-lemma opp_gram (ht : U.Opp t k) (h : Admissible U K rd) (hk : k < K) (i : Region U K R) :
+lemma opp_gram (ht : U.Opp t k) (h : Admissible U K) (hk : k < K) (i : Region U K R) :
     pop i (fun u => feature U k t u ^ 2) = pivot U i.val t := by
   let a := moving U i.val
   have he := scaled_population_gram_stage (p := a) h.borel ht.1.le hk.le (ht.1.trans hk) le_rfl le_rfl

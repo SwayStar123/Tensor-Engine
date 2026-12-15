@@ -29,7 +29,7 @@ def firstRead (x : Row 1 × Row 0) : ℝ := x.1 0
 
 def wideTarget (j : ℕ) : PosProfile Bool := ⟨stepProfile j, stepProfile_pos j⟩
 
-private lemma one_usage_admissible : Admissible oneUsage 1 fun _ => 1 := by
+private lemma one_usage_admissible : Admissible oneUsage 1 := by
   have he (k : ℕ) (hk : k < 1) (u : BorelFeedback.Row k) : oneUsage.skeleton.gate k u 0 = 1 := by
     obtain rfl : k = 0 := by omega
     change 1 * rowGate oneTranspose 1 0 _ = 1
@@ -133,7 +133,7 @@ private lemma source_deviation (j : ℕ) (a : ℝ) :
 
 /-- Convention I (source normalization), not P479 Theorem 1: even order one can fail with no return. -/
 theorem source_obstruction :
-    Admissible oneUsage 1 (fun _ => 1) ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded fun u => firstRead (u,0)) ∧
+    Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded fun u => firstRead (u,0)) ∧
     (∀ j, wideTarget j ∈ DyckRegion oneUsage 1 1 ∧ minDim (stepProfile j) = j+1 ∧
       (matsLaw 1 (Width (wideTarget j))).map
         (oneUsage.skeleton.average .source (wideTarget j) false firstRead) = gaussianReal 0 1) ∧

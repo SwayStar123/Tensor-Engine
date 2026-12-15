@@ -65,7 +65,7 @@ section Local
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0} {rd : PosProfile C → ℝ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
   {A : ℝ} {q : ℕ} {F : Row (k+1) → Jet p}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1
@@ -97,7 +97,7 @@ lemma predict_continuousOn (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U
 
 section Joint
 
-variable (h : Admissible U K rd) (hk : k < K) (ht : Link U k t) (i : Region U K R)
+variable (h : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R)
 include h hk ht
 
 omit ht in
