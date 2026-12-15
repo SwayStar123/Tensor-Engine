@@ -1761,6 +1761,7 @@ formal/TensorEngine/Proofs/DyckTracking/Stability.lean
 formal/TensorEngine/Proofs/DyckTracking/Support.lean
 formal/TensorEngine/Proofs/DyckTracking/Telescope.lean
 formal/TensorEngine/Proofs/DyckTracking/Theorem.lean
+formal/TensorEngine/Proofs/DyckTracking/ThetaJet.lean
 formal/TensorEngine/Proofs/DyckTracking/Tracking.lean
 formal/TensorEngine/Proofs/DyckTracking/Uniform.lean
 formal/TensorEngine/Proofs/DyckTracking/Variance.lean
