@@ -139,11 +139,9 @@ lemma abs_integral_mul_hn_sub_le {G : ℝ → ℝ} (hG : Measurable G) {C R : �
         exact hmt τ hτ'
     _ = ENNReal.ofReal (|Δ| * (C * (1 + R + B + s)^e * hCost (n+1) e / s^(n+1))) := by simp
 
-lemma integrable_poly_gauss (k : ℕ) {b : ℝ} (hb : 0 < b) :
-    Integrable fun y : ℝ => (1 + |y|)^k * exp (-b * y^2) := by
-  refine ((integrable_exp_neg_mul_sq (half_pos hb)).const_mul (2^k * (k.factorial : ℝ) * (2 / b)^k *
-    exp (b / 2))).mono' (by fun_prop) (Eventually.of_forall fun y => ?_)
-  rw [norm_eq_abs, abs_of_nonneg (by positivity)]
+/-- A polynomial times `exp (-b y²)` is dominated by a multiple of the half-width Gaussian. -/
+lemma poly_gauss_le (k : ℕ) {b : ℝ} (hb : 0 < b) (y : ℝ) :
+    (1 + |y|)^k * exp (-b * y^2) ≤ 2^k * k.factorial * (2 / b)^k * exp (b / 2) * exp (-(b / 2) * y^2) := by
   have h1 : (1 + |y|)^k ≤ 2^k * (1 + y^2)^k := by
     rw [← mul_pow]
     exact pow_le_pow_left₀ (by positivity) (by nlinarith [sq_abs y, sq_nonneg (|y| - 1)]) k
@@ -172,6 +170,13 @@ lemma integrable_poly_gauss (k : ℕ) {b : ℝ} (hb : 0 < b) :
     _ = _ := by
         rw [← exp_add]
         ring_nf
+
+lemma integrable_poly_gauss (k : ℕ) {b : ℝ} (hb : 0 < b) :
+    Integrable fun y : ℝ => (1 + |y|)^k * exp (-b * y^2) := by
+  refine ((integrable_exp_neg_mul_sq (half_pos hb)).const_mul (2^k * (k.factorial : ℝ) * (2 / b)^k *
+    exp (b / 2))).mono' (by fun_prop) (Eventually.of_forall fun y => ?_)
+  rw [norm_eq_abs, abs_of_nonneg (by positivity)]
+  exact poly_gauss_le k hb y
 
 /-- The constant of the envelope below. -/
 def envC (n : ℕ) (B l : ℝ) : ℝ := hc n * (1 + (1 + B) / l)^n / l^n * ((√(2 * π) * l)⁻¹ * exp (B^2 / (2 * l^2)))

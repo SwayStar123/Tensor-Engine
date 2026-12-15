@@ -37,7 +37,7 @@ lemma Osc.hOsc {f : Row k → ℝ} (hf : Osc A p w f) : HOsc A p w (Osc.toHOsc (
     exacts [hf.meas.comp measurable_snd, measurable_const]
   deriv α i hi x z := by
     have h : insert i α ≠ ∅ := Finset.insert_ne_empty i α
-    simp only [Osc.toHOsc, h, if_false]
+    simp only [Osc.toHOsc, h, ite_false]
     exact hasDerivAt_const _ _
   growth α x z := by
     unfold Osc.toHOsc

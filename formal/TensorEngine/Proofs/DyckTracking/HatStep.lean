@@ -43,7 +43,7 @@ lemma dot_update (c x : Fin H → ℝ) (i : Fin H) (t : ℝ) :
       simp
       ring
     · simp [ha]
-  simp only [dotProduct, h, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true]
+  simp only [dotProduct, h, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
   ring
 
 lemma norm_update_le (x : Row H) (i : Fin H) {t : ℝ} (ht : |t - x i| < 1) :
@@ -85,12 +85,13 @@ lemma hasDerivAt_hatTerm (hD : HOsc A p w D) (hl : 0 < l) (hls : l ≤ s) (hsS :
     {i : Fin H} (hi : i ∉ β) (n : ℕ) (x : Row H) (z : Row k) :
     HasDerivAt (fun t => hatTerm s Ż D β n (c ⬝ᵥ Function.update x i t) (Function.update x i t) z)
       (hatTerm s Ż D (insert i β) n (c ⬝ᵥ x) x z + c i * hatTerm s Ż D β (n+1) (c ⬝ᵥ x) x z) (x i) := by
+  have hA := hD.nonneg
   set R : ℝ := ‖x‖ + 1 + ‖z‖ + |Ż z| with hR
   have hR0 : 0 ≤ R := by positivity
   have hline (t : ℝ) (ht : |t - x i| < 1) (α : Finset (Fin (H+1))) (y : ℝ) :
       |D α (append (Function.update x i t) y) (append z (y + Ż z))| ≤ A * 2^p * (1 + R + |y|)^p := by
     refine (hD.abs_line_le α _ z _ y).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ p)
-      (by have := hD.nonneg; positivity))
+      (by positivity))
     have := norm_update_le x i ht
     rw [hR]
     linarith
@@ -109,7 +110,7 @@ lemma hasDerivAt_hatTerm (hD : HOsc A p w D) (hl : 0 < l) (hls : l ≤ s) (hsS :
     (l := l) (e := p) (C := A * 2^p)
     (Φ := fun t y => D (lift β) (append (Function.update x i t) y) (append z (y + Ż z)))
     (Φ' := fun t y => D (lift (insert i β)) (append (Function.update x i t) y) (append z (y + Ż z)))
-    hl hls hsS (by have := hD.nonneg; positivity) hR0 (fun t => hD.measurable_line _ _ _ _)
+    hl hls hsS (by positivity) hR0 (fun t => hD.measurable_line _ _ _ _)
     (hD.measurable_line _ _ _ _) (fun t y _ => hdY t y) (fun t y ht => hline t ht _ y)
     (fun t y ht => hline t ht _ y) n
   simp only [hupd, hatTerm]
@@ -186,7 +187,9 @@ lemma abs_dot_le (hc : ∑ a, |c a| ≤ Cc) (x : Row H) : |c ⬝ᵥ x| ≤ Cc * 
   calc ∑ a, |c a * x a| ≤ ∑ a, |c a| * ‖x‖ := sum_le_sum fun a _ => by
         rw [abs_mul]
         exact mul_le_mul_of_nonneg_left (norm_le_pi_norm x a) (abs_nonneg _)
-    _ ≤ Cc * ‖x‖ := by rw [← sum_mul]; exact mul_le_mul_of_nonneg_right hc (norm_nonneg _)
+    _ ≤ Cc * ‖x‖ := by
+        rw [← sum_mul]
+        exact mul_le_mul_of_nonneg_right hc (norm_nonneg _)
 
 /-- The cost of testing a degree `p` polynomial against the `n`-th mean derivative of a kernel with scale in `[l, S]`. -/
 def growCost (p : ℕ) (V Cc l S : ℝ) (n : ℕ) : ℝ := 2^p * ((1 + V + Cc + S)^p * hCost n p / l^n)
@@ -244,10 +247,15 @@ lemma size_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc) (hs
     linarith [norm_nonneg x]
   have hm := abs_dot_le hc x
   have hS : s ≤ S * X^d := hsS.trans (le_mul_of_one_le_right (hs.trans hsS) h1d)
-  have hm' : |c ⬝ᵥ x| ≤ Cc * X^d := hm.trans (mul_le_mul_of_nonneg_left
-    ((show ‖x‖ ≤ X by rw [hX]; linarith).trans hXd) hCc)
+  have hxX : ‖x‖ ≤ X := by
+    rw [hX]
+    linarith
+  have hm' : |c ⬝ᵥ x| ≤ Cc * X^d := hm.trans (mul_le_mul_of_nonneg_left (hxX.trans hXd) hCc)
   have e : (1 + V + Cc + S) * X^d = X^d + V * X^d + Cc * X^d + S * X^d := by ring
-  rw [e, show 1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s = X + |Ż z| + |c ⬝ᵥ x| + s by rw [hX]; ring]
+  have e' : 1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s = X + |Ż z| + |c ⬝ᵥ x| + s := by
+    rw [hX]
+    ring
+  rw [e, e']
   linarith
 
 /-- Testing against the kernel costs the growth cost, for a test of the last hat that is polynomially bounded in the
@@ -278,15 +286,16 @@ lemma abs_integral_hn_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| 
 lemma abs_hatTerm_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
     (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) (β : Finset (Fin H)) (n : ℕ) (x : Row H) (z : Row k) :
     |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ A * growCost p V Cc l S n * (1 + ‖x‖ + ‖z‖)^(d * p) := by
+  have hA := hD.nonneg
   have h := abs_integral_hn_le (c := c) hŻ hd hc hl hls hsS (le_refl ‖z‖)
-    (by have := hD.nonneg; positivity : 0 ≤ A * 2^p) (hD.measurable_line (lift β) x z (Ż z))
+    (by positivity : 0 ≤ A * 2^p) (hD.measurable_line (lift β) x z (Ż z))
     (fun y => hD.abs_line_le (lift β) x z (Ż z) y) n
   refine (show |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ _ from h).trans_eq ?_
   unfold growCost
   ring
 
 /-- The sum over sub-masks of per-order bounds is controlled by the step cost. -/
-lemma sum_powerset_le_stepCost (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (hS : 0 ≤ S) (g : ℕ → ℝ)
+lemma sum_powerset_le_stepCost (hCc : 0 ≤ Cc) (g : ℕ → ℝ)
     (hg0 : ∀ n, 0 ≤ g n) (hg : ∀ n, g n ≤ growCost p V Cc l S n + shiftCost p V Cc l S n) (α : Finset (Fin H)) :
     ∑ β ∈ α.powerset, Cc^(α \ β).card * g (α \ β).card ≤ stepCost H p V Cc l S := by
   refine (sum_powerset_card_le (fun n => Cc^n * g n) (fun n => mul_nonneg (by positivity) (hg0 n)) α).trans ?_
@@ -303,8 +312,10 @@ lemma abs_hatIntegral_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d)
   have hCc : 0 ≤ Cc := (sum_nonneg fun a _ => abs_nonneg (c a)).trans hc
   have hS0 : 0 ≤ S := hs.le.trans hsS
   have hX1 : 1 ≤ 1 + ‖x‖ + ‖z‖ := by linarith [norm_nonneg x, norm_nonneg z]
-  have hpow : (1 + ‖x‖ + ‖z‖)^(d * p) ≤ (1 + ‖x‖ + ‖z‖)^(stepDeg H p d) :=
-    pow_le_pow_right₀ hX1 (by unfold stepDeg; nlinarith [Nat.zero_le (d * (H + 2)), Nat.zero_le p])
+  have hN : d * p ≤ stepDeg H p d := by
+    unfold stepDeg
+    nlinarith [Nat.zero_le (d * (H + 2)), Nat.zero_le p]
+  have hpow := pow_le_pow_right₀ hX1 hN
   have hg0 := growCost_nonneg (p := p) hV hCc hl hS0
   unfold hatIntegral
   refine (abs_sum_le_sum_abs _ _).trans ?_
@@ -318,7 +329,7 @@ lemma abs_hatIntegral_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d)
       _ = _ := by ring
   refine (sum_le_sum hterm).trans ?_
   rw [← mul_sum]
-  have := sum_powerset_le_stepCost (p := p) hV hCc hl hS0 (growCost p V Cc l S) hg0
+  have := sum_powerset_le_stepCost (p := p) (V := V) (l := l) (S := S) hCc (growCost p V Cc l S) hg0
     (fun n => le_add_of_nonneg_right (shiftCost_nonneg hV hCc hl n)) α
   calc A * (1 + ‖x‖ + ‖z‖)^(d * p) * ∑ β ∈ α.powerset, Cc^(α \ β).card * growCost p V Cc l S (α \ β).card
       ≤ A * (1 + ‖x‖ + ‖z‖)^(d * p) * stepCost H p V Cc l S := mul_le_mul_of_nonneg_left this (by positivity)

@@ -33,6 +33,14 @@ lemma norm_append_pair_le (z : Row k) (a a' : ℝ) : ‖(append z a, append z a'
   · have h : ‖append z a'‖ ≤ ‖z‖ + |a'| := Limits.norm_snoc_le z a'
     linarith [abs_nonneg a]
 
+lemma norm_le_pair_left (z z' : Row k) : ‖z‖ ≤ ‖(z, z')‖ := by
+  rw [Prod.norm_def]
+  exact le_max_left _ _
+
+lemma norm_le_pair_right (z z' : Row k) : ‖z'‖ ≤ ‖(z, z')‖ := by
+  rw [Prod.norm_def]
+  exact le_max_right _ _
+
 lemma hn_translate (n : ℕ) (m s y : ℝ) : hn n m s (m + y) = hn n 0 s y := by
   simp [hn, gaussDens]
 
@@ -116,7 +124,7 @@ lemma HOsc.integrable_line (hD : HOsc A p w D) (hs : 0 < s) (α : Finset (Fin (H
     (a : ℝ) (n : ℕ) (m : ℝ) :
     Integrable fun y => D α (append x y) (append z (y + a)) * hn n m s y :=
   integrable_mul_hn (hD.measurable_line α x z a) (C := A * 2^p) (R := ‖x‖ + ‖z‖ + |a|) (e := p)
-    (fun y => hD.abs_line_le α x z a y) (by have := hD.nonneg; positivity) (by positivity) hs n m
+    (fun y => hD.abs_line_le α x z a y) (mul_nonneg hD.nonneg (by positivity)) (by positivity) hs n m
 
 lemma abs_K1_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
     (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) {j : ℕ} (hj : j < k) (β : Finset (Fin H)) (n : ℕ) (x : Row H)
@@ -126,7 +134,7 @@ lemma abs_K1_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : �
       A * growCost p V Cc l S n * w j * (1 + ‖x‖ + ‖(z, z')‖)^(d * p) := by
   have hA := hD.nonneg
   have hwj := hD.weights j
-  have hz1 : ‖z‖ ≤ ‖(z, z')‖ := by rw [Prod.norm_def]; exact le_max_left _ _
+  have hz1 := norm_le_pair_left z z'
   have hE : ∀ y, |D (lift β) (append x y) (append z (y + Ż z)) - D (lift β) (append x y) (append z' (y + Ż z))| ≤
       A * w j * 2^p * (1 + (‖x‖ + ‖(z, z')‖ + |Ż z|) + |y|)^p := by
     intro y
@@ -169,8 +177,8 @@ lemma abs_K2_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : �
   have hCc : 0 ≤ Cc := (sum_nonneg fun a _ => abs_nonneg (c a)).trans hc
   have hwk := hD.weights k
   have hbj := hŻ.weights j
-  have hz1 : ‖z‖ ≤ ‖(z, z')‖ := by rw [Prod.norm_def]; exact le_max_left _ _
-  have hz2 : ‖z'‖ ≤ ‖(z, z')‖ := by rw [Prod.norm_def]; exact le_max_right _ _
+  have hz1 := norm_le_pair_left z z'
+  have hz2 := norm_le_pair_right z z'
   generalize hX : 1 + ‖x‖ + ‖(z, z')‖ = X
   have hX1 : 1 ≤ X := by rw [← hX]; linarith [norm_nonneg x, norm_nonneg (z, z')]
   have hXd : X ≤ X^d := by simpa using pow_le_pow_right₀ hX1 hd
@@ -306,7 +314,7 @@ theorem HOsc.step (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : 
         _ = _ := by ring
     refine (sum_le_sum hterm).trans ?_
     rw [← mul_sum]
-    have := sum_powerset_le_stepCost (p := p) hV hCc hl hS0 (fun n => growCost p V Cc l S n + shiftCost p V Cc l S n)
+    have := sum_powerset_le_stepCost (p := p) (V := V) (l := l) (S := S) hCc (fun n => growCost p V Cc l S n + shiftCost p V Cc l S n)
       hg0 (fun n => le_rfl) α
     calc A * (w j + w k * b j) * (1 + ‖x‖ + ‖(z, z')‖)^(stepDeg H p d) *
           ∑ β ∈ α.powerset, Cc^(α \ β).card * (growCost p V Cc l S (α \ β).card +
