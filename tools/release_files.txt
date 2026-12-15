@@ -5025,6 +5025,7 @@ tests/test_first_step_mhc.py
 tests/test_first_step_norm_statistic.py
 tests/test_first_step_population.py
 tests/test_first_step_reading.py
+tests/test_first_step_shared_scores.py
 tests/test_fixpoint.py
 tests/test_fixpoint_cells.py
 tests/test_float_decisions_coefficients.py
