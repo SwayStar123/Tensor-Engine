@@ -18,6 +18,8 @@ namespace TensorEngine.Core.Cert
 #print axioms entry_scales
 #print axioms entry_spec
 #print axioms certified_maximal
+#print axioms checkP_sound
+#print axioms splits_disjOk
 #print axioms accepts_strict
 #print axioms exactOf_average
 #print axioms exists_peak
