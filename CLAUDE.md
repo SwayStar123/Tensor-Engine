@@ -178,8 +178,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
   A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
-  files whose recorded reads and module-level imports intersect the diff, plus
-  `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included); `tests` means all of it.
+  files whose static import closure reaches a changed `.py` under `tensor_engine/`, `tools/` or `tests/` (a dynamic import
+  selects its package), plus `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included);
+  any other change selects `tests`, all of it.
   It passes when every failing node also fails on master (`tools/land.py` excepts and reports master's own).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
@@ -237,8 +238,7 @@ paper's rule from memory.
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
 - Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
-  `tests/file_times.json`, and `--record-reads tests/file_reads.json` (the train's full run) the reads
-  `tools/affected.py` selects on (without that record it selects `tests`).
+  `tests/file_times.json`.
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
