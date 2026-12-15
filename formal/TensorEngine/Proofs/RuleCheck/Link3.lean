@@ -110,14 +110,14 @@ theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {�
     exact EQ_le_one _ X hX (hi N) N (fun ω => (gain_forward_identity_holds (n N) 0 (hi N) (w N ω)
       (X N ω)).2.2.2 (hw N ω)) |>.trans_eq (by ring))
 
-/-- ReLU, from claims.ACT_LIPSCHITZ at the base point 0 (relu 0 = 0): ms(relu x) ≤ ms x for every input. -/
+/-- ReLU, from claims.ACT_RELU_CHANGE at the base point 0 (relu 0 = 0): ms(relu x) ≤ ms x for every input. -/
 theorem genFwdHyp_act_relu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu (X N ω i)) :=
   genFwdHyp_act_linear hr hk (c := ACT_RELU_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
-    have h := (act_lipschitz_identity_holds (n N) 0 (X N ω)).1
+    have h := (act_relu_change_identity_holds.2.2.2.2 (n N) 0 (X N ω)).2.2
     simpa [Ops.relu] using h))
 
 /-- tanh, from claims.ACT_BOUNDED_FORWARD: ms(tanh x) ≤ ms x for every input. -/
@@ -236,7 +236,7 @@ theorem fwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : Op
     (X : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω m fun N ω => Ops.reindex (σ N) (X N ω)) :=
   FwdHypPrim.reshape hk (EQ_nonneg n X) 1 (fun N _ => le_of_eq (EQ_eq_mul _ X (fun _ => 1) N (fun ω => by
-    rw [one_mul]; exact (reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω)).2 (hσ N))))
+    rw [one_mul]; exact reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω) (hσ N))))
 
 /-- A broadcast into K ≥ 1 copies, from claims.EXPAND_FORWARD: the copies' mean square is the input's. -/
 theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Option ParamScales} {ctx : Ctx}
@@ -248,14 +248,15 @@ theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Opti
 
 /-- RoPE at any position, from claims.ROPE_ROTATION: a rotation of each pair keeps the mean square. -/
 theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
-    {rest : List (ℝ → ℝ)} (h : ℝ → ℕ) (base : ℝ) (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ) :
+    {rest : List (ℝ → ℝ)} (h : ℝ → ℕ) (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool)
+    (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω (fun N => h N + h N) X :: rest)
-      (EQ Ω (fun N => h N + h N) fun N ω => Ops.rope base (t N) (h N) (X N ω)) :=
+      (EQ Ω (fun N => h N + h N) fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
   FwdHypPrim.rope hk (EQ_nonneg _ X) (fun N _ => by
     have := EQ_eq_mul (Ω := Ω) (n := fun N => h N + h N) (m := fun N => h N + h N)
-      (fun N ω => Ops.rope base (t N) (h N) (X N ω)) X (fun _ => 1) N (fun ω => by
+      (fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) X (fun _ => 1) N (fun ω => by
         rw [one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,
-          (rope_rotation_identity_holds base (t N) (h N) (X N ω) 0).1])
+          (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (X N ω) 0).1])
     rw [this, one_mul])
 
 /-- A normalised residual (nGPT), from claims.NORMALIZED_RESIDUAL_FORWARD: the output's mean square is ≤ 1. -/
@@ -393,7 +394,7 @@ theorem genFwdHyp_act_pass_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : 
         intro c φ h0 hc hc' h
         simp only [h0, zero_add, sub_zero] at h
         exact h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) (Ops.meanSquare_nonneg _ _))
-      obtain ⟨-, -, -, -, -, h6, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
+      obtain ⟨-, -, h6, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
       rcases hf with hf | hf | hf <;> simp only [hf, actFn, actOp, Option.getD_some]
       · exact key id rfl (by norm_num) (by norm_num) h6
       · exact key Ops.geluTanh (by simp [Ops.geluTanh_real]) (by norm_num) (by norm_num) h10
@@ -451,21 +452,12 @@ theorem genFwdHyp_act_sqrt_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsP
       nlinarith [Real.log_le_sub_one_of_pos (two_pos (α := ℝ)), Ops.meanSquare_nonneg (n N) (X N ω)])).trans ?_⟩
     nlinarith [hC N hN]
 
-/-- abs, from claims.ACT_ABS_FORWARD: positively homogeneous with |±1| = 1, so abs(z)² = z² and ms(abs x) = ms x for
-    every input. -/
+/-- abs, from claims.ACT_ABS_FORWARD: abs(z)² = z², so ms(abs x) = ms x for every input. -/
 theorem genFwdHyp_act_abs_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) := by
-  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := fun z => by
-    have h := act_abs_forward_identity_holds
-    rcases le_or_gt 0 z with hz | hz
-    · have e := h z 1 hz
-      rw [mul_one, show Ops.absAct (1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
-      rw [e]
-    · have e := h (-z) (-1) (by linarith)
-      rw [neg_mul_neg, mul_one, show Ops.absAct (-1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
-      rw [e, neg_sq]
+  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := act_abs_forward_identity_holds.2
   exact genFwdHyp_act_linear hr hk (c := ACT_ABS_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     simp only [one_mul, Ops.meanSquare_eq, hsq, le_refl]))

@@ -219,6 +219,41 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves
 
 
+def _selection_graph(folded: bool = False, **slice_args):
+    graph = Graph()
+    width, out = graph.dim("width", width=1), graph.dim("out")
+    h = graph.linear(graph.input("x", graph.dim("feats"), encoding="dense"), width, "W_in")
+    kept = (graph.dim("width4", width=1),) if folded else (width,)
+    graph.loss(graph.linear(graph.slice(h, kept, "picked", **slice_args), out, "W_out"))
+    return graph
+
+
+@pytest.mark.parametrize("slice_args, repeats", [
+    ({"select": {0: (Fraction(0), Fraction(1, 3))}}, False), ({"position_index": (1, [0, 2])}, False),
+    ({"position_index": (1, [0, 0])}, True), ({"position_index": (1, None)}, False), ({}, False),
+    ({"folded": True}, True)], ids=["range", "distinct", "repeated", "no table", "identity", "unrecorded fold"])
+def test_a_selection_states_that_its_kept_entries_are_representative(slice_args, repeats):
+    """A selection reads `select_forward` ([x], not the selected entries' own mean square): it states
+    `REPRESENTATIVE_SELECTION`, and `REPEATED_SELECTION` unless its index map takes each entry once (a slice keeping its
+    dims is the identity; one changing them with no recorded map may repeat); a plain reshape states neither."""
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
+    d = derive_for(_selection_graph(**slice_args), SGD)
+    assert REPRESENTATIVE_SELECTION in d.stated
+    assert (REPEATED_SELECTION in d.stated) is repeats
+    graph = Graph()
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    graph.loss(graph.linear(graph.reshape(x, x.dims, "same"), graph.dim("out"), "W"))
+    assert {REPRESENTATIVE_SELECTION, REPEATED_SELECTION}.isdisjoint(derive_for(graph, SGD).stated)
+
+
+def test_a_non_permutation_reshape_order_is_refused():
+    graph = Graph()
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    with pytest.raises(ValueError, match="not a permutation"):
+        graph.reshape(x, x.dims, "bad", order=(0, 0))
+
+
 def test_an_executed_output_scale_scales_a_rules_own_rms():
     """`StepRule.rms` (a feature concatenation's size-weighted output RMS) times an executed output scale of 2."""
     g = Graph()
@@ -234,3 +269,21 @@ def test_an_executed_output_scale_scales_a_rules_own_rms():
     model.op_scale[(g.tensors["joined"].producer, 0)] = 2.0
     scaled_run = sc_module.step_constants(model, ADAM, batch=4, seq_len=8, betas=DEFAULT_BETAS)
     assert scaled_run.forward["joined"][0].rms == pytest.approx(2 * original.forward["joined"][0].rms, rel=1e-12)
+
+
+@pytest.mark.parametrize("scale", ["init", "training"])
+def test_a_concat_feeding_a_linear_states_that_its_slices_of_g_are_representative(scale):
+    """Each part of a concat reads its slice of g at g's scale (claims.SELECT_FORWARD): the derivation reads the claim
+    and states `REPRESENTATIVE_SELECTION`, its premise, at either gradient scale."""
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import REPRESENTATIVE_SELECTION, Assumptions
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    parts = [graph.linear(x, width, "W_a"), graph.linear(x, width, "W_b")]
+    joined = graph.concat(parts, (graph.dim("joined", width=1),), "cat")
+    graph.loss(graph.linear(joined, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD, assumptions=Assumptions(gradient_scale=scale))
+    assert "select_forward" in d.claims_read
+    assert REPRESENTATIVE_SELECTION in d.stated
+    assert "select_forward" in REPRESENTATIVE_SELECTION.consequence

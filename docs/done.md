@@ -2468,6 +2468,32 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **O6 batch 1 ported (#262, 2026-12-07).** `rank_one_frobenius`, read at full rank by `calculus._singular`, is
+  `entry_frobenius` at any rank. Credited: `sde_steps` (ceil(D/B) within 2x), `adam_damping`, `orthogonal_damping`,
+  `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
+  `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
+  Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
+- **O6 batch 3 ported (#278, 2026-12-08).** `spectral_entry_scale` and `bounded_decay_forward` exact (Lean pins both
+  sides; the entry scale rests on `FLAT_SPECTRUM`, so conditional), the four rate claims and
+  `sinkhorn_step_derivative` declare `terms_kind="bound"`; the latter is restated for the executed row sum
+  1 - eps/(sum x + eps) <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` stays one-sided (todo O6).
+- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
+  `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
+  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
+  `step_first_order_gain` is exact for G = 0.
+- **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact; its premise `erasure within its contraction`
+  is derived (`Decided`) only for a unit-L2 key and no write strength, else stated; a capped write strength's short
+  memory rests on it. `residual_depth_bound` two-sided;
+  the depth Stateds (`depth-tied blocks` included) link it or `residual_forward`.
+  `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
+  `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
+- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward`, `hyper_depth_sum_coherent` credited as
+  bounds; `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean `Proofs/ActLower/Backward`).
+  The backward rows' premises are stated (`activation gradient independence`, now also `act_exp_nonpositive_backward`'s;
+  `Gaussian activation input`); `positivity.READINGS` holds a tuple of premises per key.
+- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
+  (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
+  `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
