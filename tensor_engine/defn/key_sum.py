@@ -1,7 +1,7 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
 from .. import rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, VALUES_GRADIENT_INDEPENDENCE)
+                           PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION, VALUES_GRADIENT_INDEPENDENCE)
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
@@ -56,10 +56,10 @@ def _stated(self, op, assumptions=None):
     # the scores needs it
     heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
     values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-    # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
+    # the Gaussian case of the overlap read (claims.ATTENTION_SCORE_SCALE_MOMENT; its score remainder is derived)
     overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
     return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
-            + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
+            + ((GAUSSIAN_SCORE_MOMENT_REGIME,) if overlap else ()))
 
 
 def key_sum(p, v):
