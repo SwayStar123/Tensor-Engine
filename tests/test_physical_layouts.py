@@ -585,7 +585,7 @@ class Pairwise(nn.Module):
         return self.readout(torch.einsum("bijc,bjcd->bicd", weights, values).flatten(2))
 
 
-def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths():
+def test_pairwise_permutations_link_the_copied_feature_through_recorded_layouts():
     from tensor_engine.assumptions import Assumptions, GradientScale
     from tensor_engine.primitives import of
     from tensor_engine.provenance import copy_sums
@@ -596,7 +596,6 @@ def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths
     move = restore.inputs[0].producer
     weights = move.inputs[0]
     for op in (move, restore):
-        assert op.inputs[0].physical_layout is op.output.physical_layout is None
         assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
     batch, query, key, feature = weights.placement
     assert batch == "batch" and query != key and (feature,) == weights.dims
@@ -608,6 +607,45 @@ def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths
     source, = expanded.producer.inputs
     init = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
     assert init.grad[source.name] == init.grad[expanded.name] + copies.count * Fraction(1, 2)
+
+
+def test_copies_of_an_unrecorded_layout_sum_in_the_derived_gradient():
+    """An expand of a tensor no layout is recorded for: `copy_sums` finds its copies and `derive_for` reads their sum
+    at init (the copies' count over two on top of the output's gradient)."""
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import Assumptions, GradientScale
+    from tensor_engine.provenance import copy_sums
+
+    graph = Graph()
+    width, copies = graph.dim("width", width=1), graph.dim("copies", width=1)
+    graph.input("x", graph.dim("feats"), encoding="dense").layout = None
+    h = graph.linear(graph.tensors["x"], width, "W")
+    expanded = graph.expand(h, (copies, width), "spread", new=(0,))
+    graph.loss(graph.linear(expanded, graph.dim("out"), "R"))
+    assert all(t.physical_layout is None for t in graph.tensors.values())
+    sums, = copy_sums(graph)
+    assert sums.over == (copies,) and not sums.identical and sums.bound is None
+    init = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert init.grad[h.name] == init.grad[expanded.name] + sums.count * Fraction(1, 2)
+
+
+def test_permutations_of_an_unrecorded_layout_link_the_feature_by_placement():
+    """Without a recorded layout (an input of placement only), a permutation moving the feature across two position
+    axes, and its inverse, link the feature's axis from the placement alone."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    feature = graph.dim("feature", width=1)
+    weights = graph.input("weights", (feature,))
+    weights.layout = None
+    weights.placement = ("batch", object(), object(), feature)
+    move = graph.reshape(weights, weights.dims, "move", order=(0, 3, 1, 2)).producer
+    restore = graph.reshape(move.output, weights.dims, "restore", order=(0, 2, 3, 1)).producer
+    for op in (move, restore):
+        assert op.inputs[0].physical_layout is op.output.physical_layout is None
+        assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
+    assert restore.output.placement == weights.placement
 
 
 def test_permutation_links_occurrences_of_a_repeated_feature_by_placement():

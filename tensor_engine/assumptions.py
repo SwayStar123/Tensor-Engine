@@ -887,10 +887,10 @@ REPEATED_SELECTION = Stated(
 
 INJECTIVE_SELECTION = Stated(
     "injective selection",
-    "A reshape's backward scatters the output gradient into the input entries it reads, each at most once "
+    "A reshape's backward scatters the output gradient into the input entries its selection reads, each at most once "
     "(`Function.Injective`: claims.RESHAPE_BACKWARD_SCATTER for a bijection, SELECT_BACKWARD_SCATTER's exact case for "
-    "a selection): a regroup, a permutation, or a selection taking no entry twice. Decided from the op's index map "
-    "(`primitives.reshape.repeats_entries`); one that may repeat an entry is read under `repeated selection`.",
+    "a selection): a plain regroup, a slice or a position table naming no position twice. Decided from the op's "
+    "fixed table (`defn.structure.repeats_positions`); a repeating table is read under `repeated selection`.",
     consequence=("reshape_backward_scatter", "select_backward_scatter"),
 )
 

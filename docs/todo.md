@@ -37,7 +37,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
+    - Port `residual` and `stream_map` onto the Fold term (their rules derived from it, replacing their hand-written
+      RuleSets) in the group that ports them.
     - Cases the derivation must get right (input; shipped; correct):
+      - `Graph(seq=s, positions=s, uses=s)`, `h = W_in x`, `z = h + slice(h, position_index=(1, slice(0, 1)))`,
+        `W_out z`, MSE: the token gradient is a sum of `seq` terms at one position. Excluding position copies (shipped) gives
+        it `n^-1`, correct `seq n^-1`; counting them gives `W_in` SGD lr `seq^-1 n` and Adam eps `seq^(1/2) n^-1`, correct
+        `n` and `n^-1` (needs a position-share / support calculus).
       - Sliced weight, fan-in 16, the contraction sums 8 of its rows; the unit-scaling constant reads fan-in 16
         (1/√16); the sum's 8 terms (1/√8, √2 larger), unless the derivation shows the other 8 enter. A count:
         the linear port's projection law reads the summed labels' extent in the term, not the parameter's slots.
@@ -47,6 +53,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - A norm after one metadata-only `unsqueeze`: the frontend leaves the tensor's physical layout stale (rank 3 on a
         rank-4 tensor) and norm labelling reads the extra axis as part of the one position run; recording it needs a
         layout on the unsqueezed value without a graph op (`Reduction.rank` is the recorded rank).
+      - Sinkhorn (no term yet): `eps_moment` claims no fixed epsilon; `soundness.check_eps_moment` refutes it
+        (findings).
+      - Normalised residual, depth_read (no term yet): `floored` claims no norm, so `roles` reads them as "not a
+        normaliser" (findings 2026-11-26).
+      - A kind with no term claims `pair_restriction` None (restricts no (query, key) pair): true where relied on
+        (keymask overrides), unprobed.
+      - Norm / linear `local_along` went False -> None (a batch statistic, a traced conv): a route that needs a
+        proven False can now refuse.
+      - `group_norm`'s index_map `unsure` went False -> True: the term's read is not yet as sharp as the hand map.
+      - A 2-D traced conv's positions read window -> top: needs a radix case in `Core/Term.lean` `transfer` and a
+        reproof of `transfer_up`.
       - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
@@ -63,6 +80,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         b_k 1.68 ± 0.05 and W_out, W_v, W_in ~1.37. The row law matches execution (5-7% on E Σp²) and the same
         shared bias beside a zero key matches (W_out 1.02 ± 0.02), so the miss sits in the sink's hand-written
         gradient or cross-row rules; a sink beside a shared part stays refused until it is found.
+      - Attention key side, head 16, Adam, batch 3, seq 3, 400 hashed seeds (predicted / measured ± SE): plain unmasked
+        softmax W_k 1.23 ± 0.04, W_q 1.23 ± 0.04 (head 8: 1.19, 1.15; head 32: 1.30, 1.30; W_out 0.91-0.98, W_v 0.95-1.03);
+        a zero slot adds nothing (W_k 1.19), a shared key bias beside it gives W_k 1.22, W_q 1.20, b_k 1.21 (± 0.04), so
+        the shared-part rule is not its cause: the over-prediction is in the plain path and grows with the head width.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -132,6 +153,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
+  the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
+  layer / l2 kinds and a 1-entry group; reuse `group()` in `op_fields`, rename `GOp.group`, move `grows` beside
+  `structuralHolds`.
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
@@ -200,14 +225,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
-    - Backward lift across the feasible set (O34): pieces 1, 2 and 3a landed (`NetsorSeed`: seed linearity, PD Gram
-      K; `NetsorGain`: exact gain on `bwdHom` chains, `out_cv`, `bwdLimitOps_lift_bounded`). Lifting the refusal needs
-      3b, a polyhedron-wide linear-form bound (Farkas dual, own checker) on the logits gain over the feasible set, and
-      3c, the core checking each marked call's term is the chain sum (log_n F at a feasible point via a generalised
-      `gaugeAt`). Cleanups: delete `bwdLimitOps_abc` (a corollary of `lift_bounded`); a per-kernel homogeneity flag in
-      place of hard-coded relu; reword `bwdRefusal`, the `NetsorLimit.lean` and `NetsorGain.lean` headers and
-      `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`); make the refusal test's
-      docstring match its `any` assertion; wrap the long `bwdMarked` / `bwdMarked_row` lines.
+    - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
+      `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
+      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed. The
+      bound is uncertified on every grid graph: its proof weighs the first layer's non-laziness row, whose premise
+      ("non-lazy tensor at W_in") `_decide_desiderata` does not state and whose claim `propagation_split` is credited
+      only for its upper side. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
+      point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Cleanups: a per-kernel homogeneity flag in
+      place of hard-coded relu; `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`);
+      make the refusal test's docstring match its `any` assertion.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
@@ -219,6 +245,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (rho in (-1e-9, 0) refuses with a NaN RMS); a shared part below 1/32 RMS refuses instead of reading the heat
     series; `ScoreRows.query` reads full K or the centred share for non-equicorrelated rows depending on other
     rows' constant mass; `_key_scales` groups by chained isclose.
+    Cost: a sink-attention first step takes 1.5-2 h uncached at head 16 (~100 degree-4 nest-shift requests at
+    ~18 s, retried at levels 1-2; not in the suite): fewer requests (exchangeable entries), cheaper levels.
+    key_share onto the core: a global 0F1 Taylor product on [0, T] needs ~1.4T + 30 terms (T 9-331 at its tail
+    budget; ~60k-bit coefficients, 48 s per product in Python ints); route: unit cells with local Taylor from
+    phi'' + (D - 1)/x phi' + phi = 0, Landau cited as a premise.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates

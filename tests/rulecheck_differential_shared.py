@@ -468,8 +468,8 @@ def upstream_tails_graph() -> Graph:
 
 
 def selections_graph() -> Graph:
-    """Selections of every index-map kind `reshape.repeats_entries` decides: an integer, a range, distinct and repeated
-    indices, a mask, and an unrecorded map; each is a `reshape` op with `slice`, read through `select_forward`."""
+    """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
+    and repeated indices, a mask, and no table; each is a `reshape` op with `slice`, read through `select_forward`."""
     g = Graph()
     width, out = g.dim("width", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
@@ -1389,7 +1389,7 @@ def _exact_rank_unit(queries: dict) -> None:
         args = _final_evaluation(graph, Chain(Orthogonal(rank="auto")), Assumptions())
         assert any(isinstance(m, ExactRank) for _, m in args[2].update_ranks), args[2].update_ranks
         _record(args, queries)
-    # a routed linear's split delta (`linear.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
+    # routed split delta (`defn.matrix.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
     graph = routed_linear_graph()
     scales = rules.ParamScales(Mono.of(width=Fraction(-1, 2)), Mono.of(batch=Fraction(-1, 3)), Mono())
     for rank in (ExactRank(Mono.of(width=1)), ExactRank(Mono())):
@@ -1397,7 +1397,7 @@ def _exact_rank_unit(queries: dict) -> None:
         for channel in ("shared", "local"):
             queries.update(_direct_query(graph, "linear", "delta", [Mono.of(width=Fraction(-1, 4))], dxs=[None],
                                          p=scales, assumptions=a, channel=channel))
-    # its zero-init forward at a grown part, flat: the selected rows' gains (`linear._forward_gains`, #336)
+    # its zero-init forward at a grown part, flat: the selected rows' gains (`defn.matrix._forward_gains`, #336)
     queries.update(_direct_query(graph, "linear", "forward", [Mono.of(width=Fraction(-1, 4))],
                                  p=rules.ParamScales(None, None, Mono()), assumptions=Assumptions(update_alignment="flat")))
 

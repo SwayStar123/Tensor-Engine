@@ -2,7 +2,8 @@
    `Prog.bwdHom`): at the model with base constants `e_q κ_q` its value is a positive gain times the value at `κ`, at
    every constant seed (`Prog.bwd_gainK`), so the abc-symmetric rescalings (draws scaled, constants divided) reduce to
    it without moving the law, and a marked row's mean square divided by its gain converges to a positive limit
-   (`bwdLimitOps_lift`). -/
+   (`bwdLimitOps_lift`). The logits vanish at `μ` (`Prog.out_cv`), so a rescaling whose logits gain is bounded keeps
+   them vanishing and the lift applies (`bwdLimitOps_lift_bounded`). -/
 import TensorEngine.Proofs.Core.NetsorSeed
 
 open MeasureTheory

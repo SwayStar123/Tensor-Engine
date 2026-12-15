@@ -40,7 +40,7 @@ DROPOUT_FORWARD = Claim(
                "the op is the same map: the gradient w.r.t. the input is m g / q, so the identity with g for x "
                "covers the backward pass only under an assumption: in a real backward pass g = dL/dy depends on "
                "the mask through the downstream computation, so independence of m and g is approximate (stated by "
-               "the dropout primitive, `primitives.dropout.MASK_INDEPENDENT_GRADIENT`). Exponent reading with "
+               "the dropout primitive, `defn.mask.MASK_INDEPENDENT_GRADIENT`). Exponent reading with "
                "x = N^x and r = N^ratio: the output's scale is max(x, x + ratio): the noise adds a factor "
                "1 + r^2 to the second moment, "
                "which matters exactly when ratio >= 0 (a fixed keep probability has ratio = 0 and changes only "
