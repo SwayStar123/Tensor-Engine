@@ -892,8 +892,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
-        if only is not None and only != (fn, op.kind) or claims_core.attribution() is not None:
-            return      # (a symbolic re-run's rule calls are the analysis', not the derivation's: `attainment.Symbolic`)
+        if (only is not None and only != (fn, op.kind)) or claims_core.attribution() is not None:
+            return      # under attribution a rule's readings are tagged (`attainment.Symbolic`): not the plain rule's
 
         def compute():
             piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
