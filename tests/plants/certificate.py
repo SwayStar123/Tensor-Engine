@@ -9,12 +9,12 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import MSE
+from tensor_engine.objectives import MSE, Objective
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
@@ -30,9 +30,11 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check([emitted], accept)[0]
 
 
-OK = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 certified 0 fragment - - -"
+OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\nlimit forward - planted\nlimit backward - planted\ncovered -\n"
+      "0 0 certified 0 fragment - - -")
 UNEMITTED = frozenset({"unemitted"})
-BLOCKED = "ok rows 1 1 graph g\nassume %2D\nindep -\nlimit - planted\ncovered -\n0 0 uncertified: planted\nblocker 0 unemitted open"
+BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\nlimit forward - planted\nlimit backward - planted\ncovered -\n"
+           "0 0 uncertified: planted\nblocker 0 unemitted open")
 
 
 def _head(accept: frozenset) -> str:
@@ -339,6 +341,35 @@ def _forward_dropped(of):
     """``of()``'s certificate without `FORWARD` stated for W_h1: only the limit route may leave sigma[W_h1] free of it."""
     token = f"stated {quote(FORWARD, safe='')} W_h1"
     return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
+
+
+@cache
+def _callable_emitted() -> certificate.Emitted:
+    """mlp(2) under a supplied (L2) loss law: no proved continuity or nonzero gradient at the zero readout."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.input("x", g.dim("in"))
+    for i in range(2):
+        h = g.act(g.bias(g.linear(h, n, "W_in" if i == 0 else f"W_h{i}"), f"b{i}", zero_init=True), "relu", f"h{i}")
+    y = g.bias(g.linear(h, g.dim("out"), "W_out"), "b_out", zero_init=True)
+    g.loss(y, Objective(lambda y, targets: y, "sum", "mean", "mean"))
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
+def _callable_loss(forged: bool) -> certificate.Report:
+    """The certificate checked as emitted (the law refused), or with the law's name forged to cross-entropy (the core's
+    law check bypassed)."""
+    e = _callable_emitted()
+    text = e.text.replace("lossLaw=callable", "lossLaw=cross_entropy") if forged else e.text
+    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
+    return certificate.check([replace(e, text=text, bound_digest=bound)])[0]
+
+
+RANDOM_BACKWARD = RANDOM_BACKWARD_INDEPENDENCE.name
+
+
+def _drops_random_backward(report) -> bool:
+    return any(RANDOM_BACKWARD not in premises for _, premises in report.reads.values())
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -783,13 +814,18 @@ PLANTS = {
         # at tanh's
         Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
-              silent=lambda r: "W_h1" in r.limit and FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+              silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
+              core=True),
         # a lower change replay keeps its attained roles only where the kept terms carry the scale at x*
         Plant(_input_below_its_change, _clean, fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
         # ... and rests on the stated noncancellation of the change terms
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
+        # the master-theorem routes rest on a loss law with proved continuity and a nonzero gradient at zero: a supplied
+        # law is refused (the reads keep their premises), forged to cross-entropy it drops them
+        Plant(lambda: _callable_loss(True), lambda: _callable_loss(False), fired=_drops_random_backward,
+              silent=lambda r: not _drops_random_backward(r), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),

@@ -1,5 +1,4 @@
 /- Soundness of the derivation's chain of solves (`Core/Chain.lean`). -/
-import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Pins
 

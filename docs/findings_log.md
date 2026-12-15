@@ -41,6 +41,22 @@ s0 = min(1, (inner / outer)^1/2), which bounds the blocks' writes (mid.down mu =
 would cap the start's own Θ(1) change (W_a's and merge's maximal updates) where outer outgrows inner, which the
 derivation does not impose. Which reading is right (the linearised norm, or a bounded norm output) is open.
 
+## 2026-12-13 — One step bound decides every degree-0 optimizer step
+
+todo B1 C4. A step dividing a filter of the gradients by the root of a running second moment has worst case sqrt S, S
+= Σ a_k²/b_k (`step_bound` (a), (b)); the core decides S finite iff every numerator lag has denominator weight and r²
+< ρ for the slowest ratios, and (e) proves the step unbounded otherwise (on Adam's executed step,
+`Core.Time.stepBound_adam_unbounded`). At (0.9, 0.99) S = 5.5 for Adam, factored Adam, Adam-mini, SOAP and Shampoo at
+e = 1/2; 52.86 at (0.9, 0.999); a post second moment of its own beta gives 1/(1 - beta) (Muon's 20). Clipped,
+trust-ratio and post-normalised steps fix their own size and owe no bound. Steps of gradient degree != 0 (Kronecker at
+e != 1/2) are bounded against the history's scale and stay `power_direction_bound`'s: the (e) witness at (0.9, 0.8), e
+= 1/4 has step / M^(1-2e) at 0.2, 2e-4, 3e-17 for t = 50, 200, 800, so refusing there was wrong. AdEMAMix is now the
+general claim on its combined numerator over the inner's moment: the same region as `ademamix_slow_moment` (beta3² >=
+b2 or b1² >= b2: 165 grid cases, no mismatch); its refusal reads (e) on AdEMAMix's weights; the executed-step proof
+(`slowDir_unbounded`, eps = 0) is deleted, so it is not Lean-checked on `execute`. Non-entrywise moments are refused
+on a one-entry gradient (stated in the message); accepted, their O(1) stays `FACTORED_SECOND_MOMENT` /
+`BLOCK_SECOND_MOMENT`'s. On one clock `adam_clock_bound` (d) covers b2 < b1 with (1 - b1)² < 1 - b2, so the run-length
+premise is gone. Release rules unchanged.
 ## 2026-12-14 — Sinkhorn's small-sigma moments do not reduce to interval evaluation of the executed map
 
 A Cauchy-estimate route (Taylor part exact, tail from M = sup |B| on a complex polydisc) would replace P474's majorant

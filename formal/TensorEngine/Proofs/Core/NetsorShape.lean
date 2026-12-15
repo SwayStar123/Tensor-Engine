@@ -286,7 +286,7 @@ theorem go_shape (c : Cert) : Wp (compile.go c) (fun _ s' => s'.prog.Shaped) {} 
   | some ri =>
     obtain ⟨r, input⟩ := ri
     simp only [wp_bind, wp_ite, wp_throw]
-    exact ⟨fun _ => trivial, fun _ => ⟨fun _ => trivial, fun _ => backwardPass_shape c hF hro⟩⟩
+    exact ⟨fun _ => trivial, fun _ => backwardPass_shape c hF hro⟩
 
 /-- **Every compiled program has the shape**: each column and seed read through its own constant. -/
 theorem compile_shaped {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Shaped := by
@@ -298,6 +298,10 @@ theorem compile_shaped {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Shaped
   · simp [h1, h2] at hc
     cases hc
   simp only [h1, h2] at hc
+  cases hl : lossLaw c with
+  | error e => simp [hl, bind, Except.bind] at hc
+  | ok x =>
+  simp only [hl, bind, Except.bind] at hc
   cases hr : (compile.go c).run {} with
   | error e => simp [hr] at hc
   | ok v =>

@@ -9,7 +9,6 @@
    (`averaged_read`): its entry is that count alone (`averagedPremised_entry`), its premise stated and not decided
    (`averagePremised_stated`). -/
 import TensorEngine.Core.Cert
-import TensorEngine.Core.CertData
 
 namespace TensorEngine.Rules
 

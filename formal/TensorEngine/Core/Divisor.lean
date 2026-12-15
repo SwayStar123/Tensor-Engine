@@ -38,7 +38,7 @@ structure Demand where
   what : String
   rp : Replayed
   own : Option Nat
-  forward : Bool        -- a bound of a forward scale: its call reads the init forward row
+  pass : Pass           -- a bound of a forward scale: its call reads the init forward row (`.forward`), else `.change`
   left : Row
   right : Row
   path : List String
@@ -61,9 +61,9 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
     [.error ⟨"update attained", s!"call {k} {attainedUpdate}"⟩]
   else
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
-    let make := fun what (rp : Replayed) own fwd sub p => match operandRows c sub p with
+    let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
-        Except.ok (Demand.mk what rp own fwd l g (path.getD [] ++ if lower then rp.upperOn.toOption.getD [] else []))
+        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ if lower then rp.upperOn.toOption.getD [] else []))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match terms with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
@@ -71,12 +71,12 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
       | .ok rp => match lower, rp.upperOn with
         | true, .error claim => [.error (.other s!"call {k}: {claim}'s reading is not shown attained")]
         | _, _ => (inChannels (channelsOf kind) rp).map
-          (make s!"a term of call {k} bounding variable {i}" rp (some i) (kind == "F") [(i, -1)])
+          (make s!"a term of call {k} bounding variable {i}" rp (some i) (if kind == "F" then .forward else .change) [(i, -1)])
     let requires := match upper with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
       | .ok rp => rp.effects.requires.map fun (e, b) =>
         let t := e.sub b
-        make s!"a require of call {k}" rp Option.none false [] (t, t)
+        make s!"a require of call {k}" rp Option.none .change [] (t, t)
     bounds ++ requires
 
 /-- The recipe slot a listed call can justify. -/
@@ -104,7 +104,7 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
   match found with
   | some (k, .ok d) =>
     let rp := d.rp
-    let rests := restsOn c rp.op d.forward rp.claims
+    let rests := restsOn c rp.op d.pass rp.claims
     match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
     | Option.none => .ok (rp.claims, rests.map (·.2) ++ d.path, rp.frag)
@@ -146,8 +146,8 @@ abbrev Scales := List (String × Checked Rat)
 
 /-- Every claim behind the forward scale, plus its own attainment premise where needed. -/
 def forwardRests (c : Cert) (g : GOp) (rp : Replayed) : List (String × String) :=
-  if !rp.attained || (g.node c).zero then restsOn c rp.op true ("divisor" :: rp.claims)
-  else rp.premises.map (g.out, ·) ++ restsOn c rp.op true rp.claims
+  if !rp.attained || (g.node c).zero then restsOn c rp.op .forward ("divisor" :: rp.claims)
+  else rp.premises.map (g.out, ·) ++ restsOn c rp.op .forward rp.claims
 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (List (Row × Row)) := do
