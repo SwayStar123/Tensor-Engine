@@ -83,10 +83,52 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
   rw [List.isEmpty_iff.mp h, evalR_nil, evalR_append, evalR_neg] at hc
   linarith
 
+/-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
+def fixedFactor (c : Cert) (g : GOp) : ℚ :=
+  match g.factor with
+  | some (some e) => (along c e).getD 0
+  | _ => 0
+
+/-- `gaugeForm` is the gauge `compile` reads (`gauge`) at `x*` less its fixed factor's constant, so at a point `y` the
+    gauge is the form at `y` plus that constant, and `gaugeGain`'s exponent is its change from `x*` to `y`. -/
+theorem gaugeForm_gauge {c : Cert} {q : String} {g : GOp} {f : Form} {a : ℚ}
+    (hg : c.ops.find? (·.param == some q) = some g) (hf : gaugeForm c q = some f) (ha : gauge c g q = .ok a) :
+    (a : ℝ) = evalR f (solved c) + fixedFactor c g := by
+  simp only [gaugeForm, hg, Option.bind_eq_bind, Option.bind_some] at hf
+  simp only [gauge] at ha
+  cases hs : varOf c "sigma" q with
+  | none => simp [hs] at hf
+  | some s =>
+    simp only [hs, Option.bind_some] at hf ha
+    unfold factor at ha
+    unfold fixedFactor
+    rcases hfac : g.factor with _ | _ | e
+    · simp only [hfac] at hf ha
+      cases hf
+      cases ha
+      simp [evalR, solved]
+    · simp only [hfac] at hf ha
+      cases hal : varOf c "alpha" g.out with
+      | none => simp [hal] at hf
+      | some al =>
+        simp only [hal, Option.map_some, Option.some.injEq] at hf ha
+        subst hf
+        cases ha
+        simp [evalR, solved]
+    · simp only [hfac] at hf ha
+      cases hf
+      cases hal : along c e with
+      | none => simp [hal, Option.elim, throw, throwThe, MonadExceptOf.throw] at ha
+      | some v =>
+        simp only [hal, Option.elim] at ha
+        cases ha
+        simp [evalR, solved, hal]
+
 /-! ### The lift across the feasible set -/
 
 /-- How base constant `q` moves from `x*` to the LP point `y` at width `n` (from 1 on): by `n` to the change of its gauge
-    (`gaugeOf`), the weight `κ n^gauge` its compiled op reads (`Prog.weight`) at `y` over that at `x*`. -/
+    (`gaugeOf`, `gaugeForm_gauge`), the weight `κ n^gauge` its compiled op reads (`Prog.weight`) at `y` over that at
+    `x*`. -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 
