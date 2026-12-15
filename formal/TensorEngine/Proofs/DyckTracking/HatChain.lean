@@ -61,8 +61,8 @@ private lemma yangT_eq (k j : ℕ) : yangT U n k j = ∑ t : Fin k, |yangLink U 
 
 private lemma inpAt_eq (t : Fin k) (z : Row k) : inpAt U n k t z = gate₀ U t (GenX.restrRow t.isLt.le z) := by
   simp only [inpAt, inp, t.isLt.le, frz, moment_free_freeze]
-  simp [moving, gate]
-  rfl
+  simp [moving]
+  exact congrArg _ (Subsingleton.elim _ _)
 
 /-- The Yang shift of the new row slot oscillates through the Yang links into the reads of the earlier uses. -/
 lemma osc_yangShift (hA : 0 ≤ A) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) (hk : k ≤ K) :
