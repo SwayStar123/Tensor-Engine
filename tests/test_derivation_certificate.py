@@ -54,6 +54,43 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
+def _stating(emitted, premise: str):
+    """``emitted`` with ``premise`` stated for the whole derivation (its bound lines' digest recomputed)."""
+    lines = emitted.text.split("\n") + ["stated " + quote(premise, safe="")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return replace(emitted, text="\n".join(lines), bound_digest=bound)
+
+
+@needs_core
+def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
+    """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
+    every point of the feasible set. Its proof weighs the first layer's non-laziness row, so it is uncertified without
+    that premise stated, and strictly while the row's claim `propagation_split` is credited only for its upper side;
+    in the what-if accepting that credit, certified at the derivation's own exponents."""
+    derivation, emitted = _emitted()
+    (line,) = [line for line in emitted.text.split("\n") if line.startswith("ub ")]
+    chain = [emitted.variables[i] for i in certificate.entries(line.split()[1])]
+    assert {(v.kind, v.owner) for v in chain} == {("sigma", w) for w in ("W_in", "W_h1", "W_out")}
+    report, = certificate.check([emitted])
+    assert "non-lazy tensor at W_in, not stated" in report.bounds[0].verdict
+    stated = _stating(emitted, "non-lazy tensor at W_in")
+    strict, = certificate.check([stated])
+    assert "propagation_split: proved upper only, read in a lower-bound row" in strict.bounds[0].verdict
+    accepted, = certificate.check([stated], ACCEPTED_CREDIT)
+    assert accepted.bounds[0].verdict == "certified"
+    assert accepted.bounds[0].value == sum(getattr(derivation.scales[v.owner], v.kind).get("width") for v in chain)
+    assert "non-lazy tensor at W_in" in accepted.bounds[0].premises
+
+
+@needs_core
+def test_a_loss_input_with_a_drawn_bias_has_no_bound():
+    """Its init scale is not the chain of its draws': no `ub` line, so a read of one has nothing to rest on."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
+    assert "\nub " not in emitted.text
+    report, = certificate.check([emitted])
+    assert report.bounds == ()
+
+
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
     from tests.test_pretrained_pins import stack
 

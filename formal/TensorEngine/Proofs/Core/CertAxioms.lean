@@ -10,6 +10,7 @@ namespace TensorEngine.Core.Cert
 #print axioms certified
 #print axioms nondegenerate_met
 #print axioms named_reported
+#print axioms named_reported_ub
 #print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds
@@ -18,6 +19,7 @@ namespace TensorEngine.Core.Cert
 #print axioms entry_scales
 #print axioms entry_spec
 #print axioms certified_maximal
+#print axioms certified_ub
 #print axioms checkP_sound
 #print axioms splits_disjOk
 #print axioms accepts_strict
@@ -26,6 +28,6 @@ namespace TensorEngine.Core.Cert
 #print axioms carries_dominates
 #print axioms carries_kept
 #print axioms carries_peak
-#print axioms certified_credited
+#print axioms masked_credited
 
 end TensorEngine.Core.Cert
