@@ -971,6 +971,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **A rule reading a stated coefficient through its gradient is unqualified.** readout_stack/SGD's mid.up lr
+  (L outer^1/2) rests on mid.down's kept product (`mu[mid.down] ... pieces not identified`) but carries no premise.
+  Qualify a rule by the premises of every coefficient its rendering reads. The joint mid.down rule (jumps across the
+  cone, no min / max of monomials) needs a per-cell envelope. → findings_log 2026-12-14 "readout_stack/SGD".
 - **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
   `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
   0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the
