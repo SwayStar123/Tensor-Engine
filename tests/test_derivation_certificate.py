@@ -986,7 +986,12 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     calls = _attend_calls(emitted[0].text)
     rejected = [why for r in reports for why in r.rejected.values()]
     assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change reads `mul_delta`, credited below on `change terms not anticorrelated` and `product change moments`
+    # its lowered change's `mul_delta` read is credited on `product change moments` stated for attend: stated only at
+    # the scores op (also stating it) it is refused, one row fewer justified
+    moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
+    without = _unstated(emitted[0], {moments}, "attn")
+    assert without.rows[0] == reports[0].rows[0] - 1
+    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values())
     assert not any("mul_delta: " in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
