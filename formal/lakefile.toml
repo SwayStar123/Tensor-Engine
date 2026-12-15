@@ -29,6 +29,11 @@ roots = ["TensorEngine.Axioms.LrTransferTwoStepCert"]
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.
 # PrimCheck.Parse is the shared parser; each executable is one area's ops.
+# The end-to-end statement (its proof is the one deliberate `sorry`). Not a default target.
+[[lean_lib]]
+name = "EndToEnd"
+roots = ["TensorEngine.EndToEnd"]
+
 [[lean_lib]]
 name = "PrimCheckLib"
 roots = ["PrimCheck.Parse"]

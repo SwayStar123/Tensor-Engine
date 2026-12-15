@@ -5,6 +5,7 @@ LICENSE
 MANIFEST.in
 NOTICE
 README.md
+docs/research/end_to_end.md
 experiments/__init__.py
 experiments/_context.py
 experiments/activation_readout_bracket.py
@@ -534,6 +535,7 @@ formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
 formal/TensorEngine/Core/shim.c
+formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
 formal/TensorEngine/Generated/AdamBatch.lean
