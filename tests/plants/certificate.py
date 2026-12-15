@@ -8,7 +8,7 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
+from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
@@ -75,6 +75,13 @@ def _lookup_checked(enc: str):
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
     return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
+
+
+def over_claimed(derive) -> tuple:
+    """`certificate.emit` of ``derive`` by an engine that sees no role gap (`solve._role_gaps`): its attained changes
+    keep the roles the core's lower replay drops, the over-claims the core must refuse."""
+    with mock.patch.object(solve, "_role_gaps", lambda readings: False):
+        return certificate.emit(derive)
 
 
 def _lines() -> list[str]:
@@ -358,11 +365,8 @@ def _callable_loss(forged: bool) -> certificate.Report:
     return certificate.check([replace(e, text=text, bound_digest=bound)])[0]
 
 
-RANDOM_BACKWARD = RANDOM_BACKWARD_INDEPENDENCE.name
-
-
-def _drops_random_backward(report) -> bool:
-    return any(RANDOM_BACKWARD not in premises for _, premises in report.reads.values())
+def _reads_forward_by_limit(report) -> bool:
+    return "W_h1" in report.limit["forward"][0]
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -816,9 +820,9 @@ PLANTS = {
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
         # the master-theorem routes rest on a loss law with proved continuity and a nonzero gradient at zero: a supplied
-        # law is refused (the reads keep their premises), forged to cross-entropy it drops them
-        Plant(lambda: _callable_loss(True), lambda: _callable_loss(False), fired=_drops_random_backward,
-              silent=lambda r: not _drops_random_backward(r), core=True),
+        # law is refused, forged to cross-entropy the forward limit route reads W_h1
+        Plant(lambda: _callable_loss(True), lambda: _callable_loss(False), fired=_reads_forward_by_limit,
+              silent=lambda r: not _reads_forward_by_limit(r), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),

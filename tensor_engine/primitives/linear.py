@@ -315,13 +315,6 @@ class MatrixUse(Primitive):
         forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
         return self.assumes + forward + undrawn + update + rows
 
-    def graph_stated(self, op, graph):
-        """The init draws of a readout feeding the loss through zero-law biases only, where it is not square."""
-        p = op.param
-        readout = len(p.in_dims) == 1 and not p.group_dims and not any(d.size.powers for d in p.out_dims)
-        return (GAUSSIAN_INIT_DRAWS,) if drawn(p) and not limit_square(p) and readout and not provenance.zero_at_init(
-            p) and _loss_through_zero_biases(graph, op.output) else ()
-
     def certificates(self, op):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
 
@@ -968,13 +961,6 @@ def limit_square(p) -> bool:
     """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
     matrix (its fan-in and fan-out one and the same dim)."""
     return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
-
-
-def _loss_through_zero_biases(graph, t) -> bool:
-    """Whether ``t`` is a loss input or reaches one through biases that are zero at init."""
-    return any(u is t for u in graph.loss_inputs) or any(
-        b.kind == "bias" and b.inputs[0] is t and provenance.zero_at_init(b.param)
-        and _loss_through_zero_biases(graph, b.output) for b in graph.ops)
 
 
 def _gain(op) -> float | None:

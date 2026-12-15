@@ -72,7 +72,7 @@ import highspy
 import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               index_maps, kernel_regularity, measurable, parts,
+               index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, ray_domain, rule_memo, rules)
 from .ray_domain import RayLimit
 from .core import UNKNOWN, UNAVAILABLE, Unknown, available as core_available
@@ -1832,7 +1832,78 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     if terms is None:
         return {}
     _keep_minimums(ctx, runs[0])
-    return terms
+    params = _delta_params(op, live, frozen, update_ok)
+    readings = _delta_readings(unattained, op, inputs, params, a)
+    if not _role_gaps(readings):
+        return terms
+    xs_read = [xs] + ([] if exact is None else
+                      [[x if exact.get(t) is None else exact[t] for t, x in zip(rules.operands(op), xs)]])
+    return _attained_roles(op, terms, readings, xs_read, inputs, params, ctx)
+
+
+_KINDS = ("sigma", "mu", "grown")
+
+
+def _delta_params(op: Op, live: dict, frozen: dict, update_ok: bool) -> dict:
+    """The parameter scales op's delta rule reads per channel (`_delta_terms`): live (if ``update_ok``) in "shared"."""
+    name = op.param.name if op.param else None
+    shared = live.get(name) if update_ok else frozen.get(name)
+    return {c: shared if c == Channel.SHARED else frozen.get(name) for c in CHANNELS}
+
+
+def _delta_readings(unattained: Unattained, op: Op, inputs: dict, params: dict, a: Assumptions) -> dict:
+    """Per channel: op's delta rule re-run symbolically (`attainment.Symbolic`, None where it refuses) on the operand
+    changes ``inputs`` has there, and the roles of its claims no attained entry covers (`Unattained.gaps`)."""
+    operands = rules.operands(op)
+    same = rule_memo.token(a)
+    out = {}
+    for c in CHANNELS:
+        read = None if params[c] is None else tuple(getattr(params[c], k) is not None for k in _KINDS)
+        present = tuple(inputs[t][c] is not None for t in operands)
+        found = rule_memo.once(("symbolic delta", op, id(same), c, read, present), same, lambda: Symbolic().run(
+            op, "delta", c, a, None if read is None else ParamScales(*(sym(k) if on else None
+                                                                       for k, on in zip(_KINDS, read))), present))
+        claims = frozenset(claim for f in found or () for factor in f.factors for claim, _ in factor) - {"passthrough"}
+        absent = frozenset(n for n, on in zip(operand_names(op), present) if not on)
+        out[c] = found, unattained.gaps(op, "delta", claims, absent)
+    return out
+
+
+def _role_gaps(readings: dict) -> bool:
+    """Whether a lower replay of the run `_delta_readings` describes drops a role (or cannot name them)."""
+    return any(found is None or gone for found, gone in readings.values())
+
+
+def _attained_roles(op: Op, terms: dict, readings: dict, xs_read: list[list], inputs: dict, params: dict, ctx) -> dict:
+    """``terms`` (a delta run's, per channel) without each term that no reading of a role outside the gaps gives
+    (`_delta_readings` at each operand scale list of ``xs_read``): the core's lower replay (`Expr.dropRoles`). A term
+    no reading gives is dropped (conservative), and so is every term of a run with gaps and an unrouted term (a claim
+    read at its root, `Attributed.routed`). This approximates the core's routes (`directRoutes`, `Expr.dropSlots`,
+    `Expr.avoids`) from both sides; the core decides (docs/todo.md: query it instead)."""
+    prefix = role_prefix(op)
+    kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of a role not gone
+    for c, (found, gone) in readings.items():
+        if gone and not all(f.routed for f in found or ()):
+            continue
+        values = {f"dx{n}": inputs[t][c] for n, t in zip(operand_names(op), rules.operands(op))
+                  if inputs[t][c] is not None}
+        values |= {k: getattr(params[c], k) for k in _KINDS
+                   if params[c] is not None and getattr(params[c], k) is not None}
+        if any(SYM + "factor" in f.term.axes for f in found or ()):
+            values["factor"] = ctx.factor(op)
+        for xs in xs_read:
+            at = values | {f"x{n}": x for n, x in zip(operand_names(op), xs)}
+            for f in found or ():
+                if f.role[len(prefix):] not in gone:
+                    target = f.slot[len("emit "):-len(": ")] if f.slot.startswith("emit ") else c
+                    kept[target].append((at, f))
+    return {c: [t for t in ts if any(_gives(f, at, t) for at, f in kept[c])] for c, ts in terms.items()}
+
+
+def _gives(f, values: dict, t) -> bool:
+    """Whether attributed term ``f`` (or the max or envelope it is a piece of) at ``values`` is ``t``."""
+    t = t if isinstance(t, Affine) else Affine(t)
+    return concrete(f.term, values) == t or (f.returned is not f.term and concrete(f.returned, values) == t)
 
 
 def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
@@ -2080,7 +2151,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         carries = claims_ok and name not in weak_params and not any(t in partial and t not in streamed
                                                                     for t in rules.operands(op))
         whole = (claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
-                 and not (_in_stream(op) and graph.stream_of(out).name in summed))
+                 and not (_in_stream(op) and graph.stream_of(out).name in summed)
+                 and (_in_stream(op) or not _role_gaps(_delta_readings(
+                     readings, op, change, _delta_params(op, live, frozen, True), a))))
         if not whole and (carries or _in_stream(op)):
             streamed.add(out)
         if not whole:
@@ -10038,9 +10111,9 @@ def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, mean
     """`rules.forward`, with a use reading its weight's own rows split as `claims.LINEAR_INIT_COHERENT` decomposes its
     input: the coherent reading at each of the own component's scales (`_own_scales`) and the incoherent one (the
     remainder's CLT sum) at the input's. None: the coherent reading at the input's full scale, an upper bound. A stream
-    update's writes with a part identical in every block (``means``: by write input, its scales, `_write_means`) add
-    that part coherently over depth: its rule read as for writes that are one vector (`Assumptions.depth_tied`) at those
-    scales, beside the CLT reading of the whole writes (claims.SUM_OF_MEAN_PLUS_NOISE: the rest is mean zero)."""
+    update's writes with a coherent part (``means``: by write input, its scales, `_write_means`) add that part
+    coherently over depth: its rule read as for writes that are one vector (`Assumptions.depth_tied`) at those scales,
+    beside the CLT reading of the whole writes (claims.SUM_OF_MEAN_PLUS_NOISE: the rest is mean zero)."""
     if means is not None:
         a = ctx.assumptions
         ctx.assumptions = _one_vector(a, op)
@@ -10083,12 +10156,14 @@ def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = Fal
 
 def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:
     """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
-    identical in every block (`_mean_parts`: tensors computed outside the block or from nothing that differs across
-    blocks, or the mean an op adds, `roles._Mean.adds`, carried by exact linear own rules, `Primitive.own_gains`, read
-    on exponents at ``fwd``). None: no such part."""
+    added coherently over depth: identical in every block (`_mean_parts`: tensors computed outside the block or from
+    nothing that differs across blocks, or the mean an op adds, `roles._Mean.adds`, carried by exact linear own rules,
+    `Primitive.own_gains`, read on exponents at ``fwd``), or built from zero by the blocks' own updates
+    (`_built_writes`). None: no such part."""
     from . import roles
+    built = _built_writes(graph, op, fwd, algebra.ctx.assumptions)
     if (found := _mean_parts(graph, op, algebra.ctx.assumptions, buffers_differ)) is None:
-        return None
+        return {i: built.get(i, (fwd[op.inputs[i]],)) for i in roles.summed_writes(op)} if built else None
     indices = roles.summed_writes(op)
     scales: dict[Tensor, tuple] = {}
     for o in graph.ops[:graph.ops.index(op)]:
@@ -10102,7 +10177,25 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
         if mean.adds:
             terms.append(fwd[o.output])          # an added term at the output's scale (`roles._Mean.adds`)
         scales[o.output] = tuple(dict.fromkeys(terms))
-    return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
+    return {i: built.get(i, scales.get(op.inputs[i], (fwd[op.inputs[i]],))) for i in indices}
+
+
+def _built_writes(graph: Graph, op: Op, fwd: dict, a: Assumptions) -> dict[int, tuple]:
+    """The summed writes of the stream update ``op`` exactly zero at init, at the scales whose one-vector depth sum is
+    theirs: what they write is what the blocks' own updates build, which adds over depth as those updates do (the
+    stated `rules.depth_coherence`, `rules.sum_gains`; a step's writes all follow the stream's gradient), not as
+    independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis). Aligned, the coherent sum bounds it whatever their
+    Gram ratio (claims.RESIDUAL_DEPTH_SUMS (2)); at a beta it rests on the stated coherence. None for one block or where
+    the writes are read as one vector already (`Assumptions.depth_tied`)."""
+    from . import roles
+    from .onset import zero_at_init       # (imports solve)
+    how, depth = rules.depth_coherence(Channel.SHARED, op, a), op.attrs.get("depth")
+    if depth is None or rules.stream_depth_tied(op, a) or how == Coherence.INDEPENDENT:
+        return {}
+    zeros = provenance._cached("zero tensors", graph, None,
+                               lambda init: zero_at_init(graph, provenance.zero_params(graph, init))[1])
+    return {i: tuple(fwd[op.inputs[i]] + g - depth for g in rules.sum_gains(depth, how))
+            for i in roles.summed_writes(op) if zeros[op.inputs[i].name]}
 
 
 def _substituted(xs: list, means: dict):
@@ -10371,8 +10464,12 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         claims_ok = not unattained.inputs(op, used, "delta")
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
+        params = _delta_params(op, scales, frozen, update_ok)
+        # (a stream op's attained change is its carry, `_start_change`: no delta re-run drops its roles)
         whole = (claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
-                 and not (_in_stream(op) and graph.stream_of(out).name in summed))
+                 and not (_in_stream(op) and graph.stream_of(out).name in summed)
+                 and (_in_stream(op) or not _role_gaps(_delta_readings(unattained, op, change, params,
+                                                                       ctx.assumptions))))
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
@@ -10404,14 +10501,16 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 typed = None if claims_ok else rule_memo.typed_delta(
                     lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
                     frozen.get(name), scratch, zero_inits)
-                if claims_ok:
-                    attained = {c: mono_max(terms) for c, terms in run(scratch).items()}
-                else:
-                    attained = NO_CHANGE if typed is None or not typed.tagged else {
-                        c: mono_max(typed.lo[c]) for c in CHANNELS}
+                found = run(scratch) if claims_ok else None if typed is None or not typed.tagged else typed.lo
+                if found is not None and _role_gaps(readings := _delta_readings(unattained, op, inputs, params,
+                                                                                 ctx.assumptions)):
+                    found = _attained_roles(op, found, readings, [operand_xs], inputs, params, scratch)
+                attained = NO_CHANGE if found is None else {c: mono_max(found[c]) for c in CHANNELS}
                 if typed is not None and typed.tagged and update_ok and not any(t in partial for t in inputs):
-                    # only its upper-only claims' terms are unattained: they bound that part (else the whole change)
-                    rest = {c: mono_max(typed.rest[c]) for c in CHANNELS if typed.rest[c]}
+                    # only its upper-only claims' terms and gone roles are unattained: they bound that part (else the
+                    # whole change)
+                    gone = {c: typed.rest[c] + [t for t in typed.lo[c] if t not in found[c]] for c in CHANNELS}
+                    rest = {c: mono_max(gone[c]) for c in CHANNELS if gone[c]}
         if not whole:
             partial[out] = attained
             bounds = [v for v in rest.values() if v is not None]

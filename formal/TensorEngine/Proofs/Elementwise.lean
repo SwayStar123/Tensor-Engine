@@ -1109,6 +1109,16 @@ theorem mul_delta_identity_holds : mul_delta_identity := by
   simp only [hid]
   exact meanSquare_add3_le _ _ _
 
+theorem mul_delta_lower_holds : mul_delta_lower := by
+  intro n a b da db hpq hpr hqr
+  have hid : ∀ i, Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)
+      = Ops.mulElem (da i) (b i) + Ops.mulElem (a i) (db i) + Ops.mulElem (da i) (db i) := fun i => by
+    simp only [mulElem]; ring
+  simp only [hid]
+  have h := meanSquare_add3_ge (fun i => Ops.mulElem (da i) (b i)) (fun i => Ops.mulElem (a i) (db i))
+    (fun i => Ops.mulElem (da i) (db i)) hpq hpr hqr
+  exact ⟨h, fun κ _ hκ => hκ.trans h.1, fun κ _ hκ => hκ.trans h.2.1, fun κ _ hκ => hκ.trans h.2.2⟩
+
 /-! ### Sums -/
 
 theorem add_bound_scaling_holds : add_bound_scaling := by
