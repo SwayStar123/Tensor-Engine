@@ -18,6 +18,7 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
 from tensor_engine.claims import CLAIMS
 from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Grafted, Kronecker, Momentum, Orthogonal, Rotated, Transform, step_degree)
+from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
@@ -425,8 +426,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, FACTORED_SECOND_MOMENT, SPECTRUM_SIZED_EPS,
                                         FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
                                         POST_FILTER_NORMALISATION_MEMORY,
-                                        RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
-                                        Grafted)
+                                        NONZERO_SIGN_ARGUMENTS, RANK_ONE_GRADIENT, SHARED_DAMPING,
+                                        UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted)
     from tensor_engine.newton_schulz import orthogonal_saturated_branch
     orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
@@ -434,14 +435,15 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
-    assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONZERO_SIGN_ARGUMENTS)
     # one eps on sqrt(v) and ||M||_F; Adam's norm pins the flat step's entries, so its rank is a premise
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
-                                               SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
-        from tensor_engine.claims.positivity import READINGS
+                                               RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
+        from tensor_engine.claims.positivity import READINGS, SIGN_OWN_UPDATE_READINGS
+        # a sign step's own update readings are its transform's (`SIGN_OWN_UPDATE_READINGS`)
         # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
         # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
         # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
@@ -449,9 +451,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
-                     DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT,
-                     DENSE_GRADIENT_SUPPORT.remainder, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE,
-                     GAUSSIAN_INIT_DRAWS, ACT_GRADIENT_INDEPENDENCE, *READINGS.values(),
+                     DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT, DENSE_GRADIENT_SUPPORT.remainder, RELU_CHANGE_UNMASKED,
+                     SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, ACT_GRADIENT_INDEPENDENCE,
+                     *(r for key, premises in READINGS.items() if key not in SIGN_OWN_UPDATE_READINGS
+                       for r in premises),
                      declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
@@ -473,7 +476,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
                                                    POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
                                                    orthogonal[1], UNCERTIFIED_INPUT_CAPTURE, FULL_RANK_GRADIENT)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
-    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
+    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONZERO_SIGN_ARGUMENTS, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
                                               EIGENBASIS_DIAGONAL_GRADIENT, ATTAINED_STEP_MAGNITUDE)
@@ -725,6 +728,24 @@ def test_every_executed_variant_states_its_filter_and_a_grafts_is_its_directions
     assert muon != Identity().momentum_filter(betas)
     assert Grafted(Identity(memory_class="fixed"), Orthogonal()).momentum_filter(betas) == muon
     assert UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), by="actual").momentum_filter(betas) == muon
+
+
+@pytest.mark.parametrize("opt", [SHAMPOO, SHAMPOO2, DUAL, MUON], ids=["shampoo", "shampoo2", "dual", "muon"])
+def test_a_spectral_entry_reading_states_the_comparable_singular_values_it_rests_on(opt):
+    """claims.SPECTRAL_ENTRY_SCALE reads the singular values' RMS as their common scale: every derivation reading it
+    states a premise linked to it (Muon's and the dual step's `FLAT_SPECTRUM`, Shampoo's flat gradient spectrum or
+    spectrum-sized eps)."""
+    d = derive_for(mlp(biases=False), opt)
+    assert "spectral_entry_scale" in d.claims_read
+    assert any(s in CLAIMS["spectral_entry_scale"].rests for s in d.stated)
+
+
+def test_a_sign_step_states_that_its_arguments_are_nonzero():
+    """`sign_step` reads +-1 entries, so an undamped (sign) step states `NONZERO_SIGN_ARGUMENTS`; Adam's does not."""
+    from tensor_engine.calculus import NONZERO_SIGN_ARGUMENTS, Elementwise
+    assert NONZERO_SIGN_ARGUMENTS in Elementwise(damped=False).assumes
+    assert NONZERO_SIGN_ARGUMENTS not in Elementwise().assumes
+    assert NONZERO_SIGN_ARGUMENTS in derive_for(mlp(), LION).stated
 
 
 def _hypotheses():

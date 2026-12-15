@@ -227,6 +227,9 @@ class Premise:
 
 SELECTED_MEAN_CENTERING_PREMISE = Premise("selected-mean centering")
 ORTHOGONAL_SATURATED_BRANCH_PREMISE = Premise("orthogonal saturated Newton-Schulz branch")
+PER_LAYER_BUFFERS_DIFFER = Premise("per-layer buffers differ")
+WRITES_MEAN_ZERO_OVER_DEPTH = Premise("writes mean zero over depth")
+DEPTH_TIED_BLOCKS = Premise("depth-tied blocks")
 
 
 @dataclass(frozen=True)
@@ -868,20 +871,30 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     "backward. The claims give its second moment only; claims.TRANSPOSE_EVENT_PROGRAM gives no law.",
 )
 
+REPRESENTATIVE_SELECTION = Stated(
+    "representative selection",
+    "A selection (a feature slice, an index select, a position gather, a concat's slice of g) reads the whole input's "
+    "scale [x] for the kept entries and for their change: a slice holding all the energy has a larger scale, one "
+    "holding none a smaller "
+    "(`Ops.reindex`: m ms(out) = sum_j c_j x_j^2, c_j the times entry j is kept), so the kept entries are read as not "
+    "holding a vanishing or a dominant share of it.",
+)
+
 REPEATED_SELECTION = Stated(
     "repeated selection",
-    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
-    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
-    "as not cancelling.",
+    "A selection whose index map may take an entry twice (a fixed table repeating a position, indices of mixed "
+    "signs, or a dims-changing slice with no recorded map) accumulates the copies' gradients there (`Ops.scatter`, "
+    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the largest "
+    "multiplicity, assumed bounded and fixed when no index map is recorded), so the scatter's exponent is an upper "
+    "bound, read as attained: the copies' gradients are read as not cancelling.",
 )
 
 INJECTIVE_SELECTION = Stated(
     "injective selection",
-    "A reshape's backward scatters the output gradient into the input entries its selection reads, each at most once "
-    "(claims.RESHAPE_BACKWARD_SCATTER: `Function.Injective`): a plain regroup, a slice or a position table naming no "
-    "position twice. Decided from the op's fixed table (`primitives.reshape.repeats_positions`); a repeating table is "
-    "outside the claim and read under `repeated selection`.",
+    "A reshape's backward scatters the output gradient into the input entries it reads, each at most once "
+    "(`Function.Injective`: claims.RESHAPE_BACKWARD_SCATTER for a bijection, SELECT_BACKWARD_SCATTER's exact case for "
+    "a selection): a regroup, a permutation, or a selection taking no entry twice. Decided from the op's index map "
+    "(`primitives.reshape.repeats_entries`); one that may repeat an entry is read under `repeated selection`.",
 )
 
 UNDERIVED_DEPTH_SUM = Stated(
@@ -1997,7 +2010,7 @@ SUMMED_LOSS_COTANGENTS = Stated(
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
     "A feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
-    "stated where the engine does not decide those slices.")
+    "stated where the engine does not decide those slices; the slices are read as the whole gradient's scale.")
 
 
 # stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
@@ -2235,6 +2248,27 @@ SOFTPLUS_RARE_STRADDLE = Stated(
     "fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 log1p(e^20) rounds to "
     "20.0: the jump exists only over R and in float64.")
 
+ACT_CHANGE_IN_RANGE = Stated(
+    "activation change in range",
+    "At each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range "
+    "|x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then "
+    "claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), sigma(R) (1 "
+    "- sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with rho = 1 "
+    "where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its "
+    "saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or "
+    "the change sits on a vanishing share of the entries.")
+
+RELU_CHANGE_UNMASKED = Stated(
+    "relu change unmasked",
+    "At each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry "
+    "by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 "
+    "(independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= rho "
+    "ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign "
+    "symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that "
+    "produces x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked "
+    "by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), "
+    "which relu removes.")
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, initialization "
@@ -2269,13 +2303,6 @@ SYMMETRIC_ACT_INPUT = Stated(
     "gradient); relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the paired ones where each "
     "input entry's sign flips alone under a law-preserving slice flip, the slices growing along every axis the input "
     "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).")
-
-ACT_GRADIENT_INDEPENDENCE = Stated(
-    "activation gradient independence",
-    "An activation's incoming gradient G is read as independent of its pre-activation X at init, so its backward "
-    "dy * phi'(x) has E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] (the `IndepFun G X` hypothesis of the backward lower "
-    "bounds): a real backward pass computes G through the forward, so this is a premise, not a fact.",
-)
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2314,6 +2341,20 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over the key and value "
     "channels does not cancel below its read channel sums, and with erasure the two paths do not cancel each other "
     "(write/erasure path noncancellation).")
+
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "At init, per entry in expectation: an activation's incoming gradient entry is independent of its pre-activation "
+    "entry, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v) (v <= 1 for "
+    "the saturating tanh, sigmoid, relu6 and hardsigmoid), which the bounds E[phi'(x)^2] >= c read; exp reads only "
+    "the independence. A pre-activation shifted off phi's active range (relu of a vanishing W x plus a bias -1) has "
+    "phi' = 0 on almost every entry.")
+
+GAUSSIAN_ACT_INPUT = Stated(
+    "Gaussian activation input",
+    "At init a tanh or sin pre-activation is a centred Gaussian N(0, v), v <= 1, per entry in expectation: their "
+    "forward lower bounds (E tanh(z)^2 >= v/4, E sin(z)^2 >= v/2 - v^2/4) are Gaussian statements; a heavy-tailed "
+    "input can fall below tanh's (its moment form needs E x^4 / (E x^2)^2 bounded), a shifted one below sin's.")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
@@ -2961,7 +3002,8 @@ GRAM_ACROSS_POSITIONS = Stated(
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type and "
+    "reads row sums <= 1 (eps > 0 leaves 1 - eps / (sum x + eps)); the "
     "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
     "range (sharpening) makes these rules under-estimates")
 
@@ -3127,3 +3169,68 @@ SPECTRUM_SIZED_EPS = Stated(
     "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
     "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
     "which singular values it damps (tests/test_soap_premises.py).")
+
+
+NONZERO_SIGN_ARGUMENTS = Stated(
+    "sign arguments nonzero",
+    "a sign step (sign descent, Lion) reads its entries as +-1 (claims.SIGN_STEP): a constant fraction of its "
+    "argument's entries (Lion's b1 m + (1 - b1) g) is nonzero at every step; a coordinate with a structurally zero "
+    "gradient steps by 0, and where most do the step's RMS falls below N^0")
+
+EIGENBASIS_DIAGONAL_GRADIENT = Stated(
+    "eigenbasis_diagonal_gradient",
+    "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
+    "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
+    "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
+    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
+    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
+    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
+    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True)
+
+CONTRACTION_PREMISE = Stated(
+    "erasure within its contraction",
+    "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
+    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
+    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`_erasure_contracts`)")
+
+STREAM_GRADIENT_INDEPENDENCE = Stated(
+    "stream-gradient independence",
+    "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
+    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
+
+ORTHOGONAL_TERMS = Stated(
+    "orthogonal mixed terms",
+    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
+    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
+    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
+    "rows of one random matrix are orthogonal, others need not be")
+
+TYPICAL_MASK_COUNTS = Stated(
+    "typical masked counts",
+    "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "
+    "typical query and key: none exceeds them and a constant fraction attains them (later queries, earlier keys); "
+    "an early query or a late key sees or is seen by fewer")
+
+PER_SAMPLE_NOISE = Stated(
+    "independent per-sample noise",
+    "A minibatch gradient is the mean of B per-sample gradients whose noise parts are independent, mean zero and of "
+    "one second moment across the compared batch sizes (claims.SDE_GRADIENT_NOISE); packed or correlated samples "
+    "break it.",
+)
+
+AT_LEAST_ONE_STEP = Stated(
+    "at least one full step",
+    "The schedule reads K = D/B steps at every size it is applied at, so B <= D there (the executed ceil(D/B) is in "
+    "[D/B, 2D/B] only then; for B > D a run is one step, not D/B < 1). `TrainingScale` holds size ratios, with no "
+    "absolute B and D to decide it from.",
+)
+
+STEP_DIFFUSION_RESPONSE = Stated(
+    "linear step-diffusion response",
+    "One step's batch noise moves the parameter over the rest of the run by lr times the update's response in law "
+    "(not its pathwise derivative) times its filter's lifetime weight, truncated at the run's end (claim "
+    "sde_step_diffusion); an update linear in its first moment (slow, hybrid) reads the batch noise times the second "
+    "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
+    "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
+    "(findings 2026-11-10).",
+)

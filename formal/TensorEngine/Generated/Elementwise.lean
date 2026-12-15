@@ -93,12 +93,12 @@ def act_hardsigmoid_forward_identity : Prop :=
 def act_hardsigmoid_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
+/-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). And |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, abs: output scale = input scale).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
 def act_abs_forward_identity : Prop :=
-  ∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z
+  (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧ ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2
 
 /-- Exponent reading of `act_abs_forward_identity` (coefficients generated from the engine). -/
 def act_abs_forward_scaling : Prop :=
@@ -305,16 +305,11 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
+/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz; relu, tanh and sigmoid read their change claims act_relu_change and act_saturating_change). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change can saturate the map and be smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
-    Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
-      ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
-      ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
@@ -338,6 +333,71 @@ def act_lipschitz_identity : Prop :=
 def act_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N →
     (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- ReLU as executed (`Ops.relu` = max(x, 0)). Pairing: relu(u) - relu(-u) = u, so Delta(x, d) - Delta(-x, -d) = d for all x, d, Delta(x, d) = relu(x + d) - relu(x); and |Delta(x, d)| <= |d| (1-Lipschitz). Hence d^2 <= 2 (Delta(x, d)^2 + Delta(-x, -d)^2) pointwise, and for every measure on pairs (x, d) invariant under (x, d) -> (-x, -d) with E d^2 finite: E d^2 / 4 <= E Delta^2 <= E d^2 (per entry; the mean square over entries follows). Deterministically also ms(d_+) <= ms(Delta) <= ms(d), d_+ the change on the entries with x_i >= 0 and x_i + d_i >= 0 (0 elsewhere), where Delta = d. Exponent reading: E ms(d) = N^(2 delta) gives N^(2 delta) / 4 <= E ms(Delta) <= N^(2 delta) on a jointly sign-symmetric change, and rho N^(2 delta) <= ms(Delta) where ms(d_+) >= rho ms(d) (`assumptions.RELU_CHANGE_UNMASKED`, rho independent of N): the rule's [dx] is attained. A change on the inactive half only (x, x + d < 0) is removed (Delta = 0), which the premise excludes.
+    Used by: rules.delta (act, relu: the output's change is the input's within constants, on a change relu does not mask, `assumptions.RELU_CHANGE_UNMASKED`); Act.netsor (its Lipschitz constant).
+    Read by (generated): primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+def act_relu_change_identity : Prop :=
+  (∀ u : ℝ, Ops.relu u - Ops.relu (-u) = u) ∧
+    (∀ a b : ℝ, (Ops.relu (a + b) - Ops.relu a) - (Ops.relu (-a + -b) - Ops.relu (-a)) = b) ∧
+    (∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ (1 : ℝ) * |a - b|) ∧
+    (∀ μ : Measure (ℝ × ℝ), μ.map (fun p => (-p.1, -p.2)) = μ → Integrable (fun p : ℝ × ℝ => p.2 ^ 2) μ →
+      ((1 : ℝ) / 4) * ∫ p, p.2 ^ 2 ∂μ ≤ ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ∧
+        ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ≤ (1 : ℝ) ^ 2 * ∫ p, p.2 ^ 2 ∂μ) ∧
+    ∀ (n : ℕ) (x d : Fin n → ℝ),
+      Ops.meanSquare n d ≤ 2 * (Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) +
+          Ops.meanSquare n (fun i => Ops.relu (-x i + -d i) - Ops.relu (-x i))) ∧
+        Ops.meanSquare n (fun i => if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0) ≤ Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
+
+/-- Exponent reading of `act_relu_change_identity` (coefficients generated from the engine).
+    Conditional: At each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 (independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= rho ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that produces x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), which relu removes. -/
+def act_relu_change_scaling : Prop :=
+  ∀ (N δ : ℝ), 0 < N →
+    (∀ μ : Measure (ℝ × ℝ), μ.map (fun p => (-p.1, -p.2)) = μ → Integrable (fun p : ℝ × ℝ => p.2 ^ 2) μ →
+      ∫ p, p.2 ^ 2 ∂μ = (N ^ δ) ^ 2 →
+      ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * δ)) ^ 2 ≤ ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ∧
+        ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2) ∧
+    ∀ (ρ : ℝ) (n : ℕ) (x d : Fin n → ℝ), Ops.meanSquare n d = (N ^ δ) ^ 2 →
+      ρ * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0) →
+      ρ * (N ^ ((1 : ℝ) * δ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- tanh and sigmoid as executed (`Ops.tanhAct`, `Ops.sigmoid`). Their derivatives 1 - tanh^2 and sigma (1 - sigma) are at most 1 and 1/4 everywhere and, on |y| <= R, at least c(R) = 1 - tanh(R)^2 resp. sigma(R) (1 - sigma(R)), both positive for every R (the derivatives are even and decrease in |y|). By the mean value theorem: |f(a) - f(b)| <= L |a - b| for all a, b, and c(R) |a - b| <= |f(a) - f(b)| for |a|, |b| <= R. Hence for every x, change d and R: c(R)^2 ms(d_R) <= ms(f(x + d) - f(x)) <= L^2 ms(d), d_R the change on the entries with |x_i|, |x_i + d_i| <= R (0 elsewhere). Deterministic. Exponent reading: where ms(d_R) >= rho ms(d), rho and R independent of N (`assumptions.ACT_CHANGE_IN_RANGE`; rho = 1 when every entry stays in the range), ms(d) = N^(2 delta) gives c(R)^2 rho N^(2 delta) <= ms(Delta) <= L^2 N^(2 delta): the rule's [dx] is attained. A change on saturated entries only is not (tanh' -> 0), which the premise excludes.
+    Used by: rules.delta (act, tanh and sigmoid: the output's change is the input's within constants, on a change that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); Act.netsor (their Lipschitz constants).
+    Read by (generated): primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+def act_saturating_change_identity : Prop :=
+  (∀ R : ℝ, 0 < 1 - Ops.tanhAct R ^ 2 ∧ 0 < Ops.sigmoid R * (1 - Ops.sigmoid R)) ∧
+    (∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ (1 : ℝ) * |a - b| ∧
+      |Ops.sigmoid a - Ops.sigmoid b| ≤ ((1 : ℝ) / 4) * |a - b|) ∧
+    (∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+      (1 - Ops.tanhAct R ^ 2) * |a - b| ≤ |Ops.tanhAct a - Ops.tanhAct b| ∧
+        Ops.sigmoid R * (1 - Ops.sigmoid R) * |a - b| ≤ |Ops.sigmoid a - Ops.sigmoid b|) ∧
+    ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ),
+      (1 - Ops.tanhAct R ^ 2) ^ 2 * Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)
+          ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+          ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
+      (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)
+          ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+          ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d
+
+/-- Exponent reading of `act_saturating_change_identity` (coefficients generated from the engine).
+    Conditional: At each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range |x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), sigma(R) (1 - sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with rho = 1 where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or the change sits on a vanishing share of the entries. -/
+def act_saturating_change_scaling : Prop :=
+  ∀ (N δ R ρ : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+    ρ * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0) →
+    (1 - Ops.tanhAct R ^ 2) ^ 2 * ρ * (N ^ ((1 : ℝ) * δ)) ^ 2
+        ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+        ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2 ∧
+      (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * ρ * (N ^ ((1 : ℝ) * δ)) ^ 2
+        ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+        ≤ ((1 : ℝ) / 4) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
 
 /-- The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, `Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`, `Ops.absVjp` (dy sgn(x), torch's sgn 0 = 0), `Ops.leakyReluVjp s`; what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products of the executed activations: for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, where torch's subgradient choice is not a derivative: relu, abs and leaky ReLU need x_i != 0, relu6 x_i not in {0, 6}, hardswish and hardsigmoid x_i not in {-3, 3}, bounded_decay exp(-5 sigmoid(x_i)) != 1 - 2^-24 (its float32 cap). hardsigmoid's executed slope is ATen's float32 fl32(1/6) = (1 + 2^-25) / 6, so its backward is the VJP times 1 + 2^-25 (the derivative is 67108864 / 67108866 times it). Deterministic. No exponent reading.
     Used by: rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations routed to act_backward, off their kinks). -/
@@ -377,7 +437,7 @@ def act_backward_adjoint_identity : Prop :=
         HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.leakyRelu s (x i + t * v i))
           (∑ i, Ops.leakyReluVjp s (dy i) (x i) * v i) 0
 
-/-- The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at bounded_decay's float32 cap, sgn 0 = 0 at abs's, s at leaky ReLU's) multiply dy entrywise by a factor with |factor| <= c, c = `backward_<activation>`: identity 1, relu 1, relu6 1, tanh 1, sin 1, abs 1, leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) (ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, `act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input).
+/-- The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at bounded_decay's float32 cap, sgn 0 = 0 at abs's, s at leaky ReLU's) multiply dy entrywise by a factor with |factor| <= c, c = `backward_<activation>`: identity 1, relu 1, relu6 1, tanh 1, sin 1, abs 1, leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) (ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, `act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an upper bound; its attainment is `act_backward_lower`'s, read under 'activation gradient independence'.
     Used by: rules.backward (act: gradient scale = the output gradient's).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_backward_identity : Prop :=
@@ -731,21 +791,20 @@ def lerp_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δb)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δa)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δa) ^ 2
 
-/-- A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most sqrt(n / m) times the input's; for a bijection (a reshape or a permutation, m = n) the mean square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an assumption: a slice of the features that holds all the energy has a larger scale than the whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic.
-    Used by: rules.forward / rules.delta (reshape and slice: [x] / [dx]).
-    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
+/-- A reshape or permutation of the entries as executed (`Ops.reindex sigma x`: entry i is x[sigma i]) is a bijection sigma, so the mean square is exactly the input's: [x]. The bijection is the executed torch reshape / permute of all entries (`Reshape.run`: a feature regroup, an axis order, a traced physical_shape over batch x positions x features); `Reshape.reshape` checks only the exponents (equal sizes) and that an order is a permutation. Selections read `select_forward`. The same identity applies to a change dx. Deterministic.
+    Used by: rules.forward / rules.delta (a reshape or permutation, `Reshape` without `slice`: [x] / [dx]).
+    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta. -/
 def reshape_forward_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
-    (Function.Injective σ → (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ n * Ops.meanSquare n x) ∧
-    (Function.Bijective σ → Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x)
+    Function.Bijective σ → Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x
 
 /-- Exponent reading of `reshape_forward_identity` (coefficients generated from the engine). -/
 def reshape_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The backward of an injective selection of m output entries from n input entries scatters each output gradient into its selected input and is zero elsewhere. Consequently n times the input gradient mean square equals m times the output-gradient mean square. If m and n scale with exponents output_size and input_size, its RMS exponent is g + (output_size - input_size) / 2. A bijection has m = n and retains exponent g.
-    Used by: rules.backward (reshape and injective selection: scatter the output gradient into the input).
+/-- The backward of an injective selection of m output entries from n input entries scatters each output gradient into its selected input and is zero elsewhere. Consequently n times the input gradient mean square equals m times the output-gradient mean square. If m and n scale with exponents output_size and input_size, its RMS exponent is g + (output_size - input_size) / 2. Read for a bijection (`Reshape` without `slice`: m = n, exponent g); a selection reads `select_backward_scatter`.
+    Used by: rules.backward (a reshape or permutation, a bijection: the output gradient scattered back, unchanged).
     Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
 def reshape_backward_scatter_identity : Prop :=
   ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ), Function.Injective σ →
@@ -757,17 +816,47 @@ def reshape_backward_scatter_scaling : Prop :=
     (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
       (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 
-/-- The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and refuses parts growing along different axes): the output's scale is exactly max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
+/-- A selection of entries as executed (`Ops.reindex sigma x` for any sigma: entry i is x[sigma i]) has m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any count for a gather with repeats). The rules read [x]: the selected entries' mean square is of the whole input's order. The selection does not decide that (a slice holding all the energy has a larger scale, one holding none a smaller). EXACT pins the identity; the reading is exact only given the premise `assumptions.REPRESENTATIVE_SELECTION`, which every reader states (a reshape selection, a concat's slices of g). Deterministic.
+    Used by: rules.forward / rules.delta (a selection, `Reshape` with `slice`: a feature slice, an index select, a position gather) and the concat backward (each part's slice of g): [x] / [dx].
+    Read by (generated): primitives.reshape.Reshape.rule_set.forward, primitives.reshape.Reshape.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
+def select_forward_identity : Prop :=
+  ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
+    (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x)
+      = ∑ j, ((Finset.univ.filter fun i => σ i = j).card : ℝ) * x j ^ 2
+
+/-- Exponent reading of `select_forward_identity` (coefficients generated from the engine). -/
+def select_forward_scaling : Prop :=
+  ∀ (N ξ : ℝ), 0 < N →
+    (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
+
+/-- The backward of a selection of m output entries from n input entries scatter-adds each output gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective selection (each entry taken at most once: a range, an integer, a mask, distinct indices, an unbind) n ms(dx) = m ms(dy). The rules read g + (output_size - input_size) / 2, i.e. n ms(dx) = Theta(m ms(dy)); for a selection that may repeat an index its copies' gradients add, so this holds when each entry is taken a bounded number of times (implied by a recorded fixed index table) and there is no cancellation among the copies, the stated premise (`assumptions.REPEATED_SELECTION`, stated whenever the index map may repeat).
+    Used by: rules.backward (a selection, `Reshape` with `slice`: scatter-add the output gradient into the input).
+    Read by (generated): primitives.reshape.Reshape.rule_set.backward. -/
+def select_backward_scatter_identity : Prop :=
+  ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 ∧
+    (Function.Injective σ → (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy)
+
+/-- Exponent reading of `select_backward_scatter_identity` (coefficients generated from the engine). -/
+def select_backward_scatter_scaling : Prop :=
+  ∀ (N γ output_size input_size : ℝ), 0 < N →
+    (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * output_size + ((-1 : ℝ) / 2) * input_size)) ^ 2 =
+      (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
+
+/-- The concatenation of k feature vectors as executed (`Ops.concat2` = torch.cat of two; `Ops.concatParts` nests it for k) has mean square ms(cat) = sum_i n_i ms_i / sum_i n_i, the size-weighted mean (an identity). With D = max_i n_i (the rule's total: the largest part's size) and the shares n_i ms_i / D, ms(cat) lies between the largest share / k and k times it: Theta(max of the shares) for a fixed number of parts. In exponents (n_i = N^size_i, D = N^total; the rule refuses parts growing along different axes): the output's scale is Theta(N^max_i(a_i + (size_i - total) / 2)), the exponent exact, its constant within [1/k, k] of the largest term's (D / sum_i n_i in [1/k, 1]). Parts of comparable size give the max of their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic.
     Used by: the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the parts; total = the largest part's size) and the training term of its backward. A positions concat's parts all have the output's feature dims (size = total), so each reads its own scale: no position joins features, and the max is the per-position envelope, not a position-weighted mean.
     Read by (generated): primitives.concat.Concat.rule_set.forward, primitives.concat.Concat.rule_set.delta, primitives.concat.Concat.rule_set.backward. -/
 def concat_forward_identity : Prop :=
-  ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
-    ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧
-    (0 < m + n → Ops.meanSquare (m + n) (Ops.concat2 a b) ≤ max (Ops.meanSquare m a) (Ops.meanSquare n b)) ∧
-    ((m : ℝ) / (m + n) * Ops.meanSquare m a ≤ Ops.meanSquare (m + n) (Ops.concat2 a b)) ∧
-    ((n : ℝ) / (m + n) * Ops.meanSquare n b ≤ Ops.meanSquare (m + n) (Ops.concat2 a b)) ∧
-    (Ops.meanSquare (m + n) (Ops.concat2 a b)
-      ≤ 2 * max ((m : ℝ) / (m + n) * Ops.meanSquare m a) ((n : ℝ) / (m + n) * Ops.meanSquare n b))
+  (∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
+    ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b) ∧
+  (∀ (k : ℕ) (n : Fin k → ℕ) (a : (i : Fin k) → Fin (n i) → ℝ),
+    Ops.concatSize k n = ∑ i, n i ∧
+    (Ops.concatSize k n : ℝ) * Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a)
+      = ∑ i, (n i : ℝ) * Ops.meanSquare (n i) (a i) ∧
+    (∀ i, (n i : ℝ) / (Finset.univ.sup n : ℕ) * Ops.meanSquare (n i) (a i)
+      ≤ k * Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a)) ∧
+    (∀ s : ℝ, (∀ i, (n i : ℝ) / (Finset.univ.sup n : ℕ) * Ops.meanSquare (n i) (a i) ≤ s) →
+      Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a) ≤ k * s))
 
 /-- Exponent reading of `concat_forward_identity` (coefficients generated from the engine). -/
 def concat_forward_scaling : Prop :=

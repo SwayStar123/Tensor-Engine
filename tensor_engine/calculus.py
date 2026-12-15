@@ -34,8 +34,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
-                          Deduplicated, ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                          Monotonicity, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
+                          Deduplicated, EIGENBASIS_DIAGONAL_GRADIENT, ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
+                          Monotonicity, NONZERO_SIGN_ARGUMENTS, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
                           Structure)
 
 
@@ -52,8 +52,8 @@ from .claims import (ADAM_DAMPING, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, A
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, POWER_DIRECTION_BOUND, RANK_ONE_FROBENIUS,
-                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, STEP_BOUND,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, POWER_DIRECTION_BOUND,
+                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, STEP_BOUND, ENTRY_FROBENIUS,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .claims.core import BetaHypothesis, Claim, claims_used
 from .damped import consumed, reused
@@ -1507,7 +1507,7 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
         return assumptions
@@ -2560,8 +2560,8 @@ class Orthogonal(Transform):
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
-    """Exponent of ||G||_F for a rank-one block with entries of scale ``entry`` (claims.RANK_ONE_FROBENIUS)."""
-    (out,) = RANK_ONE_FROBENIUS.exponent(entry=entry, fan_in=fi, fan_out=fo)
+    """Exponent of ||G||_F for a block with entries of scale ``entry`` (claims.ENTRY_FROBENIUS)."""
+    (out,) = ENTRY_FROBENIUS.exponent(entry=entry, fan_in=fi, fan_out=fo)
     return out
 
 
@@ -2812,16 +2812,6 @@ STABLE_EIGENBASES = Stated(
     "moment is kept in the original coordinates and the second moment per rotated slot, so a crossing of eigenvalues "
     "divides a direction's history by another direction's second moment: the step is then unbounded (`rotated_damping`'s "
     "bound holds before the first refresh, and past it only at beta1 = 0).", gradient_rank=True)
-EIGENBASIS_DIAGONAL_GRADIENT = Stated(
-    "eigenbasis_diagonal_gradient",
-    "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
-    "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
-    "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
-    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
-    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
-    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True)
-
 
 @dataclass(frozen=True)
 class Rotated(Transform):

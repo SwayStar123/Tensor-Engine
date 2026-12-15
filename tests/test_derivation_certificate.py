@@ -300,9 +300,12 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
     accept = certificate.DECIDED | {"kind M", "decided premise"}
-    known = _members(es[0], accept)
+    # The residual claims' premises, stated so that only the member varies.
+    residual = tuple(sorted({p for c, p in rests.pairs() if c in ("residual_forward", "residual_depth_bound")}))
+    assert member not in residual
+    known = _members(es[0], accept, add=residual)
     assert known.reads and all(member in ps for _, ps in known.reads.values())
-    missing = _members(es[0], accept, drop=(member,))
+    missing = _members(es[0], accept, drop=(member,), add=residual)
     assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
 
 
@@ -762,9 +765,9 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
-            # only: the core covers W_in alone, a lookup of the declared one-hot input.
-            assert engine == {"W_in", "b_in", "b_h1", "b_out"}
-            assert core_ == {"W_in"}
+            # only: the core covers W_in, a lookup of the declared one-hot input, and the relu outputs' attained change.
+            assert engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
+            assert core_ == {"W_in", "h0", "h1"}
 
 
 @cache

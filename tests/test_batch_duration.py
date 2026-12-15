@@ -22,7 +22,7 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms,
                                     transform_rule_data)
-from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
+from tensor_engine.claims import CLAIMS, JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -31,8 +31,9 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
-                               NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS, EpsilonResponse,
+from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
+                               DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
+                               EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
@@ -367,6 +368,20 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
+
+
+def test_a_schedule_reading_d_over_b_steps_states_at_least_one_full_step():
+    """`sde_steps` pins ceil(D/B) to [D/B, 2D/B] only for B <= D, which no size ratio decides: the read states it."""
+    assert AT_LEAST_ONE_STEP in schedule(Elementwise(), ranged()).assumes
+    assert AT_LEAST_ONE_STEP in CLAIMS["sde_steps"].rests
+
+
+def test_a_schedule_averaging_noise_states_independent_per_sample_noise():
+    """`sde_moment_candidate`'s sigma / sqrt(n) reading rests on independent per-sample noise: the read states it."""
+    from tensor_engine.claims.credit import BRIDGES
+    assert PER_SAMPLE_NOISE in schedule(Elementwise(), ranged()).assumes
+    assert PER_SAMPLE_NOISE in CLAIMS["sde_moment_candidate"].rests
+    assert BRIDGES["sde_moment_candidate"] == "conditional"
 
 
 def test_optimum_transfer_is_stated_exactly_where_the_schedule_determines_the_lr():

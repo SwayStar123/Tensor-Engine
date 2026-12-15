@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
-                           Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK,
+                           STREAM_GRADIENT_INDEPENDENCE, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -30,10 +30,6 @@ FIXED_MIXING = Stated(
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
     "scale (mHC's alpha ~ 0.01 included): this assumes it away")
 
-STREAM_GRADIENT_INDEPENDENCE = Stated(
-    "stream-gradient independence",
-    "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
-    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",

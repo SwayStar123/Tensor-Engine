@@ -15,7 +15,7 @@ from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS, premises
+from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -358,12 +358,12 @@ class InitStructure:
         (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         found: dict = {}
-        for key, reading in READINGS.items():
+        for key, readings in READINGS.items():
             for o in self.graph.ops:
                 if (o.kind == key[0] and key[4].startswith(role_prefix(o))
                         and set(STRUCTURAL.get(key, {})) <= self.met(o)):
                     discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
-                    for premise in premises(reading):
+                    for premise in readings:
                         if not (discharged and premise is SYMMETRIC_ACT_INPUT):
                             found.setdefault(premise, []).append((key, o))
         return found
@@ -727,7 +727,7 @@ def _variant_kinds() -> tuple[str, ...]:
 def _rests(key, detail: str) -> list[str]:
     """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
     given = re.search(r"(?:^| )given (.+)$", detail)
-    return list(dict.fromkeys([r.name for r in premises(READINGS.get(key, ()))]
+    return list(dict.fromkeys([r.name for r in READINGS.get(key, ())]
                               + (given[1].split("; ") if given else [])))
 
 

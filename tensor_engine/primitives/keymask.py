@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
+from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
@@ -63,7 +63,6 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
-
 
 HIDDEN = Var("hidden_diagonal")
 
@@ -144,8 +143,10 @@ class Keymask(Primitive):
     def own_stated(self, op, assumptions=None):
         if op.attrs["mode"] == "topk":
             return self.assumes                 # both are about the top-k selection
-        # its maps' law and its input's Gram magnitude (`Assumptions.hidden_diagonals`) are stated, not derived
-        return (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
+        # its maps' law and its input's Gram magnitude (`Assumptions.hidden_diagonals`) are stated, not derived; counts
+        # it read, typical
+        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
+        return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":

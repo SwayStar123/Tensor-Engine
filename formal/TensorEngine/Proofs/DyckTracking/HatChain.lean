@@ -19,8 +19,8 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k : ℕ} 
 omit [Fintype C] [Nonempty C] in
 /-- One amplitude and degree for the oscillations of all the gates of the prefix. -/
 lemma Reusable.gate_osc_all (h : Reusable U K) :
-    ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ ∀ r < K, Osc A d (touched U r) (gate U r) := by
-  choose! A d hd hos using fun r (hr : r < K) => h.gate_osc hr
+    ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ ∀ r < K, Osc A d (touched U r) (gate₀ U r) := by
+  choose! A d hd hos using fun r (hr : r < K) => h.gate_osc₀ hr
   refine ⟨∑ r ∈ range K, A r, 1 + ∑ r ∈ range K, d r, by omega, fun r hr => ?_⟩
   refine ((hos r hr).lift_degree ?_).relax ?_
   · exact (single_le_sum (f := d) (fun _ _ => Nat.zero_le _) (mem_range.2 hr)).trans (Nat.le_add_left _ _)
@@ -40,7 +40,7 @@ lemma yangW_nonneg (k r : ℕ) : 0 ≤ yangW U n k r := by
   split_ifs <;> positivity
 
 omit [Fintype C] [Nonempty C] in
-private lemma yangW_eq_zero {k r : ℕ} (h : ¬ U.Opp r k) : yangW U n k r = 0 := by
+lemma yangW_eq_zero {k r : ℕ} (h : ¬ U.Opp r k) : yangW U n k r = 0 := by
   unfold yangW
   split_ifs with hr
   · have : ¬ cls U.skeleton.mat U.skeleton.tr r = oppClass U.skeleton.mat U.skeleton.tr k := fun e => h ⟨hr, e⟩
@@ -59,31 +59,35 @@ private lemma yangT_eq (k j : ℕ) : yangT U n k j = ∑ t : Fin k, |yangLink U 
       unfold touched
       split_ifs <;> simp
 
-private lemma inpAt_eq (t : Fin k) (z : Row k) : inpAt U n k t z = gate U t (GenX.restrRow t.isLt.le z) := by
-  simp only [inpAt, inp, t.isLt.le, frz, moment_free_freeze]
-  simp [moving, gate]
-  rfl
+lemma inpAt_eq {a : ℕ} (ha : a ≤ k) (z : Row k) : inpAt U n k a z = gate₀ U a (GenX.restrRow ha z) := by
+  simp only [inpAt, inp, ha, frz, moment_free_freeze]
+  simp [moving]
+  exact congrArg _ (Subsingleton.elim _ _)
 
 /-- The Yang shift of the new row slot oscillates through the Yang links into the reads of the earlier uses. -/
-lemma osc_yangShift (hA : 0 ≤ A) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) (hk : k ≤ K) :
+lemma osc_yangShift (hA : 0 ≤ A) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) (hk : k ≤ K) :
     Osc (A * (1 + ∑ t : Fin k, |yangLink U n k t|)) d (yangT U n k) (yangShift U n k) := by
   have h := Osc.weighted_sum (univ : Finset (Fin k)) (c := fun t => yangLink U n k t) hA
     fun t _ => osc_restrict t.isLt.le (hg t (t.isLt.trans_le hk))
   have e : yangT U n k = fun j => ∑ t : Fin k, |yangLink U n k t| * touched U t j := funext (yangT_eq k)
-  have e' : yangShift U n k = fun z => ∑ t : Fin k, yangLink U n k t * gate U t (GenX.restrRow t.isLt.le z) :=
-    funext fun z => sum_congr rfl fun t _ => by rw [inpAt_eq]
+  have e' : yangShift U n k = fun z => ∑ t : Fin k, yangLink U n k t * gate₀ U t (GenX.restrRow t.isLt.le z) :=
+    funext fun z => sum_congr rfl fun t _ => by rw [inpAt_eq t.isLt.le]
   rw [e, e']
   exact h
 
+variable (U n) in
+/-- The `p`-th moment of the hats and the row at the prefix `k`. -/
+abbrev hatMoment (k p : ℕ) : ℝ := ∫ x, (1 + ‖x‖ + ‖rowOf U n k x‖) ^ p ∂hatLaw U n k
+
 variable (U N ρ) in
-/-- Polynomial control, in a family of profiles, of the coefficients of the hat recursion on the prefix `k`, with no
-zero pivot. The moments of the hats and of the row are assumed (to be discharged with Cor 2*). -/
+/-- Polynomial control, in a family of profiles, of the coefficients and moments of the hat recursion on the prefix
+`k`, with no zero pivot (`reuse_population` derives it). -/
 structure HatCtl (k : ℕ) : Prop where
   positive : ∀ i, ∀ j < k, 0 < pivot U (N i) j
   scale : ∀ j < k, Ctl ρ fun i => pivot U (N i) j
   coef : ∀ j < k, Ctl ρ fun i => ∑ a, |hatCoef U (N i) j a|
   link : ∀ j < k, Ctl ρ fun i => ∑ t : Fin j, |yangLink U (N i) j t|
-  moment : ∀ j ≤ k, ∀ p : ℕ, Ctl ρ fun i => ∫ x, (1 + ‖x‖ + ‖rowOf U (N i) j x‖) ^ p ∂hatLaw U (N i) j
+  moment : ∀ j ≤ k, ∀ p : ℕ, Ctl ρ fun i => hatMoment U (N i) j p
 
 variable (U N ρ) in
 /-- The Gaussian step of the hat `j`: the oscillation of the row shift and the controlled parameters of the kernel. -/

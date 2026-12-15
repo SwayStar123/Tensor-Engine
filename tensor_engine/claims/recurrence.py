@@ -50,7 +50,7 @@ each statement), no `Ops.*`."""
 from __future__ import annotations
 
 from ..assumptions import (ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT,
-                           EFFECTIVE_MEMORY)
+                          CONTRACTION_PREMISE, EFFECTIVE_MEMORY)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
@@ -78,8 +78,8 @@ DELTA_RULE_UNROLL = Claim(
                "reading: with entry scales N^beta, N^q, N^k, N^v and the gains of the two sums (key_sum over the n "
                "channels: n/2 for a CLT sum, n aligned; memory_sum over the effective memory, `delta_rule_readout_"
                "moment`), the read's scale is beta + q + k + v + key_sum + memory_sum. Phi carries k_s at most at "
-               "its own norm (`delta_rule_contraction`), so the reading is an upper bound in that factor, attained "
-               "while the decay over the memory is Theta(1)."),
+               "its own norm (`delta_rule_contraction`), attained within the effective memory, which is "
+               "`primitives.delta_rule.EFFECTIVE_MEMORY`'s premise (linked)."),
     terms=((("beta", F(1)), ("q", F(1)), ("k", F(1)), ("v", F(1)), ("key_sum", F(1)), ("memory_sum", F(1))),),
     lean_identity="""
 ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)
@@ -97,11 +97,12 @@ DELTA_RULE_UNROLL = Claim(
   N ^ b * N ^ ξq * N ^ ξk * N ^ ξv * N ^ gk * N ^ gm
     = N ^ ({c0_beta} * b + {c0_q} * ξq + {c0_k} * ξk + {c0_v} * ξv + {c0_key_sum} * gk + {c0_memory_sum} * gm)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
              "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
@@ -110,11 +111,12 @@ DELTA_RULE_CONTRACTION = Claim(
                "amax^2 ||x||^2 for |alpha_i| <= amax; hence for 0 <= e beta and e beta ||k||^2 <= 2 the transition "
                "A x = alpha (.) x - e beta k (k . (alpha (.) x)) and its transpose A^T x = alpha (.) (x - e beta k "
                "(k . x)) (the backward pass's adjoint recurrence) satisfy ||A x||, ||A^T x|| <= amax ||x||. "
-               "Deterministic. With an L2-normalised key and beta in [0, 1] (KDA, Gated DeltaNet) the condition holds "
-               "by construction; with erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and "
-               "the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key "
-               "channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing "
-               "delta rule."),
+               "Deterministic. With erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and the "
+               "state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key channels "
+               "of entry scale N^k: beta + 2 k + size, a Theta band like every exponent; the rule requires it <= 0 "
+               "for an erasing delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, "
+               "e beta ||k||^2 <= 2, derived where the graph gives it, else stated (`erasure within its "
+               "contraction`)."),
     terms=((("beta", F(1)), ("k", F(2)), ("size", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),
@@ -130,6 +132,7 @@ DELTA_RULE_CONTRACTION = Claim(
 ∀ (N b ξ s : ℝ), 0 < N →
   N ^ b * (N ^ s * (N ^ ξ) ^ 2) = N ^ ({c0_beta} * b + {c0_k} * ξ + {c0_size} * s)
 """,
+    rests=(CONTRACTION_PREMISE,),
 )
 
 DELTA_RULE_STATE_BOUND = Claim(
@@ -484,6 +487,7 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
 ∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
   S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 SHORTCONV_WINDOW = Claim(
@@ -590,11 +594,12 @@ DELTA_RULE_STATE_CAP = Claim(
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
   dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "

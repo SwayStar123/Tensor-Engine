@@ -9,7 +9,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
-from ..assumptions import BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS
+from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
+                          PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
 
 AREA = "Schedules"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -17,18 +18,20 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_STEPS = Claim(
     name="sde_steps",
+    bounds=Bounds.EXACT,
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
-               "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), "
-               "which has "
-               "the same exponent when D >= B). Exponent reading: K = D^1 B^-1."),
+               "K = D / B (definition of the batch axis). Lean: for D >= B > 0 the executed ceil(D / B) lies between "
+               "D / B and 2 D / B, so it has the same exponent (B <= D: `sde.AT_LEAST_ONE_STEP`). Exponent reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""
-∀ (B D : ℝ), 0 < B → D / B * B = D
+(∀ (B D : ℝ), 0 < B → D / B * B = D) ∧
+∀ (B D : ℝ), 0 < B → B ≤ D → D / B ≤ (⌈D / B⌉ : ℝ) ∧ (⌈D / B⌉ : ℝ) ≤ 2 * (D / B)
 """,
     lean_scaling="""
 ∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ({c0_tokens} * d + {c0_batch} * b)
 """,
+    rests=(AT_LEAST_ONE_STEP,),
 )
 
 SDE_GRADIENT_NOISE = Claim(
@@ -57,6 +60,7 @@ SDE_GRADIENT_NOISE = Claim(
 
 SDE_MOMENT_CANDIDATE = Claim(
     name="sde_moment_candidate",
+    bounds=Bounds.EXACT,
     used_by="sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size))",
     statement=("Averaging independent, identically scaled centred noise over n observations divides its root "
                "second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "
@@ -64,11 +68,12 @@ SDE_MOMENT_CANDIDATE = Claim(
                "both the duration-averaged first moment and batch-averaged root second moment."),
     terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
-∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
+∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 """,
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
 """,
+    rests=(PER_SAMPLE_NOISE,),
 )
 
 SDE_TRANSFORM_RESPONSE = Claim(
@@ -251,6 +256,7 @@ def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
 
 SDE_STEP_DIFFUSION = Claim(
     name="sde_step_diffusion",
+    bounds=Bounds.EXACT,
     used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
              "lifetime)"),
     statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
@@ -269,6 +275,7 @@ SDE_STEP_DIFFUSION = Claim(
     lean_scaling="""
 ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
 """,
+    rests=(STEP_DIFFUSION_RESPONSE,),
 )
 
 SDE_BETA_CLOCK = Claim(

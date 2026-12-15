@@ -26,8 +26,8 @@ from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
-                           Coherence, Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
+                           VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -43,12 +43,6 @@ from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, De
                    passes, product_sum, rescaled, conditional_mean, weights_logits)
 from .base import ForwardSum, coherent_sum
 
-ORTHOGONAL_TERMS = Stated(
-    "orthogonal mixed terms",
-    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
-    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
-    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be")
 
 STREAM_MOMENTS = Stated(
     "stream second moments",

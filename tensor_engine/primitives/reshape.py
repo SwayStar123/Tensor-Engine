@@ -10,7 +10,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, measurable, rulelang
-from ..assumptions import INJECTIVE_SELECTION, SCALED_REGROUP_DIVISIBLE
+from ..assumptions import INJECTIVE_SELECTION, REPRESENTATIVE_SELECTION, SCALED_REGROUP_DIVISIBLE
 from ..capture import Law
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -18,13 +18,14 @@ from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
-from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
+from ..rulelang import DX, G, X, Fail, Flag, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
+SELECTION = Flag("selects_entries")   # a selection of entries (`Reshape.slice`), not a bijection
 
 
 def _single(axis) -> bool:
@@ -431,6 +432,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
+        if order is not None and sorted(order) != list(range(len(order))):
+            raise ValueError(f"reshape of {x.name}: order {order} is not a permutation")
         attrs = {} if order is None else {"order": tuple(order)}
         output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
         if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
@@ -446,20 +449,25 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
-    # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    # an injective selection (a slice, a permutation, a regrouping): the backward scatters the output gradient
+    # ----- theory: a bijection of the entries (`reshape`), or a selection (`slice`) ------------------------------------
+    # the backward scatters the output gradient (adds it, at a repeated index)
     rule_set = rulelang.RuleSet(
-        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
+        "reshape",
+        forward=If(SELECTION, claim("SELECT_FORWARD", x=X), claim("RESHAPE_FORWARD", x=X)),
+        delta=If(SELECTION, present("SELECT_FORWARD", x=DX), present("RESHAPE_FORWARD", x=DX)),
         backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
-                     claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                     If(SELECTION,
+                        claim("SELECT_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE)),
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
 
     def own_stated(self, op, assumptions=None):
-        """Its scatter's injectivity, where the table names no position twice (decided: `certificates`); a repeating
-        table's backward is read under `repeated selection` (`claims.positivity.SCATTER_KEY`)."""
-        return super().own_stated(op, assumptions) + ((INJECTIVE_SELECTION,) * (not repeats_positions(op)))
+        """A slice's representative-scale reading; the scatter's injectivity where the index map takes no entry twice
+        (decided: `certificates`), else read under `repeated selection` (`claims.positivity.SCATTER_KEY`)."""
+        slice_ = (REPRESENTATIVE_SELECTION,) if op.attrs.get("slice") else ()
+        return super().own_stated(op, assumptions) + slice_ + ((INJECTIVE_SELECTION,) * (not repeats_entries(op)))
 
     def certificates(self, op):
         return {INJECTIVE_SELECTION: measurable.selects_once}
@@ -773,7 +781,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 return g                    # a row-major regroup: the profile's order is the output's
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
-            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
+            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.SELECT_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
@@ -944,10 +952,17 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot
 
 
-def repeats_positions(op) -> bool:
-    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
-    indices (which may coincide; the extent is not read)."""
-    index = op.attrs.get("position_index")
+def repeats_entries(op) -> bool:
+    """Whether a selection may take an input entry twice: yes for a position table repeating one or of mixed signs
+    (which may coincide; the extent is not read), and for a slice changing its dims with no recorded map (e.g. a fold of
+    positions into features: how they fold is not read); no for a range, an integer, a mask, an unbind or a slice
+    keeping its input's dims (the identity)."""
+    attrs = op.attrs
+    if not attrs.get("slice"):
+        return False
+    if "position_index" not in attrs:
+        return not ({"select", "physical_index"} & set(attrs) or op.output.dims == op.inputs[0].dims)
+    index = attrs["position_index"]
     index = index[1] if isinstance(index, tuple) else index
     if index is None or isinstance(index, (Integral, slice)):
         return False

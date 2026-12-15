@@ -7,10 +7,10 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import (BATCH_COUPLED_STATISTICS, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, Choice, Decided, Decision,
-                          FILTERED_RMS, GradientScale, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL,
-                          MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY,
-                          ROW_STEP_HITS, Stated)
+from .assumptions import (AT_LEAST_ONE_STEP, BATCH_COUPLED_STATISTICS, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, Choice,
+                          Decided, Decision, FILTERED_RMS, GradientScale, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL,
+                          MOVING_BETA_STEP_BOUND, PER_SAMPLE_NOISE, REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY,
+                          ROW_STEP_HITS, STEP_DIFFUSION_RESPONSE, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
 from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
@@ -344,15 +344,6 @@ HYBRID_LIMIT = Stated(
     "B/D clock, e > 0, and the joint limit is d theta = -c Q (F dt + Sigma^1/2 dW) - l theta dt, dV = c2 (diag Sigma - "
     "V) dt, Q = 1 / (sqrt(V / g2) + e), g2 = 1 - exp(-c2 t): the fixed filter's DC gain 1 adds no correction drift "
     "(on paper, not yet formalised). A nonlinear readout of the fixed filter is a fast-state readout instead.",
-)
-STEP_DIFFUSION_RESPONSE = Stated(
-    "linear step-diffusion response",
-    "One step's batch noise moves the parameter over the rest of the run by lr times the update's response in law "
-    "(not its pathwise derivative) times its filter's lifetime weight, truncated at the run's end (claim "
-    "sde_step_diffusion); an update linear in its first moment (slow, hybrid) reads the batch noise times the second "
-    "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
-    "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
-    "(findings 2026-11-10).",
 )
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
@@ -1028,7 +1019,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return Undetermined(text.reason(tag, reply))
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
-    assumptions, decided = [], []
+    assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:

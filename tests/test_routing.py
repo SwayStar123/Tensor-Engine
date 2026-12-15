@@ -2280,7 +2280,7 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
     """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floorless bound, which holds
     only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
-    it, and no other graph does."""
+    it, and a graph states only its own act ops' regimes."""
     def regime(fn):
         return _lipschitz_claim(fn).regime
 
@@ -2288,7 +2288,9 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
     needed = {regime(op.attrs["fn"]) for op in d.graph.ops if op.kind == "act"} - {None}
     assert needed and needed <= set(d.stated)
     dense, _ = _moe_derived("sigmoid", ADAM)
-    assert not {regime(fn) for fn in ACTIVATIONS} & set(dense.stated)
+    own = {regime(op.attrs["fn"]) for op in dense.graph.ops if op.kind == "act"} - {None}
+    assert {regime(fn) for fn in ACTIVATIONS} & set(dense.stated) == own
+    assert regime("sqrt_softplus") not in own
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------

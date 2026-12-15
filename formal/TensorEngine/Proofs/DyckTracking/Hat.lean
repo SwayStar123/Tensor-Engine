@@ -69,7 +69,7 @@ def rowOf : (k : ℕ) → (Fin k → ℝ) → Fin k → ℝ
 
 variable {U n}
 
-private lemma lawAt_eq_limLaw (k : ℕ) :
+lemma lawAt_eq_limLaw (k : ℕ) :
     lawAt U n k = limLaw U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (moving U n).γ k :=
   pop_law_of_frozen U.skeleton (moving U n) (frz U n) fun _ _ => rfl
 
@@ -158,14 +158,14 @@ private lemma gamma_cls {a b : ℕ} (hab : cls U.skeleton.mat U.skeleton.tr a = 
   simp only [Usage.edgeRatio, inputClass_eq, outputClass_eq, hm, ht]
 
 /-- Rows of the stage-k Cholesky factor are rows of the stage-j one. -/
-private lemma cholAt_eq_stage (hk : k ≤ K) {j : ℕ} (hj : j < K) (hjk : j ≤ k) (s : ℕ) :
+lemma cholAt_eq_stage (hk : k ≤ K) {j : ℕ} (hj : j < K) (hjk : j ≤ k) (s : ℕ) :
     cholAt U n k j s = cholRec (cls U.skeleton.mat U.skeleton.tr)
       (popGram (moving U n).σ (frz U n) (lawAt U n j)) j s := by
   unfold cholAt cholStar
   rw [← lawAt_eq_limLaw]
   exact cholRec_congr _ j (fun c d hc hd => (scaled_population_gram_stage h.borel hjk hk hj hc hd).symm) s
 
-private lemma cholAt_diag_sq (hk : k ≤ K) {j : ℕ} (hj : j < k) : cholAt U n k j j ^ 2 = pivot U n j := by
+lemma cholAt_diag_sq (hk : k ≤ K) {j : ℕ} (hj : j < k) : cholAt U n k j j ^ 2 = pivot U n j := by
   have hjK : j < K := hj.trans_le hk
   rw [cholAt_eq_stage h hk hjK hj.le j]
   exact (qStar_eq_cholRec_sq (population_inp_memLp h.borel (h.growth n) hjK)).symm
@@ -443,7 +443,7 @@ private lemma row_step (hmK : m ≤ K) {k : ℕ} (hkm : k < m) (hp : ∀ j < k, 
   rw [hb ξ, sum_oppIdx b b' h1 h0 (fun t => xAt U n m t ξ)]
   exact congrArg _ (sum_congr rfl fun t _ => by rw [hyl t])
 
-private lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin k → ℝ) :
+lemma row_eq {k : ℕ} (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j) (ξ : Fin k → ℝ) :
     rowAt U n k ξ = rowOf U n k (hatMat U n k *ᵥ ξ) := by
   induction k with
   | zero => exact funext fun i => i.elim0
