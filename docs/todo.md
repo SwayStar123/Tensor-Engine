@@ -230,15 +230,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
-      core coverage fixes certify the bound on mlp2_relu. 3c, the core checking each marked call's term is the chain
-      sum (log_n F at a feasible point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Slices A
-      (`Source`, `bwdLift` after the solve, report-time `relabel`) and B landed: `bwdRoute` picks the `ub` on the Lean
-      gain form (`gainForm`), `ub_lift` gives the lift at every feasible point, `Solved.liftMask` needs the bound
-      certified with its pins among the read's, and gates (a)–(e) are proved (`Proofs/Core/NetsorLift.lean`,
-      `EndToEnd.premises_bridge`). `bwdLift` keeps the bound with no op marked. Next: the row tie (each marked edge's
-      backward rule term equals its chain's `gainK` change, so the lift implies the `linear_backward_random` reading
-      it replaces), then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`) with tests, plants and
-      goldens.
+      core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
+      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Gates before the switch (slice C):
+      - Point-to-network tie: the engine's network at feasible y is p with κ·`gaugeGain` y and τ = 1, multiplier-only
+        ops and moving bias/input constants included (a dropped `gaugeForm_gauge` tied its x* half to `gauge`).
+      - Row tie: at y − x*, the rule term of each marked tensor's whole backward row (fan-out summed) is log_n
+        `facK (gainK)`.
+      - Credit kind: a lifted read keeps `linear_backward_random` with its condition dropped; decide its kind, or drop
+        the claim where all its readings are lifted.
+      - `limit backward` prints the route's mask, not the mask each read applies.
+      - Witness: the engine emits a `ub` on `gainForm` for a release replica, models with multipliers included
+        (`_upper_bounds` against `gaugeForm`); else the route is always none.
+      - `ub_lift`'s domain is the masked rows with the disjunctions; check it is what `end_to_end`'s `realises` lands in.
+      Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
       Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
       docstring match its `any` assertion.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then

@@ -85,9 +85,7 @@ def Pass.name : Pass → String
   | .backward => "backward"
   | .change => "change"
 
-/-- A premise a read rests on, the op and pass of the gradient edge (`.backward`) or parameter use (`.change`) on an
-    update's attained path that read it (`Attained.gradNode`; `none`: read elsewhere), and there the claim whose
-    reading rests on it (`claimRests`; `none`: an attainment witness's). -/
+/-- A premise, the update-path edge or use that read it (`Attained.gradNode`) and the claim resting on it (`claimRests`). -/
 structure Source where
   premise : String
   site : Option (Nat × Pass) := none
@@ -422,12 +420,9 @@ def limitPremise : String := "Gaussian init draws"
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
 
-/-- The claim whose reading of a backward edge rests on `bwdPremise`. -/
-def bwdClaim : String := "linear_backward_random"
-
-/-- `s` is `bwdClaim`'s reading at the backward edge of an op `marked` marks. -/
+/-- `s` is a claim's `bwdPremise` (not a witness's) read at the backward edge of an op `marked` marks. -/
 def Source.lifted (marked : List Bool) (s : Source) : Bool :=
-  s.claim == some bwdClaim &&
+  s.premise == bwdPremise && s.claim.isSome &&
     match s.site with
     | some (op, .backward) => marked.getD op false
     | _ => false

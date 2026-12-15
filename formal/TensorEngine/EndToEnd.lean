@@ -27,20 +27,16 @@ def Accepted (c : Cert) : Prop :=
 /-- The same bound graph at exponent point `y`. -/
 def atPoint (c : Cert) (y : List ℚ) : Cert := { c with lp := { c.lp with point := y } }
 
-/-- The premises the certified coefficients' reads rest on, the solve's and each row's, before `Chain.report` relabels
-    them. -/
-def readPremises (c : Cert) : List String :=
-  (List.range c.lp.steps.length).flatMap fun k =>
-    (readsOf c (replays c) (solvePremises c (replays c)) k).2.1.map (·.premise)
+/-- The premises solve `s`'s steps' reads rest on, the solve's and each row's, before `Chain.report` relabels them. -/
+def readPremises (s : Solved) : List String :=
+  let rs := replays s.cert
+  (List.range s.cert.lp.steps.length).flatMap fun k => (readsOf s.cert rs (s.solve rs) k).2.1.map (·.premise)
 
-/-- The premises the certified coefficients rest on as `Chain.report` prints them (once one is certified): each step's
-    reads relabelled by the backward route `l` (`Solved.relabelled`). -/
-def premises (c : Cert) (l : Lift) : List String :=
-  let s := settle [] c l
-  let rs := replays c
-  let solve := solvePremises c rs
-  (List.range c.lp.steps.length).flatMap fun k =>
-    (s.relabelled (s.gain rs solve) (pinReads c s.splits k) (readsOf c rs solve k)).2.1
+/-- The premises solve `s`'s steps rest on as `Chain.report` prints them (`Solved.stepRead`). -/
+def premises (s : Solved) : List String :=
+  let rs := replays s.cert
+  let solve := s.solve rs
+  (List.range s.cert.lp.steps.length).flatMap fun k => (s.stepRead rs solve (s.gain rs solve) k).2.1
 
 /-- A stated premise's meaning on the compiled network (trusted). `Gaussian init draws` (`assumptions.py`): the draws
     are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise is `True`: in scope it is
@@ -50,17 +46,15 @@ def Premise.holds (s : String) (p : Prog) (μ : Model) : Prop :=
   s = "Gaussian init draws" → ∀ q < p.params.length, μ.κ q ≠ 0
 
 /-- **The relabelling bridge (gate e)**: every reported premise holding gives every premise the reads rest on. The
-    relabelling drops only `bwdPremise` (`relabelled_spec`), a premise without meaning on the compiled run beyond the
-    obligation the lift discharges where it is dropped (`report_relabel_sound`). -/
-theorem premises_bridge {c : Cert} {l : Lift} {p : Prog} {μ : Model} (h : ∀ s ∈ premises c l, Premise.holds s p μ) :
-    ∀ s ∈ readPremises c, Premise.holds s p μ := by
-  intro s hs
-  obtain ⟨k, hk, hs⟩ := List.mem_flatMap.mp hs
-  by_cases hb : s = bwdPremise
+    relabelling drops only `bwdPremise` (`relabelled_spec`), which has no content in `Premise.holds`. -/
+theorem premises_bridge {s : Solved} {p : Prog} {μ : Model} (h : ∀ x ∈ premises s, Premise.holds x p μ) :
+    ∀ x ∈ readPremises s, Premise.holds x p μ := by
+  intro x hx
+  obtain ⟨k, hk, hx⟩ := List.mem_flatMap.mp hx
+  by_cases hb : x = bwdPremise
   · intro hg
     exact absurd (hb.symm.trans hg) (by decide)
-  · let t := settle [] c l
-    exact h s (List.mem_flatMap.mpr ⟨k, hk, ((relabelled_spec t _ _ _).1 s).2 (Or.inl ⟨hs, Or.inl hb⟩)⟩)
+  · exact h x (List.mem_flatMap.mpr ⟨k, hk, ((relabelled_spec s _ _ _).1 x).2 (Or.inl ⟨hx, Or.inl hb⟩)⟩)
 
 /-- The stored SGD learning-rate exponent the rule table emits for parameter `q` (`calculus.Optimizer.lr`, Python).
     Opaque until it is a verified-core function the engine calls: clause (4) is its open bridge. -/
@@ -188,7 +182,7 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       -- (4) the emitted learning rates
       (∀ g ∈ c.ops, ∀ q, g.param = some q → emittedLr c q = lrStar c g q) ∧
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
-      (∀ s ∈ premises c (prepare c₀).2, Premise.holds s p μ) →
+      (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
       -- the trained tape's open premises (`train_converge`): no relu kink hit, positive pivots
       p.TrainNoKink μ 2 → ((p.train μ.dOut 2).denote μ).pivots I ((p.train μ.dOut 2).denote μ).K →

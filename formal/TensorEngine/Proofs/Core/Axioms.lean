@@ -290,7 +290,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.gainK_atoms
 #print axioms Prog.logit_atoms
 #print axioms gainForm_eval
-#print axioms gaugeForm_gauge
+#print axioms prepare_sound
 #print axioms sameForm_eval
 #print axioms ub_lift
 #print axioms bwdRoute_spec

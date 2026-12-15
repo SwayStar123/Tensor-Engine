@@ -163,13 +163,15 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 
-/-- Why no backward edge is relabelled: the lift (`bwdLimitOps_lift_bounded`, across the LP's feasible set by
-    `ub_lift`) also needs each marked call's row tied to its chain's gain. -/
+/-- Why no backward edge is relabelled: `ub_lift` gives the lift of the compiled program rescaled by `gaugeGain` at each
+    feasible point, but two links are unproved: that rescaled program is the engine's network there, and the rule term
+    of each marked tensor's whole backward row is its chain's gain. -/
 def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (the marked calls' row tie is not certified)"
+  "the backward row's lift across the LP's feasible set is unproved (the network at a feasible point is not tied to " ++
+    "the rescaled program, nor a marked tensor's backward row term to its chain's gain)"
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
-    hold. `bwdRoute`'s bound, with no op marked until the row tie is certified (`bwdRefusal`). -/
+    hold. `bwdRoute`'s bound, with no op marked until those links are proved (`bwdRefusal`). -/
 def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
   { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD bwdRefusal }
 

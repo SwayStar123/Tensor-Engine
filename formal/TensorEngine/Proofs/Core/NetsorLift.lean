@@ -2,10 +2,10 @@
    `Core/Chain.lean`'s `Solved.relabelled`). The logits' gain is the product of its base constants' factors
    (`Prog.logit_atoms`), so a point `y` of the LP moves it by `n` to the change of the gain form (`gainForm`); a certified
    `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
-   `bwdPremise` only at reads whose every source is a marked op's `linear_backward_random` reading, the route's bound
-   certified with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). Open (`bwdRefusal`): each marked
-   call's row tied to its chain's gain. -/
+   `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
+   certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
+   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). Open (`bwdRefusal`): the
+   rescaled program as the network at a feasible point, and each marked tensor's backward row tied to its chain's gain. -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 
@@ -61,13 +61,6 @@ theorem prod_rpow {b : ℝ} (hb : 0 < b) (d : ℕ → ℝ) :
 /-- Base constant `q`'s gauge form (`gaugeForm` of its parameter; empty where it has none). -/
 def gaugeOf (c : Cert) (p : Prog) (q : ℕ) : Form := ((p.params[q]?).bind (gaugeForm c)).getD []
 
-theorem sum_map_sub' {α : Type} (a b : α → ℝ) :
-    ∀ l : List α, (l.map fun q => a q - b q).sum = (l.map a).sum - (l.map b).sum
-  | [] => by simp
-  | q :: l => by
-    simp only [List.map_cons, List.sum_cons, sum_map_sub' a b l]
-    ring
-
 theorem evalR_flatMap {α : Type} (g : α → Form) (y : ℕ → ℝ) :
     ∀ l : List α, evalR (l.flatMap g) y = (l.map fun a => evalR (g a) y).sum
   | [] => rfl
@@ -90,72 +83,31 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
   rw [List.isEmpty_iff.mp h, evalR_nil, evalR_append, evalR_neg] at hc
   linarith
 
-/-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
-def fixedFactor (c : Cert) (g : GOp) : ℚ :=
-  match g.factor with
-  | some (some e) => (along c e).getD 0
-  | _ => 0
-
-/-- `gaugeForm` is the gauge `compile` reads (`gauge`) at `x*` less its fixed factor's constant, so at a point `y` the
-    gauge is the form at `y` plus that constant, and `gaugeGain`'s exponent is its change from `x*` to `y`. -/
-theorem gaugeForm_gauge {c : Cert} {q : String} {g : GOp} {f : Form} {a : ℚ}
-    (hg : c.ops.find? (·.param == some q) = some g) (hf : gaugeForm c q = some f) (ha : gauge c g q = .ok a) :
-    (a : ℝ) = evalR f (solved c) + fixedFactor c g := by
-  simp only [gaugeForm, hg, Option.bind_eq_bind, Option.bind_some] at hf
-  simp only [gauge] at ha
-  cases hs : varOf c "sigma" q with
-  | none => simp [hs] at hf
-  | some s =>
-    simp only [hs, Option.bind_some] at hf ha
-    unfold factor at ha
-    unfold fixedFactor
-    rcases hfac : g.factor with _ | _ | e
-    · simp only [hfac] at hf ha
-      cases hf
-      cases ha
-      simp [evalR, solved]
-    · simp only [hfac] at hf ha
-      cases hal : varOf c "alpha" g.out with
-      | none => simp [hal] at hf
-      | some al =>
-        simp only [hal, Option.map_some, Option.some.injEq] at hf ha
-        subst hf
-        cases ha
-        simp [evalR, solved]
-    · simp only [hfac] at hf ha
-      cases hf
-      cases hal : along c e with
-      | none => simp [hal, Option.elim, throw, throwThe, MonadExceptOf.throw] at ha
-      | some v =>
-        simp only [hal, Option.elim] at ha
-        cases ha
-        simp [evalR, solved, hal]
-
 /-! ### The lift across the feasible set -/
 
-/-- How base constant `q` moves from `x*` to the LP point `y` at width `n` (from 1 on): by `n` to the change of its gauge
-    (`gaugeOf`, `gaugeForm_gauge`), the weight `κ n^gauge` its compiled op reads (`Prog.weight`) at `y` over that at
-    `x*`. -/
+/-- A modelling choice: base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its
+    gauge form (`gaugeOf`) from `x*`. At `x*` the forms are `compile`'s gauges; elsewhere `compile` refuses, and that
+    this rescaled program is the engine's network at `y` is unproved (`bwdRefusal`). -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 
-/-- **The backward lift at every feasible point (gate iii).** If the checker certifies a `ub` line (`ubVerdict`, strict)
-    whose form is the logits' gain form (`gainForm`, `sameForm`: `bwdRoute`'s choice), then at every point `y` of the
-    LP's feasible set (the recipe at any capped divisor scales, the bound's pins fixed) the move of the base constants
-    from `x*` to `y` (`gaugeGain`) keeps the logits' gain at most 1, so each op `limitOps` marks backward has its
-    backward row's lift (`bwdLimitOps_lift_bounded`) under every abc rescaling with that move. -/
-theorem ub_lift {c : Cert} (hc : compile c = .ok p) (hstrict : c.whatIf = []) {j : ℕ} {why : ℕ → Option Rejection}
+/-- **The backward lift across the feasible set.** If the checker passes a `ub` line (`ubVerdict`) whose form is the
+    logits' gain form (`gainForm`, `sameForm`: `bwdRoute`'s choice), then at every point `y` of the LP's feasible set
+    (its masked rows and the disjunctions its proofs split on, the bound's pins fixed; a point meeting the recipe is one,
+    `masked_holds`, `splits_disjOk`) the move `gaugeGain` keeps the logits' gain at most 1, so each op `limitOps` marks
+    backward has its backward row's lift (`bwdLimitOps_lift_bounded`) under every abc rescaling with that move. -/
+theorem ub_lift {c : Cert} (hc : compile c = .ok p) {j : ℕ} {why : ℕ → Option Rejection}
     (hub : ubVerdict c (splitsOf c (replays c)) (errors c) (unmet c) why j = none) {f form : Form} {proof : Proof}
     (hg : gainForm c p = some f) (hj : c.ubs[j]? = some (form, proof)) (hf : sameForm form f = true)
     {i : ℕ} (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {sc y : ℕ → ℝ} (hsc : CappedScales c sc) (hy : Holds c (replays c) sc y)
+    {y : ℕ → ℝ} (hy : Feasible (masked c.lp.rows (errors c)) y) (hd : DisjOk (splitsOf c (replays c)) y)
     (hpins : ∀ k ∈ c.ubPins (splitsOf c (replays c)) j, y k = solved c k)
     {κ' η' τ : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ (gaugeGain c p y)) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ (gaugeGain c p y) t := by
-  obtain ⟨-, -, form', hform', hb⟩ := certified_ub c j hub hstrict
+  obtain ⟨-, -, -, form', hform', hb⟩ := ubVerdict_none_bound c _ _ _ hub
   obtain rfl : form' = form := by simpa [hj] using hform'.symm
-  have hle := hb sc y hsc hy hpins
+  have hle := hb y hy hd hpins
   refine bwdLimitOps_lift_bounded hc hi μ hμ hκ hI hcl 1 fun n => ?_
   have hb1 : (1 : ℝ) ≤ ((max n 1 : ℕ) : ℝ) := by exact_mod_cast le_max_right n 1
   rw [Prog.logit_atoms]
@@ -163,8 +115,11 @@ theorem ub_lift {c : Cert} (hc : compile c = .ok p) (hstrict : c.whatIf = []) {j
     (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))).prod ≤ 1
   rw [prod_rpow (by linarith) _ p.logitAtoms]
   refine Real.rpow_le_one_of_one_le_of_nonpos hb1 ?_
-  rw [sum_map_sub', ← gainForm_eval hg, ← gainForm_eval hg, ← sameForm_eval hf, ← sameForm_eval hf]
-  linarith
+  have hsub := Multiset.sum_map_sub (m := (p.logitAtoms : Multiset ℕ)) (f := fun q => evalR (gaugeOf c p q) y)
+    (g := fun q => evalR (gaugeOf c p q) (solved c))
+  simp only [Multiset.map_coe, Multiset.sum_coe] at hsub
+  rw [hsub, ← gainForm_eval hg, ← gainForm_eval hg, ← sameForm_eval hf, ← sameForm_eval hf]
+  exact sub_nonpos.mpr hle
 
 /-! ### The route -/
 
@@ -210,6 +165,10 @@ theorem bwdLift_sound (c : Cert) : (bwdLift c (compile c)).Sound c := by
     obtain ⟨f, form, proof, hf, hj, hs, -⟩ := bwdRoute_spec hr
     exact ⟨p, f, form, proof, rfl, hf, hj, hs, fun op hop => by simp at hop⟩
 
+/-- The chain's routes are sound on the certificates they sit beside (`prepare`): its forward mask and attained updates
+    change neither `compile`, `gainForm`, the `ub` lines nor `limitOps`. -/
+theorem prepare_sound (c : Cert) : (Cert.prepare c).2.Sound (Cert.prepare c).1 := bwdLift_sound c
+
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Cert
@@ -218,20 +177,22 @@ open TensorEngine.Programs TensorEngine.Rate TensorEngine.Solver TensorEngine.Co
 
 /-! ### The relabelled report -/
 
-/-- A lifted source is `linear_backward_random`'s reading at the backward edge of an op the mask marks. -/
+/-- A lifted source is a claim's `bwdPremise` at the backward edge of an op the mask marks. -/
 theorem lifted_site {marked : List Bool} {src : Source} (h : src.lifted marked = true) :
-    src.claim = some bwdClaim ∧ ∃ op, src.site = some (op, .backward) ∧ marked.getD op false = true := by
+    src.premise = bwdPremise ∧ src.claim.isSome ∧ ∃ op, src.site = some (op, .backward) ∧
+      marked.getD op false = true := by
   unfold Source.lifted at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨hc, hs⟩ := h
-  refine ⟨hc, ?_⟩
+  obtain ⟨⟨hp, hc⟩, hs⟩ := h
+  refine ⟨hp, hc, ?_⟩
   split at hs
   · exact ⟨_, ‹_›, hs⟩
   · cases hs
 
-/-- An op `Solved.liftMask` marks is the route's, its bound certified in the solve with its pins among `pins`. -/
+/-- An op `Solved.liftMask` marks is the route's, in the strict check, its bound certified in the solve with its pins
+    among `pins`. -/
 theorem liftMask_spec {s : Solved} {pins : List ℕ} {op : ℕ} (h : (s.liftMask pins).getD op false = true) :
-    ∃ j mask, s.lift.route = some (j, mask) ∧ s.ubs[j]? = some none ∧
+    ∃ j mask, s.lift.route = some (j, mask) ∧ s.cert.whatIf = [] ∧ s.ubs[j]? = some none ∧
       (∀ k ∈ s.cert.ubPins s.splits j, k ∈ pins) ∧ mask.getD op false = true := by
   unfold Solved.liftMask at h
   cases hr : s.lift.route with
@@ -239,11 +200,12 @@ theorem liftMask_spec {s : Solved} {pins : List ℕ} {op : ℕ} (h : (s.liftMask
   | some route =>
     obtain ⟨j, mask⟩ := route
     simp only [hr] at h
-    by_cases hc : ((s.ubs[j]?).any (·.isNone) && (s.cert.ubPins s.splits j).all pins.contains) = true
+    by_cases hc : (s.cert.whatIf.isEmpty && (s.ubs[j]?).any (·.isNone) &&
+        (s.cert.ubPins s.splits j).all pins.contains) = true
     · simp only [hc, ↓reduceIte] at h
-      simp only [Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at hc
-      obtain ⟨hu, hp⟩ := hc
-      refine ⟨j, mask, rfl, ?_, hp, h⟩
+      simp only [Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true, List.contains_iff_mem] at hc
+      obtain ⟨⟨hw, hu⟩, hp⟩ := hc
+      refine ⟨j, mask, rfl, hw, ?_, hp, h⟩
       cases hj : s.ubs[j]? with
       | none => simp [hj] at hu
       | some v => cases v <;> simp_all
@@ -259,29 +221,29 @@ theorem settle_ub {prior : List Solved} {c : Cert} {l : Lift} {j : ℕ} (h : (se
   · rw [List.getElem?_eq_none (by simpa using hj)] at h
     cases h
 
-/-- **A dropped `bwdPremise` is lifted (gate b).** If a read of a solve settled with a sound route (`bwdLift_sound`)
-    `lifts` at the mask `Solved.liftMask` gives it (so `relabel` drops `bwdPremise`), then every source of `bwdPremise`
-    is `linear_backward_random`'s reading at the backward edge of an op whose lift (`BwdLift`) holds at every point of
-    the LP's feasible set agreeing with the read's pins (`ub_lift`: the route's bound is certified in the solve, its pins
-    among the read's). -/
-theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l.Sound c) (hstrict : c.whatIf = [])
+/-- **A dropped `bwdPremise` is lifted (gate b).** If a read of a solve settled with a sound route (the chain's pairs:
+    `prepare_sound`) `lifts` at the mask `Solved.liftMask` gives it (so `relabel` drops `bwdPremise`), then every source
+    of `bwdPremise` is a claim's reading at the backward edge of an op whose lift (`BwdLift`) holds at every point of the
+    LP's feasible set agreeing with the read's pins (`ub_lift`: the route's bound is certified in the strict solve, its
+    pins among the read's). -/
+theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l.Sound c)
     {pins : List ℕ} {ps : List Source} (h : Source.lifts ((settle prior c l).liftMask pins) ps = true) :
-    ∃ p, compile c = .ok p ∧ ∀ src ∈ ps, src.premise = bwdPremise → src.claim = some bwdClaim ∧
+    ∃ p, compile c = .ok p ∧ ∀ src ∈ ps, src.premise = bwdPremise → src.claim.isSome ∧
       ∃ op, src.site = some (op, .backward) ∧
       ∀ μ : Model, μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0) → ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ},
-        RateIdeal I s → ∀ sc y : ℕ → ℝ, CappedScales c sc → Holds c (replays c) sc y →
+        RateIdeal I s → ∀ y : ℕ → ℝ, Feasible (masked c.lp.rows (errors c)) y → DisjOk (splitsOf c (replays c)) y →
         (∀ k ∈ pins, y k = solved c k) → ∀ {κ' η' τ : ℕ → ℕ → ℝ}, BwdClass μ κ' η' τ (gaugeGain c p y) →
           ∃ g t, c.ops[op]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ (gaugeGain c p y) t := by
   obtain ⟨⟨s0, hs0, hp0⟩, hall⟩ := (lifts_iff _ _).1 h
-  obtain ⟨-, _, -, hm0⟩ := lifted_site (hall s0 hs0 hp0)
-  obtain ⟨j, mask, hr, hu, hpins, -⟩ := liftMask_spec (s := settle prior c l) hm0
+  obtain ⟨-, -, _, -, hm0⟩ := lifted_site (hall s0 hs0 hp0)
+  obtain ⟨j, mask, hr, -, hu, hpins, -⟩ := liftMask_spec (s := settle prior c l) hm0
   obtain ⟨p, f, form, proof, hc, hf, hj, hs, hmask⟩ := hl j mask hr
   refine ⟨p, hc, fun src hsrc hp => ?_⟩
-  obtain ⟨hcl, op, hso, hm⟩ := lifted_site (hall src hsrc hp)
-  obtain ⟨j', mask', hr', -, -, hm'⟩ := liftMask_spec (s := settle prior c l) hm
+  obtain ⟨-, hcl, op, hso, hm⟩ := lifted_site (hall src hsrc hp)
+  obtain ⟨j', mask', hr', -, -, -, hm'⟩ := liftMask_spec (s := settle prior c l) hm
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hr.symm.trans hr'))
-  exact ⟨hcl, op, hso, fun μ hμ hκ I s hI sc y hsc hy hpy κ' η' τ hB =>
-    ub_lift hc hstrict (settle_ub hu) hf hj hs (hmask op hm') μ hμ hκ hI hsc hy (fun k hk => hpy k (hpins k hk)) hB⟩
+  exact ⟨hcl, op, hso, fun μ hμ hκ I s hI y hy hd hpy κ' η' τ hB =>
+    ub_lift hc (settle_ub hu) hf hj hs (hmask op hm') μ hμ hκ hI hy hd (fun k hk => hpy k (hpins k hk)) hB⟩
 
 /-- **What a report prints (gate a).** A read's reported premises (`Solved.relabelled`) are its own but `bwdPremise`;
     `bwdPremise` unless the read `lifts`; `limitPremise` and the route's bound's premises where it does. Its claims are
@@ -315,16 +277,18 @@ theorem named_relabelled {prior : List Solved} {c : Cert} {l : Lift} {name : Str
     · exact Or.inr ⟨hn, rfl⟩
   · exact Or.inl (Or.inl ⟨hm, Or.inl hn⟩)
 
-/-- Only `linear_backward_random`'s credit carries `bwdPremise` as a condition (`Generated/Credit.lean`). -/
-theorem credit_bwdPremise : ∀ cr ∈ Generated.credits, bwdPremise ∈ cr.conditions → cr.claim = bwdClaim := by
+/-- A credit row conditional on `bwdPremise` is of a claim the table rests on it (`Generated/Credit.lean`,
+    `Generated/Rests.lean`). -/
+theorem credit_bwdPremise : ∀ cr ∈ Generated.credits, bwdPremise ∈ cr.conditions →
+    (cr.claim, bwdPremise) ∈ Generated.rests := by
   decide +kernel
 
 /-- **Credit conditions survive the relabelling (gate c).** Each condition of a credit row that a read rests on is
-    reported, but `bwdPremise`, `linear_backward_random`'s only, at a read that lifts (`report_relabel_sound`). -/
+    reported, but `bwdPremise`, of a claim the table rests on it, at a read that lifts (`report_relabel_sound`). -/
 theorem relabel_credit (s : Solved) (gain : Read) (pins : List ℕ) (r : Read) {cr : Generated.Credit}
     (hcr : cr ∈ Generated.credits) {cond : String} (hc : cond ∈ cr.conditions) (hr : cond ∈ r.2.1.map (·.premise)) :
-    cond ∈ (s.relabelled gain pins r).2.1 ∨
-      cond = bwdPremise ∧ cr.claim = bwdClaim ∧ Source.lifts (s.liftMask pins) r.2.1 = true := by
+    cond ∈ (s.relabelled gain pins r).2.1 ∨ cond = bwdPremise ∧ (cr.claim, bwdPremise) ∈ Generated.rests ∧
+      Source.lifts (s.liftMask pins) r.2.1 = true := by
   rw [(relabelled_spec s gain pins r).1]
   by_cases hn : cond = bwdPremise
   · cases hl : Source.lifts (s.liftMask pins) r.2.1
