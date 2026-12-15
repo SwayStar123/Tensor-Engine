@@ -80,8 +80,8 @@ variable (U n) in
 abbrev hatMoment (k p : ℕ) : ℝ := ∫ x, (1 + ‖x‖ + ‖rowOf U n k x‖) ^ p ∂hatLaw U n k
 
 variable (U N ρ) in
-/-- Polynomial control, in a family of profiles, of the coefficients of the hat recursion on the prefix `k`, with no
-zero pivot. The moments of the hats and of the row are assumed (to be discharged with Cor 2*). -/
+/-- Polynomial control, in a family of profiles, of the coefficients and moments of the hat recursion on the prefix
+`k`, with no zero pivot (`reuse_population` derives it). -/
 structure HatCtl (k : ℕ) : Prop where
   positive : ∀ i, ∀ j < k, 0 < pivot U (N i) j
   scale : ∀ j < k, Ctl ρ fun i => pivot U (N i) j
