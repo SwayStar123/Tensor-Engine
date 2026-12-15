@@ -497,10 +497,11 @@ class Route(Primitive):
     def own_stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = _weights_split(op, assumptions)
-        flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
+        flips = _flips(op, assumptions)         # whether `FLIP` is read: `SELECTION_BIAS`, `decided` key on it
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+                # keys on `_flips` (the re-selection), not the `FLIP` read: covers bias flips the graph does not model
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())

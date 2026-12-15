@@ -149,7 +149,7 @@ class DefaultCase(NamedTuple):
     carried_terms_dominated: bool
     has_exchange_certificates: bool
     stated: tuple
-    unlogged: list[str]         # the derived premises it states no row's read logged (`premise_audit.check_unlogged`)
+    unlogged: tuple[str, ...]       # the derived premises it states no row's read logged (`premise_audit.check_unlogged`)
 
 
 def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
@@ -167,7 +167,7 @@ def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
                     for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
     text = format_derivation_case(f"{name} / {optimizer} / default", d, rules)
     return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated,
-                       check_unlogged(d))
+                       tuple(check_unlogged(d)))
 
 
 def build_default_cases(name: str) -> bytes:

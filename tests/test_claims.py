@@ -544,7 +544,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
             else:
                 for _, op, derivation, _ in ops:
-                    assert claim.regime in of(op).stated(op, derivation.assumptions), \
+                    stated = (*of(op).stated(op, derivation.assumptions), *derivation.op_stated.get(op.output.name, ()))
+                    assert claim.regime in stated, \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
 
 

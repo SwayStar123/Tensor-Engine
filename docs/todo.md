@@ -220,7 +220,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint. Landed:
-    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants).
+    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants). Derived: route
+    margin (the `route_flips` claims' read of `ROUTE_FLIP`; `tests/premise_audit.py`). Still hand-written: every other
+    premise, among them `SELECTION_BIAS`, `Route.decided`'s `ROUTE_CROSSING` / `EXPERT_CONTRAST` (they key on `_flips`, not
+    on the read) and `Premise`s (`selected-mean centering`, `orthogonal saturated Newton-Schulz branch`).
   - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
     recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects

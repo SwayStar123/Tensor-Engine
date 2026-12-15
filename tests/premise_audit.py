@@ -34,50 +34,52 @@ def derived_names(sources: dict[str, str]) -> dict[str, dict[str, str]]:
 
 
 def _attached(node, parents: dict) -> bool:
-    """Whether a load of a derived premise at ``node`` attaches it: it is no definition or import, no claim's declaration
-    (`DECLARING`), no rule-language node's argument or other `Stated`'s structure, no comparison or `.name` read and no
-    discharge (a `certificates` map's key)."""
+    """Whether a load of a derived premise at ``node`` attaches it: it is no claim's declaration (`DECLARING`), no
+    rule-language node's argument or other `Stated`'s structure and no `.name` read."""
     parent = parents.get(node)
-    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+    if isinstance(parent, ast.Attribute) and parent.attr == "name":
         return False
-    if isinstance(parent, ast.Compare) or (isinstance(parent, ast.Attribute) and parent.attr == "name"):
-        return False
-    keyed = False
     while parent is not None:
-        keyed |= isinstance(parent, ast.Dict | ast.DictComp)
         if isinstance(parent, ast.keyword) and parent.arg in DECLARING:
             return False
         if isinstance(parent, ast.Call) and getattr(parent.func, "id", getattr(parent.func, "attr", None)) in CALLS:
             return False
-        if isinstance(parent, ast.FunctionDef):
-            return not (parent.name == "certificates" and keyed)
         parent = parents.get(parent)
     return True
 
 
+def _imported(scope, attrs: dict[str, str]) -> dict[str, str]:
+    """The derived premises ``scope`` imports under a local name (``from m import X as Y``): Y -> the premise's name."""
+    return {item.asname or item.name: attrs[item.name] for node in ast.walk(scope) if isinstance(node, ast.ImportFrom)
+            for item in node.names if item.name in attrs}
+
+
 def check_hand_sites(sources: dict[str, str], names: dict[str, dict[str, str]]) -> list[str]:
-    """Each site attaching a derived premise by hand (`_attached`), as "module:def: premise"."""
+    """Each site attaching a derived premise by hand (`_attached`), as "module:def: premise": a module-level name, an
+    attribute of any module, or a name a function imports locally."""
+    attrs = {key: premise for bound in names.values() for key, premise in bound.items()}
     found = []
     for module, text in sources.items():
-        bound = names.get(module, {})
         tree = ast.parse(text)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        local = {fn: _imported(fn, attrs) for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef)}
         for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and node.id in bound:
-                premise = bound[node.id]
-            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.attr in {
-                    key for found_names in names.values() for key in found_names}:
-                premise = next(found_names[node.attr] for found_names in names.values() if node.attr in found_names)
+            scope, at = [], node
+            while at in parents:
+                at = parents[at]
+                if isinstance(at, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                    scope.append(at)
+            if isinstance(node, ast.Name):
+                bound = {**names.get(module, {}), **{k: v for fn in reversed(scope) if fn in local
+                                                     for k, v in local[fn].items()}}
+                premise = bound.get(node.id)
+            elif isinstance(node, ast.Attribute):
+                premise = attrs.get(node.attr)
             else:
                 continue
-            if _attached(node, parents):
-                scope, at = [], node
-                while at in parents:
-                    at = parents[at]
-                    if isinstance(at, ast.FunctionDef | ast.ClassDef):
-                        scope.append(at.name)
-                found.append(f"{module.removeprefix('tensor_engine.')}:{'.'.join(reversed(scope)) or '<module>'}: "
-                             f"{premise}")
+            if premise is not None and isinstance(getattr(node, "ctx", None), ast.Load) and _attached(node, parents):
+                found.append(f"{module.removeprefix('tensor_engine.')}:{'.'.join(f.name for f in reversed(scope)) or '<module>'}"
+                             f": {premise}")
     return sorted(set(found))
 
 
