@@ -2,18 +2,20 @@
 
     python tools/affected.py [--seconds] [--pytest]
 
-Stdout is the selected test files, one per line, or the single line `tests` when every test file is selected. Import it
-as `from tools import affected`: `selected()` returns that list.
+Stdout is the selected test files, one per line, or the configured test paths (`testpaths`) when every test file is
+selected. Import it as `from tools import affected`: `selected()` returns that list.
 
 The comparison point is the recording (`tests/file_reads.json`, `--record-reads` in `tests/record_reads.py`): per test
 file, the keys of everything its process tree accessed, from the kernel's view (`strace`), each with the fingerprint of
 what that access revealed (`tests/fingerprint.py`: content, probe, listing, ancestor), taken from the disk. A test file
 is selected when it is collectable now (pytest's configuration: its locator, `testpaths`, `python_files`,
-`norecursedirs`; ignored files included) and the record has no run of it, does not cover it, or a key of its accesses
-has another fingerprint on the disk now.
+`norecursedirs`; ignored files and linked directories included) and the record has no run of it, does not cover it, or a
+key of its accesses has another fingerprint on the disk now, unless the key is a build product that is the recorded one
+(`tests/build_sidecar.py`).
 """
 import argparse
 import fnmatch
+import glob
 import json
 import os
 import sys
@@ -30,42 +32,65 @@ def listed(option):
     return option.split() if isinstance(option, str) else list(option)
 
 
-def suite(root):
-    """The test files pytest collects under ``root`` on the disk, as sorted paths relative to it."""
+def options(root):
+    """(the directory pytest's configuration is relative to, its options) for ``root``."""
     from _pytest.config.findpaths import determine_setup
     base, _, found, *_ = determine_setup(inifile=None, override_ini=None, args=[str(root)], rootdir_cmd_arg=None,
                                          invocation_dir=Path(root))
-    options = {name: getattr(value, "value", value) for name, value in found.items()}
-    patterns = listed(options.get("python_files", PYTHON_FILES))
-    skipped = listed(options.get("norecursedirs", NORECURSEDIRS))
+    return base, {name: getattr(value, "value", value) for name, value in found.items()}
+
+
+def testpaths(root):
+    """The paths pytest runs by default under ``root``."""
+    return listed(options(root)[1].get("testpaths", ["."]))
+
+
+def suite(root):
+    """The test files pytest collects under ``root`` on the disk, as sorted paths relative to it (a linked directory is
+    entered once on any way down)."""
+    base, found = options(root)
+    patterns = listed(found.get("python_files", PYTHON_FILES))
+    skipped = listed(found.get("norecursedirs", NORECURSEDIRS))
     files = set()
-    for top in listed(options.get("testpaths", ["."])):
-        for directory, names, entries in os.walk(base / top):
-            names[:] = [name for name in names if not any(fnmatch.fnmatch(name, pattern) for pattern in skipped)]
-            files |= {Path(directory, name).relative_to(root).as_posix() for name in entries
-                      if any(fnmatch.fnmatch(name, pattern) for pattern in patterns)}
+
+    def visit(directory, above):
+        real = os.path.realpath(directory)
+        if real in above:
+            return
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_dir():
+                    if not any(fnmatch.fnmatch(entry.name, pattern) for pattern in skipped):
+                        visit(entry.path, {*above, real})
+                elif any(fnmatch.fnmatch(entry.name, pattern) for pattern in patterns):
+                    files.add(Path(entry.path).relative_to(root).as_posix())
+    for top in testpaths(root):
+        for path in glob.glob(str(base / top)):
+            visit(path, set())
     return sorted(files)
 
 
 def selected(root=ROOT, record=None):
-    """The test files to run for the disk of ``root``, or ["tests"]; ``record`` names a record file to use in place of
-    the root's."""
-    from tests import fingerprint
+    """The test files to run for the disk of ``root``, or its test paths when that is every one; ``record`` names a
+    record file to use in place of the root's."""
+    from tests import build_sidecar, scope
     path = Path(record) if record else root / RECORD
     if not path.exists():
-        return ["tests"]
+        return testpaths(root)
     recorded = json.loads(path.read_text())
+    tracked = scope.Scope(str(root))
+    builds = build_sidecar.Builds(tracked, recorded)
     cache = {}
 
     def differs(key):
         if key not in cache:
-            cache[key] = fingerprint.fingerprint(key[0], f"{root}/{key[2:]}") != recorded["fingerprints"][key]
+            cache[key] = tracked.fingerprint(key) != recorded["fingerprints"][key] and not builds.same(key)
         return cache[key]
     runs, uncovered = recorded["runs"], recorded["uncovered"]
     files = suite(root)
     shared = any(map(differs, recorded["session"]))
     tests = {file for file in files if shared or file not in runs or file in uncovered or any(map(differs, runs[file]))}
-    return ["tests"] if set(files) <= tests else sorted(tests | {ALWAYS})
+    return testpaths(root) if set(files) <= tests else sorted(tests | {ALWAYS})
 
 
 def seconds(files):
@@ -82,7 +107,7 @@ def seconds(files):
         return projected_run(part, {**memory, "units": units}, WORKERS, REFERENCE_GIB - MARGIN_GIB)[0]
 
     chosen = set(files)
-    whole = files == ["tests"]
+    whole = files == testpaths(ROOT)
     return run(lambda unit: whole or file_of(unit) in chosen), run(lambda unit: True)
 
 

@@ -70,7 +70,8 @@ def commit_message(caller: Path, base: str, tip: str, branch: str) -> str:
 
 def environment(worktree: Path) -> dict:
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(worktree), os.environ.get("PYTHONPATH")]))}
-    built = run([sys.executable, "tools/build_core.py"], worktree, env)
+    built = run([sys.executable, "tools/record_build.py", "--sidecar", "tensor_engine/_core/.build.json", "--",
+                 sys.executable, "tools/build_core.py"], worktree, env)
     if built.returncode:
         sys.exit(f"land: build_core failed in {worktree}:\n{built.stdout}{built.stderr}")
     return env
@@ -134,7 +135,7 @@ def run_tests(caller: Path, worktree: Path, base: str, workers: int, log: Path, 
     selected = affected.stdout.splitlines()
     if affected.returncode or not selected:
         sys.exit(f"land: tools/affected.py selected nothing or failed ({affected.returncode}): {affected.stderr}")
-    stage(f"selected {'the whole suite' if selected == ['tests'] else f'{len(selected)} test files'}")
+    stage(f"selected {len(selected)} test file(s) or test path(s)")
     failed = pytest(worktree, env, selected, workers, log, scratch)
     if not failed:
         return set()

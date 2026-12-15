@@ -1,7 +1,8 @@
 """What a kind of access of a path revealed, as a digest of the disk: what the recording stores and
-`tools/affected.py` recomputes. `c` content (type, mode, size, SHA-1 of the bytes, the target of a link), `p` probe
-(`lstat`: type and link target; `stat`: existence, type, mode, size of a file), `l` listing (the entry names and types,
-bytecode's directory left out), `a` ancestor (type and link target)."""
+`tools/affected.py` recomputes. `c` content (type, size, SHA-1 of the bytes, the target of a link; the mode is the
+probe's, which every read and exec makes too), `p` probe (`lstat`: type and link target; `stat`: existence, type, mode,
+size of a file), `l` listing (the entry names and types, bytecode's directory left out), `a` ancestor (type and link
+target)."""
 import hashlib
 import os
 import stat
@@ -81,8 +82,17 @@ def facts(kind: str, path: str) -> tuple:
     mode, size = stat.S_IMODE(followed.st_mode), None if stat.S_ISDIR(followed.st_mode) else followed.st_size
     if kind == PROBE:
         return shown(link), target(path), shown(followed), mode, size
-    return shown(followed), mode, size, sha1(path) if stat.S_ISREG(followed.st_mode) else None, target(path)
+    return shown(followed), size, sha1(path) if stat.S_ISREG(followed.st_mode) else None, target(path)
+
+
+def digest(found: tuple) -> str:
+    return hashlib.sha1(repr(found).encode("utf-8", "surrogateescape")).hexdigest()[:16]
 
 
 def fingerprint(kind: str, path: str) -> str:
-    return hashlib.sha1(repr(facts(kind, path)).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return digest(facts(kind, path))
+
+
+def absent(kind: str) -> str:
+    """The fingerprint of a path that does not exist."""
+    return digest((None,) if kind == LISTING else (None, None))

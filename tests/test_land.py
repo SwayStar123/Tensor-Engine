@@ -44,7 +44,7 @@ def project(tmp_path):
     git(tmp_path, "init", "--bare", "-b", "master", str(bare))
     clone = tmp_path / "caller"
     git(tmp_path, "clone", str(bare), str(clone))
-    write(clone, {"tools/build_core.py": "", "tools/affected.py": AFFECTED, "tests/test_fake.py": PASSING,
+    write(clone, {"tools/build_core.py": "", "tools/record_build.py": "", "tools/affected.py": AFFECTED, "tests/test_fake.py": PASSING,
                   "shared.txt": "base\n"})
     git(clone, "push", "origin", "HEAD:master")
     return bare, clone
