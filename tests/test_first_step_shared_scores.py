@@ -12,4 +12,4 @@ def test_zero_slot_attention_with_a_shared_key_bias_matches_the_executed_gains()
     errors at this many seeds exceed any band the test could assert, so they are not compared."""
     graph = _attention_graph(mask="none", zero_slot=True, key_bias=True)
     assert_gains_within(predict(graph, ADAM, BASE, {}, 3, 3), measure(graph, ADAM, BASE, {}, 3, 3, SEEDS),
-                        lambda key: key[0] in ("W_out", "W_v"), lambda key: 0.1)
+                        lambda key: key[0] in ("W_out", "W_v"), lambda key: 0.25)

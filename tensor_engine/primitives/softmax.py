@@ -653,6 +653,7 @@ def row_law(visible: np.ndarray, score_rms, degree: int, constant: np.ndarray | 
     if constant.shape != visible.shape[1:]:
         raise ValueError(f"constant keys {constant.shape} against {visible.shape[1]} keys")
     common = None if common is None else tuple(map(float, np.broadcast_to(common, visible.shape[:1])))
+    scale = None if scale is None else np.asarray(scale, dtype=float)
     return RowLaw(visible, tuple(map(float, rms)), constant, degree, sink, scale, common)
 
 

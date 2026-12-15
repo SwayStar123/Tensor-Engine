@@ -97,7 +97,7 @@ def test_nested_refuses_undefined_gaussian_tails(op):
     z = g.var()
     bad = g.log1p(z) if op == "log1p" else g.inv(g.sub(g.abs(z), z))
     with pytest.raises(gauss_quad.DerivationError, match="inner program lacks a certified domain"):
-        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0)], f, out, left=0, right=2, grid=1, z_grid=1,
+        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0, 1)], f, out, left=0, right=2, grid=1, z_grid=1,
                           start=-1, blocks=[([-1, 12], [1])])
 
 
