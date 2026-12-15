@@ -1,6 +1,6 @@
 /- P484 Lemma 4.2: iterating the parametrised kernel step along the prefix costs exactly the read-path weights. -/
+import TensorEngine.Proofs.DyckTracking.BackwardChain
 import TensorEngine.Proofs.DyckTracking.PTransition
-import TensorEngine.Proofs.DyckTracking.Paths
 
 open MeasureTheory ProbabilityTheory Real Finset
 
@@ -56,71 +56,26 @@ def PBackward (Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)) (k m : ℕ)
       ∀ x, inside x → ∀ ψ : Row m → ℝ, Measurable ψ → PolyBounded ψ →
         ∫ u, ψ (GenX.restrRow hm u) * F u (base p) x ∂Λ k i x = ∫ u, ψ u * G u (base p) x ∂Λ m i x
 
+variable (Mn Sd) in
+/-- The kernel step relates the test `G'` at the level `j + 1` to the test `G` at the level `j`, at every parameter. -/
+abbrev PRel (i : ι) (j : ℕ) (G : Row j → Jet p) (G' : Row (j + 1) → Jet p) : Prop :=
+  ∀ x, inside x → ∀ u, G u (base p) x =
+    kernel (fun y => Mn j i y (base p) x) (Sd j i (base p) x) (fun z => G' z (base p) x) u
+
 variable (ρ bw Mn Sd) in
 /-- Lemma 4.2 at every level: the chain of kernel steps from a parametrised test, all levels parametrised
 oscillations. -/
-def PChain (k : ℕ) : Prop :=
-  ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : Mask p → ℕ → ℝ) (F : Row k → Jet p),
-    POsc A q w F → ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ), G k = F ∧
-      (∀ j ≤ k, POsc (A * B * ρ i ^ c) (r j) (v j) (G j)) ∧
-      (∀ j ≤ k, ∀ a, ∀ t < j, v j a t ≤ wbudget (bw i) k t (w a)) ∧
-      ∀ x, inside x → ∀ j < k, ∀ u, G j u (base p) x =
-        kernel (fun y => Mn j i y (base p) x) (Sd j i (base p) x) (fun z => G (j+1) z (base p) x) u
+abbrev PChain (k : ℕ) : Prop :=
+  LevelChain (T := fun j => Row j → Jet p) (fun _ A q w F => POsc A q w F) (PRel Mn Sd) ρ bw k
 
-theorem pchain (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j) : PChain ρ bw Mn Sd k := by
-  induction k with
-  | zero =>
-    refine fun q => ⟨1, 0, fun _ => q, zero_le_one, fun i A w F hF => ?_⟩
-    refine ⟨Function.update (fun _ _ _ _ => 0) 0 F, fun _ => w, Function.update_self _ _ _, fun j hj => ?_,
-      fun j hj a t ht => ?_, fun x _ j hj => (Nat.not_lt_zero _ hj).elim⟩
-    · obtain rfl : j = 0 := Nat.le_zero.mp hj
-      rw [Function.update_self]
-      simpa using hF
-    · exact (Nat.not_lt_zero _ (ht.trans_le hj)).elim
-  | succ k ih =>
-    intro q
-    obtain ⟨d, V, l, S, hV, hS, hl, _, H⟩ := hs k (Nat.lt_succ_self k)
-    obtain ⟨q', c, hc, hstep⟩ := H.step h1 hV hS hl q
-    have hsk : ∀ j < k, PStep U ρ bw Λ Mn Sd j := fun j hj => hs j (hj.trans (Nat.lt_succ_self k))
-    obtain ⟨B, e, r, hB, hq⟩ := ih hsk q'
-    obtain ⟨C₀, e₀, hC₀, hcc⟩ := hc
-    refine ⟨1 + C₀ * B, e₀ + e, fun j => if j = k+1 then q else r j, by positivity, fun i A w F hF => ?_⟩
-    obtain ⟨w', F', hF', hw', hval⟩ := hstep i A w F hF
-    obtain ⟨G, v, hGk, hG, hv, hrel⟩ := hq i _ _ _ hF'
-    have hA := hF.nonneg
-    have hρ : 0 < ρ i := zero_lt_one.trans_le (h1 i)
-    have hρe : 1 ≤ ρ i ^ (e₀ + e) := one_le_pow₀ (h1 i)
-    have hCB : 0 ≤ C₀ * B := mul_nonneg hC₀ hB
-    refine ⟨Function.update G (k+1) F, Function.update v (k+1) w, Function.update_self _ _ _, fun j hj => ?_,
-      fun j hj a t ht => ?_, fun x hx j hj u => ?_⟩
-    · rcases hj.lt_or_eq with hj | rfl
-      · rw [Function.update_of_ne hj.ne, Function.update_of_ne hj.ne]
-        beta_reduce
-        rw [ite_eq_right hj.ne]
-        refine (hG j (Nat.le_of_lt_succ hj)).relax ?_
-        have hci : c i ≤ C₀ * ρ i ^ e₀ := (le_abs_self _).trans (hcc i)
-        calc A * c i * B * ρ i ^ e ≤ A * (C₀ * ρ i ^ e₀) * B * ρ i ^ e := by gcongr
-          _ = A * (C₀ * B) * ρ i ^ (e₀ + e) := by ring
-          _ ≤ A * (1 + C₀ * B) * ρ i ^ (e₀ + e) := by gcongr; linarith
-      · rw [Function.update_self, Function.update_self]
-        beta_reduce
-        rw [ite_eq_left rfl]
-        refine hF.relax ?_
-        calc A = A * 1 * 1 := by ring
-          _ ≤ A * (1 + C₀ * B) * ρ i ^ (e₀ + e) := by gcongr; linarith
-    · rcases hj.lt_or_eq with hj | rfl
-      · rw [Function.update_of_ne hj.ne]
-        refine (hv j (Nat.le_of_lt_succ hj) a t ht).trans ?_
-        rw [← wbudget_step (ht.trans_le (Nat.le_of_lt_succ hj)) (w a)]
-        exact wbudget_mono (steps_nonneg hsk i) fun j => hw' a j
-      · rw [Function.update_self]
-        exact le_wbudget (steps_nonneg hs i) ht (hF.weights a)
-    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | hjk
-      · rw [Function.update_of_ne (by omega : j ≠ k+1), Function.update_of_ne (by omega : j+1 ≠ k+1)]
-        exact hrel x hx j hj u
-      · subst j
-        rw [Function.update_of_ne (by omega : k ≠ k+1), Function.update_self, hGk]
-        exact hval x hx u
+lemma PStep.chainStep (h1 : ∀ i, 1 ≤ ρ i) (H : PStep U ρ bw Λ Mn Sd k) :
+    ChainStep (T := fun j => Row j → Jet p) (fun _ A q w F => POsc A q w F) (PRel Mn Sd) ρ bw k := fun q => by
+  obtain ⟨d, V, l, S, hV, hS, hl, -, H⟩ := H
+  exact H.step h1 hV hS hl q
+
+theorem pchain (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, PStep U ρ bw Λ Mn Sd j) : PChain ρ bw Mn Sd k :=
+  levelChain (fun _ _ _ _ _ _ h hA => h.relax hA) (fun _ _ _ _ _ h => ⟨h.nonneg, h.weights⟩) h1 (steps_nonneg hs)
+    fun j hj => (hs j hj).chainStep h1
 
 /-- Integrating the top coordinates of a chain level against a test of a prefix is the integral against that prefix's
 level. -/
@@ -153,6 +108,6 @@ theorem pbackward (h1 : ∀ i, 1 ≤ ρ i) (hm : m ≤ k) (hs : ∀ j < k, PStep
   obtain ⟨G, v, hGk, hG, hv, hrel⟩ := hq i A w F hF
   refine ⟨G m, v m, hG m hm, fun a t ht => hv m hm a t ht, fun x hx ψ hψ hb => ?_⟩
   rw [← hGk]
-  exact chain_pair hx hs (fun j hj i' => hp j hj i' x hx) hG (hrel x hx) hψ hb k hm le_rfl
+  exact chain_pair hx hs (fun j hj i' => hp j hj i' x hx) hG (fun j hj => hrel j hj x hx) hψ hb k hm le_rfl
 
 end TensorEngine.DyckTracking

@@ -22,7 +22,7 @@ lemma hasDerivAt_coord_one (hF : Measurable F) {B : ℝ} (hB : ∀ x, |F x| ≤ 
       (∫ x, F x * x k ∂(Measure.pi fun _ : ι => N1)) 0 := by
   have h := hasDerivAt_shift (Pi.single k (1 : ℝ)) hF (A := |B|) (fun x => (hB x).trans
     (le_trans (le_abs_self B) (le_mul_of_one_le_right (abs_nonneg B)
-      (by linarith [Finset.sum_nonneg fun l (_ : l ∈ Finset.univ) => abs_nonneg (x l)])))) 0
+      (Real.one_le_exp (Finset.sum_nonneg fun l _ => abs_nonneg (x l)))))) 0
   refine h.congr_deriv ?_
   simp [Pi.single_apply]
 

@@ -1536,6 +1536,7 @@ formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
 formal/TensorEngine/Proofs/Core/NestTail.lean
 formal/TensorEngine/Proofs/Core/NetsorBackward.lean
+formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
@@ -1693,6 +1694,7 @@ formal/TensorEngine/Proofs/DyckTracking/AcCalc.lean
 formal/TensorEngine/Proofs/DyckTracking/Active.lean
 formal/TensorEngine/Proofs/DyckTracking/Affine.lean
 formal/TensorEngine/Proofs/DyckTracking/Avoid.lean
+formal/TensorEngine/Proofs/DyckTracking/BackwardChain.lean
 formal/TensorEngine/Proofs/DyckTracking/Bounds.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainLaw.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainReads.lean
@@ -1703,6 +1705,7 @@ formal/TensorEngine/Proofs/DyckTracking/ChkTheorem.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
+formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
 formal/TensorEngine/Proofs/DyckTracking/Feature.lean
@@ -1718,8 +1721,16 @@ formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
 formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
+formal/TensorEngine/Proofs/DyckTracking/Hat.lean
+formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
+formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
+formal/TensorEngine/Proofs/DyckTracking/HatOsc.lean
+formal/TensorEngine/Proofs/DyckTracking/HatRow.lean
+formal/TensorEngine/Proofs/DyckTracking/HatStep.lean
+formal/TensorEngine/Proofs/DyckTracking/HatStepOsc.lean
 formal/TensorEngine/Proofs/DyckTracking/Hermite.lean
 formal/TensorEngine/Proofs/DyckTracking/HermiteBound.lean
+formal/TensorEngine/Proofs/DyckTracking/HermiteDeriv.lean
 formal/TensorEngine/Proofs/DyckTracking/HermiteShift.lean
 formal/TensorEngine/Proofs/DyckTracking/High.lean
 formal/TensorEngine/Proofs/DyckTracking/JetCalc.lean
@@ -1807,7 +1818,10 @@ formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Matrix.lean
 formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Sandwich.lean
 formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Witness.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
+formal/TensorEngine/Proofs/Gaussian/CameronMartin.lean
 formal/TensorEngine/Proofs/Gaussian/Defs.lean
+formal/TensorEngine/Proofs/Gaussian/PolyGauss.lean
+formal/TensorEngine/Proofs/Gaussian/ShiftLemma.lean
 formal/TensorEngine/Proofs/Gelu/Cdf.lean
 formal/TensorEngine/Proofs/Gelu/CdfSeries.lean
 formal/TensorEngine/Proofs/Gelu/Elementwise.lean

@@ -5,6 +5,7 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Proofs.DyckTracking.DualHat",
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Source",
@@ -108,6 +109,34 @@ DYCK_POPULATION = Claim(
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
   (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
+""",
+)
+
+DYCK_DUAL_HAT = Claim(
+    name="dyck_dual_hat",
+    used_by="No rule reads it: P479 Lemma 2*, the dual cancellation in the Gaussian hat coordinates",
+    statement=(
+        "On a reusable executed prefix with no zero pivots (every population Gram-Schmidt pivot positive; the "
+        "zero-pivot terms of P479's W-circle are not covered), for a family of positive profiles with size at most rho "
+        "whose hat laws are controlled (HatCtl: the pivots are positive and polynomially bounded in rho, as are the "
+        "regression coefficient sums and the absolute Yang link sums; the polynomial moments of the hats and of the "
+        "row they produce are assumed polynomially bounded in rho, to be discharged with Cor 2*) at every level up "
+        "to k, at level k: the Gaussian hats push forward to the population row law, and for every degree q there are B >= 0 and "
+        "c such that, for every position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q "
+        "(||u|| = max_i |u_i|, A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over the "
+        "Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the "
+        "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. So the bound is "
+        "on E[Y_t R(Z)] over the population row."),
+    terms=(),
+    conditional_on=(
+        "polynomial moments of the hats and of the row bounded in rho (HatCtl.moment, to be derived with Cor 2*)",
+        "absolute Yang link sums polynomial in rho (HatCtl.link, Cor 2*(1))",
+        "pivots and regression coefficient sums polynomial in rho (HatCtl.scale, HatCtl.coef)"),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  Reusable U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
+  HatCtl U N ρ k → (∀ i, size U k (N i) ≤ ρ i) →
+    (∀ i, lawAt U (N i) k = (hatLaw U (N i) k).map (rowOf U (N i) k)) ∧ DualCancellation U N ρ k
 """,
 )
 
@@ -258,7 +287,7 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 )
 
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
-          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
+          DYCK_POPULATION, DYCK_DUAL_HAT, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
           VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
 
 __all__ = claim_exports(globals())

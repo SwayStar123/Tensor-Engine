@@ -31,7 +31,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine import gram_softmax as gram_softmax_module
 from tensor_engine.gram_softmax import moment, scope_failure
-from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
+from tensor_engine.model_zoo.models import gated_residual, mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, parameterize
@@ -931,8 +931,9 @@ def _conditioned_norms() -> Graph:
 
 
 # No certified derivation prunes an alternative or a desideratum. Each graph is a small one reaching its step kind at
-# the solver's pruning site: a routed block's duplicated router alternatives; norms conditioned like HDiT's.
-PRUNING_GRAPHS = {"routed": lambda: moe_block(shared_act=None, normalize=False), "conditioned": _conditioned_norms}
+# the solver's pruning site: a gated residual's product alternatives, one implied by its factors'; norms conditioned
+# like HDiT's.
+PRUNING_GRAPHS = {"gated": gated_residual, "conditioned": _conditioned_norms}
 
 
 @functools.cache
@@ -966,7 +967,7 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("routed", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
+    (("gated", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
     (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
@@ -1030,9 +1031,9 @@ SOLVER_CERTIFICATES = {
         *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
           for fault, raises in PRUNING_FAULTS)),
     "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
-        lambda: _pruning_lines("routed", "alternative",
+        lambda: _pruning_lines("gated", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _pruning_lines("routed", "alternative"), raises=ValueError),
+        lambda: _pruning_lines("gated", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [

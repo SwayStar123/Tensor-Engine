@@ -27,16 +27,19 @@ abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 /-- The population scalars after the first `k` instructions. -/
 abbrev thetaStar (n : PosProfile C) (k : ℕ) : Row L := (U.skeleton.pop (moving U n) k).θ
 
-/-- The population induction's hypotheses: gates and moments have θ-jets, scalar maps have polynomial growth and
-polynomially bounded difference quotients, and reads cover the actual dependencies of the gates. -/
-structure Admissible (K : ℕ) : Prop where
-  simple : simplePrefix U K
+/-- Gates and moments have θ-jets, scalar maps have polynomial growth and polynomially bounded difference quotients,
+and reads cover the actual dependencies of the gates: any reuse of matrices, simple or not. -/
+structure Reusable (K : ℕ) : Prop where
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
     gate U k u θ = gate U k v θ
   gate_jet : ∀ k < K, PolyJet (gate U k)
   moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
   map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
+
+/-- Reusable, with every matrix orientation used at most once on the executed prefix. -/
+structure Admissible (K : ℕ) : Prop extends Reusable U K where
+  simple : simplePrefix U K
 
 /-- Scalars are never overwritten, so the norm of the population scalars grows with the prefix. -/
 lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thetaStar U n t‖ ≤ ‖thetaStar U n k‖ := by
@@ -88,11 +91,10 @@ lemma gate_ae_zero_of (hs : simplePrefix U K) (hb : U.skeleton.jointBorel K) {n 
   filter_upwards [resStar_ae_zero hi hz] with u hu
   exact (hs.residual n hk u).symm.trans hu
 
-/-- Without scalars, moment-free regularity and reads give admissibility. -/
-lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : MomentFreeRegular U.skeleton K)
+/-- Without scalars, moment-free regularity and reads give reusability. -/
+lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K)
     (hreads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
-      gate U k u 0 = gate U k v 0) : Admissible U K where
-  simple := hs
+      gate U k u 0 = gate U k v 0) : Reusable U K where
   borel := moment_free_borel hr.1
   reads k hk θ u v h := by
     rw [Subsingleton.elim θ 0]
@@ -107,22 +109,24 @@ lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : 
   moment_jet ℓ := Fin.elim0 ℓ
   map_lip ℓ := Fin.elim0 ℓ
 
-variable (h : Admissible U K)
+section Gates
+
+variable (h : Reusable U K)
 include h
 
 omit [Fintype C] [Nonempty C] in
-lemma Admissible.gate_meas (hk : k < K) (θ : Row L) : Measurable fun u => gate U k u θ :=
+lemma Reusable.gate_meas (hk : k < K) (θ : Row L) : Measurable fun u => gate U k u θ :=
   (h.borel.1.1 k hk).comp (measurable_id.prodMk measurable_const)
 
 omit [Fintype C] [Nonempty C] in
 /-- The envelope of a gate at a fixed scalar vector is polynomial in that vector. -/
-lemma Admissible.gate_bound (hk : k < K) :
+lemma Reusable.gate_bound (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |gate U k u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
   exact (h.gate_jet k hk).bound
 
 omit [Fintype C] [Nonempty C] in
 /-- With `touched` weights, a gate has a coordinate oscillation at every scalar vector. -/
-lemma Admissible.gate_osc (hk : k < K) :
+lemma Reusable.gate_osc (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧
       ∀ θ : Row L, Osc (A * (2 + ‖θ‖) ^ e) d (touched U k) fun u => gate U k u θ := by
   obtain ⟨A, d, e, hA, hg⟩ := h.gate_bound hk
@@ -151,7 +155,7 @@ lemma Admissible.gate_osc (hk : k < K) :
 
 omit h [Fintype C] [Nonempty C] in
 /-- Without scalars, a gate has a single coordinate oscillation. -/
-lemma Admissible.gate_osc₀ {U : Usage C M 0} (h : Admissible U K) (hk : k < K) :
+lemma Reusable.gate_osc₀ {U : Usage C M 0} (h : Reusable U K) (hk : k < K) :
     ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ Osc A d (touched U k) (gate₀ U k) :=
   let ⟨_, d, _, _, hd, hg⟩ := h.gate_osc hk
   ⟨_, d, hd, hg 0⟩
@@ -163,10 +167,12 @@ lemma simplePrefix.pivot_eq₀ {U : Usage C M 0} (hs : simplePrefix U K) (n : Po
   simp only [Subsingleton.elim (thetaStar U n k) 0]
 
 omit [Fintype C] [Nonempty C] in
-lemma Admissible.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
+lemma Reusable.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
   intro j hj
   obtain ⟨A, d, e, -, hb⟩ := h.gate_bound hj
   exact ⟨A * (2 + ‖thetaStar U n j‖) ^ e, d, hb _⟩
+
+end Gates
 
 variable (n : PosProfile C) (hk : k < K)
 include hk
@@ -175,14 +181,45 @@ local notation "P" => U.skeleton
 local notation "a" => moving U n
 local notation "J" => VarDim.Program.keep P a k (oppClass U.skeleton.mat U.skeleton.tr k)
 
+section Reuse
+
+variable (h : Reusable U K)
+include h
+
+/-- The positive-pivot opposite uses of an earlier step are retained. -/
+private lemma Reusable.mem_block (ht : U.Opp t k) (hp : 0 < pivot U n t) : t ∈ J :=
+  (mem_keep_iff_positive h.borel (h.growth n) hk).mpr ⟨ht.1,ht.2,hp⟩
+
+private lemma Reusable.stein_zero (hz : pivot U n t ≤ 0) : stein U n k t = 0 := by
+  unfold stein VarDim.Program.stein dStar
+  apply solveMat_of_not_mem
+  exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel (h.growth n) hk).mp hi).2.2
+
+/-- The Gram solve defining the Stein vector on the retained opposite block. -/
+private lemma Reusable.stein_normal (ht : t ∈ J) :
+    ∑ j ∈ J, popGram (a).σ ((P).freeze a) (lawAt U n k) t j * stein U n k j =
+      (a).γ k * ∫ u, eg u t * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k :=
+  sum_mul_solveMat (isUnit_det_gramMat_retained (population_inp_memLp h.borel (h.growth n) hk) subset_rfl)
+    (fun j => (a).γ k * ∫ u, eg u j * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k) ht
+
+omit h hk [Fintype C] [Nonempty C] in
+/-- The conditional mean: regression on the retained same-class hats plus the Stein sum over the opposite block. -/
+private lemma meanAt_eq (u : Row k) :
+    meanAt U n k u = ∑ j ∈ (P).keep a k (cls (P).mat (P).tr k),
+        cStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) j * eg u j +
+      ∑ j ∈ J, stein U n k j * inp (a).σ ((P).freeze a) k j u := rfl
+
+end Reuse
+
+section Simple
+
+variable (h : Admissible U K)
+include h
+
 omit [Fintype C] [Nonempty C] in
 lemma Admissible.mean_eq (u : Row k) :
     meanAt U n k u = ∑ j ∈ J, stein U n k j * inp (a).σ ((P).freeze a) k j u := by
-  unfold meanAt meanStar
-  have hz : retained (P).mat (P).tr 1 ((P).freeze a) (lawAt U n k) (cls (P).mat (P).tr k) = ∅ :=
-    h.simple.no_same n hk
-  rw [hz, sum_empty, zero_add]
-  rfl
+  rw [meanAt_eq n u, h.simple.no_same n hk, sum_empty, zero_add]
 
 omit [Fintype C] [Nonempty C] in
 lemma Admissible.first_mean (h₀ : U.partners k = ∅) : meanAt U n k = 0 := by
@@ -217,22 +254,13 @@ lemma Admissible.regression :
     (0 < pivot U n t → pivot U n t * stein U n k t =
       U.edgeRatio k n * ∫ u, eg u t * gate U k u (thetaStar U n k) ∂lawAt U n k) := by
   rw [show pivot U n t = (P).pivot a t from rfl]
-  constructor
-  · intro hz
-    unfold stein VarDim.Program.stein dStar
-    apply solveMat_of_not_mem
-    exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel (h.growth n) hk).mp hi).2.2
-  intro hp
-  have hj : t ∈ J := (mem_keep_iff_positive h.borel (h.growth n) hk).mpr ⟨ht.1,ht.2,hp⟩
+  refine ⟨h.toReusable.stein_zero n hk, fun hp => ?_⟩
+  have hj := h.toReusable.mem_block n hk ht hp
   have hJ : J = {t} := by
     refine eq_singleton_iff_unique_mem.mpr ⟨hj,fun j hj' => ?_⟩
     obtain ⟨hl,he,_⟩ := mem_retained_iff.mp hj'
     exact h.simple (hl.trans hk) (ht.1.trans hk) (he.trans ht.2.symm)
-  have hdet := isUnit_det_gramMat_retained (population_inp_memLp h.borel (h.growth n) hk)
-    (show J ⊆ retained (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) (oppClass (P).mat (P).tr k) from subset_rfl)
-  have H := sum_mul_solveMat hdet (fun j => (a).γ k *
-    ∫ u, eg u j * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k) hj
-  change (∑ j ∈ J, popGram (a).σ ((P).freeze a) (lawAt U n k) t j * stein U n k j) = _ at H
+  have H := h.toReusable.stein_normal n hk hj
   rw [hJ, sum_singleton, ← scaled_population_gram_stage h.borel ht.1.le hk.le (ht.1.trans hk) le_rfl le_rfl] at H
   have he : popGram (a).σ ((P).freeze a) (lawAt U n t) t t = (P).pivot a t := by
     rw [popGram, VarDim.Program.pivot, qStar]
@@ -241,5 +269,7 @@ lemma Admissible.regression :
     simp only [resStar, he, sum_empty, sub_zero, sq]
   simp_rw [he, h.simple.residual n hk] at H
   exact H
+
+end Simple
 
 end TensorEngine.DyckTracking
