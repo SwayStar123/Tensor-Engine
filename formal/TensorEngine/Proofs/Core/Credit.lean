@@ -56,8 +56,8 @@ theorem rowError_credited {c : Cert} (h : c.whatIf = []) {rs : List Replay} {r :
 /-- The credit half of the headline (`certified`): in the strict check, every row of the LP a certified coefficient's
     bound rests on is `0 ≤ 0` or a listed row that is `Credited`. -/
 theorem certified_credited (c : Cert) (h : c.whatIf = []) (k : Nat) {why : Nat → Option Rejection}
-    (hv : verdict c (errors c) (unmet c) why k = none) (i : Nat) (r : Solver.Row)
-    (hr : (sub c (masked c.lp.rows (errors c)) k).rows[i]? = some r) :
+    (hv : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) (i : Nat) (r : Solver.Row)
+    (hr : (sub c (splitsOf c (replays c)) (masked c.lp.rows (errors c)) k).rows[i]? = some r) :
     r = ⟨[], 0⟩ ∨ ∃ w, c.whys[i]? = some w ∧ Credited c (replays c) r w := by
   obtain ⟨_, _, _, _, _, _, _, _, hrows⟩ := (certified c k hv).2
   rcases hrows i r hr with h0 | ⟨_, w, hw, he⟩

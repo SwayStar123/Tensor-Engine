@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorBackward
+import TensorEngine.Proofs.Core.NetsorSeed
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -230,15 +230,19 @@ namespace TensorEngine.Core.Netsor
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
 #print axioms Prog.bwd_pivot
+#print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
+#print axioms Prog.bwd_linear
+#print axioms Prog.val_seed_linear
+#print axioms bwdLimitOps_gram
 #print axioms bwdLimitOps_abc
 #print axioms lossLaw_proved
 #print axioms compile_lossLaw
 #print axioms Model.Proved.loss
 #print axioms Model.CrossEntropy.continuous
-#print axioms Model.CrossEntropy.hℓ0
+#print axioms Model.CrossEntropy.ne_zero
 #print axioms Model.TracedValue.continuous
-#print axioms Model.TracedValue.hℓ0
+#print axioms Model.TracedValue.ne_zero
 #print axioms compile_shaped
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
