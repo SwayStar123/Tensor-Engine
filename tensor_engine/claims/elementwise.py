@@ -7,8 +7,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from ..assumptions import ACT_CHANGE_IN_RANGE, RELU_CHANGE_UNMASKED
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from ..assumptions import ACT_CHANGE_IN_RANGE, NONCANCELLING_CHANGE_TERMS, PRODUCT_CHANGE_MOMENTS, RELU_CHANGE_UNMASKED
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, LowerCredit, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
@@ -876,7 +876,8 @@ MUL_DELTA = Claim(
                "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
                "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
                "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
-               "index does not suffice)."),
+               "index does not suffice). Below, on `change terms not anticorrelated` and `product change moments` the "
+               "change's mean square is at least each term's, so the scale is attained."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
     terms_kind="bound",
@@ -896,6 +897,33 @@ MUL_DELTA = Claim(
   (N ^ ({c1_a} * α + {c1_db} * δb)) ^ 2 = (N ^ α) ^ 2 * (N ^ δb) ^ 2 ∧
   (N ^ ({c2_da} * δa + {c2_db} * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
 """,
+    lower=LowerCredit(
+        conditions=(NONCANCELLING_CHANGE_TERMS.name, PRODUCT_CHANGE_MOMENTS.name),
+        lean="""
+∀ (n : ℕ) (a b da db : Fin n → ℝ),
+  0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i) →
+  0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i) →
+  0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i) →
+  (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+    Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+    Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n b
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)) →
+    κ * Ops.meanSquare n da * Ops.meanSquare n b
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  (∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n a * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)) →
+    κ * Ops.meanSquare n a * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+  ∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)) →
+    κ * Ops.meanSquare n da * Ops.meanSquare n db
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))
+""",
+    ),
 )
 
 # ----- sums: bias, add, offset ---------------------------------------------------------------------------

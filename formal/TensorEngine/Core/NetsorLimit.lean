@@ -73,13 +73,19 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
+/-- Why no backward row is read through the master theorem: `bwdLimitOps_sound` covers the init point and the step-0
+    abc directions only, not the LP's feasible set. -/
+def bwdRefusal : String :=
+  "the backward row's lift across the LP's feasible set is unproved (step-0 abc directions only)"
+
 /-- One pass's effective mask over the compiled `r` (a forward row at an op shown independent is not read through the
-    master theorem: the core shows its premises) and, when empty, its reason. -/
+    master theorem: the core shows its premises; no backward row is, `bwdRefusal`) and, when empty, its reason. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) (pass : Pass) : Limit :=
   match r with
   | .error e => ⟨[], e⟩
   | .ok p =>
     if p.unshared && p.kinkFree then
+      if pass == .backward then ⟨[], bwdRefusal⟩ else
       let mask := (List.range c.ops.length).map fun i =>
         (p.limitOps c pass).getD i false && !(pass == .forward && c.indep.getD i false)
       ⟨mask, if mask.any id then "" else s!"no op's {pass.reads} is read through the master theorem"⟩

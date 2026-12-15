@@ -174,9 +174,9 @@ def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
 @needs_core
 def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
     """`cert-whatif`: accepting the family of an exponent's strict blocker gives it another blocker or
-    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`). Mlp under the
-    solve's duals (`plants._emitted`): the redualed one certifies strictly."""
-    emitted = plants._emitted()
+    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`). Mlp with a row its
+    step weighs left unjustified (`plants._unemitted`)."""
+    emitted = plants._unemitted()
     strict, = certificate.check([emitted])
     assert strict.blockers
     for v, (family, open_) in strict.blockers.items():
@@ -194,18 +194,6 @@ def test_a_strict_step_reading_no_decided_fact_certifies():
     report = plants._strict_clean()
     assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == "certified"
-
-
-@needs_core
-def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
-    """`redual`: these strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a rejected
-    row. (`sigma[W_out]`'s rows read the conditional relu change: see the clean test.)"""
-    _, emitted = _emitted()
-    strict, solve_duals = certificate.check([emitted])[0], certificate.check([plants._emitted()])[0]
-    for name in ("mu[b_in]", "mu[b_out]"):
-        v = emitted.variables[plants._index(name)]
-        assert strict.verdicts[v] == "certified", strict.verdicts[v]
-        assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
 
 
 def test_rows_of_the_derivation_left_out_move_an_exponent():
@@ -564,8 +552,6 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
-    # W_out is no forward limit op: its mu reads the init draws only through its backward call
-    assert "W_out" in report.limit["backward"][0] and law in reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
     # W_h1's init forward row needs its Gaussian init draws, not its forward premises (at the row: the emitted step of
     # sigma[W_h1] may read another row)
@@ -574,7 +560,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
     lawless = _unstated(e, {law}, "W_h1").rejected
-    why = f"linear_init_forward rests on {law}, not stated for W_h1 (only for other ops)"
+    why = f"linear_init_forward rests on {law}, not stated"  # stated at no other op of mlp2_relu
     refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
@@ -583,48 +569,23 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
 
 
 @needs_core
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_backward_route_replaces_random_backward_independence_at_init_backward_calls(optimizer):
+@pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
+def test_the_core_refuses_every_backward_row_until_its_lift_is_proved(name):
+    """No op's init backward call is read through the master theorem (`bwdRefusal`): every read keeps `backward`."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), optimizer))
-    report, = certificate.check([e])
-    assert report.limit["backward"] == (("W_h1", "W_out"), "")
-    reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
-    # W_out's zero-init bias adds nothing at init: both backward calls are marked, so every read sheds `backward`
-    assert reads and all(backward not in premises for premises in reads.values())
-    assert any(assumptions.GAUSSIAN_INIT_DRAWS.name in premises for premises in reads.values())
-    uncertified = {str(v) for v, verdict in report.verdicts.items() if verdict != "certified"}
-    assert uncertified == ({"mu[W_in]"} if optimizer is SGD else set())
-    if optimizer is SGD:
-        assert "update-input alignment, not stated for W_in" in _verdict(report, "mu[W_in]")
-
-
-def _stated_draws(e) -> set[str]:
-    return {certificate.untoken(line.split()[2]) for line in e.text.split("\n")
-            if line.startswith(f"stated {quote(assumptions.GAUSSIAN_INIT_DRAWS.name, safe='')} ")}
-
-
-@needs_core
-@pytest.mark.parametrize("name, marked, stated", [
-    ("mlp2_relu", {"W_h1", "W_out"}, {"W_h1", "W_out"}),
-    ("mlp3_tanh_nobias", {"W_h1", "W_h2", "W_out"}, {"W_h1", "W_h2", "W_out"}),
-    ("mlp2_unitbias", set(), {"W_h1"})])
-def test_the_core_marks_the_square_layers_and_the_readout_whose_init_draws_the_engine_states(name, marked, stated):
-    """mlp's backward mask is every square layer and the readout; a drawn readout bias refuses the program (and the
-    engine then states the draws at the square layer only)."""
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
     report, = certificate.check([e])
-    assert set(report.limit["backward"][0]) == marked
-    assert _stated_draws(e) == stated
-    assert bool(marked) or "a drawn readout bias" in report.limit["backward"][1]
+    assert report.limit["backward"][0] == ()
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][1]
+    assert any(backward in premises for _, premises in report.reads.values())
 
 
 @needs_core
-def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_random_backward_independence():
+def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
     report = plants._callable_loss(False)
-    assert report.limit["forward"][0] == report.limit["backward"][0] == ()
-    assert all("loss law callable" in report.limit[p][1] for p in ("forward", "backward"))
-    assert any(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
+    assert report.limit["forward"][0] == ()
+    assert "loss law callable" in report.limit["forward"][1]
+    assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
 def test_the_cores_lookup_encodings_are_the_engines():
@@ -1023,8 +984,13 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     calls = _attend_calls(emitted[0].text)
     rejected = [why for r in reports for why in r.rejected.values()]
     assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change reads `mul_delta` and is refused only for the claim's upper-only credit
-    assert any("mul_delta: proved upper only" in why for why in rejected)
+    # its lowered change's `mul_delta` read is credited on `product change moments` stated for attend: stated only at
+    # the scores op (also stating it) it is refused, one row fewer justified
+    moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
+    without = _unstated(emitted[0], {moments}, "attn")
+    assert without.rows[0] == reports[0].rows[0] - 1
+    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values())
+    assert not any("mul_delta: " in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
@@ -1180,9 +1146,9 @@ def test_attends_prune_over_unknowns_replays():
 def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
-    noncancellation: it is no longer refused for an unattained reading, only for the claim's upper-only credit. With
-    the premise unstated the replay is refused as unattained. Attend's attained change is planted (the engine drops it:
-    softmax's change is unattained)."""
+    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
+    refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
+    planted (the engine drops it: softmax's change is unattained)."""
     e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
@@ -1199,7 +1165,11 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
         _rejections(report)
     calls = _attend_calls(e.text)
     assert calls and not any(why.split(":")[0] in calls for why in report.rejected.values()), _rejections(report)
-    assert any("mul_delta: proved upper only" in why for why in report.rejected.values()), _rejections(report)
+    assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
+    moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
+    without = _members(e, accept, drop=(*drop, moments), add=add)
+    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values()), \
+        _rejections(without)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated
     assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)
