@@ -86,7 +86,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
-from .claims.rests import DERIVED
+from .claims import rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
@@ -600,7 +600,9 @@ class Derivation(DesiderataReport):
         and the derived ones its rows' reads logged (`op_stated`)."""
         hooks = tuple(s for s in measurable.stated(op, facts, self.assumptions)
                       if (op.output.name, s.name) not in self.refuted_premises)
-        return tuple(dict.fromkeys(hooks + self.op_stated.get(op.output.name, ())))
+        derived = tuple(s for s in self.op_stated.get(op.output.name, ())
+                        if (op.output.name, s.name) not in self.refuted_premises)
+        return tuple(dict.fromkeys(hooks + derived))
 
     @cached_property
     def row_floors(self):
@@ -2982,12 +2984,14 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized, decid
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
     held = {id(op): measurable.discharged(op, facts) for op in d.graph.ops}
+    outputs = {id(op): op.output.name for op in d.graph.ops}
     for (at, row), regimes in logging.items():
         logged = tuple(r for r in regimes.values()
                        if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
         own[row] = _union(own.get(row, ()), logged)
         if placed is not None:
-            placed.setdefault(at, []).extend(r for r in logged if r.name in DERIVED)
+            placed.setdefault(at, []).extend(r for r in logged if r.name in premises_table.DERIVED
+                                             and (outputs[at], r.name) not in d.refuted_premises)
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
@@ -3054,8 +3058,8 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
         placed: dict[int, list[Stated]] = {}
         by_rule = _premises_by_rule(d, structure, gradient_sized, decided, placed)
         outputs = {id(op): op.output.name for op in d.graph.ops}
-        d.op_stated = {**d.op_stated, **{outputs[at]: tuple(dict.fromkeys(found)) for at, found in placed.items()
-                                          if found}}
+        d.op_stated = {**d.op_stated, **{outputs[at]: tuple(dict.fromkeys(d.op_stated.get(outputs[at], ()) + tuple(found)))
+                                         for at, found in placed.items() if found}}
         for name, found in by_rule.items():
             stated = tuple(s for s in found if s is not BROAD_PREMISE_EXPORT)
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
@@ -4702,6 +4706,8 @@ def _post_solve_premises(d: Derivation) -> None:
         d.stated = tuple(s for s in d.stated if s.name not in withheld)
         d.param_stated = {p: tuple(s for s in stated if s.name not in withheld)
                           for p, stated in d.param_stated.items()}
+        d.op_stated = {use: tuple(s for s in stated if (use, s.name) not in refuted)
+                       for use, stated in d.op_stated.items()}
 
 
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:

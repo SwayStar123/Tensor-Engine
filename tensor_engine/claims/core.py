@@ -12,7 +12,7 @@ from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, Premise, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
-from .rests import DERIVED
+from . import rests as premises_table
 
 F = Fraction
 
@@ -624,8 +624,10 @@ class Claim:
 
     def _read_rests(self) -> None:
         """Log the `rests` entries whose premise a read derives (`rests.DERIVED`); every other premise keeps its hand
-        sites."""
-        derived = [r for r in self.rests if r.name in DERIVED]
+        sites. Ungated by ``over`` on purpose: a lower-side fixed-count read needs its premises too."""
+        if not premises_table.DERIVED:
+            return
+        derived = [r for r in self.rests if r.name in premises_table.DERIVED]
         if (premise := next((r for r in derived if isinstance(r, Premise)), None)) is not None:
             raise NotImplementedError(f"claim {self.name}: the premise {premise.name!r} is stated where it is used, "
                                       "which no read derives yet")
