@@ -4777,6 +4777,7 @@ def _post_solve_premises(d: Derivation) -> None:
         d.refuted_premises = frozenset(refuted)
         still_open = {s.name for op in d.graph.ops for s in primitives.of(op).stated(op, d.assumptions)
                       if (op.output.name, s.name) not in refuted}
+        still_open |= {s.name for use, stated in d.op_stated.items() for s in stated if (use, s.name) not in refuted}
         withheld = {name for _, name in refuted} - still_open
         d.stated = tuple(s for s in d.stated if s.name not in withheld)
         d.param_stated = {p: tuple(s for s in stated if s.name not in withheld)
