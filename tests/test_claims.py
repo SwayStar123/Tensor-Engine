@@ -551,7 +551,6 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
 def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
     derivation's parameter scales and gradient ``scale``, when the rule reads ``claim``."""
-    from dataclasses import replace
 
     from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
@@ -809,19 +808,59 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
 
 
 def test_a_read_logs_only_the_rests_in_derived(monkeypatch):
-    """`Claim._read_rests` logs the entries of `Claim.rests` that `rests.DERIVED` names, on every kind of read; one
-    stated where it is used (a `Premise`) is refused until a read can derive it."""
+    """`Claim._read_rests` logs the entries of `Claim.rests` that `rests.DERIVED` names, on every kind of read
+    (`exponent`, `coef`, `value`, `evaluate`, a `ConstClaim`'s exact `value`); one stated where it is used (a `Premise`)
+    is refused until a read can derive it."""
     from tensor_engine.assumptions import UNCORRELATED_MEMBERS
-    from tensor_engine.claims import CLAIMS, core
+    from tensor_engine.claims import CLAIMS, core, rests
+    from tensor_engine.claims.step_constants import STEP_GAUSSIAN_ATOMS
     forward, centring = CLAIMS["route_forward"], CLAIMS["route_weight_change"]
+    constants, evaluated = CLAIMS["equicorrelated_sum"], CLAIMS["centred_mean_square"]
+    exact = replace(STEP_GAUSSIAN_ATOMS, rests=(UNCORRELATED_MEMBERS,))
+    reads = {
+        forward: (lambda: forward.coef(0, "weight"),
+                  lambda: forward.exponent(**{name: Mono.of() for name, _ in forward.terms[0]})),
+        constants: (lambda: constants.value(constants.constants[0][0]),),
+        evaluated: (lambda: evaluated.evaluate(ms=1.0, n=2),),
+        exact: (lambda: exact.value(exact.exact[0][0]),),
+    }
 
-    def logged(claim):
+    def logged(read):
         with core.regimes_read(None) as log:
-            claim.coef(0, "weight")
+            read()
         return [r.name for _, r in log]
-    assert logged(forward) == []
-    monkeypatch.setattr(core, "DERIVED", frozenset({UNCORRELATED_MEMBERS.name}))
-    assert logged(forward) == [UNCORRELATED_MEMBERS.name]
-    monkeypatch.setattr(core, "DERIVED", frozenset({centring.rests[0].name}))
+    for claim, claim_reads in reads.items():
+        for read in claim_reads:
+            assert logged(read) == []
+        (named,) = (claim.rests[0].name,)
+        monkeypatch.setattr(rests, "DERIVED", frozenset({named}))
+        for read in claim_reads:
+            assert logged(read) == [named]
+        monkeypatch.setattr(rests, "DERIVED", frozenset())
+    monkeypatch.setattr(rests, "DERIVED", frozenset({centring.rests[0].name}))
     with pytest.raises(NotImplementedError, match="selected-mean centering"):
-        logged(centring)
+        centring.coef(0, "weight")
+
+
+def test_a_derived_premise_stays_at_the_ops_that_read_it(monkeypatch):
+    """A premise in `rests.DERIVED` is stated at the ops whose rows' reads logged it: `solve._row_premises` places it
+    (`_export_premises`, run several times per derivation, unions what each pass found), `Derivation.stated_at` returns
+    it there and `certificate._premise_lines` scopes its line to those ops, refuted ones withheld."""
+    from tensor_engine import derive_for, measurable, solve
+    from tensor_engine.assumptions import ROUTE_MARGIN, UNCORRELATED_MEMBERS
+    from tensor_engine.certificate import _premise_lines
+    from tensor_engine.claims import rests
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS
+    monkeypatch.setattr(rests, "DERIVED", frozenset({UNCORRELATED_MEMBERS.name}))
+    d = derive_for(GRAPHS["moe"](), OPTIMIZERS["sgd"])
+    route = next(op for op in d.graph.ops if op.kind == "route")
+    facts = measurable.analyse(d.graph)
+    assert d.op_stated == {route.output.name: (UNCORRELATED_MEMBERS,)}
+    assert [op.output.name for op in d.graph.ops if UNCORRELATED_MEMBERS in d.stated_at(op, facts)] == [route.output.name]
+    scoped = f"stated {UNCORRELATED_MEMBERS.name.replace(' ', '%20')} {route.output.name}"
+    assert scoped in _premise_lines(d)
+    d.op_stated = {route.output.name: (ROUTE_MARGIN,)}        # an earlier pass's find is kept by the next pass
+    solve._export_premises(d, d.gradient_sized)
+    assert d.op_stated == {route.output.name: (ROUTE_MARGIN, UNCORRELATED_MEMBERS)}
+    refuted = replace(d, refuted_premises=frozenset({(route.output.name, UNCORRELATED_MEMBERS.name)}))
+    assert UNCORRELATED_MEMBERS not in refuted.stated_at(route, facts)

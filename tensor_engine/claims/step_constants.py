@@ -81,6 +81,7 @@ class ConstClaim(Claim):
         if name not in known:
             return super().value(name)
         _computed(self)
+        self._read_rests()
         return known[name].value
 
     def _fill(self, template: str) -> str:
