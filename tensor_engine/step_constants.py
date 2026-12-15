@@ -93,6 +93,7 @@ def sign_mean() -> float:
 
 
 GAUSSIAN_ROWS = "gaussian"
+MASK_TOLERANCE = 0.02   # a zero-row mask within this relative L2 of the unmasked Gaussian reads as Gaussian
 SCALED_ROWS = "scaled gaussian"
 
 
@@ -264,8 +265,6 @@ class Stat:
     removed: tuple | None = field(default=None, compare=False, repr=False)
     # backward signals only: its correlation with the input of the linear map producing its tensor; None: independent
     coupled: Coupling | None = field(default=None, compare=False, repr=False)
-    # Forward entry law up to scale: f(r Z) for Z standard normal. None: only the moments are carried.
-    activation: constants.ActivationLaw | None = None
     # Position groups with different marginal laws, e.g. a signal with zero padding.
     position_parts: tuple[Stat, ...] = field(default=(), compare=False, repr=False)
     gaussian_source: bool = False   # a Gaussian map over a concentrating row (in addition to GAUSSIAN_ROWS)
@@ -290,17 +289,16 @@ class Stat:
         """The centred Gaussian reading (abs_mean absent) with no contrary row, atom, mean or moment facts."""
         # Coupling a zero-row mask of mass p to the unmasked Gaussian at equal RMS costs
         # sqrt(2 - 2 sqrt(1-p)) in relative L2. Compare in p to avoid cancellation.
-        tol = constants.NORM_TOLERANCE
+        tol = MASK_TOLERANCE
         row = self.row_atom
-        return (self.abs_mean is None and self.activation is None and self.atom is None and self.uniform_positions
+        return (self.abs_mean is None and self.atom is None and self.uniform_positions
                 and (row is None or (row.zero and row.mass <= tol ** 2 * (1 - tol ** 2 / 4)))
                 and self.row in (None, GAUSSIAN_ROWS) and not self.gated and not (self.along and self.along.mean)
                 and math.isclose(self.kurt, 3.0, rel_tol=math.ulp(1.0)))
 
     def entry_moments(self, scale: float = 1.0) -> dict:
-        """Moments and law for a StepRule preserving entries up to scale."""
-        return dict(abs_mean=None if self.gaussian_read else abs(scale) * self.abs,
-                    kurt=self.kurt, activation=self.activation.scaled(scale) if self.activation else None)
+        """Moments for a StepRule preserving entries up to scale."""
+        return dict(abs_mean=None if self.gaussian_read else abs(scale) * self.abs, kurt=self.kurt)
 
     def pass_entries(self, factor=1.0, gradient=None):
         """A uniform multiplier preserves the row law and scales both the entries and their atoms."""
@@ -309,7 +307,7 @@ class Stat:
         if factor < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
         return StepRule(lambda g: (g if factor == 1 else scaled(g, abs(factor)),), gradient=gradient,
-                        abs_mean=out.abs_mean, kurt=out.kurt, activation=out.activation, inherit=True, structured=True,
+                        abs_mean=out.abs_mean, kurt=out.kurt, inherit=True, structured=True,
                         along=along, row=out.row, atom=out.atom, row_atom=out.row_atom,
                         gaussian_source=out.gaussian_source, position_parts=out.position_parts)
 
@@ -337,19 +335,10 @@ class Stat:
         if len(live) == 1:
             return live[0].norm(count * live[0].positions / self.positions, context)
         if context is not None and not self.gaussian_entry and count > 0 and self.rms:
-            context.state(LAPLACE_ENERGY if self.activation else MATCHED_ENERGY)
-        return gamma_root(count, self.rms, self.kurt, self.activation)
+            context.state(MATCHED_ENERGY)
+        return gamma_root(count, self.rms, self.kurt)
 
     def __post_init__(self, key_source):
-        if self.activation is not None:
-            if self.uniform_positions:
-                mean, facts = self.activation.facts
-                for key, value in facts.items():
-                    object.__setattr__(self, key, value)
-                if self.along is not None:
-                    object.__setattr__(self, "along", replace(self.along, mean=mean))
-            else:
-                object.__setattr__(self, "activation", None)
         if key_source is not None and self.key_uses is not None:
             uses = np.asarray(self.key_uses).view(_KeyUses)
             uses.source = key_source
@@ -658,22 +647,14 @@ def union_mass(atoms: Sequence[PointMass]) -> float:
     return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
 
-LAPLACE_ENERGY = Stated(
-    "first-step activation energy",
-    "Independent copies of a Gaussian activation, with a Gaussian signal for a sign gain. Norm means use "
-    "Laplace quadrature (refuse above 2% relative error, excluding roundoff); zero-row masks within 2% input "
-    "RMS in L2 are neglected. Fractional k continues the integral by L(t)^k, "
-    "not necessarily the norm of any random vector.")
 MATCHED_ENERGY = Stated(
     "first-step matched energy",
     "Only energy moments are carried: approximate the sum by a Gamma matching mean and variance. Sign gains "
     "model the signal as a Gaussian scale mixture (negative inferred variance clipped to zero).")
 
 
-def gamma_root(k: float, rms: float, kurt: float, activation: constants.ActivationLaw | None = None) -> float:
-    """E norm of k i.i.d. entries: integrate a known law, otherwise match energy moments."""
-    if activation is not None and rms and k > 0:
-        return activation.norm(rms, k)
+def gamma_root(k: float, rms: float, kurt: float) -> float:
+    """E norm of k i.i.d. entries, matching their energy moments."""
     return rms * gamma_root_var(k, kurt - 1.0)
 
 
@@ -1102,7 +1083,6 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
-    activation: constants.ActivationLaw | None = None    # its output's entry law (`Stat.activation`)
     position_parts: tuple[Stat, ...] = ()
     gaussian_source: bool = False
     covariance: tuple[float, float] | None = None   # its output's `Stat.covariance`
@@ -2370,7 +2350,6 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        backward=lambda g, r=original, f=factor: r.backward(replace(scaled(g, f), population=None)),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(replace(scaled(g, f), population=None)),
-                       activation=rule.activation.scaled(factor) if rule.activation else None,
                        position_parts=tuple(scaled(part, factor) for part in rule.position_parts),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
                        rms=None if rule.rms is None else abs(factor) * rule.rms)
@@ -2391,7 +2370,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, activation=rule.activation, position_parts=rule.position_parts,
+                            row=rule.row, position_parts=rule.position_parts,
                             gaussian_source=rule.gaussian_source,
                             covariance=rule.covariance if factor == 1.0 else None, **atoms))
     return rule, stat

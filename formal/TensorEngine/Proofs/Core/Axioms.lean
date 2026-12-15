@@ -11,7 +11,6 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
-import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap

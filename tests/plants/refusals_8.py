@@ -266,11 +266,6 @@ def _lag_sum(*values):
     return _total((row, row))
 
 
-def _mapped_moments(*args):
-    constants.mapped_moments.cache_clear()     # exercise the check itself on every clean call
-    return constants.mapped_moments(*args)
-
-
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
@@ -278,11 +273,6 @@ NUMERICS = {
         *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
         *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
         *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
-    "tensor_engine.constants:mapped_moments": guards(_mapped_moments, ("exp", 0., 3., "relu", 1.),
-        [("exp", 1., 10., "identity", 1.), ("exp", 0., 1., "exp", 1.), ("exp", 0., 11., "relu", 1.),
-         ("tanh", 0., 1e5, "identity", 1.)], FirstStepRefused),
-    "tensor_engine.constants:activation_norm": guards(constants.activation_norm, ("relu", 1.0, 2),
-                                                       [("sin", 1e18, 2), ("relu", 1.0, 1e100)], FirstStepRefused),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(
