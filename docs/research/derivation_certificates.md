@@ -49,7 +49,7 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 
 ## Credit
 
-A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `certified_credited`).
+A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `masked_credited`).
 The credit table (`Generated/Credit.lean`, from `claims/lean_credit.py`) lists each claim whose conclusion has a side,
 the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, and `identity_under` for an
 exact claim: a one-sided claim's Lean statement proves its side without it) and its `_holds` theorems. The package
@@ -107,6 +107,14 @@ exponents, and the same variable settled in each.
 Its value must be their weighted sum; a refusal carries the upstream blocker.
 A step is maximal with just the pins its closure reads held fixed (`Report.pins`), not jointly with them. Each must be
 given or a product (`Report.justified`).
+
+An `ub <form> <proof>` line states a linear form of the variables is at most its value at x* over the whole feasible set
+(the rows and the desiderata's alternatives, no earlier target fixed), with the pins its proof reads held fixed. The core
+reports `ub <j> certified <value> <fragment> <claims> <premises> <pins>` or `uncertified: <first rejection>` per line
+(`ubVerdict`, `certified_ub`; `Report.bounds`), as a step does: its claims and premises are those of the rows its
+multipliers weigh. `_upper_bounds` emits one for each tensor the loss reads whose init forward scale is one linear form
+(`_init_scale`: its one term row, through the ops that pass their input at init, exact at x*): the sum of the draws'
+exponents along its chain.
 
 ## Rows
 

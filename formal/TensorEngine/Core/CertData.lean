@@ -107,6 +107,7 @@ structure Cert where
   lp : Certificate
   disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
   proofs : List (Nat × Proof) := []       -- a step's case-split proof, in place of its duals (`proof`)
+  ubs : List (Form × Proof) := []         -- upper bounds on linear forms of the variables over the feasible set (`ub`)
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
@@ -755,6 +756,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let (p, rest) ← proofP ts
     if !rest.isEmpty then throw s!"proof {k}: tokens after the tree"
     pure { c with proofs := c.proofs ++ [(← nat k, p)] }
+  | "ub" :: f :: ts => do
+    let (p, rest) ← proofP ts
+    if !rest.isEmpty then throw s!"ub: tokens after the tree"
+    pure { c with ubs := c.ubs ++ [(← pairs f, p)] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
@@ -789,6 +794,7 @@ def parse (text : String) : Except String Cert := do
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
+  if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.length) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams

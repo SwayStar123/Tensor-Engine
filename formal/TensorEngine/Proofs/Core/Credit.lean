@@ -53,15 +53,16 @@ theorem rowError_credited {c : Cert} (h : c.whatIf = []) {rs : List Replay} {r :
     exact ⟨read, hread, fun name hn hr => uncredited_sound h he hn hr⟩
   · simp [(accepts_strict h _).1] at he
 
-/-- The credit half of the headline (`certified`): in the strict check, every row of the LP a certified coefficient's
-    bound rests on is `0 ≤ 0` or a listed row that is `Credited`. -/
-theorem certified_credited (c : Cert) (h : c.whatIf = []) (k : Nat) {why : Nat → Option Rejection}
-    (hv : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) (i : Nat) (r : Solver.Row)
-    (hr : (sub c (splitsOf c (replays c)) (masked c.lp.rows (errors c)) k).rows[i]? = some r) :
+/-- In the strict check every masked row is `0 ≤ 0` or a listed row that is `Credited`: the credit half of the headlines
+    (`certified`, `certified_ub`), whatever LP is read over the masked rows. -/
+theorem masked_credited (c : Cert) (h : c.whatIf = []) (i : Nat) (r : Solver.Row)
+    (hr : (masked c.lp.rows (errors c))[i]? = some r) :
     r = ⟨[], 0⟩ ∨ ∃ w, c.whys[i]? = some w ∧ Credited c (replays c) r w := by
-  obtain ⟨_, _, _, _, _, _, _, _, hrows⟩ := (certified c k hv).2
-  rcases hrows i r hr with h0 | ⟨_, w, hw, he⟩
+  rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact .inl h0
-  · exact .inr ⟨w, hw, rowError_credited h he⟩
+  · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
+    rw [hr''] at hr'
+    cases hr'
+    exact .inr ⟨w, hw, rowError_credited h hok⟩
 
 end TensorEngine.Core.Cert
