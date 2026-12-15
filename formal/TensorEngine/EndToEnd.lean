@@ -1,12 +1,13 @@
 /- The end-to-end statement every engine lemma composes into (`docs/research/end_to_end.md` maps its obligations):
-   a certificate the verified checker accepts gives, in the width limit, a stable, maximal-update network, and no
-   competitor parametrization of it does better on a certified coefficient. Its proof is the one deliberate `sorry`:
-   a lemma that does not plug into it is misstated. Not a default target; not credited.
+   a certificate the verified checker accepts compiles, in the width limit, to a stable, maximal-update network whose
+   emitted learning rates are the compiled run's, and no competitor parametrization does better on a certified
+   coefficient. Its proof is the one deliberate `sorry`: a lemma that does not plug into it is misstated. Not a default
+   target, not credited (`tools/formalization_map.py`'s `OPEN_STATEMENTS`).
 
-   New definitions (none existed): `atPoint`, `Premise.holds`, `ms`, `Theta1`, `Tight`, `owns`, `ownStep`,
-   `lrShift`, `Stable`, `Competitor`, `Scope`. The rest is the checker (`Core/Chain.lean`), the NETSOR compiler
-   (`Core/Netsor.lean`), its semantics (`Proofs/Core/NetsorSound.lean`, `NetsorTrain.lean`) and the master theorem's
-   convergence (`Programs/Rate/CvI.lean`). -/
+   New here (nothing existed): `Accepted`, `atPoint`, `premises`, `Premise.holds`, `emittedLr`, `lrStar`, `ms`,
+   `Theta1`, `Tight`, `ownerOf`, `ownStep`, `lrShift`, `effStep`, `Competitor`, `Scope`. The rest is the checker
+   (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`), its semantics (`Proofs/Core/NetsorSound.lean`,
+   `NetsorTrain.lean`) and the master theorem's convergence (`Programs/Rate/CvI.lean`). -/
 import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Core.NetsorLimit
 import TensorEngine.Proofs.Core.NetsorTrain
@@ -29,13 +30,23 @@ def Accepted (c : Cert) : Prop :=
 /-- The same bound graph at exponent point `y`. -/
 def atPoint (c : Cert) (y : List ℚ) : Cert := { c with lp := { c.lp with point := y } }
 
-/-- The premises the certified coefficients rest on (`Chain.report`'s). -/
-def premises (c : Cert) : List String := solvePremises c (replays c)
+/-- The premises the certified coefficients rest on, as `Chain.report` prints them: the solve's and each row's. -/
+def premises (c : Cert) : List String :=
+  (List.range c.lp.steps.length).flatMap fun k => (readsOf c (replays c) (solvePremises c (replays c)) k).2.1
 
-/-- A stated premise's meaning on the executed network: trusted, and `False` for every premise today (none has a Lean
-    meaning), so only premise-free derivations are covered; each meaning the premises calculus adds strengthens the
-    statement. -/
-def Premise.holds (_ : String) : Prop := False
+/-- A stated premise's meaning on the compiled network (trusted). `Gaussian init draws` (`assumptions.py`): the draws
+    are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise has no Lean meaning yet,
+    so none holds: each meaning the premises calculus adds strengthens the statement. -/
+def Premise.holds (s : String) (p : Prog) (μ : Model) : Prop :=
+  s = "Gaussian init draws" ∧ ∀ q < p.params.length, μ.κ q ≠ 0
+
+/-- The stored SGD learning-rate exponent the rule table emits for parameter `q` (`calculus.Optimizer.lr`, Python).
+    Opaque until it is a verified-core function the engine calls: clause (4) is its open bridge. -/
+opaque emittedLr : Cert → String → ℚ
+
+/-- The stored SGD learning-rate exponent `Prog.sgd` applies to `q` at op `g`: effective 2·gauge + 1
+    (`Model.stepAt` with `delta_spec`), less twice the op's factor (stored = effective − 2α, `calculus.py`). -/
+def lrStar (c : Cert) (g : GOp) (q : String) : ℚ := 2 * gaugeAt c g q + 1 - 2 * (factor c g).toOption.getD 0
 
 /-! ### Scales in the width limit -/
 
@@ -48,90 +59,110 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 def Theta1 (I : (ℕ → ℝ≥0∞) → Prop) (law : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) : Prop :=
   ∃ L, 0 < L ∧ CvI I law X L
 
-/-- O(1): `|X|` is tight under `law`. -/
+/-- O(1) in probability. -/
 def Tight (law : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) : Prop :=
-  ∃ C, Tendsto (fun n => law n {ω | C < |X n ω|}) atTop (𝓝 0)
+  ∀ ε > 0, ∃ C, ∀ᶠ n in atTop, law n {ω | C < |X n ω|} ≤ ENNReal.ofReal ε
 
-/-! ### The executed network and its first step -/
+/-! ### The executed network, its first step and its competitors -/
 
-/-- Draw block `m` holds parameter `q`: its square matrix, its initial vector, or a readout row. -/
-def owns (p : Prog) (q : String) (m : ℕ) : Bool :=
-  p.mats.idxOf? q == some m || (p.vecs.idxOf? q).any (p.mats.length + · == m) ||
-    (p.params[p.scale]? == some q && decide (p.mats.length + p.vecs.length ≤ m))
+/-- The parameter draw block `m` holds: a square matrix, an initial vector or a readout row (`""`: none). -/
+def ownerOf (p : Prog) (dOut m : ℕ) : String :=
+  if m < p.mats.length then p.mats.getD m ""
+  else if m < p.mats.length + p.vecs.length then p.vecs.getD (m - p.mats.length) ""
+  else if m < p.mats.length + p.vecs.length + dOut then p.params.getD p.scale ""
+  else ""
 
 /-- The draw with only `q`'s blocks taken from `W'`: `q`'s own step, everything else at `W`. -/
-def ownStep {M n : ℕ} (p : Prog) (q : String) (W W' : Idx M n → ℝ) : Idx M n → ℝ :=
-  fun x => if owns p q x.1 then W' x else W x
+def ownStep (p : Prog) (μ : Model) {n : ℕ} (q : String) (W W' : Idx (p.matrices μ) n → ℝ) :
+    Idx (p.matrices μ) n → ℝ :=
+  fun x => if ownerOf p μ.dOut x.1 = q then W' x else W x
 
-/-- Base learning rate `q` times n^(s q). -/
-def lrShift (μ : Model) (n : ℕ) (s : ℕ → ℚ) : Model := { μ with η := fun q => μ.η q * (n : ℝ) ^ (s q : ℝ) }
+/-- Each base learning rate `k` times n^(s of its parameter). -/
+def lrShift (p : Prog) (μ : Model) (n : ℕ) (s : String → ℚ) : Model :=
+  { μ with η := fun k => μ.η k * (n : ℝ) ^ (s (p.params.getD k "") : ℝ) }
 
-/-- Stability of the run with learning rates shifted by `s` from draw map `D` (one example, one SGD step): every
-    compiled row at init and after the step, and every readout output, is O(1). -/
-def Stable (p : Prog) (μ : Model) (s : ℕ → ℚ) (D : ∀ n, (Idx (p.matrices μ) n → ℝ) → Idx (p.matrices μ) n → ℝ) :
-    Prop :=
+/-- The mean square of parameter `q`'s effective change (κ n^gauge times its tensor) from `θ` to `θ'`, at op `g`:
+    over its n² entries (square), n (initial vector) or n · dOut (readout). -/
+def effStep (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (g : GOp) (q : String) (θ θ' : Idx (p.matrices μ) n → ℝ) :
+    ℝ :=
+  (μ.κ (p.params.idxOf q) * (n : ℝ) ^ ((gaugeAt c g q : ℚ) : ℝ)) ^ 2 *
+    if q ∈ p.mats then (∑ i, ∑ j, (p.square μ θ' q i j - p.square μ θ q i j) ^ 2) / (n * n)
+    else if q ∈ p.vecs then ms fun i => p.vector μ θ' q i - p.vector μ θ q i
+    else (∑ r, ∑ i, (p.readRows μ θ' r i - p.readRows μ θ r i) ^ 2) / (n * μ.dOut)
+
+/-- A competitor parametrization of the compiled network: parameter `q`'s init scale times n^(a q) and its learning
+    rate times n^(s q). -/
+structure Competitor where
+  a : String → ℚ
+  s : String → ℚ
+
+def Competitor.draw (k : Competitor) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) :
+    Idx (p.matrices μ) n → ℝ :=
+  scaleDraw (fun m => (n : ℝ) ^ (k.a (ownerOf p μ.dOut m) : ℝ)) W
+
+/-- Competitor `k`'s run from draw `W` at step `t`. -/
+def Competitor.step (k : Competitor) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) :
+    Idx (p.matrices μ) n → ℝ :=
+  p.sgd (lrShift p μ n k.s) (k.draw p μ W) t
+
+/-- Every compiled row and readout output of competitor `k`'s run, at init and after its step, is O(1). -/
+def Competitor.Stable (k : Competitor) (p : Prog) (μ : Model) : Prop :=
   ∀ t ≤ 1,
     (∀ r ∈ p.rows, Tight (matsLaw (p.matrices μ)) fun n W =>
-      ms (p.ev (lrShift μ n s) (p.sgd (lrShift μ n s) (D n W) t) r.expr)) ∧
-    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W =>
-      p.out (lrShift μ n s) (p.sgd (lrShift μ n s) (D n W) t) i
+      ms (p.ev (lrShift p μ n k.s) (k.step p μ W t) r.expr)) ∧
+    ∀ i : Fin μ.dOut, Tight (matsLaw (p.matrices μ)) fun n W => p.out (lrShift p μ n k.s) (k.step p μ W t) i
 
-/-- A competitor parametrization of the compiled network: each draw block's init scale times n^(a m), each base
-    learning rate times n^(s q). The exponents it realises (`realises`): sigma moved by its block's `a`, alpha kept,
-    and mu the measured entry exponent of its parameter's effective step (`sgdOp`'s reading: mu + factor is that
-    exponent). -/
-structure Competitor where
-  a : ℕ → ℚ
-  s : ℕ → ℚ
-
-def Competitor.draw (k : Competitor) (M n : ℕ) (W : Idx M n → ℝ) : Idx M n → ℝ :=
-  scaleDraw (fun m => (n : ℝ) ^ (k.a m : ℝ)) W
-
-/-- Competitor `k` realises point `y` on the free variables: `y` is `x*` with sigma moved by `a`, alpha kept, and each
-    mu the exponent at which its parameter's effective step (κ n^gauge times its draw step) is Θ(1) in mean square. -/
+/-- Competitor `k` realises point `y`: alpha as at `x*`, each sigma moved by its parameter's `a`, each mu the exponent
+    at which its parameter's effective step is Θ(1) per entry (`sgdOp`'s reading: mu + factor is that exponent). -/
 def Competitor.realises (k : Competitor) (c : Cert) (p : Prog) (μ : Model) (I : (ℕ → ℝ≥0∞) → Prop)
     (y : List ℚ) : Prop :=
   ∀ i kind q, c.vars[i]? = some (kind, q) →
     (kind = "alpha" → y.getD i 0 = c.lp.at i) ∧
-    (kind = "sigma" → ∃ m, owns p q m ∧ y.getD i 0 = c.lp.at i + k.a m) ∧
-    (kind = "mu" → ∃ g ∈ c.ops, g.param = some q ∧ ∀ m, owns p q m →
+    (kind = "sigma" → y.getD i 0 = c.lp.at i + k.a q) ∧
+    (kind = "mu" → ∃ g ∈ c.ops, g.param = some q ∧
       Theta1 I (matsLaw (p.matrices μ)) fun n W =>
-        (∑ x : Idx (p.matrices μ) n, if x.1.val = m then (μ.κ (p.params.idxOf q) * (n : ℝ) ^ ((gaugeAt c g q : ℚ) : ℝ) *
-          (p.sgd (lrShift μ n k.s) (k.draw _ n W) 1 x - k.draw _ n W x)) ^ 2 else 0) /
-          ((n : ℝ) ^ (2 * ((y.getD i 0 + (factor c g).toOption.getD 0 : ℚ) : ℝ)) * n * n))
+        effStep c p (lrShift p μ n k.s) g q (k.step p μ W 0) (k.step p μ W 1) /
+          (n : ℝ) ^ (2 * ((y.getD i 0 + (factor c g).toOption.getD 0 : ℚ) : ℝ)))
 
 /-! ### Scope: width first -/
 
 /-- What the statement covers today, each a hypothesis an extension discharges (`docs/research/end_to_end.md`). -/
 structure Scope (c : Cert) : Prop where
-  /-- One scaling axis, at rate one: batch, duration, heads and experts are not on the ray (the SDE calculus, lead 47;
+  /-- One scaling axis at rate one: batch, duration, heads and experts are not on the ray (the SDE calculus, lead 47;
       `Proofs/AdamSde`, `BatchLimit`; `AttentionHeads`, lead 37). -/
   ray : c.weights = [(c.axis, 1)]
   /-- No repeated block: Θ(1/L) per residual block is not exercised (the joint width–depth limit, lead 45;
       `Proofs/DepthRay`). -/
   depth : c.streams = []
-  /-- Plain SGD: every trained parameter's descriptor (the optimizer calculus's semantics for the others). -/
+  /-- No exponent given to the derivation (a given pin is not derived, so nothing certifies it). -/
+  given : c.given = []
+  /-- Every certified coefficient is an init scale or an update size (alpha is a gauge direction). -/
+  targets : ∀ st ∈ c.lp.steps, ∃ q, c.vars[st.target]? = some ("sigma", q) ∨ c.vars[st.target]? = some ("mu", q)
+  /-- Plain SGD for every trained parameter (the optimizer calculus's semantics for the other descriptors). -/
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
   /-- The graph lies in NETSOR's class at some exponent point (the O34 compiler's reach extends it). -/
   compiles : ∃ y p, compile (atPoint c y) = .ok p ∧ trainCheck (atPoint c y) p = .ok ()
 
 /-! ### The statement -/
 
-/-- **End to end, width first.** A certificate the checker accepts (every coefficient, strict) of a graph in scope,
-    with every premise its coefficients rest on holding (`Premise.holds`), compiles at its own point
-    `x*` to a NETSOR⊤+ program `p` on which SGD is the derived step (`trainCheck`), and for every model with nonzero
-    base constants and learning rates and a proved loss law, at every rate ideal:
-    (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init and every readout output O(1);
+/-- **End to end, width first.** A certificate the checker accepts (its text parsed, every coefficient certified,
+    strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
+    step (`trainCheck`), and for every model with nonzero base constants and learning rates, a proved loss law and
+    every premise the coefficients rest on holding (`Premise.holds`), at every rate ideal:
+    (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
-    (3) the run is stable, and no stable competitor realising a point that agrees with `x*` on the pins and on the
-        earlier targets of a certified coefficient has a larger value of that coefficient.
--/
-theorem end_to_end (c₀ : Cert) (hacc : Accepted (ready c₀)) (hscope : Scope (ready c₀))
-    (hprem : ∀ s ∈ premises (ready c₀), Premise.holds s) :
+    (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that agrees
+        with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it;
+    (4) the rule table's learning rates are the ones the run applies. -/
+theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀) (hacc : Accepted (ready c₀))
+    (hscope : Scope (ready c₀)) :
     let c := ready c₀
     ∃ p, compile c = .ok p ∧ trainCheck c p = .ok () ∧
+      -- (4) the emitted learning rates
+      (∀ g ∈ c.ops, ∀ q, g.param = some q → emittedLr c q = lrStar c g q) ∧
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
+      (∀ s ∈ premises c, Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
@@ -141,14 +172,12 @@ theorem end_to_end (c₀ : Cert) (hacc : Accepted (ready c₀)) (hscope : Scope 
       (∀ g ∈ c.ops, ∀ q, g.param = some q →
         ((p.rows.any fun r => r.tensor == g.out && !r.backward) →
           Theta1 I law fun n W => ms fun i =>
-            p.val μ (ownStep p q W (p.sgd μ W 1)) g.out false i - p.val μ W g.out false i) ∧
+            p.val μ (ownStep p μ q W (p.sgd μ W 1)) g.out false i - p.val μ W g.out false i) ∧
         (readoutOf c g q → ∃ r : Fin μ.dOut, ∃ L ≠ 0,
-          CvI I law (fun n W => p.out μ (ownStep p q W (p.sgd μ W 1)) r - p.out μ W r) L)) ∧
-      -- (3) maximal: stable, and no stable competitor beats a certified coefficient
-      Stable p μ (fun _ => 0) (fun _ W => W) ∧
-      ∀ (k : Competitor) (y : List ℚ),
-        Stable p μ k.s (fun n => k.draw _ n) →
-        k.realises c p μ I y →
+          CvI I law (fun n W => p.out μ (ownStep p μ q W (p.sgd μ W 1)) r - p.out μ W r) L)) ∧
+      -- (3) maximal: the derived point is a stable competitor, and no stable competitor beats a certified coefficient
+      (Competitor.mk 0 0).Stable p μ ∧ (Competitor.mk 0 0).realises c p μ I c.lp.point ∧
+      ∀ (k : Competitor) (y : List ℚ), k.Stable p μ → k.realises c p μ I y →
         ∀ j (st : Solver.Step), c.lp.steps[j]? = some st →
           let lp := sub c (masked c.lp.rows (errors c)) j
           (∀ i ∈ lp.pins ++ lp.order.take (lp.order.idxOf st.target), y.getD i 0 = c.lp.at i) →
