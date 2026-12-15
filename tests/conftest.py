@@ -34,7 +34,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from tests import read_stamp
+from tests import read_stamp, record_reads
 
 read_stamp.install()     # first: the stamps of the shared caches cover every file this process reads (`tests.disk_cache`)
 
@@ -88,7 +88,7 @@ def pytest_addoption(parser):
     parser.addoption("--record-times", metavar="LOG",
                      help="append each report's seconds and memory readings to LOG as the run goes; at its end, "
                           "rewrite the file_times.json and file_memory.json rows of the units it ran without a failure")
-    read_stamp.addoption(parser)
+    record_reads.addoption(parser)
     parser.addoption("--record-only", choices=("times", "memory"),
                      help="with --record-times, rewrite only this table")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
@@ -104,7 +104,7 @@ def check_core_built() -> None:
 
 
 def pytest_configure(config):
-    read_stamp.configure(config)
+    record_reads.configure(config)
     check_core_built()
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
@@ -127,7 +127,7 @@ def pytest_configure(config):
         if config.getoption("record_times"):     # under xdist only the controller sees every report
             recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
             config.pluginmanager.register(recorder, "record times")
-    if not read_stamp.recording(config):    # (an entry carries no stamp: a recording's test file reads what it derives)
+    if not record_reads.recording(config):    # (an entry carries no stamp: a recording's test file reads what it derives)
         derive_cache.install(config.stash[disk_cache.RUN_NONCE])
 
 

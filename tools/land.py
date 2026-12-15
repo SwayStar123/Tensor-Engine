@@ -130,7 +130,7 @@ def base_failures(caller: Path, base: str, files: set[str], workers: int, log: P
 def run_tests(caller: Path, worktree: Path, base: str, workers: int, log: Path, scratch: Path) -> set[str]:
     """The nodes that fail on the combined tree and not on master."""
     env = environment(worktree)
-    affected = run([sys.executable, "tools/affected.py", "HEAD"], worktree, env)
+    affected = run([sys.executable, "tools/affected.py"], worktree, env)
     selected = affected.stdout.splitlines()
     if affected.returncode or not selected:
         sys.exit(f"land: tools/affected.py selected nothing or failed ({affected.returncode}): {affected.stderr}")

@@ -9,6 +9,7 @@ import pytest
 LAND = Path(__file__).resolve().parent.parent / "tools" / "land.py"
 AFFECTED = """\
 import os, pathlib, subprocess, sys
+assert sys.argv[1:] == [], sys.argv  # (it compares the disk: no revision)
 mover, marker = os.environ.get("LAND_MOVER"), pathlib.Path(os.environ["LAND_MARKER"])
 with open(os.environ["LAND_BASES"], "a") as bases:
     bases.write(subprocess.check_output(["git", "rev-parse", "HEAD^"], text=True))
