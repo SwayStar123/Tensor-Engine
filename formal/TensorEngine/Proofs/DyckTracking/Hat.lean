@@ -14,7 +14,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 open TensorEngine.Programs.GenX (restrRow measurable_restrRow stdPi_map_restr eg_fin)
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k m : ℕ} (U : Usage C M) (n : PosProfile C)
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k m : ℕ} (U : Usage C M 0) (n : PosProfile C)
 
 /-- The frozen gates before K and zero after. -/
 local notation "clip" => clippedFrozen U.skeleton (moving U n) K
@@ -518,7 +518,7 @@ private lemma sum_keep_eq_dot (k : ℕ) (v : Fin k → ℝ) :
   simp only [eg_fin _ a.isLt]
 
 /-- One hat step: the new hat is the same-class regression on the earlier hats plus √q fresh noise. -/
-def hatStep (U : Usage C M) (n : PosProfile C) (k : ℕ) (p : (Fin k → ℝ) × ℝ) : Fin (k + 1) → ℝ :=
+def hatStep (U : Usage C M 0) (n : PosProfile C) (k : ℕ) (p : (Fin k → ℝ) × ℝ) : Fin (k + 1) → ℝ :=
   Fin.snoc (α := fun _ => ℝ) p.1 (hatCoef U n k ⬝ᵥ p.1 + √(pivot U n k) * p.2)
 
 omit h in

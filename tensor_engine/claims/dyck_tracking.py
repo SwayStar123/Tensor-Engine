@@ -125,7 +125,7 @@ DYCK_DUAL_HAT = Claim(
         "on E[Y_t R(Z)] over the population row."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M},
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
   Reusable U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
   HatCtl U N ρ k → (∀ i, size U k (N i) ≤ ρ i) →
     (∀ i, lawAt U (N i) k = (hatLaw U (N i) k).map (rowOf U (N i) k)) ∧ DualCancellation U N ρ k

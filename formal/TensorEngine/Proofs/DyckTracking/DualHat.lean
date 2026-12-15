@@ -13,7 +13,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k t : ℕ} {U : Usage C M} {n : PosProfile C}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k t : ℕ} {U : Usage C M 0} {n : PosProfile C}
   {N : ι → PosProfile C} {ρ : ι → ℝ} {A V Cc l S : ℝ} {p d : ℕ} {w b : ℕ → ℝ}
 
 lemma append_add_single (x : Row j) (y h : ℝ) (i : Fin j) :

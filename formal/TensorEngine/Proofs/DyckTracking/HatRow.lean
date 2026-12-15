@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 open TensorEngine.Programs.GenX (eg_fin)
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k m : ℕ} {U : Usage C M} {n : PosProfile C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K j k m : ℕ} {U : Usage C M 0} {n : PosProfile C}
 
 omit [Fintype C] [Nonempty C] in
 lemma rowOf_succ (z : Row (k + 1)) : rowOf U n (k + 1) z =
