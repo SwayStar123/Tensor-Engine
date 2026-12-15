@@ -1,6 +1,5 @@
 /- The slope and scale cubes of the fitted chain (P484 §10, P483 §14): the centre is the population chain, and the
    empirical slope and scale of a record sample sit at a cube parameter close to the centre. -/
-import TensorEngine.Proofs.DyckTracking.Avoid
 import TensorEngine.Proofs.DyckTracking.FitClose
 import TensorEngine.Proofs.DyckTracking.FitStep
 import TensorEngine.Proofs.DyckTracking.Record
@@ -13,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 
 /-- The floor of a class at a profile: `floorScale` as a function of the profile. -/
 def profFloor (n : PosProfile C) (c : C) : ℝ := √((minDim n.val : ℝ) / n.val c)
@@ -24,9 +23,10 @@ lemma profFloor_pos (n : PosProfile C) (c : C) : 0 < profFloor n c :=
 lemma profFloor_le_one (n : PosProfile C) (c : C) : profFloor n c ≤ 1 :=
   sqrt_le_one.mpr ((div_le_one (Nat.cast_pos.mpr (n.property c))).mpr (Nat.cast_le.mpr (minDim_le _ _)))
 
-/-- The data of the fitted cube: the links, the per-step constants, the size, the two cube coordinates of each step and
-the class read by the extra Borel test of every step. -/
-structure FitData (U : Usage C M 0) (p : ℕ) where
+/-- The data of the fitted cube: the links, the per-step constants, the size, the two cube coordinates of each step, the
+class read by the extra Borel test of every step, and the scalar block: its cube coordinates, the box radius around
+the population scalars and the θ-jets of the step features. -/
+structure FitData (U : Usage C M L) (p : ℕ) where
   cls : C
   tt : ℕ → ℕ
   B : ℕ → ℝ
@@ -34,6 +34,9 @@ structure FitData (U : Usage C M 0) (p : ℕ) where
   ρ : PosProfile C → ℝ
   κ : ℕ → Fin p
   κ' : ℕ → Fin p
+  κθ : Fin L → Fin p
+  rθ : PosProfile C → ℝ
+  Γ : ∀ j : ℕ, Row j → Mask L → Row L → ℝ
 
 /-- The slope-cube coefficient `B_j ρ^c_j` of step `j` at a profile. -/
 abbrev FitData.coef (D : FitData U p) (n : PosProfile C) (j : ℕ) : ℝ := D.B j * D.ρ n ^ D.c j
@@ -43,10 +46,10 @@ lemma FitData.coef_nonneg {D : FitData U p} (hB : ∀ j, 0 < D.B j) {n : PosProf
   mul_nonneg (hB j).le (pow_nonneg hρ _)
 
 /-- Lower end of the scale cube: `√pivot / 2`, zero at a dead step. -/
-def scaleLo (U : Usage C M 0) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) / 2 else 0
+def scaleLo (U : Usage C M L) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) / 2 else 0
 
 /-- Length of the scale cube: `√pivot`, zero at a dead step. -/
-def scaleLen (U : Usage C M 0) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) else 0
+def scaleLen (U : Usage C M L) (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then √(pivot U n j) else 0
 
 namespace FitData
 
@@ -62,16 +65,30 @@ def lc (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then slope U j (
 /-- Length of the slope cube: `2R`, zero at a dead step. -/
 def lr (j : ℕ) (n : PosProfile C) : ℝ := if 0 < pivot U n j then 2 * D.rad j n else 0
 
-/-- The fitted mean of step `j`: the feature times an affine coordinate. -/
-def Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p := fun j n u a x =>
-  feature U j (D.tt j) u * affJ (D.κ j) (D.lc j n) (D.lr j n) a x
+/-- The scalar vector at a cube parameter: the box of radius `rθ` around the population scalars of step `j`. -/
+def thz (j : ℕ) (n : PosProfile C) (z : Param p) : Row L :=
+  fun l => thetaStar U n j l + D.rθ n * (2 * z (D.κθ l) - 1)
+
+/-- The feature jet of step `j` on the cube: the θ-jet of the link feature on the box, pulled into the cube. -/
+def featJ (j : ℕ) (n : PosProfile C) (u : Row j) : Jet p :=
+  pullJ D.κθ (cubeJ (thetaStar U n j) (D.rθ n) (D.Γ j u))
+
+/-- The fitted mean of step `j`: the feature jet times an affine coordinate. -/
+def Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p := fun j n u =>
+  mulJ (D.featJ j n u) (affJ (D.κ j) (D.lc j n) (D.lr j n))
 
 /-- The fitted std of step `j`: an affine coordinate. -/
 def Sd : ℕ → PosProfile C → Jet p := fun j n => affJ (D.κ' j) (scaleLo U j n) (scaleLen U j n)
 
+lemma featJ_base (j : ℕ) (n : PosProfile C) (u : Row j) (z : Param p) :
+    D.featJ j n u (base p) z = D.Γ j u (base L) (D.thz j n z) := by
+  have hc : (univ.filter fun i : Fin L => base L i = true).card = 0 := by simp [base]
+  rw [featJ, pullJ_base, cubeJ, hc, pow_zero, one_mul]
+  rfl
+
 lemma Mn_base (j : ℕ) (n : PosProfile C) (u : Row j) (z : Param p) :
-    D.Mn j n u (base p) z = feature U j (D.tt j) u * (D.lc j n + D.lr j n * z (D.κ j)) := by
-  simp [Mn, affJ_base]
+    D.Mn j n u (base p) z = D.Γ j u (base L) (D.thz j n z) * (D.lc j n + D.lr j n * z (D.κ j)) := by
+  rw [Mn, mulJ_base, featJ_base, affJ_base]
 
 lemma Sd_base (j : ℕ) (n : PosProfile C) (z : Param p) :
     D.Sd j n (base p) z = scaleLo U j n + scaleLen U j n * z (D.κ' j) := by
@@ -94,9 +111,36 @@ namespace FitData
 
 variable (D : FitData U p) {j : ℕ}
 
-lemma Mn_centre (h : Admissible U K) (hj : j < K) (ht : Link U j (D.tt j)) (n : PosProfile C) (u : Row j) :
-    D.Mn j n u (base p) (fun _ => 1/2) = meanAt U n j u := by
-  rw [Mn_base, ht.mean h hj n]
+/-- The θ-jets of the step features: the cube coordinates of the scalars are an order embedding, the radius is at most
+one, every box carries a θ-jet of the link feature reading what the linked gate reads, and a first use has none. -/
+structure Jets (D : FitData U p) (K : ℕ) : Prop where
+  mono : StrictMono D.κθ
+  rad : ∀ n, 0 < D.rθ n ∧ D.rθ n ≤ 1
+  tjet : ∀ j < K, ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧ ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
+    TJet (A * (2 + ‖c‖) ^ e) d c r (fun u θ => feature U j (D.tt j) θ u) (D.Γ j)
+  reads : ∀ j < K, ∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (D.tt j) → u i = v i) → D.Γ j u = D.Γ j v
+  zero : ∀ j < K, D.tt j = j → ∀ u a θ, D.Γ j u a θ = 0
+
+variable {D}
+
+lemma Jets.base (hJ : D.Jets K) (hj : j < K) (u : Row j) (θ : Row L) :
+    D.Γ j u (base L) θ = feature U j (D.tt j) θ u := by
+  obtain ⟨A, d, e, -, -, hT⟩ := hJ.tjet j hj
+  exact congrFun ((hT 0 1 one_pos le_rfl).at_base u) θ
+
+lemma Mn_base' (hJ : D.Jets K) (hj : j < K) (n : PosProfile C) (u : Row j) (z : Param p) :
+    D.Mn j n u (base p) z = feature U j (D.tt j) (D.thz j n z) u * (D.lc j n + D.lr j n * z (D.κ j)) := by
+  rw [Mn_base, hJ.base hj]
+
+lemma thz_centre (j : ℕ) (n : PosProfile C) : D.thz j n (fun _ => 1/2) = thetaStar U n j := by
+  funext l
+  simp [thz]
+
+variable (D)
+
+lemma Mn_centre (hJ : D.Jets K) (h : Admissible U K) (hj : j < K) (ht : Link U j (D.tt j)) (n : PosProfile C)
+    (u : Row j) : D.Mn j n u (base p) (fun _ => 1/2) = meanAt U n j u := by
+  rw [Mn_base' hJ hj, thz_centre, ht.mean h hj n]
   rcases live_or_dead h hj n with hp | hz
   · simp only [lc, lr, hp, ite_true]
     ring
@@ -112,10 +156,10 @@ lemma Sd_centre (h : Admissible U K) (hj : j < K) (n : PosProfile C) :
   · simp [scaleLo, scaleLen, hz]
 
 /-- At the cube centre the fitted chain is the population chain. -/
-theorem chain_centre (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
+theorem chain_centre (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
     (hpop : ∀ j < k, BoundedStep U id D.ρ j) (n : PosProfile C) :
     chainLaw D.Mn D.Sd k n (fun _ => 1/2) = lawAt U n k :=
-  chainLaw_centre (N := id) hpop (fun j hj i u => D.Mn_centre h (hj.trans_le hk) (htt j (hj.trans_le hk)) i u)
+  chainLaw_centre (N := id) hpop (fun j hj i u => D.Mn_centre hJ h (hj.trans_le hk) (htt j (hj.trans_le hk)) i u)
     (fun j hj i => D.Sd_centre h (hj.trans_le hk) i) n
 
 end FitData
@@ -164,12 +208,34 @@ lemma mean_ctl (H : Population U id D.ρ K) (h1 : ∀ n, 1 ≤ D.ρ n) (hB : ∀
     have := hB j
     positivity
 
+lemma featJ_zero (hJ : D.Jets K) (hj : j < K) (he : D.tt j = j) (n : PosProfile C) (u : Row j) (a : Mask p)
+    (x : Param p) :
+    D.featJ j n u a x = 0 := by
+  simp [featJ, pullJ, cubeJ, hJ.zero j hj he]
+
+/-- The feature jets of the steps are parametrised oscillations with controlled amplitude. -/
+lemma hjet (hJ : D.Jets K) (h1 : ∀ n, 1 ≤ D.ρ n) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) :
+    ∀ j < K, ∃ (V₀ : PosProfile C → ℝ) (d : ℕ), 1 ≤ d ∧ Ctl D.ρ V₀ ∧
+      ∀ n, POsc (V₀ n) d (fun _ => touched U (D.tt j)) (D.featJ j n) := by
+  intro j hj
+  obtain ⟨A, d, e, hA, hd, hT⟩ := hJ.tjet j hj
+  refine ⟨fun n => 2 ^ L * (A * (2 + ‖thetaStar U n j‖) ^ e) * 2, d, hd,
+    ((Ctl.const _ (2 ^ L)).mul h1 ((Ctl.const _ A).mul h1 (((Ctl.const _ 2).add h1 (hθ j hj)).pow h1 e))).mul h1
+      (Ctl.const _ 2), fun n => ?_⟩
+  have P := TJet.posc (hT (thetaStar U n j) (D.rθ n) (hJ.rad n).1 (hJ.rad n).2) (hJ.rad n).1.le (hJ.rad n).2
+    (hJ.reads j hj)
+  have P' : POsc _ d (fun _ j' => 2 * touched U (D.tt j) j') (D.featJ j n) := P.pull hJ.mono
+  exact P'.unscale (fun j' => by unfold touched; split_ifs <;> norm_num) (by norm_num)
+
 /-- Every step of the fitted chain is a parametrised transition. -/
-theorem psteps (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem psteps (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖thetaStar U n j‖) (h : Admissible U K)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) :
     ∀ k ≤ K, ∀ j < k, PStep U D.ρ (fitWeights U id profFloor) (chainLaw D.Mn D.Sd) D.Mn D.Sd j :=
   psteps_affine (N := id) (fl := profFloor) (lc := D.lc) (lr := D.lr) (qc := scaleLo U) (qr := scaleLen U)
-    (κ := D.κ) (κ' := D.κ') h htt h1 hρ (fun _ _ => profFloor_pos _ _) (fun _ _ => profFloor_le_one _ _)
+    (κ := D.κ) (κ' := D.κ') (Fe := D.featJ) h htt h1 hρ (fun _ _ => profFloor_pos _ _)
+    (fun _ _ => profFloor_le_one _ _) (D.hjet hJ h1 hθ)
+    (fun j hj he i u a x => D.featJ_zero hJ hj ((htt j hj).eq_of_partners_empty he) i u a x)
     (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun j hj => D.mean_ctl H h1 hB hj (htt j hj)) (fun j hj => by
       rcases (H.pivots j hj).1 with hz | hp
       · refine .inr fun n => ?_
@@ -215,17 +281,20 @@ namespace FitData
 
 variable (D : FitData U p)
 
-/-- The matching of a parameter only reads the coordinates of the steps it covers. -/
-lemma matches_congr {z z0 : Param p} :
-    ∀ {k} (x : Sample U K R k), (∀ j < k, z (D.κ j) = z0 (D.κ j) ∧ z (D.κ' j) = z0 (D.κ' j)) →
+/-- The matching of a parameter only reads the coordinates of the steps it covers and the scalar block. -/
+lemma matches_congr (hJ : D.Jets K) {z z0 : Param p} (hθ : ∀ l, z (D.κθ l) = z0 (D.κθ l)) :
+    ∀ {k} (x : Sample U K R k), k ≤ K → (∀ j < k, z (D.κ j) = z0 (D.κ j) ∧ z (D.κ' j) = z0 (D.κ' j)) →
       Matches D.tt D.Mn D.Sd z0 x → Matches D.tt D.Mn D.Sd z x
-  | 0, _, _, _ => trivial
-  | k+1, x, hc, hm => by
+  | 0, _, _, _, _ => trivial
+  | k+1, x, hK, hc, hm => by
     obtain ⟨h1, h2, h3⟩ := hm
     obtain ⟨hk, hk'⟩ := hc k (Nat.lt_succ_self k)
-    refine ⟨fun u => ?_, ?_, matches_congr x.prev (fun j hj => hc j (hj.trans (Nat.lt_succ_self k))) h3⟩
-    · rw [Mn_base, hk, ← Mn_base]
-      exact h1 u
+    have hz (n : PosProfile C) : D.thz k n z = D.thz k n z0 := funext fun l => by simp only [thz, hθ l]
+    refine ⟨fun u => ?_, ?_, matches_congr hJ hθ x.prev (Nat.le_of_succ_le hK)
+      (fun j hj => hc j (hj.trans (Nat.lt_succ_self k))) h3⟩
+    · have := h1 u
+      rw [Mn_base' hJ hK] at this ⊢
+      rwa [hz, hk]
     · rw [Sd_base, hk', ← Sd_base]
       exact h2
 
@@ -236,8 +305,8 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     (hdead : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y (D.tt k) = 0)
     (hd1 : ε / 2 ≤ d) (hd2 : D.coef y.i.val k * ε * D.ρ y.i.val ≤ d) :
     ∃ a b : ℝ, |a - 1 / 2| ≤ d ∧ |b - 1 / 2| ≤ d ∧
-      (∀ u, feature U k (D.tt k) u * (D.lc k y.i.val + D.lr k y.i.val * a) = slopeHat y (D.tt k) *
-        feature U k (D.tt k) u) ∧
+      (∀ u, feature U k (D.tt k) (thetaHat y) u * (D.lc k y.i.val + D.lr k y.i.val * a) =
+        slopeHat y (D.tt k) * feature U k (D.tt k) (thetaHat y) u) ∧
       scaleLo U k y.i.val + scaleLen U k y.i.val * b = scaleHat y := by
   have hd0 : 0 ≤ d := hd1.trans' (by positivity)
   rcases live_or_dead h hk y.i.val with hp | hz
@@ -294,21 +363,32 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
     · simp [lc, lr, hz, hl]
     · simp [scaleLo, scaleLen, hz, hs]
 
-/-- A record sample has a cube parameter within `d` of the centre that reproduces its fitted slopes and scales. -/
-theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C) (hρ : 1 ≤ D.ρ n)
-    (hsz : size U K n ≤ D.ρ n) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
+/-- With the scalar coordinates fixed, a record sample has a cube parameter within `d` of the centre that reproduces
+its fitted slopes and scales. -/
+lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C)
+    (hρ : 1 ≤ D.ρ n) (hsz : size U K n ≤ D.ρ n) (htt : ∀ j < K, Link U j (D.tt j))
+        (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
-    {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) :
+    (hθκ : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j) (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j)
+    {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) {zθ : Param p} (hin : inside zθ)
+    (hcl : ∀ c, |zθ c - 1 / 2| ≤ d) :
     ∀ {k} (x : Sample U K R k), x.i.val = n → k ≤ K → (∀ j < k, D.coef n j * ε * D.ρ n ≤ d) →
       Record D.B D.c ε (D.ρ n) D.tt x → DeadFit D.tt x →
-      ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧ Matches D.tt D.Mn D.Sd z x
-  | 0, _, _, _, _, _, _ => ⟨fun _ => 1 / 2, fun _ => ⟨by norm_num, by norm_num⟩,
-      fun _ => by simpa using hd1.trans' (by positivity), trivial⟩
-  | k+1, x, hn, hk, hd2, hr, hdf => by
+      (∀ ℓ, U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
+        1 / 2 + (thetaHat x ℓ - thetaStar U n k ℓ) / (2 * D.rθ n)) →
+      ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧ (∀ l, z (D.κθ l) = zθ (D.κθ l)) ∧ Matches D.tt D.Mn D.Sd z x
+  | 0, _, _, _, _, _, _, _ => ⟨zθ, hin, hcl, fun _ => rfl, trivial⟩
+  | k+1, x, hn, hk, hd2, hr, hdf, hθ => by
     have hkK : k < K := hk
     have hn' : x.prev.i.val = n := hn
-    obtain ⟨z0, hin, hcl, hm⟩ := exists_param h hB n hρ hsz hκ hκ' hκκ' hε hd1 hd x.prev hn'
-      (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2
+    have hrθ := (hJ.rad n).1
+    have hθ' : ∀ ℓ, U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
+        1 / 2 + (thetaHat x.prev ℓ - thetaStar U n k ℓ) / (2 * D.rθ n) := fun ℓ hℓ => by
+      have e : thetaStar U n (k + 1) ℓ = thetaStar U n k ℓ :=
+        windowPopulation_slot_preserved (moving U n) k.le_succ ℓ hℓ
+      rw [hθ ℓ (hℓ.trans k.le_succ), thetaHat_prev x hℓ, e]
+    obtain ⟨z0, hin0, hcl0, hθz, hm⟩ := exists_param_aux hJ h hB n hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl
+      x.prev hn' (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2 hθ'
     have hsr : StepRecord (D.B k) (D.c k) ε (D.ρ x.prev.i.val) (D.tt k) x.prev := by
       rw [hn']
       exact hr.step
@@ -322,6 +402,8 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
     have hzb : z (D.κ' k) = b := Function.update_self _ _ _
     have hza : z (D.κ k) = a := by
       rw [hz, Function.update_of_ne hne, Function.update_self]
+    have hzθ (l : Fin L) : z (D.κθ l) = z0 (D.κθ l) := by
+      rw [hz, Function.update_of_ne (hθκ' l k hkK), Function.update_of_ne (hθκ l k hkK)]
     have hold (j : ℕ) (hj : j < k) : z (D.κ j) = z0 (D.κ j) ∧ z (D.κ' j) = z0 (D.κ' j) := by
       have hjK : j < K := hj.trans hkK
       refine ⟨?_, ?_⟩
@@ -329,7 +411,8 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
         exact fun e => hj.ne (hκ j hjK k hkK e)
       · rw [hz, Function.update_of_ne (fun e => hj.ne (hκ' j hjK k hkK e)), Function.update_of_ne]
         exact fun e => hκκ' k hkK j hjK e.symm
-    refine ⟨z, fun c => ?_, fun c => ?_, fun u => ?_, ?_, D.matches_congr x.prev (fun j hj => hold j hj) hm⟩
+    refine ⟨z, fun c => ?_, fun c => ?_, fun l => (hzθ l).trans (hθz l), fun u => ?_, ?_,
+      D.matches_congr hJ hzθ x.prev (Nat.le_of_succ_le hk) (fun j hj => hold j hj) hm⟩
     · by_cases h1 : c = D.κ' k
       · rw [h1, hzb]
         exact hmem hb
@@ -337,7 +420,7 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
         · rw [h2, hza]
           exact hmem ha
         · rw [hz, Function.update_of_ne h1, Function.update_of_ne h2]
-          exact hin c
+          exact hin0 c
     · by_cases h1 : c = D.κ' k
       · rw [h1, hzb]
         exact hb
@@ -345,11 +428,56 @@ theorem exists_param (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfil
         · rw [h2, hza]
           exact ha
         · rw [hz, Function.update_of_ne h1, Function.update_of_ne h2]
-          exact hcl c
-    · rw [Mn_base, hza]
+          exact hcl0 c
+    · have hth : ∀ ℓ, U.skeleton.time ℓ ≤ k → D.thz k x.i.val z ℓ = thetaHat x.prev ℓ := fun ℓ hℓ => by
+        have e1 : z (D.κθ ℓ) = 1 / 2 + (thetaHat x.prev ℓ - thetaStar U n k ℓ) / (2 * D.rθ n) :=
+          ((hzθ ℓ).trans (hθz ℓ)).trans (hθ' ℓ hℓ)
+        simp only [thz, hn, e1]
+        field_simp
+        ring
+      rw [Mn_base' hJ hkK, hza,
+        feature_visible (htt k hkK).le (fun ℓ hℓ => hth ℓ hℓ)]
       exact hmn u
     · rw [Sd_base, hzb]
       exact hsd
+
+/-- A record sample whose scalars are within `e` has a cube parameter within `d` of the centre that reproduces its
+fitted slopes and scales and sits at its scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
+theorem exists_param (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (n : PosProfile C)
+    (hρ : 1 ≤ D.ρ n) (hsz : size U K n ≤ D.ρ n) (htt : ∀ j < K, Link U j (D.tt j))
+    (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hθκ : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j)
+    (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j) {ε d e : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2)
+    (he : e ≤ 2 * D.rθ n * d) {k : ℕ} (x : Sample U K R k) (hn : x.i.val = n) (hk : k ≤ K)
+    (hc : ∀ j < k, D.coef n j * ε * D.ρ n ≤ d) (hr : Record D.B D.c ε (D.ρ n) D.tt x) (hdf : DeadFit D.tt x)
+    (hθ : ∀ ℓ, U.skeleton.time ℓ ≤ k → θerr x ℓ ≤ e) :
+    ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧
+      (∀ ℓ, U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U n k ℓ) / (2 * D.rθ n)) ∧
+      Matches D.tt D.Mn D.Sd z x := by
+  have hrθ := (hJ.rad n).1
+  have hinj := hJ.mono.injective
+  classical
+  let zθ : Param p := fun c => if hc : ∃ ℓ, D.κθ ℓ = c ∧ U.skeleton.time ℓ ≤ k then
+    1 / 2 + (thetaHat x hc.choose - thetaStar U n k hc.choose) / (2 * D.rθ n) else 1 / 2
+  have hzθ : ∀ ℓ, U.skeleton.time ℓ ≤ k → zθ (D.κθ ℓ) =
+      1 / 2 + (thetaHat x ℓ - thetaStar U n k ℓ) / (2 * D.rθ n) := fun ℓ hℓ => by
+    have hc : ∃ l, D.κθ l = D.κθ ℓ ∧ U.skeleton.time l ≤ k := ⟨ℓ, rfl, hℓ⟩
+    simp only [zθ, dif_pos hc, hinj hc.choose_spec.1]
+  have hcl : ∀ c, |zθ c - 1 / 2| ≤ d := fun c => by
+    simp only [zθ]
+    split_ifs with hc
+    · have h1 := hθ hc.choose hc.choose_spec.2
+      have h2 : |thetaHat x hc.choose - thetaStar U n k hc.choose| ≤ e := by
+        simpa only [θerr, hn] using h1
+      rw [add_sub_cancel_left, abs_div, abs_of_pos (by positivity : 0 < 2 * D.rθ n), div_le_iff₀ (by positivity)]
+      nlinarith
+    · simpa using (by linarith : 0 ≤ d)
+  have hin : inside zθ := fun c => by
+    obtain ⟨h1, h2⟩ := abs_le.mp (hcl c)
+    exact ⟨by linarith, by linarith⟩
+  obtain ⟨z, hz, hzc, hzt, hm⟩ := D.exists_param_aux hJ h hB n hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl x hn hk
+    hc hr hdf hzθ
+  exact ⟨z, hz, hzc, fun ℓ hℓ => (hzt ℓ).trans (hzθ ℓ hℓ), hm⟩
 
 end FitData
 

@@ -31,7 +31,7 @@ and the local sampling events fail on the earlier good seeds with total probabil
 theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     (Ens : ℕ → Finset (ℕ × ℝ)) (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ε thr ε' (EnergyOk Ens))
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 ≤ E.B j)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 ≤ E.B j)
     (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {bN : ℕ → ℝ≥0∞}
     (hN : ∀ k < K, ∀ e ∈ ChkSet i ch thr (EnergyOk Ens) k ∩ PreSet i (EnergyOk Ens) E k,
       stdPi (Width i.val) {z | snocCol (e, z) ∈ {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
@@ -86,7 +86,7 @@ checks, with probability at most the sum of their floor bounds. -/
 theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K)
     {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
-    {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) u| ≤ V * (1 + ‖u‖)^dk)
+    {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) 0 u| ≤ V * (1 + ‖u‖)^dk)
     (s : ℕ → Fin 5 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → Fin 5 → ℝ) (hη : ∀ m a, 0 < η m a)
     (hthr : ∀ m a, k < m → testClass U E.cls m a = U.skeleton.outputClass k →
       thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 5 → ℝ)

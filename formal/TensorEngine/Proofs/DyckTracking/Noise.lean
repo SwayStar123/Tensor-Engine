@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 local notation "outC" => U.skeleton.outputClass k
 
 open Matrix
@@ -26,7 +26,7 @@ def focus (x : Sample U K R k) (j : Fin (width x.i outC)) :=
   U.skeleton.mask outC (rows x (Fin.castLE (le_outerWidth _ outC) j))
 
 def conditional (x : Sample U K R k) (t : ℕ) (f : Row (k+1) → ℝ) (j : Fin (width x.i outC)) (y : ℝ) :=
-  f (append (focus x j) (slopeHat x t * feature U k t (focus x j) + rowScale x t j * y))
+  f (append (focus x j) (slopeHat x t * feature U k t (thetaHat x) (focus x j) + rowScale x t j * y))
 
 def predict (x : Sample U K R k) (t : ℕ) (f : Row (k+1) → ℝ) :=
   (width x.i outC : ℝ)⁻¹ * ∑ j, ∫ y, conditional x t f j y ∂γ
@@ -45,7 +45,7 @@ lemma on_fiber (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, 
       conditional x t f j ((projStd (proj x t) *ᵥ trim (le_outerWidth _ _) z) j) := by
   erw [active_link ht ha hk x z j]
   unfold conditional focus rowScale
-  rw [ht.read.mask,projStd_row_scale ((h j).trans_lt (by norm_num)),mul_assoc]
+  rw [(ht.read (thetaHat x)).mask,projStd_row_scale ((h j).trans_lt (by norm_num)),mul_assoc]
   apply hr
   intro l
   cases l using Fin.lastCases with
@@ -77,7 +77,7 @@ def rawMoment (A a V S : ℝ) (p r : ℕ) := A^r * (1 + a * V + S)^(r*p) * gauss
 
 /-- The conditional r-th moments on the active window, from raw bounds on the fitted shift, scale and feature. -/
 lemma conditional_moment_raw {V a S : ℝ} {d : ℕ} (hA : 0 ≤ A) (hf : Test U outC A p f) (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (ha : |slopeHat x t| ≤ a)
+    (hv : ∀ u, |feature U k t (thetaHat x) u| ≤ V * (1 + ‖u‖)^d) (ha : |slopeHat x t| ≤ a)
     (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S) (r : ℕ) {D : ℝ}
     (hD : emp x outC (energy U outC (r*d*p)) ≤ D) :
     ∑ j, ∫ y, |conditional x t f j y|^r ∂γ ≤ width x.i outC * (rawMoment A a V S p r * D) := by
@@ -93,7 +93,7 @@ lemma conditional_moment_raw {V a S : ℝ} {d : ℕ} (hA : 0 ≤ A) (hf : Test U
   refine le_trans ?_ (mul_le_mul_of_nonneg_left hD hc')
   rw [mul_sum]
   refine sum_le_sum fun j _ => ?_
-  have he := smoothing_moment_le (f := fun u y => f (append u y)) (v := feature U k t)
+  have he := smoothing_moment_le (f := fun u y => f (append u y)) (v := feature U k t (thetaHat x))
     (growth_append hA hf.growth) hd hV (fun u => (norm_eq_abs _).trans_le (hv u))
     (a := slopeHat x t) ((norm_eq_abs _).trans_le ha) (hs j).1 (hs j).2 r (focus x j)
   simpa only [conditional, rawMoment, inner_apply] using he
@@ -108,23 +108,24 @@ lemma lipRaw_nonneg {a V S l : ℝ} (hA : 0 ≤ A) (hV : 0 ≤ V) (ha : 0 ≤ a)
   unfold lipRaw
   positivity
 
-def smoothed (U : Usage C M 0) (t : ℕ) (a s : ℝ) (f : Row (k+1) → ℝ) :=
-  kernel (fun u => a * feature U k t u) s f
+def smoothed (U : Usage C M L) (t : ℕ) (θ : Row L) (a s : ℝ) (f : Row (k+1) → ℝ) :=
+  kernel (fun u => a * feature U k t θ u) s f
 
-lemma smooth_gap_raw {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable f) (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
-    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) {a a' s s' : ℝ}
+lemma smooth_gap_raw {θ : Row L} {d : ℕ} {V α S l : ℝ} (hA : 0 ≤ A) (hf : Measurable f)
+    (hg : ∀ u, |f u| ≤ A * (1 + ‖u‖)^p)
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t θ u| ≤ V * (1 + ‖u‖)^d) {a a' s s' : ℝ}
     (ha : |a| ≤ α) (ha' : |a'| ≤ α) (hl : 0 < l) (hs : l ≤ s) (hs' : l ≤ s') (hu : s ≤ S) (hu' : s' ≤ S)
     (u : Row k) :
-    |smoothed U t a s f u - smoothed U t a' s' f u| ≤
+    |smoothed U t θ a s f u - smoothed U t θ a' s' f u| ≤
       lipRaw A α V S l p * (1 + ‖u‖)^(d*(p+1)) * (|a-a'| + |s-s'|) := by
-  have H := abs_smoothK_sub_le (f := fun u y => f (append u y)) (v := feature U k t)
+  have H := abs_smoothK_sub_le (f := fun u y => f (append u y)) (v := feature U k t θ)
     (growth_append hA hg) (fun u => hf.comp ((measurable_snoc _).comp (measurable_const.prodMk measurable_id)))
     hd hV (fun u => (norm_eq_abs _).trans_le (hv u))
     ((norm_eq_abs a).trans_le ha) ((norm_eq_abs a').trans_le ha') hl hs hu hs' hu' u
   simpa only [smoothed,kernel,smoothK,inner_apply,norm_eq_abs,lipRaw,div_mul_eq_mul_div] using H
 
 def common (x : Sample U K R k) (t : ℕ) (f : Row (k+1) → ℝ) :=
-  emp x outC (smoothed U t (slopeHat x t) (scaleHat x) f)
+  emp x outC (smoothed U t (thetaHat x) (slopeHat x t) (scaleHat x) f)
 
 lemma rowScale_nonneg_le (x : Sample U K R k) (t : ℕ) (j : Fin (width x.i outC)) :
     0 ≤ rowScale x t j ∧ rowScale x t j ≤ scaleHat x := by
@@ -152,12 +153,12 @@ lemma rowScale_bounds {l S ς : ℝ} (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS
 /-- The fitted conditional law against the common scale: leverage times the smoothing Lipschitz constant, from raw
 bounds. -/
 lemma leverage_gap (ht : Link U k t) (hA : 0 ≤ A) (hf : Test U outC A p f) {d : ℕ} {V α S l ς D : ℝ}
-    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t (thetaHat x) u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ α)
     (hl : 0 < l) (hsc : 2*l ≤ scaleHat x) (hS : scaleHat x ≤ S) (hς : ς ≤ 1/2) (hp : ∀ j, proj x t j j ≤ ς)
     (hD : emp x outC (energy U outC (d*(p+1))) ≤ D) :
     |predict x t f - common x t f| ≤ lipRaw A α V S l p * S * D * ς := by
-  have hr : Reads U outC (smoothed U t (slopeHat x t) (scaleHat x) f) :=
-    hf.reads.kernel (fun u v h => congrArg (slopeHat x t * ·) (ht.read u v h)) _
+  have hr : Reads U outC (smoothed U t (thetaHat x) (slopeHat x t) (scaleHat x) f) :=
+    hf.reads.kernel (fun u v h => congrArg (slopeHat x t * ·) (ht.read (thetaHat x) u v h)) _
   have hn := width_pos x.i outC
   have hς0 : 0 ≤ ς := (proj_nonneg x t ⟨0, x.i.val.property outC⟩).trans (hp _)
   have hS0 : 0 ≤ S := (sqrt_nonneg _).trans hS
@@ -169,7 +170,7 @@ lemma leverage_gap (ht : Link U k t) (hA : 0 ≤ A) (hf : Test U outC A p f) {d 
   refine le_trans ?_ (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hD (mul_nonneg hL hS0)) hς0)
   let c := lipRaw A α V S l p * S * ς
   have hc : ∀ j, |(∫ y, conditional x t f j y ∂γ) -
-      smoothed U t (slopeHat x t) (scaleHat x) f (focus x j)| ≤ c * (1+‖focus x j‖)^(d*(p+1)) := by
+      smoothed U t (thetaHat x) (slopeHat x t) (scaleHat x) f (focus x j)| ≤ c * (1+‖focus x j‖)^(d*(p+1)) := by
     intro j
     obtain ⟨hl', hh, hj⟩ := rowScale_bounds hl hsc hS hς hp j
     have hg := smooth_gap_raw hA hf.meas hf.growth hd hV hv hsl hsl hl hl' (by linarith) hh hS (focus x j)

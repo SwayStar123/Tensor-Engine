@@ -19,6 +19,9 @@ variable (D : FitData U p)
 /-- The fit data with other slope-cube constants. -/
 def withB (B' : ℕ → ℝ) (c' : ℕ → ℕ) : FitData U p := { D with B := B', c := c' }
 
+lemma Jets.withB {D : FitData U p} (hJ : D.Jets K) (B' : ℕ → ℝ) (c' : ℕ → ℕ) : (D.withB B' c').Jets K :=
+  ⟨hJ.mono, hJ.rad, hJ.tjet, hJ.reads, hJ.zero⟩
+
 /-- The controlled constants of the chain of the extra Borel test. -/
 structure SlotBounds where
   Bg : ℝ
@@ -37,11 +40,11 @@ def Slot.zero (U : Usage C M 0) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k
   Bg := 0
   cg := 0
   r := fun _ => 0
-  G := fun _ _ _ => constJ 0
+  G := fun _ _ _ => 0
   g_nonneg := le_rfl
   fam _ _ _ := by
     simp only [zero_mul]
-    exact ⟨le_rfl, fun _ => measurable_const, fun _ => JReg.constJ (p := p) 0, fun _ _ _ _ => by simp [constJ]⟩
+    exact ⟨le_rfl, fun _ => measurable_const, fun _ => JReg.zero, fun _ _ _ _ => by simp⟩
   reads _ _ _ _ _ _ _ _ _ := rfl
 
 /-- The controlled constants of the four tests of a step and of one extra Borel test. -/
@@ -125,10 +128,10 @@ def ChainPkg.ofFour {ρ : PosProfile C → ℝ} {c : C} (Bsm : ℝ) (csm : ℕ) 
 
 /-- The package with zero oscillating chains and the given fifth chain. -/
 def ChainPkg.ofSlot {ρ : PosProfile C → ℝ} {c : C} (S : Slot U p ρ c k) : ChainPkg U p ρ c k :=
-  ChainPkg.ofFour 0 0 le_rfl (fun _ => 0) (fun _ => 0) (fun _ _ => 0) (fun _ _ _ _ _ => 0) (fun _ _ _ _ => constJ 0)
+  ChainPkg.ofFour 0 0 le_rfl (fun _ => 0) (fun _ => 0) (fun _ _ => 0) (fun _ _ _ _ _ => 0) (fun _ _ _ _ => 0)
     (fun _ => le_rfl) (fun i n j hj => by
       simp only [zero_mul]
-      exact POsc.zero rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl) S
+      exact POsc.zero (fun _ _ => le_rfl) fun _ _ _ _ => le_rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl) S
 
 /-- The statement of one step of the induction: for every fifth chain of the given constants, chains of the given
 constants whose good events give the step record. -/
@@ -145,7 +148,7 @@ lemma StepClaim.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {k : ℕ} {b : S
     T y thr ε' ε hε hsm (hrec.congr y fun j hj => hBc j hj) hdf hgood hη hS hSc hd1 hd2⟩
 
 /-- One step of the induction: constants fixed by the earlier steps and the step claim they give. -/
-theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 < D.B j) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hk : k < K) (b : SlotBounds) :
@@ -155,7 +158,8 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
   have hDd1 : 1 ≤ Dd := by
     have := sum_nonneg fun j (_ : j ∈ range k) => (hB j).le
     linarith
-  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) h htt h1 hρ (fun j => (hB j).le) H hk
+  obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ h htt h1 hρ (fun j => (hB j).le) H
+      hk
     (D.κ 0) (zero_le_one.trans hDd1) cd
   obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) h1 hρ hBt ct
   refine ⟨Bk, ck, PkgBounds.snoc (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r hBg b, hBk, fun S hSb => ?_⟩
@@ -191,14 +195,18 @@ theorem step_stmt (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 
           unfold FitData.coef
           ring
       _ ≤ ε * (Dd * D.ρ y.i.val ^ cd) := mul_le_mul_of_nonneg_left (mono_pow hρ1 (hB j).le hBj hcj) hε
-  obtain ⟨z, hin, hz, hm⟩ := D.exists_param h hB y.i.val hρ1 (hρ _) hκ hκ' hκκ' hε hdl hdle y rfl hk.le hd2' hrec hdf
+  have hd0' : 0 ≤ 2 * D.rθ y.i.val * (ε * (Dd * D.ρ y.i.val ^ cd)) := by
+    have := (hJ.rad y.i.val).1
+    positivity
+  obtain ⟨z, hin, hz, -, hm⟩ := D.exists_param hJ h hB y.i.val hρ1 (hρ _) htt hκ hκ' hκκ' (fun l => l.elim0)
+    (fun l => l.elim0) hε hdl hdle hd0' y rfl hk.le hd2' hrec hdf (fun l => l.elim0)
   have TC := T y (fun i => thr i.castSucc) (fun i => ε' i.castSucc) ε _ z hε hd0 le_rfl hin hz hm
     (fun i => by simpa [ChainPkg.ofFour] using hgood i) hη hS hSc hd1 hd2
   have e : D.ρ y.i.val * (ε * (Bt * D.ρ y.i.val ^ ct)) * 2 = ε * (2 * Bt * D.ρ y.i.val ^ (ct + 1)) := by ring
   exact Hs y ε hε (by linarith) TC
 
 /-- Constants for the first `n` steps, each step claim holding at the constants of the earlier ones. -/
-theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : ℕ → SlotBounds) :
@@ -212,7 +220,8 @@ theorem exists_consts (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) 
   | succ n ih =>
     intro hn
     obtain ⟨B, c, Q, hB, hS⟩ := ih (Nat.le_of_succ_le hn)
-    obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) h htt h1 hρ hB H hκ hκ' hκκ' hn (b n)
+    obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) (hJ.withB B c) h htt h1 hρ hB H hκ hκ' hκκ' hn
+        (b n)
     refine ⟨Function.update B n Bk, Function.update c n ck, Function.update Q n Qk, fun j => ?_, fun k hk => ?_⟩
     · by_cases hj : j = n
       · subst hj

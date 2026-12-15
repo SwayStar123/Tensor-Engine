@@ -35,12 +35,12 @@ omit [Fintype C] [Nonempty C] in
 /-- Polynomial growth constants of the features of the first `K` steps, total in the step. -/
 lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
     ∃ (V : ℕ → ℝ) (d : ℕ → ℕ), (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
-      ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖) ^ d j := by
-  have H : ∀ j, ∃ (V : ℝ) (d : ℕ), 0 ≤ V ∧ 1 ≤ d ∧ (j < K → ∀ u, |feature U j (tt j) u| ≤ V * (1 + ‖u‖) ^ d) := by
+      ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖) ^ d j := by
+  have H : ∀ j, ∃ (V : ℝ) (d : ℕ), 0 ≤ V ∧ 1 ≤ d ∧ (j < K → ∀ u, |feature U j (tt j) 0 u| ≤ V * (1 + ‖u‖) ^ d) := by
     intro j
     by_cases hj : j < K
-    · obtain ⟨V, d, hd, ho⟩ := (htt j hj).feature_osc h hj
-      exact ⟨V, d, ho.nonneg, hd, fun _ => ho.growth⟩
+    · obtain ⟨A, d, e, hA, hd, ho⟩ := (htt j hj).feature_osc h hj
+      exact ⟨_, d, (ho 0).nonneg, hd, fun _ => (ho 0).growth⟩
     · exact ⟨0, 1, le_rfl, le_rfl, fun h' => absurd h' hj⟩
   choose V d hV hd hg using H
   exact ⟨V, d, hV, hd, hg⟩
@@ -246,7 +246,7 @@ def EnergyCap (ch : Chains E K R) (d : ℕ → ℕ) (i : Region U K R) (Ens : �
 constants. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
+    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (hρ : size U K i.val ≤ E.ρ i.val) {s₁ mL : ℕ} (hs : 1 ≤ s₁) (hν : 1 ≤ (least i : ℝ))
     (hP : polyBound E ch.bounds V i.val ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) :
     ChkSetup ch i ((least i : ℝ) ^ (-(3 / 8) : ℝ)) (floorThr E.cls i (1 / (2 * K + 2)) mL)

@@ -49,14 +49,14 @@ lemma Osc.mul {V₁ V₂ : ℝ} {d₁ d₂ : ℕ} {b₁ b₂ : ℕ → ℝ} {f g
 
 /-- A link's feature is an oscillation whose weights vanish off the class of the step. -/
 lemma Link.feature_osc_class (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
-    ∃ (V : ℝ) (d : ℕ) (w : ℕ → ℝ), 1 ≤ d ∧ Osc V d w (feature U k t) ∧
+    ∃ (V : ℝ) (d : ℕ) (w : ℕ → ℝ), 1 ≤ d ∧ Osc V d w (feature U k t 0) ∧
       ∀ j < k, U.skeleton.outputClass j ≠ U.skeleton.outputClass k → w j = 0 := by
   rcases ht with ⟨rfl, he⟩ | ho
   · refine ⟨0, 1, fun _ => 0, le_rfl, ?_, fun _ _ _ => rfl⟩
     rw [feature_first rfl]
     exact ⟨measurable_const, le_rfl, fun _ => le_rfl, fun u => by simp, fun _ _ _ _ _ => by simp⟩
-  · obtain ⟨V, d, hd, hf⟩ := Link.feature_osc (Or.inr ho) h hk
-    refine ⟨V, d, touched U t, hd, hf, fun j hj hc => ?_⟩
+  · obtain ⟨A, d, e, hA, hd, hf⟩ := Link.feature_osc (Or.inr ho) h hk
+    refine ⟨A * (2 + ‖(0 : Row 0)‖) ^ e, d, touched U t, hd, hf 0, fun j hj hc => ?_⟩
     simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
     exact fun hr => hc ((U.causal t j hr).2.trans (opp_classes ho).1)
 
@@ -77,7 +77,7 @@ lemma ClassOsc.sq {a : C} {f : Row k → ℝ} (hf : ClassOsc U a f) : ClassOsc U
 
 /-- A link's feature is a test of the output class of its step. -/
 lemma Link.feature_classOsc (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : Link U k t) :
-    ClassOsc U (U.skeleton.outputClass k) (feature U k t) := by
+    ClassOsc U (U.skeleton.outputClass k) (feature U k t 0) := by
   obtain ⟨V, d, w, -, hf, hw⟩ := ht.feature_osc_class h hk
   exact ⟨V, d, w, hf, hw⟩
 
@@ -116,23 +116,29 @@ namespace FitData
 
 variable (D : FitData U p)
 
+/-- The steps of the fitted chain are parametrised transitions; without scalars the θ-amplitudes vanish. -/
+lemma psteps₀ (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+    (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) :
+    ∀ k ≤ K, ∀ j < k, PStep U D.ρ (fitWeights U id profFloor) (chainLaw D.Mn D.Sd) D.Mn D.Sd j :=
+  D.psteps hJ (fun j _ => by simpa only [thetaStar_zero, norm_zero] using Ctl.const D.ρ 0) h htt h1 hρ hB H
+
 /-- The chain laws of the fitted chain are probability measures at every parameter of the cube. -/
-lemma isProbability (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+lemma isProbability (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) {k : ℕ} (hk : k ≤ K)
     (n : PosProfile C) {x : Param p} (hx : inside x) : IsProbabilityMeasure (chainLaw D.Mn D.Sd k n x) :=
-  isProbability_chainLaw n k fun j hj => ((D.psteps h htt h1 hρ hB H K le_rfl j (hj.trans_le hk)).bounds n hx).1
+  isProbability_chainLaw n k fun j hj => ((D.psteps₀ hJ h htt h1 hρ hB H K le_rfl j (hj.trans_le hk)).bounds n hx).1
 
 /-- A bound on the average of a test about its chain integral at the cube centre is one about its population. -/
-lemma centre_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
+lemma centre_close (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) {k : ℕ} (hk : k ≤ K)
     (H : Population U id D.ρ K) {a : C} {f : Row k → ℝ} {X : ℝ} {n : PosProfile C} (x : Sample U K R k)
     (hx : x.i.val = n) (hb : |emp x a f - ∫ u, f u ∂chainLaw D.Mn D.Sd k n (fun _ => 1 / 2)| ≤ X) :
     |emp x a f - pop x.i f| ≤ X := by
   subst hx
-  rw [D.chain_centre h htt hk (fun j hj => H.steps j (hj.trans_le hk))] at hb
+  rw [D.chain_centre hJ h htt hk (fun j hj => H.steps j (hj.trans_le hk))] at hb
   exact hb
 
 /-- A test free of the parameter and reading class `a`, through the fitted chain at a sample matching the cube. -/
-theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem const_test_close (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C)
     (κ0 : Fin p) :
     ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (A : ℝ) (w : ℕ → ℝ) (f : Row k → ℝ),
@@ -144,22 +150,22 @@ theorem const_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
           (∀ j, |z j - 1 / 2| ≤ d) → Matches D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
           (∀ j, 0 ≤ thr j + ε j) →
           |emp x a f - pop x.i f| ≤ ∑ j ∈ range k, (thr j + ε j) + p * (A * B * D.ρ n ^ c) * d := by
-  have hs := D.psteps h htt h1 hρ hB H K le_rfl
+  have hs := D.psteps₀ hJ h htt h1 hρ hB H K le_rfl
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ :=
     test_close (R := R) (Λ := chainLaw D.Mn D.Sd) (bw := fitWeights U id profFloor)
     h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
-    (fun j hj n x hx => D.isProbability h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
+    (fun j hj n x hx => D.isProbability hJ h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
       rw [chainLaw, Subsingleton.elim (0 : Row 0) Fin.elim0])
     (fun n k' j hj => floorSpan_class U hj) q a
   refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun n A w f hf hw => ?_⟩
   have hF := hf.affine_one κ0
   obtain ⟨G, v, -, hG, hR, T'⟩ := T n A (fun _ => w) _ hF (fun _ j hj hc => hw j hj hc)
-  refine ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close h htt hk H x hx ?_⟩
+  refine ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close hJ h htt hk H x hx ?_⟩
   have := T' x hx thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη
   simpa only [affJ_base, zero_mul, add_zero, mul_one] using this
 
 /-- The coordinate of a first use times a parameter-free test of its class, through the fitted chain at the centre. -/
-theorem cross_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+theorem cross_test_close (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (hB : ∀ j, 0 ≤ D.B j) (H : Population U id D.ρ K) (hk : k ≤ K) (q : ℕ) (a : C)
     (κ0 : Fin p) :
     ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (n : PosProfile C) (t : ℕ), t < k → U.partners t = ∅ →
@@ -173,16 +179,16 @@ theorem cross_test_close (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j
           (∀ j, 0 ≤ thr j + ε j) →
           |emp x a (tag t f) - pop x.i (tag t f)| ≤ ∑ j ∈ range k, (thr j + ε j) +
             p * (B * D.ρ n ^ c * A * wbudget (fitWeights U id profFloor n) k t w) * d := by
-  have hs := D.psteps h htt h1 hρ hB H K le_rfl
+  have hs := D.psteps₀ hJ h htt h1 hρ hB H K le_rfl
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := test_cross (R := R) (Λ := chainLaw D.Mn D.Sd)
     (bw := fitWeights U id profFloor) h hk htt h1 (fun j hj => hs j (hj.trans_le hk))
-    (fun j hj n x hx => D.isProbability h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
+    (fun j hj n x hx => D.isProbability hJ h htt h1 hρ hB H (hj.trans hk) n hx) (fun n x => by
       rw [chainLaw, Subsingleton.elim (0 : Row 0) Fin.elim0])
     (fun n k' j hj => floorSpan_class U hj) q a
   refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun n t htk hu hta A w f hf hw => ?_⟩
   have hF := hf.affine_one κ0
   obtain ⟨G, v, hG, hR, T'⟩ := T n t htk hu hta A w _ hF (fun j hj hc => hw j hj hc)
-  refine ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close h htt hk H x hx ?_⟩
+  refine ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => D.centre_close hJ h htt hk H x hx ?_⟩
   have := T' x hx thr ε z (fun _ => 1 / 2) d hz (fun _ => ⟨by norm_num, by norm_num⟩) hm hd hg hη
   simpa only [tag, affJ_base, zero_mul, add_zero, mul_one] using this
 

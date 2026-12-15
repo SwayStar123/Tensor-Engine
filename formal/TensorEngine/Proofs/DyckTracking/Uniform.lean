@@ -12,9 +12,10 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} (U : Usage C M 0)
 
-abbrev Region (K : ℕ) (R : WithTop ℝ) := ↥(DyckRegion U K R)
+abbrev Region {L : ℕ} (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) := ↥(DyckRegion U K R)
 
-abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U K R => i.val) k
+abbrev laws {L : ℕ} (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (k : ℕ) :=
+  lawsAt U (fun i : Region U K R => i.val) k
 
 variable {U}
 
