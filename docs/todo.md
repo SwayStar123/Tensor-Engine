@@ -132,6 +132,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
+  the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
+  layer / l2 kinds and a 1-entry group; reuse `group()` in `op_fields`, rename `GOp.group`, move `grows` beside
+  `structuralHolds`.
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
