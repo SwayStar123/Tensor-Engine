@@ -1,8 +1,7 @@
 /- The existing Convention II population recursion on an executed simple prefix. -/
-import TensorEngine.Proofs.DyckTracking.Paths
-import TensorEngine.Proofs.DyckTracking.Kernel
-import TensorEngine.Proofs.DyckTracking.ThetaJet
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
+import TensorEngine.Proofs.DyckTracking.Paths
+import TensorEngine.Proofs.DyckTracking.ThetaJet
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical
