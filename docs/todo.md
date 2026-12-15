@@ -121,8 +121,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   A lower change replay keeps its attained roles only (`Cert.lowerReplay`) on `change terms not anticorrelated`, where
   the kept terms carry each channel's scale at x* (`carries`); a replay left with no terms bounds nothing. Attend's
-  lowered replay keeps `dx0·dx1` and ends at `mul_delta`'s upper-only credit (a lower credit conditional on
-  noncancellation is next).
+  lowered replay keeps `dx0·dx1`, credited by `mul_delta`'s lower credit on noncancellation and product change
+  moments. Open: `Credit.rowOps` drops a call with no op (refuse it, or prove `checkRow` does) and its nonemptiness for a
+  row reading a conditional claim rests on `checkRow`, not a lemma; no test of a lower replay missing a condition.
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
@@ -971,10 +972,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **A rule reading a stated coefficient through its gradient is unqualified.** readout_stack/SGD's mid.up lr
-  (L outer^1/2) rests on mid.down's kept product (`mu[mid.down] ... pieces not identified`) but carries no premise.
-  Qualify a rule by the premises of every coefficient its rendering reads. The joint mid.down rule (jumps across the
-  cone, no min / max of monomials) needs a per-cell envelope. → findings_log 2026-12-14 "readout_stack/SGD".
+- **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
+  coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
+  zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray they are lazy by the
+  stream gradient's width factor, findings_log 2026-12-14 "Zero-init writes").
+- **Attained re-run: ask the core.** `solve._attained_roles` approximates the core's lower replay (`Attributed.routed`
+  against `directRoutes` / `Expr.dropSlots` / `Expr.avoids` / `directPremises`): stricter on a claim read with
+  arguments, laxer on `.saturate` and other unrouted leaves. Export the roles the replay keeps per call from the core
+  and keep exactly those (nothing without the core), giving back the stated non-lazy members (findings_log 2026-12-14
+  "The attained re-run").
 - **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
   `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
   0.18 against 0.13 at K3's widths; the test's (rank 16, T = 64, 6 seeds) 0.577 against 0.553 (band 0.013). Record the

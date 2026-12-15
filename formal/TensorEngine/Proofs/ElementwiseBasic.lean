@@ -347,6 +347,21 @@ lemma meanSquare_add3_le {n : ℕ} (p q r : Fin n → ℝ) :
   rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib, Finset.mul_sum]
   exact Finset.sum_le_sum fun i _ => by nlinarith [sq_nonneg (p i - q i), sq_nonneg (q i - r i), sq_nonneg (p i - r i)]
 
+/-- Pairwise nonnegative inner products: the sum's mean square is at least each term's. -/
+lemma meanSquare_add3_ge {n : ℕ} (p q r : Fin n → ℝ) (hpq : 0 ≤ ∑ i, p i * q i) (hpr : 0 ≤ ∑ i, p i * r i)
+    (hqr : 0 ≤ ∑ i, q i * r i) :
+    meanSquare n p ≤ meanSquare n (fun i => p i + q i + r i) ∧ meanSquare n q ≤ meanSquare n (fun i => p i + q i + r i) ∧
+      meanSquare n r ≤ meanSquare n (fun i => p i + q i + r i) := by
+  have hsum : ∑ i, (p i + q i + r i) ^ 2 = ∑ i, p i ^ 2 + ∑ i, q i ^ 2 + ∑ i, r i ^ 2
+      + 2 * (∑ i, p i * q i + ∑ i, p i * r i + ∑ i, q i * r i) := by
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hp : 0 ≤ ∑ i, p i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hq : 0 ≤ ∑ i, q i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hr : 0 ≤ ∑ i, r i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  simp only [meanSquare_eq]
+  refine ⟨?_, ?_, ?_⟩ <;> refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n) <;> rw [hsum] <;> linarith
+
 /-! ### Sums -/
 
 lemma meanSquare_add_le {n : ℕ} (x y : Fin n → ℝ) :
