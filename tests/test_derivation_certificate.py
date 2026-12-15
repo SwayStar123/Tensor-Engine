@@ -30,7 +30,6 @@ from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
-RELU = ("credit act_relu_change", True)
 CREDIT = ("credit propagation_split", True)
 ACCEPTED_CREDIT = frozenset({CREDIT[0]})  # what-if: the rows read propagation_split, credited only under its unstated canonical built part
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
@@ -52,9 +51,7 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict, = certificate.check([emitted])
-    relu = {v for v in strict.verdicts if str(v) == "sigma[W_out]"}
-    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} == strict.verdicts.keys() - relu
-    assert {strict.blockers[v] for v in relu} == {RELU}      # its rows also read the conditional relu change
+    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
