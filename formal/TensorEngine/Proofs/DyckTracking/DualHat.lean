@@ -327,6 +327,28 @@ lemma dual_at (hk : k ≤ K) (H : HatCtl U N ρ k) (h1 : ∀ i, 1 ≤ ρ i) (hρ
         mul_le_mul_of_nonneg_left (mul_le_mul hvw hX2 hX hw0) hP0
     _ = _ := by rw [pow_add]; ring
 
+variable (U N ρ) in
+/-- P479 Lemma 2*: for every degree, `Y_t R` has expectation at most a polynomial in the size times the amplitude and the
+read-path budget of the row weights of `R`, uniformly in the position `t`, with the expectation over the Gaussian hats. -/
+def DualCancellation (k : ℕ) : Prop :=
+  ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ (t : Fin k) (i : ι) (A : ℝ) (w : ℕ → ℝ) (R : Row k → ℝ), Osc A q w R →
+    |∫ x, dualAt U (N i) k t x * R (rowOf U (N i) k x) ∂hatLaw U (N i) k| ≤
+      B * ρ i ^ c * A * wbudget (yangT U (N i)) k t w
+
+/-- Lemma 2*: the dual cancellation holds under the controlled hat laws. -/
+theorem dual_hat (hk : k ≤ K) (H : HatCtl U N ρ k) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+    DualCancellation U N ρ k := fun q => by
+  obtain ⟨B, c, hB, hb⟩ := exists_uniform h1 (k := k)
+    (P := fun t i X => ∀ (ht : t < k) (A : ℝ) (w : ℕ → ℝ) (R : Row k → ℝ), Osc A q w R →
+      |∫ x, dualAt U (N i) k ⟨t, ht⟩ x * R (rowOf U (N i) k x) ∂hatLaw U (N i) k| ≤
+        X * A * wbudget (yangT U (N i)) k t w)
+    (fun t i X X' hX hP ht A w R hR => (hP ht A w R hR).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_right hX hR.nonneg) (wbudget_nonneg (fun k' _ j => transferWith_nonneg U
+        (fun k r => yangW_nonneg k r) k' j) hR.weights)))
+    fun t ht => (dual_at h hk H h1 hρ ⟨t, ht⟩ q).imp fun B => .imp fun c ⟨hB, hb⟩ =>
+      ⟨hB, fun i _ => hb i⟩
+  exact ⟨B, c, hB, fun t i A w R hR => hb t t.isLt i t.isLt A w R hR⟩
+
 end Dual
 
 end TensorEngine.DyckTracking
