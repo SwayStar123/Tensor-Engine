@@ -152,7 +152,7 @@ theorem exists_chains_test (D : FitData U N p) (hJ : D.Jets K) (h : Admissible U
   obtain ⟨b, hb⟩ := exists_slot (p := p) (a := D.cls) h htt h1 H (le_refl K) q hA
   obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hJ h htt h1 hρ H (fun _ hj => branched_of_subsingleton h hj)
       hκ hκ' hκκ'
-    fun k _ => if k = K then b else (FitData.Slot.zero U p D.ρ D.cls k).toSlotBounds
+    (fun _ _ k _ => if k = K then b else (FitData.Slot.zero U p D.ρ D.cls k).toSlotBounds) fun _ _ _ _ _ _ => rfl
   refine ⟨B, c, σ, hB, fun {f} hf hr hg => ?_⟩
   obtain ⟨S, g, hSb, htop, hdown, hG⟩ := hb hf hr hg
   obtain ⟨ch, hσ, hchG⟩ := hch (slotFamily K S) fun k x => by
