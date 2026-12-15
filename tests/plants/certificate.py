@@ -518,19 +518,11 @@ def _gain_emitted():
     return certificate.emit(lambda: derive_for(g, ADAM, a))[1][0]
 
 
-def _gain_row(old="", new="", stated=True):
+def _gain_row(old="", new=""):
     lines = _gain_emitted().text.splitlines()
     if old:
         lines = [line.replace(old, new) if line.startswith(("op 0 ", "assume ")) else line for line in lines]
-    if stated:
-        lines.append("stated non-lazy%20tensor%20at%20w")
     return _checked(lines, rebound=True, of=_gain_emitted)
-
-
-def _missing_gain_premise(report) -> bool:
-    """The listed gain row lacks its own premise even though another member is stated."""
-    why = report.rejected.get(_desideratum_row(), "")
-    return "rests on non-lazy tensor at w, not stated" in why
 
 
 def _new_row() -> int:
@@ -900,12 +892,10 @@ PLANTS = {
         # the recipe's calls read every operand the op line binds: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
-        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, of an op the
+        # M3: a desideratum row only where the derivation enables it, at its op's budget, of an op the
         # core shows covered, and in the strict check only where its op's calls replay
         Plant(lambda: _gain_row("ds=non_lazy|", "ds="), _gain_row,
               fired=_rejected(_desideratum_row, "does not enable"),
-              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
-        Plant(lambda: _gain_row(stated=False), _gain_row, fired=_missing_gain_premise,
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         Plant(lambda: _gain_row("budget=1", "budget=width:1"), _gain_row,
               fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),

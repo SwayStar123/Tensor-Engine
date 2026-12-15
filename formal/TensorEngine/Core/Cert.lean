@@ -273,9 +273,10 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
       if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
+    let used := (read ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
     let rp : Replayed :=
       { op := call.op, channel, terms,
-        effects := eff, claims, frag := runs.all (·.2.substFrag),
+        effects := eff, claims, used, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
         upperOn := if blocked then Except.error "a CLT reading over blocks" else do
           let direct ← directPremises c rt call.fn Option.none exprs

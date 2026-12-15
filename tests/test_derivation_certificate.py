@@ -329,6 +329,18 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 
 
 @needs_core
+def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
+    """W_in (x is an input of exact scale 1) is covered: its listed non-lazy row is imposed and justified, and no read
+    carries the member, whether or not the derivation states it (the uncovered `ln` above needs it)."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    member = assumptions.non_lazy_tensor("W_in").name
+    for drop in ((), (member,)):
+        report = _members(e, certificate.DECIDED, drop=drop)
+        assert report.rows == (65, 66) and set(report.verdicts.values()) == {"certified"}
+        assert not any(member in premises for _, premises in report.reads.values())
+
+
+@needs_core
 @pytest.mark.parametrize("kind", ["sink", "delta"])
 def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     g = Graph()
