@@ -301,7 +301,8 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch
     there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays. After a
     silu (its change only its Lipschitz bound) W_in's is pinned through its bias's attained own update (`BIAS_UPDATE`),
     and stays a gauge with that row read upper_only; after a tanh its attained change (claims.ACT_SATURATING_CHANGE)
-    pins it without that row."""
+    pins it without that row, and W_h1's goes too: h1's change, no longer attained through its bias, is a stated
+    non-lazy desideratum."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
@@ -311,7 +312,8 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch
         return {pivot.owner for pivot in derive_for(mlp(act=act), ADAM).uniqueness().solves[0].pivots}
     assert biased_pivots("silu") == biased_pivots("tanh") == {"W_h1"}
     monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
-    assert biased_pivots("silu") == {"W_in", "W_h1"} and biased_pivots("tanh") == {"W_h1"}
+    assert biased_pivots("silu") == {"W_in", "W_h1"} and biased_pivots("tanh") == set()
+    assert "non-lazy tensor at h1" in {s.name for s in derive_for(mlp(act="tanh"), ADAM).stated}
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
