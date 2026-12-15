@@ -24,7 +24,7 @@ open TensorEngine.Rules TensorEngine.Core TensorEngine.Core.Cert TensorEngine.Co
 
 /-- Every coefficient of the derivation's one solve is certified in the strict check (no what-if, no prior solve). -/
 def Accepted (c : Cert) : Prop :=
-  c.whatIf = [] ∧ ∀ k < c.lp.steps.length, verdict c (errors c) (unmet c) (pinWhy [] c) k = none
+  c.whatIf = [] ∧ ∀ k < c.lp.steps.length, verdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy [] c) k = none
 
 /-- The same bound graph at exponent point `y`. -/
 def atPoint (c : Cert) (y : List ℚ) : Cert := { c with lp := { c.lp with point := y } }
@@ -185,7 +185,7 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       (Competitor.mk 0 0).Stable p μ ∧ (Competitor.mk 0 0).realises c p μ I c.lp.point ∧
       ∀ (k : Competitor) (y : List ℚ), k.Stable p μ → k.realises c p μ I y →
         ∀ j (st : Solver.Step), c.lp.steps[j]? = some st →
-          let lp := sub c (masked c.lp.rows (errors c)) j
+          let lp := sub c (splitsOf c (replays c)) (masked c.lp.rows (errors c)) j
           (∀ i ∈ lp.pins ++ lp.order.take (lp.order.idxOf st.target), y.getD i 0 = c.lp.at i) →
           y.getD st.target 0 ≤ c.lp.at st.target := by
   sorry
