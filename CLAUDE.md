@@ -147,10 +147,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
   One box per lead, never a fleet; stop it the moment it idles. **The full suite (once per train and at the release)
   fits 1 h** (~$0.20); never sharded across boxes. Cost comes from idle boxes, not runs: never cut coverage to save
-  minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
-  box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
-  session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past 2 h and disabled
-  auto-stop. Never route around it (scripts calling the CLI included).
+  minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it:
+  each session owns one box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a
+  second box, another session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past
+  2 h and disabled auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
@@ -179,8 +179,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
   A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
   touched while developing): `python tools/land.py <branches...>` lands a batch after one full run of the combined tree,
-  baseline-relative (it passes when every failing node also fails on master, and reports master's own), and blames a
-  reproduced failure on its branch by a prefix scan. The release still runs the full suite.
+  baseline-relative (a node seen failing on master, even once, is never blamed on a branch; flaky ones are reported), and
+  blames a reproduced failure on its branch by a prefix scan. The release still runs the full suite.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

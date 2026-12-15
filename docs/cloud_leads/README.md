@@ -241,7 +241,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
 - **Python tests.** One suite, one command (README "Running the tests"): `python -m pytest -n 14 --dist loadfile
   --basetemp=<dir>`. A task PR is verified by the train's full run: run only the tests you touched while developing and
-  paste their summary lines into the PR. The release runs the full suite. A change to a frontier replica also runs `python -m experiments.release.replica_gate` (README).
+  paste their summary lines into the PR. The release runs the full suite. A change to a frontier replica also runs
+  `python -m experiments.release.replica_gate` (README).
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

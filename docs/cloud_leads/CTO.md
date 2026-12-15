@@ -66,8 +66,8 @@ transfer, reached by keeping the engine general and principled.
    >    the smallest sizes that exercise the same path and assertion, no unbounded caches. Report the times of the
    >    heaviest new tests.
    > 7. **No regressions.** Merge current origin/master and rerun the tests you touched; the train's full run
-   >    verifies the branch. If Lean is touched, build the touched modules, their importers and `rulecheck`. Against master: no newly failing, skipped or markedly
-   >    slower tests; no golden line changes except the ones you predict and explain; every generated file
+   >    verifies the branch. If Lean is touched, build the touched modules, their importers and `rulecheck`. Against
+   >    master: no newly failing, skipped or markedly slower tests; no golden line changes except the ones you predict and explain; every generated file
    >    regenerated and committed.
    > 8. **Docs.** todo / done / findings / README entries, docstrings and comments are as short as their content
    >    allows, with no stale text. A findings entry exists where the theory was refined or contradicted.
