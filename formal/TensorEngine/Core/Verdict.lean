@@ -89,6 +89,12 @@ def checkP (ds : List (List Row)) (lp : Certificate) (steps : List (Step × Opti
 def violated (lp : Certificate) : Option Nat :=
   lp.rows.findIdx? fun r => !decide (Solver.eval r.form lp.at ≤ r.bound)
 
+/-- The first rejected row among `used` (by index), else the failed check `what`. -/
+def blame (errors : List (Option Rejection)) (used : List Nat) (what : String) : Rejection :=
+  match used.find? (errors.getD · none |>.isSome) with
+  | some i => ((errors.getD i none).getD (.other "")).prefixed s!"row {i}: "
+  | Option.none => ⟨"LP", what⟩
+
 /-- A coefficient needs feasibility, a justification of each pin it reads, a checked masked LP and the recipe. -/
 def verdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection)) (recipe : Option Rejection)
     (why : Nat → Option Rejection) (k : Nat) : Option Rejection :=
@@ -101,9 +107,37 @@ def verdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection))
     | Option.none =>
       if checkP ds lp (closureSteps c ds k) && (c.lp.steps[k]?).any (fun t => lp.order.contains t.target) then recipe
       else
-        let used := ((closure c ds k).flatMap (c.stepRows ds)).mergeSort (· ≤ ·)
-        match used.find? (errors.getD · none |>.isSome) with
-        | some i => some (((errors.getD i none).getD (.other "")).prefixed s!"row {i}: ")
-        | Option.none => some ⟨"LP", "the LP certificate does not check"⟩
+        some (blame errors (((closure c ds k).flatMap (c.stepRows ds)).mergeSort (· ≤ ·))
+          "the LP certificate does not check")
+
+/-! ### Bounds on linear forms over the feasible set -/
+
+/-- The rows and multipliers at each leaf of bound `j`'s proof. -/
+def Cert.ubLeaves (c : Cert) (ds : List (List Row)) (j : Nat) : List (List Row × List (Nat × Rat)) :=
+  ((c.ubs[j]?).map fun (_, p) => p.leaves ds (ds.length + 2) c.lp.rows).getD []
+
+/-- The rows (by index) bound `j`'s multipliers weigh. -/
+def Cert.ubRows (c : Cert) (ds : List (List Row)) (j : Nat) : List Nat :=
+  (c.ubLeaves ds j).flatMap fun (_, dual) => dual.filterMap fun (i, y) => if y != 0 then some i else Option.none
+
+/-- The pins bound `j` holds fixed: those in its form or with a nonzero coefficient in a leaf's multipliers. -/
+def Cert.ubPins (c : Cert) (ds : List (List Row)) (j : Nat) : List Nat :=
+  let vars := ((c.ubs[j]?).map fun (f, _) => f.map (·.1)).getD [] ++
+    (c.ubLeaves ds j).flatMap fun (rows, dual) => (clean (combine rows dual)).map (·.1)
+  c.lp.pins.filter vars.contains
+
+/-- Bound `j`'s verdict, as `verdict` for a step: feasibility, its pins justified, its proof over the masked rows, and
+the recipe. -/
+def ubVerdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection)) (recipe : Option Rejection)
+    (why : Nat → Option Rejection) (j : Nat) : Option Rejection :=
+  match c.ubs[j]?, violated c.lp with
+  | Option.none, _ => some ⟨"other", s!"no bound {j}"⟩
+  | _, some i => some ⟨"infeasible", s!"x* violates row {i}"⟩
+  | some (form, proof), Option.none =>
+    match (c.ubPins ds j).findSome? why with
+    | some reason => some reason
+    | Option.none =>
+      if proofOk ds c.lp.at (c.ubPins ds j) form (ds.length + 2) (masked c.lp.rows errors) proof then recipe
+      else some (blame errors ((c.ubRows ds j).mergeSort (· ≤ ·)) "the bound's proof does not check")
 
 end TensorEngine.Core.Cert

@@ -356,7 +356,7 @@ def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, h
     if hidden == ZERO and restriction is not None and restriction.hidden == MASKED:
         raise DerivationError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
                          "so the pairs an attend sums over are not derivable")
-    shown = visible_counts(t, hidden) or contracted_pairs(t) or PairCounts(graph.seq, graph.seq)
+    shown = visible_counts(t, hidden) or contracted_pairs(t) or PairCounts(graph.counts.seq, graph.counts.seq)
     if queries is None and shown.queries is None:
         raise DerivationError(f"{t.name}: the input query scale is unresolved; give queries")
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)

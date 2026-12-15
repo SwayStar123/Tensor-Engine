@@ -119,8 +119,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         rendered_eps = None if eps is None else eps.value(ratios, base_eps)
         positive = rendered_eps is not None and rendered_eps > 0
-        if not positive and any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
-            raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
+        if not positive and (eps is not None or executed is None
+                             or executed.has_eps(graph.params[name], geometry[name])):
+            if any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
+                raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
         # Exact-base decisions bind to the same inputs on render. Unbound filter proofs use the open box.
         for obligation, constructors in BASE_RECORDS.items():
             found = [o for o in rule.decided if o.name == obligation]

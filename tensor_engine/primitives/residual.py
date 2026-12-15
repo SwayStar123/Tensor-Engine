@@ -13,6 +13,8 @@ import weakref
 from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
+from ..defn.fold import (BRANCH, BRANCH_FACTOR, DEPTH, GROWN_RESPONSE, GROWN_RESPONSE_READ, NORMALIZED, STREAM, SUMMED,
+                         summed_forward)
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
@@ -22,8 +24,8 @@ from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
-                        Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
+from ..rulelang import (COPIES, G, K, ONE_, UPDATE, Cat, Change, If, Let, MaxOf, Ref, Str, Sum, SumGains,
+                        broadcast_pick, claim)
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
@@ -56,44 +58,6 @@ UNCORRELATED_WRITES = Stated(
     "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
     "declared length is then an upper bound")
 
-STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
-# the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
-BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)
-SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the stream plus the branches over depth
-# a stream change compounded through the L blocks' near-identity grown maps (the grown-map channel, read coherently,
-# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY;
-# this tested L^-1 check is necessary for its hypothesis, not sufficient: `GROWN_MAP_NEAR_IDENTITY`), plus the
-# coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
-GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
-                                                                     And(present_(Change(0)), present_(Change(1)))))
-
-
-def grown_response(per_block: Expr, depth: Expr) -> Expr:
-    """`GROWN_RESPONSE` for a stream update writing ``per_block`` per block over ``depth`` blocks."""
-    return Let("per_block", per_block, Do(
-        Require(Sum(Ref("per_block"), depth),
-                "per-block grown-map action through {name} must be at most L^-1 relative to its incoming stream change",
-                bound=Change(0)),
-        Cat(Sum(Change(0), claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=depth,
-                                 per_block=Sub(Ref("per_block"), Change(0)))),
-            Sum(Ref("per_block"), SumGains(depth, "aligned")))))
-
-
-def summed_forward(summed: dict) -> Expr:
-    """At init the L writes are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the stream at a
-    typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch - stream <= 0).
-    The writes of blocks sharing their weights (near-identical inputs), or built from nothing that differs across
-    blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum (L), not the random one; a write's part
-    identical in every block beside a mean-zero rest is read so at that part's scale too (`solve._write_means`)."""
-    stream, factor, depth, branch = (summed[k] for k in ("stream", "factor", "depth", "branch"))
-    return Let("kept", Term(claim("RESIDUAL_FORWARD", **summed), 0, 2),
-               Do(Require(If(Flag("depth_tied"), Sub(Sum(factor, SumGains(depth, "aligned"), branch), stream),
-                             claim("RESIDUAL_DEPTH_BOUND", **summed)),
-                          "branches of {name} summed over depth stay within the stream's scale at init"),
-                  Ref("kept")))
-
-
-GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 
 

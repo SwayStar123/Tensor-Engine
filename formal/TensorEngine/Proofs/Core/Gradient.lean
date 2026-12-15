@@ -4,11 +4,18 @@ import TensorEngine.Core.Gradient
 
 namespace TensorEngine.Core.Gradient
 
+open TensorEngine.Rules
+
 /-- An attained gradient and the premises of the selected path. -/
 inductive Reaches (ns : List Node) : String → List String → Prop
   | loss {n : Node} : n ∈ ns → n.loss = true → Reaches ns n.out []
   | edge {n : Node} {t : String} {via ps : List String} :
     n ∈ ns → Reaches ns n.out via → (t, some ps) ∈ n.ins.zip n.pass → Reaches ns t (via ++ ps)
+
+/-- What a norm's backward rows rely on (`structuralHolds`): its group of entries has an axis it grows on and none it
+    shrinks on. -/
+theorem grows_iff {e : Exp} : grows e = true ↔ (∃ p ∈ e, 0 < p.2) ∧ ∀ p ∈ e, 0 ≤ p.2 := by
+  simp [grows]
 
 private theorem lookup_mem {ts : List (String × List String)} {t : String} {ps : List String}
     (h : ts.lookup t = some ps) : (t, ps) ∈ ts := by

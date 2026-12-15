@@ -67,7 +67,8 @@ termination_by j
 decreasing_by omega
 
 /-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
-    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale with the constants). -/
+    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
+    with the constants). -/
 def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
   p.homog p.forward && p.readout.homog p.forward &&
   match g.ins, g.param with
@@ -98,10 +99,10 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-/-- Why no backward row is read through the master theorem: `bwdLimitOps_sound` covers the init point and the step-0
-    abc directions only, not the LP's feasible set. -/
+/-- Why no backward row is read through the master theorem: the lift (`bwdLimitOps_lift_bounded`) needs the logits' gain
+    over the LP's feasible set certified bounded, and the call's row tied to the chain's gain. -/
 def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (step-0 abc directions only)"
+  "the backward row's lift across the LP's feasible set is unproved (feasible-gain bound and row tie not certified)"
 
 /-- One pass's effective mask over the compiled `r` (a forward row at an op shown independent is not read through the
     master theorem: the core shows its premises; no backward row is, `bwdRefusal`) and, when empty, its reason. -/
