@@ -55,6 +55,9 @@ lemma hatIntegral_empty (c : Fin j → ℝ) (s : ℝ) (Ż : Row j → ℝ)
     card_empty, hatTerm, lift, map_empty, hn_zero]
   exact integral_congr_ae (ae_of_all _ fun y => mul_comm _ _)
 
+lemma PolyBounded.sub {f g : Row m → ℝ} (hf : PolyBounded f) (hg : PolyBounded g) : PolyBounded fun u => f u - g u := by
+  simpa [sub_eq_add_neg] using hf.add ((PolyBounded.const (-1)).mul hg)
+
 lemma PolyBounded.pow {f : Row m → ℝ} (hf : PolyBounded f) (q : ℕ) : PolyBounded fun u => f u ^ q := by
   induction q with
   | zero => simpa using PolyBounded.const (k := m) 1
@@ -100,13 +103,13 @@ lemma integral_level (hj : j < K) (hs : 0 < pivot U n j) (ht : t < j) (h' : ℝ)
 
 end Level
 
-variable (U n) in
 /-- The cost of the shift lemma at the last hat, up to the amplitude, the row weight and the moment. -/
 def shiftBound (p : ℕ) (V Cc l S : ℝ) : ℝ :=
   ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + 1) * (envC 0 0 l + envC 1 0 l) * ((1 + Cc) ^ p * (2 + Cc + V) ^ (p + 1))
 
 section Last
 
+omit [Fintype C] [Nonempty C] in
 lemma abs_kernel_diff_le {D : Finset (Fin (t + 1)) → Row (t + 1) → Row (t + 1) → ℝ} (hD : HOsc A p w D)
     (hŻ : Osc V d b (yangShift U n t)) (hd : 1 ≤ d) (hc : ∑ a, |hatCoef U n t a| ≤ Cc) (hl : 0 < l)
     (hls : l ≤ √(pivot U n t)) (hsS : √(pivot U n t) ≤ S) {h' : ℝ} (hh : |h'| ≤ 1) (x : Row t) :
@@ -155,5 +158,91 @@ lemma abs_kernel_diff_le {D : Finset (Fin (t + 1)) → Row (t + 1) → Row (t + 
         ring
 
 end Last
+
+section Chain
+
+variable (h : Reusable U K)
+include h
+
+omit h [Fintype C] [Nonempty C] in
+/-- A measurable polynomially bounded function of the hats is integrable. -/
+lemma integrable_polyBounded {f : Row k → ℝ} (hf : Measurable f) (hb : PolyBounded f) :
+    Integrable f (hatLaw U n k) := by
+  obtain ⟨A, p, hp⟩ := hb
+  exact Integrable.mono' ((CameronMartin.integrable_pow_gaussLaw (hatMat U n k) p).const_mul A)
+    hf.aestronglyMeasurable (Filter.Eventually.of_forall fun u => by simpa using hp u)
+
+lemma integrable_moment (hk : k ≤ K) (e : ℕ) :
+    Integrable (fun x : Row k => (1 + ‖x‖ + ‖rowOf U n k x‖) ^ e) (hatLaw U n k) := by
+  have hx : PolyBounded fun x : Row k => ‖x‖ := ⟨1, 1, fun x => by simp [abs_norm]⟩
+  refine integrable_polyBounded ?_ (PolyBounded.pow (PolyBounded.add (PolyBounded.add (PolyBounded.const 1) hx)
+    (polyBounded_norm_rowOf h hk)) e)
+  have := measurable_rowOf h (U := U) (n := n) hk
+  fun_prop
+
+/-- The hat-shifted rows of the levels `t + 1, ..., k` have the same integral, the hats integrated out one by one. -/
+lemma chain_level (hk : k ≤ K) (hp : ∀ j < k, 0 < pivot U n j)
+    {G : ∀ j, Finset (Fin j) → Row j → Row j → ℝ} (hG : ∀ j ≤ k, ∃ A p w, HOsc A p w (G j))
+    (hrec : ∀ j < k, G j = hatIntegral (hatCoef U n j) (√(pivot U n j)) (yangShift U n j) (G (j + 1)))
+    (ht : t < k) (h' : ℝ) :
+    ∫ x, G k ∅ x (rowOf U n k (x + shiftAt k t h')) ∂hatLaw U n k =
+      ∫ x, G (t + 1) ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t h')) ∂hatLaw U n (t + 1) := by
+  have key : ∀ j, t + 1 ≤ j → j ≤ k →
+      ∫ x, G j ∅ x (rowOf U n j (x + shiftAt j t h')) ∂hatLaw U n j =
+        ∫ x, G (t + 1) ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t h')) ∂hatLaw U n (t + 1) := by
+    intro j hj
+    induction j, hj using Nat.le_induction with
+    | base => exact fun _ => rfl
+    | succ j hj ih =>
+      intro hjk
+      obtain ⟨A, q, w, hD⟩ := hG (j + 1) hjk
+      rw [integral_level h (by omega) (hp j hjk) (by omega) h' hD,
+        ← hrec j hjk, ih (by omega)]
+  exact key k ht le_rfl
+
+/-- Shifting the last hat of the level `t + 1` by `h'` moves the integral by at most `|h'|` times the shift cost. -/
+lemma abs_level_diff (ht : t < K) (hs : 0 < pivot U n t) {D : Finset (Fin (t + 1)) → Row (t + 1) → Row (t + 1) → ℝ}
+    (hD : HOsc A p w D) (hŻ : Osc V d b (yangShift U n t)) (hd : 1 ≤ d) (hc : ∑ a, |hatCoef U n t a| ≤ Cc)
+    (hl : 0 < l) (hls : l ≤ √(pivot U n t)) (hsS : √(pivot U n t) ≤ S) {h' : ℝ} (hh : |h'| ≤ 1) :
+    |∫ x, D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t h')) ∂hatLaw U n (t + 1) -
+        ∫ x, D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t 0)) ∂hatLaw U n (t + 1)| ≤
+      |h'| * (A * w t * shiftBound p V Cc l S *
+        ∫ x, (1 + ‖x‖ + ‖rowOf U n t x‖) ^ (p + d * (p + 1)) ∂hatLaw U n t) := by
+  have hm : ∀ a, Measurable fun x : Row (t + 1) => D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t a)) := fun a =>
+    (hD.meas ∅).comp (measurable_id.prodMk ((measurable_rowOf h ht).comp (measurable_id.add_const _)))
+  have hP : ∀ a, PolyBounded fun x : Row (t + 1) => D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t a)) := fun a =>
+    polyBounded_line h ht hD _ ∅
+  have hi : ∀ a, Integrable (fun x : Row (t + 1) => D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t a)))
+      (hatLaw U n (t + 1)) := fun a => integrable_polyBounded (hm a) (hP a)
+  rw [← integral_sub (hi h') (hi 0), integral_hatLaw_succ (f := fun x : Row (t + 1) =>
+    D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t h')) - D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t 0))) h ht
+    ((hm h').sub (hm 0)) (PolyBounded.sub (hP h') (hP 0))]
+  rw [← Real.norm_eq_abs]
+  refine (norm_integral_le_of_norm_le (g := fun x => |h'| * (A * w t * shiftBound p V Cc l S *
+    (1 + ‖x‖ + ‖rowOf U n t x‖) ^ (p + d * (p + 1)))) ((integrable_moment h ht.le _).const_mul _ |>.const_mul _)
+    (ae_of_all _ fun x => ?_)).trans_eq ?_
+  · set z := rowOf U n t x with hz
+    have e : ∀ y, D ∅ (append x y) (rowOf U n (t + 1) (append x y + shiftAt (t + 1) t h')) -
+        D ∅ (append x y) (rowOf U n (t + 1) (append x y + shiftAt (t + 1) t 0)) =
+        D ∅ (append x y) (append z (y + (yangShift U n t z + h'))) -
+          D ∅ (append x y) (append z (y + yangShift U n t z)) := fun y => by
+      rw [append_add_shift_last, append_add_shift_last, rowOf_append, rowOf_append,
+        show y + h' + yangShift U n t z = y + (yangShift U n t z + h') by ring, add_zero]
+    have hy : Measurable fun y => D ∅ (append x y) (append z (y + (yangShift U n t z + h'))) -
+        D ∅ (append x y) (append z (y + yangShift U n t z)) :=
+      (hD.measurable_line ∅ x _ _).sub (hD.measurable_line ∅ x _ _)
+    have hk : kernel (fun x' => hatCoef U n t ⬝ᵥ x') (√(pivot U n t)) (fun x =>
+        D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t h')) -
+          D ∅ x (rowOf U n (t + 1) (x + shiftAt (t + 1) t 0))) x =
+        ∫ y, gaussDens (hatCoef U n t ⬝ᵥ x) (√(pivot U n t)) y * (D ∅ (append x y) (append z (y + (yangShift U n t z + h'))) -
+          D ∅ (append x y) (append z (y + yangShift U n t z))) := by
+      unfold kernel
+      rw [← integral_affine_gaussianReal (sqrt_pos.2 hs) _ hy]
+      exact integral_congr_ae (ae_of_all _ fun y => e _)
+    rw [hk, Real.norm_eq_abs]
+    simpa [add_assoc] using abs_kernel_diff_le hD hŻ hd hc hl hls hsS hh x
+  · rw [integral_const_mul, integral_const_mul]
+
+end Chain
 
 end TensorEngine.DyckTracking
