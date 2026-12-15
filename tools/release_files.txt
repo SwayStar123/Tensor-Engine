@@ -1708,6 +1708,7 @@ formal/TensorEngine/Proofs/DyckTracking/ChkCaps.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkNumerics.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkRate.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkTheorem.lean
+formal/TensorEngine/Proofs/DyckTracking/Coef.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
@@ -1770,6 +1771,7 @@ formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
+formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
 formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean

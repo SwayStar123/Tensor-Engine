@@ -180,7 +180,7 @@ lemma integrable_polyBounded {f : Row k → ℝ} (hf : Measurable f) (hb : PolyB
   exact Integrable.mono' ((CameronMartin.integrable_pow_gaussLaw (hatMat U n k) p).const_mul A)
     hf.aestronglyMeasurable (Filter.Eventually.of_forall fun u => by simpa using hp u)
 
-private lemma integrable_moment (hk : k ≤ K) (e : ℕ) :
+lemma integrable_moment (hk : k ≤ K) (e : ℕ) :
     Integrable (fun x : Row k => (1 + ‖x‖ + ‖rowOf U n k x‖) ^ e) (hatLaw U n k) := by
   have hx : PolyBounded fun x : Row k => ‖x‖ := ⟨1, 1, fun x => by simp [abs_norm]⟩
   refine integrable_polyBounded ?_ (PolyBounded.pow (PolyBounded.add (PolyBounded.add (PolyBounded.const 1) hx)
