@@ -2361,7 +2361,7 @@ ATTAINED_STEP_ACTION = Stated(
     "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
     "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
     "(`momentum_late_step_no_pairing`).",
-    consequence=("equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
+    consequence=("equicorrelated_sum", "independent_update_action"))
 
 ATTAINED_ACCUMULATED_UPDATE = Stated(
     "attained accumulated update",

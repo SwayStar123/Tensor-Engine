@@ -95,7 +95,8 @@ _QUERY_ROLES = _logit_roles("mu", "prop_grown")[:4] + _logit_roles("grown", "pro
 def _query_row(claim: str, role: str) -> str:
     """A query update role's row, read as its linear analogue's (`positivity.ATTAINS`): one step on the state as the
     own update, the grown query on the state as the grown part, either on a change (dx0, dx1) as the grown part on
-    the input's change. Its status and premise, or its clause, are the analogue's; its training statement the role's."""
+    the input's change. Its status and premise, or its clause, are the analogue's (a conditional analogue's stays
+    upper_only); its training statement the role's."""
     direction, analogue = (("delta", "dx0+factor+gain+grown") if "dx" in role
                            else ("delta", "factor+gain+mu+x0") if "mu" in role
                            else ("forward", "factor+gain+grown+x0"))
@@ -103,6 +104,8 @@ def _query_row(claim: str, role: str) -> str:
     training = OWN_STEP if "mu" in role else GROWN_STEPS
     if isinstance(row, Typed):
         return Typed(row.premise, f"{_QUERY}; {training}")
+    if row.startswith("conditional: "):     # the analogue's premises are not derived for a pseudo-query
+        return f"upper_only: {_QUERY}; its linear analogue is {row}, not derived here; {training}"
     body = row.removeprefix("upper_only: ").removesuffix(OWN_STEP).removesuffix(GROWN_STEPS).removesuffix("; ")
     clause = body.removeprefix(LINEAR_GROWN).rpartition(": ")[2]
     return f"upper_only: {_QUERY}; {clause}; {training}"

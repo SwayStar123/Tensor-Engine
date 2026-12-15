@@ -1107,11 +1107,13 @@ def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
     assert positivity.TYPED[key][0].name == TYPED_ROWS[key]
 
 
-# rows whose reason adds a clause no premise covers: a flat update's rank (linear's, a depth read query's), a hyper
-# mixing's change bounded by the stream's beside its ties
+# rows whose reason adds a clause no premise covers: a flat update's rank (linear's, a depth read query's), a depth
+# read query's step whose linear analogue is conditional, a hyper mixing's change bounded by the stream's beside its ties
 FURTHER_CLAUSE = {
     ("linear", "delta", "flat_update_action", 0, "emit prop_grown: dx0+factor+gain+grown"): "rank(G)",
     ("depth_read", "delta", "flat_update_action", 0, "gain+mu+x0"): "rank(G)",
+    ("depth_read", "delta", "sign_update_coherence", 0, "gain+mu+x0"):
+        "its linear analogue is conditional: sign_update_coherence given",
     ("hyper_residual", "delta", "fixed_sum_annihilation", 0, "dx1+gain+gain+x0"): "bounded by the stream",
 }
 
