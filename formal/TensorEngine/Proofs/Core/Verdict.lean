@@ -38,7 +38,7 @@ theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (
     and_assoc]
 
 /-- An op in a pass's mask of the answered certificate is marked by `limitOps` (the mask also drops, forward, the ops
-    the core shows independent). -/
+    the core shows independent; the backward mask is empty, `bwdRefusal`, so this is vacuous there). -/
 theorem withLimit_limit {c : Cert} {op : Nat} {pass : Pass}
     (h : ((Netsor.withLimit c).limit pass).mask.getD op false = true) : (Netsor.limitOps c pass)[op]? = some true := by
   simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
@@ -48,6 +48,9 @@ theorem withLimit_limit {c : Cert} {op : Nat} {pass : Pass}
     simp only [hc] at h ⊢
     by_cases hu : (p.unshared && p.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h
+      by_cases hb : (pass == Pass.backward) = true
+      · simp [hb] at h
+      simp only [hb, Bool.false_eq_true, ite_false] at h
       by_cases ho : op < c.ops.length
       · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
         cases hl : (p.limitOps c pass)[op]? with
