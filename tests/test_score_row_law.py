@@ -341,6 +341,11 @@ def test_a_shared_part_against_zero_keys_is_a_gaussian_of_its_own():
     assert not classified(op, unslotted, 2.0, visible)[3].any()
     with pytest.raises(UnsupportedFirstStepError, match=r"correlated across positions beside a sink"):
         classified(op, ScoreClasses(np.ones(4), constant, keys), 2.0, visible, 0.0)
+    window = np.eye(4, dtype=bool) | np.roll(np.eye(4, dtype=bool), 1, axis=1)     # keys 0 and 2 share no row
+    apart = np.eye(4)
+    apart[0, 2] = apart[2, 0] = 0.5
+    with pytest.raises(UnsupportedFirstStepError, match=r"correlated across positions beside a sink"):
+        classified(op, ScoreClasses(np.ones(4), np.zeros(4, dtype=bool), apart), 2.0, window, 0.0)
     bent = keys.copy()
     bent[0, 1] = bent[1, 0] = 0.1
     with pytest.raises(UnsupportedFirstStepError, match=r"query row 2 sees nonzero keys that are not equicorrelated"):

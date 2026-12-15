@@ -41,7 +41,8 @@ SCORE_ROWS = Stated(
     "independent score rows",
     "Independent rows of Gaussian scores, each key at its own RMS (per-key score scales) and score zero at zero "
     "keys; keys of one row at most equicorrelated, whose shared part against constant mass (a zero key) is one "
-    "Gaussian of its own and otherwise cancels. Cotangents "
+    "Gaussian of its own and otherwise cancels; correlated keys without constant mass that are not equicorrelated "
+    "are read at their key-centred share, an approximation. Cotangents "
     "are independent of their factors, with position powers at their mean. Shared-input query energy has uniform "
     "factor a + b m where stated. At random scores the query rule drops the frozen-weight realised Gram term "
     "(a - 1) + c b with row-dependent c >= 0.")
@@ -867,7 +868,8 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
         raise UnsupportedFirstStepError(
             op.kind, op, f"nonzero keys of unequal per-position variances ({share.round(3).tolist()}) and correlated: "
                          "the classes' scores have no common shared part")
-    if sink is not None and coupled.any():
+    # beside a sink any correlation of Gaussian keys refuses: overlapping rows read it in the query rule too
+    if sink is not None and (correlated & np.outer(~classes.constant, ~classes.constant)).any():
         raise UnsupportedFirstStepError(
             op.kind, op, "keys correlated across positions beside a sink: the row law reads them (the shared part "
                          "against the sink's mass is one Gaussian), but the first-step gradients miss execution "
