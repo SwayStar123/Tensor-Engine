@@ -262,6 +262,16 @@ lemma TJet.continuousOn (h : TJet A d c r g Γ) (hr : 0 < r) (u : Row k) :
   calc _ ≤ _ := mul_le_mul_of_nonneg_left hs hB0
     _ = _ := by ring
 
+/-- Jets on every box of radius at most one, with a constant polynomial in the centre. -/
+def PolyJet (g : Row k → Row L → ℝ) : Prop :=
+  ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
+    TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
+
 end Cube
+
+/-- Polynomial growth and polynomially bounded difference quotients. -/
+def PolyLip (Φ : Row L → ℝ) : Prop :=
+  ∃ (A : ℝ) (e : ℕ), 0 ≤ A ∧ (∀ x, |Φ x| ≤ A * (1 + ‖x‖) ^ e) ∧
+    ∀ x y, |Φ x - Φ y| ≤ A * (1 + ‖x‖ + ‖y‖) ^ e * ‖x - y‖
 
 end TensorEngine.DyckTracking

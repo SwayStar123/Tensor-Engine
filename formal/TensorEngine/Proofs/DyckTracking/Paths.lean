@@ -10,7 +10,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward
 
-variable {C : Type} {M k K : ℕ} (U : Usage C M 0)
+variable {C : Type} {M k K L : ℕ} (U : Usage C M L)
 
 /-- Simplicity on the executed prefix, not on the unused padding. -/
 def simplePrefix (K : ℕ) := Set.InjOn (cls U.skeleton.mat U.skeleton.tr) (Set.Iio K)
@@ -124,7 +124,7 @@ lemma pathW_transfer (n : PosProfile C) (t : ℕ) : pathW (transfer U n) t = U.p
 abbrev budget (n : PosProfile C) : ℕ → ℕ → (ℕ → ℝ) → ℝ := wbudget (transfer U n)
 
 /-- An opposite pair shares classes crosswise. -/
-lemma opp_classes {C : Type} {M t k : ℕ} {U : Usage C M 0} (h : U.Opp t k) :
+lemma opp_classes {C : Type} {M t k L : ℕ} {U : Usage C M L} (h : U.Opp t k) :
     U.skeleton.inputClass t = U.skeleton.outputClass k ∧ U.skeleton.outputClass t = U.skeleton.inputClass k := by
   obtain ⟨hm, ht⟩ := (cls_eq_opp_iff _ _).mp h.2
   cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr k <;> simp_all [inputClass_eq, outputClass_eq]
