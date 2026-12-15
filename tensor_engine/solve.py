@@ -10082,9 +10082,9 @@ def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, mean
     """`rules.forward`, with a use reading its weight's own rows split as `claims.LINEAR_INIT_COHERENT` decomposes its
     input: the coherent reading at each of the own component's scales (`_own_scales`) and the incoherent one (the
     remainder's CLT sum) at the input's. None: the coherent reading at the input's full scale, an upper bound. A stream
-    update's writes with a part identical in every block (``means``: by write input, its scales, `_write_means`) add
-    that part coherently over depth: its rule read as for writes that are one vector (`Assumptions.depth_tied`) at those
-    scales, beside the CLT reading of the whole writes (claims.SUM_OF_MEAN_PLUS_NOISE: the rest is mean zero)."""
+    update's writes with a coherent part (``means``: by write input, its scales, `_write_means`) add that part
+    coherently over depth: its rule read as for writes that are one vector (`Assumptions.depth_tied`) at those scales,
+    beside the CLT reading of the whole writes (claims.SUM_OF_MEAN_PLUS_NOISE: the rest is mean zero)."""
     if means is not None:
         a = ctx.assumptions
         ctx.assumptions = _one_vector(a, op)
@@ -10152,18 +10152,21 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
 
 
 def _built_writes(graph: Graph, op: Op, fwd: dict, a: Assumptions) -> dict[int, tuple]:
-    """The summed writes of the stream update ``op`` exactly zero at init, at their scale: what they write is what the
-    blocks' own updates build, which adds over depth as those updates do (`rules.depth_coherence`; a step's writes all
-    follow the stream's gradient), not as independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis). The coherent
-    sum bounds it whatever their Gram ratio (claims.RESIDUAL_DEPTH_SUMS (2)); none where it is stated independent or
-    the writes are read as one vector already (`Assumptions.depth_tied`)."""
+    """The summed writes of the stream update ``op`` exactly zero at init, at the scales whose one-vector depth sum is
+    theirs: what they write is what the blocks' own updates build, which adds over depth as those updates do (the
+    stated `rules.depth_coherence`, `rules.sum_gains`; a step's writes all follow the stream's gradient), not as
+    independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis); the coherent sum bounds it whatever their Gram ratio
+    (claims.RESIDUAL_DEPTH_SUMS (2)). None for one block or where the writes are read as one vector already
+    (`Assumptions.depth_tied`)."""
     from . import roles
     from .onset import zero_at_init       # (imports solve)
-    if rules.stream_depth_tied(op, a) or rules.depth_coherence(Channel.SHARED, op, a) == Coherence.INDEPENDENT:
+    how, depth = rules.depth_coherence(Channel.SHARED, op, a), op.attrs.get("depth")
+    if depth is None or rules.stream_depth_tied(op, a) or how == Coherence.INDEPENDENT:
         return {}
     zeros = provenance._cached("zero tensors", graph, None,
-                               lambda init: zero_at_init(graph, [k for k, v in init.items() if v == "zero"])[1])
-    return {i: (fwd[op.inputs[i]],) for i in roles.summed_writes(op) if zeros[op.inputs[i].name]}
+                               lambda init: zero_at_init(graph, provenance.zero_params(graph, init))[1])
+    return {i: tuple(fwd[op.inputs[i]] + g - depth for g in rules.sum_gains(depth, how))
+            for i in roles.summed_writes(op) if zeros[op.inputs[i].name]}
 
 
 def _substituted(xs: list, means: dict):

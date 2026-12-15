@@ -740,6 +740,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Zero-init writes add as L over depth; on the joint ray the stack's lr is short by the stream gradient](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-on-the-joint-ray-the-stacks-lr-is-short-by-the-stream-gradient)
+- [The attained re-run's dropped roles move non-lazy members to stated (open)](findings_log.md#2026-12-14--the-attained-re-runs-dropped-roles-move-non-lazy-members-to-stated-open)
 - [A stream's start change capped by its init where outer outgrows inner (open)](findings_log.md#2026-12-14--a-streams-start-change-capped-by-its-init-where-outer-outgrows-inner-open)
 - [A row-count reading of the readout's sign gain waits on Linear's population part](findings_log.md#2026-12-13--a-row-count-reading-of-the-readouts-sign-gain-waits-on-linears-population-part)
 - [The readout's sign gain misreads a one-hot cotangent summed over few uses](findings_log.md#2026-12-13--the-readouts-sign-gain-misreads-a-one-hot-cotangent-summed-over-few-uses)

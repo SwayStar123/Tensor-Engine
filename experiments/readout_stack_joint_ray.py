@@ -1,4 +1,4 @@
-"""`readout_into_stack` under SGD on the joint ray depth = outer (inner fixed): this checkout's two-axis rules executed there.
+"""`readout_into_stack` under SGD on the joint ray depth = outer (inner fixed): the two-axis rules executed there.
 
 The graph is restricted to the ray (`Graph.along`) and every rendered coefficient and op multiplier is replaced by the
 two-axis rule's exponent on the ray, so the run executes the shipped two-axis rules, not a derivation of the ray graph.

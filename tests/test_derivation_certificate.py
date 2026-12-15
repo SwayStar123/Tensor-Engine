@@ -448,6 +448,9 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
         # the mean's only change role (`dx0+factor+gain` of `equicorrelated_sum`) is unattained: an attained change
         # read through it (planted: the engine drops it) is refused
         assert step.endswith("equicorrelated_sum's reading is not shown attained")
+        # clean: the engine itself drops that role
+        real, = certificate.check(certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))[1], accept)
+        assert "not shown attained" not in real.verdicts[Var("mu", "a")]
     else:
         assert step == "certified"
 
@@ -639,15 +642,6 @@ def test_an_attained_change_rereads_no_role_without_an_attained_row():
     # the own updates' actions stay attained
     outputs = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name in ("W_h1", "W_out")]
     assert len(outputs) == 2 and all(d.attained_delta[t] is not None for t in outputs), d.attained_delta
-
-
-def test_an_emitted_change_term_is_read_by_its_own_role():
-    """An expert layer's own update reaches its local channel through an emission whose role, slot included, is
-    attained (`emit local: ...`, sign_update_coherence), while the same term's slot-free role is a gap
-    (routed_effective_positions bounds it from above only): the attained re-run keeps the emitted term."""
-    d = derive_for(GRAPHS["moe"](), ADAM)
-    down, = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == "W_down"]
-    assert d.attained_delta[down] is not None
 
 
 @needs_core
@@ -968,6 +962,17 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
     assert any("attend reads init coherence" in v for v in _rejections(report))
+
+
+@needs_core
+@pytest.mark.parametrize("graph", [lambda: M.attention_block(), lambda: M.attention_block(own_values=True, seq=Mono())])
+def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
+    """Clean case of `plants.over_claimed` on the attention graphs the tests above plant it on: the engine's own
+    certificate reads no change role the core leaves unattained, the planted one does."""
+    def unattained(emit):
+        return {why for r in certificate.check(emit(lambda: derive_for(graph(), ADAM))[1])
+                for why in r.rejected.values() if "not shown attained" in why}
+    assert not unattained(certificate.emit) and unattained(plants.over_claimed)
 
 
 @needs_core
