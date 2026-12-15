@@ -126,33 +126,56 @@ lemma Chk.deadFit {ch : Chains E K R} {thr : ℕ → TestIdx L → ℕ → ℝ} 
   | 0, _, _ => trivial
   | k+1, x, h => ⟨h.2.1.2.1, Chk.deadFit x.prev h.1⟩
 
-/-- The numerical facts at one profile under which a good sample has a record: smallness, nonnegative local errors
-summing to at most `ε` (relative to the floor for the cross moment), the leverage floor and width bound, and the
-leverage gap of every chain at a sample with the checks `En` and a step record. -/
-structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ix : ι) (ε : ℝ) (thr ε' : ℕ → TestIdx L → ℕ → ℝ)
+/-- The numerical facts at one profile under which a good sample has a record, at tolerances `ε₀ ≤ εc`: nonnegative local
+errors summing to at most `ε₀` (relative to the floor for the cross moment); smallness, the leverage floor and width bound,
+and the leverage gap of every chain at a sample with the checks `En` and a step record, at `εc`. -/
+structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ix : ι) (ε₀ εc : ℝ) (thr ε' : ℕ → TestIdx L → ℕ → ℝ)
     (En : ∀ k, Sample U K R k → Prop) : Prop where
   site : i.val = N ix
-  eps_nonneg : 0 ≤ ε
-  small : ∀ k (hk : k < K), ε *
+  eps_nonneg : 0 ≤ ε₀
+  le : ε₀ ≤ εc
+  small : ∀ k (hk : k < K), εc *
     ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ ix ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm) ≤ 1
   nonneg : ∀ m a j, 0 ≤ thr m a j + ε' m a j
-  sums : ∀ m, m ≤ K → (∀ a, a ≠ tagged L → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε) ∧
+  sums : ∀ m, m ≤ K → (∀ a, a ≠ tagged L → ∑ j ∈ range m, (thr m a j + ε' m a j) ≤ ε₀) ∧
     U.edgeRatio m i.val * ∑ j ∈ range m, (thr m (tagged L) j + ε' m (tagged L) j) ≤
-      ε * floorScale i (U.skeleton.outputClass m)
+      ε₀ * floorScale i (U.skeleton.outputClass m)
   rho : 1 ≤ E.ρ ix ∧ size U K i.val ≤ E.ρ ix
-  lev : ∀ k, k < K → E.coef ix k * ε ≤ 1 / (2 * E.ρ ix) ∧
+  lev : ∀ k, k < K → E.coef ix k * εc ≤ 1 / (2 * E.ρ ix) ∧
     2 * E.ρ ix * √(E.coef ix k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2
   gap : ∀ m (hm : m < K + 1) a, ∀ n' < m, testClass U E.cls m a = U.skeleton.outputClass n' → ∀ e : StageSeed i n',
     En n' ⟨i, e⟩ → Dead E.tt (⟨i, e⟩ : Sample U K R n') →
-    StepRecord (E.B n') (E.c n') ε (E.ρ ix) (E.tt n') (⟨i, e⟩ : Sample U K R n') →
-    ThetaRecord ε (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
+    StepRecord (E.B n') (E.c n') εc (E.ρ ix) (E.tt n') (⟨i, e⟩ : Sample U K R n') →
+    ThetaRecord εc (⟨i, e⟩ : Sample U K R n') → ∀ z, inside z →
       |predict (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a ix (n'+1) u (base p) z) -
         common (⟨i, e⟩ : Sample U K R n') (E.tt n') (fun u => (ch.pkg m hm).G a ix (n'+1) u (base p) z)| ≤
         ε' m a n'
 
+/-- The facts of a setup at tolerances `ε₀ ≤ εc` hold at every tolerance `e` between them. -/
+lemma ChkSetup.at {ch : Chains E K R} {i : Region U K R} {ε₀ εc e : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ}
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε₀ εc thr ε' En) (hB : ∀ j, 0 ≤ E.B j) (h0 : ε₀ ≤ e)
+    (h1 : e ≤ εc) : ChkSetup ch i ix e e thr ε' En where
+  site := S.site
+  eps_nonneg := S.eps_nonneg.trans h0
+  le := le_rfl
+  small k hk := (mul_le_mul_of_nonneg_right h1 (by
+    have := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
+    have := zero_le_one.trans S.rho.1
+    positivity)).trans (S.small k hk)
+  nonneg := S.nonneg
+  sums m hm := ⟨fun a ha => ((S.sums m hm).1 a ha).trans h0,
+    ((S.sums m hm).2).trans (mul_le_mul_of_nonneg_right h0 (floor_pos _ _).le)⟩
+  rho := S.rho
+  lev k hk := ⟨(mul_le_mul_of_nonneg_left h1 (by
+    have := hB k
+    have := zero_le_one.trans S.rho.1
+    positivity)).trans (S.lev k hk).1, (S.lev k hk).2⟩
+  gap m hm a n' hn' hcl e' hEn hd hr hθ z hz :=
+    S.gap m hm a n' hn' hcl e' hEn hd (hr.mono (hB n') (zero_le_one.trans S.rho.1) h1) (hθ.mono h1) z hz
+
 /-- A good sample with a record and leverage conditions has the good local events of every chain of a later step. -/
 lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En) {m : ℕ} (hm : m < K + 1) (a : TestIdx L) :
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) {m : ℕ} (hm : m < K + 1) (a : TestIdx L) :
     ∀ n, n ≤ m → ∀ e : StageSeed i n, Chk ch ix thr En (⟨i, e⟩ : Sample U K R n) →
       Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R n) → ThetaRecord ε (⟨i, e⟩ : Sample U K R n) →
       LevOk E.tt (⟨i, e⟩ : Sample U K R n) →
@@ -164,7 +187,7 @@ lemma localGood_of_chk {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε
 
 /-- A good sample with a record, leverage conditions and dead steps has the record of its next step and its leverage. -/
 lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
-    {ε : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En)
+    {ε : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En)
     {k : ℕ} (hkK : k < K) {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k))
     (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) (hr : Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k))
     (hθ : ThetaRecord ε (⟨i, e⟩ : Sample U K R k)) (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
@@ -281,7 +304,7 @@ variable {U : Usage C M 0} {E : FitData U N p} {ix : ι}
 
 /-- A good sample at a profile satisfying the numerical facts has a record and leverage at most one half. -/
 theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
-    {ε : ℝ} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En) :
+    {ε : ℝ} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) :
     ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch ix thr En (⟨i, e⟩ : Sample U K R k) →
       Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k) ∧ LevOk E.tt (⟨i, e⟩ : Sample U K R k)
   | 0, _, _, _ => ⟨trivial, trivial⟩
@@ -409,7 +432,7 @@ lemma measurableSet_energyOk (h : Admissible U K) (Ens : ℕ → Finset (ℕ × 
 
 /-- The good seeds on which an energy check fails are bounded by the stopped moments over the thresholds. -/
 theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (Ens : ℕ → Finset (ℕ × ℝ))
-    (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ix ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ}
+    (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ix ε ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ}
     (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j))
     (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
     seedLaw i k (ChkSet i ch ix thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)}) ≤
