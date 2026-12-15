@@ -17,7 +17,7 @@ variable (h : Admissible U K) (c : C)
 include h
 
 /-- Uniform over profiles, with a different Borel observable allowed at each profile and tolerance. -/
-theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K)
+theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K 0)
     (hm : ∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0))
     (hg : ∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p)
     (s : ℕ) :
@@ -26,7 +26,7 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg
   obtain ⟨r, hr⟩ := (region_size (R := R) h le_rfl).1
-  obtain ⟨G, hGF, hG0⟩ : ∃ G : PosProfile C → Observable K, (∀ n ∈ DyckRegion U K R, G n = F n) ∧
+  obtain ⟨G, hGF, hG0⟩ : ∃ G : PosProfile C → Observable K 0, (∀ n ∈ DyckRegion U K R, G n = F n) ∧
       ∀ n ∉ DyckRegion U K R, G n = fun _ => 0 :=
     ⟨fun n => if n ∈ DyckRegion U K R then F n else fun _ => 0, fun n hn => by simp [hn], fun n hn => by simp [hn]⟩
   have hGm : ∀ n, Measurable fun u => G n (u,0) := fun n => by
@@ -55,7 +55,7 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
     hν₀ _ ((le_max_left _ _).trans hl) ⟨n, hn⟩ rfl G hGm hGg
 
 /-- P479 Theorem 1: moment-free Borel tracking at the exact Convention II ratios, at every order. -/
-theorem vardim_dyck_moment_free_rate (f : Observable K)
+theorem vardim_dyck_moment_free_rate (f : Observable K 0)
     (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0))
     {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -64,7 +64,7 @@ theorem vardim_dyck_moment_free_rate (f : Observable K)
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
   exact dyck_profile_rate h c hε (fun _ => f) (fun _ _ => hm) ⟨A,hA,p,fun _ _ => hg⟩ s
 
-private lemma dyck_tails (f : Observable K) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
+private lemma dyck_tails (f : Observable K 0) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     U.skeleton.Tails (𝓟 (DyckRegion U K R)) .input K c f (moving U) (allDraws M) := by
   intro ε hε s
   obtain ⟨B,hB,hbd⟩ := vardim_dyck_moment_free_rate h c f hm hg hε s
@@ -78,7 +78,7 @@ private lemma dyck_tails (f : Observable K) (hm : Measurable fun u => f (u,0)) (
     rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hpos.le, ENNReal.ofReal_natCast]
 
 /-- P479 Theorem 1 along schedules: almost sure tracking of the moving centre on summable inverse widths. -/
-theorem dyck_schedule_as (f : Observable K) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
+theorem dyck_schedule_as (f : Observable K 0) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M) :=
   box_as_of_tails _ _ c f (dyck_tails h c f hm hg)
 

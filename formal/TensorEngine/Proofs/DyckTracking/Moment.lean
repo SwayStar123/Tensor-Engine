@@ -1,5 +1,6 @@
 /- P484 (66): the expectation of a test over the new column is its prediction, bounded by the earlier energy. -/
 import TensorEngine.Proofs.DyckTracking.CubeSup
+import TensorEngine.Proofs.DyckTracking.Skip
 import TensorEngine.Proofs.DyckTracking.Smoothing
 import TensorEngine.Proofs.DyckTracking.Telescope
 
@@ -95,7 +96,7 @@ variable {p : ℕ} {A : ℝ}
 /-- The expectation of a test of the next prefix is at most a raw constant times the earlier energy, off a bad fit. -/
 lemma integral_emp_push_le (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (h : ∀ j, proj x t j j ≤ 1/2)
     (hA : 0 ≤ A) (hg : Test U outC A p g) {d : ℕ} {V a S D : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
+    (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
     (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S) (hD : emp x outC (energy U outC (1*d*p)) ≤ D) :
     Integrable (fun z => emp (push x z) outC g) (stdPi (Width x.i.val)) ∧
       ∫ z, emp (push x z) outC g ∂stdPi (Width x.i.val) ≤ rawMoment A a V S p 1 * D := by
@@ -156,7 +157,7 @@ lemma emp_push_energy_le {c : C} (hc : outC ≠ c) (h : ℕ) (z : Row (Width x.i
 stopped set, is a raw constant times the expected energy of degree `d h` before it. -/
 theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Region U K R)
     {Gd : Set (StageSeed i k)} (hGm : MeasurableSet Gd) {d : ℕ} {V a S : ℝ} (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d)
+    (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖)^d)
     (hG : ∀ e ∈ Gd, (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧
       |slopeHat (⟨i, e⟩ : Sample U K R k) t| ≤ a ∧ scaleHat (⟨i, e⟩ : Sample U K R k) ≤ S) (c : C) (h : ℕ) :
     ∫⁻ e in initCol ⁻¹' Gd, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R (k+1)) c (energy (k := k+1) U c h))
@@ -254,7 +255,7 @@ lemma momConst_nonneg {a V S : ℕ → ℝ} {d : ℕ → ℕ} :
 recursion constant, for every degree at once. -/
 theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
-    (hv : ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) :
+    (hv : ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) :
     ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
         (energy (k := k) U c h)) ∂seedLaw i k ≤ ENNReal.ofReal (momConst a V S d k h)
   | 0, _, c, h => by
@@ -352,7 +353,7 @@ lemma momConst_pow_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c �
 stopped moment over `T`. -/
 theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
     {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
-    (hv : ∀ j < K, ∀ u, |feature U j (tt j) u| ≤ V j * (1 + ‖u‖)^(d j)) (hk : k ≤ K) (c : C) (H : ℕ) {T : ℝ}
+    (hv : ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (hk : k ≤ K) (c : C) (H : ℕ) {T : ℝ}
     (hT : 0 < T) :
     seedLaw i k {e | e ∈ stopped i tt a S k ∧ T < emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} ≤
       ENNReal.ofReal (momConst a V S d k H / T) := by

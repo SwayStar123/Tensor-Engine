@@ -1716,6 +1716,7 @@ formal/TensorEngine/Proofs/DyckTower/Theorem.lean
 formal/TensorEngine/Proofs/DyckTower/Witness.lean
 formal/TensorEngine/Proofs/DyckTracking.lean
 formal/TensorEngine/Proofs/DyckTracking/AcCalc.lean
+formal/TensorEngine/Proofs/DyckTracking/ActLeb.lean
 formal/TensorEngine/Proofs/DyckTracking/Active.lean
 formal/TensorEngine/Proofs/DyckTracking/Affine.lean
 formal/TensorEngine/Proofs/DyckTracking/Avoid.lean
@@ -1792,6 +1793,7 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
+formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean
