@@ -339,7 +339,7 @@ def test_uncertified_decay_keeps_span_and_coherence_memory_distinct():
         values = torch.ones(1, length, 1)
         assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
     span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
-    assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
+    assert span == graph.counts.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
     assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
     resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
     with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
@@ -722,7 +722,7 @@ def _use_pairs(keys):
 def _use_declared():
     g, x = _use_graph((("d", {"width": 1}),), seq=ONE)
     h = g.linear(x, g.dim("h"), "W_in", uses=Mono.of(seq=1))
-    a = g.act(g.slice(h, h.dims, "strided", position_index=slice(None, None, 2)), "relu", "a")
+    a = g.act(g.slice(h, h.dims, "strided", position_index=(1, slice(None, None, 2))), "relu", "a")
     g.loss(g.linear(a, g.dim("out"), "W_out"))
     return g
 
@@ -783,64 +783,66 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     d = g.dim("d", width=1)
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
     (a if fixed_first else b).layout = ("batch", 1, d)
-    (b if fixed_first else a).layout = ("batch", g.seq, d)
+    (b if fixed_first else a).layout = ("batch", g.counts.seq, d)
     g.loss(g.linear(g.add(a, b), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 
 MLP_PARAMS = {"W_in", "W_out"}
 USE_COUNTS = {   # graph -> the parameters that sum over a count per example not known to stay fixed
-    "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.seq), MLP_PARAMS),
+    "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.counts.seq), MLP_PARAMS),
     "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), MLP_PARAMS),
     "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
-    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))), MLP_PARAMS),
+    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.counts.seq, 2),))),
+                          MLP_PARAMS),
     "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
     "a quotient below one times its inverse": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
+        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.counts.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
     "T // (T / width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
+        ("floordiv", g.counts.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
     "T // (T // width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))), MLP_PARAMS),
+        ("floordiv", g.counts.seq, ("floordiv", g.counts.seq, Mono.of(width=1))),))), MLP_PARAMS),
     "(T // width)[:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
+        ("slice", ("floordiv", g.counts.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
     "T // T[::width]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
+        ("floordiv", g.counts.seq, ("slice", g.counts.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
     "T[::T^2] * T (a slice keeps one position)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("slice", g.seq, None, None, Mono.of(seq=2)), g.seq),))), MLP_PARAMS),
+        ("mul", ("slice", g.counts.seq, None, None, Mono.of(seq=2)), g.counts.seq),))), MLP_PARAMS),
     "conv(T, stride T^2) * T (one position kept)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("conv", g.seq, 1, Mono.of(seq=2), 0, 1), g.seq),))), MLP_PARAMS),
+        ("mul", ("conv", g.counts.seq, 1, Mono.of(seq=2), 0, 1), g.counts.seq),))), MLP_PARAMS),
     "pool(T, stride T^2, ceil) * T": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))), MLP_PARAMS),
+        ("mul", ("pool", g.counts.seq, 1, Mono.of(seq=2), 0, 1, True), g.counts.seq),))), MLP_PARAMS),
     "T // T[::2]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))), set()),
+        ("floordiv", g.counts.seq, ("slice", g.counts.seq, None, None, 2)),))), set()),
     "T[::(T + 1)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("add", g.seq, 1)),))), set()),
+        ("slice", g.counts.seq, None, None, ("add", g.counts.seq, 1)),))), set()),
     "T[::(2 * T)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))), set()),
-    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
-                        set()),
-    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
-                           MLP_PARAMS),
-    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -3, None, None),))), set()),
-    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, -3, None),))),
-                           MLP_PARAMS),
-    "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
+        ("slice", g.counts.seq, None, None, ("mul", 2, g.counts.seq)),))), set()),
+    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, None, 4, None),))), set()),
+    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, 1, None, None),))), MLP_PARAMS),
+    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, -3, None, None),))), set()),
+    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, None, -3, None),))), MLP_PARAMS),
+    "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, -5, -2, None),))),
                       MLP_PARAMS),
     "reversed to a stop: T[:4:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, 4, -1),))), MLP_PARAMS),
+        ("slice", g.counts.seq, None, 4, -1),))), MLP_PARAMS),
     "reversed from -3: T[-3::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, -3, None, -1),))), MLP_PARAMS),
+        ("slice", g.counts.seq, -3, None, -1),))), MLP_PARAMS),
     "reversed from 5: T[5::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, 5, None, -1),))), set()),
+        ("slice", g.counts.seq, 5, None, -1),))), set()),
     "reversed last 2: T[:-3:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, -3, -1),))), set()),
+        ("slice", g.counts.seq, None, -3, -1),))), set()),
     "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
                                                                        seq=ONE)), MLP_PARAMS),
     "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
                                          MLP_PARAMS),
     "per-op uses, then an unrecorded slice": (_use_declared, MLP_PARAMS),
     "strided slice, no layout": (lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
-        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=slice(None, None, 2))), MLP_PARAMS),
+        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=(1, slice(None, None, 2)))), MLP_PARAMS),
     "growing heads": (lambda: _use_heads({"width": 1}), {"W_in"}),
     "fixed heads": (lambda: _use_heads({}), set()),
     "pool over a growing block": (_use_pool, {"W_in", "W_logits", "blocked_bias", "W_out"}),
@@ -853,7 +855,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "traced conv, ceil-mode pool, reshape, linear": (lambda: _traced_pool(True), set()),
     "broadcast sum, fixed operand first": (lambda: _use_broadcast_sum(True), {"W"}),
     "broadcast sum, growing operand first": (lambda: _use_broadcast_sum(False), {"W"}),
-    "broadcast sum, fixed unrecorded layout": (lambda: _use_broadcast_sum(True, ONE), {"W"}),
+    "broadcast sum, fixed layout the sum derives": (lambda: _use_broadcast_sum(True, ONE), set()),
     "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
     "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
 }
@@ -920,7 +922,7 @@ def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(rever
 @pytest.mark.parametrize("count", ["batch", ("add", "batch", 1), ("mul", 2, ("add", "batch", 1))])
 def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(count):
     """Only the example axis is removed. Additional batch leaves count growing uses per example;
-    +/-1 use gradients have mean 2/P over P positions, even when graph.seq is fixed."""
+    +/-1 use gradients have mean 2/P over P positions, even when graph.counts.seq is fixed."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import count_scale, layout_lead
@@ -933,7 +935,7 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
     y = g.linear(x, g.dim("out"), "W")
     g.loss(y, CROSS_ENTROPY)
     assert layout_lead(x) == ("mul", count)
-    assert Mono.of(batch=1) in count_scale(g, layout_lead(x))
+    assert Mono.of(batch=1) in count_scale(g.counts, layout_lead(x))
     for batch in ((16, 64, 256) if count == "batch" else (15, 63, 255)):
         ctx = Context(size=lambda dim: 1, base_size=lambda dim: 1, factor=lambda op: 1.0,
                       init_scale=lambda op: 1.0, multiplier=lambda op: 1.0, base_residuals=lambda op: 1,
@@ -1004,7 +1006,7 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
     if leaf_kind == "dimension":
         leaves = (shrinking, growing)
     else:
-        g.position_extents = {("x", 1): (64, shrinking.size), ("x", 2): (1, growing.size)}
+        g.counts.position_extents = {("x", 1): (64, shrinking.size), ("x", 2): (1, growing.size)}
         leaves = (("input", "x", 1), ("input", "x", 2))
     count = ("mul", *leaves)
     x.layout = ("batch", count, d) if leaf_kind == "dimension" else ("batch", *leaves, d)
@@ -1012,14 +1014,14 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
     g.loss(y, CROSS_ENTROPY)
     for leaf, dim in zip(leaves, (shrinking, growing)):
         expected = {ONE, dim.size}
-        assert set(raw_scale(g, leaf)) == expected
-        assert set(positive_count_scale(g, leaf)) == expected
+        assert set(raw_scale(g.counts, leaf)) == expected
+        assert set(positive_count_scale(g.counts, leaf)) == expected
     for r in (128, 256, 512):
         shape = Shape({name: dim.base_size for name, dim in g.dims.items()}, {"width": r}, {})
         ctx = Context(size=lambda dim: shape.size(g, dim.name), base_size=lambda dim: dim.base_size,
                       factor=lambda op: 1.0, init_scale=lambda op: 1.0, multiplier=lambda op: 1.0,
                       base_residuals=lambda op: 1, base_std={}, ratios=shape.ratios,
-                      position_extents=g.position_extents)
+                      position_extents=g.counts.position_extents)
         assert [ctx.position_count(leaf) for leaf in leaves] == [1, r]
         assert ctx.position_count(count) == r
         values = torch.ones(1, r, 1, dtype=torch.float64)
@@ -1057,8 +1059,8 @@ def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
 
     with monkeypatch.context() as patch:
         patch.setattr(Mono, "__add__", bounded_add)
-        scale = (raw_scale(g, count) if reading == "upper bound"
-                 else positive_count_scale(g, count))
+        scale = (raw_scale(g.counts, count) if reading == "upper bound"
+                 else positive_count_scale(g.counts, count))
     assert set(scale) == {Mono.of(seq=power) for power in range(31)}
 
 
@@ -1104,9 +1106,9 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
         patch.setattr(counts_module, "positive_count_scale", bounded(counts_module.positive_count_scale))
         expected = {ONE, Mono.of(seq=1)}
         if reading == "upper bound":
-            assert set(counts_module.raw_scale(g, count)) == expected
+            assert set(counts_module.raw_scale(g.counts, count)) == expected
         elif reading == "positive scale":
-            scale = counts_module.positive_count_scale(g, count)
+            scale = counts_module.positive_count_scale(g.counts, count)
             if start == 1:
                 assert scale is None             # dropping a prefix need not leave a positive count
             else:
@@ -1156,8 +1158,8 @@ def test_use_sum_noncancellation_keeps_count_product_limit_premise():
     g = Graph()
     d = g.dim("d")
     count = ("mul", *(("add", ONE, Mono.of(seq=2 ** k)) for k in range(MAX_COUNT_TERMS.bit_length())))
-    assert raw_scale(g, count) is None
-    assert positive_count_scale(g, count) is None
+    assert raw_scale(g.counts, count) is None
+    assert positive_count_scale(g.counts, count) is None
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", count, d)
     g.loss(g.linear(x, g.dim("out"), "W"))
@@ -1372,7 +1374,7 @@ def test_an_unknown_count_atom_is_refused():
     """A count atom other than "batch", an int, a dim, a scale or an expression is refused, not read as fixed."""
     from tensor_engine.counts import count_scale
     with pytest.raises(ValueError, match="unknown count 'rows'"):
-        count_scale(Graph(), "rows")
+        count_scale(Graph().counts, "rows")
 
 
 def test_a_head_after_a_growing_position_reduction_is_refused():
@@ -1631,7 +1633,7 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
     (`test_conformance`). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
-    memory = effective_memory(graph.seq, Mono.of(), False, False)
+    memory = effective_memory(graph.counts.seq, Mono.of(), False, False)
     assert coherent_average_names(d.assumptions) == ("o",)
     assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
 
@@ -1649,7 +1651,7 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
     gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
-    memory = effective_memory(growing.seq, Mono.of(), False, False)
+    memory = effective_memory(growing.counts.seq, Mono.of(), False, False)
     assert TRAINED_MEMORY in derived.stated
     assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(memory, "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")

@@ -58,6 +58,7 @@ structure GOp where
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
+  group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
@@ -106,6 +107,7 @@ structure Cert where
   lp : Certificate
   disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
   proofs : List (Nat × Proof) := []       -- a step's case-split proof, in place of its duals (`proof`)
+  ubs : List (Form × Proof) := []         -- upper bounds on linear forms of the variables over the feasible set (`ub`)
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
@@ -686,7 +688,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 passes=i|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
+    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -719,12 +721,15 @@ def gop (tokens : List String) : Except String GOp := do
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
          joint := ← jointCarries (Protocol.str f "joint" "-"),
          addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
+         group := ← match Protocol.str f "grp" "_" with
+           | "_" => pure none
+           | m => some <$> Protocol.parseMono m,
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "zero", "passes", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
-           "ovf", "ovs", "loss", "sends", "csum", "osum", "live",
+           "ovf", "ovs", "grp", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -751,6 +756,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let (p, rest) ← proofP ts
     if !rest.isEmpty then throw s!"proof {k}: tokens after the tree"
     pure { c with proofs := c.proofs ++ [(← nat k, p)] }
+  | "ub" :: f :: ts => do
+    let (p, rest) ← proofP ts
+    if !rest.isEmpty then throw s!"ub: tokens after the tree"
+    pure { c with ubs := c.ubs ++ [(← pairs f, p)] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
@@ -785,6 +794,7 @@ def parse (text : String) : Except String Cert := do
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
+  if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.length) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams

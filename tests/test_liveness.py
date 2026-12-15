@@ -749,6 +749,6 @@ def test_a_packed_feature_input_executes_at_its_features_product():
         q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
         g.contract(q, k, over=head_dim, name="scores")
         features = (("mul", head_dim, heads),) if packed else (head_dim, heads)
-        q.layout = k.layout = ("batch", g.seq, *features)
+        q.layout = k.layout = ("batch", g.counts.seq, *features)
         return tuple(executed(g)[1]["q"].shape)
     assert executed_query(True) == (*executed_query(False)[:2], math.prod(executed_query(False)[2:]))

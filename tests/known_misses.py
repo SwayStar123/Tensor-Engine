@@ -202,6 +202,14 @@ MISSES: tuple[Miss, ...] = (
 )
 
 MISSES += (
+    # tests/test_first_step_shared_scores.py
+    Miss("shared key bias first step", ("W_k", 0), "predicted / measured 1.22 ± 0.04 (800 seeds)",
+         "undiagnosed: plain unmasked attention over-predicts W_k and W_q alike (1.19 at head 8, 1.23 at 16, 1.30 at 32)",
+         "docs/todo.md 'Attention key side'"),
+    Miss("shared key bias first step", ("W_q", 0), "predicted / measured 1.20 ± 0.03 (800 seeds)", "as W_k",
+         "docs/todo.md 'Attention key side'"),
+    Miss("shared key bias first step", ("b_k", 0), "predicted / measured 1.21 ± 0.04 (800 seeds)", "as W_k",
+         "docs/todo.md 'Attention key side'"),
     # tests/test_tp_primitives.py::test_expand_over_growing_heads_limit
     Miss("tp limit expand over", (0, ("ln_f", 0)),
          "log RMS fin / lim -2.5e-5, band ±1.4e-5 at r = 64, 24 seeds a side (-4.1e-4 at r = 16: r^-2)",

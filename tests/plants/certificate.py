@@ -23,10 +23,10 @@ ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound 
 CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
-def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
-    """`check` of a one-step certificate of bound digest `g` (the engine's exponent 0, and ``solution``'s) against a
-    stand-in core answering ``reply``."""
-    emitted = certificate.Emitted("step 0 0:1", ["x", "y"], "g", solution or {0: Fraction(0)})
+def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None, text: str = "step 0 0:1"):
+    """`check` of a one-step certificate ``text`` of bound digest `g` (the engine's exponent 0, and ``solution``'s)
+    against a stand-in core answering ``reply``."""
+    emitted = certificate.Emitted(text, ["x", "y"], "g", solution or {0: Fraction(0)})
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
         return certificate.check([emitted], accept)[0]
 
@@ -446,6 +446,19 @@ def _input_below_its_change():
                      if line.startswith("point ") else line for line in lines])
 
 
+BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
+BOUND_OK = OK + "\nub 0 certified 3 syntactic - - -"
+
+
+def _bound_report(forged: bool):
+    """mlp's upper bound on the loss input's init scale, with the premise it rests on stated, its multipliers forged
+    empty or not."""
+    lines = _lines() + ["stated " + quote("non-lazy tensor at W_in", safe="")]
+    if forged:
+        lines = [re.sub(r"^(ub \S+ L )\S+", r"\1-", line) for line in lines]
+    return _checked(lines, accept=certificate.DECIDED | {"credit propagation_split"}, rebound=True)
+
+
 def _premises(drop: str = "", add: str = ""):
     """The certificate with the `stated` line ``drop`` (a premise, or a premise and its op) left out and the line
     ``add`` added."""
@@ -738,6 +751,12 @@ PLANTS = {
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
               _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
         Plant(lambda: _stand_in(OK + "\nforged line"), lambda: _stand_in(OK), raises=core.CoreError),
+        Plant(lambda: _bound_report(True), lambda: _bound_report(False),
+              fired=lambda r: r.bounds[0].verdict.startswith("uncertified"),
+              silent=lambda r: r.bounds[0].verdict == "certified", core=True),
+        Plant(lambda: _stand_in(BOUND_OK.replace("certified 3", "certified 4"), text=BOUNDED),
+              lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
+        Plant(lambda: _stand_in(OK, text=BOUNDED), lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
               lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
               raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),

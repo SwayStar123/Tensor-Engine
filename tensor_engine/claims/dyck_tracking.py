@@ -5,6 +5,7 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Proofs.DyckTracking.FeedbackWitness",
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Reuse",
@@ -93,7 +94,7 @@ DYCK_POPULATION = Claim(
         "in the scalars, scalar moments that are polynomial jets, scalar maps with polynomial growth and polynomially"
         " bounded difference quotients, and declared reads (the "
         "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
-        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max theta 0; and the jets are regular: absolutely continuous slices of the "
+        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
         "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
         "whenever the row laws before a gate are regular (mutually absolutely continuous with moments at most a "
         "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
@@ -290,8 +291,25 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 """,
 )
 
+DYCK_FEEDBACK_WITNESS = Claim(
+    name="dyck_feedback_witness",
+    used_by="No rule reads it: shows the scalar-feedback hypotheses of dyck_population are satisfiable at L = 1",
+    statement=(
+        "One matrix used forward then transposed, with a single moment scalar (the mean square of the first row "
+        "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
+        "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
+        "and every family of profiles is branched at both gates, so the hypotheses of dyck_population are not "
+        "vacuous at L = 1."),
+    terms=(),
+    lean_identity="""
+Admissible rmsUsage 2 ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
+  ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
+""",
+)
+
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
-          VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
+          VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS,
+          DYCK_FEEDBACK_WITNESS)
 
 __all__ = claim_exports(globals())

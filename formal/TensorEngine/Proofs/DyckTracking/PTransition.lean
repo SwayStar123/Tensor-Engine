@@ -60,13 +60,9 @@ lemma PTransition.live_at : (∀ i, 0 < scaleAtP Sj x i) ∨ ∀ i, scaleAtP Sj 
 lemma PTransition.mean_dead (hz : ∀ i, scaleAtP Sj x i = 0) (i : ι) : meanAtP M x i = 0 :=
   ((H.branch_at hx i).resolve_left (not_le_of_gt (by rw [hz i]; exact H.low_pos i))).2
 
-lemma PTransition.measurable_extend (i : ι) : Measurable (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
-  (measurable_snoc _).comp
-    (measurable_fst.prodMk (((H.osc_at hx i).meas.comp measurable_fst).add (measurable_const.mul measurable_snd)))
-
 lemma PTransition.integral [∀ i, IsProbabilityMeasure (μ i x)] (i : ι) {f : Row (k+1) → ℝ} (hf : Measurable f)
     (hg : PolyBounded f) : ∫ u, f u ∂ν i x = ∫ u, kernel (meanAtP M x i) (scaleAtP Sj x i) f u ∂μ i x := by
-  have hm := H.measurable_extend hx i
+  have hm := measurable_extend (H.osc_at hx i).meas (scaleAtP Sj x i)
   have hi := (H.poly i x hx).integrable hf.aestronglyMeasurable hg
   rw [H.next i x hx] at hi ⊢
   rw [integral_map hm.aemeasurable hf.aestronglyMeasurable]
@@ -91,19 +87,19 @@ lemma PTransition.equiv (hμ : ∀ i j, μ i x ≪ μ j x) (i j : ι) : ν i x �
   · refine Measure.AbsolutelyContinuous.mk fun A hA hj => ?_
     let N := fun a : ι => fun u : Row k => γ (Prod.mk u ⁻¹' (extend (meanAtP M x a) (scaleAtP Sj x a) ⁻¹' A))
     have hN (a) : ν a x A = ∫⁻ u, N a u ∂μ a x := by
-      rw [H.next a x hx, Measure.map_apply (H.measurable_extend hx a) hA,
-        Measure.prod_apply ((H.measurable_extend hx a) hA)]
+      rw [H.next a x hx, Measure.map_apply (measurable_extend (H.osc_at hx a).meas _) hA,
+        Measure.prod_apply ((measurable_extend (H.osc_at hx a).meas _) hA)]
     have hnull (a u) : N a u = 0 ↔ MeasureTheory.volume {y | append u y ∈ A} = 0 :=
       gaussian_affine_null (c := meanAtP M x a u) (hp a).ne' {y | append u y ∈ A}
     have hj' := (lintegral_eq_zero_iff (measurable_measure_prodMk_left
-      ((H.measurable_extend hx j) hA))).mp ((hN j).symm.trans hj)
+      ((measurable_extend (H.osc_at hx j).meas _) hA))).mp ((hN j).symm.trans hj)
     have hi' : ∀ᵐ u ∂μ i x, N i u = 0 :=
       (hμ i j).ae_le (hj'.mono fun u hu => (hnull i u).mpr ((hnull j u).mp hu))
     rw [hN, lintegral_congr_ae hi', lintegral_zero]
   · have he (a) : extend (meanAtP M x a) (scaleAtP Sj x a) = extend (meanAtP M x i) (scaleAtP Sj x i) := by
       simp [H.mean_dead hx hz, hz]
     rw [H.next i x hx, H.next j x hx, he j]
-    exact ((hμ i j).prod (Measure.AbsolutelyContinuous.refl _)).map (H.measurable_extend hx i)
+    exact ((hμ i j).prod (Measure.AbsolutelyContinuous.refl _)).map (measurable_extend (H.osc_at hx i).meas _)
 
 /-- Constants controlled by the size carry the regular laws through a transition. -/
 lemma PTransition.regular (h1 : ∀ i, 1 ≤ ρ i) (hV : Ctl ρ V) (hS : Ctl ρ S)
