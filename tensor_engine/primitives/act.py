@@ -90,24 +90,23 @@ def regimes(fn: str) -> tuple[str, ...]:
             *[SUBGAUSSIAN_LAW] * (a.subgaussian_claims is not None))
 
 
-def _under() -> dict[str, tuple]:
-    """By regime: (the premise's factory, the claims it cites, the claims the rules read under it): the one table
-    `regime_premise` and `regime_claims` read, so the premise an op states and the claims `rests.by_family` lists for
-    it cannot differ."""
-    return {FLOORED: (positive_input_floor, range_claims, range_claims),
-            BOUNDED_RANGE: (bounded_input_range, range_claims, range_claims),
-            NONPOSITIVE_RANGE: (nonpositive_input, nonpositive_claims, nonpositive_claims),
-            SUBGAUSSIAN_LAW: (subgaussian_input, range_claims, subgaussian_claims)}
+# by regime: (the premise's factory, the claims it cites, the claims the rules read under it): the one table
+# `regime_premise` and `regime_claims` read, so the premise an op states and the claims `rests.by_family` lists for it
+# cannot differ
+_UNDER = {FLOORED: (positive_input_floor, range_claims, range_claims),
+          BOUNDED_RANGE: (bounded_input_range, range_claims, range_claims),
+          NONPOSITIVE_RANGE: (nonpositive_input, nonpositive_claims, nonpositive_claims),
+          SUBGAUSSIAN_LAW: (subgaussian_input, range_claims, subgaussian_claims)}
 
 
 def regime_claims(regime: str, fn: str) -> tuple[str, ...]:
     """The claims ``fn``'s rules read under ``regime``'s premise."""
-    return _under()[regime][2](fn)
+    return _UNDER[regime][2](fn)
 
 
 def regime_premise(regime: str, name: str, fn: str) -> Stated:
     """The premise ``fn``'s rules at op ``name`` read its input under in ``regime``."""
-    factory, cited, _ = _under()[regime]
+    factory, cited, _ = _UNDER[regime]
     return factory(name, fn, cited(fn))
 
 
