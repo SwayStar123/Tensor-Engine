@@ -16,7 +16,7 @@ open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.For
 abbrev oneTranspose : Spec Bool := { transposeSpec with
   M := 1, source := fun _ => false, target := fun _ => true, tr := fun _ => true }
 
-def oneUsage : Usage Bool oneTranspose.M where
+def oneUsage : Usage Bool oneTranspose.M 0 where
   skeleton := {
     toProgram := rowProgram oneTranspose.mat oneTranspose.tr 1 (rowGate oneTranspose 1)
     source := oneTranspose.source

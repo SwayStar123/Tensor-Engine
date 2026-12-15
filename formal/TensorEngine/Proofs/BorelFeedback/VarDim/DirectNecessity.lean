@@ -15,7 +15,7 @@ set_option maxHeartbeats 800000
 open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
-variable (U : Usage C M)
+variable (U : Usage C M 0)
 
 lemma chain_admissible (chain : List ℕ) (k : ℕ)
     (hc : chain.IsChain fun a b => a ∈ U.reads b) (hn : chain.Nodup) :

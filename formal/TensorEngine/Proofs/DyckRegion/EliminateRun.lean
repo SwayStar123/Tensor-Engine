@@ -152,7 +152,7 @@ lemma Program.gate_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ 
     rfl
 
 /-- If the gates of `U` depend only on its reads, those of the eliminated usage depend only on its reads. -/
-theorem Usage.Pivot.gate_reads {U : Usage C M} (h : U.Pivot u B)
+theorem Usage.Pivot.gate_reads {U : Usage C M 0} (h : U.Pivot u B)
     (hr : ∀ (j : ℕ) (x y : Row j) (t : Row 0), (∀ i : Fin j, i.val ∈ U.reads j → x i = y i) →
       U.skeleton.gate j x t = U.skeleton.gate j y t) :
     ∀ (j : ℕ) (x y : Row j) (t : Row 0),
@@ -240,7 +240,7 @@ theorem Program.eliminate_run (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧
 
 omit [Nonempty C] in
 /-- Lemma Z for a usage: the run of its eliminated skeleton. -/
-theorem Usage.Pivot.run {U : Usage C M} (h : U.Pivot u B)
+theorem Usage.Pivot.run {U : Usage C M 0} (h : U.Pivot u B)
     (hgate : ∀ (r : Row u) (t : Row 0), U.skeleton.gate u r t =
       ∑ a ∈ B, c a * U.skeleton.gate a (fun j : Fin a => eg r j.val) t)
     (v : Convention) (n : PosProfile C) (k : ℕ) (W : Draw M n) (i : Fin (Width n)) (j : Fin k) :
@@ -250,7 +250,7 @@ theorem Usage.Pivot.run {U : Usage C M} (h : U.Pivot u B)
 
 omit [Nonempty C] in
 /-- Lemma Z, column `u`: `g^u = Σ c_a g^a` in the original run, at every width and matrix draw. -/
-theorem Usage.Pivot.run_pivot {U : Usage C M} (h : U.Pivot u B)
+theorem Usage.Pivot.run_pivot {U : Usage C M 0} (h : U.Pivot u B)
     (hgate : ∀ (r : Row u) (t : Row 0), U.skeleton.gate u r t =
       ∑ a ∈ B, c a * U.skeleton.gate a (fun j : Fin a => eg r j.val) t)
     (v : Convention) (n : PosProfile C) {k : ℕ} (hu : u < k) (W : Draw M n) (i : Fin (Width n)) :

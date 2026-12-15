@@ -11,7 +11,7 @@ open Programs Programs.Measurable
 open Real VardimReal VardimReal.Forward VardimRate
 open GenX
 
-variable {C : Type} [Fintype C] {M k r : ℕ} {U : Usage C M}
+variable {C : Type} [Fintype C] {M k r : ℕ} {U : Usage C M 0}
 variable (n : PosProfile C) {K : ℕ} (E : Fin (Width n) → Row K)
 
 /-- Extract a cropped innovation from the common independent array. -/

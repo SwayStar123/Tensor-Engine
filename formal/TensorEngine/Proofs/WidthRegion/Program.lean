@@ -14,7 +14,7 @@ open BorelFeedback (Row)
 open BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
 /-- Class 0 has width a, class 1 width b. Only the transpose reads the forward column. -/
-def twoUseUsage (h : ℝ → ℝ) : Usage (Fin 2) 1 where
+def twoUseUsage (h : ℝ → ℝ) : Usage (Fin 2) 1 0 where
   skeleton := {
     mat := fun _ => 0
     source := fun _ => 1

@@ -264,8 +264,14 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let read := match lowered with
       | some (es, _, _, _) => (branchClaims branches ++ (es.flatMapM fun (env, e) => (usedExpr env [] e).all).getD []).eraseDups
       | Option.none => read
-    let extra := if lowered.isSome then [Generated.noncancellingChange] else []
-    let witness := if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip).map (· ++ extra)
+    -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
+    -- this op (`lowerConditions`); a replay missing one is unattained
+    let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
+    let stated := conditions.all (conditionStated c [g.out])
+    let conditions := if stated then conditions else []
+    let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
+    let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
+      if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel, terms,

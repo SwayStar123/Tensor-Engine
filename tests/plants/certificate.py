@@ -8,7 +8,7 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
+from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
@@ -75,6 +75,13 @@ def _lookup_checked(enc: str):
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
     return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
+
+
+def over_claimed(derive) -> tuple:
+    """`certificate.emit` of ``derive`` by an engine that sees no role gap (`solve._role_gaps`): its attained changes
+    keep the roles the core's lower replay drops, the over-claims the core must refuse."""
+    with mock.patch.object(solve, "_role_gaps", lambda readings: False):
+        return certificate.emit(derive)
 
 
 def _lines() -> list[str]:

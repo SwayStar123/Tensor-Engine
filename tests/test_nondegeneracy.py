@@ -194,13 +194,20 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
             assert 0 < mine <= highs * Fraction(1000001, 1000000)
 
 
+# the attained-change variables: a weight's own update is attained only where its update action is
+# (Adam's sign coherence; SGD's / Muon's update-action claims are upper-only, so the core drops that role)
+ATTAINED = {"MlpSgd": (58, ("b_h1", "b_in", "b_out")), "MlpAdam": (62, ("W_h1", "W_out", "b_h1", "b_out")),
+            "MlpMuon": (58, ("b_h1", "b_in", "b_out"))}
+
+
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 with the attained-change variable and its bound of each op whose
-    change rests on an upper-only row, `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer, depth solve)."""
-    for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
+    """The plan's prototype: 22 / 52 rows (MLPs; 58 / 62 with the attained-change variables and their bounds,
+    `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer, depth solve)."""
+    for name, (rows, attained) in ATTAINED.items():
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 62 and len(used) <= 24
+        assert sorted(n for n in ws.certificate.names if n.startswith("A")) == [f"Ashared[{p}]" for p in attained]
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == rows and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
@@ -807,11 +814,11 @@ def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():
     dx, x, sigma = (attainment.sym(name) for name in ("dx0", "x0", "sigma"))
     plain = -dx + x + sigma
     envelope = Envelope(((plain,), (x - dx,)))
-    found = attainment.Attributed("", "role", plain, envelope, (), frozenset())
+    found = attainment.Attributed("", "role", plain, envelope, (), frozenset(), True)
     resigned = nd._resigned(found, {})
     assert resigned.term == dx + x + sigma
     assert resigned.returned == Envelope(((dx + x + sigma,), (x + dx,)))
-    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset()), {})
+    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset(), True), {})
     assert term_only.returned is term_only.term
 
 
@@ -823,7 +830,7 @@ def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
     dx, x = attainment.sym("dx0"), attainment.sym("x0")
     envelope = Envelope(((x - dx,), (-dx,)))
     key = {name: attainment.Key("linear", "delta", name, 0, "role") for name in ("lower", "upper")}
-    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}))
+    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}), True)
               for name, term in (("lower", x - dx), ("upper", -dx))]
     merged = nd._merged([pieces[0]], pieces)
     flipped = merged[1:]

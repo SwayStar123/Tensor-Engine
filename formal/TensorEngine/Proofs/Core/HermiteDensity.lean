@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.Core.HermiteGauss
-import Mathlib.Probability.Moments.MGFAnalytic
-import Mathlib.Probability.Moments.ComplexMGF
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.InnerProductSpace.l2Space
 
