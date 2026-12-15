@@ -11,7 +11,7 @@ AFFECTED = """\
 import os, pathlib, subprocess, sys
 mover, marker = os.environ.get("LAND_MOVER"), pathlib.Path(os.environ["LAND_MARKER"])
 with open(os.environ["LAND_BASES"], "a") as bases:
-    bases.write(sys.argv[1] + "\\n")
+    bases.write(subprocess.check_output(["git", "rev-parse", "HEAD^"], text=True))
 if pathlib.Path("empty").exists():
     sys.exit(0)
 if mover and not marker.exists():  # the first run lets another lead land a commit while the tests run

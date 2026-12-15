@@ -127,7 +127,7 @@ def pytest_configure(config):
         if config.getoption("record_times"):     # under xdist only the controller sees every report
             recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
             config.pluginmanager.register(recorder, "record times")
-    if not read_stamp.recording():      # (an entry carries no stamp: a recording's test file reads what it derives)
+    if not read_stamp.recording(config):    # (an entry carries no stamp: a recording's test file reads what it derives)
         derive_cache.install(config.stash[disk_cache.RUN_NONCE])
 
 
