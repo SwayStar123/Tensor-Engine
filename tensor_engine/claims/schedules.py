@@ -9,6 +9,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
+from ..assumptions import BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS
 
 AREA = "Schedules"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -107,6 +108,7 @@ SDE_FIXED_MEAN_RESPONSE = Claim(
   N ^ A * (N ^ g * N ^ r) / N ^ f =
     N ^ ({c0_mean_gradient} * A + {c0_gain} * g + {c0_readout} * r + {c0_filtered} * f)
 """,
+    rests=(CENTRED_RESPONSE_LAW,),
 )
 
 SDE_FIXED_MATCHING = Claim(
@@ -192,6 +194,7 @@ SDE_FILTERED_NOISE = Claim(
     lean_scaling="""
 ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_averaging} * v)
 """,
+    rests=(FILTERED_RMS,),
 )
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
@@ -217,6 +220,7 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     lean_scaling="""
 ∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
 """,
+    rests=(CENTRED_RESPONSE_LAW,),
 )
 
 SDE_STEP_RMS = Claim(
@@ -292,6 +296,7 @@ SDE_BETA_CLOCK = Claim(
   (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ∧
   ¬ (fun K => -Real.log (β K)) =O[Filter.atTop] (fun _ : ℕ => (1 : ℝ)))
 """,
+    rests=(BETA_CLOCK_KEPT,),
 )
 
 GRADIENT_NOISE_SCALE = Claim(
@@ -461,6 +466,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     lean_scaling="""
 ∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
 """,
+    rests=(DECAY_EQUILIBRIUM,),
 )
 
 CLAIMS: tuple[Claim, ...] = (

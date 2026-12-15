@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from .core import ADAM_BETAS, ADAM_BOUND_BETAS, B2_RANGE, Bounds, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
+from ..assumptions import ATTAINED_STEP_MAGNITUDE, FLAT_GRADIENT_SPECTRUM, SPECTRUM_SIZED_EPS
 
 AREA = "Calculus"
 # Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
@@ -436,6 +437,7 @@ FLAT_SINGULAR_VALUE = Claim(
 ∀ (N Fr r : ℝ), 0 < N →
   Real.sqrt ((N ^ Fr) ^ 2 / N ^ r) = N ^ ({c0_frob} * Fr + {c0_rank} * r)
 """,
+    rests=(FLAT_GRADIENT_SPECTRUM, SPECTRUM_SIZED_EPS),
 )
 
 # ------------------------------------------------------------------------------------------------ Kronecker
@@ -583,6 +585,7 @@ ADAM_STEP_BOUND = Claim(
           = N ^ ({{c0_grad}} * γ)
               * ((m (n + 1) / (1 - b1 ^ (n + 1))) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε))
 """,
+    rests=(ATTAINED_STEP_MAGNITUDE,),
 )
 
 SHAMPOO_STEP_BOUND = Claim(

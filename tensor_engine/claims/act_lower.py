@@ -25,6 +25,7 @@ from fractions import Fraction
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ
+from ..assumptions import ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_GRADIENT
 
 AREA = "ActLower"
 # Lean modules the generated statements import: the executed activations over ℝ, the GP kernel recursion
@@ -164,6 +165,7 @@ ACT_BACKWARD_LOWER = Claim(
     {k_silu_coef} * (N ^ ({c0_g} * γ)) ^ 2
       ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 """,
+    rests=(ACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- exact GELU: forward and backward lower bounds ---------------------------------------------------------------
@@ -215,6 +217,7 @@ ACT_GELU_BACKWARD_LOWER = Claim(
   {k_gelu_coef} * (N ^ ({c0_g} * γ)) ^ 2
     ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 """,
+    rests=(ACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- leaky ReLU and abs: deterministic lower bounds (slope bounded away from 0) ----------------------------------
@@ -285,6 +288,7 @@ ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
   ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
   75 * Real.exp (-10) / 484 * (N ^ ({c0_g} * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 """,
+    rests=(ATTAINED_GATE_GRADIENT,),
 )
 
 # ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------

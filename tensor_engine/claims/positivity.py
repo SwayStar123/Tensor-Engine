@@ -1477,8 +1477,10 @@ def premises(reading) -> tuple:
 def gradient_independence_readings(attains: dict, readings: dict) -> dict:
     """An attained activation backward lower row's READINGS: its entry's premises and its gradient's independence of
     the input (`IndepFun G X`, `ACT_GRADIENT_INDEPENDENCE`). Applied once every area's rows are in (`claims`)."""
+    from . import CLAIMS
+    resting = {name for name, claim in CLAIMS.items() if ACT_GRADIENT_INDEPENDENCE in claim.rests}
     return {key: tuple(dict.fromkeys((*premises(readings.get(key, ())), ACT_GRADIENT_INDEPENDENCE)))
-            for key, how in attains.items() if how.removeprefix('lower: ') in ACT_GRADIENT_INDEPENDENCE.consequence}
+            for key, how in attains.items() if how.removeprefix('lower: ') in resting}
 
 
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,

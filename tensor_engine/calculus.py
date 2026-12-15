@@ -33,13 +33,14 @@ from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
+                          Deduplicated, ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
+                          Monotonicity, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
+                          Structure)
 
 
 from . import certified, core
 from ._scalar import full_rank_rms_width
-from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
-                          Monotonicity, Stated, Structure)
 from .capture import Law
 from .checks import Passed
 from .crossover import BaseCount, Crossover
@@ -1707,28 +1708,6 @@ class Elementwise(Transform):
         # block, so its refusal holds there too (its bound over other gradients is stated: `SecondMoment.assumption`)
         return Filter.ema(betas[1]) if self.damped else None
 
-FLAT_SPECTRUM = Stated(
-    "orthogonal_flat_spectrum",
-    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, `muon_rank_cap` (1); the lower half under the saturated branch's "
-    "hypothesis); nothing is "
-    "proved for calculus.Rotated.",
-    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
-    gradient_rank=True)
-FLAT_GRADIENT_SPECTRUM = Stated(
-    "flat_gradient_spectrum",
-    "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
-    "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
-    "Muon's flat spectrum.",
-    consequence=("flat_singular_value",), gradient_rank=True)
-SPECTRUM_SIZED_EPS = Stated(
-    "spectrum_sized_eps",
-    "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
-    "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
-    "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
-    "which singular values it damps (tests/test_soap_premises.py).",
-    consequence=("flat_singular_value",))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "

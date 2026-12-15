@@ -86,9 +86,10 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
+from .claims.rests import DERIVED
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
-from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
+from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -128,7 +129,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
-from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
+from .provenance import (DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
@@ -503,6 +504,8 @@ class Derivation(DesiderataReport):
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), the
     # premises of the rows its rule reads (`_export_premises`), and the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # by use output, the derived premises (`claims.rests.DERIVED`) its rows' reads logged (`_export_premises`)
+    op_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
     refuted_premises: frozenset[tuple[str, str]] = frozenset()  # (use output, premise name), withheld from export
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
@@ -591,6 +594,13 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
+
+    def stated_at(self, op: Op, facts) -> tuple[Stated, ...]:
+        """The premises stated at ``op``: its readings left undischarged (`measurable.stated`) but those refuted there,
+        and the derived ones its rows' reads logged (`op_stated`)."""
+        hooks = tuple(s for s in measurable.stated(op, facts, self.assumptions)
+                      if (op.output.name, s.name) not in self.refuted_premises)
+        return tuple(dict.fromkeys(hooks + self.op_stated.get(op.output.name, ())))
 
     @cached_property
     def row_floors(self):
@@ -2917,8 +2927,8 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     return not token.startswith("dx") or d.delta[rules.operands(op)[names.index(token[2:])].name] is not None
 
 
-def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
-                      decided: frozenset = frozenset()) -> dict[str, tuple[Stated, ...]]:
+def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, decided: frozenset = frozenset(),
+                      placed: dict[int, list[Stated]] | None = None) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
     forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
@@ -2927,8 +2937,9 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
     `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
+    ``placed``: filled with the derived premises (`claims.rests.DERIVED`) each op's rows logged, by id(op).
     `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
-    own, closure = _row_premises(d, structure, gradient_sized, decided)
+    own, closure = _row_premises(d, structure, gradient_sized, decided, placed)
     found = {}
     for name, p in d.graph.params.items():
         uses = [op.output for op in d.graph.ops if op.param is p]
@@ -2957,10 +2968,10 @@ def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
     return tuple(sorted(found, key=lambda s: s.name))
 
 
-def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
-                  decided: frozenset = frozenset()) -> tuple[dict, dict]:
+def _row_premises(d: Derivation, structure: InitStructure, gradient_sized, decided: frozenset = frozenset(),
+                  placed: dict[int, list[Stated]] | None = None) -> tuple[dict, dict]:
     """(by row, the premises on it; by row, those under it and the rows it rests on: `rests_on`), as
-    `_premises_by_rule` places them."""
+    `_premises_by_rule` places them (``placed`` as there)."""
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
@@ -2972,9 +2983,11 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
                     own[row] = _union(own.get(row, ()), (reading,))
     held = {id(op): measurable.discharged(op, facts) for op in d.graph.ops}
     for (at, row), regimes in logging.items():
-        placed = (r for r in regimes.values()
-                  if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
-        own[row] = _union(own.get(row, ()), tuple(placed))
+        logged = tuple(r for r in regimes.values()
+                       if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
+        own[row] = _union(own.get(row, ()), logged)
+        if placed is not None:
+            placed.setdefault(at, []).extend(r for r in logged if r.name in DERIVED)
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
@@ -3038,7 +3051,12 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
     with scoped(zero_set(d) if zero is None else zero):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
         structure = _init_structure(d.graph, zero, d.assumptions)
-        for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
+        placed: dict[int, list[Stated]] = {}
+        by_rule = _premises_by_rule(d, structure, gradient_sized, decided, placed)
+        outputs = {id(op): op.output.name for op in d.graph.ops}
+        d.op_stated = {**d.op_stated, **{outputs[at]: tuple(dict.fromkeys(found)) for at, found in placed.items()
+                                          if found}}
+        for name, found in by_rule.items():
             stated = tuple(s for s in found if s is not BROAD_PREMISE_EXPORT)
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
             d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in stated if s.name not in HELD_KINDS)))

@@ -23,7 +23,7 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
-from ..assumptions import DROPOUT_EVAL_SUPPORT, Stated
+from ..assumptions import DROPOUT_EVAL_SUPPORT, MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT
 from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
@@ -41,22 +41,6 @@ NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
 # the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
 OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
                                     for per, channel in NOISE_CHANNEL.items()))
-
-MASK_INDEPENDENCE = Stated(
-    "fresh masks",
-    "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
-    "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
-    "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
-    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
-
-MASK_INDEPENDENT_GRADIENT = Stated(
-    "mask-independent gradient",
-    "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
-    "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
-    "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)",
-    consequence=("dropout_forward",))
 
 
 class Dropout(Primitive):

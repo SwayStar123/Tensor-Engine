@@ -49,7 +49,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
-from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
+from ..assumptions import (ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT,
+                           EFFECTIVE_MEMORY)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
@@ -158,6 +159,7 @@ DELTA_RULE_STATE_BOUND = Claim(
 ∀ (N μ ω : ℝ), 0 < N →
   N ^ μ * N ^ ω = N ^ ({c0_memory} * μ + {c0_write} * ω)
 """,
+    rests=(ATTAINED_MEMORY_SUM, EFFECTIVE_MEMORY),
 )
 
 DELTA_RULE_READOUT_MOMENT = Claim(
@@ -196,6 +198,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
   N ^ t * (N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2)) = (N ^ ({c0_size} * t + {c0_weight} * w + {c0_value} * ξ)) ^ 2 ∧
   N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2) = (N ^ ({c1_size} * t + {c1_weight} * w + {c1_value} * ξ)) ^ 2
 """,
+    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_SHARED_PROJECTION = Claim(
@@ -344,6 +347,7 @@ DELTA_RULE_BACKWARD_KEY = Claim(
     = N ^ ({c1_beta} * b + {c1_q} * ξq + {c1_k} * ξk + {c1_v} * ξv + {c1_g} * γ + {c1_value_sum} * gv
         + {c1_key_sum} * gk + {c1_memory_sum} * gm)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 DELTA_RULE_BACKWARD_BETA = Claim(
@@ -380,6 +384,7 @@ DELTA_RULE_BACKWARD_BETA = Claim(
     = N ^ ({c1_beta} * b + {c1_q} * ξq + {c1_k} * ξk + {c1_v} * ξv + {c1_g} * γ + {c1_key_sum} * gk
         + {c1_value_sum} * gv + {c1_memory_sum} * gm)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 DELTA_RULE_BACKWARD_DECAY = Claim(
@@ -417,6 +422,7 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
     = N ^ ({c1_q} * ξq + {c1_g} * γ + {c1_beta} * b + {c1_k} * ξk + {c1_v} * ξv + {c1_value_sum} * gv
         + {c1_key_sum} * gk + {c1_memory_sum} * gm + {c1_channel_sum} * gc)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 # a write's score through the later transitions Phi, read in `delta_rule_decay_weights` and `delta_rule_state_cap`

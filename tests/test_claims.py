@@ -806,3 +806,22 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
     assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")
     assert not resolves("sde.regime") and not resolves("rules._residual_delta") and not resolves("Norm.gone")
     assert is_lean_name("Ops.sigmoid") and not is_lean_name("sde.regime") and not is_lean_name("Norm.gone")
+
+
+def test_a_read_logs_only_the_rests_in_derived(monkeypatch):
+    """`Claim._read_rests` logs the entries of `Claim.rests` that `rests.DERIVED` names, on every kind of read; one
+    stated where it is used (a `Premise`) is refused until a read can derive it."""
+    from tensor_engine.assumptions import UNCORRELATED_MEMBERS
+    from tensor_engine.claims import CLAIMS, core
+    forward, centring = CLAIMS["route_forward"], CLAIMS["route_weight_change"]
+
+    def logged(claim):
+        with core.regimes_read(None) as log:
+            claim.coef(0, "weight")
+        return [r.name for _, r in log]
+    assert logged(forward) == []
+    monkeypatch.setattr(core, "DERIVED", frozenset({UNCORRELATED_MEMBERS.name}))
+    assert logged(forward) == [UNCORRELATED_MEMBERS.name]
+    monkeypatch.setattr(core, "DERIVED", frozenset({centring.rests[0].name}))
+    with pytest.raises(NotImplementedError, match="selected-mean centering"):
+        logged(centring)

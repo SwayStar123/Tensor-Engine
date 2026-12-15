@@ -44,13 +44,17 @@ from fractions import Fraction
 from types import MappingProxyType
 
 from .. import certified, claims as claim_set, core, provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
-                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, Decided, Decision,
+                           EXPERT_CONTRAST, FIXED_COUNT_ROUTER_UPDATE, GradientScale,
+                           JOINT_CAPTURE_INDEPENDENCE, JointLaw, LIMITING_MEMBER_TAIL,
+                           NORMALIZER_EPS, NotDerived, PRODUCT_CHANGE_MOMENTS,
+                           RESCALED_ROUTED_UPDATE, RESONANT_BASE_CONSTANTS,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT,
+                           ROUTE_CROSSING, ROUTE_MARGIN, SELECTION_BIAS, SPREAD_ROUTING,
+                           SUMMED_ROUTER_UPDATE, Stated, Structure, TAIL_CHANCE,
+                           TAIL_SHORTFALL, TWO_SCALE_SELECTION, UNCORRELATED_MEMBERS,
+                           UNCORRELATED_OWN_CHANGES, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
@@ -67,18 +71,6 @@ from ..defn import term
 from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import forward_accumulation
-
-SPREAD_ROUTING = Stated(
-    "spread routing weights",
-    "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
-    "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
-    "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients. Stated unless decided (`spreads`): over a fixed N, scores selected "
-    "without a bias in a bracket [a, b] of fixed ratio (floored at a positive constant and capped) keep every "
-    "selected weight in [a / (k b), b / (k a)] (claims.ROUTE_NORMALIZER); a selection bias may select scores far "
-    "below their RMS, signed or zero-able scores' S may cancel or vanish, an uncapped growing part or logits of a "
-    "growing signed sum spread the selected ratio with width",
-    consequence=("route_normalizer",))
 
 
 def spreads(op: Op) -> tuple[Stated, ...]:
@@ -298,23 +290,7 @@ SELECTED_MEAN_CENTERING = Stated(
     "router update`; any other: not derived). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
-    "is bounded and how far the along part rises is not derived",
-    consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering)
-
-UNCORRELATED_MEMBERS = Stated(
-    "uncorrelated selected members",
-    "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
-    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
-    "weights, or outputs correlated with their scores (in training), add more coherently",
-    consequence=("route_forward", "route_flip"))
-
-UNCORRELATED_OWN_CHANGES = Stated(
-    "uncorrelated members' own changes",
-    "member-private values (`member_values`): each selected member's own change (its init's CLT action; on a "
-    "member-private input its update's and grown map's fluctuations, mean zero given what the members share) and, at "
-    "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
-    "as sqrt(k)",
-    consequence=("route_forward", "route_weights_split"))
+    "is bounded and how far the along part rises is not derived", special_cases=("route_weights_split",), rise=_centering)
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
@@ -331,23 +307,6 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "paper); sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no "
     "rate; finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, on paper). "
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative.")
-
-NORMALIZER_EPS = Stated(
-    "normaliser eps",
-    "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum: the exponents read S + eps = Theta(S), which "
-    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `Route.upstream_stated`). No "
-    "rule reads the eps-free weights' exact identities: their invariance under a scale of the scores, the constant "
-    "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
-    "up to eps / S, which the exponents do not see",
-    consequence=("route_normalizer",))
-
-SELECTION_BIAS = Stated(
-    "selection bias",
-    "a route selecting on s + b (b a balancing bias without gradient, a buffer loaded from each target) reads its flip "
-    "term's margin where the scores' order is formed (`rules.ranking_tensor`), at its scale: the bias's own "
-    "differences are not read; a bias updated between steps (aux-free balancing) re-selects with no counterpart in "
-    "the graph",
-    consequence=("route_flip",))
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)

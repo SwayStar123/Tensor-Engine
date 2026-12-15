@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, TIES_CONDITIONAL
+from ..assumptions import BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -38,6 +39,7 @@ WEIGHTED_SUM_COHERENT = Claim(
   N ^ k * ((N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2)))
     = (N ^ ({c0_size} * k + {c0_weight} * a + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
+    rests=(COHERENT_AVERAGE,),
 )
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
@@ -111,6 +113,7 @@ COEFFICIENT_GRADIENT = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * m + {c0_factor} * κ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ + {c1_factor} * κ)) ^ 2
 """,
+    rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
 WEIGHTED_SUM_VJP = Claim(
@@ -278,6 +281,7 @@ SINKHORN_EXECUTED = Claim(
 """,
     facts={"eps_zero_column_sums_one": """
 ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1"""},
+    rests=(BOUNDED_LOGITS,),
 )
 
 # ----- stream mixing ------------------------------------------------------------------------------------------------

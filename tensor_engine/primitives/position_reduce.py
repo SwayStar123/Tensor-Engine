@@ -5,7 +5,7 @@ import math
 from typing import Literal, get_args
 
 from .. import provenance
-from ..assumptions import Stated
+from ..assumptions import INDEPENDENT_POSITIONS
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
@@ -22,15 +22,6 @@ from .offset import runtime_leaf
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table over a fixed axis
 
-
-INDEPENDENT_POSITIONS = Stated(
-    "position-reduction initialization independence and trained-change coherence",
-    "At init, positions entering a reduction over a growing count are pairwise orthogonal in uncentered second moment "
-    "where their entries are odd under a sign-symmetric data input read position-wise (`provenance.position_mean`): "
-    "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
-    "upper bound otherwise. Trained changes are aligned across every growing reduced position axis, adding with the "
-    "full count",
-    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
 def _reduction_size(reduced):

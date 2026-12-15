@@ -8,6 +8,7 @@ torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from ..assumptions import INJECTIVE_SELECTION, MULTIPLIER_SCALE_BOUNDS, SYMMETRIC_ACT_INPUT, UNCORRELATED_COPY_GRADIENTS
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
@@ -169,6 +170,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 """,
+    rests=(SYMMETRIC_ACT_INPUT,),
 )
 
 ACT_ABS_FORWARD = Claim(
@@ -897,6 +899,7 @@ GAIN_FORWARD = Claim(
 ∀ (N σ ξ : ℝ), 0 < N →
   (N ^ σ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_sigma} * σ + {c0_x} * ξ)) ^ 2
 """,
+    rests=(MULTIPLIER_SCALE_BOUNDS,),
 )
 
 GAIN_BACKWARD = Claim(
@@ -927,6 +930,7 @@ GAIN_BACKWARD = Claim(
 ∀ (N γ σ : ℝ), 0 < N →
   (N ^ γ) ^ 2 * (N ^ σ) ^ 2 = (N ^ ({c0_g} * γ + {c0_sigma} * σ)) ^ 2
 """,
+    rests=(MULTIPLIER_SCALE_BOUNDS,),
 )
 
 GAIN_DELTA = Claim(
@@ -1026,6 +1030,7 @@ BROADCAST_BACKWARD_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
     = (N ^ ({c0_copies} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_copies} * k + {c1_noise} * σ)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS,),
 )
 
 # This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
@@ -1061,6 +1066,7 @@ GAIN_PARAM_GRADIENT = Claim(
     = (N ^ ({c0_copies} * k + {c0_x} * ξ + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_copies} * k + {c1_x} * ξ + {c1_noise} * σ)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS,),
 )
 
 # ----- residual -------------------------------------------------------------------------------------------
@@ -1290,6 +1296,7 @@ RESHAPE_BACKWARD_SCATTER = Claim(
   (N ^ ({c0_g} * γ + {c0_output_size} * output_size + {c0_input_size} * input_size)) ^ 2 =
     (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 """,
+    rests=(INJECTIVE_SELECTION,),
 )
 
 CONCAT_FORWARD = Claim(

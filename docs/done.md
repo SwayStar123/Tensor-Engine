@@ -2857,3 +2857,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
   which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
   update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.
+- O36 piece 0 (premise derivation, infrastructure): `Stated.consequence` is `Claim.rests` (`Premise` for one stated where it is used); `rests.DERIVED` (empty) names the premises a read logs in place of a hand site, kept per op in `Derivation.op_stated` / `stated_at`. Rests.lean, Credit.lean and every derivation golden unchanged.

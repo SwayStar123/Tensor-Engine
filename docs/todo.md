@@ -219,7 +219,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         law given the indexer's scores).
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
-    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
+    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint. Landed:
+    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants).
   - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
     recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects

@@ -182,7 +182,7 @@ PROBES = {
 # ---- rule data -----------------------------------------------------------------------------------------------------
 def _item(name="planted", irreducible=None) -> dict:
     """A serialised stated premise (`rules_data._stated`)."""
-    return {"name": name, "statement": "s", "check": "", "consequence": [], "special_cases": [], "references": [],
+    return {"name": name, "statement": "s", "check": "", "special_cases": [], "references": [],
             "at": [], "reasons": [], "family": None, "convention": False, "irreducible": irreducible}
 
 

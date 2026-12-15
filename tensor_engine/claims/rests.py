@@ -1,62 +1,37 @@
-"""The premises each claim's engine reading rests on (`Stated.consequence`), generated into
+"""The premises each claim's engine reading rests on (`Claim.rests`), generated into
 `formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/CertData.lean`): every
-`Stated(name, ..., consequence=...)` call in the engine's sources whose name and consequence are literals, read
-statically (so the table does not depend on what a run imported or called); and, keyed by family, every premise stated
-per op (`assumptions.per_op`: `<family> at <op>`), from every one an activation's rules can state
-(`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, desiderata, divisor attainment
-and floor branches (`by_reading`). A `Stated` call with a computed name or consequence, or a `per_op` call of a family
-the table lacks, is `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
+`Stated` or `Premise` a claim names; keyed by family, every premise stated per op (`assumptions.per_op`: `<family> at
+<op>`), from every one an activation's rules can state (`primitives.act.per_op_claims`); and, keyed by a rule reading no
+claim carries, desiderata, divisor attainment and floor branches (`by_reading`)."""
 from __future__ import annotations
 
-import ast
 from functools import cache
-from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1]
-
-
-def _named(function: str) -> list[tuple[str, ast.Call]]:
-    """(source path, call) of each call of ``function`` in the engine's sources."""
-    return [(path.relative_to(PACKAGE.parent).as_posix(), node) for path in sorted(PACKAGE.rglob("*.py"))
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function]
-
-
-def _calls() -> list[tuple[str, ast.Call]]:
-    """(source path, call) of each `Stated` call with a consequence, `per_op`'s own (a family's) aside."""
-    return [(path, node) for path, node in _named("Stated") if any(k.arg == "consequence" for k in node.keywords)
-            and not any(k.arg == "family" for k in node.keywords)]
-
-
-def _literal(node: ast.Call) -> tuple[str, tuple[str, ...]] | None:
-    """The call's name and consequence, where both are literals."""
-    name = node.args[0]
-    consequence = next(k.value for k in node.keywords if k.arg == "consequence")
-    if not (isinstance(name, ast.Constant) and isinstance(consequence, (ast.Tuple, ast.List))
-            and all(isinstance(e, ast.Constant) for e in consequence.elts)):
-        return None
-    return name.value, tuple(e.value for e in consequence.elts)
+# the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
+# sites (O36)
+DERIVED: frozenset[str] = frozenset()
 
 
 @cache
 def pairs() -> tuple[tuple[str, str], ...]:
     """(claim, premise), sorted."""
-    return tuple(sorted({(claim, name) for _, node in _calls() if (found := _literal(node))
-                         for name, claims in [found] for claim in claims}))
+    from . import CLAIMS
+    return tuple(sorted({(claim.name, entry.name) for claim in CLAIMS.values() for entry in claim.rests}))
 
 
 @cache
 def readings() -> tuple[tuple[str, str], ...]:
     """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent."""
-    from ..provenance import AVERAGED_READING, COHERENT_AVERAGE
+    from ..assumptions import COHERENT_AVERAGE
+    from ..provenance import AVERAGED_READING
     return ((AVERAGED_READING, COHERENT_AVERAGE.name),)
 
 
 @cache
 def by_family() -> tuple[tuple[str, str], ...]:
     """(claim, family): the claim's reading at an op rests on `<family> at <op>`, sorted."""
-    from ..primitives.act import per_op_premises
-    return tuple(sorted({(claim, s.family) for s in per_op_premises("op") for claim in s.consequence}))
+    from ..primitives.act import per_op_claims
+    return per_op_claims()
 
 
 @cache
@@ -67,15 +42,6 @@ def by_reading() -> tuple[tuple[str, str], ...]:
     return (*floors, ("divisor", attained_divisors("op").family),
             ("non_lazy", non_lazy_tensor("op").family),
             ("nondegenerate", nondegenerate_read("x", "op", 0, "input").family))
-
-
-def computed() -> list[tuple[str, int]]:
-    """(path, line) of each `Stated` call whose name or consequence is computed, and of each `per_op` call whose family
-    is not a literal the per-op table holds."""
-    families = {family for _, family in (*by_family(), *by_reading())}
-    return [(path, node.lineno) for path, node in _calls() if _literal(node) is None] + [
-        (path, node.lineno) for path, node in _named("per_op")
-        if not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in families)]
 
 
 def _string(s: str) -> str:
@@ -105,7 +71,7 @@ def _gradient_counts() -> str:
                 claim = u.e.e.name.lower()
                 count = expr(u.over)
                 for premise in u.stated:
-                    if claim not in premise.consequence:
+                    if premise not in CLAIMS[claim].rests:
                         continue
                     # Every use of this claim in this rule must sum over the same count.
                     arg, = CLAIMS[claim].counts

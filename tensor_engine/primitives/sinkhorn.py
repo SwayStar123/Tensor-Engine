@@ -8,7 +8,7 @@ from dataclasses import replace
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
 from ..capture import Law
-from ..assumptions import Stated
+from ..assumptions import BOUNDED_LOGITS, Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -19,14 +19,6 @@ from ..index_maps import position_wise
 from .base import Dependence, ForwardSum, MixingBound, Primitive, same_axes
 
 ROWS = Var("rows_size")
-
-BOUNDED_LOGITS = Stated(
-    "bounded sinkhorn logits",
-    "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
-    "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
-    "range (sharpening) makes these rules under-estimates",
-    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",

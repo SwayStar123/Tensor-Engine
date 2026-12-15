@@ -90,6 +90,13 @@ def regimes(fn: str) -> tuple[str, ...]:
             *[SUBGAUSSIAN_LAW] * (a.subgaussian_claims is not None))
 
 
+def regime_claims(regime: str, fn: str) -> tuple[str, ...]:
+    """The claims ``fn``'s rules read under ``regime``'s premise."""
+    if regime == NONPOSITIVE_RANGE:
+        return nonpositive_claims(fn)
+    return subgaussian_claims(fn) if regime == SUBGAUSSIAN_LAW else range_claims(fn)
+
+
 def regime_premise(regime: str, name: str, fn: str) -> Stated:
     """The premise ``fn``'s rules at op ``name`` read its input under in ``regime``."""
     if regime == FLOORED:
@@ -99,9 +106,10 @@ def regime_premise(regime: str, name: str, fn: str) -> Stated:
     return (bounded_input_range if regime == BOUNDED_RANGE else subgaussian_input)(name, fn, range_claims(fn))
 
 
-def per_op_premises(name: str) -> tuple[Stated, ...]:
-    """Every premise an activation's rules can state at op ``name`` (`claims.rests.by_family`)."""
-    return tuple(regime_premise(regime, name, fn) for fn in ACTIVATIONS for regime in regimes(fn))
+def per_op_claims() -> tuple[tuple[str, str], ...]:
+    """(claim, family): each claim an activation's rules read under a per-op premise, sorted (`claims.rests.by_family`)."""
+    return tuple(sorted({(claim, regime_premise(regime, "op", fn).family) for fn in ACTIVATIONS
+                         for regime in regimes(fn) for claim in regime_claims(regime, fn)}))
 
 
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:

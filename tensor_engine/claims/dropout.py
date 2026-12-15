@@ -16,6 +16,7 @@ op in the Lean model)."""
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from ..assumptions import MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT
 
 AREA = "Dropout"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -64,6 +65,7 @@ DROPOUT_FORWARD = Claim(
   (N ^ ξ) ^ 2 * (1 + (N ^ ρ) ^ 2)
     = (N ^ ({c0_x} * ξ)) ^ 2 + (N ^ ({c1_x} * ξ + {c1_ratio} * ρ)) ^ 2
 """,
+    rests=(MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT),
 )
 
 DROPOUT_NOISE = Claim(
@@ -97,6 +99,7 @@ DROPOUT_NOISE = Claim(
 ∀ (N ξ ρ : ℝ), 0 < N →
   (N ^ ρ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ + {c0_ratio} * ρ)) ^ 2
 """,
+    rests=(MASK_INDEPENDENCE,),
 )
 
 DROPOUT_NOISE_SUM = Claim(
@@ -171,6 +174,7 @@ DROPOUT_FRESH_PAIR = Claim(
     ProbabilityTheory.variance (fun ω => ∑ i, (m i ω * a i / q) * (m' i ω * b i / q)) volume
       = ∑ i, (a i) ^ 2 * (b i) ^ 2 * (1 / q ^ 2 - 1))
 """,
+    rests=(MASK_INDEPENDENCE,),
 )
 
 CLAIMS = (DROPOUT_FORWARD, DROPOUT_NOISE, DROPOUT_NOISE_SUM, DROPOUT_FRESH_PAIR)

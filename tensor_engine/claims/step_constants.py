@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
 
+from ..assumptions import FIRST_STEP_COHERENCE_RATIOS
 from .._scalar import exact_ratio, finite_real, integer_count
 from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
@@ -389,6 +390,7 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
     ∀ (v : Fin V) (i : Fin m),
       ∫ ω, W q v i ω * ∑ k, S q k * ∑ w, W k w i ω * l k w = σ2 * ∑ k, S q k * ρ q k * l k v)
 """,
+    rests=(FIRST_STEP_COHERENCE_RATIOS,),
 )
 
 def wishart_inv_width(w: float, fan_in: float) -> float:  # boundary: float — numeric step constant
@@ -539,6 +541,7 @@ READOUT_COHERENCE = ConstClaim(
   (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
     = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
 """,
+    rests=(FIRST_STEP_COHERENCE_RATIOS,),
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,

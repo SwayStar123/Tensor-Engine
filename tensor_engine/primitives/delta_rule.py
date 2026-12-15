@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, Coherence, EFFECTIVE_MEMORY, JOINT_CAPTURE_INDEPENDENCE, JointLaw,
+                           Stated, TRAINED_GAIN_READING)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -68,22 +68,6 @@ UNCORRELATED_SCORES = Stated(
     "are read aligned (`TRAINED_MEMORY`). With q and k one tensor the key sum is read aligned at every position: exact "
     "at its own (claims.DELTA_RULE_SELF_READ), at the others while the keys' Gram across positions is Theta(1), an "
     "upper bound for keys reading only inputs whose features grow.")
-
-EFFECTIVE_MEMORY = Stated(
-    "effective memory",
-    "The state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
-    "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
-    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
-    "(on paper; tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
-    "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
-    "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 "
-    "(1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size input) hold r / h "
-    "whatever dk (on paper and in tests/test_delta_rule_memory_laws.py): reading dk then over-estimates the horizon, "
-    "which can only refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). "
-    "Reading these energies as positions of memory is a modelling convention. Not covered: biased keys, a per-channel "
-    "decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), read at the init horizon. An "
-    "erasing scan's decay horizon also needs theta in [0, 2] (claims.DELTA_RULE_DECAY_WEIGHTS (2)).",
-    consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",

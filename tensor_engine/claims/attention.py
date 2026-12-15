@@ -7,7 +7,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
-from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
+                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
@@ -147,6 +149,7 @@ CONTRACT_INIT_FORWARD = Claim(
   (N ^ κ) ^ 2 * (N ^ t * ((N ^ α) ^ 2 * (N ^ β) ^ 2))
     = (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2
 """,
+    rests=(CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS),
 )
 
 CONTRACT_SELF_DIAGONAL = Claim(
@@ -262,6 +265,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
+    rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
@@ -305,6 +309,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
+    rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
@@ -340,6 +345,7 @@ SOFTMAX_UNIFORM_INIT = Claim(
 ∀ (N t : ℝ), 0 < N →
   (N ^ t)⁻¹ = N ^ ({c0_keys} * t)
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 SOFTMAX_DERIVATIVE = Claim(
@@ -452,6 +458,7 @@ SOFTMAX_DERIVATIVE = Claim(
 ∀ (N t γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 / (N ^ t) ^ 2 = (N ^ ({c0_v} * γ + {c0_keys} * t)) ^ 2
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 # ----- attend (out_qc = sum_k p_qk v_kc) backward ------------------------------------------------------------------
@@ -495,6 +502,7 @@ ATTEND_BACKWARD_VALUES = Claim(
     = (N ^ ({c0_weight} * w + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_weight} * w + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    rests=(VALUES_GRADIENT_INDEPENDENCE,),
 )
 
 ATTEND_BACKWARD_PROBS = Claim(
@@ -534,6 +542,7 @@ ATTEND_BACKWARD_PROBS = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,

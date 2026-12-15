@@ -3,7 +3,7 @@
 (normalised, exp scores, no bias) only where a statement names it; bias and `normalize = False` are not covered."""
 from __future__ import annotations
 
-from ..assumptions import ROUTE_MARGIN
+from ..assumptions import ROUTE_MARGIN, SELECTION_BIAS, TWO_SCALE_SELECTION, UNCORRELATED_MEMBERS
 from .core import F, Bounds, Claim, claim_exports
 
 AREA = "RouteFlips"
@@ -322,6 +322,7 @@ route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0
 ∀ (N j r τ β : ℝ), 1 ≤ N → 0 < β →
   (N ^ j) ^ 2 * min 1 ((N ^ r / N ^ τ) ^ β) = (N ^ ({c0_jump} * j + {c0_excess} * (β * min 0 (r - τ)))) ^ 2
 """,
+    rests=(ROUTE_MARGIN, UNCORRELATED_MEMBERS, SELECTION_BIAS),
 )
 
 ROUTE_TWO_SCALE = Claim(
@@ -356,6 +357,7 @@ ROUTE_TWO_SCALE = Claim(
     RouteFlips.StrictTopK k S (fun e => a e + δ * (b e + R e)) ∧
       Ops.routeSel (fun e => φ (a e + δ * (b e + R e))) k none = S)
 """,
+    rests=(TWO_SCALE_SELECTION,),
 )
 
 CLAIMS = (ROUTE_CHANGE_SPLIT, CONVEX_COMBINATION_DIAMETER, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP,

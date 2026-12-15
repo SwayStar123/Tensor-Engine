@@ -7,9 +7,10 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS,
-                          Choice, Decided, Decision, GradientScale, Stated)
+from .assumptions import (BATCH_COUPLED_STATISTICS, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, Choice, Decided, Decision,
+                          FILTERED_RMS, GradientScale, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL,
+                          MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY,
+                          ROW_STEP_HITS, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
 from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
@@ -337,26 +338,6 @@ CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "Adam (e > 0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at "
     "beta1 = beta2 (on paper, not yet formalised).",
 )
-CENTRED_RESPONSE_LAW = Stated(
-    "centred fixed-memory response law",
-    "Conditional exponent algebra, assumed: the readout's homogeneity does not imply it (a centred degree-0 readout "
-    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), on paper). If its mean response is "
-    "linear in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
-    "the scale below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + "
-    "v/2 (gamma its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma "
-    "+ (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
-    "matching requires 2m - Gamma = h.",
-    consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
-)
-BETA_CLOCK_KEPT = Stated(
-    "beta clock kept",
-    "The clock is a chosen convention, not a model fact, stated because it sets the transferred betas: each 1 - beta "
-    "transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly and the memory rate -log "
-    "beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (not verified) would keep the rate exactly "
-    "instead. Neither is proved to give the same nonlinear limit, at any rate (findings 2026-11-10). The rate follows "
-    "the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
-    consequence=("sde_beta_clock",),
-)
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory and is read linearly, the bias-corrected running second moment has a "
@@ -373,14 +354,6 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
     "(findings 2026-11-10).",
 )
-FILTERED_RMS = Stated(
-    "filtered step RMS",
-    "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
-    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
-    "times the step-scale filter's squared-weight ratio over the run, mean and noise compared "
-    "at the dominance's base A/sigma; an uncorrected filter times its "
-    "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
-    consequence=("sde_filtered_noise",))
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly with "

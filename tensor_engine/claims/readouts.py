@@ -3,6 +3,7 @@ random-readout composition (`docs/research/open_questions.md`) are checked as `E
 from __future__ import annotations
 
 from .core import Claim, claim_exports
+from ..assumptions import UPDATE_INPUT_ALIGNMENT
 
 AREA = "Readouts"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",
@@ -57,6 +58,7 @@ ALIGNED_READOUT_EXPONENT = Claim(
         (⟨Measure.infinitePi fun _ : ℕ => ProbabilityTheory.gaussianReal 0 1, inferInstance⟩ :
           ProbabilityMeasure (ℕ → ℝ)) fun _ => (1 : ℝ))))
 """,
+    rests=(UPDATE_INPUT_ALIGNMENT,),
 )
 
 CLAIMS = (ALIGNED_READOUT_EXPONENT,)

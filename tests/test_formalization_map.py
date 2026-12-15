@@ -186,7 +186,7 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     assert claim.bounds is bounds
     assert premise in fm.conditions(claim)
     assert premise in fm.ASSUMPTION_DISPOSITIONS
-    assert claim.name in fm.stated_sites()[0][premise]["consequence"]
+    assert claim.name in fm.stated_sites()[0][premise]["rests"]
     readers = claim_readers.readers()[claim.name]
     assert fm.claim_category(claim, area, readers, total=NO_TOTAL) == fm.CONDITIONAL
     model_roots = {f"TensorEngine.{t}" for t in claim.theorems()}
@@ -290,7 +290,7 @@ def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_
 
 
 def test_a_claim_resting_on_a_stated_is_conditional():
-    """`stated_conditions` from the `Stated` calls: no evidence discharges; claims it ``references`` (not checked to
+    """`stated_conditions` from the claims' `rests`: no evidence discharges; claims it ``references`` (not checked to
     cover the use), ``irreducible`` or a ``check`` leave the claims they name conditional; a regime does too
     (`lean_credit.own_conditions`)."""
     import ast
@@ -299,14 +299,19 @@ def test_a_claim_resting_on_a_stated_is_conditional():
     from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
     visitor = fm._StatedCalls("m", {})
     visitor.visit(ast.parse('''
-A = Stated("referenced", "s", consequence=("c_referenced",), references=("p",))
-B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible=supplied(source, x))
-D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
+A = Stated("referenced", "s", references=("p",))
+B = Stated("irreducible", "s", irreducible=supplied(source, x))
+D = Stated("checked", "s", check="validate.x")
 '''))
-    fakes = [SimpleNamespace(name=n) for n in ("c_referenced", "c_irreducible", "c_checked")]
-    assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
+    fakes = [SimpleNamespace(name=n, rests=(SimpleNamespace(name=p),))
+             for n, p in (("c_referenced", "referenced"), ("c_irreducible", "irreducible"), ("c_checked", "checked"))]
+    sites = fm._sites(visitor.calls)
+    for claim in fakes:
+        for entry in claim.rests:
+            sites[entry.name]["rests"].append(claim.name)
+    assert fm._stated_conditions(sites, fakes) == {
         "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",)}
-    # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
+    # in the engine: a claim's `rests` (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
         assert fm._demoted(replace(claim, bounds=Bounds.EXACT), "rule", NO_TOTAL) == fm.CONDITIONAL, claim.name
@@ -469,9 +474,9 @@ def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
     import ast
     source = '''
 PREFIX = "mean at "
-TOP = Stated("top", "s", consequence=("c1",))
+TOP = Stated("top", "s")
 ANNOTATED: Stated = Stated("annotated", "s", entails=((TOP, "c5"),))
-REFERENCED = Stated("referenced", "s", consequence=("c3",), references=("c4",))
+REFERENCED = Stated("referenced", "s", references=("c4",))
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
     def rule(self, op, flag):
@@ -484,12 +489,12 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), ()), (["annotated"], "m.ANNOTATED", (), (), ("c5",)),
-                             (["referenced"], "m.REFERENCED", ("c3",), (), ()),
-                             (["held"], "m.P.assumes", (), ("c2",), ()),
-                             (["inline"], "m.P.rule", (), (), ()), (["x", "y"], "m.P.rule", (), (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), ()),
-                             (["mean at "], "m.P.rule", (), (), ())]
+    assert visitor.calls == [(["top"], "m.TOP", (), ()), (["annotated"], "m.ANNOTATED", (), ("c5",)),
+                             (["referenced"], "m.REFERENCED", (), ()),
+                             (["held"], "m.P.assumes", ("c2",), ()),
+                             (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()),
+                             (["mean at "], "m.P.rule", (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
@@ -510,7 +515,7 @@ def test_an_entailment_claim_is_read_by_the_deduplication():
 def test_stated_links_name_claims():
     from tensor_engine.claims import CLAIMS
     sites, _ = fm.stated_sites()
-    linked = {n for info in sites.values() for n in info["consequence"] + info["special_cases"]}
+    linked = {n for info in sites.values() for n in info["rests"] + info["special_cases"]}
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
 
 
