@@ -250,31 +250,40 @@ lemma size_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc) (hs
   rw [e, show 1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s = X + |Ż z| + |c ⬝ᵥ x| + s by rw [hX]; ring]
   linarith
 
-lemma abs_hatTerm_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
-    (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) (β : Finset (Fin H)) (n : ℕ) (x : Row H) (z : Row k) :
-    |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ A * growCost p V Cc l S n * (1 + ‖x‖ + ‖z‖)^(d * p) := by
+/-- Testing against the kernel costs the growth cost, for a test of the last hat that is polynomially bounded in the
+row and the row's centre `Ż z`. -/
+lemma abs_integral_hn_le (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc) (hl : 0 < l) (hls : l ≤ s)
+    (hsS : s ≤ S) {x : Row H} {z : Row k} {Z C : ℝ} (hZ : ‖z‖ ≤ Z) (hC : 0 ≤ C) {G : ℝ → ℝ} (hG : Measurable G)
+    (hgr : ∀ y, |G y| ≤ C * (1 + (‖x‖ + Z + |Ż z|) + |y|)^p) (n : ℕ) :
+    |∫ y, G y * hn n (c ⬝ᵥ x) s y| ≤ C * ((1 + V + Cc + S)^p * hCost n p / l^n) * (1 + ‖x‖ + Z)^(d * p) := by
   have hs : 0 < s := hl.trans_le hls
-  have hA := hD.nonneg
-  have h := abs_integral_mul_hn_le (hD.measurable_line (lift β) x z (Ż z)) (C := A * 2^p)
-    (R := ‖x‖ + ‖z‖ + |Ż z|) (e := p) (fun y => hD.abs_line_le (lift β) x z (Ż z) y) (by positivity)
-    (by positivity) hs n (c ⬝ᵥ x)
+  have hZ0 : 0 ≤ Z := (norm_nonneg _).trans hZ
+  have h := abs_integral_mul_hn_le hG hgr hC (by positivity : 0 ≤ ‖x‖ + Z + |Ż z|) hs n (c ⬝ᵥ x)
   refine h.trans ?_
-  have hsz := size_le hŻ hd hc hsS hs.le x (le_refl ‖z‖)
-  have hpow : (1 + (‖x‖ + ‖z‖ + |Ż z|) + |c ⬝ᵥ x| + s)^p ≤ ((1 + V + Cc + S) * (1 + ‖x‖ + ‖z‖)^d)^p :=
-    pow_le_pow_left₀ (by positivity) hsz p
-  have hCost0 := hCost_nonneg n p
+  have hsz := size_le hŻ hd hc hsS hs.le x hZ
   have hV := hŻ.nonneg
   have hCc : 0 ≤ Cc := (sum_nonneg fun a _ => abs_nonneg (c a)).trans hc
   have hS0 : 0 ≤ S := hs.le.trans hsS
+  have hpow : (1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s)^p ≤ ((1 + V + Cc + S) * (1 + ‖x‖ + Z)^d)^p :=
+    pow_le_pow_left₀ (by positivity) hsz p
+  have hCost0 := hCost_nonneg n p
   have hsn : 1 / s^n ≤ 1 / l^n := one_div_le_one_div_of_le (by positivity) (pow_le_pow_left₀ hl.le hls n)
-  unfold growCost
-  calc A * 2^p * (1 + (‖x‖ + ‖z‖ + |Ż z|) + |c ⬝ᵥ x| + s)^p * hCost n p / s^n
-      = A * 2^p * (1 + (‖x‖ + ‖z‖ + |Ż z|) + |c ⬝ᵥ x| + s)^p * hCost n p * (1 / s^n) := by ring
-    _ ≤ A * 2^p * ((1 + V + Cc + S) * (1 + ‖x‖ + ‖z‖)^d)^p * hCost n p * (1 / l^n) := by
-        gcongr
+  calc C * (1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s)^p * hCost n p / s^n
+      = C * (1 + (‖x‖ + Z + |Ż z|) + |c ⬝ᵥ x| + s)^p * hCost n p * (1 / s^n) := by ring
+    _ ≤ C * ((1 + V + Cc + S) * (1 + ‖x‖ + Z)^d)^p * hCost n p * (1 / l^n) := by gcongr
     _ = _ := by
         rw [mul_pow, ← pow_mul]
         ring
+
+lemma abs_hatTerm_le (hD : HOsc A p w D) (hŻ : Osc V d b Ż) (hd : 1 ≤ d) (hc : ∑ a, |c a| ≤ Cc)
+    (hl : 0 < l) (hls : l ≤ s) (hsS : s ≤ S) (β : Finset (Fin H)) (n : ℕ) (x : Row H) (z : Row k) :
+    |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ A * growCost p V Cc l S n * (1 + ‖x‖ + ‖z‖)^(d * p) := by
+  have h := abs_integral_hn_le (c := c) hŻ hd hc hl hls hsS (le_refl ‖z‖)
+    (by have := hD.nonneg; positivity : 0 ≤ A * 2^p) (hD.measurable_line (lift β) x z (Ż z))
+    (fun y => hD.abs_line_le (lift β) x z (Ż z) y) n
+  refine (show |hatTerm s Ż D β n (c ⬝ᵥ x) x z| ≤ _ from h).trans_eq ?_
+  unfold growCost
+  ring
 
 /-- The sum over sub-masks of per-order bounds is controlled by the step cost. -/
 lemma sum_powerset_le_stepCost (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (hS : 0 ≤ S) (g : ℕ → ℝ)
