@@ -265,14 +265,15 @@ def splits(op, out):
 
 
 def _position_move(ix):
-    """The position map a move applies, by kind: `radix` (digits), `drop` (a singleton axis), `crop`, `range` (an
-    integer or a slice pick) or `table` (a pick list); None for any other."""
+    """The position map a move applies, by kind: `radix` (digits), `drop` (a singleton axis), `crop` (zero fill), `pad`
+    (reflect, replicate or wrap, which read an input entry again), `range` (an integer or a slice pick) or `table` (a
+    pick list); None for any other."""
     if isinstance(ix, Radix):
         return "radix"
     if isinstance(ix, Drop):
         return "drop"
     if isinstance(ix, Aff) and ix.tap is None and ix.stride == ix.kernel == 1:
-        return "crop"
+        return "crop" if ix.mode == "zeros" else "pad"
     if isinstance(ix, Gat):
         return "range" if isinstance(ix.ids, (Integral, slice)) else "table"
     return None

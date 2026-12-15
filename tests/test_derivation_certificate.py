@@ -544,6 +544,16 @@ def test_a_position_selection_reports_its_position_maps(index, moves):
     assert f"mv={moves}" in reshape
 
 
+@pytest.mark.parametrize("mode, kind", [("zeros", "crop"), ("reflect", "pad"), ("replicate", "pad"),
+                                        ("circular", "pad")])
+def test_a_padding_that_rereads_entries_is_not_a_crop(mode, kind):
+    """Only a zero-filled shift reads each input entry at most once; the other padding modes read a border entry again."""
+    from tensor_engine.defn import structure, term
+
+    position = term.position()
+    assert structure._position_move(term.Aff(position, position, None, 1, 1, mode=mode)) == kind
+
+
 @needs_core
 @pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
 def test_a_direct_gradient_needs_a_passthrough_witness(route):
