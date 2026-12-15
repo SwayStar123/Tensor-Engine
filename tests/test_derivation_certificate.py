@@ -452,6 +452,29 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
 
 
 @needs_core
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_share(fixed):
+    """The updates below a norm are attained where its statistic's group grows (two entries at least) and the engine's
+    stated `bounded radial share` holds; over a fixed-size group, or with the share unstated, no path passes the norm."""
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    d, w, h = g.dim("d"), g.dim("w", width=1), g.dim("h", base_size=4)
+    a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
+    c = g.linear(g.act(a, "bounded_decay", "gate"), h if fixed else w, "c")
+    g.loss(g.bias(g.linear(g.norm(c, "ln"), d, "b"), "out"), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+
+    def blocked(report):
+        return sum("no attained gradient path" in why for why in report.rejected.values())
+    report, = certificate.check([e])
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token("bounded radial share")]]
+    unstated = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
+    assert blocked(unstated) > 0
+    assert (blocked(report) > 0) == fixed
+
+
+@needs_core
 @pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
 def test_a_direct_gradient_needs_a_passthrough_witness(route):
     """Padding can drop the entire gradient. Of the two scan variants only a prefix sum preserves its scale."""

@@ -336,6 +336,7 @@ end TensorEngine.Rules
 
 namespace TensorEngine.Core.Gradient
 
+#print axioms grows_iff
 #print axioms attained_sound
 #print axioms updateAttained_sound
 
