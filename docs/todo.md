@@ -237,7 +237,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Point-to-network tie: the engine's network at feasible y is p with κ·`gaugeGain` y and τ = 1, multiplier-only
         ops and moving bias/input constants included (a dropped `gaugeForm_gauge` tied its x* half to `gauge`).
       - Row tie: at y − x*, the rule term of each marked tensor's whole backward row (fan-out summed) is log_n
-        `facK (gainK)`.
+        `facK (gainK)`; per claim, since `Source.lifted` accepts any claim `Generated.rests` pairs with RBI.
       - Credit kind: a lifted read keeps `linear_backward_random` with its condition dropped; decide its kind, or drop
         the claim where all its readings are lifted.
       - `limit backward` prints the route's mask, not the mask each read applies.
