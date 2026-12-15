@@ -123,7 +123,7 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
         for t, v in getattr(d, name).items():
             out.append(f"  {name} {t}: {v}")
     out.append(f"  issues={d.issues}")
-    out.append(f"  stated={[s.name for s in d.stated]}")
+    out.append(f"  stated={sorted(s.name for s in d.stated)}")
     if d.conventions:
         out.append(f"  conventions={[s.name for s in d.conventions]}")
     if d.assumed:
