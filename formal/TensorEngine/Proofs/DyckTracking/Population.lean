@@ -13,16 +13,17 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {U : Usage C M 0}
-  {N : ι → PosProfile C} {ρ : ι → ℝ}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {U : Usage C M L}
+  {N : ι → PosProfile C} {ρ : ι → ℝ} {r : PosProfile C → ℝ}
 
 /-- One Gaussian step whose channel constants are controlled by the size: the parametrised step with no parameters. -/
-abbrev BoundedStep (U : Usage C M 0) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
+abbrev BoundedStep (U : Usage C M L) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop :=
   PStep U ρ (popW U N) (popLaws U N) (popMean U N) (popStd U N) k
 
 /-- Population invariants, indexed by the prefix length. -/
-structure Population (U : Usage C M 0) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop where
+structure Population (U : Usage C M L) (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ) : Prop where
   regular : RegularLaws ρ (lawsAt U N k)
+  theta : Ctl ρ fun i => ‖thetaStar U (N i) k‖
   cancel : PCancellation U ρ (popW U N) (popLaws U N) k
   pivots : ∀ j < k, PivotBounds U N ρ j
   steins : ∀ j < k, ∀ t, U.Opp t j → SteinBound U N ρ j t
@@ -35,7 +36,7 @@ lemma ctl_inv_sqrt_pivotFloor {k : ℕ} (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
     rw [abs_of_nonneg (inv_nonneg.mpr (sqrt_nonneg _)), abs_of_nonneg (zero_le_one.trans (h1 i))]
     exact inv_sqrt_pivotFloor_le_size.trans (hρ i)
 
-variable (h : Admissible U K)
+variable (h : Admissible U K r)
 include h
 
 /-- A dead gate has zero conditional mean. -/
@@ -47,7 +48,62 @@ lemma Admissible.meanAt_zero (hk : k < K) (n : PosProfile C) (hn : pivot U n k =
     rw [h.return_mean n hk ht', zero_stein h hk ht' n hn, zero_mul]
     rfl
 
-private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U (k+1) (N i) ≤ ρ i)
+omit h in
+/-- A vector of controlled coordinates has controlled norm. -/
+lemma ctl_norm_pi (h1 : ∀ i, 1 ≤ ρ i) {n : ℕ} {x : ι → Row n} (hx : ∀ l, Ctl ρ fun i => ‖x i l‖) :
+    Ctl ρ fun i => ‖x i‖ :=
+  (Ctl.sum h1 univ fun l _ => hx l).mono fun i => by
+    rw [abs_of_nonneg (norm_nonneg _), abs_of_nonneg (sum_nonneg fun _ _ => norm_nonneg _)]
+    exact (pi_norm_le_iff_of_nonneg (sum_nonneg fun _ _ => norm_nonneg _)).mpr fun l =>
+      single_le_sum (f := fun l => ‖x i l‖) (fun _ _ => norm_nonneg _) (mem_univ l)
+
+omit h in
+private lemma norm_mask_le (c : C) {n : ℕ} (u : Row n) : ‖U.skeleton.mask c u‖ ≤ ‖u‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => by
+    unfold VarDim.Program.mask
+    split_ifs
+    exacts [norm_le_pi_norm u j, by simp]
+
+/-- The scalars written at time `k` are controlled by the size, given the earlier ones and regular laws at `k`. -/
+private lemma ctl_theta_at (h1 : ∀ i, 1 ≤ ρ i) (hreg : RegularLaws ρ (lawsAt U N k))
+    (hprev : ∀ j : Fin L, U.skeleton.time j < k → Ctl ρ fun i => ‖thetaStar U (N i) k j‖) :
+    Ctl ρ fun i => ‖thetaStar U (N i) k‖ := by
+  refine ctl_norm_pi h1 fun j => ?_
+  suffices H : ∀ m (j : Fin L), j.val = m → Ctl ρ fun i => ‖thetaStar U (N i) k j‖ from H _ j rfl
+  intro m
+  induction m using Nat.strong_induction_on with | _ m ih =>
+  intro j hj
+  rcases lt_trichotomy (U.skeleton.time j) k with hlt | heq | hgt
+  · exact hprev j hlt
+  · have hprior : Ctl ρ fun i => ‖prior j (thetaStar U (N i) k)‖ :=
+      ctl_norm_pi h1 fun l => ih l.val (hj ▸ l.isLt) (Fin.castLT l (l.isLt.trans j.isLt)) rfl
+    have hI i : thetaStar U (N i) k j = _ := windowPopulation_instruction (moving U (N i)) j heq
+    cases hs : U.skeleton.scalar j with
+    | map Φ =>
+      obtain ⟨A, e, hA, hb, -⟩ := h.map_lip j Φ hs
+      refine ((Ctl.const ρ A).mul h1 (((Ctl.const ρ 1).add h1 hprior).pow h1 e)).mono fun i => ?_
+      simp only [hs] at hI
+      rw [abs_norm, Real.norm_eq_abs, hI i]
+      exact (hb _).trans (le_abs_self _)
+    | moment ψ =>
+      obtain ⟨A, d, e, hA, hb⟩ := (h.moment_jet j ψ hs).bound
+      refine ((ctl_amp h1 hprior A e).mul h1 (hreg.moments d)).mono fun i => ?_
+      simp only [hs] at hI
+      rw [abs_norm, Real.norm_eq_abs, hI i]
+      refine le_trans ?_ (le_abs_self _)
+      calc |∫ u, ψ (GenX.restrRow heq.le (U.skeleton.mask (U.skeleton.momentClass j) u),
+              prior j (thetaStar U (N i) k)) ∂lawsAt U N k i|
+          ≤ ∫ u, A * (2 + ‖prior j (thetaStar U (N i) k)‖) ^ e * (1 + ‖u‖) ^ d ∂lawsAt U N k i := by
+            refine abs_integral_le_integral_abs.trans (integral_mono_of_nonneg (ae_of_all _ fun _ => abs_nonneg _)
+              ((hreg.poly i d).const_mul _) (ae_of_all _ fun u => (hb _ _).trans ?_))
+            refine mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (add_le_add_right
+              ((norm_restrRow_le _ _).trans (norm_mask_le _ _)) 1) d) (by positivity)
+        _ = _ := integral_const_mul _ _
+  · refine (Ctl.const ρ 0).mono fun i => ?_
+    have hz : thetaStar U (N i) k j = 0 := windowPopulation_future_zero (moving U (N i)) j hgt
+    simp [hz]
+
+private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖) (hρ : ∀ i, size U (k+1) (N i) ≤ ρ i)
     (hq : PivotBounds U N ρ k) (hd : ∀ t, U.Opp t k → SteinBound U N ρ k t) :
     BoundedStep U N ρ k := by
   have H : ∃ (d : ℕ) (V : ι → ℝ), 1 ≤ d ∧ Ctl ρ V ∧
@@ -58,12 +114,12 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
       exact ⟨measurable_const, le_rfl, fun j => by simp [transfer, transferWith, he], fun u => by simp,
         fun _ _ _ _ _ => by simp⟩
     · have ht' := U.mem_partners.mp ht
-      exact return_osc h hk ht' h1 (fun i => (refocusSum_le_size (Nat.lt_succ_self k) ht'.1).trans (hρ i))
+      exact return_osc h hk ht' h1 hθ (fun i => (refocusSum_le_size (Nat.lt_succ_self k) ht'.1).trans (hρ i))
         (hd t ht')
   obtain ⟨d,V,hd1,hV,ho⟩ := H
   obtain ⟨hz,hpc⟩ := hq
   have hp0 (i) : 0 ≤ pivot U (N i) k := by
-    rw [h.pivot_eq (N i) hk]
+    rw [h.simple.pivot_eq (N i) hk]
     exact integral_nonneg fun _ => sq_nonneg _
   have hS := Ctl.sqrt h1 hpc fun i => hp0 i
   have hl := ctl_inv_sqrt_pivotFloor (U := U) (k := k+1) h1 hρ
@@ -77,27 +133,31 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, s
     fun hp => ⟨fun i u a x => by simp [popMean, h.meanAt_zero hk (N i) (hp i)], fun i a x => by simp [popStd, hp i]⟩
 
 /-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. -/
-theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : Population U N ρ k := by
+theorem dyck_population (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+    Population U N ρ k := by
   induction k with
   | zero =>
     have he (i : ι) : lawsAt U N 0 i = Measure.dirac Fin.elim0 := rfl
-    refine ⟨⟨fun i => polynomial_population h.borel (h.growth (N i)) (Nat.zero_le K), fun p => ?_,
-      fun i j => by rw [he i, he j]⟩, fun _ => ⟨0, 0, le_rfl, fun _ ht => (Nat.not_lt_zero _ ht).elim⟩,
+    have hreg : RegularLaws ρ (lawsAt U N 0) := by
+      refine ⟨fun i => polynomial_population h.borel (h.growth (N i)) (Nat.zero_le K), fun p => ?_,
+        fun i j => by rw [he i, he j]⟩
+      refine ⟨1,0,zero_le_one,fun i => ?_⟩
+      beta_reduce
+      rw [he, integral_dirac, Subsingleton.elim (Fin.elim0 : Row 0) 0,
+        norm_zero, add_zero, one_pow]
+      simp
+    exact ⟨hreg, ctl_theta_at h (fun i => one_le_size.trans (hρ i)) hreg fun j hj => (Nat.not_lt_zero _ hj).elim,
+      fun _ => ⟨0, 0, le_rfl, fun _ ht => (Nat.not_lt_zero _ ht).elim⟩,
       fun _ hj => (Nat.not_lt_zero _ hj).elim, fun _ hj => (Nat.not_lt_zero _ hj).elim,
       fun _ hj => (Nat.not_lt_zero _ hj).elim⟩
-    refine ⟨1,0,zero_le_one,fun i => ?_⟩
-    beta_reduce
-    rw [he, integral_dirac, Subsingleton.elim (Fin.elim0 : Row 0) 0,
-      norm_zero, add_zero, one_pow]
-    simp
   | succ k ih =>
     have h1 i : 1 ≤ ρ i := one_le_size.trans (hρ i)
     have H := ih (Nat.le_of_succ_le hk) (fun i => (size_mono (Nat.le_succ k)).trans (hρ i))
-    have hq := pivot_bounds h hk H.regular
-    have hd (t) (ht : U.Opp t k) := relative_bound h hk ht h1 H.cancel fun i hp =>
+    have hq := pivot_bounds h hk h1 H.theta H.regular (hbr k hk)
+    have hd (t) (ht : U.Opp t k) := relative_bound h hk ht h1 H.theta H.cancel fun i hp =>
       (one_le_size_mul_pivot (ht.1.trans (Nat.lt_succ_self k)) hp).trans
         (mul_le_mul_of_nonneg_right (hρ i) hp.le)
-    have hs := bounded_step h hk h1 hρ hq hd
+    have hs := bounded_step h hk h1 H.theta hρ hq hd
     have hsteps : ∀ j < k + 1, BoundedStep U N ρ j := fun j hj => by
       rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.steps j hj, hs]
@@ -106,12 +166,24 @@ theorem dyck_population (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) : 
     obtain ⟨d,V,l,S,hV,hS,hl,-,ht⟩ := id hs
     have hp' : ∀ i, IsProbabilityMeasure (lawsAt U N k i) :=
       fun i => population_probability h.borel (Nat.le_of_succ_le hk)
-    refine ⟨ht.regular inside_zero h1 hV hS H.regular, pcancellation h1 hsteps hp (fun _ _ => rfl),
+    have hreg := ht.regular inside_zero h1 hV hS H.regular
+    refine ⟨hreg, ctl_theta_at h h1 hreg fun j hj => ?_, pcancellation h1 hsteps hp (fun _ _ => rfl),
       fun j hj => ?_, fun j hj => ?_, hsteps⟩
+    · refine H.theta.mono fun i => ?_
+      rw [abs_of_nonneg (norm_nonneg _), abs_of_nonneg (norm_nonneg _)]
+      have e : thetaStar U (N i) (k+1) j = thetaStar U (N i) k j :=
+        windowPopulation_earlier_slot (moving U (N i)) j (Nat.lt_succ_iff.mp hj)
+      rw [e]
+      exact norm_le_pi_norm (thetaStar U (N i) k) j
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.pivots j hj, hq]
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.steins j hj, hd]
+
+/-- The population scalars are controlled by the size. -/
+theorem ctl_thetaStar (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+    Ctl ρ fun i => ‖thetaStar U (N i) k‖ :=
+  (dyck_population h hbr hk hρ).theta
 
 omit h in
 variable (U N ρ) in
@@ -119,9 +191,9 @@ variable (U N ρ) in
 abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward ρ (popW U N) (popLaws U N) k (t+1) ht
 
 /-- Iterating the transition estimate costs exactly the read-path weights. -/
-theorem dyck_backward (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+theorem dyck_backward (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Backward U N ρ k t ht :=
-  pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hk hρ).steps _ hj)
+  pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hbr hk hρ).steps _ hj)
     fun _ hj _ _ _ => population_probability h.borel (hj.trans hk)
 
 end TensorEngine.DyckTracking

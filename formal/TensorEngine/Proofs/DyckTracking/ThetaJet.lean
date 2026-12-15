@@ -267,6 +267,16 @@ def PolyJet (g : Row k → Row L → ℝ) : Prop :=
   ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
     TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
+/-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
+lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
+  obtain ⟨Γ, A, d, e, hT⟩ := h
+  refine ⟨A, d, e, ?_, fun θ u => ?_⟩
+  · exact (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp
+      ((hT 0 1 one_pos le_rfl).nonneg zero_le_one)
+  · have := (hT θ 1 one_pos le_rfl).growth u (base L) θ (by simp)
+    rwa [congrFun ((hT θ 1 one_pos le_rfl).at_base u) θ] at this
+
 end Cube
 
 /-- Polynomial growth and polynomially bounded difference quotients. -/
