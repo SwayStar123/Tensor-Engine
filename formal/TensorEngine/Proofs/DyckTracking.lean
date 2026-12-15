@@ -21,6 +21,10 @@ theorem dyck_population_identity_holds : dyck_population_identity :=
 theorem dyck_dual_hat_identity_holds : dyck_dual_hat_identity :=
   fun h _ _ _ _ hk H hρ => ⟨fun i => DyckTracking.lawAt_eq_hat h hk (H.positive i), DyckTracking.dual_hat h hk H hρ⟩
 
+theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
+  fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,
+    fun i => DyckTracking.lawAt_eq_hat h hk (hz i), DyckTracking.dual_reuse h hk hz hρ⟩
+
 theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identity :=
   DyckTracking.source_obstruction
 
