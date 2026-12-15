@@ -1232,7 +1232,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_projected_variance`: the Mehler bound with constant 2 for square-integrable tests, any rank.
       `dyck_projected_cube` (P479 Lemma 3): uniform fluctuations on a cube with absolutely continuous sections.
       `dyck_projected_floor`: every order at the class-specific CLT floor, without a width ratio bound.
-      `dyck_population` (P479 Lemma 2): pivot separation, relative Stein bounds and path-weighted cancellation.
+      `dyck_population` (P479 Lemma 2, P483): per-profile moment, pivot and return-coefficient bounds polynomial in
+      the size bound ρ, with the cross moment and conditional-expectation oscillation of a first use under the
+      read-path budget.
+      `dyck_rate_uniform` (P483 Theorem 1', P484 chain lemmas): constants fixed by the program, class and envelope
+      (not by the observables); rate `ν^-κ size^cc` at every positive profile with `size^c₀ ≤ √ν/C₀`.
+      `dyck_rate_subpoly` (P483 Theorem 1', P484 chain lemmas): every-order tracking when size is `ν^o(1)`.
+      Theorem 1 below is derived from them.
       `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.

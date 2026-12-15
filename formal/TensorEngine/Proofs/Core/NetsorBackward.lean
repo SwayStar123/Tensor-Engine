@@ -265,11 +265,21 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ, hins]
   rfl
 
+theorem Prog.bwdHom_ok {j : ℕ} (h : p.bwdHom j = true) : p.bwdOk j = true := by
+  unfold Prog.bwdHom at h
+  rcases hi : p.instrs[j]? with _ | i
+  · simp [hi] at h
+  · simp only [hi, Bool.and_eq_true] at h
+    exact h.1.1.1
+
 /-- A marked op's input tensor and the row its backward call returns. -/
 theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
-    ∃ t r, g.ins = [t] ∧ p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+    p.homog p.forward = true ∧ p.readout.homog p.forward = true ∧ ∃ t r, g.ins = [t] ∧ p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
+      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
   unfold Prog.bwdMarked at h
+  rw [Bool.and_eq_true, Bool.and_eq_true] at h
+  obtain ⟨⟨hh, hro⟩, h⟩ := h
+  refine ⟨hh, hro, ?_⟩
   rcases hins : g.ins with _ | ⟨t, _ | ⟨t', ts⟩⟩ <;> rcases hpar : g.param with _ | q <;> simp [hins, hpar] at h
   rcases hfind : p.rows.find? (fun r => r.tensor == t && r.backward) with _ | r
   · simp [hfind] at h
@@ -287,18 +297,18 @@ theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
 /-- The compiled op `g`'s input tensor and its backward-call row, if the backward pass marks the op. -/
 theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) :
-    p.unshared = true ∧ p.kinkFree = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
+    p.unshared = true ∧ p.kinkFree = true ∧ p.homog p.forward = true ∧
+      p.readout.homog p.forward = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
   have hrow : (limitOps c .backward)[i]? = some true := hi
   simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
   · simp only [Bool.and_eq_true] at hup
-    refine ⟨hup.1, hup.2, ?_⟩
     simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
     obtain ⟨g, hg, hm⟩ := hrow
-    obtain ⟨t, r, hins, hfind, hr⟩ := Prog.bwdMarked_row hm
-    exact ⟨g, t, r, hg, hins, hfind, hr⟩
+    obtain ⟨hh, hro, t, r, hins, hfind, hr⟩ := Prog.bwdMarked_row hm
+    exact ⟨hup.1, hup.2, hh, hro, g, t, r, hg, hins, hfind, hr⟩
   · simp [List.getElem?_replicate] at hrow
 
 /-- The compiled value of a tensor's gradient is its row's map, at the first gradient row for it. -/
@@ -312,17 +322,18 @@ theorem Prog.val_backward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Str
   rw [e, h]
   rfl
 
-/-- **A backward-call row at a marked op**: if the backward pass marks op `i` of a certificate that compiles to `p`,
-    then for nonzero base constants and a model whose loss is the certificate's proved law (`Model.Proved`: continuous,
-    with a nonzero gradient entry at the zero readout), the compiled gradient the op returns to its input has a mean
-    square converging, at any rate ideal, to a positive limit (the master theorem's, `Prog.rows_converge`). -/
-theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
-    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
+/-- **A backward-call row at a marked op, at any continuous loss gradient nonzero at the zero readout**: if the
+    backward pass marks op `i` of a certificate that compiles to `p`, then for nonzero base constants the compiled
+    gradient the op returns to its input has a mean square converging, at any rate ideal, to a positive limit (the
+    master theorem's, `Prog.rows_converge`). `bwdLimitOps_sound` is the proved laws'; the seed-linear form
+    (`Proofs/Core/NetsorSeed.lean`) reads it at each fixed unit seed. -/
+theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .backward)[i]? = some true) (μ : Model)
+    (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hℓ0 : ∃ r, μ.loss (fun _ => 0) r ≠ 0)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W t true x ^ 2) / n) L := by
-  obtain ⟨hℓ, hℓ0⟩ := Model.Proved.loss hc hμ
-  obtain ⟨hU, hK, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  obtain ⟨hU, hK, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   have hK' := hK
   simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
   have hG : p.gaussFwd = true := hK'.1.1.1
@@ -346,7 +357,7 @@ theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : �
     have hfl := Prog.unshared_forward hU
     have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
     rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
-    · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j hok
+    · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hok)
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
       have hgs : p.gStage μ.dOut j = p.vecs.length + μ.dOut + μ.dOut + j := by
         simp only [Prog.gStage, if_neg (not_lt.2 hfw)]
@@ -371,7 +382,18 @@ theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : �
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
       simp only [Prog.rowMap, Prog.lower, Term.eval]
 
-/-- **The step-0 abc rescaling of a marked op's backward call**: at the rescaled model
+/-- **A backward-call row at a marked op, at the proved loss laws**: `bwdLimitOps_cv` for a model whose loss is the
+    certificate's proved law (`Model.Proved`). -/
+theorem bwdLimitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
+    ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ ∃ L : ℝ, 0 < L ∧
+      CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W t true x ^ 2) / n) L :=
+  let ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
+  bwdLimitOps_cv hc hi μ hℓ (hne _) hκ hI
+
+/-- **The step-0 abc rescaling of a marked op's backward call** (kept: it needs no logits hypothesis, since the value is
+    unchanged): at the rescaled model
     (base constants `κ' n q = κ q / τ n q`, learning rates `η' n q = τ n q ^ 2 η q`) and the draw scaled by each matrix's factor, SGD at step zero
     leaves the compiled gradient unchanged (`Prog.sgd_val`), so its mean square converges to the same positive limit as at `μ`. -/
 theorem bwdLimitOps_abc {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}

@@ -3,6 +3,58 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-14 — Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss
+
+The residual forward rule read a zero-init writer's trained write under claims.RESIDUAL_DEPTH_BOUND's independent-draw
+hypothesis (√L). That write is what the blocks' updates build, all along the stream's gradient at step 1, so it adds at
+the stated depth coherence, L when aligned (`solve._built_writes`). Against master, readout_stack / sgd (final norm or
+not) keeps lr ∝ L over depth and gains certified min branches in inner and outer (merge / split init, mid.up / mid.down
+lr; on inner = outer = n mid.up's lr goes from L n^1/2 to L, mid.down's from L n^-1/2 to L); a blind derivation agrees
+on every moved factor. On the joint ray depth = outer (inner fixed) the two-axis rules (mid.res multiplier t^-1,
+mid.down lr t^1/2) are the ray graph's own (t^-3/2, t^3/2) up to SGD's rescaling (multiplier c, lr c^-2, mid.down zero
+at init): `tests/ray_restriction_audit.py` finds no difference on any diagonal, and the joint solve now equals the
+per-axis product on every sampled ray (master's `per-axis product kept` at mid.down, merge and split is gone). Executed
+(`experiments/readout_stack_joint_ray.py`, 96 seeds, outer 32-512, L 2-32) the two arms' stream gradient and change
+agree within 4.4e-7 (relative). Against each arm's own derivation (band: null quantities within 0.006 of their predicted
+-1/2 and 0, plus 2 SE): the write change over the stream misses by -0.431 ± 0.014 in both (two-axis predicted 0,
+measured -0.431; ray predicted +1/2, measured +0.069), and the stream gradient, predicted flat by both, falls as
+t^-0.431 ± 0.008 (locally -0.32, -0.47, -0.46, -0.45, SE 0.03): the whole miss, to 0.00 ± 0.02. So the rules are stable
+and lazy on this ray by the stream gradient's width factor, which both derivations read as inner^-1 where the blind
+derivation gives min(inner^-1, inner^-1/2 outer^-1/2) (open, pre-existing; master's rules are the same on this ray). The
+raw ratio is gauge dependent: earlier slopes read from it against a fixed 0 (-0.41 against +0.09 for the √L rules)
+compared gauges. The inner branches are not executed (inner fixed). Not covered: a write mixing an init part with a
+grown part still reads its grown part as a CLT sum (an under-read, so too large an lr); and where an update has a built
+write beside a write that is not, that write is read coherently too (an over-read). No grid graph has either.
+
+## 2026-12-14 — The attained re-run's dropped roles move non-lazy members to stated (open)
+
+The attained re-run now drops each change role the core's lower replay drops. No verdict certified at master is lost
+across the scanned grid graphs (hourglass / sgd gains 11 of 12), but the goldens' `stated=` lists gain 1165 `non-lazy
+tensor at ...` premises (a norm whose change keeps no attained role no longer shows its output non-lazy), lose 56
+`nondegenerate read` and gain 8 `previous-solve fixed point`. The Python re-run still differs from the core in places:
+`Attributed.routed` names only claim readings (the core's `directRoutes` gives no route to other leaves either, and
+`dropRoles` keeps nothing of a let-bound sum with a gone role), and `Unattained.gaps` does not check that a reached
+row's premises are stated for the op; so some emitted attained changes are still refused (moe's Alocal[W_down], also at
+master; the new Ashared of ln, ln_attn0, b_in under sgd). Open: decide these from the core itself, which would also give
+back the shown non-lazy members.
+
+## 2026-12-14 — A stream's start change capped by its init where outer outgrows inner (open)
+
+Under SGD the stream start's change is upper_only, so the norm reading the stack is held to the start's init scale
+s0 = min(1, (inner / outer)^1/2), which bounds the blocks' writes (mid.down mu = s0 / inner). Read the same way, s0
+would cap the start's own Θ(1) change (W_a's and merge's maximal updates) where outer outgrows inner, which the
+derivation does not impose. Which reading is right (the linearised norm, or a bounded norm output) is open.
+
+## 2026-12-14 — readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's
+
+Along outer = depth = t, mid.down's lr is L outer^-1/2 per axis (t^1/2) and t on the ray. A blind hand derivation gives
+mid.down's lr L^(2a-1), no n_o factor: SGD suppresses the init stream and the init gradient by the same factor. At
+a = 1 that is t: the ray's rule is maximal, the per-axis product stable but lazy. Execution (`measure` along t, base
+32, ratios 1-8, 3 seeds): the ray rule's delta[mid.down] -0.42 ± 0.07 (predicted -1/2, inside the band); the
+product's lower by exactly 1/2, its update check failing. The joint values jump across the cone, so no min / max of
+monomials fits (`_envelope` returns none): the product is kept and stated (`mu[mid.down]: ... pieces not identified`).
+mid.up's lr (L outer^1/2) rests on it through its gradient but carries no premise (open, todo).
+
 ## 2026-12-13 — One step bound decides every degree-0 optimizer step
 
 todo B1 C4. A step dividing a filter of the gradients by the root of a running second moment has worst case sqrt S, S

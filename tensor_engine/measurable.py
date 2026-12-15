@@ -401,8 +401,7 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
-    graph = of(op).graph_stated(op, facts.graph)
-    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + graph + own) if s not in found)
+    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
 
 
 def discharged(op: Op, facts: Facts) -> set:
@@ -445,10 +444,9 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
 
 
 def selects_once(facts: Facts, op: Op) -> Passed:
-    """A reshape's fixed table names no input position twice (`primitives.reshape.repeats_positions`): its selection is
-    injective."""
-    from .primitives.reshape import repeats_positions   # cycle: primitives import measurable
-    return not repeats_positions(op)
+    """A reshape takes no input entry twice (`primitives.reshape.repeats_entries`): its scatter is injective."""
+    from .primitives.reshape import repeats_entries   # cycle: primitives import measurable
+    return not repeats_entries(op)
 
 
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------

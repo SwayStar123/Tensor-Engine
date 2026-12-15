@@ -412,12 +412,13 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
-def _softplus_mlp():
-    """A trained softplus MLP: its act delta reads claims.ACT_SOFTPLUS_LIPSCHITZ."""
+def _act_mlp(fn: str):
+    """A trained MLP with activation ``fn``: its act delta reads ``fn``'s change claim
+    (`Activation.lipschitz_claim`)."""
     from tensor_engine import Graph
     g = Graph()
     hidden = g.dim("hidden", width=1)
-    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), "softplus")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), fn)
     g.loss(g.linear(h, g.dim("out"), "R"))
     return g
 
@@ -462,6 +463,7 @@ def _regime_runs():
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.route import moe_block
     normalized = functools.partial(deep_transformer, stream="normalized")
+    softplus, relu = (functools.partial(_act_mlp, fn) for fn in ("softplus", "relu"))
     return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
             "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
             "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
@@ -470,8 +472,9 @@ def _regime_runs():
             "hyper_residual adam": (hyper_residual.conformance_graph, ADAM),   # claims.COEFFICIENT_GRADIENT
             "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
             "attention sgd": (attention_block, SGD),
-            "softplus adam": (_softplus_mlp, ADAM),       # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            "softplus sgd": (_softplus_mlp, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
+            "softplus adam": (softplus, ADAM),            # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            "softplus sgd": (softplus, SGD), "relu adam": (relu, ADAM),     # act: claims.ACT_RELU_CHANGE
+            "relu sgd": (relu, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
             "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
 
 
@@ -496,22 +499,26 @@ def _read_run(name, gradient_scale):
 
 
 BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
-                 "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "completep adam")
-FORWARD_RUNS = tuple(f"{graph} {optimizer}" for graph in ("deep", "normalized", "hdit", "softplus", "moe", "attention")
+                 "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
+                 "completep adam")
+FORWARD_RUNS = tuple(f"{graph} {optimizer}"
+                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
                      for optimizer in ("adam", "sgd"))
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
-    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
-    reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
-    upstream of that input; some reader has one). A reader outside the primitives, or one without such an op here,
-    fails: extend the graphs or this test."""
+    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds (of a variant reading it) in
+    graphs where the derivation reads the claim states the regime (a backward reading: per input whose gradient reads
+    it, on a trained parameter upstream of that input; some reader has one). A reader outside the primitives, or one
+    without such an op here, fails: extend the graphs or this test."""
     import inspect
 
     from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.attainment import role_prefix
+    from tensor_engine.claims.positivity import ATTAINS
     from tensor_engine.primitives import PRIMITIVES, of
 
     read_in = [_read_run(name, gradient_scale) for name in BACKWARD_RUNS]
@@ -542,7 +549,13 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                             f"{op.output.name} reads {claim.name} for input {i} but no trained parameter upstream " \
                             f"of it states `{regime.name}`"
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
-            else:
+            else:               # where the rule's rows name variants (`positivity.ATTAINS`): the ops of a variant
+                rule = label.rsplit(".", 1)[1]                                          # reading the claim
+                rows = [key for key in ATTAINS if key[1:3] == (rule, claim.name)]
+                # no ATTAINS row names a variant (an EXACT claim's rule lists none): every op of the kind reads it
+                ops = [entry for entry in ops if not rows or any(
+                    key[0] == entry[1].kind and key[4].startswith(role_prefix(entry[1])) for key in rows)]
+                assert ops, f"no op of {sorted(kinds)} reads {claim.name} in its {rule} rows ({label})"
                 for _, op, derivation, _ in ops:
                     assert claim.regime in of(op).stated(op, derivation.assumptions), \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
@@ -746,6 +759,24 @@ def test_lake_build_everything(full_build):
     assert not warnings, "declarations that use sorry:\n" + "\n".join(warnings[:20])
 
 
+@requires_lean
+@pytest.mark.parametrize("module", list(fm.OPEN_STATEMENTS))
+def test_an_open_statement_builds_with_its_one_sorry(module):
+    """A registered open statement (`formalization_map.OPEN_STATEMENTS`) compiles, and its only `sorry` is its
+    theorem's proof; outside the default build, so `test_lake_build_everything` keeps the rest sorry-free."""
+    theorem = fm.OPEN_STATEMENTS[module][0]
+    build = lake("build", module)
+    assert build.returncode == 0, failure(build)
+    path = module.replace(".", "/") + ".lean"
+    warnings = [line for line in (build.stdout + build.stderr).splitlines()
+                if _SORRY_WARNING.search(line) and path in line]
+    assert len(warnings) == 1, warnings
+    line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))
+    source = (FORMAL / path).read_text(encoding="utf-8").splitlines()
+    assert source[line - 1].startswith(f"theorem {theorem} "), source[line - 1]
+    assert module not in _reachable_default_modules()
+
+
 def test_axiom_scan_parses_lean_output():
     """The scan's reading of `#print axioms` output, and what it refuses."""
     out = ("info: A.lean:3:0: 'TensorEngine.a' depends on axioms: [propext, Classical.choice, Quot.sound]\n"
@@ -774,6 +805,15 @@ def test_axiom_scan_parses_lean_output():
 def _reachable_lean_modules() -> set[str]:
     """The project modules the lake roots import, transitively (imports of Mathlib and core have no file here)."""
     return reachable_project_modules(FORMAL)
+
+
+def _reachable_default_modules() -> set[str]:
+    """The project modules `lake build` compiles: those the default targets' roots import, transitively."""
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    default = set(config["defaultTargets"])
+    roots = [r for lib in config["lean_lib"] if lib["name"] in default for r in lib.get("roots", [lib["name"]])]
+    roots += [exe["root"] for exe in config["lean_exe"] if exe["name"] in default]
+    return reachable_project_modules(FORMAL, roots)
 
 
 def test_every_lean_file_is_reachable_from_a_lake_root():

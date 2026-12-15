@@ -12,26 +12,31 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 open Matrix GenX
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
-def Link (U : Usage C M) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
+def Link (U : Usage C M 0) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
 
-def feature (U : Usage C M) (k t : ℕ) (u : Row k) : ℝ :=
-  if ht : t < k then gate U t (restrRow ht.le u) else 0
+lemma Link.exists (U : Usage C M 0) (k : ℕ) : ∃ t, Link U k t := by
+  rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t, ht⟩
+  · exact ⟨k, .inl ⟨rfl, he⟩⟩
+  · exact ⟨t, .inr (U.mem_partners.mp ht)⟩
 
-def slope (U : Usage C M) (k t : ℕ) (n : PosProfile C) : ℝ :=
+def feature (U : Usage C M 0) (k t : ℕ) (u : Row k) : ℝ :=
+  if ht : t < k then gate₀ U t (restrRow ht.le u) else 0
+
+def slope (U : Usage C M 0) (k t : ℕ) (n : PosProfile C) : ℝ :=
   if t < k then stein U n k t else 0
 
 def empiricalD (x : Sample U K R k) (t : ℕ) :=
   emp x outC (fun u => feature U k t u ^ 2)
 
 def slopeHat (x : Sample U K R k) (t : ℕ) :=
-  U.edgeRatio k x.i.val * emp x inC (tag t (gate U k)) / empiricalD x t
+  U.edgeRatio k x.i.val * emp x inC (tag t (gate₀ U k)) / empiricalD x t
 
-def scaleHat (x : Sample U K R k) := √(emp x inC (fun u => gate U k u ^ 2))
+def scaleHat (x : Sample U K R k) := √(emp x inC (fun u => gate₀ U k u ^ 2))
 
 def scale (i : Region U K R) (k : ℕ) := √(pivot U i.val k)
 
@@ -40,12 +45,6 @@ def proj (x : Sample U K R k) (t : ℕ) :=
 
 def push (x : Sample U K R k) (z : Row (Width x.i.val)) : Sample U K R (k+1) :=
   ⟨x.i,snocCol (x.e,z)⟩
-
-omit [Fintype C] [Nonempty C] [DecidableEq C] in
-lemma opp_classes (h : U.Opp t k) :
-    U.skeleton.inputClass t = outC ∧ U.skeleton.outputClass t = inC := by
-  obtain ⟨hm,ht⟩ := (cls_eq_opp_iff _ _).mp h.2
-  cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr k <;> simp_all [inputClass_eq,outputClass_eq]
 
 omit [Fintype C] [Nonempty C] in
 lemma Link.read (ht : Link U k t) : Reads U outC (feature U k t) := by
@@ -63,15 +62,7 @@ lemma Link.mean (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProf
   · simp [h.first_mean n hk he, slope]
     rfl
   funext u
-  rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1]
-
-omit [Fintype C] [Nonempty C] in
-lemma Link.transfer (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) (j) :
-    transfer U n k j = U.refocusSum n k t * touched U t j := by
-  rcases ht with ⟨rfl,he⟩ | ht
-  · have : IsEmpty (Refocusing U t t) := ⟨fun T => T.root.1.false⟩
-    simp [DyckTracking.transfer,he,Usage.refocusSum]
-  exact transfer_single n (partner_unique U h.simple hk ht) j
+  rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1, Subsingleton.elim (thetaStar U n t) 0]
 
 omit [Fintype C] [Nonempty C] in
 lemma Link.unique (ht : Link U k t) (h : Admissible U K) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
@@ -84,7 +75,7 @@ def inputCols (x : Sample U K R k) :=
 
 lemma inputCols_eq (x : Sample U K R k) {j} (hj : j ≤ k) :
     inputCols x j = block (width x.i (U.skeleton.inputClass j))
-      (fun l => gate U j (restrRow hj (rows x l))) := by
+      (fun l => gate₀ U j (restrRow hj (rows x l))) := by
   funext l
   unfold inputCols
   rw [window_xin_eq _ _ _ hj,Subsingleton.elim (U.skeleton.scalarsWith _ _ _) 0]
@@ -100,7 +91,7 @@ lemma rows_next (x : Sample U K R k) (z : Row (Width x.i.val)) (i) :
 lemma column_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R k)
     (z : Row (Width x.i.val)) :
     let Y := block (width x.i outC) (fun l => feature U k t (rows x l))
-    let g := block (width x.i inC) (fun l => gate U k (rows x l))
+    let g := block (width x.i inC) (fun l => gate₀ U k (rows x l))
     colOf (rows (push x z)) k = (ip (colOf (rows x) t) g / ip Y Y) • Y +
       √(ip g g) • (z - (ip Y z / ip Y Y) • Y) := by
   intro Y g

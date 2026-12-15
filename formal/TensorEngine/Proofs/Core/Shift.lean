@@ -123,6 +123,13 @@ lemma line_mem {M V : Ival} {p : Series} (hm : M.Mem m) (hv : V.Mem v)
     obtain ⟨y, d, hy, hd, rfl⟩ := ih hw
     exact ⟨_, _, Ival.memAt_add hu (Ival.mem_mul hm hy), Ival.memAt_add hy (Ival.mem_mul hv hd), by ring⟩
 
+lemma line_stretch {r : ℚ} {M V : Ival} {p : Series} (hm : M.Mem m) (hv : V.Mem v)
+    (h : Fits ((r : ℝ) * v) p x) : Holds (v - m) x (Line.stretch r M V p) := by
+  obtain ⟨c, d, hc, hd, e⟩ := line_mem (Ival.mem_mul (Ival.mem_rat r) hm) (Ival.mem_mul (Ival.mem_rat r) hv) h
+  exact ⟨c, d * r, hc, Ival.mem_mul hd (Ival.mem_rat r), by
+    rw [e]
+    ring⟩
+
 
 local notation "φ" => gaussianPDFReal 0 1
 
@@ -160,6 +167,17 @@ variable {q : Request} {θ : ℕ → ℝ} {g : Inner} {box : List Ival}
 
 lemma point_mem (hG : G < P) (n : ℤ) : (grid G n n).Mem (point G n) :=
   mem_grid hG.le ⟨le_rfl, le_rfl⟩
+
+lemma ratio_cell {r : ℚ} (hr : 0 ≤ (r : ℝ)) {n : ℤ} {u : ℝ} (hu : u ∈ Icc 0 (point G n)) :
+    (r : ℝ) * u ∈ Icc 0 (point G (r * n).ceil) := by
+  refine ⟨mul_nonneg hr hu.1, ?_⟩
+  have hc : ((r * n : ℚ) : ℝ) ≤ (((r * n).ceil : ℤ) : ℝ) := by exact_mod_cast Rat.le_ceil (x := r * n)
+  have hu' : u ≤ (n : ℝ) / 2 ^ G := hu.2
+  calc (r : ℝ) * u ≤ r * ((n : ℝ) / 2 ^ G) := mul_le_mul_of_nonneg_left hu' hr
+    _ = ((r * n : ℚ) : ℝ) / 2 ^ G := by
+      push_cast
+      ring
+    _ ≤ (((r * n).ceil : ℤ) : ℝ) / 2 ^ G := div_le_div_of_nonneg_right hc (by positivity)
 
 lemma density_mem {Z : Series} {t z : ℝ} (ht : Series.unit.Mem t) (hz : Fits t Z z) :
     Fits t (Series.density Z) (φ z) := by
@@ -233,11 +251,23 @@ lemma cutoff_bound {f : ℝ → ℝ} {a b : ℝ} {c : ℚ} {l r : ℤ}
   simpa only [Ival.Mem, Ival.MemAt, Int.cast_add, Int.cast_neg, neg_div, add_div] using
     abs_le.mp ((abs_add_le _ _).trans (add_le_add hL hR))
 
+lemma expansion_nonneg {bs : List (ℚ × ℚ)} {start width : ℤ} {ps : List ℤ} {S : Series}
+    (h : expansion g bs G start width ps = .ok S) : 0 ≤ g.ratio := by
+  obtain ⟨c, hu, h1⟩ := bind_ok h
+  cases ps with
+  | nil => contradiction
+  | cons a ps =>
+    simp only at h1
+    split at h1
+    · contradiction
+    rename_i hw
+    exact (not_not.mp hw).1
+
 lemma expansion_sound {bs : List (ℚ × ℚ)} (hb : Ranges bs θ) (hθ : InBox (ratBox bs) θ)
     (hG : G < P) {start width : ℤ} {ps : List ℤ} {S : Series}
     (h : expansion g bs G start width ps = .ok S)
-    {δ : ℝ} (hd : δ ∈ Icc 0 (point G width)) :
-    Fits δ S (g.mean θ (point G start + δ)) := by
+    {δ : ℝ} (hd : δ ∈ Icc 0 (point G (g.ratio * width).ceil)) :
+    Fits δ S (g.mean θ (g.ratio * point G start + δ)) := by
   obtain ⟨c, hu, h1⟩ := bind_ok h
   have hc := require_ok hu
   cases ps with
@@ -249,20 +279,23 @@ lemma expansion_sound {bs : List (ℚ × ℚ)} (hb : Ranges bs θ) (hθ : InBox 
     · contradiction
     rename_i hw
     have hcnd := not_not.mp hw
+    set w : ℤ := (g.ratio * width).ceil with hwdef
     obtain ⟨l, hl, h4⟩ := bind_ok h1
     obtain ⟨r, hr, h5⟩ := bind_ok h4
     obtain ⟨s, hs, h6⟩ := bind_ok h5
     obtain rfl := Except.ok.inj h6
-    let m := point G start
+    let m := (g.ratio : ℝ) * point G start
     let f := g.fn θ (m + δ)
+    have hm : ((Ival.ofRat g.ratio g.ratio).mul (grid G start start)).Mem m :=
+      Ival.mem_mul (Ival.mem_rat g.ratio) (point_mem hG start)
     have hbound : ∀ z, |f z| ≤ Real.exp c := uniform_bound hb hc _
     have hi : Integrable f (gaussianReal 0 1) :=
       (integrable_const (Real.exp c)).mono' (measurable_denote _ _ _).aestronglyMeasurable
         (ae_of_all _ fun z => by simpa [f, Inner.fn] using hbound z)
     have hF := integrable_mul_pdf hi
-    have hw1 : point G width ≤ 1 := by
+    have hw1 : point G w ≤ 1 := by
       rw [point, div_le_one (by positivity)]
-      have h := hcnd.2.1
+      have h := hcnd.2.2.1
       rw [Ival.pow2_eq] at h
       exact_mod_cast h
     have hrange : ∀ z ∈ Icc (point G a) (point G b), |δ * z| ≤ 6 := by
@@ -275,12 +308,12 @@ lemma expansion_sound {bs : List (ℚ × ℚ)} (hb : Ranges bs θ) (hθ : InBox 
       rw [abs_mul, abs_of_nonneg hd.1]
       refine (mul_le_mul hd.2 hmag (abs_nonneg _) (hd.1.trans hd.2)).trans ?_
       rw [mul_comm, point, point, div_mul_div_comm, ← pow_add, div_le_iff₀ (by positivity)]
-      have he := hcnd.2.2
+      have he := hcnd.2.2.2
       rw [Ival.pow2_eq] at he
       exact_mod_cast he
     have hs' := (walk_sound (R := fun A y => Fits δ A y) (f := weighted f δ) (G := G)
       hs (y := 0) rfl (fun h₁ h₂ => h₁.add h₂)
-      (fun hl hab hu h => ⟨segment_sound hθ (point_mem hG start) hG hab
+      (fun hl hab hu h => ⟨segment_sound hθ hm hG hab
         (fun z hz => hrange z ⟨(point_mono hl).trans hz.1, hz.2.trans (point_mono hu)⟩) (require_ok h),
         weighted_int hF δ _ _⟩)).1
     rw [zero_add] at hs'
@@ -289,7 +322,7 @@ lemma expansion_sound {bs : List (ℚ × ℚ)} (hb : Ranges bs θ) (hθ : InBox 
     let x := point G a - δ
     let y := point G b - δ
     have ht := cutoff_bound (x := x) (y := y) hF hbound (l := l) (r := r)
-      (a := point G (-a)) (b := point G (b - width)) ⟨hl1, hl2⟩ ⟨hr1, hr2⟩ (by
+      (a := point G (-a)) (b := point G (b - w)) ⟨hl1, hl2⟩ ⟨hr1, hr2⟩ (by
         have he : point G (-a) = -point G a := by simp [point, neg_div]
         unfold x
         linarith [hd.1]) (by
@@ -305,6 +338,25 @@ lemma expansion_sound {bs : List (ℚ × ℚ)} (hb : Ranges bs θ) (hθ : InBox 
     rw [← intervalIntegral.integral_Iic_sub_Iic (a := x) (b := y) hF.integrableOn hF.integrableOn] at hres
     convert hres using 1
     ring
+
+/-- Each inner's expansion, stretched, gives the inner mean at the ratio times the outer point. -/
+lemma stretched_fits {t w : ℝ} {W : Ival} (hW : W.Mem w) (ht : Series.unit.Mem t) {Y : Inner → ℝ}
+    {ins : List Inner} {Ps : List Series}
+    (h : List.Forall₂ (fun g S => Fits (t * ((g.ratio : ℝ) * w)) S (Y g)) ins Ps) :
+    List.Forall₂ (fun g S => Fits t S (Y g)) ins (stretched ins W Ps) := by
+  induction h with
+  | nil => exact .nil
+  | cons hs _ ih =>
+    exact .cons ((Series.single (Ival.mem_mul (Ival.mem_rat _) hW)).compose hs ht) ih
+
+lemma lines_stretch {M V : Ival} {d δ : ℝ} (hm : M.Mem d) (hv : V.Mem δ) {Y : Inner → ℝ}
+    {ins : List Inner} {Ps : List Series}
+    (h : List.Forall₂ (fun g S => Fits ((g.ratio : ℝ) * δ) S (Y g)) ins Ps) :
+    List.Forall₂ (fun g L => Holds (δ - d) (Y g) L) ins
+      ((ins.zip Ps).map fun gS => Line.stretch gS.1.ratio M V gS.2) := by
+  induction h with
+  | nil => exact .nil
+  | cons hs _ ih => exact .cons (line_stretch hm hv hs) ih
 
 lemma polynomial_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
     (hG : G < P) {a b : ℤ} {Z : List ℤ} {Ps : List Series}
@@ -323,7 +375,7 @@ lemma polynomial_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
   let z := fun t => point G a + w * t
   let X := [grid G a a, W]
   let box := ratBox q.box
-  let B := Ps.map (Series.horner [W]) ++ box.map (fun x => [x])
+  let B := stretched q.ins W Ps ++ box.map (fun x => [x])
   have hw : w = point G b - point G a := point_sub G a b
   have hw0 : 0 < w := by
     unfold w point
@@ -336,13 +388,17 @@ lemma polynomial_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
       ⟨_, _, point_mem hG a, Series.single (point_mem hG (b - a)), by unfold z w; ring⟩
     have hd : t * w ∈ Icc 0 (point G (b - a)) :=
       ⟨mul_nonneg ht.1 hw0.le, mul_le_of_le_one_left hw0.le ht.2⟩
-    have he := map_checked (g := fun g : Inner => g.mean θ (z t))
-      (R := fun y S => Fits (t * w) S y) hp (fun g _ h => by
-        simpa only [z, mul_comm t w] using expansion_sound hb hθ hG h hd)
-    have hps : List.Forall₂ (fun y S => Fits t S y) (q.ins.map (·.mean θ (z t)))
-        (Ps.map (Series.horner [W])) := by
-      apply List.forall₂_map_right_iff.mpr
-      exact he.imp fun _ _ h => (Series.single (point_mem hG (b - a))).compose h hu
+    have he := map_checked (g := fun g : Inner => g)
+      (R := fun g S => Fits (t * ((g.ratio : ℝ) * w)) S (g.mean θ (g.ratio * z t))) hp (fun g _ h => by
+        have hr : (0 : ℝ) ≤ g.ratio := by exact_mod_cast expansion_nonneg h
+        have hh := expansion_sound hb hθ hG h (ratio_cell (G := G) hr hd)
+        rw [show (g.ratio : ℝ) * z t = g.ratio * point G a + g.ratio * (t * w) by
+          unfold z
+          ring, show t * (g.ratio * w) = g.ratio * (t * w) by ring]
+        exact hh)
+    have hps : List.Forall₂ (fun y S => Fits t S y) (q.ins.map fun g => g.mean θ (g.ratio * z t))
+        (stretched q.ins W Ps) :=
+      List.forall₂_map_left_iff.mpr (stretched_fits (point_mem hG (b - a)) hu (by simpa only [List.map_id'] using he))
     have hbox (i : ℕ) : Fits t (nth [Ival.zero] (box.map (fun x => [x])) i) (θ i) := by
       have e : nth [Ival.zero] (box.map (fun x => [x])) i = [nth Ival.zero box i] := by
         generalize box = xs
@@ -351,7 +407,7 @@ lemma polynomial_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
       exact Series.single (hθ i)
     have hs := moving_slots (X := X) (M := .zero) (box := box)
       (B := fun i => Moving.fixed (nth [.zero] B i))
-      (ρ := push (q.ins.map (·.mean θ (z t))) θ) hu (fixed_tracked hx)
+      (ρ := push (q.ins.map fun g => g.mean θ (g.ratio * z t)) θ) hu (fixed_tracked hx)
       (fun i => fixed_tracked (push_rel hps hbox i))
     obtain ⟨st, hr, hrel⟩ := Ops.slot_rel hs hSt
     simpa only [integrand, denote, hr, Option.elim_some] using stationary (hrel q.k) hslot hK
@@ -390,18 +446,21 @@ lemma shiftCell_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
     exact ⟨sub_nonneg.mpr ((point_mono hl).trans hv'.1),
       sub_le_sub_right (hv'.2.trans (point_mono hu)) _⟩
   have hm : (mid G a b).Mem m := ⟨(mid_div hG a b).le, (mid_div hG a b).ge⟩
-  have he := map_checked (g := fun g : Inner => g.mean θ v)
-    (R := fun y S => Fits δ S y) hp (fun g _ h => by
-      have hh := expansion_sound hb hθ hG h hd
-      rwa [show point G start + δ = v by simp [δ]] at hh)
+  have he := map_checked (g := fun g : Inner => g)
+    (R := fun g S => Fits ((g.ratio : ℝ) * δ) S (g.mean θ (g.ratio * v))) hp (fun g _ h => by
+      have hr : (0 : ℝ) ≤ g.ratio := by exact_mod_cast expansion_nonneg h
+      have hh := expansion_sound hb hθ hG h (ratio_cell (G := G) hr hd)
+      rw [show (g.ratio : ℝ) * v = g.ratio * point G start + g.ratio * δ by
+        simp only [δ]
+        ring]
+      exact hh)
   have heq : v - m = δ - d := by
     unfold δ d
     ring
   change List.Forall₂ (Holds (v - m)) _ _
   rw [heq]
-  apply List.forall₂_map_right_iff.mpr
-  exact he.imp (fun _ _ h => line_mem (Ival.memAt_sub hm (point_mem hG start))
-    (Ival.memAt_sub hv (point_mem hG start)) h)
+  exact List.forall₂_map_left_iff.mpr (lines_stretch (Ival.memAt_sub hm (point_mem hG start))
+    (Ival.memAt_sub hv (point_mem hG start)) (by simpa only [List.map_id'] using he))
 
 /-- The translated rule certifies the same nested integral, including both levels of integrability. -/
 theorem translated_sound {a : ℤ} {ps : List Block} {I : Ival} (h : translated q G a ps = .ok I)

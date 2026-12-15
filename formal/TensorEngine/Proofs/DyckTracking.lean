@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
 
@@ -15,10 +16,20 @@ theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
   fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
 
 theorem dyck_population_identity_holds : dyck_population_identity :=
-  fun h _ hk => ⟨DyckTracking.dyck_population h hk, fun _ ht => DyckTracking.dyck_backward h hk ht⟩
+  fun h _ _ _ _ hk hρ hbr => ⟨DyckTracking.dyck_population h hbr hk hρ, fun _ ht => DyckTracking.dyck_backward h hbr hk ht hρ⟩
+
+theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
+  fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,
+    fun i => DyckTracking.lawAt_eq_hat h hk (hz i), DyckTracking.dual_reuse h hk hz hρ⟩
 
 theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identity :=
   DyckTracking.source_obstruction
+
+theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
+  fun h a _ hA q => DyckTracking.dyck_rate_uniform h a hA q
+
+theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
+  fun h a _ hA q s => DyckTracking.dyck_rate_subpoly h a hA q s
 
 theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
   fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s

@@ -6,8 +6,8 @@ import TensorEngine.Proofs.Calculus
 
 namespace TensorEngine
 
-#print axioms rank_one_frobenius_identity_holds
-#print axioms rank_one_frobenius_scaling_holds
+#print axioms entry_frobenius_identity_holds
+#print axioms entry_frobenius_scaling_holds
 #print axioms spectral_entry_scale_identity_holds
 #print axioms spectral_entry_scale_scaling_holds
 #print axioms dual_step_identity_holds

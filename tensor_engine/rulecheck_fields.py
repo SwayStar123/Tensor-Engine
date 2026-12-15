@@ -137,6 +137,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f = {"kind": op.kind, "fn": _str(at, "fn"), "pname": token(p.name) if p else "_",
          "pin": mono(p.fan_in, enc) if p else "1", "pout": mono(p.fan_out, enc) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": _str(at, "norm_kind"),
+         "selects_entries": "1" if at.get("slice") else "0",
          "over": mono(total_size(_dims(at["over"])), enc) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)

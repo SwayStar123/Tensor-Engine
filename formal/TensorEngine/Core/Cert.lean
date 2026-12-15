@@ -80,10 +80,24 @@ def dropParts (rt : Routing) (gone : List String) (lets : List (String × List S
     .cons (if allGone gone (routeTo (partTarget init grown toInit toGrown i) (directRoutes rt lets e)) then .none else e)
       (dropParts rt gone lets init grown toInit toGrown (i + 1) rest)
 
+/-- A claim read with arguments without the terms whose roles, times `mult` (what it is multiplied by), are all in
+    `gone`; through a `sum`, each side times the other's roles (trusted, unproved, as `dropOver`'s). -/
+def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List String)
+    (lets : List (String × List String)) (mult : List String) : Expr → Expr
+  | .claim c args present =>
+    let slots := claimSlots c (argRoutes rt lets args) present
+    let gone? := fun i => (slots.filter (·.1 == i)).any fun (_, rs) =>
+      allGone gone (rs.flatMap fun x => mult.map (joinRoles x))
+    .claim { c with terms := (c.terms.zipIdx.filter fun (_, i) => !gone? i).map (·.1) } args present
+  | .sum a b =>
+    let cross := fun (e : Expr) => (directRoutes rt lets e).flatMap fun x => mult.map (joinRoles x)
+    .sum (a.dropSlots rt gone lets (cross b)) (b.dropSlots rt gone lets (cross a))
+  | e => e
+
 /-- `e` with each part whose routes are all in `gone` (`Routing.gains`: the roles the attainment table names) dropped,
     through the positions where the rule's result is the sum of its terms (the result, a `let` body, a `cat`, an
-    acting rule's parts, an emission ahead of it): a lower replay of a change reads what is left, where the
-    dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
+    acting rule's parts, an emission ahead of it; a claim's terms in a `sum`, `Expr.dropSlots`): a lower replay of a
+    change reads what is left, where the dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
 def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String) :
     List (String × List String) → Expr → Expr
   | lets, .letE n a b => .letE n a (b.dropRoles rt gone ((n, directRoutes rt lets a) :: lets))
@@ -96,6 +110,8 @@ def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String)
   | lets, .acting parts init grown dec =>
     let (toInit, toGrown) := actingRoutes rt.channel dec
     .acting (dropParts rt gone lets init grown toInit toGrown 0 parts) init grown dec
+  | lets, e@(.sum ..) => e.dropSlots rt gone lets ["1"]
+  | lets, e@(.claim ..) => e.dropSlots rt gone lets ["1"]
   | _, e => e
 
 /-- Every route of `e` is known and none is in `gone`. -/
@@ -141,7 +157,9 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
   guard (!gone.isEmpty)
   let rg := { rt with gains := true }
   let es := kept.map fun (env, e) => (env, e.dropRoles rg gone [])
-  guard (es.all fun (_, e) => Expr.avoids rg gone e)
+  let table ← read.eraseDups.mapM fun cl => do
+    pure (cl, ((← attainment c g "delta" cl Option.none rt.unchanged).1.map (·.role)))
+  guard (es.all fun (_, e) => Expr.avoids { rg with attained := some table } gone e)
   let [(env, e)] := es | Option.none
   let (ts', eff') ← ((pairedTerms env e).run {}).toOption
   let tag := fun (ts : List (Exp × Exp)) (eff : Effects) =>
@@ -246,8 +264,14 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let read := match lowered with
       | some (es, _, _, _) => (branchClaims branches ++ (es.flatMapM fun (env, e) => (usedExpr env [] e).all).getD []).eraseDups
       | Option.none => read
-    let extra := if lowered.isSome then [Generated.noncancellingChange] else []
-    let witness := if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip).map (· ++ extra)
+    -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
+    -- this op (`lowerConditions`); a replay missing one is unattained
+    let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
+    let stated := conditions.all (conditionStated c [g.out])
+    let conditions := if stated then conditions else []
+    let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
+    let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
+      if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel, terms,
@@ -590,13 +614,21 @@ def solvePremises (c : Cert) (rs : List Replay) : List String :=
   (members.flatMap (·.assumed) ++ scalePremises c rs (members.flatMap (·.roots)) ++
     divisorPremises (lowerCall c) c rs).eraseDups
 
-/-- The claims coefficient `k`'s rows read (those its steps' duals weigh) and the stated premises they rest on. -/
+/-- The disjunctions a proof may split on (`splits`). -/
+def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ => lazyOf c rs (exacts c)) c rs
+
+/-- The claims coefficient `k`'s rows read (those its steps' duals weigh and the disjunctions its proofs split on) and
+the stated premises they rest on. -/
 def readsOf (c : Cert) (rs : List Replay) (solve : List String) (k : Nat) : List String × List String × Bool :=
-  let rows := (closure c.lp k).flatMap fun j => ((c.lp.steps[j]?).map fun s => s.dual.filterMap fun (i, y) =>
-    if y != 0 then some i else Option.none).getD []
+  let ds := splitsOf c rs
+  let steps := closure c ds k
+  let rows := steps.flatMap (c.stepRows ds)
   let read := rows.filterMap fun i => match c.lp.rows[i]?, c.whys[i]? with
     | some r, some w => (checkRow c rs r w).toOption
     | _, _ => Option.none
+  let unions := (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2))).eraseDups.filterMap
+    fun d => ((matched (fun _ => lazyOf c rs (exacts c)) c rs).getD d Option.none).map (·.2)
+  let read := read ++ unions
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
 
 end TensorEngine.Core.Cert

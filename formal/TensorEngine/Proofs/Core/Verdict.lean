@@ -1,6 +1,7 @@
 /- Soundness of a coefficient's verdict (`Core/Verdict.lean`): a coefficient it certifies is lexicographically maximal,
-   in closure order holding the pins read, over the listed rows and over its masked LP, every row of
-   which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the recipe's rows). -/
+   in closure order holding the pins read, over the listed rows and the disjunctions its proofs split on, and over its
+   masked LP, every row of which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the
+   recipe's rows and shows the disjunctions hold). -/
 import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Solver
 
@@ -37,7 +38,7 @@ theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (
     and_assoc]
 
 /-- An op in a pass's mask of the answered certificate is marked by `limitOps` (the mask also drops, forward, the ops
-    the core shows independent). -/
+    the core shows independent; the backward mask is empty, `bwdRefusal`, so this is vacuous there). -/
 theorem withLimit_limit {c : Cert} {op : Nat} {pass : Pass}
     (h : ((Netsor.withLimit c).limit pass).mask.getD op false = true) : (Netsor.limitOps c pass)[op]? = some true := by
   simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
@@ -47,6 +48,9 @@ theorem withLimit_limit {c : Cert} {op : Nat} {pass : Pass}
     simp only [hc] at h ⊢
     by_cases hu : (p.unshared && p.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h
+      by_cases hb : (pass == Pass.backward) = true
+      · simp [hb] at h
+      simp only [hb, Bool.false_eq_true, ite_false] at h
       by_cases ho : op < c.ops.length
       · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
         cases hl : (p.limitOps c pass)[op]? with
@@ -93,14 +97,63 @@ theorem violated_none (lp : Certificate) (h : violated lp = none) :
   rw [evalR_cast]
   exact_mod_cast hle
 
+/-- `x*` satisfies every row, and each target is at most its value at `x*` over the real points that meet the rows
+    and some alternative of every disjunction of `ds` and agree with `x*` on the pins and the earlier targets. -/
+def LexMaxU (ds : List (List Row)) (rows : List Row) (pins order : List Nat) (xstar : Nat → ℝ) : Prop :=
+  Feasible rows xstar ∧ ∀ (k : Nat) (hk : k < order.length) (x : Nat → ℝ), Feasible rows x → DisjOk ds x →
+    (∀ j ∈ pins ++ order.take k, x j = xstar j) → x order[k] ≤ xstar order[k]
+
+/-- Every step of a checked `stepsOkP` bounds its target. -/
+lemma stepsOkP_sound (ds : List (List Row)) (rows : List Row) (q : ℕ → ℚ) :
+    ∀ (fixed : List ℕ) (steps : List (Step × Option Proof)), stepsOkP ds rows q fixed steps = true →
+      ∀ (k : ℕ) (hk : k < steps.length) (x : ℕ → ℝ), Feasible rows x → DisjOk ds x →
+        (∀ j ∈ fixed ++ (steps.map (·.1.target)).take k, x j = q j) →
+          x steps[k].1.target ≤ q steps[k].1.target := by
+  intro fixed steps
+  induction steps generalizing fixed with
+  | nil => intro _ k hk; simp at hk
+  | cons st rest ih =>
+    intro h k hk x hx hd hfix
+    obtain ⟨s, p⟩ := st
+    simp only [stepsOkP, Bool.and_eq_true] at h
+    cases k with
+    | zero =>
+      have hf : ∀ j ∈ fixed, x j = q j := fun j hj => hfix j (by simp [hj])
+      cases p with
+      | none => exact stepOk_sound rows fixed q s h.1 x hx hf
+      | some proof =>
+        have := proofOk_sound ds q fixed [(s.target, 1)] (ds.length + 2) rows proof h.1 x hx hd hf
+        simpa [evalR, Solver.eval] using this
+    | succ k =>
+      have hk' : k < rest.length := by simpa using hk
+      refine ih (fixed ++ [s.target]) h.2 k hk' x hx hd (fun j hj => hfix j ?_)
+      simp only [List.mem_append, List.mem_singleton] at hj
+      simp only [List.map_cons, List.take_succ_cons, List.mem_append, List.mem_cons]
+      tauto
+
+/-- A checked LP whose steps carry proofs is lexicographically maximal over its rows and the disjunctions. -/
+theorem checkP_sound (ds : List (List Row)) (lp : Certificate) (steps : List (Step × Option Proof))
+    (h : checkP ds lp steps = true) (hsteps : steps.map (·.1) = lp.steps) :
+    LexMaxU ds lp.rows lp.pins lp.order (fun i => ((lp.at i : ℚ) : ℝ)) := by
+  simp only [checkP, Bool.and_eq_true] at h
+  have hrows := (lp_certificate_identity_holds { lp with steps := [] } h.1).1
+  refine ⟨hrows, fun k hk x hx hd hfix => ?_⟩
+  have hk' : k < steps.length := by
+    have : k < lp.steps.length := by simpa [Certificate.order] using hk
+    simpa [← hsteps] using this
+  have := stepsOkP_sound ds lp.rows lp.at lp.pins steps h.2 k hk' x hx hd (by
+    simpa [Certificate.order, ← hsteps, Function.comp_def] using hfix)
+  simpa [Certificate.order, ← hsteps] using this
+
 /-- The listed and masked LPs are lexicographically maximal with the pins read in the closure fixed.
     The recipe checked and none of these pins was refused. -/
-theorem verdict_none_lexMax (c : Cert) (errs : List (Option Rejection)) (recipe : Option Rejection) (k : Nat)
-    {why : Nat → Option Rejection} (h : verdict c errs recipe why k = none) :
-    let lp := sub c (masked c.lp.rows errs) k
-    LexMax c.lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
-      (∀ p ∈ pinReads c k, why p = none) ∧ ∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order := by
+theorem verdict_none_lexMax (c : Cert) (ds : List (List Row)) (errs : List (Option Rejection))
+    (recipe : Option Rejection) (k : Nat)
+    {why : Nat → Option Rejection} (h : verdict c ds errs recipe why k = none) :
+    let lp := sub c ds (masked c.lp.rows errs) k
+    LexMaxU ds c.lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMaxU ds lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
+      (∀ p ∈ pinReads c ds k, why p = none) ∧ ∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order := by
   intro lp
   unfold verdict at h
   split at h
@@ -114,17 +167,18 @@ theorem verdict_none_lexMax (c : Cert) (errs : List (Option Rejection)) (recipe 
       · rename_i hcheck
         rw [Bool.and_eq_true] at hcheck
         obtain ⟨hlp, ht⟩ := hcheck
-        have hmask := lp_certificate_identity_holds lp hlp
-        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp, ?_⟩
-        · exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+        have hmask := checkP_sound ds lp (closureSteps c ds k) hlp rfl
+        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hd hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp, ?_⟩
+        · exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hd hfix
         · simpa only [Option.any_eq_true, List.contains_iff_mem] using ht
       · split at h <;> simp at h
 
 /-- More rows `x*` satisfies keep it lexicographically maximal. -/
-theorem lexMax_append (rows more : List Row) (pins order : List Nat) (x : Nat → ℝ)
-    (h : LexMax rows pins order x)
-    (hm : Feasible more x) : LexMax (rows ++ more) pins order x := by
-  refine ⟨fun r hr => ?_, fun k hk y hy hfix => h.2 k hk y (fun r hr => hy r (List.mem_append_left _ hr)) hfix⟩
+theorem lexMaxU_append (ds : List (List Row)) (rows more : List Row) (pins order : List Nat) (x : Nat → ℝ)
+    (h : LexMaxU ds rows pins order x)
+    (hm : Feasible more x) : LexMaxU ds (rows ++ more) pins order x := by
+  refine ⟨fun r hr => ?_, fun k hk y hy hd hfix =>
+    h.2 k hk y (fun r hr => hy r (List.mem_append_left _ hr)) hd hfix⟩
   rcases List.mem_append.mp hr with hr | hr
   · exact h.1 r hr
   · exact hm r hr
