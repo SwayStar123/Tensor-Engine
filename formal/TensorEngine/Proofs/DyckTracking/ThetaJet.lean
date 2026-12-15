@@ -269,6 +269,16 @@ def PolyJet (g : Row k → Row L → ℝ) : Prop :=
   ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
     TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
+/-- A polynomial jet whose derivatives read only the coordinates in `S`. -/
+def PolyJetReads (S : Finset ℕ) (g : Row k → Row L → ℝ) : Prop :=
+  ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ),
+    (∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ) ∧
+    ∀ u v : Row k, (∀ i : Fin k, i.val ∈ S → u i = v i) → Γ u = Γ v
+
+lemma PolyJetReads.polyJet {S : Finset ℕ} {g : Row k → Row L → ℝ} (h : PolyJetReads S g) : PolyJet g :=
+  let ⟨Γ, A, d, e, hT, _⟩ := h
+  ⟨Γ, A, d, e, hT⟩
+
 /-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
 lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
@@ -280,6 +290,111 @@ lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
     rwa [congrFun ((hT θ 1 one_pos le_rfl).at_base u) θ] at this
 
 end Cube
+
+
+section POscCalc
+
+variable {A : ℝ} {q : ℕ}
+
+lemma JM.pull {ι : Fin L → Fin p} {Ω : Type} [MeasurableSpace Ω] {J : Ω → Jet L} (h : JM J) :
+    JM fun w => pullJ ι (J w) := by
+  intro a
+  by_cases hc : ∀ i, a i = true → i ∈ range ι
+  · have : (fun z : Ω × Param p => pullJ ι (J z.1) a z.2) =
+        fun z => J z.1 (fun l => a (ι l)) fun l => z.2 (ι l) := funext fun _ => if_pos hc
+    rw [this]
+    exact (h fun l => a (ι l)).comp (measurable_fst.prodMk
+      (measurable_pi_iff.mpr fun l => (measurable_pi_apply (ι l)).comp measurable_snd))
+  · have : (fun z : Ω × Param p => pullJ ι (J z.1) a z.2) = fun _ => 0 := funext fun _ => if_neg hc
+    rw [this]
+    exact measurable_const
+
+/-- Pulling a parametrised oscillation back along an order embedding of axes keeps its constants. -/
+lemma POsc.pull {ι : Fin L → Fin p} (hι : StrictMono ι) {w : Mask L → ℕ → ℝ} {F : Row k → Jet L}
+    (h : POsc A q w F) : POsc A q (fun a j => w (fun l => a (ι l)) j) fun u => pullJ ι (F u) where
+  nonneg := h.nonneg
+  weights a j := h.weights _ j
+  mono j a b hab := h.mono j fun l => hab (ι l)
+  meas := h.meas.pull
+  reg u := (h.reg u).pull hι
+  growth u a x hx := by
+    unfold pullJ
+    split_ifs
+    · exact h.growth u _ _ fun l => hx (ι l)
+    · simpa using mul_nonneg h.nonneg (by positivity)
+  osc j hj u v huv a x hx := by
+    unfold pullJ
+    split_ifs
+    · exact h.osc j hj u v huv _ _ fun l => hx (ι l)
+    · simpa using mul_nonneg (mul_nonneg h.nonneg (h.weights _ j)) (by positivity)
+
+/-- Rescaling constant weights by `κ` costs the factor `max 1 κ⁻¹` in the amplitude. -/
+lemma POsc.reweight {b : ℕ → ℝ} {F : Row k → Jet p} (h : POsc A q (fun _ => b) F) {κ : ℝ} (hκ : 0 < κ) :
+    POsc (A * max 1 κ⁻¹) q (fun _ j => κ * b j) F where
+  nonneg := mul_nonneg h.nonneg (zero_le_one.trans (le_max_left _ _))
+  weights _ j := mul_nonneg hκ.le (h.weights (base p) j)
+  mono _ := monotone_const
+  meas := h.meas
+  reg := h.reg
+  growth u a x hx := (h.growth u a x hx).trans (mul_le_mul_of_nonneg_right
+    (le_mul_of_one_le_right h.nonneg (le_max_left _ _)) (by positivity))
+  osc j hj u v huv a x hx := by
+    have hM : 1 ≤ max 1 κ⁻¹ * κ := by
+      calc (1 : ℝ) = κ⁻¹ * κ := (inv_mul_cancel₀ hκ.ne').symm
+        _ ≤ max 1 κ⁻¹ * κ := mul_le_mul_of_nonneg_right (le_max_right _ _) hκ.le
+    have h1 : A * b j ≤ A * max 1 κ⁻¹ * (κ * b j) := by
+      have := mul_le_mul_of_nonneg_left hM (mul_nonneg h.nonneg (h.weights (base p) j))
+      linarith
+    exact (h.osc j hj u v huv a x hx).trans (mul_le_mul_of_nonneg_right h1 (by positivity))
+
+/-- The zero family is a parametrised oscillation of amplitude zero for any monotone nonnegative weights. -/
+lemma POsc.zero_family {q : ℕ} {w : Mask p → ℕ → ℝ} (hw : ∀ a j, 0 ≤ w a j) (hm : ∀ j, Monotone fun a => w a j) :
+    POsc 0 q w (0 : Row k → Jet p) where
+  nonneg := le_rfl
+  weights := hw
+  mono := hm
+  meas a := measurable_const
+  reg _ := JReg.zero
+  growth u a x _ := by simp
+  osc j _ u v _ a x _ := by simp
+
+/-- Constant weights `c * w` give the weights `w` at the price of the factor `c`. -/
+lemma POsc.unscale {w : ℕ → ℝ} {F : Row k → Jet p} {c : ℝ} (hw : ∀ j, 0 ≤ w j) (hc : 1 ≤ c)
+    (h : POsc A q (fun _ j => c * w j) F) : POsc (A * c) q (fun _ => w) F where
+  nonneg := mul_nonneg h.nonneg (zero_le_one.trans hc)
+  weights _ := hw
+  mono _ := monotone_const
+  meas := h.meas
+  reg := h.reg
+  growth u a x hx := (h.growth u a x hx).trans (mul_le_mul_of_nonneg_right
+    (le_mul_of_one_le_right h.nonneg hc) (by positivity))
+  osc j hj u v huv a x hx := by
+    refine (h.osc j hj u v huv a x hx).trans (le_of_eq ?_)
+    ring
+
+/-- A parametrised oscillation times a fixed bounded regular jet is a parametrised oscillation. -/
+lemma POsc.mulJ_right {w : Mask p → ℕ → ℝ} {F : Row k → Jet p} (h : POsc A q w F) {G : Jet p} {Ψ : ℝ}
+    (hG : JReg G) (hGm : ∀ a, Measurable (G a)) (hΨ : ∀ a x, inside x → |G a x| ≤ Ψ) :
+    POsc (2 ^ p * A * Ψ) q w fun u => mulJ (F u) G := by
+  have hΨ0 : 0 ≤ Ψ := (abs_nonneg _).trans (hΨ (base p) 0 inside_zero)
+  have hc : Monotone fun _ : Mask p => Ψ := monotone_const
+  refine ⟨by have := h.nonneg; positivity, h.weights, h.mono, h.meas.mulJ fun a => (hGm a).comp measurable_snd,
+    fun u => (h.reg u).mulJ hG, fun u a x hx => ?_, fun j hj u v huv a x hx => ?_⟩
+  · have hb := mulJ_bound (φ := fun _ => A * (1 + ‖u‖) ^ q) (ψ := fun _ => Ψ) monotone_const monotone_const
+      (fun _ => by have := h.nonneg; positivity) (fun _ => hΨ0) (fun a x hx => h.growth u a x hx)
+      (fun a x hx => hΨ a x hx) a x hx
+    refine hb.trans_eq ?_
+    ring
+  · have hb := mulJ_bound (φ := fun a => A * w a j * (1 + ‖(u, v)‖) ^ q) (ψ := fun _ => Ψ)
+      (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (h.mono j hab) h.nonneg)
+        (by positivity))
+      monotone_const (fun a => by have := h.nonneg; have := h.weights a j; positivity) (fun _ => hΨ0)
+      (f := F u - F v) (g := G) (fun a x hx => h.osc j hj u v huv a x hx) (fun a x hx => hΨ a x hx) a x hx
+    rw [mulJ_sub_left] at hb
+    refine hb.trans_eq ?_
+    ring
+
+end POscCalc
 
 /-- Polynomial growth and polynomially bounded difference quotients. -/
 def PolyLip (Φ : Row L → ℝ) : Prop :=

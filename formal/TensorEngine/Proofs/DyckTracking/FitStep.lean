@@ -1,7 +1,7 @@
 /- One fitted step: the mean is the feature times an affine cube coordinate and the std an affine cube coordinate, with
    transition weights the floor span of P484 (10). -/
 import TensorEngine.Proofs.DyckTracking.ChainLaw
-import TensorEngine.Proofs.DyckTracking.Feature
+import TensorEngine.Proofs.DyckTracking.Link
 import TensorEngine.Proofs.DyckTracking.PathCompare
 
 open MeasureTheory Finset Real
@@ -12,25 +12,8 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p : ℕ} {U : Usage C M 0}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t p : ℕ} {U : Usage C M L}
   {N : ι → PosProfile C} {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
-
-/-- Rescaling the weights of an oscillation by `κ` costs the factor `max 1 κ⁻¹` in the amplitude. -/
-lemma Osc.reweight {V : ℝ} {d : ℕ} {b : ℕ → ℝ} {f : Row k → ℝ} (h : Osc V d b f) {κ : ℝ} (hκ : 0 < κ) :
-    Osc (V * max 1 κ⁻¹) d (fun j => κ * b j) f where
-  meas := h.meas
-  nonneg := mul_nonneg h.nonneg (zero_le_one.trans (le_max_left _ _))
-  weights j := mul_nonneg hκ.le (h.weights j)
-  growth u := (h.growth u).trans (mul_le_mul_of_nonneg_right
-    (le_mul_of_one_le_right h.nonneg (le_max_left _ _)) (by positivity))
-  osc j hj u v huv := by
-    have hM : 1 ≤ max 1 κ⁻¹ * κ := by
-      calc (1 : ℝ) = κ⁻¹ * κ := (inv_mul_cancel₀ hκ.ne').symm
-        _ ≤ max 1 κ⁻¹ * κ := mul_le_mul_of_nonneg_right (le_max_right _ _) hκ.le
-    have h1 : V * b j ≤ V * max 1 κ⁻¹ * (κ * b j) := by
-      have := mul_le_mul_of_nonneg_left hM (mul_nonneg h.nonneg (h.weights j))
-      linarith
-    exact (h.osc j hj u v huv).trans (mul_le_mul_of_nonneg_right h1 (by positivity))
 
 variable (U N) in
 /-- The fitted floor span of a profile: `bw` of P484 (10), through the floors `fl`. -/
@@ -58,7 +41,7 @@ lemma floorSpan_none {fl : C → ℝ} {n : PosProfile C} (hk : U.partners k = �
   simp [floorSpan, transferWith, hk]
 
 omit [Fintype C] [Nonempty C] in
-lemma feature_first (hk : t = k) : feature U k t = 0 := by
+lemma feature_first (hk : t = k) (θ : Row L) : feature U k t θ = 0 := by
   funext u
   simp [feature, hk]
 
@@ -75,20 +58,26 @@ variable (h : Admissible U K) (hk : k < K) (ht : Link U k t) {fl : ι → C → 
 include h hk ht
 
 omit [Fintype C] [Nonempty C] in
-/-- The feature's oscillations, rescaled to the floor span: the amplitude times the cube radius stays controlled. -/
+/-- The mean jet, rescaled to the floor span: the amplitude times the cube radius stays controlled. -/
 lemma fit_osc (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ ρ i) (hfl : ∀ i c, 0 < fl i c)
-    (hfl1 : ∀ i c, fl i c ≤ 1)
+    (hfl1 : ∀ i c, fl i c ≤ 1) {Fe : ι → Row k → Jet p} {V₀ : ι → ℝ} {d : ℕ} (hV₀ : Ctl ρ V₀)
+    (hF : ∀ i, POsc (V₀ i) d (fun _ => touched U t) (Fe i))
+    (hz : U.partners k = ∅ → ∀ i u a x, Fe i u a x = 0)
     (hmean : ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, |lc i| + |lr i| ≤
       B * ρ i ^ c * (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))) :
-    ∃ (d : ℕ) (V : ι → ℝ), 1 ≤ d ∧ (∀ i, Osc (V i) d (fitWeights U N fl i k) (feature U k t)) ∧
-      Ctl ρ fun i => V i * (|lc i| + |lr i|) := by
-  obtain ⟨V₀, d, hd, hf⟩ := ht.feature_osc h hk
+    ∃ V : ι → ℝ, (∀ i, POsc (V i) d (fun _ => fitWeights U N fl i k) fun u => mulJ (Fe i u) (affJ κ (lc i) (lr i))) ∧
+      Ctl ρ V := by
   rcases (U.partners k).eq_empty_or_nonempty with he | ⟨r, hr⟩
-  · have hz := feature_first (U := U) (k := k) (ht.eq_of_partners_empty he)
-    refine ⟨1, fun _ => 0, le_rfl, fun i => ?_, by simpa using Ctl.const ρ 0⟩
-    rw [hz]
-    refine ⟨measurable_const, le_rfl, fun j => ?_, fun u => by simp, fun _ _ _ _ _ => by simp⟩
-    rw [fitWeights, floorSpan_none he]
+  · refine ⟨fun _ => 0, fun i => ?_, Ctl.const ρ 0⟩
+    have hf : ∀ u, mulJ (Fe i u) (affJ κ (lc i) (lr i)) = constJ 0 := fun u => by
+      have : Fe i u = 0 := funext fun a => funext fun x => hz he i u a x
+      rw [this, mulJ_zero_left]
+      funext a x
+      simp [constJ]
+    have hw : (fun _ : Mask p => fitWeights U N fl i k) = fun _ _ => 0 := funext fun _ => funext fun j => by
+      rw [fitWeights, floorSpan_none he]
+    simp only [hf, hw]
+    exact POsc.zero rfl
   · have ho : U.Opp t k := by
       rcases ht with ⟨rfl, he'⟩ | ht
       · exact (notMem_empty _ (he' ▸ hr)).elim
@@ -99,9 +88,8 @@ lemma fit_osc (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ ρ i) (h
       add_pos_of_nonneg_of_pos (refocus_nonneg U _ _ _) (hfl _ _)
     have hκρ i : U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k) ≤ 2 * ρ i :=
       add_le_add ((refocusSum_le_size hk ho.1).trans (hρ i)) (hfl1 _ _) |>.trans (by linarith [h1 i])
-    have hV0 := hf.nonneg
-    have hbound i : |V₀ * max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
-        (|lc i| + |lr i|)| ≤ V₀ * (2 * B) * ρ i ^ (c + 1) := by
+    have hbound i : |max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
+        (|lc i| + |lr i|)| ≤ (2 * B) * ρ i ^ (c + 1) := by
       have hρ0 : 0 < ρ i := zero_lt_one.trans_le (h1 i)
       have hm : max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
           (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k)) ≤ 2 * ρ i := by
@@ -110,23 +98,33 @@ lemma fit_osc (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ ρ i) (h
       have hmx : 0 ≤ max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ :=
         zero_le_one.trans (le_max_left _ _)
       rw [abs_of_nonneg (by positivity)]
-      calc _ ≤ V₀ * max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
+      calc _ ≤ max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
             (B * ρ i ^ c * (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))) :=
-            mul_le_mul_of_nonneg_left (hb i) (by positivity)
-        _ = V₀ * B * ρ i ^ c * (max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
+            mul_le_mul_of_nonneg_left (hb i) hmx
+        _ = B * ρ i ^ c * (max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
             (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))) := by ring
-        _ ≤ V₀ * B * ρ i ^ c * (2 * ρ i) := mul_le_mul_of_nonneg_left hm (by positivity)
-        _ = V₀ * (2 * B) * ρ i ^ (c + 1) := by ring
-    refine ⟨d, fun i => V₀ * max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹, hd,
-      fun i => ?_, V₀ * (2 * B), c + 1, by positivity, hbound⟩
-    convert hf.reweight (hκ i) using 2
-    rw [fitWeights, floorSpan_single hp]
+        _ ≤ B * ρ i ^ c * (2 * ρ i) := mul_le_mul_of_nonneg_left hm (by positivity)
+        _ = (2 * B) * ρ i ^ (c + 1) := by ring
+    refine ⟨fun i => 2 ^ p * V₀ i * (max 1 (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k))⁻¹ *
+      (|lc i| + |lr i|)), fun i => ?_, ((Ctl.const ρ (2 ^ p)).mul h1 hV₀).mul h1 ⟨2 * B, c + 1, by positivity, hbound⟩⟩
+    have hP := (hF i).reweight (hκ i)
+    have hw : (fun j => (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k)) * touched U t j) =
+        fitWeights U N fl i k := by
+      funext j
+      rw [fitWeights, floorSpan_single hp]
+    rw [hw] at hP
+    have := hP.mulJ_right (JReg.affJ κ (lc i) (lr i)) (measurable_affJ κ (lc i) (lr i))
+      (fun a x hx => abs_affJ_le κ (lc i) (lr i) a hx)
+    convert this using 1
+    ring
 
 omit [Fintype C] [Nonempty C] in
 /-- One fitted step is a parametrised transition, live on a std cube bounded below or dead on a null cube. -/
 theorem pstep_affine (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ ρ i) (hfl : ∀ i c, 0 < fl i c)
-    (hfl1 : ∀ i c, fl i c ≤ 1)
-    (hMn : ∀ i, Mn k i = fun u a x => feature U k t u * affJ κ (lc i) (lr i) a x)
+    (hfl1 : ∀ i c, fl i c ≤ 1) {Fe : ι → Row k → Jet p} {V₀ : ι → ℝ} {d : ℕ} (hd : 1 ≤ d) (hV₀ : Ctl ρ V₀)
+    (hF : ∀ i, POsc (V₀ i) d (fun _ => touched U t) (Fe i))
+    (hFz : U.partners k = ∅ → ∀ i u a x, Fe i u a x = 0)
+    (hMn : ∀ i, Mn k i = fun u => mulJ (Fe i u) (affJ κ (lc i) (lr i)))
     (hSd : ∀ i, Sd k i = affJ κ' (qc i) (qr i))
     (hmean : ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, |lc i| + |lr i| ≤
       B * ρ i ^ c * (U.refocusSum (N i) k t + fl i (U.skeleton.outputClass k)))
@@ -135,14 +133,17 @@ theorem pstep_affine (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ �
       ∀ i, lc i = 0 ∧ lr i = 0 ∧ qc i = 0 ∧ qr i = 0)
     (hprev : ∀ j < k, PStep U ρ (fitWeights U N fl) (chainLaw Mn Sd) Mn Sd j) :
     PStep U ρ (fitWeights U N fl) (chainLaw Mn Sd) Mn Sd k := by
-  obtain ⟨d, V, hd, hosc, hV⟩ := fit_osc h hk ht h1 hρ hfl hfl1 hmean
-  have hmP i := (hosc i).affine κ (lc i) (lr i)
+  obtain ⟨V, hosc, hV⟩ := fit_osc h hk ht h1 hρ hfl hfl1 (κ := κ) (lc := lc) (lr := lr) hV₀ hF hFz hmean
+  have hosc' i : POsc (V i) d (fun _ => fitWeights U N fl i k) (Mn k i) := by
+    rw [hMn i]
+    exact hosc i
   have hz : U.partners k = ∅ → ∀ i u a x, Mn k i u a x = 0 := fun he i u a x => by
-    simp [hMn i, congrFun (feature_first (U := U) (k := k) (ht.eq_of_partners_empty he)) u]
+    have : Fe i u = 0 := funext fun a => funext fun x => hFz he i u a x
+    simp [hMn i, this, mulJ_zero_left]
   have hb : ∀ i x, inside x → Measurable (fun u => Mn k i u (base p) x) ∧
       (∃ A d, 0 ≤ A ∧ ∀ u, |Mn k i u (base p) x| ≤ A * (1 + ‖u‖) ^ d) ∧ 0 ≤ Sd k i (base p) x := by
     intro i x hx
-    have hP := (hMn i ▸ hmP i).at (base p) hx
+    have hP := (hosc' i).at (base p) hx
     have hS0 : 0 ≤ Sd k i (base p) x := by
       rcases hstd with ⟨l, S, _, _, hl⟩ | hd0
       · rw [hSd i]
@@ -160,20 +161,28 @@ theorem pstep_affine (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U K (N i) ≤ �
     exact polyMoments_chainLaw i (k+1) (fun j hj => (hbj j hj).1) (fun j hj => (hbj j hj).2.1)
       fun j hj => (hbj j hj).2.2
   rcases hstd with ⟨l, S, hS, hl, hlS⟩ | hd0
-  · exact ⟨d, fun i => V i * (|lc i| + |lr i|), l, S, hV, hS, hl, hz,
-      PTransition.affine (b := fun i => fitWeights U N fl i k) (f := fun _ => feature U k t) hd hosc hMn hSd
+  · exact ⟨d, V, l, S, hV, hS, hl, hz,
+      PTransition.affine hd hosc' hSd
         (fun i => (hlS i).1) (fun i => (hlS i).2.1) (fun i => (hlS i).2.2.1) (fun i => (hlS i).2.2.2) hpoly⟩
   · refine ⟨d, fun _ => 0, fun _ => 1, fun _ => 0, Ctl.const ρ 0, Ctl.const ρ 0, Ctl.const ρ 1⁻¹, hz, ?_⟩
+    have hm0 i : Mn k i = 0 := by
+      funext u a x
+      rw [hMn i, (hd0 i).1, (hd0 i).2.1]
+      have e : affJ κ 0 0 = (0 : Jet p) := by
+        funext a x
+        simp [affJ]
+      show mulJ (Fe i u) (affJ κ 0 0) a x = 0
+      rw [e, mulJ_zero_right]
+      rfl
     exact { mean := fun i => by
-              rw [hMn i, (hd0 i).1, (hd0 i).2.1]
-              have := (hosc i).affine κ 0 0
-              rwa [abs_zero, add_zero, mul_zero] at this
+              rw [hm0 i]
+              exact POsc.zero_family (hosc' i).weights (hosc' i).mono
             degree := hd
             low_pos := fun _ => one_pos
             scale_nonneg := fun _ => le_rfl
             branch := .inr ⟨fun i u a x => by
-              rw [hMn i]
-              simp [(hd0 i).1, (hd0 i).2.1, affJ], fun i a x => by
+              rw [hm0 i]
+              rfl, fun i a x => by
               rw [hSd i, (hd0 i).2.2.1, (hd0 i).2.2.2]
               simp [affJ]⟩
             next := fun _ _ _ => rfl
@@ -183,13 +192,15 @@ end Step
 
 section Steps
 
-variable {tt : ℕ → ℕ} {fl : ι → C → ℝ} {lc lr qc qr : ℕ → ι → ℝ} {κ κ' : ℕ → Fin p}
+variable {tt : ℕ → ℕ} {fl : ι → C → ℝ} {lc lr qc qr : ℕ → ι → ℝ} {κ κ' : ℕ → Fin p} {Fe : ∀ j : ℕ, ι → Row j → Jet p}
 
 omit [Fintype C] [Nonempty C] in
 /-- Every step of the fitted chain is a parametrised transition. -/
 theorem psteps_affine (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h1 : ∀ i, 1 ≤ ρ i)
     (hρ : ∀ i, size U K (N i) ≤ ρ i) (hfl : ∀ i c, 0 < fl i c) (hfl1 : ∀ i c, fl i c ≤ 1)
-    (hMn : ∀ j < K, ∀ i, Mn j i = fun u a x => feature U j (tt j) u * affJ (κ j) (lc j i) (lr j i) a x)
+    (hjet : ∀ j < K, ∃ (V₀ : ι → ℝ) (d : ℕ), 1 ≤ d ∧ Ctl ρ V₀ ∧ ∀ i, POsc (V₀ i) d (fun _ => touched U (tt j)) (Fe j i))
+    (hFz : ∀ j < K, U.partners j = ∅ → ∀ i u a x, Fe j i u a x = 0)
+    (hMn : ∀ j < K, ∀ i, Mn j i = fun u => mulJ (Fe j i u) (affJ (κ j) (lc j i) (lr j i)))
     (hSd : ∀ j < K, ∀ i, Sd j i = affJ (κ' j) (qc j i) (qr j i))
     (hmean : ∀ j < K, ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i, |lc j i| + |lr j i| ≤
       B * ρ i ^ c * (U.refocusSum (N i) j (tt j) + fl i (U.skeleton.outputClass j)))
@@ -206,7 +217,8 @@ theorem psteps_affine (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (h
     have hprev := ih hkK.le
     rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
     · exact hprev j hj
-    · exact pstep_affine h hkK (htt _ hkK) h1 hρ hfl hfl1 (hMn _ hkK) (hSd _ hkK) (hmean _ hkK) (hstd _ hkK) hprev
+    · obtain ⟨V₀, d, hd, hV₀, hF⟩ := hjet j hkK
+      exact pstep_affine h hkK (htt _ hkK) h1 hρ hfl hfl1 hd hV₀ hF (hFz j hkK) (hMn _ hkK) (hSd _ hkK) (hmean _ hkK) (hstd _ hkK) hprev
 
 end Steps
 

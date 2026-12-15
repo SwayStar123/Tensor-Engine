@@ -137,7 +137,7 @@ lemma slotFamily_bounds (S : FitData.Slot U p ρ a K) (k : ℕ) :
 
 /-- Chains of every step whose last chain at the end is the population ladder of any Borel tests of the prefix `K` under
 the polynomial envelope: the constants of the chains do not depend on the tests. -/
-theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
+theorem exists_chains_test (D : FitData U p) (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
@@ -148,7 +148,7 @@ theorem exists_chains_test (D : FitData U p) (h : Admissible U K) (htt : ∀ j <
         (∀ n, g n K = f n) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
         ∀ n, ∀ j ≤ K, (ch.pkg K (Nat.lt_succ_self K)).G (Fin.last 4) n j = fun u => constJ (g n j u) := by
   obtain ⟨b, hb⟩ := exists_slot (p := p) (a := D.cls) h htt h1 H (le_refl K) q hA
-  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) h htt h1 hρ H hκ hκ' hκκ'
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hJ h htt h1 hρ H hκ hκ' hκκ'
     fun k => if k = K then b else (FitData.Slot.zero U p D.ρ D.cls k).toSlotBounds
   refine ⟨B, c, σ, hB, fun {f} hf hr hg => ?_⟩
   obtain ⟨S, g, hSb, htop, hdown, hG⟩ := hb hf hr hg

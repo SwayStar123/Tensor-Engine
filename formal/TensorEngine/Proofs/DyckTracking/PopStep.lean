@@ -66,7 +66,7 @@ theorem stepErr_le (h : Admissible U K) (hk : k < K) (ht : Link U k t) {y : Samp
     (hB : 0 < B) (hsz : size U K y.i.val ≤ ρ) (hρ : 1 ≤ ρ) (hε0 : 0 ≤ ε) (hr : StepRecord B c ε ρ t y)
     (hdg : pivot U y.i.val k = 0 → scaleHat y = 0 ∧ slopeHat y t = 0) (hε : B * ρ ^ c * ε ≤ 1 / (2 * ρ))
     {g : Row (k+1) → ℝ} {A : ℝ} {q d : ℕ} (hA : 0 ≤ A) (hg : Test U (U.skeleton.outputClass k) A q g) {V : ℝ}
-    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖) ^ d) {D : ℝ}
+    (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, |feature U k t 0 u| ≤ V * (1 + ‖u‖) ^ d) {D : ℝ}
     (hD : emp y (U.skeleton.outputClass k) (energy U (U.skeleton.outputClass k) (d * (q + 1))) ≤ D) :
     |StepErr (U.skeleton.outputClass k) t y g| ≤
       lipRaw A (B * ρ ^ c + 1) V (B * ρ ^ c + 1) (B * ρ ^ c + ρ)⁻¹ q * D *

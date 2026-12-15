@@ -105,16 +105,16 @@ lemma measurable_rows (j : Fin (Width i.val)) : Measurable fun e : StageSeed i k
   (measurable_pi_apply j).comp (rows_meas h hk.le i)
 
 omit [Fintype C] [Nonempty C] in
-lemma measurable_feature : Measurable (feature U k t) := by
-  obtain ⟨V, d, _, ho⟩ := ht.feature_osc h hk
-  exact ho.meas
+lemma measurable_feature : Measurable (feature U k t 0) := by
+  obtain ⟨A, d, e, _, _, ho⟩ := ht.feature_osc h hk
+  exact (ho 0).meas
 
 lemma measurable_slopeHat : Measurable fun e : StageSeed i k => slopeHat (⟨i, e⟩ : Sample U K R k) t := by
   obtain ⟨A, p, _, hg⟩ := h.gate_osc₀ hk
   have hf := measurable_feature h hk ht
   unfold slopeHat empiricalD
   have h1 := emp_meas h hk.le i (U.skeleton.inputClass k) (f := tag t (gate₀ U k)) ((measurable_eg k t).mul hg.meas)
-  have h2 := emp_meas h hk.le i (U.skeleton.outputClass k) (f := fun u => feature U k t u ^ 2) (hf.pow_const 2)
+  have h2 := emp_meas h hk.le i (U.skeleton.outputClass k) (f := fun u => feature U k t 0 u ^ 2) (hf.pow_const 2)
   exact (h1.const_mul (U.edgeRatio k i.val)).div h2
 
 omit ht in
@@ -127,7 +127,7 @@ lemma measurable_projDiag (j : Fin (width i outC)) :
     Measurable fun e : StageSeed i k => proj (⟨i, e⟩ : Sample U K R k) t j j := by
   have hf := measurable_feature h hk ht
   have hg (a : Fin (Width i.val)) : Measurable fun e : StageSeed i k =>
-      feature U k t (rows (⟨i, e⟩ : Sample U K R k) a) := hf.comp (measurable_rows h hk i a)
+      feature U k t 0 (rows (⟨i, e⟩ : Sample U K R k) a) := hf.comp (measurable_rows h hk i a)
   unfold proj project trim
   simp only [Matrix.of_apply]
   have hj := hg (Fin.castLE (le_outerWidth _ _) j)

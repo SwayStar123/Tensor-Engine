@@ -21,6 +21,11 @@ abbrev pivot (n : PosProfile C) (k : ℕ) := U.skeleton.pivot (moving U n) k
 abbrev stein (n : PosProfile C) (k t : ℕ) := U.skeleton.stein (moving U n) k t
 abbrev gate (k : ℕ) (u : Row k) (θ : Row L) := U.skeleton.gate k u θ
 
+/-- A gate reads only the scalars executed by its own step. -/
+lemma gate_visible (k : ℕ) (u : Row k) {θ θ' : Row L} (h : ∀ ℓ, U.skeleton.time ℓ ≤ k → θ ℓ = θ' ℓ) :
+    gate U k u θ = gate U k u θ' :=
+  congrArg (fun t => U.skeleton.φ k (_, t)) (funext fun j => h j.val j.property)
+
 /-- The gate of a program without scalars. -/
 abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 
@@ -33,7 +38,7 @@ structure Reusable (K : ℕ) : Prop where
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
     gate U k u θ = gate U k v θ
-  gate_jet : ∀ k < K, PolyJet (gate U k)
+  gate_jet : ∀ k < K, PolyJetReads (U.reads k) (gate U k)
   moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
   map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
 
@@ -51,6 +56,11 @@ lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thet
   · have e : thetaStar U n t j = 0 := windowPopulation_future_zero (moving U n) j (lt_of_not_ge hj)
     rw [e, norm_zero]
     exact norm_nonneg _
+
+/-- A gate at a later population scalar vector is the gate at its own step's scalars. -/
+lemma gate_thetaStar (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) (u : Row t) :
+    gate U t u (thetaStar U n k) = gate U t u (thetaStar U n t) :=
+  gate_visible U t u fun j hj => windowPopulation_slot_preserved (moving U n) htk j hj
 
 def meanAt (n : PosProfile C) (k : ℕ) :=
   meanStar U.skeleton.mat U.skeleton.tr 1 (U.skeleton.freeze (moving U n)) (U.edgeRatio · n) (lawAt U n k)
@@ -91,6 +101,11 @@ lemma gate_ae_zero_of (hs : simplePrefix U K) (hb : U.skeleton.jointBorel K) {n 
   filter_upwards [resStar_ae_zero hi hz] with u hu
   exact (hs.residual n hk u).symm.trans hu
 
+omit [Fintype C] [Nonempty C] in
+lemma Admissible.pivot_nonneg (h : Admissible U K) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
+  rw [h.simple.pivot_eq n hk]
+  exact integral_nonneg fun _ => sq_nonneg _
+
 /-- Without scalars, moment-free regularity and reads give reusability. -/
 lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K)
     (hreads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
@@ -105,7 +120,10 @@ lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skelet
       { at_base := fun _ => rfl
         meas := fun _ => (moment_free_borel hr.1).1.1 k hk
         reg := fun _ => trivial
-        growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
+        growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u },
+      fun u v huv => funext fun _ => funext fun θ => by
+        rw [Subsingleton.elim θ 0]
+        exact hreads k hk u v huv⟩
   moment_jet ℓ := Fin.elim0 ℓ
   map_lip ℓ := Fin.elim0 ℓ
 
@@ -122,7 +140,7 @@ omit [Fintype C] [Nonempty C] in
 /-- The envelope of a gate at a fixed scalar vector is polynomial in that vector. -/
 lemma Reusable.gate_bound (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |gate U k u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
-  exact (h.gate_jet k hk).bound
+  exact (h.gate_jet k hk).polyJet.bound
 
 omit [Fintype C] [Nonempty C] in
 /-- With `touched` weights, a gate has a coordinate oscillation at every scalar vector. -/

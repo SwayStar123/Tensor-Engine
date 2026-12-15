@@ -15,7 +15,7 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R 
 
 /-- The error of replacing the fitted kernel of a step by its population kernel under the empirical average. -/
 def StepErr (a : C) (t : ℕ) (x : Sample U K R k) (g : Row (k+1) → ℝ) : ℝ :=
-  emp x a (smoothed U t (slopeHat x t) (scaleHat x) g) - emp x a (Qn U x.i.val k g)
+  emp x a (smoothed U t (thetaHat x) (slopeHat x t) (scaleHat x) g) - emp x a (Qn U x.i.val k g)
 
 /-- A step of another class has no kernel error. -/
 lemma StepErr_inactive {x : Sample U K R k} {g : Row (k+1) → ℝ} (hr : Reads U a g)

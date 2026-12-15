@@ -16,8 +16,10 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0}
 
-/-- Fit data with the size as the controlling quantity and pairwise distinct slope and scale parameters. -/
-def sizeFit (U : Usage C M 0) (K : ℕ) (a : C) (tt : ℕ → ℕ) : FitData U (2 * K + 2) where
+/-- Fit data with the size as the controlling quantity and pairwise distinct slope, scale and scalar coordinates in a cube
+of `2K+2+L` parameters, with unit scalar radius. -/
+def fbFit {L : ℕ} (U : Usage C M L) (K : ℕ) (a : C) (tt : ℕ → ℕ) (Γ : ∀ j, Row j → Mask L → Row L → ℝ) :
+    FitData U (2 * K + 2 + L) where
   cls := a
   tt := tt
   B := fun _ => 1
@@ -25,6 +27,9 @@ def sizeFit (U : Usage C M 0) (K : ℕ) (a : C) (tt : ℕ → ℕ) : FitData U (
   ρ := size U K
   κ := fun j => ⟨min j K, by omega⟩
   κ' := fun j => ⟨K + 1 + min j K, by omega⟩
+  κθ := fun ℓ => ⟨2 * K + 2 + ℓ, by omega⟩
+  rθ := fun _ => 1
+  Γ := Γ
 
 /-- The error bound of the good event is below the tolerance once the profile is large. -/
 lemma rate_numeric {ν ρ Cp P κ : ℝ} {cp : ℕ} (hν : 1 ≤ ν) (hρ : 1 ≤ ρ) (hCp : 0 ≤ Cp)
@@ -71,16 +76,52 @@ lemma rate_numeric {ν ρ Cp P κ : ℝ} {cp : ℕ} (hν : 1 ≤ ν) (hρ : 1 �
       ring
 
 omit [Fintype C] [Nonempty C] in
-/-- The pairwise distinctness of the cube coordinates of `sizeFit`. -/
-lemma sizeFit_distinct (a : C) (tt : ℕ → ℕ) :
-    (∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ j = (sizeFit U K a tt).κ j' → j = j') ∧
-    (∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ' j = (sizeFit U K a tt).κ' j' → j = j') ∧
-    ∀ j < K, ∀ j' < K, (sizeFit U K a tt).κ j ≠ (sizeFit U K a tt).κ' j' := by
-  refine ⟨?_, ?_, ?_⟩ <;> intro j hj j' hj' he
-  all_goals
+/-- The pairwise distinctness of the cube coordinates of `fbFit`. -/
+lemma fbFit_distinct {L : ℕ} {U : Usage C M L} (a : C) (tt : ℕ → ℕ) (Γ : ∀ j, Row j → Mask L → Row L → ℝ) :
+    (∀ j < K, ∀ j' < K, (fbFit U K a tt Γ).κ j = (fbFit U K a tt Γ).κ j' → j = j') ∧
+    (∀ j < K, ∀ j' < K, (fbFit U K a tt Γ).κ' j = (fbFit U K a tt Γ).κ' j' → j = j') ∧
+    (∀ j < K, ∀ j' < K, (fbFit U K a tt Γ).κ j ≠ (fbFit U K a tt Γ).κ' j') ∧
+    (∀ ℓ, ∀ j < K, (fbFit U K a tt Γ).κθ ℓ ≠ (fbFit U K a tt Γ).κ j) ∧
+    (∀ ℓ, ∀ j < K, (fbFit U K a tt Γ).κθ ℓ ≠ (fbFit U K a tt Γ).κ' j) ∧ StrictMono (fbFit U K a tt Γ).κθ := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro j hj j' hj' he
     have := congrArg Fin.val he
-    simp only [sizeFit] at this
+    simp only [fbFit] at this
     omega
+  · intro j hj j' hj' he
+    have := congrArg Fin.val he
+    simp only [fbFit] at this
+    omega
+  · intro j hj j' hj' he
+    have := congrArg Fin.val he
+    simp only [fbFit] at this
+    omega
+  · intro ℓ j hj he
+    have := congrArg Fin.val he
+    simp only [fbFit] at this
+    omega
+  · intro ℓ j hj he
+    have := congrArg Fin.val he
+    simp only [fbFit] at this
+    omega
+  · intro ℓ ℓ' hℓ
+    simp only [fbFit, Fin.mk_lt_mk]
+    omega
+
+/-- Every step of an admissible program has a θ-jet of its link feature: some scalar jets make `fbFit` jet-regular. -/
+lemma fbFit_jets {L : ℕ} {U : Usage C M L} (h : Admissible U K) (a : C) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
+    ∃ Γ, (fbFit U K a tt Γ).Jets K := by
+  have H : ∀ j, ∃ Γ : Row j → Mask L → Row L → ℝ, j < K → (∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧
+      ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r (fun u θ => feature U j (tt j) θ u) Γ) ∧
+      (∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (tt j) → u i = v i) → Γ u = Γ v) ∧
+      (tt j = j → ∀ u a θ, Γ u a θ = 0) := fun j => by
+    by_cases hj : j < K
+    · obtain ⟨Γ, A, d, e, hA, hd, hT, hS, hz⟩ := (htt j hj).tjet h hj
+      exact ⟨Γ, fun _ => ⟨⟨A, d, e, hA, hd, hT⟩, hS, hz⟩⟩
+    · exact ⟨fun _ _ _ => 0, fun hj' => absurd hj' hj⟩
+  choose Γ hΓ using H
+  exact ⟨Γ, (fbFit_distinct (U := U) (K := K) a tt Γ).2.2.2.2.2, fun _ => ⟨one_pos, le_rfl⟩,
+    fun j hj => (hΓ j hj).1, fun j hj => (hΓ j hj).2.1, fun j hj => (hΓ j hj).2.2⟩
 
 /-- A probability at most `K' / ν^s` once `ν₀ ≤ ν` is at most `(|K'| + ν₀^s) / ν^s` for every `ν > 0`. -/
 lemma rate_of_large {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ] {S : Set α} {ν ν₀ K' : ℝ}
@@ -106,13 +147,14 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
         |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)|} ≤
         ENNReal.ofReal (K' / (minDim n.val : ℝ) ^ s) := by
   choose! tt htt using fun j : ℕ => Link.exists U j
-  have h1 : ∀ n, 1 ≤ (sizeFit U K a tt).ρ n := fun n => one_le_size
-  have hρ : ∀ n, size U K n ≤ (sizeFit U K a tt).ρ n := fun _ => le_rfl
-  have H : Population U id (sizeFit U K a tt).ρ K := dyck_population (N := id) h (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
-  obtain ⟨hκ, hκ', hκκ'⟩ := sizeFit_distinct (U := U) (K := K) a tt
+  obtain ⟨Γ, hJ⟩ := fbFit_jets h a (fun j hj => htt j)
+  have h1 : ∀ n, 1 ≤ (fbFit U K a tt Γ).ρ n := fun n => one_le_size
+  have hρ : ∀ n, size U K n ≤ (fbFit U K a tt Γ).ρ n := fun _ => le_rfl
+  have H : Population U id (fbFit U K a tt Γ).ρ K := dyck_population (N := id) h (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
+  obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) a tt Γ
   obtain ⟨B, c, σ, hB, hch⟩ :=
-    exists_chains_test (R := ⊤) (sizeFit U K a tt) h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
-  have h1' : ∀ n, 1 ≤ ((sizeFit U K a tt).withB B c).ρ n := h1
+    exists_chains_test (R := ⊤) (fbFit U K a tt Γ) hJ h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
+  have h1' : ∀ n, 1 ≤ ((fbFit U K a tt Γ).withB B c).ρ n := h1
   obtain ⟨c₀, C₀, V, d, hc₀, hC₀, hV, hd, hv, Hs⟩ := chk_rate h (fun j _ => htt j) h1' hB hρ σ
   obtain ⟨Cp, cp, hCp, hPb⟩ := Ctl.sum h1' (range K) fun j _ => ctl_stepW (V := V) h1' (σ (Fin.last K)) j
   refine ⟨cp, c₀, C₀, by linarith, fun s => ?_⟩

@@ -1,5 +1,6 @@
 /- P483 §14, P484 §13: the good event of a sample and its probability. A record with leverage at most one half at
    every prefix step lies on the stopped event of the integrated energy moments. -/
+import TensorEngine.Proofs.DyckTracking.Avoid
 import TensorEngine.Proofs.DyckTracking.FitPackage
 import TensorEngine.Proofs.DyckTracking.Leverage
 import TensorEngine.Proofs.DyckTracking.Moment
@@ -45,14 +46,14 @@ lemma StepRecord.proj_le (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link 
     exact hR
   have htk := hopp.1
   rcases (h.pivot_nonneg (htk.trans hk) y.i.val).lt_or_eq with hP | hP
-  · have hl : 1 / ρ ≤ pop y.i fun u => feature U k t u ^ 2 := by
-      rw [opp_gram hopp h hk y.i, div_le_iff₀ hρ0, mul_comm]
+  · have hl : 1 / ρ ≤ pop y.i fun u => feature U k t 0 u ^ 2 := by
+      rw [← thetaStar_zero y.i.val k, opp_gram hopp h hk y.i, div_le_iff₀ hρ0, mul_comm]
       exact (one_le_size_mul_pivot (htk.trans hk) hP).trans (mul_le_mul_of_nonneg_right hsz hP.le)
     have hD : 1 / (2 * ρ) ≤ empiricalD y t := by
-      have := (abs_le.mp hr.gram).1
+      have := (abs_le.mp (thetaStar_zero y.i.val k ▸ hr.gram)).1
       have e : 1 / (2 * ρ) = 1 / ρ - 1 / (2 * ρ) := by field_simp; ring
       linarith
-    refine (proj_diag_le (by positivity) hD hr.fourth j).trans_eq ?_
+    refine (proj_diag_le (by positivity) hD (thetaHat_zero y ▸ hr.fourth) j).trans_eq ?_
     have : 0 < √(width y.i (U.skeleton.outputClass k)) := sqrt_pos.mpr hw
     field_simp
   · rw [proj_zero_of_zero (hdead hopp hP.symm) j]
@@ -72,14 +73,14 @@ abbrev Chains.bounds {E : FitData U p} (ch : Chains E K R) : Fin (K + 1) → Fit
 
 /-- Constants of the first `K` steps and the constants of their chains, which depend on the fifth chain only through its
 constants: for every fifth chain of the given constants, chains with the given fifth chain at every step. -/
-lemma exists_chains (D : FitData U p) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
+lemma exists_chains (D : FitData U p) (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ n, 1 ≤ D.ρ n)
     (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : ℕ → FitData.SlotBounds) :
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ), (∀ j, 0 < B j) ∧ ∃ σ : Fin (K + 1) → FitData.PkgBounds,
       ∀ S : ∀ k, FitData.Slot U p D.ρ D.cls k, (∀ k, (S k).toSlotBounds = b k) →
         ∃ ch : Chains (D.withB B c) K R, ch.bounds = σ ∧ ∀ k hk, (ch.pkg k hk).G (Fin.last 4) = (S k).G := by
-  obtain ⟨B, c, Q, hB, hS⟩ := D.exists_consts (R := R) h htt h1 hρ H hκ hκ' hκκ' b K le_rfl
+  obtain ⟨B, c, Q, hB, hS⟩ := D.exists_consts (R := R) hJ h htt h1 hρ H hκ hκ' hκκ' b K le_rfl
   refine ⟨B, c, hB, fun m => if m.1 < K then Q m else FitData.PkgBounds.ofSlot (b m), fun S hb => ?_⟩
   refine ⟨⟨fun k _ => if hk : k < K then (hS k hk (S k) (hb k)).choose else FitData.ChainPkg.ofSlot (S k),
     fun k hk => ?_⟩, funext fun m => ?_, fun k hk => ?_⟩
@@ -348,7 +349,7 @@ lemma measurableSet_energyOk (h : Admissible U K) (Ens : ℕ → Finset (ℕ × 
 /-- The good seeds on which an energy check fails are bounded by the stopped moments over the thresholds. -/
 theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (Ens : ℕ → Finset (ℕ × ℝ))
     (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ}
-    (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) u| ≤ V j * (1 + ‖u‖)^(d j))
+    (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j))
     (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
     seedLaw i k (ChkSet i ch thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)}) ≤
       ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef i.val) V (E.coef i.val) d k pr.1 / pr.2) := by
@@ -377,23 +378,25 @@ theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j <
     (hk : k < K) (hopp : U.Opp (tt k) k) (hz : pivot U i.val (tt k) = 0) (hpoly : PolyMoments (laws U K R k i)) :
     seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (tt k) = 0} ≤
       2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
-  obtain ⟨V, d, -, ho⟩ := (htt k hk).feature_osc h hk
+  obtain ⟨A, d, e, -, -, ho'⟩ := (htt k hk).feature_osc h hk
+  have ho := ho' 0
   have hm := ho.meas
-  have hae : feature U k (tt k) =ᵐ[laws U K R k i] 0 := by
+  have hae : feature U k (tt k) 0 =ᵐ[laws U K R k i] 0 := by
     have H' := (opp_gram hopp h hk i).trans hz
-    simp only [pop, sq] at H'
+    simp only [pop, sq, thetaStar_zero] at H'
     have h' := (integral_eq_zero_iff_of_nonneg (fun _ => mul_self_nonneg _)
-      (hpoly.integrable (hm.mul hm).aestronglyMeasurable (PolyBounded.mul ⟨V, d, ho.growth⟩ ⟨V, d, ho.growth⟩))).mp H'
+      (hpoly.integrable (hm.mul hm).aestronglyMeasurable (PolyBounded.mul ⟨_, d, ho.growth⟩ ⟨_, d, ho.growth⟩))).mp H'
     exact h'.mono fun u hu => mul_self_eq_zero.mp hu
   refine le_trans (measure_mono fun e he => ?_)
-    (avoid_prob h htt i k hk.le (U.skeleton.outputClass k) (feature U k (tt k)) hm (htt k hk).read hae)
+    (avoid_prob h htt i k hk.le (U.skeleton.outputClass k) (feature U k (tt k) 0) hm ((htt k hk).read 0) hae)
   by_contra hc
   refine he ?_
   unfold empiricalD emp
+  simp only [thetaHat_zero]
   rw [winAvg_congr _ (h := fun _ => 0) fun j hj => ?_]
   · simp [winAvg]
   · have := by_contra fun hx => hc ⟨j, hj, hx⟩
-    simp [this]
+    simpa using this
 
 /-- The dead-step checks of a prefix fail with probability at most twice the earlier bad steps. -/
 theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i : Region U K R) (hk : k < K)
