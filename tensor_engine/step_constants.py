@@ -93,7 +93,6 @@ def sign_mean() -> float:
 
 
 GAUSSIAN_ROWS = "gaussian"
-MASK_TOLERANCE = 0.02   # a zero-row mask within this relative L2 of the unmasked Gaussian reads as Gaussian
 SCALED_ROWS = "scaled gaussian"
 
 
@@ -281,18 +280,15 @@ class Stat:
 
     @property
     def gaussian_entry(self) -> bool:
-        """A forward law needs a positive source, not just the absence of contrary moments."""
+        """Whether the entries are a Gaussian source read exactly; otherwise a Gamma match of their norm is stated."""
         return (self.gaussian_source or self.row == GAUSSIAN_ROWS) and self.gaussian_read
 
     @property
     def gaussian_read(self) -> bool:
         """The centred Gaussian reading (abs_mean absent) with no contrary row, atom, mean or moment facts."""
-        # Coupling a zero-row mask of mass p to the unmasked Gaussian at equal RMS costs
-        # sqrt(2 - 2 sqrt(1-p)) in relative L2. Compare in p to avoid cancellation.
-        tol = MASK_TOLERANCE
         row = self.row_atom
         return (self.abs_mean is None and self.atom is None and self.uniform_positions
-                and (row is None or (row.zero and row.mass <= tol ** 2 * (1 - tol ** 2 / 4)))
+                and (row is None or (row.zero and row.mass == 0))
                 and self.row in (None, GAUSSIAN_ROWS) and not self.gated and not (self.along and self.along.mean)
                 and math.isclose(self.kurt, 3.0, rel_tol=math.ulp(1.0)))
 

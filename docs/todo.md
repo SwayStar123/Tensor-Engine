@@ -198,7 +198,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     core op (`Mehler.sound`); the Mehler status is in (h) below.
     Pending ports for lead 48fac549's evaluator: `mapped_moments` (moments of f(c + s·g(rZ))) and `activation_norm`
     (E‖k i.i.d. f(rZ) entries‖), dropped from train 2; their callers (act non-Gaussian entry moments, step_constants
-    entry-law norms) take master's route until then.
+    entry-law norms) take master's route until then: `Act.first_step` refuses nonuniform position variances (per-part entry moments),
+    and non-Gaussian act marginals are read Gaussian at the input's RMS under the stated `first-step non-Gaussian activation input`.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates

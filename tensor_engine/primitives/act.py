@@ -31,6 +31,10 @@ from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, PO
                    sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
+NON_GAUSSIAN_ACT = Stated(
+    "first-step non-Gaussian activation input",
+    "An activation's first-step marginals over a non-Gaussian input are read at a centred Gaussian of the input's RMS "
+    "(todo O35: the entry-law port).")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 NONPOSITIVE_INPUT = rulelang.Flag("nonpositive_input")     # `nonpositive_read`
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -542,6 +546,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
         fn, r = executed(op), xs[0].rms
         if ACTIVATIONS[fn].preserves_values:
             return xs[0].pass_entries()
+        if not xs[0].gaussian_entry:
+            sc.state(NON_GAUSSIAN_ACT)
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
         if not xs[0].uniform_positions:
             raise FirstStepRefused(f"{fn}: nonuniform position variances need per-position entry moments, pending the "

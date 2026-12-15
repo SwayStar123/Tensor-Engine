@@ -7,6 +7,7 @@ import math
 from fractions import Fraction
 from types import SimpleNamespace
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -18,11 +19,11 @@ from tensor_engine.errors import DerivationError, EngineBug, FirstStepRefused, F
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused, _load_refuted
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
+from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused, _load_refuted
 from tensor_engine.step_constants import Stat
 from tensor_engine.use_kernels import Uses
-from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
 from tests.frontend_cases_split import Unpatchify, image_example
@@ -35,14 +36,12 @@ from tests.test_fused_slices import Attention, derived
 
 
 def _act_first_step(variance):
-    """A relu's first step over two positions of the given variances, read by its backward uses."""
-    import numpy as np
-
+    """A relu's first step over two positions whose variances are ``variance`` (refused where they differ)."""
     graph = Graph()
     x = graph.input("a", graph.dim("w", width=1), encoding="dense")
     within = np.diag(np.asarray(variance, dtype=float))
     uses = Uses(within, np.zeros((2, 2)))
-    sc = SimpleNamespace(uses_of=lambda stat: uses)
+    sc = SimpleNamespace(uses_of=lambda stat: uses, state=lambda stated: None)
     return PRIMITIVES["act"].first_step(graph.act(x, "relu").producer, [Stat(1.0, uses=uses, positions=2)], None, sc)
 
 

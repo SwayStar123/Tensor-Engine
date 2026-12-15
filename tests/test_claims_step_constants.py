@@ -214,12 +214,13 @@ def test_the_gamma_matched_root_mean():
     assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
 
 
-def test_gaussian_read_compares_zero_row_perturbation_not_atom_presence():
-    def signal(n):
-        return sc.Stat(1., gaussian_source=True, row_atom=sc.PointMass(0.5 ** n, zero=True))
-    assert signal(64).gaussian_entry
-    assert not signal(4).gaussian_entry
-    assert not replace(signal(64), atom=sc.PointMass(0.5, zero=True)).gaussian_entry
+def test_gaussian_read_needs_no_zero_row_mass_and_no_atom():
+    def signal(mass):
+        return sc.Stat(1., gaussian_source=True, row_atom=sc.PointMass(mass, zero=True))
+    assert signal(0.).gaussian_entry
+    assert not signal(0.5 ** 64).gaussian_entry
+    assert not signal(0.5 ** 4).gaussian_entry
+    assert not replace(signal(0.), atom=sc.PointMass(0.5, zero=True)).gaussian_entry
 
 
 def test_energy_assumptions_follow_the_transform_and_count():
@@ -266,7 +267,6 @@ def test_masked_scaled_normalised_entries_keep_abs_and_kurt():
         assert scaled.abs == pytest.approx(6 * out.abs)
         assert normalised.abs == pytest.approx(12 * out.abs / math.sqrt(40 + 18 / (1 - p)))
         assert normalised.kurt == pytest.approx(6 / (1 - p))
-
 
 
 # ----- softmax_backward_second_moment against autograd -------------------------------------------------------------------
@@ -936,3 +936,26 @@ def test_entry_post_moment_rescales_with_the_same_occupancy():
     gain = law.rows * np.sqrt(2 * hits / math.pi).sum() * math.sqrt(law.cols / np.count_nonzero(hits))
     assert step.gain == pytest.approx(gain)
     assert step.fro == pytest.approx(math.sqrt(law.numel))
+
+
+def test_an_activation_over_a_non_gaussian_input_states_its_gaussian_reading():
+    from types import SimpleNamespace
+
+    from tensor_engine import Graph
+    from tensor_engine.primitives.act import NON_GAUSSIAN_ACT
+
+    graph = Graph()
+    a = graph.input("a", graph.dim("w", width=1), encoding="dense")
+    ctx = SimpleNamespace(numel=lambda dims: 1, init_scale=lambda op: 1., multiplier=lambda op: 1., base_std={},
+                          unit=True)
+    relu = graph.act(a, "relu")
+    again = graph.act(relu, "relu")
+
+    def stated(op, x):
+        context = sc.StepContext(ctx, 1, 1, frozenset())
+        out = sc._rule(op.producer, [x], 1., context, ctx, None, 0)[1]
+        return out, NON_GAUSSIAN_ACT in context.stated
+
+    out, flagged = stated(relu, sc.Stat(1., row=sc.GAUSSIAN_ROWS))
+    assert not flagged
+    assert stated(again, out)[1]
