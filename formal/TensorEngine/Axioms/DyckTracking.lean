@@ -11,6 +11,7 @@ namespace TensorEngine
 #print axioms dyck_projected_cube_identity_holds
 #print axioms dyck_projected_floor_identity_holds
 #print axioms dyck_population_identity_holds
+#print axioms dyck_dual_hat_identity_holds
 #print axioms dyck_source_obstruction_identity_holds
 #print axioms dyck_rate_uniform_identity_holds
 #print axioms dyck_rate_subpoly_identity_holds

@@ -18,6 +18,9 @@ theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
 theorem dyck_population_identity_holds : dyck_population_identity :=
   fun h _ _ _ _ hk hρ => ⟨DyckTracking.dyck_population h hk hρ, fun _ ht => DyckTracking.dyck_backward h hk ht hρ⟩
 
+theorem dyck_dual_hat_identity_holds : dyck_dual_hat_identity :=
+  fun h _ _ _ _ hk H hρ => ⟨fun i => DyckTracking.lawAt_eq_hat h hk (H.positive i), DyckTracking.dual_hat h hk H hρ⟩
+
 theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identity :=
   DyckTracking.source_obstruction
 
