@@ -2,7 +2,7 @@
 transitions and gives uniform floors for positive tests. -/
 import TensorEngine.Proofs.DyckTracking.ActLeb
 
-open MeasureTheory ProbabilityTheory Real Filter
+open MeasureTheory ProbabilityTheory Real
 open scoped ENNReal
 
 noncomputable section
@@ -22,13 +22,12 @@ structure Minor {ι : Type} (μ : ι → Measure (Row k)) (A : Finset (Fin k)) (
   pos : ∀ u, 0 < h u
   le : ∀ i, (actLeb A).withDensity h ≤ μ i
 
-/-- A positive test that is positive at one measure of a family below which sits a positive density minorant, with
-every measure absolutely continuous against the active Lebesgue measure, is uniformly positive. -/
+/-- A positive test that is positive at one measure of a family, absolutely continuous against the active Lebesgue
+measure, below which sits a positive density minorant, is uniformly positive. -/
 lemma floor_of_minor {ι : Type} {μ : ι → Measure (Row k)} {A : Finset (Fin k)} {h : Row k → ℝ≥0∞}
-    (hM : Minor μ A h) (hac : ∀ i, μ i ≪ actLeb A) (hp : ∀ i, PolyMoments (μ i)) {f : Row k → ℝ}
-    (hf : Measurable f) (hg : PolyBounded f) (hn : 0 ≤ f) (hex : ∃ i, 0 < ∫ u, f u ∂μ i) :
+    (hM : Minor μ A h) (hp : ∀ i, PolyMoments (μ i)) {f : Row k → ℝ} (hf : Measurable f) (hg : PolyBounded f)
+    (hn : 0 ≤ f) {i₀ : ι} (hi₀ : 0 < ∫ u, f u ∂μ i₀) (hac : μ i₀ ≪ actLeb A) :
     ∃ δ : ℝ, 0 < δ ∧ ∀ i, δ ≤ ∫ u, f u ∂μ i := by
-  obtain ⟨i₀, hi₀⟩ := hex
   have hfi (i) : Integrable f (μ i) := (hp i).integrable hf.aestronglyMeasurable hg
   have hfν : Integrable f ((actLeb A).withDensity h) := (hfi i₀).mono_measure (hM.le i₀)
   refine ⟨_, (integral_nonneg hn).lt_of_ne fun he => hi₀.ne' ?_, fun i =>
@@ -36,7 +35,7 @@ lemma floor_of_minor {ι : Type} {μ : ι → Measure (Row k)} {A : Finset (Fin 
   have hz := (integral_eq_zero_iff_of_nonneg hn hfν).mp he.symm
   have hl : actLeb A ≪ (actLeb A).withDensity h :=
     withDensity_absolutelyContinuous' hM.meas.aemeasurable (ae_of_all _ fun u => (hM.pos u).ne')
-  exact integral_eq_zero_of_ae ((hac i₀).ae_le (hl.ae_le hz))
+  exact integral_eq_zero_of_ae (hac.ae_le (hl.ae_le hz))
 
 private def gaussMinor (V : ℝ) (d : ℕ) (l S : ℝ) (u : Row k) (y : ℝ) : ℝ :=
   (√(2 * π) * S)⁻¹ * exp (-(|y| + V * (1 + ‖u‖)^d)^2 / (2 * l^2))
@@ -88,14 +87,14 @@ lemma PTransition.minor {A : Finset (Fin k)} {A' : Finset (Fin (k+1))} {h : Row 
         _ = (((actLeb A).withDensity h).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
           (map_extend_live (H.osc_at hx i).meas (ha i) hμ.meas hA hl').symm
         _ ≤ ((μ i x).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
-          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (H.measurable_extend hx i)
+          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (measurable_extend (H.osc_at hx i).meas _)
         _ = ν i x := (H.next i x hx).symm
   · have hl' : Fin.last k ∉ A' := fun hm => by simpa [ha i₀] using (hlast i₀).mp hm
     refine ⟨fun w => h (Fin.init w), ⟨hh, fun w => hμ.pos _, fun i => ?_⟩⟩
     calc _ = (((actLeb A).withDensity h).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
           (map_extend_dead (H.osc_at hx i).meas (fun u => congrFun (H.mean_dead hx ha i) u) (ha i) hμ.meas hA hl').symm
       _ ≤ ((μ i x).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
-          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (H.measurable_extend hx i)
+          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (measurable_extend (H.osc_at hx i).meas _)
       _ = ν i x := (H.next i x hx).symm
 
 end At

@@ -79,8 +79,8 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
   | succ k ih =>
     obtain ⟨⟨r,hr⟩,w,hw⟩ := ih (Nat.le_of_succ_le hk)
     have H := region_population (R := R) h hk
-    have hd : Dichotomy U (DyckRegion U K R) (k+1) := by
-      simpa using (H.dichotomy : Dichotomy U (Set.range fun i : Region U K R => i.val) (k+1))
+    have hd : LiveAgree U (DyckRegion U K R) (k+1) := by
+      simpa using (H.dichotomy : LiveAgree U (Set.range fun i : Region U K R => i.val) (k+1))
     have hpoly (i : Region U K R) : PolyMoments (laws U K R k i) :=
       polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)
     obtain ⟨δ,hδ,hfl⟩ : ∃ δ : ℝ, 0 < δ ∧ ∀ i : Region U K R, 0 < pivot U i.val k → δ ≤ pivot U i.val k := by
@@ -90,10 +90,10 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
         simp only [Subsingleton.elim (thetaStar U i.val k) 0]
       by_cases hex : ∃ i : Region U K R, 0 < pivot U i.val k
       · obtain ⟨i,hi⟩ := hex
-        have hac (j : Region U K R) : laws U K R k j ≪ actLeb (act U (DyckRegion U K R) k) :=
-          (lawAt_equiv_actLeb h (Nat.le_of_succ_le hk) (fun j' => hd ⟨j', Nat.lt_succ_of_lt j'.2⟩) j.2).1
-        obtain ⟨δ,hδ,hl⟩ := floor_of_minor hw hac hpoly (hs 0).1 ⟨_,_,(hs 0).2⟩ (fun _ => sq_nonneg _)
-          ⟨i, by rw [← he]; exact hi⟩
+        have hac : laws U K R k i ≪ actLeb (act U (DyckRegion U K R) k) :=
+          (lawAt_equiv_actLeb h (Nat.le_of_succ_le hk) (fun j' => hd ⟨j', Nat.lt_succ_of_lt j'.2⟩) i.2).1
+        obtain ⟨δ,hδ,hl⟩ := floor_of_minor hw hpoly (hs 0).1 ⟨_,_,(hs 0).2⟩ (fun _ => sq_nonneg _)
+          (by rw [← he]; exact hi) hac
         exact ⟨δ,hδ,fun j _ => by rw [he]; exact hl j⟩
       · exact ⟨1,one_pos,fun i hp => absurd ⟨i,hp⟩ hex⟩
     have hr0 : 0 < max r 1 := lt_of_lt_of_le one_pos (le_max_right _ _)
@@ -113,8 +113,6 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     refine ⟨⟨_, hbd⟩, ?_⟩
     obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ :=
       step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
-    have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
-      fun i => population_probability h.borel (Nat.le_of_succ_le hk)
     refine Hu.minor inside_zero hV hl0 hl hS hw (fun j => by simp [act]) fun i => ?_
     simp only [act, mem_filter, mem_univ, true_and, Fin.val_last, scaleAtP, popStd, Real.sqrt_pos]
     exact ⟨fun ⟨m, hm, hp⟩ => hd (Fin.last k) m hm hp i i.2, fun hp => ⟨i, i.2, hp⟩⟩

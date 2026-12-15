@@ -71,15 +71,14 @@ instance (A : Finset (Fin k)) : SigmaFinite (actLeb A) := by
   rw [actLeb_eq_pi]
   infer_instance
 
-lemma measurable_append : Measurable fun p : Row k × ℝ => append p.1 p.2 := measurable_snoc k
-
 /-- Appending a coordinate: the measure on the longer rows is the product of the prefix measure and the last
 coordinate's. -/
 lemma actLeb_snoc {A : Finset (Fin k)} {A' : Finset (Fin (k+1))} (hA : ∀ j : Fin k, j.castSucc ∈ A' ↔ j ∈ A) :
     actLeb A' = ((actLeb A).prod (actCoord A' (Fin.last k))).map fun p => append p.1 p.2 := by
   rw [actLeb_eq_pi, actLeb_eq_pi]
   refine Measure.pi_eq fun s hs => ?_
-  rw [Measure.map_apply measurable_append (MeasurableSet.univ_pi hs)]
+  rw [Measure.map_apply (f := fun p : Row k × ℝ => append p.1 p.2) (measurable_snoc k)
+    (MeasurableSet.univ_pi hs)]
   have e : (fun p : Row k × ℝ => append p.1 p.2) ⁻¹' Set.univ.pi s =
       (Set.univ.pi fun j : Fin k => s j.castSucc) ×ˢ s (Fin.last k) := by
     ext ⟨u, y⟩
@@ -100,11 +99,8 @@ lemma gaussDens_pos {s : ℝ} (hs : 0 < s) (m y : ℝ) : 0 < gaussDens m s y := 
 private lemma lintegral_actLeb_snoc (hA : ∀ j : Fin k, j.castSucc ∈ A' ↔ j ∈ A) {f : Row (k+1) → ℝ≥0∞}
     (hf : Measurable f) : ∫⁻ w, f w ∂actLeb A' =
       ∫⁻ u, ∫⁻ y, f (append u y) ∂actCoord A' (Fin.last k) ∂actLeb A := by
-  rw [actLeb_snoc hA, lintegral_map hf measurable_append,
-    lintegral_prod (fun p : Row k × ℝ => f (append p.1 p.2)) (hf.comp measurable_append).aemeasurable]
-
-lemma measurable_extend (hm : Measurable m) (s : ℝ) : Measurable (extend m s) :=
-  measurable_append.comp (measurable_fst.prodMk ((hm.comp measurable_fst).add (measurable_const.mul measurable_snd)))
+  rw [actLeb_snoc hA, lintegral_map (g := fun p : Row k × ℝ => append p.1 p.2) hf (measurable_snoc k),
+    lintegral_prod (fun p : Row k × ℝ => f (append p.1 p.2)) (hf.comp (measurable_snoc k)).aemeasurable]
 
 /-- A live step maps a density against `actLeb A` to the density against `actLeb A'` with the Gaussian factor. -/
 lemma map_extend_live (hm : Measurable m) (hs : 0 < s) (hd : Measurable d)
@@ -119,12 +115,12 @@ lemma map_extend_live (hm : Measurable m) (hs : 0 < s) (hd : Measurable d)
         Measurable fun w : Row (k+1) => gaussDens (m (Fin.init w)) s (w (Fin.last k))))
   refine Measure.ext_of_lintegral _ fun f hf => ?_
   have hfy (u : Row k) : Measurable fun y => f (append u y) :=
-    hf.comp (measurable_append.comp (measurable_const.prodMk measurable_id))
+    hf.comp ((measurable_snoc k).comp (measurable_const.prodMk measurable_id))
   have hG : Measurable fun u => ∫⁻ y, ENNReal.ofReal (gaussDens (m u) s y) * f (append u y) := by
     refine Measurable.lintegral_prod_right' (f := fun p : Row k × ℝ =>
       ENNReal.ofReal (gaussDens (m p.1) s p.2) * f (append p.1 p.2)) ?_
     exact (ENNReal.measurable_ofReal.comp (by unfold gaussDens; fun_prop :
-      Measurable fun p : Row k × ℝ => gaussDens (m p.1) s p.2)).mul (hf.comp measurable_append)
+      Measurable fun p : Row k × ℝ => gaussDens (m p.1) s p.2)).mul (hf.comp (measurable_snoc k))
   have hin (u : Row k) : ∫⁻ z, f (extend m s (u, z)) ∂γ =
       ∫⁻ y, ENNReal.ofReal (gaussDens (m u) s y) * f (append u y) :=
     lintegral_affine_gaussianReal hs (m u) (hfy u)
@@ -148,7 +144,7 @@ lemma map_extend_dead (hm : Measurable m) (hm0 : ∀ u, m u = 0) (hs : s = 0) (h
     hd.comp (measurable_pi_iff.mpr fun j => measurable_pi_apply _)
   refine Measure.ext_of_lintegral _ fun f hf => ?_
   have hfy : Measurable fun u : Row k => f (append u 0) :=
-    hf.comp (measurable_append.comp (measurable_id.prodMk measurable_const))
+    hf.comp ((measurable_snoc k).comp (measurable_id.prodMk measurable_const))
   have hEq : actCoord A' (Fin.last k) = Measure.dirac 0 := by simp [actCoord, hl]
   rw [lintegral_map hf hE, lintegral_withDensity_eq_lintegral_mul _ hD hf, lintegral_actLeb_snoc hA (hD.mul hf),
     lintegral_prod (fun p : Row k × ℝ => f (extend m s p)) (hf.comp hE).aemeasurable,
@@ -166,10 +162,6 @@ open BorelFeedback.VarDim Programs VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ} {U : Usage C M L}
   {n : PosProfile C} {S : Set (PosProfile C)}
-
-lemma lawAt_succ (n : PosProfile C) (k : ℕ) :
-    lawAt U n (k+1) = ((lawAt U n k).prod γ).map (extend (meanAt U n k) (√(pivot U n k))) :=
-  population_step_law
 
 lemma measurable_meanAt (h : Reusable U K) (hk : k < K) (n : PosProfile C) : Measurable (meanAt U n k) := by
   have hm : Measurable (extend (meanAt U n k) (√(pivot U n k))) :=
@@ -194,7 +186,7 @@ def live (n : PosProfile C) (k : ℕ) : Finset (Fin k) := univ.filter fun j => 0
 def act (S : Set (PosProfile C)) (k : ℕ) : Finset (Fin k) := univ.filter fun j => ∃ n ∈ S, 0 < pivot U n j
 
 /-- A step with a positive pivot at one profile of `S` has one at every profile of `S`. -/
-def Dichotomy (S : Set (PosProfile C)) (k : ℕ) : Prop :=
+def LiveAgree (S : Set (PosProfile C)) (k : ℕ) : Prop :=
   ∀ j : Fin k, ∀ m ∈ S, 0 < pivot U m j → ∀ n ∈ S, 0 < pivot U n j
 
 /-- The triangular Gaussian density of the population rows: each live step contributes its Gaussian factor in the
@@ -235,13 +227,14 @@ theorem lawAt_withDensity_live (h : Admissible U K) (n : PosProfile C) :
     ∀ k ≤ K, lawAt U n k = (actLeb (live U n k)).withDensity (dens U n k)
   | 0, _ => by
     rw [actLeb_zero]
-    simp [dens]
-    rfl
+    exact withDensity_one.symm
   | k+1, hk => by
     have hk' : k < K := hk
     have hd := measurable_dens h.toReusable n k hk'.le
     have hA : ∀ j : Fin k, j.castSucc ∈ live U n (k+1) ↔ j ∈ live U n k := fun j => by simp [live]
-    rw [lawAt_succ, lawAt_withDensity_live h n k hk'.le]
+    have e : lawAt U n (k+1) = ((lawAt U n k).prod γ).map (extend (meanAt U n k) (√(pivot U n k))) :=
+      population_step_law
+    rw [e, lawAt_withDensity_live h n k hk'.le]
     by_cases hp : 0 < pivot U n k
     · rw [map_extend_live (measurable_meanAt h.toReusable hk' n) (Real.sqrt_pos.mpr hp) hd hA (by simp [live, hp])]
       simp [dens, hp]
@@ -252,31 +245,31 @@ theorem lawAt_withDensity_live (h : Admissible U K) (n : PosProfile C) :
 
 omit [Fintype C] [Nonempty C] in
 lemma Population.dichotomy {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} (H : Population U N ρ k) :
-    Dichotomy U (Set.range N) k := by
+    LiveAgree U (Set.range N) k := by
   rintro j _ ⟨i, rfl⟩ hp _ ⟨i', rfl⟩
   rcases (H.pivots j j.2).1 with hz | hpos
   · exact absurd (hz i ▸ hp) (lt_irrefl _)
   · exact hpos i'
 
 omit [Fintype C] [Nonempty C] in
-lemma live_eq_act (hd : Dichotomy U S k) (hn : n ∈ S) : live U n k = act U S k := by
+lemma live_eq_act (hd : LiveAgree U S k) (hn : n ∈ S) : live U n k = act U S k := by
   ext j
   simp only [live, act, mem_filter, mem_univ, true_and]
   exact ⟨fun hp => ⟨n, hn, hp⟩, fun ⟨m, hm, hp⟩ => hd j m hm hp n hn⟩
 
-/-- On a set of profiles whose live steps agree, the population row law is the triangular Gaussian density against
-`actLeb` of the steps live somewhere on the set. -/
-theorem lawAt_withDensity (h : Admissible U K) (hk : k ≤ K) (hd : Dichotomy U S k) (hn : n ∈ S) :
-    lawAt U n k = (actLeb (act U S k)).withDensity (dens U n k) := by
-  rw [← live_eq_act hd hn]
-  exact lawAt_withDensity_live h n k hk
-
-/-- The population row law and `actLeb` of the steps live on `S` have the same null sets. -/
-theorem lawAt_equiv_actLeb (h : Admissible U K) (hk : k ≤ K) (hd : Dichotomy U S k) (hn : n ∈ S) :
-    lawAt U n k ≪ actLeb (act U S k) ∧ actLeb (act U S k) ≪ lawAt U n k := by
-  rw [lawAt_withDensity h hk hd hn]
+/-- The population row law and `actLeb` of its live steps have the same null sets. -/
+theorem lawAt_equiv_live (h : Admissible U K) (hk : k ≤ K) (n : PosProfile C) :
+    lawAt U n k ≪ actLeb (live U n k) ∧ actLeb (live U n k) ≪ lawAt U n k := by
+  rw [lawAt_withDensity_live h n k hk]
   exact ⟨withDensity_absolutelyContinuous _ _, withDensity_absolutelyContinuous'
     (measurable_dens h.toReusable n k hk).aemeasurable (ae_of_all _ fun w => (dens_pos n k w).ne')⟩
+
+/-- On a set of profiles whose live steps agree, the population row law and `actLeb` of the steps live on the set
+have the same null sets. -/
+theorem lawAt_equiv_actLeb (h : Admissible U K) (hk : k ≤ K) (hd : LiveAgree U S k) (hn : n ∈ S) :
+    lawAt U n k ≪ actLeb (act U S k) ∧ actLeb (act U S k) ≪ lawAt U n k := by
+  rw [← live_eq_act hd hn]
+  exact lawAt_equiv_live h hk n
 
 end Population
 
