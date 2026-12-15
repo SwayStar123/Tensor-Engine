@@ -695,6 +695,21 @@ def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellat
 
 
 @needs_core
+def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_premise():
+    """A bias's change (`add_bound`) read in a lower-bound row is credited by the claim's lower credit on
+    `change terms not anticorrelated`; with the premise unstated the read is refused and fewer rows are justified."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(zero_bias=False), ADAM))
+    stated, = certificate.check([e], certificate.DECIDED)
+    assert any("add_bound" in claims for claims, _ in stated.reads.values())
+    assert not any("add_bound" in why for why in stated.rejected.values()), _rejections(stated)
+    lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+    assert any("add_bound's reading is not shown attained" in why for why in unstated.rejected.values())
+    assert unstated.rows[0] < stated.rows[0]
+
+
+@needs_core
 def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
     """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
     change scale puts the dropped term above it, and the replay is refused again."""

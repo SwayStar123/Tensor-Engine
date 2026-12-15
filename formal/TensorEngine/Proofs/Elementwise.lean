@@ -1293,6 +1293,10 @@ theorem add_bound_identity_holds : add_bound_identity := by
   · simp only [biasAdd]; nlinarith [sq_nonneg (x - y)]
   · simpa only [biasAdd] using meanSquare_add_le x y
 
+theorem add_bound_lower_holds : add_bound_lower := by
+  intro n x y h
+  simpa only [biasAdd] using meanSquare_add_ge x y h
+
 theorem add_backward_scaling_holds : add_backward_scaling := by
   intro N γ hN
   simp only [rpow_sq_eq hN]
