@@ -35,12 +35,17 @@ theorem Expr.facK_atoms (e : ℕ → ℝ) {tg : ℕ → ℝ} {ta : ℕ → List 
 theorem Prog.gainK_atoms (p : Prog) (e : ℕ → ℝ) (j : ℕ) : p.gainK e j = ((p.gainAtoms j).map e).prod := by
   induction j using Nat.strong_induction_on with
   | _ j ih =>
+    have hg : ∀ i, (if _ : i < j then p.gainK e i else 1) =
+        ((if _ : i < j then p.gainAtoms i else []).map e).prod := fun i => by
+      split
+      · exact ih i ‹_›
+      · rfl
     rw [Prog.gainK, Prog.gainAtoms]
     cases p.instrs[j]? with
     | none => rfl
     | some ins =>
       rw [List.map_cons, List.prod_cons]
-      exact congrArg (_ * ·) (Expr.facK_atoms e (fun i => by split; exacts [ih i ‹_›, rfl]) _)
+      exact congrArg (_ * ·) (Expr.facK_atoms e hg _)
 
 /-- **The logits' gain is its base constants' product** (`Prog.logitAtoms`): the factor `bwdLimitOps_lift_bounded`
     bounds. -/
@@ -59,7 +64,9 @@ def gaugeOf (c : Cert) (p : Prog) (q : ℕ) : Form := ((p.params[q]?).bind (gaug
 theorem sum_map_sub' {α : Type} (a b : α → ℝ) :
     ∀ l : List α, (l.map fun q => a q - b q).sum = (l.map a).sum - (l.map b).sum
   | [] => by simp
-  | q :: l => by simp only [List.map_cons, List.sum_cons, sum_map_sub' a b l]; ring
+  | q :: l => by
+    simp only [List.map_cons, List.sum_cons, sum_map_sub' a b l]
+    ring
 
 theorem evalR_flatMap {α : Type} (g : α → Form) (y : ℕ → ℝ) :
     ∀ l : List α, evalR (l.flatMap g) y = (l.map fun a => evalR (g a) y).sum
