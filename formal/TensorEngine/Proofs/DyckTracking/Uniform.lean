@@ -1,6 +1,5 @@
 /- On the Dyck region the size is bounded, so the per-profile population constants become uniform. -/
 import TensorEngine.Proofs.DyckTracking.Nondegenerate
-import TensorEngine.Proofs.DyckTracking.Population
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical

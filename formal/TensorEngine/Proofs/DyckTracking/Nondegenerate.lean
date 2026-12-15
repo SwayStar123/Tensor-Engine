@@ -1,7 +1,6 @@
 /- A common strictly positive density minorant against the active Lebesgue measure propagates along bounded Gaussian
 transitions and gives uniform floors for positive tests. -/
 import TensorEngine.Proofs.DyckTracking.ActLeb
-import TensorEngine.Proofs.DyckTracking.PTransition
 
 open MeasureTheory ProbabilityTheory Real Filter
 open scoped ENNReal

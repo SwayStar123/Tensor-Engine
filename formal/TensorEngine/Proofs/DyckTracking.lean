@@ -1,5 +1,4 @@
 import TensorEngine.Generated.DyckTracking
-import TensorEngine.Proofs.DyckTracking.Centres
 import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
