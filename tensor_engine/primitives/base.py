@@ -2238,8 +2238,8 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated, forward=False),)
 
 
-IDENTICAL_PART = ("the writes' part identical in every block, or built from zero by the blocks' updates (at the stated "
-                  "depth coherence, claims.RESIDUAL_DEPTH_SUMS (2)), coherently, the mean-zero rest a CLT sum "
+IDENTICAL_PART = ("the writes' part identical in every block coherently, or built from zero by the blocks' updates at "
+                  "the stated depth coherence (aligned: claims.RESIDUAL_DEPTH_SUMS (2)), the mean-zero rest a CLT sum "
                   "(claims.SUM_OF_MEAN_PLUS_NOISE, `Derivation.write_means`)")
 
 

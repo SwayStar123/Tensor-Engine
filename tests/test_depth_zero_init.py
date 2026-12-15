@@ -642,8 +642,10 @@ def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
     assert _zero_init_write_excess(graph, how, how) <= 0
 
 
+@pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
 @pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
-def test_independent_zero_init_writes_add_as_a_clt_sum(graph):
-    """Clean case: stated independent over depth, the same writes are read as a CLT sum, which the coherent one
-    exceeds on some ray."""
-    assert _zero_init_write_excess(graph, Coherence.INDEPENDENT, Coherence.ALIGNED) > 0
+def test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream(graph, how, monkeypatch):
+    """Planted: without the built writes' coherent reading (`solve._built_writes`), they are read as a CLT sum, and
+    their depth sum at the stated coherence exceeds the stream on some ray."""
+    monkeypatch.setattr(solve, "_built_writes", lambda *args: {})
+    assert _zero_init_write_excess(graph, how, how) > 0

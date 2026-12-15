@@ -440,7 +440,7 @@ class Attributed:
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
     come from (a passthrough term: its own, per slot and role), ``routed`` whether no claim reading sits at its root
-    (one inside a gain helper is the gain's): a term the core's routes name (`Rules.directRoutes`)."""
+    (one inside a gain helper is the gain's): an approximation of the core's routes (`Rules.directRoutes`)."""
     slot: str
     role: str
     term: Mono

@@ -1862,8 +1862,9 @@ def _role_gaps(readings: dict) -> bool:
 def _attained_roles(op: Op, terms: dict, readings: dict, xs_read: list[list], inputs: dict, params: dict, ctx) -> dict:
     """``terms`` (a delta run's, per channel) without each term that no reading of a role outside the gaps gives
     (`_delta_readings` at each operand scale list of ``xs_read``): the core's lower replay (`Expr.dropRoles`). A term
-    no reading gives is dropped (conservative), and so is every term of a run with gaps and an unrouted term: the
-    core's replay then keeps a route it cannot name (`Expr.avoids`) and attains no part of that run."""
+    no reading gives is dropped (conservative), and so is every term of a run with gaps and an unrouted term (a claim
+    read at its root, `Attributed.routed`). This approximates the core's routes (`directRoutes`, `Expr.dropSlots`,
+    `Expr.avoids`) from both sides; the core decides (docs/todo.md: query it instead)."""
     prefix = role_prefix(op)
     kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of a role not gone
     for c, (found, gone) in readings.items():
@@ -10155,9 +10156,9 @@ def _built_writes(graph: Graph, op: Op, fwd: dict, a: Assumptions) -> dict[int, 
     """The summed writes of the stream update ``op`` exactly zero at init, at the scales whose one-vector depth sum is
     theirs: what they write is what the blocks' own updates build, which adds over depth as those updates do (the
     stated `rules.depth_coherence`, `rules.sum_gains`; a step's writes all follow the stream's gradient), not as
-    independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis); the coherent sum bounds it whatever their Gram ratio
-    (claims.RESIDUAL_DEPTH_SUMS (2)). None for one block or where the writes are read as one vector already
-    (`Assumptions.depth_tied`)."""
+    independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis). Aligned, the coherent sum bounds it whatever their
+    Gram ratio (claims.RESIDUAL_DEPTH_SUMS (2)); at a beta it rests on the stated coherence. None for one block or where
+    the writes are read as one vector already (`Assumptions.depth_tied`)."""
     from . import roles
     from .onset import zero_at_init       # (imports solve)
     how, depth = rules.depth_coherence(Channel.SHARED, op, a), op.attrs.get("depth")

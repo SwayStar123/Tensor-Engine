@@ -2,13 +2,14 @@
 
 The graph is restricted to the ray (`Graph.along`). Arm two_axis replaces every rendered coefficient and op multiplier
 by the two-axis rule's exponent on the ray (the shipped two-axis rules); arm ray executes the ray graph's own
-derivation. Equal up to SGD's rescaling, the arms run one network (their mid.res change and gradient agree); the raw
-ratio below depends on the gauge, so each arm is read against its own derivation's prediction.
+derivation. Equal up to SGD's rescaling (multiplier c, lr c^-2; mid.down starts at zero), the arms run one network
+(``same_network``: the largest relative difference of mid.res's change and gradient); the raw ratio below depends on
+the gauge, so each arm is read against its own derivation's prediction.
 
 Measured per ratio (outer = 32 r, L = 2 r, inner 32) and seed: |delta mid.down| / |forward mid|, the writes' step-1
-change over the stream they are added to (0 is the maximal-update slope), and the slopes of its factors, over all
-ratios and per successive pair (a crossover near the base drifts). The null quantities, whose exponents are exact at
-init (forward mid: -1/2, forward gelu(mid.up): 0), calibrate the band.
+change over the stream they are added to, and the slopes of its factors, over all ratios and per successive pair (a
+crossover near the base drifts), each beside the arm's derivation's prediction. The null quantities, exact at init,
+calibrate the band.
 
     python -m experiments.readout_stack_joint_ray --seeds 96 --out results/readout_stack_joint_ray.json
 """
@@ -32,8 +33,9 @@ RATES = {"depth": Fraction(1), "outer": Fraction(1)}
 FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 RATIOS = (1, 2, 4, 8, 16)
 BASE = {"a": 32, "b": 32, "f": 32, "in": 32, "out": 32}
-NULLS = {("forward", "mid"): -0.5, ("forward", "gelu(mid.up)"): 0.0}
+NULLS = (("forward", "mid"), ("forward", "gelu(mid.up)"))       # exact at init: they calibrate the band
 FACTORS = (("grad", "mid.res"), ("grad", "mid.down"), ("delta", "mid.down"), ("delta", "mid.res"))
+SHARED = (("grad", "mid.res"), ("delta", "mid.res"))       # gauge invariant: one network, one value
 
 
 def _slopes(values: np.ndarray, ratios=RATIOS) -> tuple[float, float]:
@@ -63,23 +65,31 @@ def run(seeds: int) -> dict:
                                                       if getattr(src, f) is not None})
         return rendered
 
-    def measured(**rules_of):
+    def measured(d, at, **rules_of):
+        """Slopes measured against ``d``'s predictions at ``at`` (its axes on the ray)."""
         _, _, data, _ = validate.measure(ray, SGD, "t", RATIOS, BASE, {"mid": 2}, batch=1, seq=1, seeds=seeds,
                                          **rules_of)
         series = {k: np.array([data[r][k] for r in RATIOS], dtype=float) for k in (*NULLS, *FACTORS)}
-        return dict(nulls={f"{q} {n}": dict(exact=e, measured=_slopes(series[(q, n)])) for (q, n), e in NULLS.items()},
-                    factors={f"{q} {n}": _slopes(series[(q, n)]) for q, n in FACTORS},
-                    ratio=_slopes(ratio := series[("delta", "mid.down")] / series[("forward", "mid")]),
-                    local={"ratio": _local(ratio), "grad mid.res": _local(series[("grad", "mid.res")])})
+        ratio = series[("delta", "mid.down")] / series[("forward", "mid")]
+        return series, dict(
+            nulls={f"{q} {n}": dict(predicted=float(d.exponent_at(q, n, at)), measured=_slopes(series[(q, n)]))
+                   for q, n in NULLS},
+            factors={f"{q} {n}": dict(predicted=float(d.exponent_at(q, n, at)), measured=_slopes(series[(q, n)]))
+                     for q, n in FACTORS},
+            ratio=dict(predicted=float(d.exponent_at("delta", "mid.down", at) - d.exponent_at("forward", "mid", at)),
+                       measured=_slopes(ratio), local=_local(ratio)),
+            local_grad_stream=_local(series[("grad", "mid.res")]))
 
     ray_rules = parameterize(own, SGD)
+    shared, two = measured(two_axis, RATES, edit_rules=on_ray, derivation=replace(own, factors=factors))
+    alone, one = measured(own, {"t": Fraction(1)}, derivation=own)
     return dict(
         lr={n: f"two-axis {rules[n].lr} -> t^({rules[n].lr.at(RATES)}); ray {ray_rules[n].lr}"
             for n in ("mid.up", "mid.down")},
         multiplier={"two-axis": {k: str(v) for k, v in factors.items()},
                     "ray graph's own": {k: str(v) for k, v in own.factors.items()}},
-        two_axis=measured(edit_rules=on_ray, derivation=replace(own, factors=factors)),
-        ray=measured(derivation=own))
+        same_network={f"{q} {n}": float(np.max(np.abs(shared[(q, n)] / alone[(q, n)] - 1))) for q, n in SHARED},
+        two_axis=two, ray=one)
 
 
 def main() -> None:

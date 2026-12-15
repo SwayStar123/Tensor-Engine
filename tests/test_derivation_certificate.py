@@ -1006,10 +1006,11 @@ def _attend_calls(text):
 @needs_core
 def test_a_choice_between_agreeing_branches_reads_nothing():
     """`branchesAgree`: an attend over a fixed number of positions with values of their own (no score-value overlap)
-    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached.
-    Attention_block's count grows with its positions, its branches disagree, and the decided read is charged. Not
-    `transformer()`: its attend has a core-decided overlap, so its arms differ."""
-    _, emitted = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached (its
+    attained change planted: the engine drops it, softmax's change being unattained). Attention_block's count grows
+    with its positions, its branches disagree, and the decided read is charged. Not `transformer()`: its attend has a
+    core-decided overlap, so its arms differ."""
+    _, emitted = plants.over_claimed(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
     reports = certificate.check(emitted)
     whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
     calls = _attend_calls(emitted[0].text)
@@ -1173,8 +1174,9 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
     noncancellation: it is no longer refused for an unattained reading, only for the claim's upper-only credit. With
-    the premise unstated the replay is refused as unattained."""
-    e = plants._attention()
+    the premise unstated the replay is refused as unattained. Attend's attained change is planted (the engine drops it:
+    softmax's change is unattained)."""
+    e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
     noncancelling = assumptions.NONCANCELLING_CHANGE_TERMS.name
