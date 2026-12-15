@@ -274,6 +274,7 @@ def credits : List Credit := [
   ⟨"sparse_aligned_sum", .upper, ["aligned members"], [("TensorEngine.sparse_aligned_sum_identity_holds", "TensorEngine.sparse_aligned_sum_identity"), ("TensorEngine.sparse_aligned_sum_scaling_holds", "TensorEngine.sparse_aligned_sum_scaling")]⟩,
   ⟨"sparse_rms", .exact, [], [("TensorEngine.sparse_rms_identity_holds", "TensorEngine.sparse_rms_identity"), ("TensorEngine.sparse_rms_scaling_holds", "TensorEngine.sparse_rms_scaling")]⟩,
   ⟨"spectral_entry_scale", .exact, [], [("TensorEngine.spectral_entry_scale_identity_holds", "TensorEngine.spectral_entry_scale_identity"), ("TensorEngine.spectral_entry_scale_scaling_holds", "TensorEngine.spectral_entry_scale_scaling")]⟩,
+  ⟨"step_bound", .upper, [], [("TensorEngine.step_bound_identity_holds", "TensorEngine.step_bound_identity")]⟩,
   ⟨"step_first_order_gain", .exact, [], [("TensorEngine.step_first_order_gain_identity_holds", "TensorEngine.step_first_order_gain_identity")]⟩,
   ⟨"step_gaussian_atoms", .exact, ["Gaussian coordinates: the engine's tensors read as Gaussian at their predicted second moments (`tensor_engine.step_constants` assumption (1))"], [("TensorEngine.step_gaussian_atoms_identity_holds", "TensorEngine.step_gaussian_atoms_identity")]⟩,
   ⟨"stochastic_rounding_variance", .upper, [], [("TensorEngine.stochastic_rounding_variance_identity_holds", "TensorEngine.stochastic_rounding_variance_identity")]⟩,

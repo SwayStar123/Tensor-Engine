@@ -401,7 +401,8 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
-    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
+    graph = of(op).graph_stated(op, facts.graph)
+    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + graph + own) if s not in found)
 
 
 def discharged(op: Op, facts: Facts) -> set:

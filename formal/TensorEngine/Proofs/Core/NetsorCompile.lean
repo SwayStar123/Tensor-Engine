@@ -1600,7 +1600,7 @@ theorem go_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) : Wp (compile.go c) 
   | some ri =>
     obtain ⟨r, input⟩ := ri
     simp only [wp_bind, wp_ite, wp_throw]
-    refine ⟨fun _ => trivial, fun _ => ⟨fun _ => trivial, fun hall => ?_⟩⟩
+    refine ⟨fun _ => trivial, fun hall => ?_⟩
     have hloss : LossAt c r := by
       intro j x hx hl
       obtain ⟨g₀, hg₀, -⟩ := hf.readout r input hro
@@ -1627,6 +1627,10 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   have hnd : (c.ops.map (·.out)).Nodup := by simpa using h2
   refine ⟨hnd, ?_⟩
   simp only [h1, h2] at hc
+  cases hl : lossLaw c with
+  | error e => simp [hl, bind, Except.bind] at hc
+  | ok x =>
+  simp only [hl, bind, Except.bind] at hc
   cases hr : (compile.go c).run {} with
   | error e => simp [hr] at hc
   | ok v =>

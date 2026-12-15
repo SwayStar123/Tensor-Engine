@@ -5,7 +5,9 @@ import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
+import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -17,6 +19,7 @@ import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.Solver
+import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -101,6 +104,7 @@ namespace TensorEngine.Core.Time
 #print axioms Program.prepare_spec
 #print axioms Program.schedule_trace
 #print axioms Program.clock_bound_spec
+#print axioms Program.certified_clock_bound
 #print axioms Program.law_of_gaussian
 #print axioms Program.varies_depends
 #print axioms Program.follows_live
@@ -160,6 +164,12 @@ namespace TensorEngine.Core.Time
 #print axioms Filter.report_moves
 #print axioms Filter.report_carried
 #print axioms Filter.ema_ratio
+#print axioms stepBound_bounded
+#print axioms stepBound_unsupported
+#print axioms stepBound_growing
+#print axioms stepBound_growing_unbounded
+#print axioms stepBound_unsupported_unbounded
+#print axioms stepBound_adam_unbounded
 
 end TensorEngine.Core.Time
 
@@ -167,7 +177,8 @@ namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
 #print axioms discharged_iff
-#print axioms restsOn_limit
+#print axioms withLimit_limit
+#print axioms restsOn_route
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -219,6 +230,16 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms Prog.bwd_pivot
+#print axioms bwdLimitOps_sound
+#print axioms bwdLimitOps_abc
+#print axioms lossLaw_proved
+#print axioms compile_lossLaw
+#print axioms Model.Proved.loss
+#print axioms Model.CrossEntropy.continuous
+#print axioms Model.CrossEntropy.hℓ0
+#print axioms Model.TracedValue.continuous
+#print axioms Model.TracedValue.hℓ0
 #print axioms compile_shaped
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
@@ -416,6 +437,18 @@ namespace TensorEngine.Core.Term
 #print axioms localAlong_true
 
 end TensorEngine.Core.Term
+
+namespace TensorEngine.Core.Mehler
+
+#print axioms TensorEngine.Core.Mehler.sound
+
+end TensorEngine.Core.Mehler
+
+namespace TensorEngine.Core.HermiteGauss
+
+#print axioms correlation_mem_enclosure
+
+end TensorEngine.Core.HermiteGauss
 
 namespace TensorEngine.Core.Moment
 

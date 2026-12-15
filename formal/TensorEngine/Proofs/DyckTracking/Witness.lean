@@ -23,7 +23,7 @@ def exampleY : Program (Fin 2) 2 0 where
   φ := fun k x => if k = 0 then 1 else eg x.1 (k-1)
   momentClass := Fin.elim0
 
-def exampleYUsage : Usage (Fin 2) 2 where
+def exampleYUsage : Usage (Fin 2) 2 0 where
   skeleton := exampleY
   reads k := if k ∈ Icc (1 : ℕ) 3 then {k-1} else ∅
   causal := by
@@ -157,13 +157,13 @@ private lemma wide_mem (j : ℕ) : wideProfile j ∈ DyckRegion exampleYUsage 4 
       unfold Refocusing.monomial Refocusing.right
       rw [hD]
       simp only [List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-      exact h2
+      exact_mod_cast h2
     · exact absurd hopp.2 (by decide)
   · unfold Refocusing.monomial Refocusing.right
     rw [hD]
     simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil,
       mul_one]
-    exact (edge_two_mul_three j).le
+    exact_mod_cast (edge_two_mul_three j).le
 
 private lemma monomial_return (j : ℕ) (T : Refocusing exampleYUsage 3 0) :
     T.monomial exampleYUsage (wideProfile j) = 1 := by

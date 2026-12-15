@@ -1066,6 +1066,7 @@ def upperClaims : List (String × Nat) := [
   ("sinkhorn_executed", 2),
   ("sinkhorn_row_defect", 0),
   ("sparse_aligned_sum", 1),
+  ("step_bound", 0),
   ("stochastic_rounding_variance", 0),
   ("substack_stream_bound", 0),
   ("tp4_action_upper", 0),

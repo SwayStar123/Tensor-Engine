@@ -141,7 +141,8 @@ def test_gauge_directions_are_symmetries_of_the_derivations_tensors(name):
     (`solve.evaluate` at x* + direction, exact scales, not the LP): every tensor read against an O(1) scale (a norm's eps
     included) and every tensor the loss reads keeps its forward scale, its change and its gradient; at every op whose forward rule has several terms
     (a sum, a max) all terms move together with the output; the direction does move some tensor. Only tensors that power-law
-    ops (linear, gain, norm, ...) read alone move."""
+    ops (linear, gain, norm, ...) read alone move, each as a rescaling (forward and change by c, gradient by 1/c), and
+    every parameter's init and update move together."""
     _, d, _, _ = certificates(name)
     checked = 0
     for a in analyses(name):
@@ -168,6 +169,18 @@ def test_the_symmetry_check_rejects_what_is_not_one():
     alone = {Var("sigma", "W_in"): F(-1)}
     relu = certificates("MlpAdam")[1]
     assert any("terms move" in p for p in uq.symmetry_problems(relu, a.call, alone))
+
+
+def test_the_symmetry_check_rejects_a_lazier_update_and_an_unrescaled_tensor():
+    """A rescaling moves a parameter's init and update together, and a tensor's forward, change and inverse gradient
+    together: lowering a hidden weight's update alone (its change dominated, no tensor scale moves) breaks the first;
+    lowering the input layer's update moves its output's change and not its forward, which breaks the second."""
+    a = analyses("MlpAdam")[0]
+    relu = certificates("MlpAdam")[1]
+    assert uq.symmetry_problems(relu, a.call, {Var("mu", "W_h1"): F(-1)}) == [
+        "W_h1's init and update move apart: t^(-1/2), t^-1 to t^(-1/2), t^-2"]
+    problems = uq.symmetry_problems(relu, a.call, {Var("mu", "W_in"): F(-1)})
+    assert any(p.startswith("W_in is not rescaled") for p in problems), problems
 
 
 def test_symmetry_check_rejects_one_term_rule_disagreeing_with_output():

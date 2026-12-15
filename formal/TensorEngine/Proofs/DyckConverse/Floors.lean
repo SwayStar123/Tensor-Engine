@@ -10,7 +10,7 @@ namespace TensorEngine.BorelFeedback.VarDim.Dyck
 open Programs VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ}
-variable (U : Usage C M) (n : PosProfile C) (T : Refocusing U k r)
+variable (U : Usage C M 0) (n : PosProfile C) (T : Refocusing U k r)
 
 private lemma terminal {a b : ℝ} (l : List ℕ) (c : C) (p : ℕ) (ha : 0 ≤ a)
     (hv : ∀ i, a ≤ Var[output U n l i; matsLaw M (Width n)]) (hb : 0 ≤ b)
