@@ -179,8 +179,10 @@ namespace TensorEngine.Core.Cert
 #print axioms withLimit_limit
 #print axioms restsOn_route
 #print axioms verdict_none_lexMax
+#print axioms ubVerdict_none_bound
 #print axioms masked_row
 #print axioms feasible_masked
+#print axioms masked_holds
 #print axioms violated_none
 #print axioms callFields_selects
 #print axioms fieldsOf_selects
@@ -235,7 +237,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.bwd_linear
 #print axioms Prog.val_seed_linear
 #print axioms bwdLimitOps_gram
-#print axioms bwdLimitOps_abc
 #print axioms Prog.ev_gainK
 #print axioms Prog.bwd_gainK
 #print axioms Prog.val_gainK
