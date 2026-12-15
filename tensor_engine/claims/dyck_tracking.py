@@ -124,6 +124,7 @@ DYCK_DUAL_HAT = Claim(
         "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. So the bound is "
         "on E[Y_t R(Z)] over the population row."),
     terms=(),
+    conditional_on=("polynomial moments of the hats and of the row bounded in rho (HatCtl.moment, to be derived with Cor 2*)",),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
   Reusable U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
