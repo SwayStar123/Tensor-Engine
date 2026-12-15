@@ -63,8 +63,8 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
-        let upper := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
-        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upper))
+        let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
+        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match terms with
       | .error e => [.error (e.prefixed s!"call {k}: ")]

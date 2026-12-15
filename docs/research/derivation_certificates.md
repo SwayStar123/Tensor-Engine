@@ -118,8 +118,7 @@ exponents along its chain.
 
 The backward master-theorem route is decided after the solve (`Netsor.bwdLift`, `Solved.lift`; empty today,
 `bwdRefusal`), so it never changes which rows hold. A read's premises carry the op and pass of the update-path edge that
-read them (`Source`); the report replaces random backward independence by `Gaussian init draws` and the gain `ub`'s
-premises only where every source of it is a marked op's backward edge (`relabel`, `relabel_iff`).
+read them (`Source`); the report relabels them where the mask allows (`relabel`, `relabel_iff`).
 
 ## Rows
 

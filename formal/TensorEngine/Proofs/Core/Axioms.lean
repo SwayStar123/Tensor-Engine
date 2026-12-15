@@ -179,6 +179,8 @@ namespace TensorEngine.Core.Cert
 #print axioms withLimit_limit
 #print axioms restsOn_route
 #print axioms relabel_iff
+#print axioms relabel_empty
+#print axioms bwdLift_mask_nil
 #print axioms verdict_none_lexMax
 #print axioms ubVerdict_none_bound
 #print axioms masked_row

@@ -42,11 +42,11 @@ theorem withLimit_limit {c : Cert} {op : Nat}
     (h : (Netsor.withLimit c).limit.mask.getD op false = true) : (Netsor.limitOps c .forward)[op]? = some true := by
   simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
   cases hc : Netsor.compile c with
-  | error e => simp [hc, Netsor.outside] at h
+  | error e => simp [hc] at h
   | ok p =>
-    simp only [hc, Netsor.outside] at h ⊢
+    simp only [hc] at h ⊢
     by_cases hu : (p.unshared && p.kinkFree) = true
-    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h
+    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h ⊢
       by_cases ho : op < c.ops.length
       · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
         cases hl : (p.limitOps c .forward)[op]? with
@@ -247,5 +247,27 @@ theorem lexMaxU_append (ds : List (List Row)) (rows more : List Row) (pins order
   rcases List.mem_append.mp hr with hr | hr
   · exact h.1 r hr
   · exact hm r hr
+
+/-- With no lifted source (`bwdLift`'s mask today) a report keeps every read premise. -/
+theorem relabel_empty (adds : List String) (ps : List Source) :
+    relabel [] adds ps = (ps.map (·.premise)).eraseDups := by
+  have h : ∀ s ∈ ps, s.lifted [] = false := fun s _ => by unfold Source.lifted; split <;> simp
+  unfold relabel
+  have : (ps.filter (·.premise == bwdPremise)).all (·.lifted []) = true →
+      (ps.filter (·.premise == bwdPremise)).isEmpty = true := by
+    intro ha
+    rw [List.isEmpty_iff]
+    apply List.filter_eq_nil_iff.mpr
+    intro s hs
+    have := List.all_eq_true.mp ha
+    by_contra hb
+    have := this s (List.mem_filter.mpr ⟨hs, by simpa using hb⟩)
+    simp [h s hs] at this
+  by_cases hb : (ps.filter (·.premise == bwdPremise)).all (·.lifted []) = true
+  · simp [this hb]
+  · simp [hb]
+
+/-- `bwdLift` marks no op today. -/
+theorem bwdLift_mask_nil (r : Except Netsor.Refusal Netsor.Prog) : (Netsor.bwdLift r).limit.mask = [] := rfl
 
 end TensorEngine.Core.Cert

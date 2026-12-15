@@ -100,22 +100,24 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
+def outsideClass : String := "outside the unshared kink-free class"
+
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
 def outside : Except Refusal Prog → Option String
   | .error e => some e
-  | .ok p => if p.unshared && p.kinkFree then none else some "outside the unshared kink-free class"
+  | .ok p => if p.unshared && p.kinkFree then none else some outsideClass
 
 /-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
     core shows its premises) and, when empty, its reason. -/
 def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
-  match r, outside r with
-  | .ok p, none =>
-    let mask := (List.range c.ops.length).map fun i => (p.limitOps c .forward).getD i false && !c.indep.getD i false
-    ⟨mask, if mask.any id then "" else s!"no op's {Pass.forward.reads} is read through the master theorem"⟩
-  | _, why => ⟨[], why.getD ""⟩
-
-/-- `c` with its forward limit mask. -/
-def withLimit (c : Cert) : Cert := { c with limit := limitOf c (compile c) }
+  match r with
+  | .error e => ⟨[], e⟩
+  | .ok p =>
+    if p.unshared && p.kinkFree then
+      let marks := p.limitOps c .forward
+      let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
+      ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
+    else ⟨[], outsideClass⟩
 
 /-- Why no backward edge is relabelled: the lift (`bwdLimitOps_lift_bounded`) needs the logits' gain over the LP's
     feasible set certified bounded (a certified `ub` on the gain form) and the call's row tied to the chain's gain. -/
@@ -124,6 +126,11 @@ def bwdRefusal : String :=
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. Empty until a certified `ub` is tied to the gain form: `bwdRefusal`. -/
-def bwdLift (c : Cert) : Lift := { limit := ⟨[], (outside (compile c)).getD bwdRefusal⟩ }
+def bwdLift (r : Except Refusal Prog) : Lift := { limit := ⟨[], (outside r).getD bwdRefusal⟩ }
+
+/-- `c` with its forward limit mask and its backward lift, from one compile. -/
+def withLimit (c : Cert) : Cert :=
+  let r := compile c
+  { c with limit := limitOf c r, lift := bwdLift r }
 
 end TensorEngine.Core.Netsor

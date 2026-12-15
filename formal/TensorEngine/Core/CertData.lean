@@ -84,12 +84,6 @@ def Pass.name : Pass → String
   | .backward => "backward"
   | .change => "change"
 
-/-- What a pass reads, in a refusal's words. -/
-def Pass.reads : Pass → String
-  | .forward => "init forward row"
-  | .backward => "init backward call"
-  | .change => "change"
-
 /-- A premise a read rests on, and the op and pass of the gradient edge (`.backward`) or parameter use (`.change`) on an
     update's attained path that read it (`Attained.gradNode`; `none`: read elsewhere). -/
 structure Source where
@@ -132,6 +126,7 @@ structure Cert where
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
+  lift : Lift := ⟨{}, none⟩               -- the backward route (`Netsor.bwdLift`), set with `limit`
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
