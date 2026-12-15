@@ -113,7 +113,7 @@ BRIDGES = {
     'mlp_init_rate': 'one-sided',
     'mlp_init_rate_homogeneous': 'one-sided',
     'mul_backward': 'conditional',
-    'mul_delta': 'rule',
+    'mul_delta': 'conditional',
     'mul_forward': 'rule',
     'muon_rank_cap': 'undeclared',
     'newton_schulz_band': 'conditional',

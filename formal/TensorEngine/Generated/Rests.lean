@@ -71,6 +71,7 @@ def rests : List (String × String) := [
   ("linear_init_forward", "random forward independence"),
   ("linear_init_forward", "unbuilt change independence"),
   ("linear_init_forward", "vanishing Z-dot"),
+  ("mul_delta", "product change moments"),
   ("muon_operator_norm", "orthogonal_flat_spectrum"),
   ("muon_rank_cap", "orthogonal saturated Newton-Schulz branch"),
   ("muon_rank_cap", "orthogonal_flat_spectrum"),

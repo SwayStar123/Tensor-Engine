@@ -13,6 +13,10 @@ def memberName (key site : String) : String :=
 def statedMember (c : Cert) (name : String) : Bool :=
   c.stated.contains name && (c.decided.lookup name).isNone
 
+/-- Stated for the whole derivation or for some op, and not decided by the engine. -/
+def statedSomewhere (c : Cert) (name : String) : Bool :=
+  (c.stated.contains name || c.statedAt.any (·.1 == name)) && (c.decided.lookup name).isNone
+
 def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
 
 /-- Unqualified failure is structural. A malformed projection cannot excuse a failure. -/

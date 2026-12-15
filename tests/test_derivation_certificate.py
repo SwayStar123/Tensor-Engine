@@ -986,8 +986,8 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     calls = _attend_calls(emitted[0].text)
     rejected = [why for r in reports for why in r.rejected.values()]
     assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change reads `mul_delta` and is refused only for the claim's upper-only credit
-    assert any("mul_delta: proved upper only" in why for why in rejected)
+    # its lowered change reads `mul_delta`, credited below on `change terms not anticorrelated` and `product change moments`
+    assert not any("mul_delta: " in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
@@ -1126,8 +1126,8 @@ def test_attends_prune_over_unknowns_replays():
 def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
-    noncancellation: it is no longer refused for an unattained reading, only for the claim's upper-only credit. With
-    the premise unstated the replay is refused as unattained."""
+    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
+    refused as resting on an unstated premise; with noncancellation unstated, as unattained."""
     e = plants._attention()
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
@@ -1144,7 +1144,11 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
         _rejections(report)
     calls = _attend_calls(e.text)
     assert calls and not any(why.split(":")[0] in calls for why in report.rejected.values()), _rejections(report)
-    assert any("mul_delta: proved upper only" in why for why in report.rejected.values()), _rejections(report)
+    assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
+    moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
+    without = _members(e, accept, drop=(*drop, moments), add=add)
+    assert any(f"mul_delta rests on {moments}, not stated" in why for why in without.rejected.values()), \
+        _rejections(without)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated
     assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)

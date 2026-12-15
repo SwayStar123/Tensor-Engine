@@ -446,7 +446,7 @@ def mul_backward_scaling : Prop :=
   ∀ (N γ β : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * β)) ^ 2
 
-/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept index does not suffice).
+/-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept index does not suffice). Below, on `change terms not anticorrelated` (the three terms' pairwise inner products are nonnegative) ms(change) >= ms of each term, and with `product change moments`' ms(da db) >= kappa ms(da) ms(db) it is >= kappa ms(da) ms(db): the change's scale is attained.
     Used by: the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their sum gain).
     Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta. -/
 def mul_delta_identity : Prop :=
@@ -465,6 +465,23 @@ def mul_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * β)) ^ 2 = (N ^ δa) ^ 2 * (N ^ β) ^ 2 ∧
     (N ^ ((1 : ℝ) * α + (1 : ℝ) * δb)) ^ 2 = (N ^ α) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
+
+/-- A lower bound of `mul_delta_identity`'s change, on the premises change terms not anticorrelated, product change moments. -/
+def mul_delta_lower : Prop :=
+  ∀ (n : ℕ) (a b da db : Fin n → ℝ),
+    0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i) →
+    0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i) →
+    0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i) →
+    (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+      Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+      Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+    ∀ κ : ℝ, 0 < κ → κ * Ops.meanSquare n da * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)) →
+      κ * Ops.meanSquare n da * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))
 
 /-- The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a constant): for random entries X, Y with finite second moments that are orthogonal, E[XY] = 0 (the only property the identity uses: e.g. uncorrelated with one of them mean zero; independence with E[X] = 0 implies it, `add_forward_identity_of_indep`, but so does a dependent pair such as X = S Z, Y = S' Z with independent signs S, S' and a shared Z): E[(X + Y)^2] = E[X^2] + E[Y^2]. So the sum's scale exponent is the max of the parts' (the rule's [x, b] / list(xs)). For a constant offset c (Y = c): E[(X + c)^2] = E[X^2] + c^2 (X mean zero): exponent max(x, 0). If the parts are correlated (E[XY] != 0) the sum can cancel (x = -b gives 0): the max is then only an upper bound up to a constant, see `add_bound`.
     Used by: rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]).

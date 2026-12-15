@@ -13,26 +13,35 @@ open TensorEngine.Generated
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
   ∃ read, checkRow c rs r w = .ok read ∧ ∀ name ∈ read.1, readingsAt.any (·.1 == name) = false →
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
-      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ statedMember c cond = true
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ statedSomewhere c cond = true
 
 theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
     {name : String} (hn : name ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
-      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ statedMember c cond = true := by
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ statedSomewhere c cond = true := by
   have hf := List.findSome?_eq_none_iff.mp hu name hn
   have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
   simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf
   unfold creditFault at hf
   split at hf
-  · simp at hf
   · rename_i cr hcr
-    by_cases hs : (cr.side != .exact && cr.side != rowSide c w) = true
-    · simp [hs] at hf
-    · simp only [hs, Bool.false_eq_true, ite_false, Option.map_eq_none_iff, List.find?_eq_none] at hf
-      refine ⟨cr, List.mem_of_find?_eq_some hcr, by simpa using List.find?_some hcr, ?_, fun cond hc => ?_⟩
-      · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, not_and, Decidable.not_not] at hs
-        exact if he : cr.side = .exact then .inl he else .inr (hs he)
-      · simpa using hf cond hc
+    have hp := List.find?_some hcr
+    simp only [Bool.and_eq_true, Generated.Credit.fits, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none,
+      conditionFault, Option.map_eq_none_iff, List.find?_eq_none] at hp
+    obtain ⟨⟨hname, hside⟩, hcond⟩ := hp
+    refine ⟨cr, List.mem_of_find?_eq_some hcr, hname, hside, fun cond hc => ?_⟩
+    simpa using hcond cond hc
+  · rename_i hnone
+    exfalso
+    split at hf
+    · rename_i cr hcr
+      have hfit := List.find?_some hcr
+      have hmem := List.mem_of_find?_eq_some hcr
+      rw [List.mem_filter] at hmem
+      have := List.find?_eq_none.mp hnone cr hmem.1
+      simp only [Bool.and_eq_true, hmem.2, hfit, Option.isNone_iff_eq_none, true_and, not_true_eq_false] at this
+      simp [this] at hf
+    · simp at hf
 
 /-- In the strict check a row `rowError` passes is `Credited`. -/
 theorem rowError_credited {c : Cert} (h : c.whatIf = []) {rs : List Replay} {r : Solver.Row} {w : Why}
