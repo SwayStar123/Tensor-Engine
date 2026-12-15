@@ -193,8 +193,8 @@ def growCost (p : ℕ) (V Cc l S : ℝ) (n : ℕ) : ℝ := 2^p * ((1 + V + Cc + 
 
 /-- The cost of the shift lemma for the row-slot oscillation at Hermite order `n`. -/
 def shiftCost (p : ℕ) (V Cc l S : ℝ) (n : ℕ) : ℝ :=
-  ShiftLemma.shiftConst (1 / (4 * S^2)) (p + n + 1) * (envC n 0 l + envC (n+1) 0 l) *
-    ((1 + Cc)^p * V * (1 + Cc + 3 * V)^(p + n + 1))
+  ShiftLemma.shiftConst (1 / (4 * S^2)) (p + (n+1)) * (envC n 0 l + envC (n+1) 0 l) *
+    ((1 + Cc)^p * V * (1 + Cc + 3 * V)^(p + (n+1)))
 
 /-- The amplitude cost of one hat step over masks of at most `H` hats. -/
 def stepCost (H p : ℕ) (V Cc l S : ℝ) : ℝ :=
@@ -215,7 +215,7 @@ lemma growCost_nonneg (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (hS : 0 ≤ S
   positivity
 
 lemma shiftCost_nonneg (hV : 0 ≤ V) (hCc : 0 ≤ Cc) (hl : 0 < l) (n : ℕ) : 0 ≤ shiftCost p V Cc l S n := by
-  have := shiftConst_nonneg (1 / (4 * S^2)) (p + n + 1)
+  have := shiftConst_nonneg (1 / (4 * S^2)) (p + (n+1))
   have := envC_nonneg n (B := 0) le_rfl hl
   have := envC_nonneg (n+1) (B := 0) le_rfl hl
   unfold shiftCost
