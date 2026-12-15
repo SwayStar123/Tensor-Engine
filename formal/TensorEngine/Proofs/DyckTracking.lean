@@ -28,10 +28,10 @@ theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identit
   DyckTracking.source_obstruction
 
 theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
-  fun h a _ hA q => DyckTracking.dyck_rate_uniform h a hA q
+  fun h _ hI ht a A q e => DyckTracking.dyck_rate_uniform h hI ht a A q e
 
 theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
-  fun h a _ hA q s => DyckTracking.dyck_rate_subpoly h a hA q s
+  fun h _ hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hI ht a A q e s
 
 theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
   fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s
@@ -50,7 +50,8 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 #print axioms DyckTracking.fb_record
 #print axioms DyckTracking.fb_good_error
 #print axioms DyckTracking.FitData.exists_fb_chains
-#print axioms DyckTracking.FitData.exists_fb_error
+#print axioms DyckTracking.fb_rate_core
+#print axioms DyckTracking.chk_rate
 #print axioms DyckTracking.rms_fb_chains
 
 /-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/

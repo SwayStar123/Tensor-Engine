@@ -115,7 +115,7 @@ lemma measurable_feature : Measurable fun p : Row k × Row L => feature U k t p.
 
 omit ht in
 /-- A gate is jointly measurable in the row and the scalars. -/
-lemma measurable_gate : Measurable fun p : Row k × Row L => gate U k p.1 p.2 := h.borel.1.1 k hk
+lemma measurable_gate_pair : Measurable fun p : Row k × Row L => gate U k p.1 p.2 := h.borel.1.1 k hk
 
 omit ht hk in
 /-- The empirical scalars of the seed are measurable. -/
@@ -136,7 +136,7 @@ lemma measurable_featureHat (j : Fin (Width i.val)) :
 
 lemma measurable_slopeHat : Measurable fun e : StageSeed i k => slopeHat (⟨i, e⟩ : Sample U K R k) t := by
   have hf := measurable_feature h hk ht
-  have hg := measurable_gate h hk
+  have hg := measurable_gate_pair h hk
   unfold slopeHat empiricalD
   have h1 := emp_meas_joint h hk i (U.skeleton.inputClass k)
     (F := fun e u => tag t (fun u => gate U k u (thetaHat (⟨i, e⟩ : Sample U K R k))) u)
@@ -151,7 +151,7 @@ omit ht in
 lemma measurable_scaleHat : Measurable fun e : StageSeed i k => scaleHat (⟨i, e⟩ : Sample U K R k) := by
   unfold scaleHat
   exact (emp_meas_joint h hk i _ (F := fun e u => gate U k u (thetaHat (⟨i, e⟩ : Sample U K R k)) ^ 2)
-    ((measurable_gate h hk).comp (measurable_snd.prodMk ((measurable_thetaHat h i hk.le).comp measurable_fst))
+    ((measurable_gate_pair h hk).comp (measurable_snd.prodMk ((measurable_thetaHat h i hk.le).comp measurable_fst))
       |>.pow_const 2)).sqrt
 
 lemma measurable_projDiag (j : Fin (width i outC)) :
