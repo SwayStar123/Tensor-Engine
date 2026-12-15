@@ -16,7 +16,7 @@ theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
   fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
 
 theorem dyck_population_identity_holds : dyck_population_identity :=
-  fun h _ _ _ _ hk hρ => ⟨DyckTracking.dyck_population h hk hρ, fun _ ht => DyckTracking.dyck_backward h hk ht hρ⟩
+  fun h _ _ _ _ hk hρ hbr => ⟨DyckTracking.dyck_population h hbr hk hρ, fun _ ht => DyckTracking.dyck_backward h hbr hk ht hρ⟩
 
 theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
   fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,

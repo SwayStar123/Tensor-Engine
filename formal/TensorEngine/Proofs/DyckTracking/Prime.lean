@@ -108,7 +108,7 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   choose! tt htt using fun j : ℕ => Link.exists U j
   have h1 : ∀ n, 1 ≤ (sizeFit U K a tt).ρ n := fun n => one_le_size
   have hρ : ∀ n, size U K n ≤ (sizeFit U K a tt).ρ n := fun _ => le_rfl
-  have H : Population U id (sizeFit U K a tt).ρ K := dyck_population (N := id) h le_rfl hρ
+  have H : Population U id (sizeFit U K a tt).ρ K := dyck_population (N := id) h (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
   obtain ⟨hκ, hκ', hκκ'⟩ := sizeFit_distinct (U := U) (K := K) a tt
   obtain ⟨B, c, σ, hB, hch⟩ :=
     exists_chains_test (R := ⊤) (sizeFit U K a tt) h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
