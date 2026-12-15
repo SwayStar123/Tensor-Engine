@@ -10192,8 +10192,8 @@ def _built_writes(graph: Graph, op: Op, fwd: dict, a: Assumptions) -> dict[int, 
     how, depth = rules.depth_coherence(Channel.SHARED, op, a), op.attrs.get("depth")
     if depth is None or rules.stream_depth_tied(op, a) or how == Coherence.INDEPENDENT:
         return {}
-    zeros = provenance._cached("zero tensors", graph, None,
-                               lambda init: zero_at_init(graph, provenance.zero_params(graph, init))[1])
+    zeros = provenance.cached("zero tensors", graph, lambda: zero_at_init(
+        graph, provenance.zero_params(graph, provenance.hypothetical_zeros()))[1])
     return {i: tuple(fwd[op.inputs[i]] + g - depth for g in rules.sum_gains(depth, how))
             for i in roles.summed_writes(op) if zeros[op.inputs[i].name]}
 
