@@ -133,7 +133,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
-  the two-use slice; P479's converses, Theorem 4 and the refocusing combinatorics are in progress, Theorem 1 next.
+  the two-use slice and Theorem 1 (via the uniform rate, Theorem 1'); P479's converses, Theorem 4 and the refocusing
+  combinatorics are in progress, Theorem 3 / Lemma 3.1 (the θ feedback, P484) next.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.

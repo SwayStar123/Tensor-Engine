@@ -2832,6 +2832,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
   quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
   replies unchanged (stamp only).
+- **Theorem 1' in Lean** (2026-12-14, task 136): `dyck_rate_uniform` / `dyck_rate_subpoly` (P483 Theorem 1', P484 chain
+  lemmas) with constants fixed by program, class and polynomial envelope, not by the observables; Theorem 1 derived from
+  them. Old tracking route deleted; DyckTracking files folded and split by concept.
 - **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
   and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
   on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
