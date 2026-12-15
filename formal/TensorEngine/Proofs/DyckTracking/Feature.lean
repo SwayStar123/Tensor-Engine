@@ -35,7 +35,7 @@ lemma Link.feature_osc (ht : Link U k t) (h : Admissible U K) (hk : k < K) :
     exact ⟨0,1,le_rfl,measurable_const,le_rfl,fun j => by
       unfold touched
       split <;> simp,fun _ => by simp,fun _ _ _ _ _ => by simp⟩
-  obtain ⟨V,d,hd,ho⟩ := h.gate_osc (ht.1.trans hk)
+  obtain ⟨V,d,hd,ho⟩ := h.gate_osc₀ (ht.1.trans hk)
   refine ⟨V,d,hd,?_⟩
   unfold feature
   simpa only [dite_eq_left ht.1] using osc_restrict ht.1.le ho
@@ -46,7 +46,7 @@ lemma opp_gram (ht : U.Opp t k) (h : Admissible U K) (hk : k < K) (i : Region U 
   have he := scaled_population_gram_stage (p := a) h.borel ht.1.le hk.le (ht.1.trans hk) le_rfl le_rfl
   have he' : popGram a.σ (U.skeleton.freeze a) (lawAt U i.val t) t t = pivot U i.val t := by
     rw [popGram, pivot, VarDim.Program.pivot, qStar]
-    have hn := h.no_same i.val (ht.1.trans hk)
+    have hn := h.simple.no_same i.val (ht.1.trans hk)
     unfold VarDim.Program.keep at hn
     simp only [resStar,hn,sum_empty,sub_zero,sq]
     rfl

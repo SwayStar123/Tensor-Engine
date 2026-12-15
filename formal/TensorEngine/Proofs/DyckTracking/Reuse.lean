@@ -85,18 +85,18 @@ variable (h : Reusable U K)
 include h
 
 omit [Fintype C] [Nonempty C] in
-lemma measurable_gate (hk : k < K) : Measurable (gate U k) := by
-  obtain ⟨A, d, -, hg⟩ := h.gate_osc hk
+lemma measurable_gate (hk : k < K) : Measurable (gate₀ U k) := by
+  obtain ⟨A, d, -, hg⟩ := h.gate_osc₀ hk
   exact hg.meas
 
 /-- The Yang coefficient is the Cameron–Martin pairing of the dual coordinate with the next input. -/
 lemma yang_eq_integral (hk : k < K) (hp : ∀ j < k, 0 < pivot U n j) (t : Fin k) :
-    yang U n k t = ∫ x, dualAt U n k t x * gate U k (rowOf U n k x) ∂hatLaw U n k := by
-  have hm : Measurable fun x : Row k => dualAt U n k t x * gate U k (rowOf U n k x) :=
+    yang U n k t = ∫ x, dualAt U n k t x * gate₀ U k (rowOf U n k x) ∂hatLaw U n k := by
+  have hm : Measurable fun x : Row k => dualAt U n k t x * gate₀ U k (rowOf U n k x) :=
     (CameronMartin.measurable_dual _ t).mul ((measurable_gate h hk).comp (measurable_rowOf h hk.le))
   rw [CameronMartin.integral_gaussLaw _ hm]
   refine integral_congr_ae (ae_of_all _ fun ξ => ?_)
-  have e : xAt U n k k ξ = gate U k (rowOf U n k (hatMat U n k *ᵥ ξ)) := by
+  have e : xAt U n k k ξ = gate₀ U k (rowOf U n k (hatMat U n k *ᵥ ξ)) := by
     rw [← row_eq h hk.le hp ξ]
     exact inpAt_eq le_rfl _
   beta_reduce
@@ -126,7 +126,7 @@ lemma yangBound_step (hk : k < K) (H : HatCtl U N ρ k) (hY : YangBound U N ρ k
       (fun j _ l => transfer_nonneg U (N i) j l) hle fun l => (touched_bounds U k l).1
   have hyang : |yang U (N i) k ⟨t, ht.1⟩| ≤ Bd * ρ i ^ cd * A * wbudget (yangT U (N i)) k t (touched U k) := by
     rw [yang_eq_integral h hk (H.positive i)]
-    exact hdual ⟨t, ht.1⟩ i A (touched U k) (gate U k) (hg k hk)
+    exact hdual ⟨t, ht.1⟩ i A (touched U k) (gate₀ U k) (hg k hk)
   have hγ : 0 ≤ U.edgeRatio k (N i) := (U.edgeRatio_pos k (N i)).le
   have hw : yangW U (N i) k t = U.edgeRatio k (N i) * |yang U (N i) k ⟨t, ht.1⟩| := by
     simp only [yangW, ht.1, dite_true, yangLink]
@@ -187,7 +187,7 @@ section Moments
 variable {A : ℝ} {d : ℕ}
 
 /-- The pivot is controlled by the moment of the row. -/
-lemma ctl_pivot (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) (h1 : ∀ i, 1 ≤ ρ i)
+lemma ctl_pivot (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) (h1 : ∀ i, 1 ≤ ρ i)
     (hp : ∀ i, ∀ j ≤ k, 0 < pivot U (N i) j) (hm : Ctl ρ fun i => hatMoment U (N i) k (2 * d)) :
     Ctl ρ fun i => pivot U (N i) k :=
   ((Ctl.const ρ (A ^ 2)).mul h1 hm).mono fun i => by
@@ -196,7 +196,7 @@ lemma ctl_pivot (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) 
       (le_abs_self _))
 
 /-- The regression coefficients are controlled by the moments and the pivots. -/
-lemma ctl_coef (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) (h1 : ∀ i, 1 ≤ ρ i)
+lemma ctl_coef (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) (h1 : ∀ i, 1 ≤ ρ i)
     (hp : ∀ i, ∀ j < k, 0 < pivot U (N i) j) (hρ : ∀ i, size U k (N i) ≤ ρ i)
     (hm : Ctl ρ fun i => hatMoment U (N i) k (2 * d)) :
     Ctl ρ fun i => ∑ a, |hatCoef U (N i) k a| := by
@@ -216,7 +216,7 @@ lemma ctl_coef (hk : k < K) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) (
 
 omit h in
 /-- The new hat and the new row slot stay polynomial in the earlier hats, row and the fresh noise. -/
-lemma hatStep_moment_le (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) (x : Row k)
+lemma hatStep_moment_le (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) (x : Row k)
     (ξ : ℝ) (p : ℕ) :
     (1 + ‖hatStep U n k (x, ξ)‖ + ‖rowOf U n (k + 1) (hatStep U n k (x, ξ))‖) ^ p ≤
       (1 + 2 * ∑ a, |hatCoef U n k a| + 2 * √(pivot U n k) + (∑ t : Fin k, |yangLink U n k t|) * A) ^ p *
@@ -270,7 +270,7 @@ lemma hatStep_moment_le (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (to
         rw [mul_pow, mul_pow, ← pow_mul, mul_comm d p]
 
 /-- Integrating the new hat out: the moments of the next level are polynomial in those of this one. -/
-lemma hatMoment_succ_le (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) (p : ℕ) :
+lemma hatMoment_succ_le (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) (p : ℕ) :
     hatMoment U n (k + 1) p ≤
       (1 + 2 * ∑ a, |hatCoef U n k a| + 2 * √(pivot U n k) + (∑ t : Fin k, |yangLink U n k t|) * A) ^ p *
         hatMoment U n k (d * p) * ∫ ξ, (1 + |ξ|) ^ p ∂gaussianReal 0 1 := by
@@ -293,7 +293,7 @@ lemma hatMoment_succ_le (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (to
         ring
 
 /-- The moments of the next level are controlled by the controls of this one. -/
-lemma ctl_hatMoment_succ (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (touched U r) (gate U r))
+lemma ctl_hatMoment_succ (hk : k < K) (hd : 1 ≤ d) (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r))
     (h1 : ∀ i, 1 ≤ ρ i) (hp : ∀ i, 0 < pivot U (N i) k) (Hc : Ctl ρ fun i => ∑ a, |hatCoef U (N i) k a|)
     (Hs : Ctl ρ fun i => pivot U (N i) k) (Hl : Ctl ρ fun i => ∑ t : Fin k, |yangLink U (N i) k t|)
     (Hm : ∀ p, Ctl ρ fun i => hatMoment U (N i) k p) (p : ℕ) :
