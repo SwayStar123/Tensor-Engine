@@ -891,3 +891,29 @@ def test_a_derived_premise_stays_at_the_ops_that_read_it(monkeypatch):
     assert d.op_stated == {route.output.name: (ROUTE_MARGIN, UNCORRELATED_MEMBERS)}
     refuted = replace(d, refuted_premises=frozenset({(route.output.name, UNCORRELATED_MEMBERS.name)}))
     assert UNCORRELATED_MEMBERS not in refuted.stated_at(route, facts)
+
+
+def test_a_derived_premise_refuted_at_one_op_stays_stated_where_other_ops_still_log_it(monkeypatch):
+    """`solve._post_solve_premises` withholds a refuted premise from `Derivation.stated` only when no other op still
+    states it, from the hooks (`Primitive.stated`) or from the rows' reads (`op_stated`)."""
+    from tensor_engine import derive_for, primitives, solve
+    from tensor_engine.assumptions import UNCORRELATED_MEMBERS, Decided, Decision, NotDerived
+    from tensor_engine.claims import rests
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS
+    monkeypatch.setattr(rests, "DERIVED", frozenset({UNCORRELATED_MEMBERS.name}))
+    d = derive_for(GRAPHS["moe"](), OPTIMIZERS["sgd"])
+    route = next(op for op in d.graph.ops if op.kind == "route")
+    other = next(op for op in d.graph.ops if op is not route)
+    refusal = (Decided(UNCORRELATED_MEMBERS.name, Decision.FAILED, "planted"), NotDerived("planted", ()))
+    monkeypatch.setattr(type(primitives.of(route)), "post_solve_premises",
+                        lambda self, op, d, readers: refusal if op is route else ())
+    d.stated += (UNCORRELATED_MEMBERS,)
+    d.op_stated = {route.output.name: (UNCORRELATED_MEMBERS,), other.output.name: (UNCORRELATED_MEMBERS,)}
+    solve._post_solve_premises(d)
+    assert d.refuted_premises == {(route.output.name, UNCORRELATED_MEMBERS.name)}
+    assert UNCORRELATED_MEMBERS in d.stated
+    assert d.op_stated == {route.output.name: (), other.output.name: (UNCORRELATED_MEMBERS,)}
+    d.op_stated = {route.output.name: (UNCORRELATED_MEMBERS,)}
+    d.refuted_premises = frozenset()
+    solve._post_solve_premises(d)
+    assert UNCORRELATED_MEMBERS not in d.stated
