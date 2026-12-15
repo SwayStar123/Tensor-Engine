@@ -1,8 +1,10 @@
 # Handoff: R0 certified derivations (certificates lead)
 
-## State (master bb502313db)
-- Strict (`python -m tools.cert_whatif --strict`): all 15/355; mlp 9/9; lookup_mlp 6/6; attention_block 0/51; gpt 0/57
-  (57 desideratum coverage); llama-dense 0/78 (70 desideratum coverage, 4 across overlap, 3 unstated premise, 1 union piece).
+## State (master 0e6ecb9bfd)
+- Strict (`python -m tools.cert_whatif --strict`): all 15/355 (update attained 80, across overlap 75, depth tying 74,
+  desideratum coverage 57, depth 38, unstated premise 11); gpt 0/57 (desideratum coverage); llama-dense 0/78 (75 across
+  overlap, 3 unstated premise). gpt rejected desideratum rows 67: 36 no attained gradient path, 2 wte/wpe update
+  attained, 18 equicorrelated_sum, 9 add_bound upper only, 2 attend_mean_plus_noise.
 - gpt's "desideratum coverage" (True = one rejected desideratum row blocks every coefficient) is 122 rejected rows:
   55 union piece, 36 no attained gradient path, 18 equicorrelated_sum premises, 9 add_bound proved upper only,
   2 attend_mean_plus_noise conditional, 2 wte/wpe own change "no core fact checker". Measure with
@@ -12,15 +14,14 @@
   bb502313db (conditional lower credits; mul_delta_lower). The R0 branch equals master.
 
 ## Open branches
-- `union2` (in progress, worktree /home/user/te-ovfix): cherry-pick of union's 7a4f04c608 + 047d00ef15 (reviewed
-  earlier, no must-fix) onto master: union rows become emitted disjunctions the core rebuilds. Lever: gpt's 55 rows.
-  f2e55ed18e's title wrongly claims union; say so in this commit.
+- Landed `union2` (0e6ecb9bfd): union rows are emitted disjunctions the core rebuilds; gpt's 55 union rows gone.
+- `gradpath` (in progress, worktree /home/user/te-ovfix): attained gradient paths (`Core/Gradient.lean`, `gradNode`).
 - `ownpaths` (te-plaw 20044e5a89), `gramsum` (te-plaw2 a39e102d90, needs a scale-tie plant): wte/wpe coverage, old base.
 
 ## Next, by measured lever (gpt rows)
-1. union2 (55). 2. attained gradient paths (36; `Core/Gradient.lean`, "solve.unattained_gradients"). 3.
-equicorrelated_sum (18): derive position-reduction init independence and trained-change coherence in the core. 4.
-add_bound lower credit (9): reuse `LowerCredit` like mul_delta. Then passthroughs (`ln_f` gain) and wte/wpe.
+1. attained gradient paths (36 on gpt, 80 first blockers; `Core/Gradient.lean`, "solve.unattained_gradients"). 2.
+equicorrelated_sum (18): derive position-reduction init independence and trained-change coherence in the core. 3.
+add_bound lower credit (9): reuse `LowerCredit` like mul_delta. 4. across overlap (75: llama-dense's wall). Then passthroughs (`ln_f` gain), wte/wpe.
 
 ## Workflow (docs/cloud_leads/README.md at 902b83dd61)
 One review, one re-review of fixes; then only soundness bugs block, the rest goes to todo. Land each lever once
