@@ -213,6 +213,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "lineage", "lineage_energy", "lineage_opposed", "exclusion", "lag_ends", "clock_reading",
         "filter_report", "step_bound", "reads", "box_corner", "overlaps", "product_laws", "mehler_enclose",
+        "normalizers", "scalar", "covers_members",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -289,6 +290,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
@@ -596,6 +598,49 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
         assert (f.unproven, p.unproven) == (name in lost, False), name
 
 
+def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypatch):
+    """Without the core `Norm` keeps its eps floor and an op whose term is no radial one (an act) answers no norm
+    (None), so a stream map through an act is refused as with the core, instead of reading the act as a normaliser
+    (and its missing ``over``)."""
+    def build():
+        g = Graph()
+        start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
+                         "stream", depth=Mono.of(depth=1))
+        return g, start, g.act(start, "relu"), g.norm(start, "ln")
+
+    def floors(activated, normed):
+        return of(normed.producer).floored(normed.producer), of(activated.producer).floored(activated.producer)
+
+    g, start, activated, normed = build()
+    with_core = floors(activated, normed)
+    with pytest.raises(ValueError, match="is not the stream"):
+        g.stream_map(start, activated, "map")
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True):
+        g, start, activated, normed = build()
+        assert floors(activated, normed) == with_core == (True, None)
+        with pytest.raises(ValueError, match="is not the stream"):
+            g.stream_map(start, activated, "map")
+
+
+def test_without_the_core_a_non_norm_kind_with_a_radial_term_has_no_floor(monkeypatch):
+    """The base `Primitive.floored` proves no floor without the core for a normalising term of a kind outside `norm`:
+    False (not None, which says no norm)."""
+    from tensor_engine.primitives import PRIMITIVES
+    g = Graph()
+    start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
+                     "stream", depth=Mono.of(depth=1))
+    normed, activated = g.norm(start, "ln"), g.act(start, "relu")
+    radial = of(normed.producer).defn(normed.producer)
+    core.clear_cache()
+    index_maps.ask.cache_clear()
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
+        patch.setattr(PRIMITIVES["act"], "defn", lambda op: radial)
+        assert of(activated.producer).floored(activated.producer) is False
+
+
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
     """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
     down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
@@ -737,3 +782,13 @@ def test_a_refutation_reason_without_the_core_says_nothing_was_checked(monkeypat
     assert affine_lineage.reason(x, "found") == "found"
     monkeypatch.setattr(core, "_LIB", None)
     assert affine_lineage.reason(x, "found") == f"x: init lineage unchecked ({core.UNAVAILABLE.name})"
+
+
+@pytest.mark.parametrize("request_", [
+    "0 0 1 in 0 1 77 0 1 0 0",
+    "1 p 0 0 _ 0 2 in 0 1 0 co 1 0 add 2 0 1 1 1 0 0",
+    "1 p 0 0 _ 0 3 in 0 1 0 co 1 0 add 2 0 2 stop 1 0 0 1 1 0 0",
+    "1 p 0 0 _ 0 3 in 0 1 0 in 0 1 0 co 1 0 add 2 0 1 2 1 0 0",
+], ids=["missing_label", "self_edge", "forward_edge", "duplicate_input"])
+def test_malformed_term_reads_never_return_a_map(request_):
+    assert core.request("reads.term " + request_) == "error malformed term DAG"

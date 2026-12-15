@@ -41,7 +41,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "normalised residual streams whose input is nonzero at init are refused, since their init lineage "
                      "premises cannot be checked; ray restrictions "
                      "ignore cancellation and potentially excluded cones get no atlas; rules derived without the core "
-                     "may keep per-axis products where the core would find a coupling")
+                     "may keep per-axis products where the core would find a coupling; a normalising term outside "
+                     "`norm` is read as having no floor")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 

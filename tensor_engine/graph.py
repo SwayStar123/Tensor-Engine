@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping
 from types import MethodDescriptorType
 from typing import Any, Union
 
+from .attributes import Editable
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
@@ -173,10 +174,10 @@ class Reduction:
             raise ValueError(f"{name}: {groups} groups split one reduced feature dim, not those of {extents}")
 
         def base(expr):
-            if isinstance(expr, tuple) and expr[1:] not in graph.position_extents:
+            if isinstance(expr, tuple) and expr[1:] not in graph.counts.position_extents:
                 raise ValueError(f"{name}: position count requires concrete extent for input {expr[1]!r} axis "
                                  f"{expr[2]}")
-            return graph.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1     # evaluability only
+            return graph.counts.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1     # evaluability only
         for extent in extents:
             if isinstance(extent, Count):
                 count_value(extent.expr, base)
@@ -232,7 +233,7 @@ def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) ->
 
 
 @dataclass(eq=False)
-class Param:
+class Param(Editable):
     name: str
     out_dims: tuple[Dim, ...]
     in_dims: tuple[Dim, ...] = ()   # empty for vector parameters (bias, gain)
@@ -310,7 +311,7 @@ class IdMap:
 
 
 @dataclass(eq=False)
-class Tensor:
+class Tensor(Editable):
     name: str
     dims: tuple[Dim, ...]
     producer: "Op | None" = None
@@ -342,14 +343,29 @@ class Tensor:
         return f"Tensor({self.name}: {' x '.join(map(str, self.dims))})"
 
 
+@dataclass
+class CountContext(Editable):
+    """The graph's extent leaves, shared by its ops without keeping the whole graph alive."""
+    seq: Mono
+    position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)
+    multiples: dict[str, int] = field(default_factory=dict)
+
+    def check_multiple(self, dim: Dim, n: int) -> None:
+        """A traced proportional split must still have integral boundaries at execution."""
+        unit = self.multiples.get(dim.name, 1)
+        if n % unit:
+            raise ValueError(f"{dim.name}: extent {n} is not a multiple of {unit} required by its traced cuts")
+
+
 @dataclass(eq=False)
-class Op:
+class Op(Editable):
     kind: str
     inputs: tuple[Tensor, ...]
     output: Tensor
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
+    counts: CountContext | None = field(default=None, repr=False)
 
     @property
     def has_copies(self) -> bool:
@@ -385,6 +401,13 @@ class Op:
         """It reads its parameter through a value-changing map (e.g. exp, 1 + w; the ``parameter_map`` attr)."""
         mapped = self.attrs.get("parameter_map")
         return mapped is not None and mapped.value_changing
+
+
+
+
+def position_pick(attrs) -> tuple | None:
+    """A position selection's (axis, index), None without one."""
+    return attrs.get("position_index")
 
 
 ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
@@ -478,7 +501,7 @@ class Graph:
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
         self.ops: list[Op] = []
-        self.seq = seq
+        self.counts = CountContext(seq)
         self.positions = positions
         self.uses = uses
         self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
@@ -496,8 +519,6 @@ class Graph:
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.stated: list[Stated] = []
-        # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
-        self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
         # count leaf (("input", name, axis), a growing dim's name, "batch") -> its least size over the traced builds
         # (base, probes, targets), checked against `index_maps.uncertified_builds`
         self.least_built: dict[object, int] = {}
@@ -537,10 +558,21 @@ class Graph:
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
-        t.layout = ("batch", self.seq, *t.dims)
+        t.layout = ("batch", self.counts.seq, *t.dims)
         return t
 
     # ----- streams ------------------------------------------------------------------
+    def define(self, definition, inputs, name: str, *, factor: Mono | None = ONE) -> Tensor:
+        """Register a labelled Defn by expansion. Each instruction runs through its ordinary graph rules and kernel.
+
+        Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
+        are shared. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
+        """
+        from .defn.rules import read
+        from .defn.program import require
+        require(definition.executes_as is None, definition.out, "a correspondence proof for an external kernel")
+        return read(definition.out).bind(self, inputs, name, factor)
+
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
         start (whose change accumulates all the blocks') and what reads it."""
@@ -695,7 +727,7 @@ class Graph:
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
-        from .primitives.base import read_by
+        from .primitives.base import read_by, term_for
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -708,11 +740,14 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, counts=self.counts)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
+        if op.output.layout is None or any(x.placement is not None for x in inputs):
+            from .defn.layout import result_placement
+            op.output.placement = result_placement(op, term_for(of(op), op))
         self.ops.append(op)
         read_by(op)
         return op.output
@@ -902,11 +937,12 @@ class Graph:
             return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
 
         g = copy.deepcopy(self)
-        g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
+        g.counts.seq = mapped(g.counts.seq)
+        g.positions, g.uses, g.batch = mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
             g.blind_axes - set(rates))
-        g.position_extents = {key: (base, None if scale is None else mapped(scale))
-                              for key, (base, scale) in g.position_extents.items()}
+        g.counts.position_extents = {key: (base, None if scale is None else mapped(scale))
+                                     for key, (base, scale) in g.counts.position_extents.items()}
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
@@ -997,10 +1033,10 @@ class Graph:
     def scaling_axes(self) -> set[str]:
         """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
         extents) grows with."""
-        scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
+        scales = [self.counts.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
                   *(v for op in self.ops for v in op.attrs.values() if is_mono(v)),
                   *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
-                  *(scale for _, scale in self.position_extents.values() if scale is not None)]
+                  *(scale for _, scale in self.counts.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}
 
     @property

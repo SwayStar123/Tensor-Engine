@@ -645,7 +645,7 @@ def reordered_feature_reduce(ambiguous: bool, both: bool = False, retain_repeate
     d = g.dim("repeated", base_size=3)
     a = g.dim("unique", base_size=4, **({"width": 1} if retain_repeated else {}))
     x = g.input("x", (d, d, a) if ambiguous else (d, a, d), encoding="dense")
-    x.layout = ("batch", g.seq, d, a, d)
+    x.layout = ("batch", g.counts.seq, d, a, d)
     if retain_repeated:
         over, out, axes = (a,), (d, d), (3,)
     else:
@@ -732,8 +732,9 @@ def _duplicate_rule_set():
 
 def _aliased_parts():
     """The rule parts where the grouped map's module imports the linear map's fan-out by name."""
-    from tensor_engine.primitives import grouped, linear
-    with mock.patch.dict(vars(grouped), {"FAN_OUT_ALIAS": linear.FAN_OUT}):
+    from tensor_engine.defn import matrix
+    from tensor_engine.primitives import grouped
+    with mock.patch.dict(vars(grouped), {"FAN_OUT_ALIAS": matrix.FAN_OUT}):
         return lean.parts()
 
 

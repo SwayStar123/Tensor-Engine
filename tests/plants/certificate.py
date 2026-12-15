@@ -18,14 +18,15 @@ from tensor_engine.objectives import MSE, Objective
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
+ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound `CLEAN`'s step weighs
 # Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
 CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
-def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
-    """`check` of a one-step certificate of bound digest `g` (the engine's exponent 0, and ``solution``'s) against a
-    stand-in core answering ``reply``."""
-    emitted = certificate.Emitted("step 0 0:1", ["x", "y"], "g", solution or {0: Fraction(0)})
+def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None, text: str = "step 0 0:1"):
+    """`check` of a one-step certificate ``text`` of bound digest `g` (the engine's exponent 0, and ``solution``'s)
+    against a stand-in core answering ``reply``."""
+    emitted = certificate.Emitted(text, ["x", "y"], "g", solution or {0: Fraction(0)})
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
         return certificate.check([emitted], accept)[0]
 
@@ -45,9 +46,21 @@ def _head(accept: frozenset) -> str:
 @cache
 def _emitted() -> certificate.Emitted:
     """mlp's certificate with each step weighing the rows the solve's duals weigh (not `redual`'s), so that
-    the planted holes sit in rows a step reads."""
+    the planted holes sit in rows a step reads; `CLEAN`'s step weighs `ATTAINED`'s (the LP's tie picks a masked
+    union piece)."""
     with mock.patch.object(certificate, "redual", lambda emitted: emitted):
-        return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+        emitted = certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+    names = [str(v) for v in emitted.variables]
+    lines = _pin(emitted.text.split("\n"), names.index(CLEAN), names.index(ATTAINED))
+    return replace(emitted, text="\n".join(lines))
+
+
+def _pin(lines: list[str], t: int, a: int) -> list[str]:
+    """``lines`` with ``t``'s step weighing the rule term `x_t <= x_a` and ``a``'s recipe bound."""
+    term = [certificate.entries(line.split()[2]) for line in _of(lines, "row ")].index(
+        {a: Fraction(-1), t: Fraction(1)})
+    dual = f"{term}:1,{_of(lines, 'why ').index(f'why bound {a}')}:1"
+    return [f"step {t} {dual}" if line.startswith(f"step {t} ") else line for line in lines]
 
 
 @cache
@@ -149,24 +162,30 @@ def _clean():
 def _strict_clean_lines() -> list[str]:
     """The emitted certificate with `CLEAN`'s step weighing the row `CLEAN <= Dshared[b_h1]` (a rule term of `b_h1`'s
     complete shared call) and that variable's recipe bound: no decided read."""
-    t, lines = _index(CLEAN), _lines()
-    bound = f"why bound {_v('Dshared[b_h1]')}"
-    term = [line.split()[2] for line in _of(lines, "row ")].index(f"{_v('Dshared[b_h1]')}:-1,{t}:1")
-    dual = f"{term}:1,{_of(lines, 'why ').index(bound)}:1"
-    return [f"step {t} {dual}" if line.startswith(f"step {t} ") else line for line in lines]
+    return _pin(_lines(), _index(CLEAN), _v("Dshared[b_h1]"))
 
 
 CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - -\x00tail"
 
 
-def _control():
+def _unemitted_lines() -> list[str]:
+    """`_strict_clean_lines` with the first row `CLEAN`'s step weighs justified by no rule."""
     lines = _strict_clean_lines()
     target = _index(CLEAN)
     step = next(line for line in lines if line.startswith(f"step {target} "))
     row = next(iter(certificate.entries(step.split()[2])))
     index = [i for i, line in enumerate(lines) if line.startswith("why ")][row]
     lines[index] = "why none unemitted " + quote(CONTROL, safe="")
-    return _checked(lines, frozenset())
+    return lines
+
+
+def _unemitted() -> certificate.Emitted:
+    e = _emitted()
+    return certificate.Emitted("\n".join(_unemitted_lines()), e.variables, e.bound_digest, e.solution)
+
+
+def _control():
+    return _checked(_unemitted_lines(), frozenset())
 
 
 def _strict_clean():
@@ -180,15 +199,19 @@ def _strict(edit):
 
 def _without_rows(drop: set[int]) -> certificate.Emitted:
     """The emitted certificate with rows ``drop`` left out and x* the lex maximum of the rest, as an engine whose LP
-    lacked them would emit it (its solution that maximum)."""
+    lacked them would emit it (its solution that maximum; `CLEAN`'s dual over the masked rows relaxed to `0 <= 1`)."""
     emitted, lines = _emitted(), _lines()
     rows = [(certificate.entries(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
-    kept = [r for k, r in enumerate(rows) if k not in drop]
+    masked = {k for k, why in enumerate(_of(lines, "why ")) if why.startswith("why none ")}
+    kept_at = [k for k in range(len(rows)) if k not in drop]
+    kept = [rows[k] for k in kept_at]
+    unmasked = [({}, Fraction(1)) if k in masked else rows[k] for k in kept_at]
     order = [int(line.split()[1]) for line in _of(lines, "step ")]
     n, fixed, steps = len(emitted.variables), {}, {}
-    poly = Polyhedron(kept, n)
+    poly, clean = Polyhedron(kept, n), _index(CLEAN)
     for t in order:
-        steps[t] = bounding_dual(poly, fixed, {t: Fraction(1)})
+        steps[t] = bounding_dual(Polyhedron(unmasked, n) if t == clean else poly, fixed, {t: Fraction(1)})
+        assert t != clean or not {kept_at[r] for r in steps[t]} & masked, "the clean dual weighs a relaxed row"
         fixed[t] = dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
     point = complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
@@ -249,20 +272,20 @@ def _op(field: str, value: str, accept: frozenset = certificate.DECIDED, op: int
 
 
 def _uncapped_name() -> str:
-    return str(_emitted().variables[_uncapped()])
+    return CLEAN
 
 
 def _uncapped() -> int:
-    """An uncertified exponent of a kind the recipe does not cap, at 0 in x*."""
-    report = _clean()
-    return next(i for i, v in enumerate(_emitted().variables) if v.kind in ("sigma", "mu") and _point()[i] == 0
-                and report.verdicts.get(v) not in (None, "certified"))
+    """`CLEAN`, of a kind the recipe does not cap, at 0 in x*; the faults below start from `_unemitted_lines`, where
+    it is uncertified."""
+    assert _emitted().variables[_index(CLEAN)].kind in ("sigma", "mu") and _point()[_index(CLEAN)] == 0
+    return _index(CLEAN)
 
 
 def _desideratum():
     """Hole 2: `x_t <= x*_t` labelled a desideratum certifies `t`."""
     t = _uncapped()
-    return _checked(_appended(_lines(), f"row {_point()[t]} {t}:1", "why desideratum non_lazy", t, "{new}:1"))
+    return _checked(_appended(_unemitted_lines(), f"row {_point()[t]} {t}:1", "why desideratum non_lazy", t, "{new}:1"))
 
 
 def _v(name: str) -> int:
@@ -272,7 +295,7 @@ def _v(name: str) -> int:
 def _bound():
     """Hole 5: a recipe bound on a parameter scale."""
     t = _uncapped()
-    return _checked(_appended(_lines(), f"row 0 {t}:1", f"why bound {t}", t, "{new}:1"))
+    return _checked(_appended(_unemitted_lines(), f"row 0 {t}:1", f"why bound {t}", t, "{new}:1"))
 
 
 def _other_tensor():
@@ -310,7 +333,7 @@ def _calls(pattern: str, replacement):
 
 def _infeasible():
     """Hole 10: x* violates a masked row."""
-    lines, point = _lines(), _point()
+    lines, point = _unemitted_lines(), _point()
     whys = _of(lines, "why ")
     i = next(k for k, w in enumerate(whys) if w.startswith("why none "))
     _, _, form = _of(lines, "row ")[i].split()
@@ -421,6 +444,19 @@ def _input_below_its_change():
     lines, k = _lines(), _index("F[h0]")
     return _checked([" ".join("-2" if i == 1 + k else w for i, w in enumerate(line.split()))
                      if line.startswith("point ") else line for line in lines])
+
+
+BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
+BOUND_OK = OK + "\nub 0 certified 3 syntactic - - -"
+
+
+def _bound_report(forged: bool):
+    """mlp's upper bound on the loss input's init scale, with the premise it rests on stated, its multipliers forged
+    empty or not."""
+    lines = _lines() + ["stated " + quote("non-lazy tensor at W_in", safe="")]
+    if forged:
+        lines = [re.sub(r"^(ub \S+ L )\S+", r"\1-", line) for line in lines]
+    return _checked(lines, accept=certificate.DECIDED | {"credit propagation_split"}, rebound=True)
 
 
 def _premises(drop: str = "", add: str = ""):
@@ -536,9 +572,30 @@ def _reordered() -> list[str]:
     return [f"order {order}" if line.startswith("order ") else line for line in lines]
 
 
-def _union_relabelled():
-    """Each union piece's row labelled a non-laziness desideratum."""
-    return _checked([re.sub("^why none .*union%20piece.*", "why desideratum non_lazy", line) for line in _lines()])
+def _split(make):
+    """`CLEAN`'s step bounded by a case split: ``make(dual, row, new, d)`` gives its proof's tokens and the disjunctions
+    it adds (``dual``: the step's dual, ``row``: its first row as `bound@form`, ``new``: the next row index, ``d``: the
+    next disjunction's index)."""
+    lines = _strict_clean_lines()
+    t = _index(CLEAN)
+    k = [int(line.split()[1]) for line in _of(lines, "step ")].index(t)
+    dual = certificate.entries(next(line for line in lines if line.startswith(f"step {t} ")).split()[2])
+    _, bound, form = _of(lines, "row ")[next(iter(dual))].split()
+    disj = len(_of(lines, "disj "))
+    at = max(i for i, line in enumerate(lines) if line.startswith(("step ", "disj "))) + 1
+    proof, extra = make(dual, f"{bound}@{form}", len(_of(lines, "row ")), disj)
+    edited = [f"step {t} -" if line.startswith(f"step {t} ") else line for line in lines[:at]]
+    return _checked(edited + extra + [f"proof {k} {proof}"] + lines[at:])
+
+
+def _unrebuilt(moved: bool):
+    """A split on a disjunction of the step's first row alone, which no desideratum gives; ``moved``: its child weighs
+    the alternative's row in place of that row."""
+    def make(dual, row, new, d):
+        first = next(iter(dual))
+        weights = {new if moved and i == first else i: q for i, q in dual.items()}
+        return f"S {d} 1 L {sc.form_text(weights)}", [f"disj {row}"]
+    return _split(make)
 
 
 @cache
@@ -694,6 +751,12 @@ PLANTS = {
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
               _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
         Plant(lambda: _stand_in(OK + "\nforged line"), lambda: _stand_in(OK), raises=core.CoreError),
+        Plant(lambda: _bound_report(True), lambda: _bound_report(False),
+              fired=lambda r: r.bounds[0].verdict.startswith("uncertified"),
+              silent=lambda r: r.bounds[0].verdict == "certified", core=True),
+        Plant(lambda: _stand_in(BOUND_OK.replace("certified 3", "certified 4"), text=BOUNDED),
+              lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
+        Plant(lambda: _stand_in(OK, text=BOUNDED), lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
               lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
               raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
@@ -726,8 +789,8 @@ PLANTS = {
         # hole 2: a desideratum row is rebuilt, not named
         Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
               silent=_certified(CLEAN), core=True),
-        # break-it: a union piece is not a desideratum (one own-change term, from the op's complete calls)
-        Plant(_union_relabelled, _clean, fired=_uncertified("mu[b_in]", "single own-change term"),
+        # break-it: a split proves a bound only over the disjunctions the desiderata give (the core rebuilds them)
+        Plant(lambda: _unrebuilt(True), lambda: _unrebuilt(False), fired=_uncertified(CLEAN, "does not check"),
               silent=_certified(CLEAN), core=True),
         # hole 5: the bounded variable is of the call's op output; a bound only on a capped kind
         Plant(_other_tensor, _clean, fired=_uncertified(CLEAN, "no replayed term"), silent=_certified(CLEAN),

@@ -1016,9 +1016,9 @@ def test_spread_ratio_reads_the_layout_dim_order():
     scores = g.contract(q, k, over=head_dim, name="scores")
     value = torch.zeros(1, 2, 2, 3, dtype=torch.float64)          # (batch, positions, head_dim, heads)
     value[..., 0] = 1.0
-    q.layout = k.layout = ("batch", g.seq, head_dim, heads)
+    q.layout = k.layout = ("batch", g.counts.seq, head_dim, heads)
     assert L.spread_ratio(scores.producer, [value, value], None) == pytest.approx(math.sqrt(3))
-    q.layout = ("batch", g.seq, head_dim, g.dim("other"))
+    q.layout = ("batch", g.counts.seq, head_dim, g.dim("other"))
     with pytest.raises(ValueError, match="does not name its dims"):
         L.spread_ratio(scores.producer, [value, value], None)
 

@@ -15,6 +15,7 @@ from fractions import Fraction
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_computed,
                           claims_used, log_claim_reads, log_computed, log_regimes, reads_active, regimes_active,
                           requirement_read, shifting)
+from .defn import memo as structural
 from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -39,7 +40,8 @@ def scope(fresh: bool = False):
     tokens = [(var, var.set(value)) for var, value in (
         (_MEMO, {}), (_POOL, {}), (_ONCE, OnceMemo()), (_TOKENS, ({}, {})))]
     try:
-        yield
+        with structural.scope():
+            yield
     finally:
         for var, reset in reversed(tokens):
             var.reset(reset)

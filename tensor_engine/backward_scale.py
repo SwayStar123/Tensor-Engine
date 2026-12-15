@@ -108,7 +108,7 @@ def _tall(op) -> str | None:
 def _refusal(p, ops) -> str | None:
     """Why the source ``p`` is outside the query class whatever its sizes and counts (None: it is not)."""
     from .primitives import of
-    from .primitives.linear import drawn
+    from .provenance import drawn
     if p.pretrained or not drawn(p):
         return "its init is not a Gaussian draw"
     if p.ball is not None:

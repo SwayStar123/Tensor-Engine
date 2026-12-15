@@ -28,6 +28,7 @@
      reindex        n m idx[m] x[n]                  -> y[m]            (reindex: y_i = x[idx_i], idx_i < n a natural)
      scatter        n m idx[m] x[m]                  -> y[n]            (scatter, summing repeated indices)
      concat         m n a[m] b[n]                    -> y[m + n]        (concat2)
+     concat_parts   k n_1 .. n_k a_1[n_1] .. a_k[n_k] -> y[n_1 + .. + n_k]  (concatParts, left-nested concat2)
      expand         n K x[n]                         -> y[n K]          (expandCopies, flattened row-major)
      expand_vjp     n K dy[n K]                      -> dx[n]           (expandVjp)
      bias_vjp       K n dy[K n]                      -> db[n]           (biasVjpB)
@@ -176,6 +177,16 @@ def run : String → Parser (List Float)
   | "concat" => do
     let m ← nat; let n ← nat; let a ← vector m; let b ← vector n
     pure (values (concat2 a b))
+  | "concat_parts" => do
+    let k ← nat
+    let mut sizes : Array Nat := #[]
+    for _ in [0:k] do
+      sizes := sizes.push (← nat)
+    let mut parts : Array (Array Float) := #[]
+    for i in [0:k] do
+      let v ← vector (sizes.getD i 0)
+      parts := parts.push (values v).toArray
+    pure (values (concatParts k (fun i => sizes.getD i.val 0) fun i j => (parts.getD i.val #[]).getD j.val 0))
   | "expand" => do
     let n ← nat; let K ← nat; let x ← vector n
     pure (flatten (expandCopies K x))

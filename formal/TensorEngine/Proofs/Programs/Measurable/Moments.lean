@@ -67,6 +67,33 @@ lemma PolyBounded.comp {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PolyBounded
     gcongr
     exact hr u)⟩
 
+lemma PolyBounded.sub (hf : PolyBounded f) (hg : PolyBounded g) : PolyBounded fun u => f u - g u := by
+  simpa [sub_eq_add_neg] using hf.add ((PolyBounded.const (-1)).mul hg)
+
+lemma PolyBounded.pow (hf : PolyBounded f) (q : ℕ) : PolyBounded fun u => f u ^ q := by
+  induction q with
+  | zero => simpa using PolyBounded.const (k := k) 1
+  | succ q ih => simpa only [pow_succ] using ih.mul hf
+
+lemma PolyBounded.of_abs_le (hg : PolyBounded g) (h : ∀ u, |f u| ≤ |g u|) : PolyBounded f := by
+  obtain ⟨A, p, hp⟩ := hg
+  exact ⟨A, p, fun u => (h u).trans (hp u)⟩
+
+/-- f ∘ r is polynomially bounded for a polynomially bounded f and a polynomially bounded norm of r. -/
+lemma PolyBounded.comp_norm {m : ℕ} {f : (Fin m → ℝ) → ℝ} {r : (Fin k → ℝ) → Fin m → ℝ} (hf : PolyBounded f)
+    (hr : PolyBounded fun u => ‖r u‖) : PolyBounded fun u => f (r u) := by
+  obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
+  obtain ⟨B, hB, e, he⟩ := hr.exists_nonneg
+  refine ⟨A * (1 + B) ^ p, e * p, fun u => ?_⟩
+  have hx : 1 ≤ (1 + ‖u‖) ^ e := one_le_pow₀ (one_le_one_add_norm u)
+  have hn : ‖r u‖ ≤ B * (1 + ‖u‖) ^ e := by simpa only [abs_norm] using he u
+  have h1 : 1 + ‖r u‖ ≤ (1 + B) * (1 + ‖u‖) ^ e := by nlinarith
+  calc |f (r u)| ≤ A * (1 + ‖r u‖) ^ p := hp _
+    _ ≤ A * ((1 + B) * (1 + ‖u‖) ^ e) ^ p := by gcongr
+    _ = _ := by
+      rw [mul_pow, ← pow_mul]
+      ring
+
 lemma polyBounded_eg (j : ℕ) : PolyBounded fun u : Fin k → ℝ => eg u j := by
   refine ⟨1, 1, fun u => ?_⟩
   unfold eg

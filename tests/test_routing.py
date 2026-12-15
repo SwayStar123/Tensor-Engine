@@ -47,7 +47,7 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
-from tensor_engine.graph import AVERAGED
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
@@ -64,13 +64,13 @@ from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
-from tensor_engine.primitives.linear import POSITIONS
+from tensor_engine.defn.matrix import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
                                             eps_selections, row_keeping_use, moe_block, rebase_routes, route,
                                             router_use_splits, selection_crossovers, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import nondegeneracy, torch_ops
-from tensor_engine.primitives.act import _lipschitz_claim
+from tensor_engine.primitives.act import lipschitz_claim
 from experiments import route_flips
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
@@ -87,7 +87,7 @@ F_ = Fraction
 
 
 def _positions(op):
-    """P_eff the use's weight gradient sums over (`primitives.linear.POSITIONS`)."""
+    """P_eff the use's weight gradient sums over (`defn.matrix.POSITIONS`)."""
     return semantics.quantity(POSITIONS, op)
 
 
@@ -170,10 +170,11 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     def init_grad(d):
         return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
                                  d.evaluated_factors).params["gate"].grad
-    for d, rules in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
-                     (regime_iii_derivation, regime_iii_adam)):
+    for d, params in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
+                      (regime_iii_derivation, regime_iii_adam)):
         at_init = init_grad(d)
-        assert rules["gate"].eps == rules["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
+        assert (params["gate"].eps == params["gate"].multiplier + at_init
+                and at_init.strictly_below(d.params["gate"].grad))
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
@@ -1179,9 +1180,10 @@ def _reshaped_values(order):
 
 def test_a_reshape_keeps_the_selection_only_where_it_keeps_the_member_coordinate():
     """A permutation keeps each member's coordinate; a row-major reinterpretation of (d, experts) as (experts, d) mixes
-    the members, so the projection's gradient is dense."""
+    only about d/experts of the members into a selected one, so the projection's support is refused, not read dense."""
     assert _op_of(_reshaped_values((1, 0)), "proj").attrs["support_over"].name == "experts"
-    assert "support_over" not in _op_of(_reshaped_values(None), "proj").attrs
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route"):
+        _reshaped_values(None)
 
 
 def _locality(build):
@@ -1197,6 +1199,11 @@ def _locality(build):
 @pytest.mark.parametrize("build,expected", [
     (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 0), True),       # a query keeps its position
     (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 1), False),      # a key feeds every query
+    (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],)).producer, 0), True),
+    (lambda g, x, e: (g.norm(x, "n", over=x.dims).producer, 0), False),
+    (lambda g, x, e: (g.norm(x, "n", over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), x.dims[1]), "n",
+                                                        ((0, 3), 4))).producer, 0), None),
+    (lambda g, x, e: (g.linear(x, x.dims[1], "w").producer, 0), False),          # sums over the members
     (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res", normalized="step").producer, 1), False),
@@ -1204,12 +1211,37 @@ def _locality(build):
     (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread", new=(0,)).producer, 0),
      False),
     (lambda g, x, e: (g.reshape(x, (g.dim("flat", base_size=8 * 1, experts=1, width=1),), "flat").producer, 0), False),
-], ids=["contract query", "contract key", "rope", "residual", "normalised residual", "expand kept",
+], ids=["contract query", "contract key", "norm over features", "norm over members", "batch statistics",
+        "linear over members", "rope", "residual", "normalised residual", "expand kept",
         "expand new", "reshape merging members"])
 def test_primitive_locality_declarations(build, expected):
     """Each primitive's declaration: whether a member's selected gradient keeps its support through it (None: not
     determined, rejected on a routed path)."""
     assert _locality(build) is expected
+
+
+@pytest.mark.parametrize("transform", ["norm", "slice"])
+def test_partial_or_batch_mixed_route_exposure_is_not_dense(transform):
+    """A batch statistic couples examples within one expert; a selected expert range can leave half unused."""
+    def route(mixes):
+        g = Graph(positions=Mono.of(batch=1))
+        d = g.dim("d", width=1, base_size=2)
+        experts = g.dim("experts", experts=1, base_size=8)
+        scores = g.act(g.linear(g.input("a", d, encoding="dense"), experts, "router"), "sigmoid", "scores")
+        x = g.input("b", d, encoding="dense")
+        if transform == "norm":
+            v = g.grouped(x, experts, d, "expert")
+            over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), d), "n", ((0, 3), 4)) if mixes else (d,)
+            values = g.norm(v, "n", gain=False, over=over, eps=0.1)
+        else:
+            v = g.grouped(x, experts, g.dim("wide", width=1, base_size=4), "expert")
+            values = g.slice(v, (experts, d), "n", select={0 if mixes else 1: (0., 0.5)})
+        g.route(scores, values, experts, g.dim("top", base_size=2), "routed")
+        return v.producer.attrs["support_over"]
+
+    assert route(False).name == "experts"
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
+        route(True)
 
 
 def test_a_member_keeping_flatten_keeps_the_selection():
@@ -1240,14 +1272,19 @@ def test_values_reaching_two_routes_are_rejected(read):
         g.route(g.act(g.linear(x, experts, "router_b"), "sigmoid", "b"), read(g, values, "vb"), experts, top, "second")
 
 
-def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
-    """Whether an op keeps the selection is a primitive rule; an op with neither a term nor an elementwise declaration
-    fails loudly rather than reading as dense."""
-    from tensor_engine.primitives.act import Act
-    monkeypatch.setattr(Act, "defn", lambda self, op: None)
-    monkeypatch.setattr(Act, "elementwise", False)
-    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
-        _minimal_routed_positions()
+def test_an_undeclared_op_on_a_routed_path_is_rejected():
+    """An op with neither a term nor an elementwise declaration (`mix`) leaves its locality undetermined: it must not
+    read as dense."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    router_x = g.input("router_x", d, encoding="dense")
+    mixing = g.sinkhorn(g.linear(router_x, (experts, experts), "mixing"), experts, experts, "sk", eps=0)
+    scores = g.mix(mixing, g.linear(router_x, experts, "router"), experts, "mixed")
+    values = g.grouped(g.input("value_x", d, encoding="dense"), experts, d, "expert")
+    with pytest.raises(DerivationError, match="does not determine whether its input 1 keeps route routed.s selection"):
+        g.route(scores, values, experts, top, "routed")
 
 
 def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
@@ -1453,7 +1490,7 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
 def test_a_route_selecting_every_member_has_no_flip_term(every):
-    """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's
+    """k = N at every size has no selection boundary: there is no flip term (`defn.selection.FLIP`, the held reading's
     terms) and states none of what it rests on; k < N adds both."""
     graph = route_graph(every=every)
     op = next(op for op in graph.ops if op.kind == "route")
@@ -1844,7 +1881,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     for statements in (d.param_stated[route_flips.ROUTER], rendered[route_flips.ROUTER].assumes):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
             {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else {BOUNDARY_AVOIDANCE})
-    assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
+    assert [o.reason for o in _replaced(d)] == (["route: two-scale selection would order its vanishing margin's ties "
                                                  "(not formalised)"] if vanishing else [])
 
 
@@ -2263,15 +2300,17 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
     """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floorless bound, which holds
     only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
-    it, and no other graph does."""
+    it, and a graph states only its own act ops' regimes."""
     def regime(fn):
-        return _lipschitz_claim(fn).regime
+        return lipschitz_claim(fn).regime
 
     d, _ = _moe_derived("sqrt_softplus", ADAM)
     needed = {regime(op.attrs["fn"]) for op in d.graph.ops if op.kind == "act"} - {None}
     assert needed and needed <= set(d.stated)
     dense, _ = _moe_derived("sigmoid", ADAM)
-    assert not {regime(fn) for fn in ACTIVATIONS} & set(dense.stated)
+    own = {regime(op.attrs["fn"]) for op in dense.graph.ops if op.kind == "act"} - {None}
+    assert {regime(fn) for fn in ACTIVATIONS} & set(dense.stated) == own
+    assert regime("sqrt_softplus") not in own
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------
@@ -2835,10 +2874,11 @@ def test_aligned_routed_product_is_stated_where_the_product_is_read():
 def _route_reading(monkeypatch, held) -> None:
     """Patch `Route`'s change at the selection held to ``held`` (the flip term kept)."""
     from tensor_engine import rulelang
-    from tensor_engine.primitives import route as module
-    monkeypatch.setattr(module.Route, "rule_set", rulelang.RuleSet(
-        "route", forward=module.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, module.K), module.FLIP),
-        backward=(module.D_SCORES, module.D_VALUES), ranks=0))
+    from tensor_engine.defn import selection
+    from tensor_engine.primitives.route import Route
+    monkeypatch.setattr(Route, "rule_set", rulelang.RuleSet(
+        "route", forward=selection.FORWARD, delta=rulelang.Cat(rulelang.Sum(held, selection.K), selection.FLIP),
+        backward=(selection.D_SCORES, selection.D_VALUES), ranks=0))
 
 
 def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch):
@@ -2847,12 +2887,13 @@ def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch
     SGD; both readings) at the shipped rule's, which each member's own update sets. Only the routed change row moves,
     so the patch bites."""
     from tensor_engine import rulelang
-    from tensor_engine.primitives import route as module
+    from tensor_engine.defn import selection
 
     def uncorrelated(weight, value):
-        return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=module.TOP, value=value)
-    reading = rulelang.Cat(uncorrelated(module.DWEIGHT, module.VALUES), uncorrelated(module.WEIGHT, module.DVALUES),
-                           uncorrelated(module.DWEIGHT, module.DVALUES))
+        return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=selection.TOP, value=value)
+    reading = rulelang.Cat(uncorrelated(selection.DWEIGHT, selection.VALUES),
+                           uncorrelated(selection.WEIGHT, selection.DVALUES),
+                           uncorrelated(selection.DWEIGHT, selection.DVALUES))
 
     def derived(ray: str, optimizer, gradient: str):
         graph = moe_block(shared_act=None).along({axis: Fraction(1) for axis in ray.split("+")}, axis="t")

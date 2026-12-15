@@ -470,6 +470,22 @@ def test_scatter(lean):
     _check(lean(cases), refs, "scatter vs selection backward")
 
 
+def test_concat_of_k_parts(lean):
+    """`Ops.concatParts` (the claim `concat_forward`'s k-ary statement) is the executed `torch.cat` of k parts, in order,
+    with empty parts and one part included."""
+    gen = torch.Generator().manual_seed(53)
+    cases, refs = [], []
+    for sizes in [(3, 4, 2), (1,), (2, 0, 3), (1, 1, 1, 1), (5, 2, 4, 3, 1)]:
+        parts = [_randn(gen, n) for n in sizes]
+        cases.append(["concat_parts", str(len(sizes)), *map(str, sizes), *(f for part in parts for f in floats(part))])
+        refs.append(torch.cat(parts))
+    outs = lean(cases)
+    _check(outs, refs, "concat of k parts")
+    a, b, c = _randn(gen, 2), _randn(gen, 3), _randn(gen, 1)
+    (out,) = lean([["concat_parts", "3", "2", "3", "1", *floats(a), *floats(b), *floats(c)]])
+    assert (out - torch.cat([c, b, a])).abs().max() > 1e-3        # ordered
+
+
 def test_concat_and_expand(lean):
     gen = torch.Generator().manual_seed(47)
     cases, refs = [], []

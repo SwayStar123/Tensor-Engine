@@ -110,16 +110,16 @@ lemma measurable_feature : Measurable (feature U k t) := by
   exact ho.meas
 
 lemma measurable_slopeHat : Measurable fun e : StageSeed i k => slopeHat (⟨i, e⟩ : Sample U K R k) t := by
-  obtain ⟨A, p, _, hg⟩ := h.gate_osc hk
+  obtain ⟨A, p, _, hg⟩ := h.gate_osc₀ hk
   have hf := measurable_feature h hk ht
   unfold slopeHat empiricalD
-  have h1 := emp_meas h hk.le i (U.skeleton.inputClass k) (f := tag t (gate U k)) ((measurable_eg k t).mul hg.meas)
+  have h1 := emp_meas h hk.le i (U.skeleton.inputClass k) (f := tag t (gate₀ U k)) ((measurable_eg k t).mul hg.meas)
   have h2 := emp_meas h hk.le i (U.skeleton.outputClass k) (f := fun u => feature U k t u ^ 2) (hf.pow_const 2)
   exact (h1.const_mul (U.edgeRatio k i.val)).div h2
 
 omit ht in
 lemma measurable_scaleHat : Measurable fun e : StageSeed i k => scaleHat (⟨i, e⟩ : Sample U K R k) := by
-  obtain ⟨A, p, _, hg⟩ := h.gate_osc hk
+  obtain ⟨A, p, _, hg⟩ := h.gate_osc₀ hk
   unfold scaleHat
   exact (emp_meas h hk.le i _ (hg.meas.pow_const 2)).sqrt
 

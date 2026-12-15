@@ -10,16 +10,18 @@ open TensorEngine.Rules
 def settle (prior : List Solved) (c : Cert) : Solved :=
   let errs := errors c
   let recipe := unmet c
-  let steps := c.lp.steps.zipIdx.map fun (s, n) => (s.target, verdict c errs recipe (pinWhy prior c) n)
-  ⟨c, errs, steps, c.lp.pins.map fun i => (i, justify prior c i)⟩
+  let ds := splitsOf c (replays c)
+  let steps := c.lp.steps.zipIdx.map fun (s, n) => (s.target, verdict c ds errs recipe (pinWhy prior c) n)
+  let ubs := (List.range c.ubs.length).map (ubVerdict c ds errs recipe (pinWhy prior c))
+  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, justify prior c i)⟩
 
 def chain (cs : List Cert) : List Solved :=
   cs.foldl (fun prior c => prior ++ [settle prior c]) []
 
 def report (s : Solved) : List String :=
   let rs := replays s.cert
-  let solve := if s.steps.any (·.2.isNone) then solvePremises s.cert rs else []
-  s.lines (covered s.cert rs) (readsOf s.cert rs solve)
+  let solve := if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
+  s.lines (covered s.cert rs) (readsOf s.cert rs solve) (readsOfUb s.cert rs solve)
 
 /-- The certificate a block's checks run on: its master-theorem masks (`withLimit`), then the attained updates that read
     them. -/

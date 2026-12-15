@@ -43,12 +43,14 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import copy
+import functools
 import gc
 import importlib
 import io
 import itertools
 import pickle
 import re
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -96,7 +98,9 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
+from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
+from tensor_engine.rulelang import lean as rulelang_lean
 from tensor_engine.rulelang.lean import camel
 from tests import child_process
 from tests.lean_runner import build_exe, requires_lean, run_exe
@@ -463,6 +467,20 @@ def upstream_tails_graph() -> Graph:
     return g
 
 
+def selections_graph() -> Graph:
+    """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
+    and repeated indices, a mask, and no table; each is a `reshape` op with `slice`, read through `select_forward`."""
+    g = Graph()
+    width, out = g.dim("width", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
+    index = {"one": (1, 0), "range": (1, slice(0, 2)), "distinct": (1, [0, 2]), "repeated": (1, [0, 0, 2]),
+             "mask": (1, [True, False, True, False]), "unrecorded": None}
+    parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
+    for k, part in enumerate(parts):
+        g.loss(g.linear(part, out, f"W_{k}"))
+    return g
+
+
 def _tie_blocks(g: Graph) -> Graph:
     """``g`` with every block parameter shared across depth (`Graph.tie_depth`)."""
     g.tie_depth(*{op.param.name for block in roles.blocks(g).values() for op in block.ops if op.param is not None})
@@ -528,6 +546,7 @@ GRAPHS = {
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
+    "selections": selections_graph,
     "zero_init_tied": zero_init_tied_graph,
     "act_ranges": range_graph,
     "l2_norm_gain": l2_norm_gain_graph,
@@ -1370,7 +1389,7 @@ def _exact_rank_unit(queries: dict) -> None:
         args = _final_evaluation(graph, Chain(Orthogonal(rank="auto")), Assumptions())
         assert any(isinstance(m, ExactRank) for _, m in args[2].update_ranks), args[2].update_ranks
         _record(args, queries)
-    # a routed linear's split delta (`linear.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
+    # routed split delta (`defn.matrix.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
     graph = routed_linear_graph()
     scales = rules.ParamScales(Mono.of(width=Fraction(-1, 2)), Mono.of(batch=Fraction(-1, 3)), Mono())
     for rank in (ExactRank(Mono.of(width=1)), ExactRank(Mono())):
@@ -1378,7 +1397,7 @@ def _exact_rank_unit(queries: dict) -> None:
         for channel in ("shared", "local"):
             queries.update(_direct_query(graph, "linear", "delta", [Mono.of(width=Fraction(-1, 4))], dxs=[None],
                                          p=scales, assumptions=a, channel=channel))
-    # its zero-init forward at a grown part, flat: the selected rows' gains (`linear._forward_gains`, #336)
+    # its zero-init forward at a grown part, flat: the selected rows' gains (`defn.matrix._forward_gains`, #336)
     queries.update(_direct_query(graph, "linear", "forward", [Mono.of(width=Fraction(-1, 4))],
                                  p=rules.ParamScales(None, None, Mono()), assumptions=Assumptions(update_alignment="flat")))
 
@@ -3364,6 +3383,56 @@ def _encoding_witness(key, args, owner, values, fields):
         owner.attrs.update(saved)
 
 
+def _reading_shape(node):
+    """``node`` up to the names of the claims it reads: a claim stands for the data its exponent reading uses."""
+    if isinstance(node, rulelang.Claim):
+        c = getattr(claims, node.name)
+        data = (c.terms, c.constants, c.counts, c.terms_kind, c.power, c.term_constants)
+        return "Claim", data, node.present, _reading_shape(node.args)
+    if isinstance(node, (rulelang.Expr, rulelang.Cond, Str)):
+        return type(node).__name__, *(_reading_shape(value) for value in vars(node).values())
+    if isinstance(node, tuple):
+        return tuple(_reading_shape(value) for value in node)
+    return node
+
+
+@functools.cache
+def _equal_reading_flags(kind: str) -> frozenset[str]:
+    """The flags ``kind``'s rules (all of them: the dispatch holds its rule set) read only in `If`s whose arms have one
+    `_reading_shape`; the Lean rules are generated from these (`Rules/Gen.lean`, staleness-tested)."""
+    rs = primitives.PRIMITIVES[kind].rule_set
+    if any(rulelang_lean.dispatch()[d].get(kind) is not rs for d, roots in rs.roots() if roots):
+        return frozenset()
+    nodes = [n for _, roots in rs.roots() for root in roots for n in walk(root)]
+    read = Counter(n.name for n in nodes if isinstance(n, rulelang.Flag))
+    covered = Counter(f.name for n in nodes if isinstance(n, rulelang.If)
+                      and _reading_shape(n.then) == _reading_shape(n.orelse)
+                      for f in walk(n.cond) if isinstance(f, rulelang.Flag))
+    return frozenset(flag for flag, count in read.items() if covered[flag] == count)
+
+
+def _equal_reading_exemption(key, args, owner, values) -> bool:
+    """Whether ``key``'s attribute is encoded and decides only choices between identical readings, in this context:
+    flipping it changes the op's encoded fields (`rulecheck_fields.op_fields`), each a flag of `_equal_reading_flags`."""
+    kind, attr = key
+    op, a = args[2], args[9]
+    pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
+    if owner is not op or pair is None or not _equal_reading_flags(kind):
+        return False
+    saved = op.attrs.copy()
+    encoded = []
+    try:
+        for value in pair:
+            op.attrs[attr] = value
+            encoded.append(rf.op_fields(op, a))
+    finally:
+        op.attrs.clear()
+        op.attrs.update(saved)
+    changed = {field for field in encoded[0].keys() | encoded[1].keys()
+               if encoded[0].get(field) != encoded[1].get(field)}
+    return bool(changed) and changed <= _equal_reading_flags(kind)
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
     """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
 
@@ -3382,6 +3451,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
         ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
+        "slice": (False, True),
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
@@ -3389,7 +3459,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     fields = {"support_over": ("support_over", "routed_group", "routed_output"), "over": "over",
               "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
               "uses": "read_share", "use_batch": "read_share"}
-    witnesses = {}
+    witnesses, exempt = {}, set()
     active_reads = [None]
     with _attribute_accesses(active_reads):
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
@@ -3399,7 +3469,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             reads[key[0]].add(attr)
             if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
                 witnesses[key] = witness
-    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
+            elif key not in witnesses and key not in exempt and _equal_reading_exemption(key, args, owner, values):
+                exempt.add(key)     # owed no differing answer: it only chooses between identical readings
+    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys() - exempt
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
 
@@ -3469,6 +3541,38 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
         _assert_attribute_encoding({key: witness})
+
+
+@pytest.mark.parametrize("mutation", (None, "different_terms", "unencoded"))
+def test_equal_reading_choices_are_exempt_only_when_checked(monkeypatch, mutation):
+    """A selection's flag chooses between claims of identical readings, so ``slice`` is owed no differing answer. Not
+    exempted: a choice between claims whose terms differ (a duplicated term: the backward's max, so its answers,
+    unchanged), or a flag the encoder drops."""
+    module = importlib.import_module(__name__)
+    op = next(op for op in selections_graph().ops if op.output.name == "repeated")
+    calls = []
+    for args in _attribute_rule_args({"forward": rules.forward, "backward": rules.backward}, op):
+        reads = {}
+        _instrument_attribute_call(args, reads)
+        calls.append((args, reads))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(calls))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    if mutation == "different_terms":
+        scatter = claims.SELECT_BACKWARD_SCATTER
+        monkeypatch.setattr(claims, "SELECT_BACKWARD_SCATTER",
+                            replace(scatter, terms=scatter.terms * 2, counts=(), terms_kind="alternatives"))
+    if mutation == "unencoded":
+        real = rf.op_fields
+        monkeypatch.setattr(rf, "op_fields", lambda op, a, enc=None: {**real(op, a, enc), "selects_entries": "0"})
+    _equal_reading_flags.cache_clear()
+    try:
+        if mutation is None:
+            assert ("reshape", "slice") not in _build_attribute_encoding_witnesses()
+        else:
+            with pytest.raises(AssertionError, match=r"\('reshape', 'slice'\)"):
+                _build_attribute_encoding_witnesses()
+    finally:
+        _equal_reading_flags.cache_clear()
 
 
 @pytest.mark.parametrize("dependency", ("upstream", "current", "other"))

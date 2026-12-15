@@ -108,11 +108,11 @@ def per_op_premises(name: str) -> tuple[Stated, ...]:
     return tuple(regime_premise(regime, name, fn) for fn in ACTIVATIONS for regime in regimes(fn))
 
 
-def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
+def range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`, `input_regime`): a
     bounded range or a sub-Gaussian law at init, with the data assumptions that rests on (`data_premises`), or entries
     nonpositive at every step; a floored one's (`Activation.floored`): a positive floor (`entry_floor`). None for any
-    other input, which no rule reads (`_unranged`)."""
+    other input, which no rule reads (`unranged`)."""
     if ACTIVATIONS[fn].floored:
         return (regime_premise(FLOORED, name, fn),) if entry_floor(x) == POSITIVE else None
     regime = input_regime(fn, x)
@@ -128,7 +128,7 @@ def _read(op, regime: str) -> bool:
 
 
 def subgaussian_read(op) -> bool:
-    """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
+    """Whether an act op reads its input under `assumptions.subgaussian_input` (`range_premises`): its rules then cite
     its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
     return _read(op, SUBGAUSSIAN_LAW)
 
@@ -152,7 +152,7 @@ def _cap(fn: str) -> float | None:
     return None if magnitude is None else magnitude[2]
 
 
-def _unranged(name: str, fn: str, x: Tensor) -> str:
+def unranged(name: str, fn: str, x: Tensor) -> str:
     if ACTIVATIONS[fn].floored:
         return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
                 f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
@@ -169,7 +169,7 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
             "sigmoid) or keep it nonpositive (e.g. exp(-softplus(x)))")
 
 
-def _ranged(fn: str) -> bool:
+def ranged(fn: str) -> bool:
     """Whether ``fn``'s rules hold only on a derived input range (`Activation.on_range`, `Activation.floored`)."""
     return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
@@ -191,7 +191,7 @@ def _by_fn(table: tuple, read, body, which: int) -> Case:
     return Case(FN, tuple((tuple(fns), cases(*key)) for key, fns in groups.items()))
 
 
-def _lipschitz_claim(fn: str):
+def lipschitz_claim(fn: str):
     """The claim the delta rule reads for ``fn``."""
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
@@ -319,8 +319,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
             raise ValueError(f"unsupported activation {fn!r}")
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
-        if _ranged(fn) and _range_premises(name, fn, x) is None:
-            raise DerivationError(_unranged(name, fn, x))
+        if ranged(fn) and range_premises(name, fn, x) is None:
+            raise DerivationError(unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
@@ -355,13 +355,13 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
-        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
+        regime = lipschitz_claim(fn).regime        # what its delta claim's reading rests on
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
-        if not _ranged(fn):
+        if not ranged(fn):
             return own
-        premises = _range_premises(op.output.name, fn, op.inputs[0])
+        premises = range_premises(op.output.name, fn, op.inputs[0])
         if premises is None:     # a graph rewritten after its build (a freed multiplier)
-            raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
+            raise DerivationError(unranged(op.output.name, fn, op.inputs[0]))
         return own + premises
 
     def entry_floor(self, op, floors):
@@ -521,7 +521,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
         fn = op.attrs["fn"]
-        claim = _lipschitz_claim(fn)
+        claim = lipschitz_claim(fn)
         lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")

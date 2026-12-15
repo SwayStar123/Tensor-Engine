@@ -58,6 +58,7 @@ structure GOp where
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
+  group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
@@ -104,6 +105,9 @@ structure Cert where
   order : List Nat                        -- the lex order of the unpinned solved variables (bound)
   given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
   lp : Certificate
+  disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
+  proofs : List (Nat × Proof) := []       -- a step's case-split proof, in place of its duals (`proof`)
+  ubs : List (Form × Proof) := []         -- upper bounds on linear forms of the variables over the feasible set (`ub`)
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
@@ -129,8 +133,8 @@ structure Cert where
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
 /-- Whether a what-if (`cert-whatif`) names blocker `family`; none does in the strict check. A refusal
-    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `union piece`,
-    `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
+    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `relaxed desideratum`;
+    a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
 def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
 
 /-- `accepts`, or a what-if naming `decided`: every decision of the engine's Python (decided reads and call fields,
@@ -560,6 +564,25 @@ def pairs (s : String) : Except String (List (Nat × Rat)) :=
     | [i, q] => do pure (← nat i, ← rat q)
     | _ => throw s!"bad entry '{item}'"
 
+/-- `bound@form`: a row. -/
+def rowOf (s : String) : Except String Row := match s.splitOn "@" with
+  | [b, f] => do pure ⟨← pairs f, ← rat b⟩
+  | _ => throw s!"bad row '{s}'"
+
+/-- A proof in prefix order: `L dual`, `E dual`, `S disjunction n` and its `n` subproofs; the rest of the tokens. -/
+partial def proofP : List String → Except String (Proof × List String)
+  | "L" :: d :: rest => do pure (.leaf (← pairs d), rest)
+  | "E" :: d :: rest => do pure (.empty (← pairs d), rest)
+  | "S" :: i :: n :: rest => do
+    let mut rest := rest
+    let mut children := []
+    for _ in List.range (← nat n) do
+      let (child, more) ← proofP rest
+      children := children ++ [child]
+      rest := more
+    pure (.split (← nat i) children, rest)
+  | ts => throw s!"bad proof {ts.take 3}"
+
 def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (s.splitOn ",").mapM nat
 
 def why : List String → Except String Why
@@ -570,7 +593,6 @@ def why : List String → Except String Why
   | ["none", tag, n] => do
     let family ← match tag with
       | "unemitted" => pure "unemitted"
-      | "union" => pure "union piece"
       | "relaxed" => pure "relaxed desideratum"
       | _ => throw s!"unknown rejection {tag}"
     pure (.none ⟨family, ← Protocol.pctDecode n⟩)
@@ -666,7 +688,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 passes=i|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
+    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -699,12 +721,15 @@ def gop (tokens : List String) : Except String GOp := do
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
          joint := ← jointCarries (Protocol.str f "joint" "-"),
          addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
+         group := ← match Protocol.str f "grp" "_" with
+           | "_" => pure none
+           | m => some <$> Protocol.parseMono m,
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "zero", "passes", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
-           "ovf", "ovs", "loss", "sends", "csum", "osum", "live",
+           "ovf", "ovs", "grp", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -726,6 +751,15 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
+  | ["disj", alts] => pure { c with disjs := c.disjs ++ [← (alts.splitOn "|").mapM rowOf] }
+  | "proof" :: k :: ts => do
+    let (p, rest) ← proofP ts
+    if !rest.isEmpty then throw s!"proof {k}: tokens after the tree"
+    pure { c with proofs := c.proofs ++ [(← nat k, p)] }
+  | "ub" :: f :: ts => do
+    let (p, rest) ← proofP ts
+    if !rest.isEmpty then throw s!"ub: tokens after the tree"
+    pure { c with ubs := c.ubs ++ [(← pairs f, p)] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
@@ -758,7 +792,9 @@ def parse (text : String) : Except String Cert := do
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
+  if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
+  if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.length) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams

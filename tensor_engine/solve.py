@@ -81,7 +81,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import ForwardSum, UndeclaredSums, refresh_use_attrs
+from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, refresh_use_attrs, term_for
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -116,6 +116,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Declarations, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
+from .defn import memo as structural
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
                  rational_point, recession, witness_on)
@@ -2696,10 +2697,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         for op in lowered:
             earlier = members[:members.index(op)]
 
-            def held(free: Op) -> dict[str, dict[Var, Fraction]]:
+            def held_scales(free: Op) -> dict[str, dict[Var, Fraction]]:
                 return {axis: {**before[axis], **{v: values[v][axis] for m in earlier if m is not free
                                                   for v in of_op[id(m)]}} for axis in axes}
-            for other in [m for m in earlier if rises(op, held(m), False)] or earlier:
+            for other in [m for m in earlier if rises(op, held_scales(m), False)] or earlier:
                 joined = group[id(op)] | group[id(other)]
                 for key in joined:
                     group[key] = joined
@@ -3900,6 +3901,7 @@ def _warning_without_core(entry):
 
 
 @_warning_without_core
+@structural.scope()
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
@@ -5104,10 +5106,10 @@ def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
     """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
     the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
     scales = {}
-    analysis = CountAnalysis(graph)
+    analysis = CountAnalysis(graph.counts)
     for t in graph.tensors.values():
         entries = layout_lead(t)
-        scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
+        scales[t.name] = None if entries is None else count_scale(graph.counts, entries, analysis)
     return scales
 
 
@@ -5219,6 +5221,7 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 
 
 @_warning_without_core
+@structural.scope()
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
@@ -6319,7 +6322,7 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 
 
 def _sum_ray_limits(x: Tensor, length: Mono, out: str, what: str, kind: str, *,
-                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | None]]:
+                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | StreamHorizon | None]]:
     """The limit for each upstream sum; construction also checks along shrinking count axes."""
     if not length.powers:
         return
@@ -6344,10 +6347,20 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
                 sums = primitives.of(op).forward_sums(op)
             except UndeclaredSums:
                 continue
+            unknown = ()
+            if not core_available():
+                from .defn import contractions, term
+                defn = term_for(primitives.of(op), op)
+                # No normaliser proof: an exponential may require fixed sums on any of its inputs.
+                if defn is not None and contractions.has_exponential(term.walk(defn.out)):
+                    unknown = op.inputs
             for count in sums:
+                logits = unknown if count.axes else ()
                 if count.fixed_sums_of is not None:
+                    logits = (count.fixed_sums_of,)
+                for x in logits:
                     found.extend(limit for limit, _, _ in _sum_ray_limits(
-                        count.fixed_sums_of, count.length, op.output.name, count.what, op.kind))
+                        x, count.length, op.output.name, count.what, op.kind))
         unique = {(limit.output, limit.groups): limit for limit in reversed(found)}
         return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
@@ -9093,7 +9106,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "differ across blocks only through a per-layer fixed buffer (`GraphModel.fixed_buffer`) "
                              "the graph does not hold, so the buffers' part is read as a CLT sum (sqrt L; what is "
                              "identical in every block whatever they hold adds coherently); if their values coincide "
-                             "it adds coherently (L) and this reading under-estimates it.", at=tuple(buffered)))
+                             "it adds coherently (L) and this reading under-estimates it.", at=tuple(buffered),
+                             consequence=("residual_forward", "residual_depth_bound")))
     unproved = {name: why for name, why in roles.unproved_writes(graph).items() if name not in (a.depth_tied or ())}
     if unproved:
         stated.append(Stated("writes mean zero over depth", "A part of these writes carried through a per-block value, "
@@ -9101,7 +9115,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "bound); any other part neither identical in every block nor shown mean zero given the "
                              "earlier blocks (a sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a "
                              "mean it keeps across blocks would add coherently.", at=tuple(unproved),
-                             reasons=tuple(f"{name}: {why}" for name, why in unproved.items())))
+                             reasons=tuple(f"{name}: {why}" for name, why in unproved.items()),
+                             consequence=("residual_forward", "residual_depth_bound")))
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
@@ -9110,7 +9125,7 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
                              "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
                              "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not "
-                             "derived.", at=tuple(names)))
+                             "derived.", at=tuple(names), consequence=("residual_forward",)))
     return tuple(stated)
 
 
@@ -9954,7 +9969,7 @@ def _union(*parts: tuple) -> tuple:
 def _scale_free(op: Op) -> set[int]:
     """The inputs op's output is exactly invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0
     resting on nothing), so its forward scale reads none of theirs. A floored norm's slot is degree 0 only under a
-    statement (its forward reads the input's scale through the floor, `primitives.norm.through_floor`)."""
+    statement (its forward reads the input's scale through the floor, `defn.normalise.through_floor`)."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs))
             if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties) and not r.stated.get(i)}
@@ -10200,8 +10215,8 @@ def _built_writes(graph: Graph, op: Op, fwd: dict, a: Assumptions) -> dict[int, 
 
 def _substituted(xs: list, means: dict):
     """``xs`` with each summed write at one of its identical part's scales, every combination."""
-    for parts in itertools.product(*means.values()):
-        yield [dict(zip(means, parts)).get(i, x) for i, x in enumerate(xs)]
+    for scales in itertools.product(*means.values()):
+        yield [dict(zip(means, scales)).get(i, x) for i, x in enumerate(xs)]
 
 
 def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:

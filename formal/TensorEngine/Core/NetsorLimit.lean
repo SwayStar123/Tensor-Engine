@@ -2,7 +2,8 @@
    unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous relu /
    linear chain of initial columns. Backward: the transposed G-var of a matrix whose backward instruction reads the
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
-   result), and the readout's own row `κ · seed`. The checker replaces what the pass replaces there (`restsOn`) by the
+   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. The
+   checker replaces what the pass replaces there (`restsOn`) by the
    stated Gaussian init draws. Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
 import TensorEngine.Core.Netsor
 
@@ -42,13 +43,38 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
+/-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
+def Expr.cotHom (fw : Nat) : Expr → Bool
+  | .vjp .relu _ x => x.homog fw
+  | .vjp .. => false
+  | _ => true
+
+/-- The backward G-vars a backward input reads (through a VJP's gradient) satisfy `ok`. -/
+def Expr.cotDeps (ok : Nat → Bool) : Expr → Bool
+  | .g j => ok j
+  | .vjp _ dy _ => dy.cotDeps ok
+  | _ => true
+
+/-- Instruction `j` is a `bwdOk` one on a positively homogeneous chain: the forward pass is homogeneous (`Prog.homog`)
+    and each VJP on the chain reads one relu atom, so the chain scales exactly with its base constants' factors. -/
+def Prog.bwdHom (p : Prog) (j : Nat) : Bool :=
+  match p.instrs[j]? with
+  | some i =>
+    p.bwdOk j && p.homog p.forward && i.input.cotHom p.forward &&
+      i.input.cotDeps fun j' => if j' < j then p.bwdHom j' else false
+  | none => false
+termination_by j
+decreasing_by omega
+
 /-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
-    readout's `κ · seed`. -/
+    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
+    with the constants). -/
 def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
+  p.homog p.forward && p.readout.homog p.forward &&
   match g.ins, g.param with
   | [t], some q =>
     match p.rows.find? fun r => r.tensor == t && r.backward with
-    | some ⟨_, _, .g j⟩ => p.bwdOk j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
+    | some ⟨_, _, .g j⟩ => p.bwdHom j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
     | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
     | _ => false
   | _, _ => false
@@ -73,10 +99,10 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-/-- Why no backward row is read through the master theorem: `bwdLimitOps_sound` covers the init point and the step-0
-    abc directions only, not the LP's feasible set. -/
+/-- Why no backward row is read through the master theorem: the lift (`bwdLimitOps_lift_bounded`) needs the logits' gain
+    over the LP's feasible set certified bounded, and the call's row tied to the chain's gain. -/
 def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (step-0 abc directions only)"
+  "the backward row's lift across the LP's feasible set is unproved (feasible-gain bound and row tie not certified)"
 
 /-- One pass's effective mask over the compiled `r` (a forward row at an op shown independent is not read through the
     master theorem: the core shows its premises; no backward row is, `bwdRefusal`) and, when empty, its reason. -/

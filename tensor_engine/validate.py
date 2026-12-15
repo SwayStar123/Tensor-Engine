@@ -67,6 +67,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
+from .defn import memo as structural
 from .input_set import further_uses
 from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank,
                        update_descriptor)
@@ -1009,7 +1010,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .primitives.route import Route, rebase_routes, reference_top
+    from .defn.selection import reference_top
+    from .primitives.route import Route, rebase_routes
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
     mono_tops = {op.output.name: reference_top(op) for op in graph.ops
@@ -1030,7 +1032,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
 def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
-    (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
+    (`Graph.counts.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent
+    itself.
     None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
     from .counts import on_sequence
     from .graph import count_value
@@ -1049,14 +1052,14 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     def size_of(axis) -> int | None:
         if isinstance(axis, str) and axis == "batch":
             return batch
-        if is_mono(axis) and axis == graph.seq:
+        if is_mono(axis) and axis == graph.counts.seq:
             return seq
         if isinstance(axis, Dim):
             return axis.base_size
         if isinstance(axis, int) and not isinstance(axis, bool):
             return axis
-        if isinstance(axis, tuple) and axis[0] == "input" and axis[1:] in graph.position_extents:
-            return graph.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
+        if isinstance(axis, tuple) and axis[0] == "input" and axis[1:] in graph.counts.position_extents:
+            return graph.counts.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
         return None
 
     def leaf(atom) -> int:
@@ -2067,6 +2070,7 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
     return rests_on(d.graph, own, d.assumptions, d.gradient_sized)
 
 
+@structural.scope()
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
                 step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
@@ -2198,7 +2202,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
     propagation and grown starts), as a first step's are (`first_step_reading`), and carried as its scales."""
-    # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
+    # only a ranking flip reads this flag (`defn.selection.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
         return d
@@ -2239,6 +2243,7 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
             for name, s in d.scales.items()}
 
 
+@structural.scope()
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
     key = ("first step", optimizer, damping)
@@ -2248,6 +2253,7 @@ def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[
     return d.orders_memo[key]
 
 
+@structural.scope()
 def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[tuple[str, str], str]:
     """The first step's change rows whose slope along ``axis`` over ``ratios`` differs between its step-1 updates
     damped by the eps the executed rules size and undamped (`first_step_reading`), why, by row: a step-1 gradient
@@ -4075,6 +4081,7 @@ def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, 
                if tail.crossed_by(axis, ratios, step, held)])
 
 
+@structural.scope()
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios,
                          held: Mapping[str, float] = MappingProxyType({})) -> list:
     """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``, the other axes at ``held``
@@ -4290,6 +4297,7 @@ def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
     return found, frozenset(compared), None if compared else "no tensor's extent is derived at the executed sizes"
 
 
+@structural.scope()
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
@@ -5228,6 +5236,7 @@ class _Planned:
         return {op: "planned" for op in ops}
 
 
+@structural.scope()
 def premise_nodes(run: RunModule) -> set[str]:
     """The nodes of ``run``'s graph whose values `build_readings` reads."""
     planned = _Planned(run)
@@ -5235,6 +5244,7 @@ def premise_nodes(run: RunModule) -> set[str]:
     return run.needed(planned.asked)
 
 
+@structural.scope()
 def run_reader(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                instance: torch.nn.Module, inputs: tuple, scale: Mapping[str, float] | None = None,
                device: str = "cpu", executors: Collection[str] = ()) -> tuple[RunModule, "Observation"]:
@@ -5433,6 +5443,7 @@ def _premised(d: Derivation) -> dict[Op, list[Premise]]:
     return {op: sorted(premises) for op, premises in found.items()}
 
 
+@structural.scope()
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
@@ -5446,6 +5457,7 @@ def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, fir
 upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 
+@structural.scope()
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked at the build ``model`` executes (`premise_readings` reads it at the
     base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of
@@ -5477,6 +5489,7 @@ def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
+@structural.scope()
 def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.pool_output_floored` checked at the build ``model`` executes (as `sinkhorn_logit_range`): per pool
     it names, its premised output value held as executed (`_premised_values`)."""
@@ -5491,6 +5504,7 @@ PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RAN
                     POOL_OUTPUT_CHECK: (pool_output_floor, True)}
 
 
+@structural.scope()
 def build_readings(model, *, seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
     """Per check a premised location of ``model``'s derivation names (`_premised`), its reading at ``model``'s build
     alone: evidence for that build, not for a base value's premise off the base build (`transferable`)."""
@@ -5521,6 +5535,7 @@ def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, Che
     return out
 
 
+@structural.scope()
 def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
                      seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
     """`transferable` of ``model``'s `build_readings`, a base value's premise also read at ``base`` (the base build;
@@ -6423,6 +6438,7 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
     return out, CheckReading(margins, unmeasured, failures=failures)
 
 
+@structural.scope()
 def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.FIRST_STEP_ALIGNMENT` at the base build: per class stating it (`states_first_step_alignment`), each
     seed's and stored copy's nu over the rows its first update is built from (`_alignment_overlaps`), margin 1 / nu.
@@ -6480,9 +6496,9 @@ class StepMeasure:
 
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
-    i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
-    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their
-    tokens' map (`graph.IdMap`)."""
+    i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis each, of its recorded extent at the shape
+    (`Context.input_extents`), else ``T``, and no batch axis where the input's layout records none; computed ids
+    uniform over their tokens' map (`graph.IdMap`)."""
     from .torch_ops import ENCODINGS, input_ids, token_range
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
@@ -6505,6 +6521,8 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
             inputs[t.name] = enc.build(ids, size).double()
         else:
             inputs[t.name] = enc.build(torch.zeros(batch, positions, dtype=torch.long), size).double()
+        if t.physical_layout is not None and "batch" not in t.physical_layout:
+            inputs[t.name] = inputs[t.name][0]          # recorded without a batch axis: one table for every example
     return inputs
 
 

@@ -657,8 +657,9 @@ ROUTE = {
                                                        [("r", Mono(), Dim("e", Mono(), 4), 5)]),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
-    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [
-        ("mono",), ("mono", {"experts": 1.25}), (None, None, 5)]),
+    "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
+        ("mono",), ("mono", {"experts": 1.25})]),
+    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [(None, None, 5)]),
     "tensor_engine.primitives.route:refresh_routed_support": _keyed(_routed, [{"fault": "declared"}],
                                                                     DerivationError),
     "tensor_engine.primitives.route:route": guards(
@@ -841,7 +842,7 @@ def _rope(fault=None):
     hd = g.dim("hd", base_size=4)
     x = g.input("x", hd, encoding="dense")
     if fault == "positions":       # a 2-d position layout (height and width), as a traced BHWF input
-        x.layout = ("batch", g.seq, g.seq, hd)
+        x.layout = ("batch", g.counts.seq, g.counts.seq, hd)
     return g.rope(x, "r", hd, buffer="b" if fault == "both" else None,
                   frequencies=(1.0, 0.5) if fault == "both" else None)
 
@@ -948,11 +949,11 @@ PRIMITIVE = {
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
-    "tensor_engine.primitives.delta_rule:DeltaRule.predict": _keyed(
+    "tensor_engine.defn.rec:moments": _keyed(
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
     "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
                                                                   FrontendError),
-    "tensor_engine.primitives.delta_rule:_atoms": (
+    "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
         Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),

@@ -1153,7 +1153,7 @@ def test_fixed_position_table_runs_at_its_traced_length():
     finds the patch projection dead (the loss reads position 0 alone) and everything else live. The one gauge
     direction: the CLS token and the table against the linear head."""
     traced = trace(PositionTable, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
-    assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
+    assert traced.graph.counts.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
                                              ("add_pos_ids", 1): (4, ONE)}
     dead, gauge, premise = lint(traced)
     assert premise.kind == "premise" and premise.assumes == (CALLABLE_DECLARATIONS,)

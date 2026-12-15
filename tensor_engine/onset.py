@@ -26,6 +26,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
+from .defn import memo as structural
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
                           NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ROW_MEMORY, UPDATE_INPUT_ALIGNMENT,
@@ -182,7 +183,9 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
     def rule(op, values):
-        return of(op).forward_value(op, [values[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
+        pz = pzero[op.param.name] if op.param else None
+        xs = [values[t.name] for t in op.inputs]
+        return of(op).forward_value(op, xs, pz)
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -280,7 +283,8 @@ def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = 
 def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
-    z = _zeros(graph, dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True))
+    params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+    z = _zeros(graph, params)
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
@@ -703,6 +707,7 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
     return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
+@structural.scope()
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
@@ -760,7 +765,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
 
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
                   steps: Collection[str]) -> dict[str, bool]:
-    """Which tensors change over a step that moves the parameters ``steps``, from zero flags ``z0`` to ``z1``."""
+    """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
     def rule(op, d):
         p = op.param.name if op.param else None
         return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
@@ -769,6 +774,7 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: d
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
+@structural.scope()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""

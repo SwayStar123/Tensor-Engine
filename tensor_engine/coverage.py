@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from .assumptions import GradientScale
 from .calculus import step_degree
 from .bounds import LOWER, UPPER
+from .defn import memo as structural
 from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
@@ -238,6 +239,7 @@ def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
     return Cell(status, "; ".join(notes), cell.checks, FIRST_STEP if stepped else INIT)
 
 
+@structural.scope()
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
         -> dict[str, dict[str, dict[str, Cell]]]:
     """By parameter, coefficient with a value (`COEFFICIENTS`) and axis, its `Cell`. ``result``: None when conformance

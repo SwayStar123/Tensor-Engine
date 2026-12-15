@@ -107,7 +107,7 @@ def layer_norm_backward_adjoint_identity : Prop :=
         (∑ j, Ops.layernormVjp eps dy x j * v j) 0
 
 /-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS |g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the normalised dims), an upper bound at every eps; where S is at most eps at the base build the rule reads gain + x (S / (S + eps) <= S / eps).
-    Used by: primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
+    Used by: defn.normalise.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta, primitives.norm.Norm.rule_set.backward, primitives.norm.Norm.rule_set.param_activation. -/
 def l2_norm_output_identity : Prop :=
   ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →

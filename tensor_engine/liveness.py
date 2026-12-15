@@ -560,7 +560,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
             return math.prod(shape.size(graph, d.name) for d in factors(entry))
         if isinstance(entry, int):
             return entry
-        recorded = graph.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
+        recorded = graph.counts.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
         return seq if recorded is None else recorded[0]
 
     def axes(t) -> list[int]:

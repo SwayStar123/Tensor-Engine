@@ -25,8 +25,10 @@ def sameGraph (c d : Cert) : Bool :=
 
 structure Solved where
   cert : Cert
+  splits : List (List Solver.Row)           -- the disjunctions its proofs may split on (`splitsOf`)
   rejected : List (Option Rejection)
   steps : List (Nat × Option Rejection)     -- target and first rejection, in step order
+  ubs : List (Option Rejection)             -- first rejection of each upper bound (`ub`)
   pins : List (Nat × Checked String)   -- index and justification or first rejection
 
 def Solved.settled (s : Solved) : List Nat :=
@@ -77,9 +79,10 @@ def encode (names : List String) : String :=
 def blocker (target : Nat) (family : String) : String :=
   s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
 
-/-- A certified step lists its claims, premises and pins. A certified pin names its justification. -/
+/-- A certified step lists its claims, premises and pins; a certified bound also its value at `x*`. A certified pin
+names its justification. -/
 def Solved.lines (s : Solved) (covered : List String)
-    (read : Nat → List String × List String × Bool) : List String :=
+    (read readUb : Nat → List String × List String × Bool) : List String :=
   let c := s.cert
   let errs := s.rejected
   let rows := s!"rows {(errs.filter Option.isNone).length} {errs.length}"
@@ -98,15 +101,24 @@ def Solved.lines (s : Solved) (covered : List String)
     | Option.none =>
       let (claims, premises, frag) := read k
       let fragment := if frag then "fragment" else "syntactic"
-      let pins := encode ((pinReads c k).map toString)
+      let pins := encode ((pinReads c s.splits k).map toString)
       [s!"{k} {target} certified {c.lp.at target} {fragment} {encode claims} {encode premises} {pins}"]
     | some why => [s!"{k} {target} uncertified: {Protocol.pctEncode why.text}", blocker target why.family]
+  let ubs := s.ubs.zipIdx.flatMap fun (error, j) =>
+    match error, c.ubs[j]? with
+    | Option.none, some (form, _) =>
+      let (claims, premises, frag) := readUb j
+      let pins := encode ((c.ubPins s.splits j).map toString)
+      [s!"ub {j} certified {Solver.eval form c.lp.at} {if frag then "fragment" else "syntactic"} {encode claims} " ++
+        s!"{encode premises} {pins}"]
+    | some why, _ => [s!"ub {j} uncertified: {Protocol.pctEncode why.text}"]
+    | Option.none, Option.none => []
   let pins := s.pins.flatMap fun (i, result) =>
     match result with
     | .ok how => [s!"pin {i} certified {c.lp.at i} {how}"]
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
     c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
-    s!"indep {encode indep}" :: limits ++ s!"covered {encode covered}" :: rejected ++ steps ++ pins
+    s!"indep {encode indep}" :: limits ++ s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
 
 end TensorEngine.Core.Cert

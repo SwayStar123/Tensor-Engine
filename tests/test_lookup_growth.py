@@ -41,7 +41,8 @@ def sum_change_readings(d, name: str) -> set[str]:
     """The stated readings of op ``name``'s change rows (`positivity.READINGS`), which a change crossing it reads."""
     from tensor_engine.claims.positivity import READINGS
     kind = d.graph.tensors[name].producer.kind
-    return {r.name for key, r in READINGS.items() if key[:2] == (kind, "delta")} & {s.name for s in d.stated}
+    readings = {r.name for key, rs in READINGS.items() if key[:2] == (kind, "delta") for r in rs}
+    return readings & {s.name for s in d.stated}
 
 
 def _rules(graph, opt):
@@ -170,7 +171,7 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     lookup = _rules(lookup_mlp(), ADAM)[1]["embed"].init_std
     from tensor_engine.rulelang import vocabulary
     from tensor_engine.primitives import linear
-    monkeypatch.setattr(linear, "_selects", lambda op: False)              # the executor's init
+    monkeypatch.setattr(linear, "selects_rows", lambda op: False)              # the executor's init
     monkeypatch.setitem(vocabulary.FLAGS, "selects", lambda env: False)      # the rules' fan-in
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
