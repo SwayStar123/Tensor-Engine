@@ -175,12 +175,6 @@ lemma Reusable.gate_osc₀ {U : Usage C M 0} (h : Reusable U K) (hk : k < K) :
   let ⟨_, d, _, _, hd, hg⟩ := h.gate_osc hk
   ⟨_, d, hd, hg 0⟩
 
-omit h [Fintype C] [Nonempty C] in
-lemma simplePrefix.pivot_eq₀ {U : Usage C M 0} (hs : simplePrefix U K) (n : PosProfile C) (hk : k < K) :
-    pivot U n k = ∫ u, gate₀ U k u ^ 2 ∂lawAt U n k := by
-  rw [hs.pivot_eq n hk]
-  simp only [Subsingleton.elim (thetaStar U n k) 0]
-
 omit [Fintype C] [Nonempty C] in
 lemma Reusable.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
   intro j hj

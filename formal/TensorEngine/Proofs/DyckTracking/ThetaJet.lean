@@ -196,6 +196,24 @@ lemma TJet.nonneg (h : TJet A d c r g Γ) (hr : 0 ≤ r) : 0 ≤ A := by
   have := h.growth 0 (base L) c (by simpa using hr)
   simpa using (abs_nonneg _).trans this
 
+/-- A θ-jet composed with a norm-decreasing Borel map of the inputs. -/
+lemma TJet.comp {k' : ℕ} (h : TJet A d c r g Γ) (hr : 0 ≤ r) (φ : Row k' → Row k) (hφ : Measurable φ)
+    (hn : ∀ u, ‖φ u‖ ≤ ‖u‖) {g' : Row k' → Row L → ℝ} (hg : ∀ u, g' u = g (φ u)) :
+    TJet A d c r g' (fun u => Γ (φ u)) where
+  at_base u := (h.at_base (φ u)).trans (hg u).symm
+  meas a := (h.meas a).comp ((hφ.comp measurable_fst).prodMk measurable_snd)
+  reg u := h.reg (φ u)
+  growth u a θ hθ := (h.growth (φ u) a θ hθ).trans (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (by positivity) (add_le_add_right (hn u) 1) d) (h.nonneg hr))
+
+/-- A θ-jet keeps its envelope at a larger input degree. -/
+lemma TJet.mono_deg {d' : ℕ} (h : TJet A d c r g Γ) (hr : 0 ≤ r) (hd : d ≤ d') : TJet A d' c r g Γ where
+  at_base := h.at_base
+  meas := h.meas
+  reg := h.reg
+  growth u a θ hθ := (h.growth u a θ hθ).trans (mul_le_mul_of_nonneg_left
+    (pow_le_pow_right₀ (by linarith [norm_nonneg u]) hd) (h.nonneg hr))
+
 /-- The cube jets of a θ-jet are a parametrised oscillation whose weights are those of the reads `S`. -/
 lemma TJet.posc {S : Finset ℕ} (h : TJet A d c r g Γ) (hr0 : 0 ≤ r) (hr1 : r ≤ 1)
     (hS : ∀ u v : Row k, (∀ i : Fin k, i.val ∈ S → u i = v i) → Γ u = Γ v) :

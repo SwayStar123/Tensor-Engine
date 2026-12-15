@@ -19,13 +19,13 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Us
 /-- Fit data with the size as the controlling quantity and pairwise distinct slope, scale and scalar coordinates in a
     cube
 of `2K+2+L` parameters, with unit scalar radius. -/
-def fbFit {L : ℕ} (U : Usage C M L) (K : ℕ) (a : C) (tt : ℕ → ℕ) (Γ : ∀ j, Row j → Mask L → Row L → ℝ) :
-    FitData U (2 * K + 2 + L) where
+def fbFit {ι : Type} {L : ℕ} (U : Usage C M L) (N : ι → PosProfile C) (K : ℕ) (a : C) (tt : ℕ → ℕ)
+    (Γ : ∀ j, Row j → Mask L → Row L → ℝ) : FitData U N (2 * K + 2 + L) where
   cls := a
   tt := tt
   B := fun _ => 1
   c := fun _ => 0
-  ρ := size U K
+  ρ := fun i => size U K (N i)
   κ := fun j => ⟨min j K, by omega⟩
   κ' := fun j => ⟨K + 1 + min j K, by omega⟩
   κθ := fun ℓ => ⟨2 * K + 2 + ℓ, by omega⟩
@@ -78,12 +78,14 @@ lemma rate_numeric {ν ρ Cp P κ : ℝ} {cp : ℕ} (hν : 1 ≤ ν) (hρ : 1 �
 
 omit [Fintype C] [Nonempty C] in
 /-- The pairwise distinctness of the cube coordinates of `fbFit`. -/
-lemma fbFit_distinct {L : ℕ} {U : Usage C M L} (a : C) (tt : ℕ → ℕ) (Γ : ∀ j, Row j → Mask L → Row L → ℝ) :
-    (∀ j < K, ∀ j' < K, (fbFit U K a tt Γ).κ j = (fbFit U K a tt Γ).κ j' → j = j') ∧
-    (∀ j < K, ∀ j' < K, (fbFit U K a tt Γ).κ' j = (fbFit U K a tt Γ).κ' j' → j = j') ∧
-    (∀ j < K, ∀ j' < K, (fbFit U K a tt Γ).κ j ≠ (fbFit U K a tt Γ).κ' j') ∧
-    (∀ ℓ, ∀ j < K, (fbFit U K a tt Γ).κθ ℓ ≠ (fbFit U K a tt Γ).κ j) ∧
-    (∀ ℓ, ∀ j < K, (fbFit U K a tt Γ).κθ ℓ ≠ (fbFit U K a tt Γ).κ' j) ∧ StrictMono (fbFit U K a tt Γ).κθ := by
+lemma fbFit_distinct {ι : Type} {L : ℕ} {U : Usage C M L} (N : ι → PosProfile C) (a : C) (tt : ℕ → ℕ)
+    (Γ : ∀ j, Row j → Mask L → Row L → ℝ) :
+    (∀ j < K, ∀ j' < K, (fbFit U N K a tt Γ).κ j = (fbFit U N K a tt Γ).κ j' → j = j') ∧
+    (∀ j < K, ∀ j' < K, (fbFit U N K a tt Γ).κ' j = (fbFit U N K a tt Γ).κ' j' → j = j') ∧
+    (∀ j < K, ∀ j' < K, (fbFit U N K a tt Γ).κ j ≠ (fbFit U N K a tt Γ).κ' j') ∧
+    (∀ ℓ, ∀ j < K, (fbFit U N K a tt Γ).κθ ℓ ≠ (fbFit U N K a tt Γ).κ j) ∧
+    (∀ ℓ, ∀ j < K, (fbFit U N K a tt Γ).κθ ℓ ≠ (fbFit U N K a tt Γ).κ' j) ∧
+    StrictMono (fbFit U N K a tt Γ).κθ := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals first
     | exact fun ℓ ℓ' hℓ => by
@@ -99,8 +101,9 @@ lemma fbFit_distinct {L : ℕ} {U : Usage C M L} (a : C) (tt : ℕ → ℕ) (Γ 
        omega)
 
 /-- Every step of an admissible program has a θ-jet of its link feature: some scalar jets make `fbFit` jet-regular. -/
-lemma fbFit_jets {L : ℕ} {U : Usage C M L} (h : Admissible U K) (a : C) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
-    ∃ Γ, (fbFit U K a tt Γ).Jets K := by
+lemma fbFit_jets {ι : Type} {L : ℕ} {U : Usage C M L} (N : ι → PosProfile C) (h : Admissible U K) (a : C)
+    {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
+    ∃ Γ, (fbFit U N K a tt Γ).Jets K := by
   have H : ∀ j, ∃ Γ : Row j → Mask L → Row L → ℝ, j < K → (∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧
       ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r (fun u θ => feature U j (tt j) θ u) Γ) ∧
       (∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (tt j) → u i = v i) → Γ u = Γ v) ∧
@@ -110,7 +113,9 @@ lemma fbFit_jets {L : ℕ} {U : Usage C M L} (h : Admissible U K) (a : C) {tt : 
       exact ⟨Γ, fun _ => ⟨⟨A, d, e, hA, hd, hT⟩, hS, hz⟩⟩
     · exact ⟨fun _ _ _ => 0, fun hj' => absurd hj' hj⟩
   choose Γ hΓ using H
-  exact ⟨Γ, (fbFit_distinct (U := U) (K := K) a tt Γ).2.2.2.2.2, fun _ => ⟨one_pos, le_rfl⟩,
+  have hd := fbFit_distinct (U := U) (K := K) N a tt Γ
+  exact ⟨Γ, hd.2.2.2.2.2, fun l j hj => ⟨hd.2.2.2.1 l j hj, hd.2.2.2.2.1 l j hj⟩, fun _ => ⟨one_pos, le_rfl⟩,
+    fun _ => by simpa [fbFit] using one_le_size,
     fun j hj => (hΓ j hj).1, fun j hj => (hΓ j hj).2.1, fun j hj => (hΓ j hj).2.2⟩
 
 /-- A probability at most `K' / ν^s` once `ν₀ ≤ ν` is at most `(|K'| + ν₀^s) / ν^s` for every `ν > 0`. -/
@@ -137,15 +142,15 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
         |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)|} ≤
         ENNReal.ofReal (K' / (minDim n.val : ℝ) ^ s) := by
   choose! tt htt using fun j : ℕ => Link.exists U j
-  obtain ⟨Γ, hJ⟩ := fbFit_jets h a (fun j hj => htt j)
-  have h1 : ∀ n, 1 ≤ (fbFit U K a tt Γ).ρ n := fun n => one_le_size
-  have hρ : ∀ n, size U K n ≤ (fbFit U K a tt Γ).ρ n := fun _ => le_rfl
-  have H : Population U id (fbFit U K a tt Γ).ρ K := dyck_population (N := id) h
+  obtain ⟨Γ, hJ⟩ := fbFit_jets id h a (fun j hj => htt j)
+  have h1 : ∀ n, 1 ≤ (fbFit U id K a tt Γ).ρ n := fun n => one_le_size
+  have hρ : ∀ n, size U K n ≤ (fbFit U id K a tt Γ).ρ n := fun _ => le_rfl
+  have H : Population U id (fbFit U id K a tt Γ).ρ K := dyck_population (N := id) h
       (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
-  obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) a tt Γ
+  obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) id a tt Γ
   obtain ⟨B, c, σ, hB, hch⟩ :=
-    exists_chains_test (R := ⊤) (fbFit U K a tt Γ) hJ h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
-  have h1' : ∀ n, 1 ≤ ((fbFit U K a tt Γ).withB B c).ρ n := h1
+    exists_chains_test (R := ⊤) (fbFit U id K a tt Γ) hJ h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
+  have h1' : ∀ n, 1 ≤ ((fbFit U id K a tt Γ).withB B c).ρ n := h1
   obtain ⟨c₀, C₀, V, d, hc₀, hC₀, hV, hd, hv, Hs⟩ := chk_rate h (fun j _ => htt j) h1' hB hρ σ
   obtain ⟨Cp, cp, hCp, hPb⟩ := Ctl.sum h1' (range K) fun j _ => ctl_stepW (V := V) h1' (σ (Fin.last K)) j
   refine ⟨cp, c₀, C₀, by linarith, fun s => ?_⟩
@@ -157,7 +162,7 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   have hν0 : (0 : ℝ) < minDim n.val := by linarith
   refine rate_of_large hν0 (by positivity) fun hl => ?_
   let i : Region U K ⊤ := ⟨n, fun _ _ _ _ => le_top⟩
-  obtain ⟨thr, ε', Ens, S, hprob, cap⟩ := HK ch hσ i hν hsz
+  obtain ⟨thr, ε', Ens, S, hprob, cap⟩ := HK ch hσ n i rfl hν hsz
   have hε : 0 < (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cp :=
     mul_pos (Real.rpow_pos_of_pos hν0 _) (pow_pos (zero_lt_one.trans_le one_le_size) _)
   rw [on_matrices₀ h a i (F n) (hm n) hε]

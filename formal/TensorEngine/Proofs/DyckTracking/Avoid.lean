@@ -70,7 +70,7 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
   | succ k ih =>
     intro hk a F hm hr hz
     have hkK : k < K := hk
-    have hn := null_fiber h hkK i hz
+    have hn := null_fiber h hkK ((region_population (R := R) h hkK).steps k (Nat.lt_succ_self k)) i hz
     rw [sum_range_succ]
     generalize hP : ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} = P at ih ⊢
     obtain ⟨h1, h2, h3⟩ := arith k P (seedLaw i k {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R k)})
@@ -80,9 +80,10 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
       · have hdz : drop F =ᵐ[laws U K R k i] 0 := by
           filter_upwards [hn] with u hu
           obtain ⟨z, he⟩ := hu.exists
-          rw [dead_extend h hkK i hz0.symm] at he
+          rw [dead_extend ((region_population (R := R) h hkK).steps k (Nat.lt_succ_self k)) i hz0.symm] at he
           exact he
-        have hgz := gate_ae_zero h hkK i hz0.symm
+        have hgz : gate₀ U k =ᵐ[laws U K R k i] 0 := by
+          simpa only [thetaStar_zero] using gate_ae_zero h hkK i hz0.symm
         have hsub : AvoidBad i (U.skeleton.outputClass k) F ⊆
             initCol ⁻¹'
               (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) (gate₀ U k)) := by
@@ -94,7 +95,7 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
               gate₀ U k (rows (⟨i, e⟩ : Sample U K R (k+1)).prev l) = 0 :=
             fun l hl => by_contra fun hx => hc2 ⟨l, hl, hx⟩
           refine hne' ?_
-          rw [dead_row (htt k hkK) h hkK ⟨i, e⟩ hg j hj]
+          rw [dead_row (htt k hkK) h hkK ⟨i, e⟩ (fun l hl => by simpa only [thetaHat_zero] using hg l hl) j hj]
           exact by_contra fun hx => hc1 ⟨j, hj, hx⟩
         have hA := ih hkK.le _ (drop F) (drop_meas hm) hr.drop hdz
         have hB := ih hkK.le _ (gate₀ U k) ((h.gate_meas hkK 0)) (gate_reads U k 0) hgz
@@ -163,8 +164,9 @@ theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link
       2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
   refine le_trans (measure_mono fun e he => ?_)
     (avoid_prob h htt i k hk.le (U.skeleton.inputClass k) (gate₀ U k) ((h.gate_meas hk 0)) (gate_reads U k 0)
-      (gate_ae_zero h hk i hz))
+      (by simpa only [thetaStar_zero] using gate_ae_zero h hk i hz))
   by_contra hc
-  exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩)
+  exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by
+    simpa only [thetaHat_zero] using by_contra fun hx => hc ⟨j, hj, hx⟩)
 
 end TensorEngine.DyckTracking

@@ -92,12 +92,12 @@ def floorCap (p K s₁ : ℕ) (α : ℝ) (rm : ℕ) : ℝ :=
   2 ^ (16 * s₁) * (boundedCost p (2 * (16 * s₁)) / (1 / (2 * (K : ℝ) + 2)) ^ (4 * (16 * s₁)) +
     tailCost p * rawCap α (4 * (16 * s₁) + 4) rm / (1 / (2 * (K : ℝ) + 2)) ^ 2)
 
-/-- The constant of the failure rate `failConst / ν^s₁` of the good event. -/
-def failConst (p K s₁ : ℕ) (α : ℝ) (δ rm : ℕ) : ℝ :=
-  recConst K * (((K + 1) * 10 : ℕ) * momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) +
-    ((K + 1) * 5 : ℕ) * floorCap p K s₁ α rm)
+/-- The constant of the failure rate `failConst / ν^s₁` of the good event, with `4 + (L + 1)` tests per step. -/
+def failConst (L p K s₁ : ℕ) (α : ℝ) (δ rm : ℕ) : ℝ :=
+  recConst K * (((K + 1) * (2 * (4 + (L + 1))) : ℕ) * momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) +
+    ((K + 1) * (4 + (L + 1)) : ℕ) * floorCap p K s₁ α rm)
 
-lemma failConst_nonneg {α : ℝ} (hα : 0 ≤ α) (p K s₁ δ rm : ℕ) : 0 ≤ failConst p K s₁ α δ rm := by
+lemma failConst_nonneg {α : ℝ} (hα : 0 ≤ α) (L p K s₁ δ rm : ℕ) : 0 ≤ failConst L p K s₁ α δ rm := by
   have h1 := momCap_nonneg hα δ K ((64 * s₁ + 4) * (δ * (rm + 1)))
   have h2 := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
   have h3 := boundedCost_nonneg p (2 * (16 * s₁))
