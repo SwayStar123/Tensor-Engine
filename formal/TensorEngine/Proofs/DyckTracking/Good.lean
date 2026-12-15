@@ -471,7 +471,7 @@ theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j <
     have h' := (integral_eq_zero_iff_of_nonneg (fun _ => mul_self_nonneg _)
       (hpoly.integrable (hm.mul hm).aestronglyMeasurable (PolyBounded.mul ⟨_, d, ho.growth⟩ ⟨_, d, ho.growth⟩))).mp H'
     exact h'.mono fun u hu => mul_self_eq_zero.mp hu
-  have hA := avoid_prob (ε := 0) h htt (BoundedSteps.zero h) i (DeadNull.zero h 0 i) k hk.le
+  have hA := avoid_prob (ε := 0) h htt i (DeadNull.zero h 0 i) k hk.le
     (U.skeleton.outputClass k) (feature U k (tt k) 0) hm ((htt k hk).read 0) hae
   simp only [stepFail_zero] at hA
   refine le_trans (measure_mono fun e he => ?_) hA
@@ -492,7 +492,7 @@ theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i :
   set Q := 2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)}
   have hG := fun hz => by
     simpa only [stepFail_zero, thetaRecord_zero, not_true, Set.setOf_false, measure_empty, add_zero] using
-      dead_zero (ε := 0) h htt (BoundedSteps.zero h) i (DeadNull.zero h 0 i) hk hz (E.tt k)
+      dead_zero (ε := 0) h htt i (DeadNull.zero h 0 i) hk hz (E.tt k)
   have hF := fun (hz : U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0) =>
     dead_feature_prob h htt i hk hz.1 hz.2 hpoly
   have h2 : Q ≤ 2 * Q := le_mul_of_one_le_left' (by norm_num)

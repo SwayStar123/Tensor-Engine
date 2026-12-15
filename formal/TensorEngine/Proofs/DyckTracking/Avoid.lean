@@ -30,12 +30,8 @@ population ones. -/
 def StepFail (tt : ℕ → ℕ) (ε : ℝ) (i : Region U K R) (k : ℕ) : ℝ≥0∞ :=
   seedLaw i k {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R k)} + seedLaw i k {e | ¬ ThetaRecord ε (⟨i, e⟩ : Sample U K R k)}
 
-/-- Every step has bounded population invariants at its prefix. -/
-def BoundedSteps (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) : Prop :=
-  ∀ k < K, ∃ ρ, BoundedStep U (fun i : Region U K R => i.val) ρ k
-
-/-- At a dead step, an input-class null function: it vanishes on the executed rows only if the gate does at every
-scalar vector within `ε` of the population one. -/
+/-- At a dead step, an input-class null function: whenever it vanishes on the executed rows, so does the gate at every
+scalar record within `ε`. -/
 def DeadNull (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (ε : ℝ) (i : Region U K R) : Prop :=
   ∀ k < K, pivot U i.val k = 0 → ∃ Z : Row k → ℝ, Measurable Z ∧ Reads U (U.skeleton.inputClass k) Z ∧
     Z =ᵐ[laws U K R k i] 0 ∧ ∀ e : StageSeed i k, ThetaRecord ε (⟨i, e⟩ : Sample U K R k) →
@@ -79,7 +75,7 @@ private lemma arith (n : ℕ) (a b : ℝ≥0∞) :
 /-- The null relations of the next prefix hold off the failing steps: the bad seeds of `F` are bounded by the failing
 steps and, at a dead step, twice the earlier bad seeds. -/
 theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
-    (hb : BoundedSteps U K R) (i : Region U K R) (hd : DeadNull U K R ε i) :
+    (i : Region U K R) (hd : DeadNull U K R ε i) :
     ∀ k ≤ K, ∀ (a : C) (F : Row k → ℝ), Measurable F → Reads U a F → F =ᵐ[laws U K R k i] 0 →
       seedLaw i k (AvoidBad i a F) ≤ 2 ^ k * ∑ j ∈ range k, StepFail tt ε i j := by
   intro k
@@ -91,8 +87,7 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
   | succ k ih =>
     intro hk a F hm hr hz
     have hkK : k < K := hk
-    obtain ⟨ρ, hρ⟩ := hb k hkK
-    have hn := null_fiber h hkK hρ i hz
+    have hn := null_fiber h hkK i hz
     rw [sum_range_succ]
     generalize hP : ∑ j ∈ range k, StepFail tt ε i j = P at ih ⊢
     obtain ⟨h1, h2, h3⟩ := arith k P (StepFail tt ε i k)
@@ -103,7 +98,7 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
         have hdz : drop F =ᵐ[laws U K R k i] 0 := by
           filter_upwards [hn] with u hu
           obtain ⟨z, he⟩ := hu.exists
-          rw [dead_extend hρ i hz0.symm] at he
+          rw [dead_extend h hkK i hz0.symm] at he
           exact he
         have hsub : AvoidBad i (U.skeleton.outputClass k) F ⊆
             initCol ⁻¹' (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) Z ∪
@@ -181,13 +176,13 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
 
 /-- At a dead step the fitted scale and slope are exactly zero, off the bad seeds of the earlier steps and the
 failures of the scalar record at the step itself. -/
-theorem dead_zero {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (hb : BoundedSteps U K R)
+theorem dead_zero {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
     (i : Region U K R) (hd : DeadNull U K R ε i) (hk : k < K) (hz : pivot U i.val k = 0) (t : ℕ) :
     seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)} ≤
       2 ^ k * ∑ j ∈ range k, StepFail tt ε i j + seedLaw i k {e | ¬ ThetaRecord ε (⟨i, e⟩ : Sample U K R k)} := by
   obtain ⟨Z, hZm, hZr, hZz, hZd⟩ := hd k hk hz
   refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans
-    (add_le_add (avoid_prob h htt hb i hd k hk.le _ Z hZm hZr hZz) le_rfl))
+    (add_le_add (avoid_prob h htt i hd k hk.le _ Z hZm hZr hZz) le_rfl))
   by_cases hr : ThetaRecord ε (⟨i, e⟩ : Sample U K R k)
   · refine Or.inl ?_
     by_contra hc
@@ -204,9 +199,6 @@ lemma thetaRecord_zero (ε : ℝ) (x : Sample U K R k) : ThetaRecord ε x := fun
 lemma stepFail_zero (tt : ℕ → ℕ) (ε : ℝ) (i : Region U K R) (k : ℕ) :
     StepFail tt ε i k = seedLaw i k {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R k)} := by
   simp [StepFail, thetaRecord_zero]
-
-lemma BoundedSteps.zero (h : Admissible U K) : BoundedSteps U K R := fun k hk =>
-  ⟨_, (region_population h (Nat.succ_le_of_lt hk)).steps k (Nat.lt_succ_self k)⟩
 
 /-- Without scalars the gate itself is the input-class null function of a dead step. -/
 lemma DeadNull.zero (h : Admissible U K) (ε : ℝ) (i : Region U K R) : DeadNull U K R ε i := fun k hk hz =>
