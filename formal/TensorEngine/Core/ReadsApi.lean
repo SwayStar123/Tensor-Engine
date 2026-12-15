@@ -186,7 +186,7 @@ def life : Parser Life := do
 def optNat : Parser (Option Nat) := do
   let t ← token
   if t == "_" then return none
-  match t.toNat? with
+  match Text.toNat? t with
   | some n => return some n
   | none => throw "bad row threshold"
 

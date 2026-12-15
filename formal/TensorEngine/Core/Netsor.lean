@@ -246,7 +246,7 @@ def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
   match c.ops.filter (·.loss) with
   | [g] =>
     let law := Protocol.str g.fields "lossLaw" "-"
-    let d := (Protocol.str g.fields "lossDim" "0").toNat?.getD 0
+    let d := (Text.toNat? (Protocol.str g.fields "lossDim" "0")).getD 0
     if provedLoss law d then .ok (law, d)
     else .error s!"{g.out}: loss law {law} over {d} outputs has no proved continuity and nonzero gradient at zero"
   | [] => .error "no loss"

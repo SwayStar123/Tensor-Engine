@@ -55,7 +55,7 @@ def reach (c : Cert) (ds : List (List Row)) (fuel : Nat) (todo seen : List Nat) 
   | _ :: _, 0 => Option.none
   | j :: rest, fuel + 1 => reach c ds fuel (reads c ds j ++ rest) (j :: seen)
 
-/-- Step `k` and the steps it reads, transitively (their indices, ascending). -/
+/-- Step `k` and the steps it reads, transitively (their indices, ascending; `closure_isSome`: `reach` returns). -/
 def closure (c : Cert) (ds : List (List Row)) (k : Nat) : List Nat :=
   ((reach c ds (c.lp.order.length + 1) [k] []).getD []).mergeSort (· ≤ ·)
 

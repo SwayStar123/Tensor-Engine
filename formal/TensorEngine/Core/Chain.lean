@@ -39,7 +39,7 @@ def ready (c : Cert) : Cert := (prepare c).1
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
-  let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
+  let cs ← (Text.splitOn text "\nsolve\n").mapM fun block => do
     pure (prepare { (← parse block) with whatIf })
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 

@@ -2,7 +2,7 @@
    op, parameter, context and assumptions. Shared by the `rulecheck` executable and the verified core's derivation
    certificates (`Core/Cert.lean`). Lean core only. -/
 import TensorEngine.Rules.Op
-import TensorEngine.Rules.Parse
+import TensorEngine.Rules.Text
 
 namespace TensorEngine.Rules.Protocol
 
@@ -17,8 +17,8 @@ def parseRatTok (s : String) : Except String Rat :=
 
 def parseMono (s : String) : Except String Exp := do
   if s == "1" then return Exp.one
-  let pairs ← (s.splitOn ",").mapM fun item => do
-    match item.splitOn ":" with
+  let pairs ← (Text.splitOn s ",").mapM fun item => do
+    match Text.splitOn item ":" with
     | [a, q] => pure (a, ← parseRatTok q)
     | _ => throw s!"bad monomial item '{item}' in '{s}'"
   return Exp.normalize pairs
@@ -27,17 +27,17 @@ def parseOpt (s : String) : Except String (Option Exp) :=
   if s == "_" then pure none else some <$> parseMono s
 
 def parseList (s : String) : Except String (List Exp) :=
-  if s == "-" then pure [] else (s.splitOn ";").mapM parseMono
+  if s == "-" then pure [] else (Text.splitOn s ";").mapM parseMono
 
 def parseOptList (s : String) : Except String (List (Option Exp)) :=
-  if s == "-" then pure [] else (s.splitOn ";").mapM parseOpt
+  if s == "-" then pure [] else (Text.splitOn s ";").mapM parseOpt
 
 def lookupField (f : Fields) (k : String) : Option String := (f.find? (·.1 == k)).map (·.2)
 
 def str (f : Fields) (k : String) (d : String := "") : String := (lookupField f k).getD d
 def bool (f : Fields) (k : String) : Bool := str f k "0" == "1"
 def nat (f : Fields) (k : String) : Except String Nat :=
-  match (str f k "0").toNat? with
+  match Text.toNat? (str f k "0") with
   | some n => pure n
   | none => throw s!"bad natural '{str f k}'"
 def mono (f : Fields) (k : String) : Except String Exp :=
@@ -60,7 +60,7 @@ def optList (f : Fields) (k : String) : Except String (List (Option Exp)) :=
 def boolList (f : Fields) (k : String) : Except String (List Bool) :=
   match lookupField f k with
   | none | some "-" => pure []
-  | some s => (s.splitOn ";").mapM fun b =>
+  | some s => (Text.splitOn s ";").mapM fun b =>
     if b == "1" then pure true else if b == "0" then pure false else throw s!"bad bool '{b}' in '{s}'"
 
 /-- A `devList` item: `_` absent, `exact` exact copies, or a mono. -/
@@ -68,7 +68,7 @@ def parseDeviation (s : String) : Except String (Option (Option Exp)) :=
   if s == "exact" then pure (some none) else (·.map some) <$> parseOpt s
 
 def parseStructure (item : String) : Except String (String × String) :=
-  match item.splitOn ">" with
+  match Text.splitOn item ">" with
   | [n, h] => pure (n, h)
   | _ => throw s!"bad structure '{item}'"
 
@@ -82,19 +82,19 @@ def rankField (f : Fields) (k : String) : Except String (Option RankSetting) :=
   | none => pure none
 
 def parseRank (item : String) : Except String (String × RankSetting) :=
-  match item.splitOn ">" with
+  match Text.splitOn item ">" with
   | [n, m] => do pure (n, ← parseRankSetting m)
   | _ => throw s!"bad update rank '{item}'"
 
 /-- `name>mean>trainingOnly` (a mean is a mono or `_`: exactly zero). -/
 def parseBroadcastMean (item : String) : Except String (String × Option Exp × Bool) :=
-  match item.splitOn ">" with
+  match Text.splitOn item ">" with
   | [n, m, t] => do pure (n, ← parseOpt m, t == "1")
   | _ => throw s!"bad broadcast mean '{item}'"
 
 /-- `name>mono` (`Assumptions.across_overlaps`' overlap). -/
 def parseNamed (what item : String) : Except String (String × Exp) := do
-  match item.splitOn ">" with
+  match Text.splitOn item ">" with
   | [n, m] => match ← parseOpt m with
     | some e => pure (n, e)
     | none => throw s!"bad {what} '{item}'"
@@ -102,7 +102,7 @@ def parseNamed (what item : String) : Except String (String × Exp) := do
 
 /-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
 def parseShare (item : String) : Except String (String × Option Exp) :=
-  match item.splitOn ">" with
+  match Text.splitOn item ">" with
   | [n, m] => do pure (n, ← parseOpt m)
   | _ => throw s!"bad propagation share '{item}'"
 
@@ -138,29 +138,29 @@ def pctEncode (s : String) : String :=
 
 /-- `name>dim~mono;dim~mono` (`init_coherent`: an op's coherent dims, each percent-encoded, with its size). -/
 def parseCoherent (item : String) : Except String (String × List (String × Exp)) := do
-  let [n, ds] := item.splitOn ">" | throw s!"bad init coherent '{item}'"
-  pure (n, ← (ds.splitOn ";").mapM fun d => do
-    let [name, m] := d.splitOn "~" | throw s!"bad init coherent dim '{d}'"
+  let [n, ds] := Text.splitOn item ">" | throw s!"bad init coherent '{item}'"
+  pure (n, ← (Text.splitOn ds ";").mapM fun d => do
+    let [name, m] := Text.splitOn d "~" | throw s!"bad init coherent dim '{d}'"
     pure (← pctDecode name, ← parseMono m))
 
 def assumptions (f : Fields) : Except String Assumptions := do
   let st := str f "st" "-"
-  let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
+  let structures ← if st == "-" then pure [] else (Text.splitOn st "|").mapM parseStructure
   let ur := str f "ur" "-"
-  let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
+  let updateRanks ← if ur == "-" then pure [] else (Text.splitOn ur "|").mapM parseRank
   let ic := str f "ic" "_"
   let initCoherent ← if ic == "_" then pure none else if ic == "-" then pure (some [])
-    else some <$> (ic.splitOn "|").mapM parseCoherent
+    else some <$> (Text.splitOn ic "|").mapM parseCoherent
   let ao := str f "ao" "-"
-  let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM (parseNamed "across overlap")
+  let acrossOverlaps ← if ao == "-" then pure [] else (Text.splitOn ao "|").mapM (parseNamed "across overlap")
   let dt := str f "dt" "-"
-  let depthTied := if dt == "-" then [] else dt.splitOn "|"
+  let depthTied := if dt == "-" then [] else Text.splitOn dt "|"
   let cc := str f "cc" "_"
-  let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
+  let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (Text.splitOn cc "|")
   let bm := str f "bm" "-"
-  let broadcastMeans ← if bm == "-" then pure [] else (bm.splitOn "|").mapM parseBroadcastMean
+  let broadcastMeans ← if bm == "-" then pure [] else (Text.splitOn bm "|").mapM parseBroadcastMean
   let pr := str f "pr" "-"
-  let shares ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
+  let shares ← if pr == "-" then pure [] else (Text.splitOn pr "|").mapM parseShare
   let default ← match lookupField f "prd" with
     | some d => parseOpt d
     | none => pure (some Exp.one)
@@ -197,7 +197,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
            hiddenDiagonal := ← opt f "hidden_diagonal",
            slots := ← (if str f "slots" "-" == "-" then pure [] else
-             ((str f "slots").splitOn "|").mapM pctDecode),
+             (Text.splitOn (str f "slots") "|").mapM pctDecode),
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
@@ -211,13 +211,13 @@ def context (f : Fields) : Except String Ctx := do
   let deviationAxis := str f "deviation_axis" "-"
   let deviations ← match lookupField f "deviations" with
     | none | some "-" => pure []
-    | some s => (s.splitOn ";").mapM parseDeviation
+    | some s => (Text.splitOn s ";").mapM parseDeviation
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
            deviations }
 
 def parseFields (toks : List String) : Fields :=
-  toks.map fun t => match t.splitOn "=" with
+  toks.map fun t => match Text.splitOn t "=" with
     | k :: rest => (k, "=".intercalate rest)
     | [] => ("", "")
 

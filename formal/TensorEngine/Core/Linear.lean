@@ -6,6 +6,7 @@
    syntax of the branches an evaluation takes (`specialize`), every branch of an `each` body. `decided` lists the
    vocabulary items a replay reads whose value the engine's Python decided. Lean core only. -/
 import TensorEngine.Rules.Lang
+import TensorEngine.Rules.Text
 
 namespace TensorEngine.Rules
 
@@ -140,11 +141,6 @@ def Cond.claims : Cond → List ClaimRead
   | .not c => c.claims
   | .and a b | .or a b => a.claims ++ b.claims
 end
-
-/-- The first alternative listing `v` (`evalCase`'s choice; `fail` where none does, as `evalCase` throws). -/
-def Cases.pick (v : String) : Cases → Expr
-  | .nil => .fail s!"no rule for '{v}'"
-  | .cons values e rest => if values.contains v then e else Cases.pick v rest
 
 /-- Every term of `xs` at most the matching one of `ys` by a constant (no unknown in their difference). -/
 def termsBelow (xs ys : List Exp) : Bool :=
@@ -401,7 +397,7 @@ def Cond.decided (env : Env) (own : Own) : Cond → List String
 end
 
 /-- A decided item's decider label (`decided`'s items: the text before its parenthesis). -/
-def label (item : String) : String := ((item.splitOn " (").head?).getD item
+def label (item : String) : String := ((Text.splitOn item " (").head?).getD item
 
 /-- The decided reads `e`'s result over-states (`Expr.decided` covers them in a monotone position only: a whole gain's
     share at its bound 1, a floored divisor's branch above its limit, an inexact saturation), by label. Its terms then
@@ -609,7 +605,8 @@ def Parts.specialize (env : Env) (own : Own) (tainted : List String) : Parts →
   | .nil => pure .nil
   | .cons e rest => return .cons (← e.specialize env own tainted) (← rest.specialize env own tainted)
 
-/-- `(Cases.pick v cs).specialize`. -/
+/-- The first alternative listing `v`, specialized (`evalCase`'s choice; `fail` where none does, as `evalCase`
+    throws). -/
 def Cases.specialize (env : Env) (own : Own) (tainted : List String) (v : String) : Cases → SpecM Expr
   | .nil => pure (.fail s!"no rule for '{v}'")
   | .cons values e rest => if values.contains v then e.specialize env own tainted else rest.specialize env own tainted v

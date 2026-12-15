@@ -87,7 +87,7 @@ def Desc.parse : List String → Except String Desc
   | ["rotated", l, r, sl, sr, b, c] => do
     pure (.rotated (← bool l) (← bool r) (← rat sl) (← rat sr) (← bool b) (← cap c))
   | ["balanced", one, n] => do
-    let some iterations := n.toNat? | throw s!"bad iteration count '{n}'"
+    let some iterations := Text.toNat? n | throw s!"bad iteration count '{n}'"
     pure (.balanced (← bool one) iterations)
   | ts => throw s!"bad transform descriptor {ts}"
 

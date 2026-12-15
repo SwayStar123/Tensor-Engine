@@ -71,7 +71,7 @@ def input : Parser Input := do
     constant := ← rat, skew := ← optional pair, sums := ← optional pair }
 
 /-- The derived representation of a nullary constructor is its qualified name. -/
-def tag {α : Type} [Repr α] (x : α) : String := (reprStr x).splitOn "." |>.getLast?.getD ""
+def tag {α : Type} [Repr α] (x : α) : String := Text.splitOn (reprStr x) "." |>.getLast?.getD ""
 
 def reason : Reason → String
   | .missing axes => "missing " ++ " ".intercalate (toString axes.length :: axes.map escape)

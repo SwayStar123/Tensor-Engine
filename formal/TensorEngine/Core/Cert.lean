@@ -116,7 +116,7 @@ def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String)
 
 /-- Every route of `e` is known and none is in `gone`. -/
 def Expr.avoids (rt : Routing) (gone : List String) (e : Expr) : Bool :=
-  (directRoutes rt [] e).all fun r => !r.contains '?' && !gone.contains r
+  (directRoutes rt [] e).all fun r => !Text.contains r '?' && !gone.contains r
 
 /-- The value of `x` at the certificate's point (`none`: not along the axis). -/
 def Cert.valueAt (c : Cert) (x : Exp) : Option Rat :=
@@ -455,7 +455,7 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
 /-- The op outputs shown covered by the non-laziness desideratum, where the derivation enables it. -/
 def covered (c : Cert) (rs : List Replay) : List String :=
   let ex := exacts c
-  if !((Protocol.str c.assume "ds" "-").splitOn "|").contains "non_lazy" then [] else
+  if !(Text.splitOn (Protocol.str c.assume "ds" "-") "|").contains "non_lazy" then [] else
     (List.range c.ops.length).filterMap fun j => (c.ops[j]?).bind fun g => match lazyOf c rs ex j g with
       | .ok ls => if ls.all fun l => (uncovered c rs g l).isNone then some g.out else Option.none
       | .error _ => Option.none
@@ -546,7 +546,7 @@ def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)
 def assessments (c : Cert) (rs : List Replay) : List Assessment :=
   let ex := exacts c
   let ss := scales c (witnessed c rs)
-  ((Protocol.str c.assume "ds" "-").splitOn "|").flatMap fun family =>
+  (Text.splitOn (Protocol.str c.assume "ds" "-") "|").flatMap fun family =>
     if family == "-" then []
     else if family == "non_lazy" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
       | some g => if g.stream.isNone then [lazyAssessment c rs ex j g] else []

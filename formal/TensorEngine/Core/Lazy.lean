@@ -19,7 +19,7 @@ def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
 def failedHere (c : Cert) (g : GOp) : Bool :=
   (c.decided.lookup (nonLazyPremise g)).any fun how =>
     how == "failed" || how.startsWith "failed:" && how != "failed:-" &&
-      ((how.dropPrefix "failed:").toString.splitOn "|").any fun w =>
+      (Text.splitOn (how.dropPrefix "failed:").toString "|").any fun w =>
         match Protocol.pctDecode w with
         | .error _ => true
         | .ok rates => Protocol.pctEncode rates != w || (Protocol.parseMono rates).toOption.all (· == c.weights)
@@ -114,7 +114,7 @@ def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy)
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/
 def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) (family : String) :
     Checked Read := do
-  if !((Protocol.str c.assume "ds" "-").splitOn "|").contains family then
+  if !(Text.splitOn (Protocol.str c.assume "ds" "-") "|").contains family then
     throw (Rejection.other s!"a {family} desideratum the derivation does not enable (assume ds)")
   if family != "non_lazy" then throw (Rejection.other s!"a {family} desideratum: not rebuilt by the checker")
   let atOp := lazyRead ()
@@ -144,7 +144,7 @@ def alternatives (c : Cert) (g : GOp) (l : Lazy) (read : Read) : List (List Row 
 /-- The covered ops' `alternatives`, with what their coverage reads (a what-if takes a refusal of a family it
     accepts as given). One of them holds wherever the desideratum does (`Proofs/Core/Cert.lean`). -/
 def unions (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (List Row × Read) :=
-  if !((Protocol.str c.assume "ds" "-").splitOn "|").contains "non_lazy" then [] else
+  if !(Text.splitOn (Protocol.str c.assume "ds" "-") "|").contains "non_lazy" then [] else
   (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
     | some g => match (if g.stream.isNone then lazyRead () j g else .error (.other "")) with
       | .ok ls => ls.flatMap fun l =>

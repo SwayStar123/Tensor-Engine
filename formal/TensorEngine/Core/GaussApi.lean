@@ -59,7 +59,7 @@ where
   go : Nat → List String → List Int → Except String (List Int × List String)
     | 0, ts, acc => .ok (acc.reverse, ts)
     | _ + 1, [], _ => .error "unexpected end of input"
-    | k + 1, t :: ts, acc => match t.toInt? with
+    | k + 1, t :: ts, acc => match Text.toInt? t with
       | some n => go k ts (n :: acc)
       | none => .error s!"expected an integer, got '{t}'"
 

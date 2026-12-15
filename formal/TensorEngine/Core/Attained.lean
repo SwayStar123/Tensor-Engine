@@ -143,7 +143,7 @@ end
 def operandNames (g : GOp) : List String :=
   let inputs := match Protocol.str g.fields "slots" "-" with
     | "-" => (List.range g.encs.length).map toString
-    | s => (s.splitOn "|").map ("_" ++ ·)
+    | s => (Text.splitOn s "|").map ("_" ++ ·)
   inputs ++ ((List.range g.ins.length).drop inputs.length).map toString
 
 /-- The table variants op `g` may read under: those of its `fn` for a kind with variants, else `""`. -/
@@ -151,7 +151,7 @@ def variants (g : GOp) : List String :=
   let kind := Protocol.str g.fields "kind" "_"
   if Generated.variantKinds.contains kind then
     let fn := Protocol.str g.fields "fn" "_"
-    ((Generated.readings.filter fun r => r.kind == kind && (r.variant.splitOn " (").head? == some fn).map
+    ((Generated.readings.filter fun r => r.kind == kind && (Text.splitOn r.variant " (").head? == some fn).map
       (·.variant)).eraseDups
   else [""]
 
@@ -163,7 +163,7 @@ def claimRows (g : GOp) (direction claim : String) : List Generated.Reading :=
     prefix) names a term that is not there. -/
 def readsChange (g : GOp) (unchanged : List Nat) (role : String) : Bool :=
   let names := operandNames g
-  (((role.splitOn ": ").getLast?.getD role).splitOn "+").any fun f =>
+  (Text.splitOn ((Text.splitOn role ": ").getLast?.getD role) "+").any fun f =>
     unchanged.any fun i => (names[i]?).any fun n => f == "dx" ++ n
 
 /-- Only roles naming the op's operands and, for an input gradient, its result slot. -/
@@ -186,12 +186,12 @@ structure Routing where
 
 /-- A product's role: the factors of both, sorted, without the unit. -/
 def joinRoles (x y : String) : String :=
-  let atoms := ((x.splitOn "+") ++ (y.splitOn "+")).filter (· != "1")
+  let atoms := ((Text.splitOn x "+") ++ (Text.splitOn y "+")).filter (· != "1")
   if atoms.isEmpty then "1" else "+".intercalate (atoms.mergeSort fun a b => !(b < a))
 
 /-- The atoms of role `r` are among those of `whole`, each as often (a product role is a sorted `+` of atoms). -/
 def roleWithin (r whole : String) : Bool :=
-  let atoms := fun x : String => (x.splitOn "+").filter (· != "1")
+  let atoms := fun x : String => (Text.splitOn x "+").filter (· != "1")
   (atoms r).all fun a => ((atoms r).count a) ≤ ((atoms whole).count a)
 
 /-- The present terms of a claim read with arguments whose roles are `args` (an argument with none is left out, as
@@ -269,7 +269,7 @@ end
     sign(G)` on `x = e_J` gives `(dW x)_i = rho sign(G_iJ)`: one term of magnitude `rho` wherever the gradient is
     nonzero, nothing to cancel (`Proofs/Core/Lookup.lean`), so every term of the claim's bound is attained. -/
 def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
-  let factors := ((r.role.splitOn ": ").getLast?.getD r.role).splitOn "+"
+  let factors := Text.splitOn ((Text.splitOn r.role ": ").getLast?.getD r.role) "+"
   match (operandNames g).head? with
   | none => false
   | some name =>

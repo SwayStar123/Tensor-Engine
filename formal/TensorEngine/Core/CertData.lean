@@ -166,7 +166,7 @@ def decidedFields : List (String × String) :=
     does not rebuild. -/
 def noiseChannels : List String := ["noise", "example_noise"]
 
-def hasDollar (s : String) : Bool := s.contains '$'
+def hasDollar (s : String) : Bool := Text.contains s '$'
 
 /-- The variable `$i` alone, coefficient 1. -/
 def single : Exp → Option Nat
@@ -322,8 +322,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
     | some Option.none => match (List.range c.vars.length).find? (isVar c · (· == "alpha") g.out) with
       | some i => pure s!"${i}:1"
       | Option.none => throw (Rejection.other s!"no multiplier variable of {g.out}")
-  let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
-  let own := entries.findSome? fun e => match e.splitOn ">" with
+  let entries := Text.splitOn (Protocol.str c.assume "aas" "-") "|"
+  let own := entries.findSome? fun e => match Text.splitOn e ">" with
     | [n, v] => if n == Protocol.str g.fields "oname" then some v else Option.none
     | _ => Option.none
   let some global := c.assume.lookup "aa" | throw (Rejection.other "the assumptions name no activation alignment (aa)")
@@ -570,12 +570,12 @@ def nat (s : String) : Except String Nat :=
 
 /-- `i:q,i:q` (`-`: empty). -/
 def pairs (s : String) : Except String (List (Nat × Rat)) :=
-  if s == "-" then pure [] else (s.splitOn ",").mapM fun item => match item.splitOn ":" with
+  if s == "-" then pure [] else (Text.splitOn s ",").mapM fun item => match Text.splitOn item ":" with
     | [i, q] => do pure (← nat i, ← rat q)
     | _ => throw s!"bad entry '{item}'"
 
 /-- `bound@form`: a row. -/
-def rowOf (s : String) : Except String Row := match s.splitOn "@" with
+def rowOf (s : String) : Except String Row := match Text.splitOn s "@" with
   | [b, f] => do pure ⟨← pairs f, ← rat b⟩
   | _ => throw s!"bad row '{s}'"
 
@@ -596,7 +596,7 @@ def proofF : Nat → List String → Except String (Proof × List String)
 
 def proofP (ts : List String) : Except String (Proof × List String) := proofF ts.length ts
 
-def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (s.splitOn ",").mapM nat
+def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (Text.splitOn s ",").mapM nat
 
 def why : List String → Except String Why
   | ["rule", v, ks] => do pure (.rule (← nat v) (← nats ks))
@@ -612,7 +612,7 @@ def why : List String → Except String Why
   | ts => throw s!"bad justification {ts}"
 
 def names (s : String) : Except String (List String) :=
-  if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
+  if s == "-" then pure [] else (Text.splitOn s ";").mapM Protocol.pctDecode
 
 /-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
     Names, flags, exact-rank markers and the structure of lists must still match. -/
@@ -623,10 +623,10 @@ def sameField (k v w : String) : Bool :=
     let xs := x.splitOn sep
     let ys := y.splitOn sep
     xs.length == ys.length && (xs.zip ys).all fun (a, b) => cmp a b
-  let dim := fun (x y : String) => match x.splitOn "~", y.splitOn "~" with
+  let dim := fun (x y : String) => match Text.splitOn x "~", Text.splitOn y "~" with
     | [a, u], [b, t] => a == b && mono u t
     | _, _ => false
-  let entry := fun (x y : String) => match x.splitOn ">", y.splitOn ">" with
+  let entry := fun (x y : String) => match Text.splitOn x ">", Text.splitOn y ">" with
     | [a, u, s], [b, t, r] => k == "bm" && a == b && s == r && mono u t
     | [a, u], [b, t] => a == b && match k with
       | "ic" => parts ";" dim u t
@@ -644,34 +644,34 @@ def sameField (k v w : String) : Bool :=
     | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
     | _ => false
 
-private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
+private def items (s : String) : List String := if s == "-" then [] else Text.splitOn s ";"
 
 private def slotOf (s : String) : Except String (Nat × Nat) := do
-  match s.splitOn "." with
+  match Text.splitOn s "." with
   | [i, a] => pure (← nat i, ← nat a)
   | _ => throw s!"bad slot {s}"
 
 private def carries (s : String) : Except String (List (Nat × Option (Nat × Nat))) :=
   (items s).mapM fun c => do
-    match c.splitOn "." with
+    match Text.splitOn c "." with
     | [k, "p"] => pure (← nat k, none)
     | [k, i, a] => pure (← nat k, some (← nat i, ← nat a))
     | _ => throw s!"bad carry {c}"
 
 private def jointCarries (s : String) : Except String (List (Nat × List (Nat × Nat))) :=
   (items s).mapM fun c => do
-    match c.splitOn "." with
-    | k :: rest => pure (← nat k, ← (".".intercalate rest |>.splitOn ",").mapM slotOf)
+    match Text.splitOn c "." with
+    | k :: rest => pure (← nat k, ← (Text.splitOn (".".intercalate rest) ",").mapM slotOf)
     | [] => throw s!"bad joint {c}"
 
 /-- `?`: a summed coordinate no input slot indexes, which nothing covers. -/
 private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
-  if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
+  if s == "?" then pure [[]] else (items s).mapM fun c => (Text.splitOn c ",").mapM slotOf
 
 /-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
     input axis or `_`), `_` undeclared. -/
 private def roleOf (s : String) : Except String (Option Overlap.Role) :=
-  match s.splitOn ":" with
+  match Text.splitOn s ":" with
   | ["_"] => pure none
   | ["S"] => pure (some .same)
   | ["L"] => pure (some .lookup)
@@ -684,7 +684,7 @@ private def roleOf (s : String) : Except String (Option Overlap.Role) :=
   | ["K", ax] => do pure (some (.keys (← nats ax)))
   | ["M", ax, kept] => do
     let kept ← if kept == "-" then pure [] else
-      (kept.splitOn ",").mapM fun k => if k == "_" then pure none else some <$> nat k
+      (Text.splitOn kept ",").mapM fun k => if k == "_" then pure none else some <$> nat k
     pure (some (.map (← nats ax) kept))
   | _ => throw s!"bad overlap carry {s}"
 
@@ -746,7 +746,7 @@ def gop (tokens : List String) : Except String GOp := do
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
-  match (l.splitOn " ").filter (!·.isEmpty) with
+  match (Text.splitOn l " ").filter (!·.isEmpty) with
   | [] => pure c
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
@@ -764,7 +764,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
-  | ["disj", alts] => pure { c with disjs := c.disjs ++ [← (alts.splitOn "|").mapM rowOf] }
+  | ["disj", alts] => pure { c with disjs := c.disjs ++ [← (Text.splitOn alts "|").mapM rowOf] }
   | "proof" :: k :: ts => do
     let (p, rest) ← proofP ts
     if !rest.isEmpty then throw s!"proof {k}: tokens after the tree"
@@ -801,7 +801,7 @@ def parse (text : String) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [],
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
-  let c ← (text.splitOn "\n").foldlM line empty
+  let c ← (Text.splitOn text "\n").foldlM line empty
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"

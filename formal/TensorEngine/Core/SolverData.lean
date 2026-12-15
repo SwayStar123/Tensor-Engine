@@ -12,7 +12,7 @@
    A `fixed` block: `row`, `split`, `bounds`, `min <variable> <substituted> <row>*`, `solved <row index|-> <row>`,
    `ssplit`, a row being four forms. -/
 import TensorEngine.Core.Solver
-import TensorEngine.Rules.Parse
+import TensorEngine.Rules.Text
 
 namespace TensorEngine.Core.SolverData
 
@@ -94,11 +94,11 @@ def nat (s : String) : Except String Nat :=
 
 /-- `i:q,i:q` (`-`: empty). -/
 def pairs (s : String) : Except String (List (Nat × Rat)) :=
-  if s == "-" then pure [] else (s.splitOn ",").mapM fun item => match item.splitOn ":" with
+  if s == "-" then pure [] else (Text.splitOn s ",").mapM fun item => match Text.splitOn item ":" with
     | [i, q] => do pure (← nat i, ← rat q)
     | _ => throw s!"bad entry '{item}'"
 
-def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (s.splitOn ",").mapM nat
+def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (Text.splitOn s ",").mapM nat
 
 /-- A bound and a form per row. -/
 def rowsOf : List String → Except String (List Row)
@@ -175,7 +175,7 @@ def pruneStep : List String → Except String PruningStep
   | ["alternative", p, s, t, d] => do pure (.alternative (← nat p) (← nat s) (← nat t) (← pairs d))
   | ["always", p, t, d] => do pure (.always (← nat p) (← nat t) (← pairs d))
   | ["desideratum", p, s, ts, ds] => do
-    pure (.desideratum (← nat p) (← nat s) (← nats ts) (← (ds.splitOn ";").mapM pairs))
+    pure (.desideratum (← nat p) (← nat s) (← nats ts) (← (Text.splitOn ds ";").mapM pairs))
   | _ => throw "bad pruning step"
 
 def solveSingles : List String := ["base", "union", "frozen", "loss", "point", "infeasible", "pivots"]
@@ -285,7 +285,7 @@ def blocks (ls : List (List String)) : Except String (List (List String × List 
       | none => throw "a line before any block header"
 
 def parse (text : String) : Except String Bundle := do
-  let ls := ((text.splitOn "\n").map fun l => (l.splitOn " ").filter (!·.isEmpty)).filter (!·.isEmpty)
+  let ls := ((Text.splitOn text "\n").map fun l => (Text.splitOn l " ").filter (!·.isEmpty)).filter (!·.isEmpty)
   let mut b : Bundle := ⟨[], [], [], none⟩
   for (header, body) in ← blocks ls do
     match header with

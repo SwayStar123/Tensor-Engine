@@ -1,11 +1,12 @@
 /- The verified core's request parser: a request is whitespace-separated tokens (`Core/Api.lean`). -/
+import TensorEngine.Rules.Text
 
 namespace TensorEngine.Core.Protocol
 
 abbrev Parser := StateT (List String) (Except String)
 
 def tokens (s : String) : List String :=
-  ((s.split ' ').toList.map (·.copy)).filter (!·.isEmpty)
+  (Text.splitOn s " ").filter (!·.isEmpty)
 
 def token : Parser String := do
   match ← get with
@@ -14,7 +15,7 @@ def token : Parser String := do
 
 def nat : Parser Nat := do
   let t ← token
-  match t.toNat? with
+  match Text.toNat? t with
   | some n => pure n
   | none => throw s!"expected a natural number, got '{t}'"
 
@@ -40,7 +41,7 @@ def int : Parser Int := do
     let i := if neg then 3 else 2
     if let some n := hexNat t.toUTF8 i (t.utf8ByteSize - i) then
       return if neg then -Int.ofNat n else Int.ofNat n
-  else if let some n := t.toInt? then return n
+  else if let some n := Text.toInt? t then return n
   throw "expected an integer"
 
 /-- `<num> <den>`, decimal or `0x` followed by uppercase hex digits. -/

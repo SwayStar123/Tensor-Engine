@@ -153,6 +153,12 @@ theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
       · rcases List.mem_cons.mp hx with rfl | hx
         exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
 
+/-- `closure` sorts what `reach` returns: its `getD` default never applies. -/
+theorem closure_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
+    ∃ s, reach c ds (c.lp.order.length + 1) [k] [] = some s ∧ closure c ds k = s.mergeSort (· ≤ ·) := by
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp (reach_isSome c ds k)
+  exact ⟨s, hs, by simp [closure, hs]⟩
+
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
     (h : (masked rows errs)[i]? = some r) : r = ⟨[], 0⟩ ∨ (rows[i]? = some r ∧ errs[i]? = some none) := by

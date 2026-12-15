@@ -63,7 +63,7 @@ def cache (keys : List (Inner × List (Rat × Rat))) (G : Nat) (a : Int) (ps : L
 
 /-- Equal-grid requests may share expansions, never their domains, tails or output enclosures. -/
 def batch (h : String) (ps : List Block) : Except String String := do
-  let hs ← (h.splitOn "|").mapM fun line => header.run' (tokens line)
+  let hs ← (Text.splitOn h "|").mapM fun line => header.run' (tokens line)
   let some (_, G, _, a) := hs.head? | throw "missing nest header"
   if P ≤ G then throw s!"grid exponents must be below {P}"
   let qs := hs.map Prod.fst
@@ -83,7 +83,7 @@ def answer (shift : Bool) : List String → Except String String
   | [] => .error "missing nest header"
   | h :: lines => do
     let blocks ← lines.mapM fun line => block.run' (tokens line)
-    if shift && h.contains '|' then return ← batch h blocks
+    if shift && Text.contains h '|' then return ← batch h blocks
     let (q, g, z, a) ← header.run' (tokens h)
     if shift && g != z then throw "nest-shift requires equal grid exponents"
     let I ← if shift then translated q g a blocks else integrate q g z a blocks
