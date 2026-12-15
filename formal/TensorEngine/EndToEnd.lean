@@ -4,10 +4,9 @@
    coefficient. Its proof is the one deliberate `sorry`: a lemma that does not plug into it is misstated. Not a default
    target, not credited (`tools/formalization_map.py`'s `OPEN_STATEMENTS`).
 
-   New here (nothing existed): `Accepted`, `atPoint`, `premises`, `Premise.holds`, `emittedLr`, `lrStar`, `ms`,
-   `Theta1`, `Tight`, `ownerOf`, `ownStep`, `lrShift`, `effStep`, `Competitor`, `Scope`. The rest is the checker
-   (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`), its semantics (`Proofs/Core/NetsorSound.lean`,
-   `NetsorTrain.lean`) and the master theorem's convergence (`Programs/Rate/CvI.lean`). -/
+
+   Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
+   (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
 import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Core.NetsorLimit
 import TensorEngine.Proofs.Core.NetsorTrain
@@ -97,6 +96,7 @@ structure Competitor where
   a : String → ℚ
   s : String → ℚ
 
+/-- Competitor `k`'s init draw. -/
 def Competitor.draw (k : Competitor) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) :
     Idx (p.matrices μ) n → ℝ :=
   scaleDraw (fun m => (n : ℝ) ^ (k.a (ownerOf p μ.dOut m) : ℝ)) W
