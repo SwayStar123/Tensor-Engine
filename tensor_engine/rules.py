@@ -441,17 +441,16 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
 def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False,
                       tied: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
-    on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
-    and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
-    ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
+    on: an aligned update's coherence with that input, also at a width-free ``fan_in`` (its pairing's nonzero limit, which the certificate
+    cannot decide: it carries no sample configuration); a sign-like update's non-cancellation and its declared P_eff,
+    and its coherence over a routed member's M (``routed``), where ``fan_in`` (`claims.core.growing`) grows.
+    Forward and backward alike. The declared P_eff is a declaration, stated even
     at P_eff = 1. ``tied``: the update is a tied parameter's, read whole as its own copy deviation
     (`copies.trained_terms`): its aligned pairing is replaced by `COPY_TIE_PAIRING`, logged for the bound
     `solve._tied_updates` decides, never stated."""
-    if not claims.core.growing(fan_in):
-        return ()
     if how == Structure.ALIGNED:
         return (COPY_TIE_PAIRING if tied else UPDATE_INPUT_ALIGNMENT,)
-    if how != Structure.SIGN:
+    if how != Structure.SIGN or not claims.core.growing(fan_in):
         return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())

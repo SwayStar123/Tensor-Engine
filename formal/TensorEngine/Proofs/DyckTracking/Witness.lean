@@ -76,7 +76,7 @@ private lemma gate_pos {k : ℕ} (hk1 : 1 ≤ k) (hk3 : k ≤ 3) (u : Row k) :
   simp [eg, h1, BorelFeedback.VarDim.Program.mask, hc]
 
 private lemma example_y_admissible : Admissible exampleYUsage 4 := by
-  refine ⟨⟨⟨fun k hk => ?_, fun k hk => ?_⟩, fun k hk u v huv => ?_⟩, ?_⟩
+  refine ⟨.of_moment_free ⟨fun k hk => ?_, fun k hk => ?_⟩ fun k hk u v huv => ?_, ?_⟩
   · rcases Nat.eq_zero_or_pos k with rfl | hk1
     · simp only [gate_zero]
       exact measurable_const
@@ -87,7 +87,8 @@ private lemma example_y_admissible : Admissible exampleYUsage 4 := by
       exact PolyBounded.const _
     · simp only [gate_pos hk1 (by omega)]
       exact polyBounded_eg _
-  · rcases Nat.eq_zero_or_pos k with rfl | hk1
+  · change exampleYUsage.skeleton.gate k u 0 = exampleYUsage.skeleton.gate k v 0
+    rcases Nat.eq_zero_or_pos k with rfl | hk1
     · rw [gate_zero, gate_zero]
     · have hk3 : k ≤ 3 := by omega
       have h1 : k - 1 < k := by omega

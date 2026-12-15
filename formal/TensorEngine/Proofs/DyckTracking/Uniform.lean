@@ -22,7 +22,7 @@ variable {U}
 /-- The population invariants of the regions at the size of their first `k` instructions. -/
 theorem region_population (h : Admissible U K) (hk : k ≤ K) :
     Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
-  dyck_population h hk fun _ => le_rfl
+  dyck_population h (fun _ hj => branched_of_subsingleton h hj) hk fun _ => le_rfl
 
 section Uniform
 
@@ -78,12 +78,13 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
   | succ k ih =>
     obtain ⟨⟨r,hr⟩,hlow⟩ := ih (Nat.le_of_succ_le hk)
     obtain ⟨δ,hδ,hfl⟩ : ∃ δ : ℝ, 0 < δ ∧ ∀ i : Region U K R, 0 < pivot U i.val k → δ ≤ pivot U i.val k := by
-      obtain ⟨A,p,hm,hf⟩ := gate_sq h hk
-      have he (i : Region U K R) : pivot U i.val k = ∫ u, gate U k u ^ 2 ∂laws U K R k i :=
-        h.pivot_eq i.val hk
+      obtain ⟨A,p,e,-,hs⟩ := gate_sq h hk
+      have he (i : Region U K R) : pivot U i.val k = ∫ u, gate U k u 0 ^ 2 ∂laws U K R k i := by
+        rw [h.simple.pivot_eq i.val hk]
+        simp only [Subsingleton.elim (thetaStar U i.val k) 0]
       by_cases hex : ∃ i : Region U K R, 0 < pivot U i.val k
       · obtain ⟨i,hi⟩ := hex
-        obtain ⟨δ,hδ,hl⟩ := hlow _ hm ⟨_,_,hf⟩ (fun _ => sq_nonneg _) ⟨i, by rw [← he]; exact hi⟩
+        obtain ⟨δ,hδ,hl⟩ := hlow _ (hs 0).1 ⟨_,_,(hs 0).2⟩ (fun _ => sq_nonneg _) ⟨i, by rw [← he]; exact hi⟩
         exact ⟨δ,hδ,fun j _ => by rw [he]; exact hl j⟩
       · exact ⟨1,one_pos,fun i hp => absurd ⟨i,hp⟩ hex⟩
     have hr0 : 0 < max r 1 := lt_of_lt_of_le one_pos (le_max_right _ _)

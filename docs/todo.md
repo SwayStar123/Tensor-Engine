@@ -58,6 +58,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
         `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
         constants; the certified moment must resolve them, or the test restates its accuracy claim.
+      - Attention with a learned sink logit, head width 16, Adam, 3 seeds (predicted / measured): sink 1.36, W_k
+        1.44, W_q 1.40 (± 0.2) while W_out, W_v, W_in agree; with a key bias shared by every key, W_k 2.06 ± 0.01,
+        b_k 1.68 ± 0.05 and W_out, W_v, W_in ~1.37. The row law matches execution (5-7% on E Σp²) and the same
+        shared bias beside a zero key matches (W_out 1.02 ± 0.02), so the miss sits in the sink's hand-written
+        gradient or cross-row rules; a sink beside a shared part stays refused until it is found.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -134,8 +139,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
-  the two-use slice and Theorem 1 (via the uniform rate, Theorem 1'); P479's converses, Theorem 4 and the refocusing
-  combinatorics are in progress, Theorem 3 / Lemma 3.1 (the θ feedback, P484) next.
+  the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
+  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`). Next: Corollary 2*(2) (`reuse_region`),
+  Theorem 3's remaining stages (S7 waits on P485), an L > 0 `Admissible` witness, the L = 0 `Branched` corollary in
+  the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -209,6 +216,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
     chi^2 log-coordinate identities uncredited, sinkhorn, key_share, lag_enclosure. The Mehler tail bound is a certified
     core op (`Mehler.sound`); the Mehler status is in (h) below.
+    Softmax score classes (review leftovers): one tolerance base for `coupled` and `_require_equicorrelated`
+    (rho in (-1e-9, 0) refuses with a NaN RMS); a shared part below 1/32 RMS refuses instead of reading the heat
+    series; `ScoreRows.query` reads full K or the centred share for non-equicorrelated rows depending on other
+    rows' constant mass; `_key_scales` groups by chained isclose.
     Cases it must handle (DeepSeek-V4.1's first step stays refused until it does; 2026-12-14, the module's alpha 0.01
     executed; each refusal reached past the earlier ones in a scratch probe):
     (a) Gated norm of mHC streams (`enc.0.attn.norm`, every sublayer norm, both collapses' norms): E over gates

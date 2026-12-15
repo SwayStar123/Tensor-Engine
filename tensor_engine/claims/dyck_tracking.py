@@ -86,25 +86,32 @@ DYCK_PROJECTED_FLOOR = Claim(
 
 DYCK_POPULATION = Claim(
     name="dyck_population",
-    used_by=(
-        "No rule reads it: per-profile population bounds for moment-free variable-width programs (P479 Lemma 2, P483)"),
+    used_by=("No rule reads it: per-profile population bounds for variable-width programs with scalar feedback "
+             "(P479 Lemma 2, P483)"),
     statement=(
-        "On a simple executed prefix with polynomially bounded, moment-free Borel gates respecting the declared "
-        "reads, at the exact Convention II ratios, for any family of positive profiles and any bound rho on the "
-        "profiles' size: the row laws are mutually absolutely continuous with moments at most a polynomial in rho. "
-        "Every pivot is identically zero or everywhere positive, bounded by a polynomial in rho. Every return "
-        "coefficient is bounded by a polynomial in rho times its refocusing sum. For a test with polynomially "
-        "weighted oscillations, the cross moment with a first use and the oscillation of its conditional "
-        "expectation in that coordinate are controlled by the read-path budget times a polynomial in rho. The "
-        "conditional expectation is specified by pairing with all bounded Borel tests. The size of a profile is one "
-        "plus the summed refocusing-tree monomials of the first k instructions, over the smallest positive "
-        "population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
+        "On a simple executed prefix with Borel gates, jointly in the row and the scalars, that are polynomial jets "
+        "in the scalars, scalar moments that are polynomial jets, scalar maps with polynomial growth and polynomially"
+        " bounded difference quotients, and declared reads (the "
+        "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
+        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max theta 0; and the jets are regular: absolutely continuous slices of the "
+        "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
+        "whenever the row laws before a gate are regular (mutually absolutely continuous with moments at most a "
+        "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
+        "any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a "
+        "polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded "
+        "by a polynomial in rho. Every return coefficient is bounded by a polynomial in rho times its refocusing sum."
+        " For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation "
+        "of its conditional expectation in that coordinate are controlled by the read-path budget times a polynomial "
+        "in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a "
+        "profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest "
+        "positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
         "taking every profile with rho = size makes them uniform over all profiles."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
+  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
+  Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
 
