@@ -154,6 +154,7 @@ experiments/pretrained_base_coord.py
 experiments/prop_prefix.py
 experiments/propagation_pair.py
 experiments/quantiles.py
+experiments/readout_stack_joint_ray.py
 experiments/regroup_bases.py
 experiments/release/PROTOCOL.md
 experiments/release/__init__.py
@@ -534,6 +535,7 @@ formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
 formal/TensorEngine/Core/shim.c
+formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
 formal/TensorEngine/Generated/AdamBatch.lean
@@ -679,6 +681,7 @@ formal/TensorEngine/Ops/HyperResidual.lean
 formal/TensorEngine/Ops/Norm.lean
 formal/TensorEngine/Ops/NormResidual.lean
 formal/TensorEngine/Ops/Recurrence.lean
+formal/TensorEngine/Ops/Rope.lean
 formal/TensorEngine/Ops/Route.lean
 formal/TensorEngine/Ops/ShortConv.lean
 formal/TensorEngine/Ops/Sinkhorn.lean
@@ -694,6 +697,7 @@ formal/TensorEngine/OpsReal/GeluTanh.lean
 formal/TensorEngine/OpsReal/HyperResidual.lean
 formal/TensorEngine/OpsReal/Norm.lean
 formal/TensorEngine/OpsReal/Recurrence.lean
+formal/TensorEngine/OpsReal/Rope.lean
 formal/TensorEngine/OpsReal/Route.lean
 formal/TensorEngine/OpsReal/ShortConv.lean
 formal/TensorEngine/OpsReal/Sinkhorn.lean
@@ -702,6 +706,7 @@ formal/TensorEngine/OpsReal/Updates.lean
 formal/TensorEngine/Proofs/AbsInt.lean
 formal/TensorEngine/Proofs/ActLower.lean
 formal/TensorEngine/Proofs/ActLower/AbsMean.lean
+formal/TensorEngine/Proofs/ActLower/Backward.lean
 formal/TensorEngine/Proofs/ActLower/BoundedDecay.lean
 formal/TensorEngine/Proofs/ActLower/Brackets.lean
 formal/TensorEngine/Proofs/ActLower/CdfCheck.lean
@@ -1703,6 +1708,7 @@ formal/TensorEngine/Proofs/DyckTracking/ChkCaps.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkNumerics.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkRate.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkTheorem.lean
+formal/TensorEngine/Proofs/DyckTracking/Coef.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
@@ -1765,6 +1771,7 @@ formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
+formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
 formal/TensorEngine/Proofs/DyckTracking/Size.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Smoothing.lean
@@ -4044,7 +4051,9 @@ formal/TensorEngine/Rules/Claims/ActExpSubgaussianForward.lean
 formal/TensorEngine/Rules/Claims/ActHardsigmoidForward.lean
 formal/TensorEngine/Rules/Claims/ActLeakyReluForward.lean
 formal/TensorEngine/Rules/Claims/ActLipschitz.lean
+formal/TensorEngine/Rules/Claims/ActReluChange.lean
 formal/TensorEngine/Rules/Claims/ActReluForward.lean
+formal/TensorEngine/Rules/Claims/ActSaturatingChange.lean
 formal/TensorEngine/Rules/Claims/ActSigmoidForward.lean
 formal/TensorEngine/Rules/Claims/ActSoftplusBackward.lean
 formal/TensorEngine/Rules/Claims/ActSoftplusForward.lean
@@ -4134,6 +4143,8 @@ formal/TensorEngine/Rules/Claims/RouteNormalizer.lean
 formal/TensorEngine/Rules/Claims/RouteWeightChange.lean
 formal/TensorEngine/Rules/Claims/RouteWeightsSplit.lean
 formal/TensorEngine/Rules/Claims/RoutedEffectivePositions.lean
+formal/TensorEngine/Rules/Claims/SelectBackwardScatter.lean
+formal/TensorEngine/Rules/Claims/SelectForward.lean
 formal/TensorEngine/Rules/Claims/SelectedRms.lean
 formal/TensorEngine/Rules/Claims/ShortconvWindow.lean
 formal/TensorEngine/Rules/Claims/SignUpdateCoherence.lean
@@ -4709,6 +4720,7 @@ tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py
 tests/plants/premise_violations.py
+tests/plants/ray_restriction.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
 tests/plants/refusals_10.py
@@ -4748,6 +4760,7 @@ tests/propagation_cases.py
 tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
+tests/ray_restriction_audit.py
 tests/read_levels_grid.py
 tests/read_stamp.py
 tests/references.py
@@ -5120,6 +5133,7 @@ tests/test_provenance.py
 tests/test_quickstart_errors.py
 tests/test_qwen_flash_next.py
 tests/test_rank_reading.py
+tests/test_ray_restriction.py
 tests/test_read_capture.py
 tests/test_read_levels.py
 tests/test_readout_coherence.py

@@ -67,8 +67,9 @@ termination_by j
 decreasing_by omega
 
 /-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
-    readout's `κ · seed`. -/
+    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale with the constants). -/
 def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
+  p.homog p.forward && p.readout.homog p.forward &&
   match g.ins, g.param with
   | [t], some q =>
     match p.rows.find? fun r => r.tensor == t && r.backward with

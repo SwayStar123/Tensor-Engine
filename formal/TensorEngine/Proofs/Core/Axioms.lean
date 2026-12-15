@@ -242,6 +242,9 @@ namespace TensorEngine.Core.Netsor
 #print axioms bwdLimitOps_lift
 #print axioms bwdLimitOps_lift_logits
 #print axioms bwdLimitOps_lift_value
+#print axioms Prog.out_cv
+#print axioms Prog.out_gainK
+#print axioms bwdLimitOps_lift_bounded
 #print axioms lossLaw_proved
 #print axioms compile_lossLaw
 #print axioms Model.Proved.loss

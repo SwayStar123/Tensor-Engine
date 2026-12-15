@@ -46,6 +46,10 @@ namespace TensorEngine
 #print axioms act_gaussian_moments_identity_holds
 #print axioms act_lipschitz_identity_holds
 #print axioms act_lipschitz_scaling_holds
+#print axioms act_relu_change_identity_holds
+#print axioms act_relu_change_scaling_holds
+#print axioms act_saturating_change_identity_holds
+#print axioms act_saturating_change_scaling_holds
 #print axioms act_backward_adjoint_identity_holds
 #print axioms act_backward_identity_holds
 #print axioms act_backward_scaling_holds
@@ -88,6 +92,10 @@ namespace TensorEngine
 #print axioms reshape_forward_scaling_holds
 #print axioms reshape_backward_scatter_identity_holds
 #print axioms reshape_backward_scatter_scaling_holds
+#print axioms select_forward_identity_holds
+#print axioms select_forward_scaling_holds
+#print axioms select_backward_scatter_identity_holds
+#print axioms select_backward_scatter_scaling_holds
 #print axioms concat_forward_identity_holds
 #print axioms concat_forward_scaling_holds
 #print axioms expand_forward_identity_holds

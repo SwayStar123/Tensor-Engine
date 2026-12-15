@@ -23,10 +23,11 @@ ROWS = Var("rows_size")
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type; the "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type and "
+    "reads row sums <= 1 (eps > 0 leaves 1 - eps / (sum x + eps)); the "
     "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
     "range (sharpening) makes these rules under-estimates",
-    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
+    consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity", "sinkhorn_step_derivative"))
 
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",

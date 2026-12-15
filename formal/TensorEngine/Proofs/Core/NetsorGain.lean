@@ -32,11 +32,14 @@ theorem Prog.exec_v_resc (κ' η' : ℕ → ℝ) (s : Fin μ.dOut → ℝ) (W : 
   exact (((p.tape μ.dOut).row_vec ((μ.rescale κ' η').unit s) W hs hm i).trans
     ((p.tape μ.dOut).row_vec μ W hs hm i).symm)
 
-/-- The factor a homogeneous map picks up when its G-vars scale by `tg` and its columns' base constants by `e`. -/
+/-- The factor a map picks up when its G-vars scale by `tg` and its columns' and seed's base constants by `e`; a VJP's
+    is its cotangent's. -/
 def Expr.facK (e tg : ℕ → ℝ) : Expr → ℝ
   | .g j => tg j
   | .mul (.c q) (.v _) => e q
+  | .mul (.c q) .seed => e q
   | .act _ x => x.facK e tg
+  | .vjp _ dy _ => dy.facK e tg
   | _ => 1
 
 theorem Expr.facK_nonneg {e tg : ℕ → ℝ} (he : ∀ q, 0 ≤ e q) (hg : ∀ j, 0 ≤ tg j) (x : Expr) :
@@ -44,6 +47,7 @@ theorem Expr.facK_nonneg {e tg : ℕ → ℝ} (he : ∀ q, 0 ≤ e q) (hg : ∀ 
   induction x with
   | g j => exact hg j
   | act k x ih => exact ih
+  | vjp k dy x ihd _ => exact ihd
   | mul a b _ _ => cases a <;> cases b <;> first | exact he _ | exact zero_le_one
   | _ => exact zero_le_one
 
@@ -101,6 +105,7 @@ theorem Expr.facK_pos {e tg : ℕ → ℝ} (he : ∀ q, 0 < e q) (hg : ∀ j, 0 
   induction x with
   | g j => exact hg j
   | act k x ih => exact ih
+  | vjp k dy x ihd _ => exact ihd
   | mul a b _ _ => cases a <;> cases b <;> first | exact he _ | exact one_pos
   | _ => exact one_pos
 
@@ -164,40 +169,6 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
     refine (linear_gain _ _ _ _ _ i).trans ?_
     rw [hgk, e2]
 
-/-- The factor a backward input picks up: its seed atom's base constant, its G-var's gain, or its VJP's cotangent's. -/
-def Expr.cfacK (e tg : ℕ → ℝ) : Expr → ℝ
-  | .g j => tg j
-  | .mul (.c q) .seed => e q
-  | .vjp _ dy _ => dy.cfacK e tg
-  | _ => 1
-
-/-- Backward G-var `j`'s gain when the base constants scale by `e`: its constant's factor times its input's. -/
-def Prog.bgainK (p : Prog) (e : ℕ → ℝ) (j : ℕ) : ℝ :=
-  match p.instrs[j]? with
-  | none => 1
-  | some ins => e ins.scale * ins.input.cfacK e (fun i => if h : i < j then p.bgainK e i else 1)
-termination_by j
-decreasing_by exact h
-
-theorem Expr.cfacK_pos {e tg : ℕ → ℝ} (he : ∀ q, 0 < e q) (hg : ∀ j, 0 < tg j) (x : Expr) :
-    0 < x.cfacK e tg := by
-  induction x with
-  | g j => exact hg j
-  | vjp k dy x ihd _ => exact ihd
-  | mul a b _ _ => cases a <;> cases b <;> first | exact he _ | exact one_pos
-  | _ => exact one_pos
-
-theorem Prog.bgainK_pos (p : Prog) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (j : ℕ) : 0 < p.bgainK e j := by
-  induction j using Nat.strong_induction_on with
-  | _ j ih =>
-    rw [Prog.bgainK]
-    split
-    · exact one_pos
-    · refine mul_pos (he _) (Expr.cfacK_pos he (fun i => ?_) _)
-      split
-      · exact ih i ‹_›
-      · exact one_pos
-
 /-- The seed at a constant loss gradient does not read the base constants. -/
 theorem Prog.seed_unit_scaleκ (hG : p.Good) (e : ℕ → ℝ) (v : Fin μ.dOut → ℝ)
     (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
@@ -212,7 +183,7 @@ theorem Prog.base_gainK (hG : p.Good) {e : ℕ → ℝ} (W : Idx (p.matrices μ)
     {ok okH : ℕ → Bool} {tg : ℕ → ℝ}
     (hok : ∀ j, okH j = true → ∀ i, p.ev ((μ.scaleκ e).unit v) W (.g j) i = tg j * p.ev (μ.unit v) W (.g j) i)
     {d : Expr} (hd : d.cotBase p.params.length ok = true) (hdd : d.cotDeps okH = true) (i : Fin n) :
-    p.ev ((μ.scaleκ e).unit v) W d i = d.cfacK e tg * p.ev (μ.unit v) W d i := by
+    p.ev ((μ.scaleκ e).unit v) W d i = d.facK e tg * p.ev (μ.unit v) W d i := by
   cases d with
   | g j => exact hok j hdd i
   | mul a c =>
@@ -229,7 +200,7 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
     (hok : ∀ j, okH j = true → ∀ i, p.ev ((μ.scaleκ e).unit v) W (.g j) i = tg j * p.ev (μ.unit v) W (.g j) i)
     {x : Expr} (hx : x.cot p.params.length p.vecs.length p.forward ok = true) (hc : x.cotHom p.forward = true)
     (hd : x.cotDeps okH = true) (i : Fin n) :
-    p.ev ((μ.scaleκ e).unit v) W x i = x.cfacK e tg * p.ev (μ.unit v) W x i := by
+    p.ev ((μ.scaleκ e).unit v) W x i = x.facK e tg * p.ev (μ.unit v) W x i := by
   cases x with
   | vjp k dy xx =>
     simp only [Expr.cot, Bool.and_eq_true] at hx
@@ -250,18 +221,18 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
     have hdy := Prog.base_gainK hG W v hok hx.1 hd i
     refine (Prog.ev_vjp p ((μ.scaleκ e).unit v) W Kernel.relu dy xx i).trans <|
       (congrArg₂ Kernel.relu.vjp hdy (hxν.trans (congrArg (xx.facK e (p.gainK e) * ·) hxμ.symm))).trans <|
-        Eq.trans ?_ (congrArg (dy.cfacK e tg * ·) (Prog.ev_vjp p (μ.unit v) W Kernel.relu dy xx i).symm)
+        Eq.trans ?_ (congrArg (dy.facK e tg * ·) (Prog.ev_vjp p (μ.unit v) W Kernel.relu dy xx i).symm)
     simp only [Kernel.vjp, Ops.reluVjp_real, mul_pos_iff_of_pos_left hpos]
     split_ifs <;> simp
   | _ =>
     exact Prog.base_gainK hG W v hok (by simpa [Expr.cot] using hx) hd i
 
 /-- **The backward G-vars of a `bwdHom` chain scale with the base constants**: at every constant seed, G-var `j` of the
-    model with constants `e_q κ_q` is its gain `Prog.bgainK` times its value at `κ`. -/
+    model with constants `e_q κ_q` is its gain `Prog.gainK` times its value at `κ`. -/
 theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W : Idx (p.matrices μ) n → ℝ)
     (v : Fin μ.dOut → ℝ) :
     ∀ j, p.bwdHom j = true → ∀ i,
-      p.ev ((μ.scaleκ e).unit v) W (.g j) i = p.bgainK e j * p.ev (μ.unit v) W (.g j) i := by
+      p.ev ((μ.scaleκ e).unit v) W (.g j) i = p.gainK e j * p.ev (μ.unit v) W (.g j) i := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -283,7 +254,7 @@ theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W 
     rw [hk] at hins
     cases hins
     have hrow : ∀ x, p.ev ((μ.scaleκ e).unit v) W e' x =
-        e'.cfacK e (fun i => if h : i < j then p.bgainK e i else 1) * p.ev (μ.unit v) W e' x := fun x =>
+        e'.facK e (fun i => if h : i < j then p.gainK e i else 1) * p.ev (μ.unit v) W e' x := fun x =>
       Prog.cot_gainK hG he hh W v (okH := fun j' => if j' < j then p.bwdHom j' else false)
         (fun j' hj'' x' => by
           by_cases hlt' : j' < j
@@ -291,8 +262,8 @@ theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W 
           · simp [hlt'] at hj'') (by simpa using hcot) hch hdp x
     have hκ : ((μ.scaleκ e).unit v).κ sc * (1 / Real.sqrt n) = e sc * (μ.κ sc * (1 / Real.sqrt n)) :=
       mul_assoc _ _ _
-    have hgk : p.bgainK e j = e sc * e'.cfacK e (fun i => if h : i < j then p.bgainK e i else 1) := by
-      rw [Prog.bgainK, hk]
+    have hgk : p.gainK e j = e sc * e'.facK e (fun i => if h : i < j then p.gainK e i else 1) := by
+      rw [Prog.gainK, hk]
     have e1 := Prog.ev_g p ((μ.scaleκ e).unit v) W hG hk hmM hb i
     have e2 := Prog.ev_g p (μ.unit v) W hG hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1 e2
@@ -310,14 +281,14 @@ theorem Prog.val_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) {t 
     (hfind : p.rows.find? (fun r => r.tensor == t && r.backward) = some r)
     (hrow : (∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length)
     (W : Idx (p.matrices μ) n → ℝ) (v : Fin μ.dOut → ℝ) (x : Fin n) :
-    p.val ((μ.scaleκ e).unit v) W t true x = r.expr.cfacK e (p.bgainK e) * p.val (μ.unit v) W t true x := by
+    p.val ((μ.scaleκ e).unit v) W t true x = r.expr.facK e (p.gainK e) * p.val (μ.unit v) W t true x := by
   refine (Prog.val_backward (μ := (μ.scaleκ e).unit v) W t x hfind).trans <|
-    Eq.trans ?_ (congrArg (r.expr.cfacK e (p.bgainK e) * ·) (Prog.val_backward (μ := μ.unit v) W t x hfind).symm)
+    Eq.trans ?_ (congrArg (r.expr.facK e (p.gainK e) * ·) (Prog.val_backward (μ := μ.unit v) W t x hfind).symm)
   rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
   · rw [hj]
     exact Prog.bwd_gainK hG he W v j hok x
   · rw [hk]
-    exact Prog.base_gainK hG W v (ok := fun _ => false) (okH := fun _ => false) (tg := p.bgainK e)
+    exact Prog.base_gainK hG W v (ok := fun _ => false) (okH := fun _ => false) (tg := p.gainK e)
       (fun _ h => by cases h) (by simp [Expr.cotBase, hkl]) rfl x
 
 /-- The abc rescalings with a gain: base constants `κ' n q` and draw factors `τ n q` whose product is `e n q` times
@@ -327,15 +298,15 @@ structure BwdClass (μ : Model) (κ' η' τ e : ℕ → ℕ → ℝ) : Prop wher
   κ : ∀ n q, κ' n q * τ n q = e n q * μ.κ q
   η : ∀ n q, η' n q = τ n q ^ 2 * μ.η q
 
-/-- A marked backward row, at the rescaled model and scaled draws, has mean square `n · F²` for its gain `F` (a
-    positive product of the constants' factors along its chain): the normalised mean square has a positive limit. -/
+/-- A marked backward row, at the rescaled model and scaled draws, has its mean square over `n · F²` converge to a
+    positive limit, `F` the product of the constants' factors along its chain (`Prog.gainK`). -/
 def BwdLift (p : Prog) (μ : Model) {I : (ℕ → ℝ≥0∞) → Prop} (κ' η' τ e : ℕ → ℕ → ℝ)
     (t : String) : Prop :=
   ∃ r : Row, p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-    (∀ n, 0 < r.expr.cfacK (e n) (p.bgainK (e n))) ∧ ∃ L : ℝ, 0 < L ∧
+    (∀ n, 0 < r.expr.facK (e n) (p.gainK (e n))) ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W =>
         (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t true x ^ 2) /
-          (n * r.expr.cfacK (e n) (p.bgainK (e n)) ^ 2)) L
+          (n * r.expr.facK (e n) (p.gainK (e n)) ^ 2)) L
 
 /-- **The backward lift.** At a marked op, the rescaled model's backward row is `F n` times the seed-weighted sum of the
     unit-seed rows at `μ` (`Prog.val_gainK`, `Prog.val_seed_linear`; the readout multiplier sits in the seeds' rows, so
@@ -348,13 +319,13 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     (hs : ∀ k, CvI I (matsLaw (p.matrices μ)) (fun n W => μ.loss (fun r' => κ' n p.scale *
       p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r') k) (sinf k)) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
-  obtain ⟨-, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  obtain ⟨-, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
   obtain ⟨g', t', hg', hins', K, hK, hKpos⟩ := bwdLimitOps_gram hc hi μ hκ hI
   obtain rfl : g' = g := Option.some.inj (hg'.symm.trans hg)
   obtain rfl : t' = t := List.singleton_inj.1 (hins'.symm.trans hins)
   have hG := compile_good c p hc
-  refine ⟨g', t', hg, hins, r, hfind, fun n => Expr.cfacK_pos (hcl.pos n) (Prog.bgainK_pos p (hcl.pos n)) _, ?_⟩
-  set F : ℕ → ℝ := fun n => r.expr.cfacK (e n) (p.bgainK (e n)) with hF
+  refine ⟨g', t', hg, hins, r, hfind, fun n => Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p (hcl.pos n)) _, ?_⟩
+  set F : ℕ → ℝ := fun n => r.expr.facK (e n) (p.gainK (e n)) with hF
   set S : ∀ n, (Idx (p.matrices μ) n → ℝ) → Fin μ.dOut → ℝ := fun n W k =>
     μ.loss (fun r' => κ' n p.scale *
     p.out (μ.rescale (κ' n) (η' n)) (n := n) (scaleDraw (p.factor (τ n)) W) r') k with hS
@@ -374,7 +345,7 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       (∑ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2) / (n * F n ^ 2) =
         ∑ k, ∑ l, S n W k * S n W l * ((∑ x, p.val (μ.unit (Pi.single k 1)) W t' true x *
           p.val (μ.unit (Pi.single l 1)) W t' true x) / n) := fun n W => by
-    have hF2 : F n ^ 2 ≠ 0 := (pow_pos (Expr.cfacK_pos (hcl.pos n) (Prog.bgainK_pos p (hcl.pos n)) _) 2).ne'
+    have hF2 : F n ^ 2 ≠ 0 := (pow_pos (Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p (hcl.pos n)) _) 2).ne'
     have hx : ∀ x, p.val (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) t' true x ^ 2 =
         (∑ k, (F n * S n W k) * p.val (μ.unit (Pi.single k 1)) W t' true x) ^ 2 := fun x => by rw [key n W x]
     simp only [hx]
@@ -391,8 +362,8 @@ theorem bwdLimitOps_lift {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
     exact CvI.congr (fun n W => (ms n W).symm) hsum
 
 /-- **The lift at a vanishing readout, for a proved loss law** (cross-entropy at class `y`, a nonzero gradient
-    `ℓ'(0)`): if the rescaled model's logits `κ' · y_n` tend to zero (the gradient then tends to `ℓ'(0) ≠ 0`), the
-    normalised mean square converges to `ℓ'(0)ᵀ K ℓ'(0) > 0`. The case where the logits keep a nonzero spread
+    `ℓ'(0)`): if the rescaled model's logits `κ' · y_n` tend to zero (the gradient then tends to `ℓ'(0) ≠ 0`),
+    the normalised mean square converges to `ℓ'(0)ᵀ K ℓ'(0) > 0`. The case where the logits keep a nonzero spread
     (`s_n` random) is not covered. -/
 theorem bwdLimitOps_lift_logits {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
@@ -422,5 +393,85 @@ theorem bwdLimitOps_lift_value {c : Cert} {p : Prog} (hc : compile c = .ok p) {i
   · obtain ⟨r, -⟩ := hne 0
     exact fun h => one_ne_zero (congrFun h r)
   · exact CvI.congr (fun n W => (hv _ k).symm) (CvI.const hI.toRateClosed 1)
+
+/-- **The compiled readout vanishes at `μ`**: `κ_scale · y_r` converges to zero, at any rate ideal. The readout row is
+    a fresh Gaussian vector independent of the forward chain (`Prog.mstar_y`), so its moment's limit is zero. -/
+theorem Prog.out_cv (h : p.Env μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (r : Fin μ.dOut) :
+    CvI I (matsLaw (p.matrices μ)) (fun n W => μ.κ p.scale * p.out μ W r) 0 := by
+  have conv := Tape.converge (t := p.tape μ.dOut) hI h.loss h.noKink.1
+    (Prog.pivots h.unshared h.gaussFwd h.kappa hI) (.mom (p.yStage μ.dOut r)) (.c p.scale)
+    (ae_of_all _ fun _ hk => hk) (ae_of_all _ fun _ hk => hk)
+  have hy : p.yStage μ.dOut r < (p.denote μ).K + 1 := by
+    have hfl := Prog.unshared_forward h.unshared
+    have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+    simp only [Prog.yStage] at *
+    omega
+  have hm : (p.denote μ).mstar (p.yStage μ.dOut r) = 0 :=
+    Prog.mstar_y h.unshared h.good.readout h.vjpFree r.2
+  have hlim : ∫ ξ, (Term.mom (p.yStage μ.dOut r)).eval μ (coord ((p.denote μ).row (p.denote μ).K ξ))
+      (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0 *
+      (Term.c p.scale).eval μ (coord ((p.denote μ).row (p.denote μ).K ξ))
+      (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0 ∂(stdPi (p.denote μ).K) = 0 := by
+    simp only [Term.eval, coord, hy, dite_true, hm, zero_mul, integral_zero]
+  refine CvI.congr (fun n W => ?_) (CvI.congr_lim conv hlim)
+  have hmy : coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
+      (p.yStage μ.dOut r) = p.out μ W r := Prog.moment_y p μ W h.good r.2
+  refine (congrArg (fun a => (∑ _i : Fin n, a * μ.κ p.scale) / n) hmy).trans ?_
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp [Prog.out]
+  · simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    field_simp
+
+/-- The readout scales with the base constants: `y_r` at the model with constants `e_q κ_q` is the readout expression's
+    gain times `y_r` at `κ`. -/
+theorem Prog.out_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh : p.homog p.forward = true)
+    (hro : p.readout.homog p.forward = true) (W : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) :
+    p.out (μ.scaleκ e) W r = p.readout.facK e (p.gainK e) * p.out μ W r := by
+  have hr : ∀ j, p.readRows (μ.scaleκ e) W r j = p.readRows μ W r j := fun j =>
+    Prog.exec_v_resc0 _ _ W (Prog.ro_lt_vectors r.2) j
+  have hev : ∀ j, p.ev (μ.scaleκ e) W p.readout j = p.readout.facK e (p.gainK e) * p.ev μ W p.readout j :=
+    Prog.ev_facK e (fun q => (he q).le) (p.gainK e) W (fun j hj x => Prog.ev_gainK hG he hh W j hj x)
+      (fun j => (Prog.gainK_pos p he j).le) hro hG.readout
+  refine (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ => congrArg₂ (· * ·) (hr j) (hev j))).trans ?_
+  unfold Prog.out
+  rw [← mul_div_assoc, Finset.mul_sum]
+  exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ => by ring)
+
+/-- **The lift for a bounded logits gain.** At a marked op of a cross-entropy or traced-value program, any rescaling in
+    the class whose logits gain `e_scale · (readout's gain)` stays below a constant `B` has the positive limit: the
+    rescaled logits are that gain times `κ y_n` at `μ`, which vanishes (`Prog.out_cv`). -/
+theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
+    (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
+    (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
+    (hB : ∀ n, e n p.scale * p.readout.facK (e n) (p.gainK (e n)) ≤ B) :
+    ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
+  obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
+  obtain ⟨hU, hK, hh, hro, -⟩ := bwdLimitOps_row hc hi
+  have hK' := hK
+  simp only [Prog.kinkFree, Bool.and_eq_true] at hK'
+  have env : p.Env μ :=
+    ⟨hU, hK'.1.1.1, hK'.1.1.2, compile_good c p hc, hκ, hℓ, Prog.noKink (μ := μ) hU hK hκ, hne _⟩
+  refine bwdLimitOps_lift_logits hc hi μ hμ hκ hI hcl fun r => ?_
+  have hG := compile_good c p hc
+  have key : ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ), κ' n p.scale *
+      p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
+      (e n p.scale * p.readout.facK (e n) (p.gainK (e n))) * (μ.κ p.scale * p.out μ W r) := fun n W => by
+    have h1 : κ' n p.scale * p.out (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor (τ n)) W) r =
+        (μ.scaleκ (e n)).κ p.scale * p.out (μ.scaleκ (e n)) W r :=
+      Prog.sgd_out (μ := μ.scaleκ (e n)) hc (τ n) (hcl.κ n) (hcl.η n) W 0 r
+    refine h1.trans ?_
+    rw [Prog.out_gainK hG (hcl.pos n) hh hro W r]
+    show e n p.scale * μ.κ p.scale * _ = _
+    ring
+  have dom := (CvI.comp hI.toRateClosed (Prog.out_cv env hI r) (fun x => B * |x|)
+    (continuous_const.mul continuous_abs).continuousAt).congr_lim (c' := 0) (by simp)
+  refine CvI.of_dom hI.toRateClosed (B := fun _ => ∅) (hI.toRateClosed.of_eq_zero fun _ => by simp) dom
+    fun n W _ => ?_
+  have hGpos : 0 < e n p.scale * p.readout.facK (e n) (p.gainK (e n)) :=
+    mul_pos (hcl.pos n _) (Expr.facK_pos (hcl.pos n) (Prog.gainK_pos p (hcl.pos n)) _)
+  rw [key n W, abs_mul, abs_of_pos hGpos]
+  exact mul_le_mul_of_nonneg_right (hB n) (abs_nonneg _)
 
 end TensorEngine.Core.Netsor
