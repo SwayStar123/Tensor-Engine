@@ -375,17 +375,20 @@ lemma POsc.mulJ_right {w : Mask p → ℕ → ℝ} {F : Row k → Jet p} (h : PO
     POsc (2 ^ p * A * Ψ) q w fun u => mulJ (F u) G := by
   have hΨ0 : 0 ≤ Ψ := (abs_nonneg _).trans (hΨ (base p) 0 inside_zero)
   have hc : Monotone fun _ : Mask p => Ψ := monotone_const
-  refine ⟨by have := h.nonneg; positivity, h.weights, h.mono, h.meas.mulJ fun a => (hGm a).comp measurable_snd,
+  have hA := h.nonneg
+  refine ⟨by positivity, h.weights, h.mono, h.meas.mulJ fun a => (hGm a).comp measurable_snd,
     fun u => (h.reg u).mulJ hG, fun u a x hx => ?_, fun j hj u v huv a x hx => ?_⟩
   · have hb := mulJ_bound (φ := fun _ => A * (1 + ‖u‖) ^ q) (ψ := fun _ => Ψ) monotone_const monotone_const
-      (fun _ => by have := h.nonneg; positivity) (fun _ => hΨ0) (fun a x hx => h.growth u a x hx)
+      (fun _ => by positivity) (fun _ => hΨ0) (fun a x hx => h.growth u a x hx)
       (fun a x hx => hΨ a x hx) a x hx
     refine hb.trans_eq ?_
     ring
   · have hb := mulJ_bound (φ := fun a => A * w a j * (1 + ‖(u, v)‖) ^ q) (ψ := fun _ => Ψ)
       (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (h.mono j hab) h.nonneg)
         (by positivity))
-      monotone_const (fun a => by have := h.nonneg; have := h.weights a j; positivity) (fun _ => hΨ0)
+      monotone_const (fun a => by
+        have := h.weights a j
+        positivity) (fun _ => hΨ0)
       (f := F u - F v) (g := G) (fun a x hx => h.osc j hj u v huv a x hx) (fun a x hx => hΨ a x hx) a x hx
     rw [mulJ_sub_left] at hb
     refine hb.trans_eq ?_

@@ -114,7 +114,9 @@ lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → �
   suffices H : ∀ n, n ≤ L → σ.τ n ≤ (∏ j ∈ range n, max 1 (K j)) * X ^ (∑ j ∈ range n, e j) * ε₀ from H L le_rfl
   intro n
   induction n with
-  | zero => intro _; simp [σ.τ0]
+  | zero =>
+    intro _
+    simp [σ.τ0]
   | succ n ih =>
     intro hn
     have hnL : n < L := hn
@@ -129,7 +131,7 @@ lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → �
       apply le_of_eq
       ring
     have hKX : K n * X ^ e n * σ.τ n ≤ Q * (max 1 (K n) * X ^ e n) :=
-      calc K n * X ^ e n * σ.τ n ≤ K n * X ^ e n * Q := mul_le_mul_of_nonneg_left hQ (by have := hK n; positivity)
+      calc K n * X ^ e n * σ.τ n ≤ K n * X ^ e n * Q := mul_le_mul_of_nonneg_left hQ (mul_nonneg (hK n) (pow_nonneg hX0 _))
         _ ≤ Q * (max 1 (K n) * X ^ e n) := by
           have := le_max_right 1 (K n)
           nlinarith [mul_nonneg hQ0 (sub_nonneg.2 this), pow_nonneg hX0 (e n)]
@@ -156,7 +158,9 @@ theorem Sched.tendsto_zero {ι : Type*} {l : Filter ι} {Cm : Fin L → ℝ} {cm
   suffices H : ∀ m, m ≤ L → Tendsto (fun n => (σ n).τ m) l (𝓝 0) from H L le_rfl
   intro m
   induction m with
-  | zero => intro _; simpa [fun n => (σ n).τ0] using hε
+  | zero =>
+    intro _
+    simpa [fun n => (σ n).τ0] using hε
   | succ m ih =>
     intro hm
     have hmL : m < L := hm

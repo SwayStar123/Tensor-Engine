@@ -64,7 +64,10 @@ private lemma arith (n : ℕ) (a b : ℝ≥0∞) :
       ∀ c ≤ b, 2 ^ n * a + 2 ^ n * a + c ≤ 2 ^ (n+1) * (a + b) := by
   have h1 : 2 ^ n * a ≤ 2 ^ (n+1) * a := mul_le_mul_left (pow_le_pow_right₀ (by norm_num) (Nat.le_succ n)) a
   have h2 : b ≤ 2 ^ (n+1) * b := le_mul_of_one_le_left bot_le (one_le_pow₀ (by norm_num))
-  refine ⟨h1.trans (by gcongr; exact le_self_add), fun c hc => ?_, fun c hc => ?_⟩
+  have h3 : 2 ^ (n+1) * a ≤ 2 ^ (n+1) * (a + b) := by
+    gcongr
+    exact le_self_add
+  refine ⟨h1.trans h3, fun c hc => ?_, fun c hc => ?_⟩
   · calc c + 2 ^ n * a ≤ 2 ^ (n+1) * b + 2 ^ (n+1) * a := add_le_add (hc.trans h2) h1
       _ = 2 ^ (n+1) * (a + b) := by rw [← mul_add, add_comm b a]
   · calc 2 ^ n * a + 2 ^ n * a + c ≤ 2 ^ (n+1) * a + 2 ^ (n+1) * b := by

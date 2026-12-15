@@ -86,11 +86,4 @@ lemma thetaHat_prev (x : Sample U K R (k+1)) {ℓ : Fin L} (hℓ : U.skeleton.ti
 lemma ThetaRecord.mono {ε ε' : ℝ} {x : Sample U K R k} (h : ThetaRecord ε x) (he : ε ≤ ε') : ThetaRecord ε' x :=
   fun ℓ hℓ => (h ℓ hℓ).trans he
 
-/-- The scalar record of a sample gives that of its prefix. -/
-lemma ThetaRecord.prev {ε : ℝ} {x : Sample U K R (k+1)} (h : ThetaRecord ε x) : ThetaRecord ε x.prev := fun ℓ hℓ => by
-  have e : thetaStar U x.i.val (k + 1) ℓ = thetaStar U x.i.val k ℓ :=
-    windowPopulation_slot_preserved (moving U x.i.val) k.le_succ ℓ hℓ
-  have := h ℓ (hℓ.trans k.le_succ)
-  rwa [θerr, thetaHat_prev x hℓ, e] at this
-
 end TensorEngine.DyckTracking

@@ -330,7 +330,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       exact coef_div_le (hKpos m j hm hj) hν0 (Nat.cast_le.mpr (minDim_le _ _)) hc0 hc
     · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero]
       exact div_nonneg hε0 (Nat.cast_nonneg _)
-  refine ⟨hix, hε0, h0, fun k hk => ?_, fun m a j => ?_, fun m hm => ⟨fun a _ => ?_, ?_⟩, ⟨hρ1, hρ⟩, hlev, ?_⟩
+  refine ⟨hix, hε0, fun k hk => ?_, fun m a j => ?_, fun m hm => ⟨fun a _ => ?_, ?_⟩, ⟨hρ1, hρ⟩, hlev, ?_⟩
   · have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
     have e1 : (ch.bounds (Fin.castSucc ⟨k, hk⟩)).Bsm * E.ρ ix ^ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).csm ≤
       stepPoly E ch.bounds ⟨k, hk⟩ ix := by
@@ -340,7 +340,9 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       have : 0 ≤ 4 * E.ρ ix * √(E.coef ix k) := by positivity
       linarith
     exact (mul_le_mul_of_nonneg_left e1 hεc).trans (hcap k hk)
-  · exact add_nonneg (by unfold floorThr; split_ifs <;> positivity) (gapErr_nonneg h1 hB hV ch i ix hT0 m a j)
+  · refine add_nonneg ?_ (gapErr_nonneg h1 hB hV ch i ix hT0 m a j)
+    unfold floorThr
+    split_ifs <;> positivity
   · exact sum_le_of_term hm hε0 fun j hj => hterm m (Nat.lt_succ_of_le hm) a j (mem_range.mp hj)
   · rw [mul_sum]
     refine sum_le_of_term hm (mul_nonneg hε0 (floor_pos _ _).le) fun j hj => ?_
@@ -364,7 +366,9 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     have hD := energy_cap hs hν hm a n' e hEn
     have := gap_of_energy h htt hd hV hB hρ hρ1 (fun j hj => (hlev j hj).1) (fun j hj => (hlev j hj).2)
       (fun _ _ _ => ν ^ (1 / 16 : ℝ)) hm a hn' hcl hD hdd hr
-      (fun u => by rw [thetaHat_zero]; exact hv n' (hn'.trans_le (Nat.lt_succ_iff.mp hm)) u) hz
+      (fun u => by
+        rw [thetaHat_zero]
+        exact hv n' (hn'.trans_le (Nat.lt_succ_iff.mp hm)) u) hz
     rw [gapErr, dif_pos ⟨hm, hn', hcl⟩]
     exact this
 

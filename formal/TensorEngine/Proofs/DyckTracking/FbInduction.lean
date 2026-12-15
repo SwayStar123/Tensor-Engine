@@ -1,10 +1,9 @@
 import TensorEngine.Proofs.DyckTracking.Good
-import TensorEngine.Proofs.DyckTracking.NullSet
 import TensorEngine.Proofs.DyckTracking.Sched
 
-/-! P485 §7 (Theorem 7.1): the forward induction on the quantitative record. At forward tolerances `σ.ev k` the record of
-every prefix, the scalar errors of program order and the leverage bound hold on the good event; a moment scalar is read
-through the fitted slot chain of its function (`theta_test_close`), a map through its modulus. -/
+/-! P485 §7 (Theorem 7.1): the forward induction on the quantitative record. At forward tolerances `σ.ev k` the record
+of every prefix, the scalar errors of program order and the leverage bound hold on the good event; a moment scalar is
+read through the fitted slot chain of its function (`theta_test_close`), a map through its modulus. -/
 
 open MeasureTheory Finset Real
 
@@ -17,59 +16,23 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal 
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
   {N : ι → PosProfile C} {E : FitData U N p} {ix : ι}
 
-/-- The structural hypotheses of a fitted cube: admissibility, the θ-jets, the links, positive step constants and
-distinct step coordinates. -/
-structure Fitted (E : FitData U N p) (K : ℕ) : Prop where
-  adm : Admissible U K
-  jets : E.Jets K
-  link : ∀ j < K, Link U j (E.tt j)
-  pos : ∀ j, 0 < E.B j
-  kap : ∀ j < K, ∀ j' < K, E.κ j = E.κ j' → j = j'
-  kap' : ∀ j < K, ∀ j' < K, E.κ' j = E.κ' j' → j = j'
-  kapkap' : ∀ j < K, ∀ j' < K, E.κ j ≠ E.κ' j'
-
-/-- A parametrised test `F` read through the chain `G` of class `a`: at a matching cube parameter within `d` of the centre,
-the average of `F` over a sample is within the summed local errors and `p * Cb * d` of its population average at the
-centre. -/
-def SlotTest (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ix : ι) (a : C) (k : ℕ) (G : ∀ j, Row j → Jet p)
-    (F : Row k → Jet p) (Cb : ℝ) : Prop :=
-  ∀ x : Sample U K R k, x.i.val = N ix → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z → (∀ j, |z j - 1 / 2| ≤ d) →
-    Matches ix E.tt E.Mn E.Sd z x → LocalGood a E.tt G thr ε x → (∀ j, 0 ≤ thr j + ε j) →
-    |emp x a (fun u => F u (base p) z) - pop x.i (fun u => F u (base p) fun _ => 1 / 2)| ≤
-      (∑ j ∈ range k, (thr j + ε j)) + p * Cb * d
-
-/-- `theta_test_close` gives, for every parametrised test of polynomial-oscillation form, a chain with a `SlotTest`. -/
-theorem FitData.theta_slotTest (D : FitData U N p) (hJ : D.Jets K)
-    (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
-    (h1 : ∀ i, 1 ≤ D.ρ i) (hρ : ∀ i, size U K (N i) ≤ D.ρ i) (hB : ∀ j, 0 ≤ D.B j) (H : Population U N D.ρ K)
-    (hk : k ≤ K) (q : ℕ) (a : C) :
-    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (i : ι) (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p),
-      POsc A q (fun _ => w) F → (∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0) →
-      ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ),
-        (∀ j ≤ k, POsc (A * B₁ * D.ρ i ^ c₁) (r j) (v j) (G j)) ∧
-        (∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G j u a' y) ∧
-        SlotTest K R D i a k G F (A * B * D.ρ i ^ c) := by
-  obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ := D.theta_test_close (R := R) hJ hθ h htt h1 hρ hB H hk q a
-  refine ⟨B, B₁, c, c₁, r, hB0, hB1, fun i A w F hF hw => ?_⟩
-  obtain ⟨G, v, hG, hR, T'⟩ := T i A w F hF hw
-  exact ⟨G, v, hG, hR, fun x hx thr ε z d hz hd hm hg hη => T' x hx thr ε z d hz hd hm hg hη⟩
-
 section Step
 
 variable {ch : Chains E K R} {i : Region U K R} {ε₀ εc : ℝ} {thr ε' : ℕ → TestIdx L → ℕ → ℝ}
   {En : ∀ k, Sample U K R k → Prop}
 
-/-- The error of a function of the scalars below `m` at a good sample at tolerance `t` is `t` times a polynomial, through the
-fitted slot chain `sl` of step `k`: the cube parameter is placed at the sample's scalars by `exists_param`, which only needs
-the scalars below `m` within `t`. -/
-theorem slot_error (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) {t : ℝ} (h0 : ε₀ ≤ t) (hc : t ≤ εc)
+/-- The error of a function of the scalars below `m` at a good sample at tolerance `t` is `t` times a polynomial,
+through the fitted slot chain `sl` of step `k`: the cube parameter is placed at the sample's scalars by `exists_param`,
+which only needs the scalars below `m` within `t`. -/
+theorem slot_error (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) {t : ℝ} (h0 : ε₀ ≤ t) (hc : t ≤ εc)
     (hrθ : εc ≤ E.rθ ix) (hkK : k ≤ K) {e : StageSeed i k} (hch : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k))
-    (hr : Record E.B E.c t (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k)) (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) {m : ℕ}
+    (hr : Record E.B E.c t (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k))
+    (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) {m : ℕ}
     (hmk : ∀ ℓ : Fin L, ℓ.val < m → U.skeleton.time ℓ ≤ k) (hm : ∀ ℓ, U.skeleton.time ℓ < k → ℓ.val < m)
     (hθ : ∀ ℓ : Fin L, ℓ.val < m → θerr (⟨i, e⟩ : Sample U K R k) ℓ ≤ t) {g : Row k → Row L → ℝ}
     (hg : ∀ u θ θ', (∀ ℓ : Fin L, ℓ.val < m → θ ℓ = θ' ℓ) → g u θ = g u θ') {sl : Fin (L + 1)} {a : C}
-    (ha : testClass U E.cls k (sl.natAdd 4) = a) {F : Row k → Jet p} (hFg : ∀ u z, F u (base p) z = g u (E.thz k ix z))
-    {Cb : ℝ} (hCb : 0 ≤ Cb)
+    (ha : testClass U E.cls k (sl.natAdd 4) = a) {F : Row k → Jet p}
+    (hFg : ∀ u z, F u (base p) z = g u (E.thz k ix z)) {Cb : ℝ} (hCb : 0 ≤ Cb)
     (hG : SlotTest K R E ix a k ((ch.pkg k (Nat.lt_succ_of_le hkK)).G (sl.natAdd 4) ix) F Cb) :
     |emp (⟨i, e⟩ : Sample U K R k) a (fun u => g u (thetaHat (⟨i, e⟩ : Sample U K R k))) -
         pop i (fun u => g u (thetaStar U i.val k))| ≤
@@ -99,15 +62,16 @@ theorem slot_error (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En)
     have hcoef := E.coef_nonneg hF.pos hρ0.le j
     refine le_min ?_ ?_
     · calc E.coef ix j * t * E.ρ ix ≤ E.coef ix j * εc * E.ρ ix := by gcongr
-        _ ≤ 1 / (2 * E.ρ ix) * E.ρ ix := by gcongr; exact (S.lev j hjK).1
+        _ ≤ 1 / (2 * E.ρ ix) * E.ρ ix := by
+          gcongr
+          exact (S.lev j hjK).1
         _ = 1 / 2 := by field_simp
     · calc E.coef ix j * t * E.ρ ix = t * (E.coef ix j * E.ρ ix) := by ring
         _ ≤ t * Dθ := by
           gcongr
           exact (single_le_sum (f := fun j => E.coef ix j * E.ρ ix) (fun j _ => mul_nonneg
             (E.coef_nonneg hF.pos hρ0.le j) hρ0.le) (mem_range.2 hj)).trans (le_add_of_nonneg_left hρ0.le)
-  obtain ⟨z, hin, hzd, hzt, hmat⟩ := E.exists_param hF.jets hF.adm hF.pos ix hρ1 (S.site ▸ S.rho.2) hF.link hF.kap hF.kap' hF.kapkap'
-    (fun l j hj => (hF.jets.sep l j hj).1) (fun l j hj => (hF.jets.sep l j hj).2) hε0 hd1 hdh he
+  obtain ⟨z, hin, hzd, hzt, hmat⟩ := E.exists_param hF ix hρ1 (S.site ▸ S.rho.2) hε0 hd1 hdh he
     (⟨i, e⟩ : Sample U K R k) S.site hkK hcj hr (Chk.deadFit _ hch) (fun ℓ => ℓ.val < m) hm
     (fun ℓ hℓ _ => hθ ℓ hℓ)
   have hlg := localGood_of_chk S' (Nat.lt_succ_of_le hkK) (sl.natAdd 4) k le_rfl e hch hr
@@ -118,28 +82,17 @@ theorem slot_error (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En)
     simp [tagged] at this
     omega
   have hsum' := (S'.sums k hkK).1 _ hne
-  have e1 : emp (⟨i, e⟩ : Sample U K R k) (testClass U E.cls k (sl.natAdd 4)) (fun u => F u (base p) z) =
-      emp (⟨i, e⟩ : Sample U K R k) (testClass U E.cls k (sl.natAdd 4)) (fun u => g u (thetaHat (⟨i, e⟩ : Sample U K R k))) := by
-    congr 1
-    funext u
-    rw [hFg]
-    refine hg _ _ _ fun ℓ hℓ => ?_
-    have := hzt ℓ hℓ (hmk ℓ hℓ)
-    simp only [FitData.thz, this]
-    field_simp
-    ring
-  have e2 : pop i (fun u => F u (base p) fun _ => 1 / 2) = pop i (fun u => g u (thetaStar U i.val k)) := by
-    congr 1
-    funext u
-    rw [hFg, FitData.thz_centre, S.site]
-  rw [e1, e2] at hT
+  obtain ⟨e1, e2⟩ := E.test_eq (Q := fun ℓ => ℓ.val < m) hr0 hFg hg (⟨i, e⟩ : Sample U K R k) S.site hzt hmk
+  have e1' := congrArg (emp (⟨i, e⟩ : Sample U K R k) (testClass U E.cls k (sl.natAdd 4))) e1
+  have e2' := congrArg (pop i) e2
+  rw [e1', e2'] at hT
   refine hT.trans ?_
   have hp : (0 : ℝ) ≤ p := Nat.cast_nonneg p
   calc _ ≤ t + p * Cb * (t * Dθ) := add_le_add hsum' (by gcongr)
     _ = _ := by ring
 
-/-- The fitted slot of every moment scalar of the profile `ix`: a parametrised test of its function read through the chain
-of its slot at its own step (`FitData.theta_slotTest`), with polynomial coefficient `Cm * ρ ^ cm` dominating
+/-- The fitted slot of every moment scalar of the profile `ix`: a parametrised test of its function read through the
+chain of its slot at its own step (`theta_test_close`), with polynomial coefficient `Cm * ρ ^ cm` dominating
 `1 + p * Cb * (ρ + Σ_{j<k} coef_j ρ)`. -/
 def MomentSlot (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ch : Chains E K R) (ix : ι) (Cm : Fin L → ℝ)
     (cm : Fin L → ℕ) : Prop :=
@@ -159,9 +112,9 @@ def MapModulus (U : Usage C M L) (n : PosProfile C) (r : ℝ) (ω : Fin L → �
 
 variable {Cm : Fin L → ℝ} {cm : Fin L → ℕ} {ω : Fin L → ℝ → ℝ}
 
-/-- One scalar in program order, at its own step: with the earlier scalars within `τ ℓ` and the record at `τ ℓ`, its error is
-at most `τ (ℓ + 1)`. A moment is read through the fitted slot chain, a map through its modulus. -/
-theorem theta_step (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
+/-- One scalar in program order, at its own step: with the earlier scalars within `τ ℓ` and the record at `τ ℓ`, its
+error is at most `τ (ℓ + 1)`. A moment is read through the fitted slot chain, a map through its modulus. -/
+theorem theta_step (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
     (hcap : σ.τ L ≤ εc) (hrθ : εc ≤ E.rθ ix) (hmom : MomentSlot K R E ch ix Cm cm)
     (hmap : MapModulus U (N ix) (E.rθ ix) ω) {ℓ : Fin L} (hkK : U.skeleton.time ℓ ≤ K)
     {e : StageSeed i (U.skeleton.time ℓ)} (hch : Chk ch ix thr En (⟨i, e⟩ : Sample U K R (U.skeleton.time ℓ)))
@@ -207,13 +160,16 @@ theorem theta_step (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En)
         rw [θerr, S.site] at this
         exact this
     rw [S.site]
-    exact hm.trans (by rw [σ.map ℓ Φ hs]; exact le_max_right _ _)
+    refine hm.trans ?_
+    rw [σ.map ℓ Φ hs]
+    exact le_max_right _ _
 
-/-- Program order over the scalars of one step: with the record at `τ n`, the scalars below `n` within their `τ` and every
-scalar from `n` on executed at step `k` or later, all scalars executed by step `k` are within their `τ`. -/
-theorem scalar_errors (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
+/-- Program order over the scalars of one step: with the record at `τ n`, the scalars below `n` within their `τ` and
+every scalar from `n` on executed at step `k` or later, all scalars executed by step `k` are within their `τ`. -/
+theorem scalar_errors (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
     (hcap : σ.τ L ≤ εc) (hrθ : εc ≤ E.rθ ix) (hmom : MomentSlot K R E ch ix Cm cm)
-    (hmap : MapModulus U (N ix) (E.rθ ix) ω) (hkK : k ≤ K) {e : StageSeed i k} (hch : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k))
+    (hmap : MapModulus U (N ix) (E.rθ ix) ω) (hkK : k ≤ K) {e : StageSeed i k}
+    (hch : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k))
     {n : ℕ} (hr : Record E.B E.c (σ.τ n) (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k))
     (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k))
     (hold : ∀ ℓ : Fin L, ℓ.val < n → θerr (⟨i, e⟩ : Sample U K R k) ℓ ≤ σ.τ (ℓ.val + 1))
@@ -236,7 +192,7 @@ theorem scalar_errors (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' 
 
 /-- Lemma 12.1 at forward tolerances: on the good event, the record of every prefix at the tolerance `σ.ev k`, the
 errors of the scalars executed by step `k` (each within its `τ`) and the leverage bound at every prefix step. -/
-theorem fb_record (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
+theorem fb_record (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
     (hcap : σ.τ L ≤ εc) (hrθ : εc ≤ E.rθ ix) (hmom : MomentSlot K R E ch ix Cm cm)
     (hmap : MapModulus U (N ix) (E.rθ ix) ω) :
     ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch ix thr En (⟨i, e⟩ : Sample U K R k) →
@@ -260,9 +216,9 @@ theorem fb_record (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) 
       exact absurd ((lt_cnt_iff k ℓ).2 (Nat.lt_succ_iff.1 (not_le.1 hn))) (not_lt.2 hℓ)
     exact ⟨hrec.mono (fun j => (hF.pos j).le) (zero_le_one.trans S.rho.1) (σ.ev_mono k.le_succ), hs, hlv⟩
 
-/-- The final observable `f`, read at the last slot of step `K` through its fitted chain, within `Mf * ρ ^ cf * τ L` of its
-population value, and every scalar within `τ L`: the error goes through the fitted chain, not through `good_error`. -/
-theorem fb_good_error (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
+/-- The final observable `f` of class `E.cls`, read at the last slot of step `K` through its fitted chain, is within
+`Mf * ρ ^ cf * τ L` of its population value, and every scalar is within `τ L`. -/
+theorem fb_good_error (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' En) (σ : Sched U ε₀ (E.ρ ix) Cm cm ω)
     (hcap : σ.τ L ≤ εc) (hrθ : εc ≤ E.rθ ix) (hmom : MomentSlot K R E ch ix Cm cm)
     (hmap : MapModulus U (N ix) (E.rθ ix) ω) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (f : Row K → Row L → ℝ)
     {Mf : ℝ} {cf : ℕ}
@@ -293,8 +249,5 @@ theorem fb_good_error (hF : Fitted E K) (S : ChkSetup ch i ix ε₀ εc thr ε' 
     _ = _ := by ring
 
 end Step
-
-/-! The dead checks of `Chk` hold with high probability from `DeadNull.of_inactive` (stage S8). -/
-#print axioms DeadNull.of_inactive
 
 end TensorEngine.DyckTracking

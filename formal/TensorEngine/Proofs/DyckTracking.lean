@@ -1,5 +1,6 @@
 import TensorEngine.Generated.DyckTracking
 import TensorEngine.Proofs.DyckTracking.FbInduction
+import TensorEngine.Proofs.DyckTracking.NullSet
 import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
@@ -48,5 +49,8 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 #print axioms DyckTracking.theta_step
 #print axioms DyckTracking.fb_record
 #print axioms DyckTracking.fb_good_error
+
+/-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
+#print axioms DyckTracking.DeadNull.of_inactive
 
 end TensorEngine

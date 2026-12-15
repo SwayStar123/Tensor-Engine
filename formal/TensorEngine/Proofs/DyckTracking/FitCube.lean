@@ -143,6 +143,17 @@ structure Jets (D : FitData U N p) (K : ℕ) : Prop where
   reads : ∀ j < K, ∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (D.tt j) → u i = v i) → D.Γ j u = D.Γ j v
   zero : ∀ j < K, D.tt j = j → ∀ u a θ, D.Γ j u a θ = 0
 
+/-- The structural hypotheses of a fitted cube: admissibility, the θ-jets, the links, positive step constants and
+distinct step coordinates. -/
+structure Fitted (D : FitData U N p) (K : ℕ) : Prop where
+  adm : Admissible U K
+  jets : D.Jets K
+  link : ∀ j < K, Link U j (D.tt j)
+  pos : ∀ j, 0 < D.B j
+  kap : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j'
+  kap' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j'
+  kapkap' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j'
+
 variable {D}
 
 lemma Jets.base (hJ : D.Jets K) (hj : j < K) (u : Row j) (θ : Row L) :
@@ -206,11 +217,14 @@ lemma mean_ctl (H : Population U N D.ρ K) (h1 : ∀ i, 1 ≤ D.ρ i) (hB : ∀ 
     (ht : Link U j (D.tt j)) : ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ i : ι, |D.lc j i| + |D.lr j i| ≤
       B * D.ρ i ^ c * (U.refocusSum (N i) j (D.tt j) + profFloor (N i) (U.skeleton.outputClass j)) := by
   obtain ⟨Bs, cs, hBs, hs⟩ := slope_ctl H hj ht
-  refine ⟨Bs + 3 * D.B j, max cs (D.c j), by have := hB j; positivity, fun i => ?_⟩
+  have hBj := hB j
+  refine ⟨Bs + 3 * D.B j, max cs (D.c j), by positivity, fun i => ?_⟩
   have hρ := h1 i
   have hr := refocus_nonneg U (N i) j (D.tt j)
   have hf := profFloor_pos (N i) (U.skeleton.outputClass j)
-  have hR : 0 ≤ D.rad j i := by have := hB j; unfold rad; positivity
+  have hR : 0 ≤ D.rad j i := by
+    unfold rad
+    positivity
   have e1 : D.ρ i ^ cs ≤ D.ρ i ^ max cs (D.c j) := pow_le_pow_right₀ hρ (le_max_left _ _)
   have e2 : D.ρ i ^ D.c j ≤ D.ρ i ^ max cs (D.c j) := pow_le_pow_right₀ hρ (le_max_right _ _)
   by_cases hp : 0 < pivot U (N i) j
@@ -219,7 +233,6 @@ lemma mean_ctl (H : Population U N D.ρ K) (h1 : ∀ i, 1 ≤ D.ρ i) (hB : ∀ 
       (U.refocusSum (N i) j (D.tt j) + profFloor (N i) (U.skeleton.outputClass j)) := by
       unfold rad FitData.coef
       gcongr
-      exact hB j
     calc |slope U j (D.tt j) (N i) - D.rad j i| + |2 * D.rad j i| ≤ |slope U j (D.tt j) (N i)| + D.rad j i + 2 *
         D.rad j i := by
           rw [abs_of_nonneg (by linarith : 0 ≤ 2 * D.rad j i)]
@@ -229,7 +242,9 @@ lemma mean_ctl (H : Population U N D.ρ K) (h1 : ∀ i, 1 ≤ D.ρ i) (hB : ∀ 
       _ ≤ Bs * D.ρ i ^ cs * U.refocusSum (N i) j (D.tt j) + 3 * D.rad j i := by linarith [hs i]
       _ ≤ _ := by
           have : Bs * D.ρ i ^ cs * U.refocusSum (N i) j (D.tt j) ≤ Bs * D.ρ i ^ max cs (D.c j) *
-              (U.refocusSum (N i) j (D.tt j) + profFloor (N i) (U.skeleton.outputClass j)) := by gcongr; linarith
+              (U.refocusSum (N i) j (D.tt j) + profFloor (N i) (U.skeleton.outputClass j)) := by
+            gcongr
+            linarith
           nlinarith
   · simp only [lc, lr, hp, ite_false, abs_zero, add_zero]
     have := hB j
@@ -252,7 +267,9 @@ lemma pulled_posc (hJ : D.Jets K) (h1 : ∀ i, 1 ≤ D.ρ i) {j t : ℕ} {g : Ro
       (Ctl.const _ 2), fun i => ?_⟩
   have P := TJet.posc (hT (thetaStar U (N i) j) (D.rθ i) (hJ.rad i).1 (hJ.rad i).2) (hJ.rad i).1.le (hJ.rad i).2 hS
   have P' : POsc _ d (fun _ j' => 2 * touched U t j') (D.pulled j i Γ) := P.pull hJ.mono
-  exact P'.unscale (fun j' => by unfold touched; split_ifs <;> norm_num) (by norm_num)
+  refine P'.unscale (fun j' => ?_) (by norm_num)
+  unfold touched
+  split_ifs <;> norm_num
 
 /-- The feature jets of the steps are parametrised oscillations with controlled amplitude. -/
 lemma hjet (hJ : D.Jets K) (h1 : ∀ i, 1 ≤ D.ρ i) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) :
@@ -409,7 +426,7 @@ lemma step_coords (h : Admissible U K) {k : ℕ} (hk : k < K) (hB : 0 < D.B k) {
 its fitted slopes and scales. -/
 lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (i : ι)
     (hρ : 1 ≤ D.ρ i) (hsz : size U K (N i) ≤ D.ρ i) (htt : ∀ j < K, Link U j (D.tt j))
-        (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
+    (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
     (hθκ : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j) (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j)
     {ε d : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2) {zθ : Param p} (hin : inside zθ)
@@ -433,7 +450,9 @@ lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B
       x.prev hn' (Nat.le_of_succ_le hk) (fun j hj => hd2 j (hj.trans (Nat.lt_succ_self k))) hr.prev hdf.2
       (fun ℓ hℓ => hQ ℓ (hℓ.trans (Nat.lt_succ_self k))) hθ'
     obtain ⟨a, b, ha, hb, hmn, hsd⟩ := D.step_coords h hkK (hB k) hε hn' hρ hsz hr.step
-      (fun hz => hdf.1 (by rw [hn]; exact hz)) hd1 (hd2 k (Nat.lt_succ_self k))
+      (fun hz => hdf.1 (by
+        rw [hn]
+        exact hz)) hd1 (hd2 k (Nat.lt_succ_self k))
     have hmem {v : ℝ} (hv : |v - 1 / 2| ≤ d) : v ∈ Set.Icc (0 : ℝ) 1 := by
       obtain ⟨h1, h2⟩ := abs_le.mp hv
       exact ⟨by linarith, by linarith⟩
@@ -483,19 +502,17 @@ lemma exists_param_aux (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B
 
 /-- A record sample whose scalars are within `e` has a cube parameter within `d` of the centre that reproduces its
 fitted slopes and scales and sits at its scalars: `z (κθ ℓ) = 1/2 + (θ̂ℓ - θ*ℓ) / (2 rθ)`. -/
-theorem exists_param (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j) (i : ι)
-    (hρ : 1 ≤ D.ρ i) (hsz : size U K (N i) ≤ D.ρ i) (htt : ∀ j < K, Link U j (D.tt j))
-    (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hθκ : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j)
-    (hθκ' : ∀ l, ∀ j < K, D.κθ l ≠ D.κ' j) {ε d e : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2)
+theorem exists_param (hF : D.Fitted K) (i : ι) (hρ : 1 ≤ D.ρ i) (hsz : size U K (N i) ≤ D.ρ i)
+    {ε d e : ℝ} (hε : 0 ≤ ε) (hd1 : ε / 2 ≤ d) (hd : d ≤ 1 / 2)
     (he : e ≤ 2 * D.rθ i * d) {k : ℕ} (x : Sample U K R k) (hn : x.i.val = N i) (hk : k ≤ K)
     (hc : ∀ j < k, D.coef i j * ε * D.ρ i ≤ d) (hr : Record D.B D.c ε (D.ρ i) D.tt x) (hdf : DeadFit D.tt x)
-    (Q : Fin L → Prop) (hQ : ∀ ℓ, U.skeleton.time ℓ < k → Q ℓ) (hθ : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → θerr x ℓ ≤ e) :
+    (Q : Fin L → Prop) (hQ : ∀ ℓ, U.skeleton.time ℓ < k → Q ℓ)
+    (hθ : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → θerr x ℓ ≤ e) :
     ∃ z, inside z ∧ (∀ j, |z j - 1 / 2| ≤ d) ∧
       (∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k → z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N i) k ℓ) / (2 * D.rθ i)) ∧
       Matches i D.tt D.Mn D.Sd z x := by
-  have hrθ := (hJ.rad i).1
-  have hinj := hJ.mono.injective
+  have hrθ := (hF.jets.rad i).1
+  have hinj := hF.jets.mono.injective
   classical
   let zθ : Param p := fun c => if hc : ∃ ℓ, D.κθ ℓ = c ∧ Q ℓ ∧ U.skeleton.time ℓ ≤ k then
     1 / 2 + (thetaHat x hc.choose - thetaStar U (N i) k hc.choose) / (2 * D.rθ i) else 1 / 2
@@ -515,7 +532,8 @@ theorem exists_param (hJ : D.Jets K) (h : Admissible U K) (hB : ∀ j, 0 < D.B j
   have hin : inside zθ := fun c => by
     obtain ⟨h1, h2⟩ := abs_le.mp (hcl c)
     exact ⟨by linarith, by linarith⟩
-  obtain ⟨z, hz, hzc, hzt, hm⟩ := D.exists_param_aux hJ h hB i hρ hsz htt hκ hκ' hκκ' hθκ hθκ' hε hd1 hd hin hcl Q x hn hk
+  obtain ⟨z, hz, hzc, hzt, hm⟩ := D.exists_param_aux hF.jets hF.adm hF.pos i hρ hsz hF.link hF.kap hF.kap' hF.kapkap'
+    (fun l j hj => (hF.jets.sep l j hj).1) (fun l j hj => (hF.jets.sep l j hj).2) hε hd1 hd hin hcl Q x hn hk
     hc hr hdf hQ hzθ
   exact ⟨z, hz, hzc, fun ℓ hQℓ hℓ => (hzt ℓ).trans (hzθ ℓ hQℓ hℓ), hm⟩
 

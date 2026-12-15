@@ -38,6 +38,17 @@ lemma edgeRatio_budget_le {k t : ℕ} (hk : k < K) (ht : U.Opp t k) (n : PosProf
       have := refocusSum_le_size (U := U) (n := n) (k := K) (hk'.trans_lt hk) ho.1
       linarith [profFloor_le_one n (U.skeleton.outputClass k')]) ht le_rfl (edgeRatio_mul_profFloor n k)
 
+/-- A parametrised test `F` read through the chain `G` of class `a`: at a matching cube parameter within `d` of the centre,
+the average of `F` over a sample is within the summed local errors and `p * Cb * d` of its population average at the
+centre. -/
+def SlotTest (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ix : ι) (a : C) (k : ℕ) (G : ∀ j, Row j → Jet p)
+    (F : Row k → Jet p) (Cb : ℝ) : Prop :=
+  ∀ x : Sample U K R k, x.i.val = N ix → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
+    (∀ j, |z j - 1 / 2| ≤ d) → Matches ix E.tt E.Mn E.Sd z x → LocalGood a E.tt G thr ε x →
+    (∀ j, 0 ≤ thr j + ε j) →
+    |emp x a (fun u => F u (base p) z) - pop x.i (fun u => F u (base p) fun _ => 1 / 2)| ≤
+      (∑ j ∈ range k, (thr j + ε j)) + p * Cb * d
+
 namespace FitData
 
 variable (D : FitData U N p)
@@ -68,11 +79,7 @@ theorem theta_test_close (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖
       ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ),
         (∀ j ≤ k, POsc (A * B₁ * D.ρ i ^ c₁) (r j) (v j) (G j)) ∧
         (∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G j u a' y) ∧
-        ∀ (x : Sample U K R k), x.i.val = N i → ∀ (thr ε : ℕ → ℝ) (z : Param p) (d : ℝ), inside z →
-          (∀ j, |z j - 1 / 2| ≤ d) → Matches i D.tt D.Mn D.Sd z x → LocalGood a D.tt G thr ε x →
-          (∀ j, 0 ≤ thr j + ε j) →
-          |emp x a (fun u => F u (base p) z) - pop x.i (fun u => F u (base p) fun _ => 1 / 2)| ≤
-            ∑ j ∈ range k, (thr j + ε j) + p * (A * B * D.ρ i ^ c) * d := by
+        SlotTest K R D i a k G F (A * B * D.ρ i ^ c) := by
   have hs := D.psteps hJ hθ h htt h1 hρ hB H K le_rfl
   obtain ⟨B, B₁, c, c₁, r, hB0, hB1, T⟩ :=
     test_close (R := R) (Λ := chainLaw D.Mn D.Sd) (bw := fitWeights U N fun i => profFloor (N i))

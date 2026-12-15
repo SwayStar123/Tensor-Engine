@@ -131,7 +131,6 @@ structure ChkSetup (ch : Chains E K R) (i : Region U K R) (ix : ι) (ε₀ εc :
     (En : ∀ k, Sample U K R k → Prop) : Prop where
   site : i.val = N ix
   eps_nonneg : 0 ≤ ε₀
-  eps_le : ε₀ ≤ εc
   small : ∀ k (hk : k < K), εc *
     ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ ix ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm) ≤ 1
   nonneg : ∀ m a j, 0 ≤ thr m a j + ε' m a j
@@ -155,7 +154,6 @@ lemma ChkSetup.at {ch : Chains E K R} {i : Region U K R} {ε₀ εc e : ℝ} {th
     (h1 : e ≤ εc) : ChkSetup ch i ix e e thr ε' En where
   site := S.site
   eps_nonneg := S.eps_nonneg.trans h0
-  eps_le := le_rfl
   small k hk := (mul_le_mul_of_nonneg_right h1 (by
     have := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
     have := zero_le_one.trans S.rho.1
@@ -271,7 +269,9 @@ lemma rec_bound (K : ℕ) : ∃ N : ℕ, ∀ (β : ℝ≥0∞) (q δ : ℕ → �
     obtain ⟨hq', hδ'⟩ := hN β q δ (fun k hk => hq k (hk.trans (Nat.le_succ K)))
       (fun k hk => hδ k (hk.trans (Nat.lt_succ_self K)))
     have hc : ((N + 4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N : ℕ) : ℝ≥0∞) =
-        N + 4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N := by push_cast; ring
+        N + 4 * 2 ^ K * K * N + (K + 1) + K * N + 4 * 2 ^ K * K * N := by
+      push_cast
+      ring
     have hs : ∑ j ∈ range K, (q j + δ j) ≤ K * ((N : ℝ≥0∞) * β + N * β) := by
       refine (sum_le_sum fun j hj => add_le_add (hq' j (mem_range.mp hj).le) (hδ' j (mem_range.mp hj))).trans_eq ?_
       rw [sum_const, card_range, nsmul_eq_mul]
@@ -283,7 +283,9 @@ lemma rec_bound (K : ℕ) : ∃ N : ℕ, ∀ (β : ℝ≥0∞) (q δ : ℕ → �
       refine (hq (K + 1) le_rfl).trans ?_
       rw [sum_range_succ, Nat.cast_succ]
       calc _ ≤ ((K : ℝ≥0∞) + 1) * β + (K * ((N : ℝ≥0∞) * β) + (4 * 2 ^ K * K * N : ℝ≥0∞) * β) :=
-            by rw [← add_assoc]; exact add_le_add le_rfl (add_le_add hsδ hδK) |>.trans_eq' (by ring)
+            by
+              rw [← add_assoc]
+              exact add_le_add le_rfl (add_le_add hsδ hδK) |>.trans_eq' (by ring)
         _ = _ := by ring
     rw [hc]
     refine ⟨fun k hk => ?_, fun k hk => ?_⟩

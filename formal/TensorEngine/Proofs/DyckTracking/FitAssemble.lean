@@ -303,6 +303,24 @@ lemma gate_posc (hJ : D.Jets K) (h : Admissible U K) (h1 : ∀ m, 1 ≤ D.ρ m)
     rw [pulled_base]
     exact congrFun ((hT 0 1 one_pos le_rfl).at_base u) _⟩
 
+/-- A parametrised test at a cube parameter placed at the scalars satisfying `Q` is `g` at the sample's scalars, and at
+the centre `g` at the population scalars, when `g` reads only the scalars satisfying `Q`. -/
+lemma test_eq {Q : Fin L → Prop} {F : Row k → Jet p} {g : Row k → Row L → ℝ} {m : ι} (hrθ : 0 < D.rθ m)
+    (hg : ∀ u z, F u (base p) z = g u (D.thz k m z))
+    (hvis : ∀ u θ θ', (∀ ℓ, Q ℓ → θ ℓ = θ' ℓ) → g u θ = g u θ') (x : Sample U K R k) (hx : x.i.val = N m)
+    {z : Param p} (hat : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k →
+      z (D.κθ ℓ) = 1 / 2 + (thetaHat x ℓ - thetaStar U (N m) k ℓ) / (2 * D.rθ m))
+    (hQ : ∀ ℓ, Q ℓ → U.skeleton.time ℓ ≤ k) :
+    (fun u => F u (base p) z) = (fun u => g u (thetaHat x)) ∧
+      (fun u => F u (base p) fun _ => 1 / 2) = fun u => g u (thetaStar U x.i.val k) := by
+  refine ⟨funext fun u => ?_, funext fun u => by rw [hg, thz_centre, hx]⟩
+  rw [hg]
+  refine hvis _ _ _ fun ℓ hℓ => ?_
+  have := hat ℓ hℓ (hQ ℓ hℓ)
+  simp only [thz, this]
+  field_simp
+  ring
+
 /-- A test with a θ-jet, at the sample's scalars against the population scalars, through its backward chain: closeness at
 a matching parameter near the cube centre. -/
 theorem test_pkg (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaStar U (N m) j‖) (h : Admissible U K)
@@ -324,11 +342,7 @@ theorem test_pkg (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaSta
     T m (Bv * D.ρ m ^ cv) w (F m) ((hF m).relax ((le_abs_self _).trans (hVb m))) hw
   refine ⟨⟨Bv * B₁, Bv * B, cv + c₁, cv + c, r, v, G, mul_nonneg hBv hB1, mul_nonneg hBv hB0,
     fun m j hj => (hG m j hj).relax (le_of_eq (by ring)), hR⟩, fun x {m} hx thr ε z d hz hd hat hm hgood hη => ?_⟩
-  have e1 : (fun u => F m u (base p) z) = fun u => g u (thetaHat x) := funext fun u => by
-    rw [hg]
-    exact hvis _ _ _ fun ℓ hℓ => D.thz_eq hat (hJ.rad _).1 ℓ hℓ
-  have e2 : (fun u => F m u (base p) fun _ => 1 / 2) = fun u => g u (thetaStar U x.i.val k) :=
-    funext fun u => by rw [hg, thz_centre, hx]
+  obtain ⟨e1, e2⟩ := D.test_eq (Q := fun ℓ => U.skeleton.time ℓ ≤ k) (hg m) hvis x hx (fun ℓ _ hℓ => hat ℓ hℓ) (fun _ h => h) (hrθ := (hJ.rad m).1)
   have := hX m x hx thr ε z d hz hd hm hgood hη
   rw [e1, e2] at this
   refine this.trans (le_of_eq ?_)
