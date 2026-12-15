@@ -86,7 +86,7 @@ def dyck_rate_uniform_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
     Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q : ℕ,
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
-      ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u,0)) →
+      ∀ F : PosProfile C → Observable K 0, (∀ n, Measurable fun u => F n (u,0)) →
       (∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^q) → ∀ n : PosProfile C,
       2 ≤ (minDim n.val : ℝ) → size U K n ^ c₀ ≤ Real.sqrt (minDim n.val : ℝ) / C₀ →
       matsLaw M (Width n) {W | (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cc ≤
@@ -101,7 +101,7 @@ def dyck_rate_subpoly_identity : Prop :=
     ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
     Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
     (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) l) →
-    ∀ {ε : ℝ}, 0 < ε → Filter.Eventually (fun i => ∀ F : PosProfile C → Observable K,
+    ∀ {ε : ℝ}, 0 < ε → Filter.Eventually (fun i => ∀ F : PosProfile C → Observable K 0,
       (∀ n, Measurable fun u => F n (u,0)) → (∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^q) →
       matsLaw M (Width (N i))
         {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W - U.skeleton.realLimit (moving U (N i)) a (F (N i))|} ≤
@@ -111,7 +111,7 @@ def dyck_rate_subpoly_identity : Prop :=
     Used by: No rule reads it: the family version of P479 Theorem 1 with input normalization. -/
 def dyck_profile_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-    Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
+    Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K 0,
     (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
     (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
     ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -122,7 +122,7 @@ def dyck_profile_rate_identity : Prop :=
     Used by: No rule reads it: the in-probability rate of P479 Theorem 1 on the executed rectangular Borel program. -/
 def vardim_dyck_moment_free_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-    Admissible U K → ∀ (c : C) (f : Observable K),
+    Admissible U K → ∀ (c : C) (f : Observable K 0),
     (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
     ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
       {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
@@ -132,7 +132,7 @@ def vardim_dyck_moment_free_rate_identity : Prop :=
     Used by: No rule reads it: the almost sure clause of P479 Theorem 1 under every coupling. -/
 def dyck_schedule_as_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-    Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+    Admissible U K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 
 /-- A forward bridge A, B followed by B transpose, A transpose on two classes is a simple admissible usage with a return each of whose refocusing trees has monomial one, so the width profiles with one class growing quadratically lie in the Dyck region with R = 1, while the return's own Stein ratio grows without bound. Whether the return's Stein coefficient is nonzero is not formalised.

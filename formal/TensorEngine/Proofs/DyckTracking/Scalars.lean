@@ -15,9 +15,8 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ} {R 
 /-- The empirical scalars of the sample's rows. -/
 def thetaHat (x : Sample U K R k) : Row L := U.skeleton.scalarsWith x.i.val (fun _ => none) (rows x)
 
-/-- The empirical scalars are within `e` of the population scalars once executed. -/
-def ThetaRecord (e : ℝ) (x : Sample U K R k) : Prop :=
-  ∀ ℓ, U.skeleton.time ℓ ≤ k → |thetaHat x ℓ - thetaStar U x.i.val k ℓ| ≤ e
+/-- The error of an empirical scalar against its population value. -/
+def θerr (x : Sample U K R k) (ℓ : Fin L) : ℝ := |thetaHat x ℓ - thetaStar U x.i.val k ℓ|
 
 /-- A moment scalar is the population average of its function at the earlier scalars. -/
 lemma thetaStar_moment (i : Region U K R) {ℓ : Fin L} {ψ} (hs : U.skeleton.scalar ℓ = .moment ψ)
@@ -28,7 +27,7 @@ lemma thetaStar_moment (i : Region U K R) {ℓ : Fin L} {ψ} (hs : U.skeleton.sc
   simp only [hs] at h
   exact h
 
-/-- A map scalar is its function at the earlier scalars. -/
+/-- A population map scalar is its function at the earlier population scalars. -/
 lemma thetaStar_map (n : PosProfile C) {ℓ : Fin L} {Φ} (hs : U.skeleton.scalar ℓ = .map Φ)
     (hℓ : U.skeleton.time ℓ = k) : thetaStar U n k ℓ = Φ (prior ℓ (thetaStar U n k)) := by
   have h := windowPopulation_instruction (moving U n) ℓ hℓ
@@ -45,7 +44,7 @@ lemma thetaHat_moment (x : Sample U K R k) {ℓ : Fin L} {ψ} (hs : U.skeleton.s
   simp only [hs] at h
   exact h
 
-/-- A map scalar is its function at the earlier scalars. -/
+/-- An empirical map scalar is its function at the earlier empirical scalars. -/
 lemma thetaHat_map (x : Sample U K R k) {ℓ : Fin L} {Φ} (hs : U.skeleton.scalar ℓ = .map Φ)
     (hℓ : U.skeleton.time ℓ ≤ k) : thetaHat x ℓ = Φ (prior ℓ (thetaHat x)) := by
   have h := sampleFold_instruction (P := U.skeleton.toProgram) (fun j => x.i.val.val (U.skeleton.momentClass j))

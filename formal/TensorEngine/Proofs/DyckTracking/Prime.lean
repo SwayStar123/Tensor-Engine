@@ -99,7 +99,7 @@ of its limit except on probability `K' / ν^s`. The constants `cc`, `c₀`, `C�
 envelope, `K'` also on `s`, and none on `κ` or on the observables. -/
 theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) (q : ℕ) :
     ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
-      ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u, 0)) →
+      ∀ F : PosProfile C → Observable K 0, (∀ n, Measurable fun u => F n (u, 0)) →
       (∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ q) → ∀ n : PosProfile C,
       2 ≤ (minDim n.val : ℝ) → size U K n ^ c₀ ≤ √(minDim n.val : ℝ) / C₀ →
       matsLaw M (Width n) {W | (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cc ≤
@@ -125,7 +125,9 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
   refine rate_of_large hν0 (by positivity) fun hl => ?_
   let i : Region U K ⊤ := ⟨n, fun _ _ _ _ => le_top⟩
   obtain ⟨thr, ε', Ens, S, hprob, cap⟩ := HK ch hσ i hν hsz
-  rw [on_matrices₀ h a i (F n) (hm n)]
+  have hε : 0 < (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cp :=
+    mul_pos (Real.rpow_pos_of_pos hν0 _) (pow_pos (zero_lt_one.trans_le one_le_size) _)
+  rw [on_matrices₀ h a i (F n) (hm n) hε]
   refine (measure_mono ?_).trans hprob
   intro e he hc
   have hgd := good_error h (fun j _ => htt j) h1' hB S hd hV hv cap (g := g n) (hdown n) (hG n) e hc
@@ -142,7 +144,7 @@ theorem dyck_rate_subpoly (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
     ∃ K' : ℝ, ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
       Tendsto (fun i => (minDim (N i).val : ℝ)) l atTop →
       (∀ δ : ℝ, 0 < δ → ∀ᶠ i in l, size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) → ∀ {ε : ℝ}, 0 < ε →
-      ∀ᶠ i in l, ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u, 0)) →
+      ∀ᶠ i in l, ∀ F : PosProfile C → Observable K 0, (∀ n, Measurable fun u => F n (u, 0)) →
         (∀ n u, |F n (u, 0)| ≤ A * (1 + ‖u‖) ^ q) → matsLaw M (Width (N i))
           {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W -
             U.skeleton.realLimit (moving U (N i)) a (F (N i))|} ≤
