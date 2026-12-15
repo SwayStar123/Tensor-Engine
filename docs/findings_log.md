@@ -3,26 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-14 — Zero-init writes add as L over depth; on the joint ray the per-axis rules are lazy
+## 2026-12-14 — Zero-init writes add as L over depth; joint-ray rules are the ray's, the stream gradient is not
 
 The residual forward rule read a zero-init writer's trained write under claims.RESIDUAL_DEPTH_BOUND's independent-draw
 hypothesis (√L). That write is what the blocks' updates build, all along the stream's gradient at step 1, so it adds at
 the stated depth coherence, L when aligned (`solve._built_writes`). Against master, readout_stack / sgd (final norm or
 not) keeps lr ∝ L over depth and gains certified min branches in inner and outer (merge / split init, mid.up / mid.down
 lr; on inner = outer = n mid.up's lr goes from L n^1/2 to L, mid.down's from L n^-1/2 to L); a blind derivation agrees
-on every moved factor. Executed on the joint ray depth = outer, inner fixed (`experiments/readout_stack_joint_ray.py`,
-96 seeds, outer 32-512, L 2-32, after 8169014744's `Graph.along` fix), the writes' step-1 change over the stream (0
-maximal) has slope -0.43 ± 0.014 with the per-axis rules (mid.down lr t^1/2; the same at master 3c49024905), +0.07 ±
-0.014 with the ray graph's own rules (t^3/2). Band: null quantities within 0.006 of exact, plus 2 SE. Local slopes
-settle it: past the first ratio pair the ray rules sit at 0.01, 0.11, 0.02 (SE 0.06, 0.05, 0.04), inside the band, and
-the per-axis rules at -0.49, -0.39, -0.48: stable, lazy by the n_o^1/2 the solver states (`pieces not identified`; entry
-'the per-axis product of a zero-init writer's step'). The ray's global +0.07 is the base crossover: the stream gradient
-falls as t^-0.32 between ratios 1 and 2, then t^-0.47, -0.46, -0.45 (SE 0.03), the blind derivation's min(inner^-1,
-inner^-1/2 outer^-1/2), where the per-axis rules read inner^-1, flat (open, pre-existing). The √L rules (the role drop
-without the fix) sat near 0 because their over-claim cancelled that laziness. The inner branches are not executed (inner
-fixed). Not covered: a write mixing an init part with a grown part still reads its grown part as a CLT sum (an
-under-read, so too large an lr); and where an update has a built write beside a write that is not, that write is read
-coherently too (an over-read). No grid graph has either.
+on every moved factor. On the joint ray depth = outer (inner fixed) the two-axis rules (mid.res multiplier t^-1,
+mid.down lr t^1/2) are the ray graph's own (t^-3/2, t^3/2) up to SGD's rescaling (multiplier c, lr c^-2):
+`tests/ray_restriction_audit.py` finds no difference on any diagonal, and executed
+(`experiments/readout_stack_joint_ray.py`, 96 seeds, outer 32-512, L 2-32) the two arms' stream change and gradient
+agree to 1e-11. The ray derivation's predicted write change (|delta mid.down| / |forward mid|, 0) holds past the base
+crossover: local slopes 0.15, 0.01, 0.11, 0.02 (SE 0.07, 0.06, 0.05, 0.04) over successive ratio pairs, the last three
+inside the band (null quantities within 0.006 of exact, plus 2 SE); +0.07 ± 0.014 fitted over all five. The two-axis
+derivation predicts the same raw change 1/2 higher (measured -0.43 against it): its stream gradient is inner^-1, flat,
+where the measured one falls as t^-0.32 between ratios 1 and 2, then t^-0.47, -0.46, -0.45 (SE 0.03), the blind
+derivation's min(inner^-1, inner^-1/2 outer^-1/2) (open, pre-existing: an exponent of the bookkeeping, not of the
+rendered coefficients on this ray). That raw ratio is gauge dependent: earlier slopes read from it (-0.41 against +0.09
+for the √L rules) compared gauges, not maximality. The inner branches are not executed (inner fixed). Not covered: a
+write mixing an init part with a grown part still reads its grown part as a CLT sum (an under-read, so too large an lr);
+and where an update has a built write beside a write that is not, that write is read coherently too (an over-read). No
+grid graph has either.
 
 ## 2026-12-14 — The attained re-run's dropped roles move non-lazy members to stated (open)
 

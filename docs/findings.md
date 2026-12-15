@@ -738,7 +738,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Zero-init writes add as L over depth; on the joint ray the per-axis rules are lazy](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-on-the-joint-ray-the-per-axis-rules-are-lazy)
+- [Zero-init writes add as L over depth; joint-ray rules are the ray's, the stream gradient is not](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-joint-ray-rules-are-the-rays-the-stream-gradient-is-not)
 - [The attained re-run's dropped roles move non-lazy members to stated (open)](findings_log.md#2026-12-14--the-attained-re-runs-dropped-roles-move-non-lazy-members-to-stated-open)
 - [A stream's start change capped by its init where outer outgrows inner (open)](findings_log.md#2026-12-14--a-streams-start-change-capped-by-its-init-where-outer-outgrows-inner-open)
 - [readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's](findings_log.md#2026-12-14--readout_stacksgd-the-per-axis-product-of-a-zero-init-writers-step-is-n_o12-below-the-rays)

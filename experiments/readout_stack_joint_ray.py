@@ -2,7 +2,8 @@
 
 The graph is restricted to the ray (`Graph.along`). Arm two_axis replaces every rendered coefficient and op multiplier
 by the two-axis rule's exponent on the ray (the shipped two-axis rules); arm ray executes the ray graph's own
-derivation.
+derivation. Equal up to SGD's rescaling, the arms run one network (their mid.res change and gradient agree); the raw
+ratio below depends on the gauge, so each arm is read against its own derivation's prediction.
 
 Measured per ratio (outer = 32 r, L = 2 r, inner 32) and seed: |delta mid.down| / |forward mid|, the writes' step-1
 change over the stream they are added to (0 is the maximal-update slope), and the slopes of its factors, over all
