@@ -14,12 +14,12 @@ open TensorEngine.Generated
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
   ∃ read, checkRow c rs r w = .ok read ∧ ∀ name ∈ read.1, readingsAt.any (·.1 == name) = false →
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
-      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ conditionStated c (rowOps c w) cond = true
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true
 
 theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
     {name : String} (hn : name ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
-      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ conditionStated c (rowOps c w) cond = true := by
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true := by
   have hf := List.findSome?_eq_none_iff.mp hu name hn
   have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
   simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf

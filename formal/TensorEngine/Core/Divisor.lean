@@ -41,7 +41,7 @@ structure Demand where
   pass : Pass           -- a bound of a forward scale: its call reads the init forward row (`.forward`), else `.change`
   left : Row
   right : Row
-  path : List String
+  path : List Source
 
 def matchesDemand (c : Cert) (r : Row) (d : Demand) : Bool :=
   let a := relax c d.own d.left
@@ -63,7 +63,8 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
-        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ if lower then rp.upperOn.toOption.getD [] else []))
+        let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
+        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match terms with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
@@ -107,7 +108,7 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
     let rests := restsOn c rp.op d.pass rp.used
     match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
-    | Option.none => .ok (rp.used, rests.map (·.2) ++ d.path, rp.frag)
+    | Option.none => .ok (rp.used, (rests.map fun (_, premise) => { premise }) ++ d.path, rp.frag)
   | _ =>
     -- An unrelated exact-input or attained call cannot explain a mismatch of a replayed recipe term.
     let mismatch := Rejection.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"
@@ -174,12 +175,12 @@ def scalePremises (c : Cert) (rs : List Replay) (roots : List String) : List Str
   (used.filter fun p => c.stated.contains p || c.statedAt.any (·.1 == p)).eraseDups
 
 /-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
-def divisorPremises (c : Cert) (rs : List Replay) : List String :=
+def divisorPremises (c : Cert) (rs : List Replay) : List Source :=
   let used := (List.range c.calls.length).flatMap fun k =>
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
-  scalePremises c rs roots ++ used.flatMap (·.path)
+  ((scalePremises c rs roots).map fun premise => { premise }) ++ used.flatMap (·.path)
 
 /-- Read `F` variables at their owner's entry, all others at `x*`. -/
 def scaleRead (c : Cert) (ss : Scales) (v : Nat) : Checked Rat :=

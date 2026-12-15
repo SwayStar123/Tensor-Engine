@@ -118,6 +118,10 @@ multipliers weigh. `_upper_bounds` emits one for each tensor the loss reads whos
 (`_init_scale`: its one term row, through the ops that pass their input at init, exact at x*): the sum of the draws'
 exponents along its chain.
 
+The backward master-theorem route is decided after the solve (`Netsor.bwdLift`, `Solved.lift`; empty today,
+`bwdRefusal`), so it never changes which rows hold. A read's premises carry the op and pass of the update-path edge that
+read them (`Source`); the report relabels them where the mask allows (`relabel`, `relabel_iff`).
+
 ## Rows
 
 **Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It

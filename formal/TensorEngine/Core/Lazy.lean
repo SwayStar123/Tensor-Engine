@@ -51,7 +51,7 @@ def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (Option (List (List Row))) :
     (if a == b then [a] else [a, b]).mapM fun o => termRow c.axis ((f.sub g.budget).sub o) []
 
 /-- Each update used by an own term must have an attained gradient path. -/
-def ownPaths (c : Cert) (l : Lazy) : Option (List String) :=
+def ownPaths (c : Cert) (l : Lazy) : Option (List Source) :=
   let vars := l.own.flatMap fun (a, b) => unknowns a ++ unknowns b
   vars.eraseDups.flatMapM fun i => match c.vars[i]? with
     | some ("mu", p) => c.updated.lookup p
@@ -94,7 +94,7 @@ def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (Lis
       | none => entries first
 
 /-- What a justified row read: the claims, their premises and the substitution fragment bit. -/
-abbrev Read := List String × List String × Bool
+abbrev Read := List String × List Source × Bool
 
 abbrev LazyRead := Unit → Nat → GOp → Checked (List Lazy)
 
@@ -108,7 +108,8 @@ def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy)
   let claims := (read.flatMap (·.used)).eraseDups
   if let some e := unstated c j (restsOn c j .change claims) then throw e
   let premises := (restsOn c j .change claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, premises ++ l.exactPremises ++ (ownPaths c l).getD [], read.all (·.frag))
+  pure (claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
+    read.all (·.frag))
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/
 def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) (family : String) :

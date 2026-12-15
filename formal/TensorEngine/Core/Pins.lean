@@ -30,6 +30,7 @@ structure Solved where
   steps : List (Nat × Option Rejection)     -- target and first rejection, in step order
   ubs : List (Option Rejection)             -- first rejection of each upper bound (`ub`)
   pins : List (Nat × Checked String)   -- index and justification or first rejection
+  lift : Lift                               -- the backward route, decided after the solve (`Netsor.bwdLift`)
 
 def Solved.settled (s : Solved) : List Nat :=
   (s.steps.filter (·.2.isNone)).map (·.1) ++ (s.pins.filter (·.2.toOption.isSome)).map (·.1)
@@ -91,9 +92,9 @@ def Solved.lines (s : Solved) (covered : List String)
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
   let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
   let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
-  let limits := [Pass.forward, .backward].map fun pass =>
-    let outs := (c.ops.zip (c.limit pass).mask).filterMap fun (g, b) => if b then some g.out else none
-    s!"limit {pass.name} " ++ if outs.isEmpty then s!"- {Protocol.pctEncode (c.limit pass).why}" else encode outs
+  let limits := [(Pass.forward, c.limit), (.backward, s.lift.limit)].map fun (pass, l) =>
+    let outs := (c.ops.zip l.mask).filterMap fun (g, b) => if b then some g.out else none
+    s!"limit {pass.name} " ++ if outs.isEmpty then s!"- {Protocol.pctEncode l.why}" else encode outs
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"
   let steps := s.steps.zipIdx.flatMap fun ((target, error), k) =>

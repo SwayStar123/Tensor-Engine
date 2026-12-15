@@ -230,10 +230,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
-      core coverage fixes certify the bound on mlp2_relu. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
-      point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Cleanups: a per-kernel homogeneity flag in
-      place of hard-coded relu; `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`);
-      make the refusal test's docstring match its `any` assertion.
+      core coverage fixes certify the bound on mlp2_relu. 3c, the core checking each marked call's term is the chain
+      sum (log_n F at a feasible point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Its slice A
+      landed: reads' premises carry their update-path edge (`Source`), the backward mask is decided after the solve
+      (`bwdLift`, `Solved.lift`, empty) and `relabel` rewrites the report's premises (`relabel_iff`). Next: `bwdLift`
+      marks ops once a certified `ub` equals the gain form, with its pins justified and Gaussian init draws stated
+      there. Gates before it marks any op:
+      - (a) a theorem about the relabelled report: a Named premise other than RBI is reported, RBI unless all its
+        sources are lifted (`named_reported*` speak pre-relabel);
+      - (b) `report`'s gain branch requires the ub certified (`s.ubs[j] = none`) and carries its claims, not only
+        premises; `Lift` forbids a nonempty mask with `ub = none`; `report_relabel_sound` ties a dropped RBI to a
+        certified ub and `bwdLimitOps_lift_bounded`;
+      - (c) credit conditions (e.g. `linear_backward_random`'s, conditioned on RBI) re-checked against the relabelled
+        list or proved implied by the lift;
+      - (d) `Source.lifted` no longer checks the claim (old `bwdClaim`): carry it in `Source` or prove only
+        `linear_backward_random` rests on RBI;
+      - (e) `EndToEnd.premises` restated on the relabelled premises, with the bridge lemma (every reported premise
+        holds implies every pre-relabel premise holds).
+      Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
+      docstring match its `any` assertion.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
