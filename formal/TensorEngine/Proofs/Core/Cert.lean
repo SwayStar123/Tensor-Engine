@@ -82,7 +82,7 @@ def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp :
 
 /-- Each op has a forward call. Every recipe call for its regime reads replays and accounts for every member. -/
 def Nondegenerate (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
-  "nondegenerate" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
+  "nondegenerate" ∈ Text.splitOn (Protocol.str c.assume "ds" "-") "|" →
   ∀ j g, c.ops[j]? = some g → recipeCalls c "F" j "forward" ≠ [] ∧
     ∀ k ∈ regimeCalls c j g, ∃ rp, rs.getD k (.error (.other s!"no call {k}")) = .ok rp ∧
       ∀ r ∈ rp.regimes, RegimeMember c rs rows g rp r
@@ -100,7 +100,7 @@ def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GO
         ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
 
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
-  "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
+  "non_lazy" ∈ Text.splitOn (Protocol.str c.assume "ds" "-") "|" →
     ∀ j g, c.ops[j]? = some g → g.stream.isNone = true →
     (c.whatIf = [] → LazyMember c rs rows j g) ∧
     ∀ ls, lazyOf c rs (exacts c) j g = .ok ls → (∀ l ∈ ls, uncovered c rs g l = none) → ∀ l ∈ ls,
@@ -381,7 +381,7 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
     · exact Or.inr (choose empty)
 
 private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}
-    (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)
+    (hn : "non_lazy" ∈ Text.splitOn (Protocol.str c.assume "ds" "-") "|") (hg : c.ops[j]? = some g)
     (hs : g.stream.isNone = true) : lazyAssessment c rs (exacts c) j g ∈ assessments c rs := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_flatMap.mpr ⟨"non_lazy", hn, ?_⟩
@@ -612,7 +612,7 @@ theorem splits_disjOk {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} (hstrict
     split at hmem
     · simp at hmem
     · rename_i hn
-      have hn' : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" := by
+      have hn' : "non_lazy" ∈ Text.splitOn (Protocol.str c.assume "ds" "-") "|" := by
         simpa using hn
       obtain ⟨j, -, hj⟩ := List.mem_flatMap.mp hmem
       cases hg : c.ops[j]? with

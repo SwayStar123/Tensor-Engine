@@ -87,7 +87,7 @@ structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List 
     ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
     ∀ ch ∈ callChannels kind, ∀ k ∈ recipeCalls c kind j ch,
     ∀ d, .ok d ∈ demands lower c rs i kind k → Meets c s y d
-  desired : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
+  desired : "non_lazy" ∈ Text.splitOn (Protocol.str c.assume "ds" "-") "|" →
     ∀ j g ls, c.ops[j]? = some g → g.stream.isNone = true →
     lazyRead () j g = .ok ls → (∀ l ∈ ls, uncovered c rs g l = none) → ∀ l ∈ ls,
     ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] →

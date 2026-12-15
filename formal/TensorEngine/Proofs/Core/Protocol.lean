@@ -1,23 +1,73 @@
-/- Round trips of the verified core's tokens. -/
+/- Round trips of the verified core's tokens, and the text functions (`Rules/Text.lean`) they are parsed with. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Proofs.Except
 import Std.Data.String.ToInt
+
+namespace TensorEngine.Text
+
+open TensorEngine.Rules
+
+/-- Cutting at a one-character separator is `List.splitOn`'s accumulating split. -/
+theorem cut_char (c : Char) (cs cur : List Char) : cut [c] cs cur = cs.splitOnPPrepend (· == c) cur := by
+  induction cs generalizing cur with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases h : x = c
+    · subst h
+      simp [cut, List.splitOnPPrepend, ih, List.isPrefixOf]
+    · simp [cut, List.splitOnPPrepend, ih, List.isPrefixOf, h, Ne.symm h]
+
+theorem splitOn_char (s : String) (c : Char) :
+    splitOn s (String.singleton c) = (s.toList.splitOn c).map String.ofList := by
+  have he : (String.singleton c).isEmpty = false := by simp [← String.toList_inj]
+  simp only [splitOn, he, String.toList_singleton, List.reverse_singleton, cut_char]
+  rfl
+
+theorem toNat?_toString (n : Nat) : toNat? (toString n) = some n := by
+  have hd : ∀ d < 10, (Nat.digitChar d).isDigit = true ∧ (Nat.digitChar d).toNat - 48 = d := by decide
+  have step : ∀ xs : List Char, xs ≠ [] → parseNatChars xs = xs.foldl (fun acc c => acc.bind fun n =>
+      if c.isDigit then some (10 * n + (c.toNat - '0'.toNat)) else none) (some 0) := by
+    intro xs h
+    cases xs with
+    | nil => exact absurd rfl h
+    | cons _ _ => rfl
+  unfold toNat?
+  rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList]
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    rw [Nat.toDigits_eq_ite (by decide)]
+    split
+    · simp [parseNatChars, (hd n ‹_›).1, (hd n ‹_›).2]
+    · rename_i hn
+      have h := ih (n / 10) (by omega)
+      rw [step _ Nat.toDigits_ne_nil] at h
+      rw [step _ (by simp), List.foldl_append, h]
+      have := hd (n % 10) (Nat.mod_lt _ (by decide))
+      simp [this.1, this.2]
+      omega
+
+end TensorEngine.Text
 
 namespace TensorEngine.Core.Protocol
 
 def Clean (s : String) : Prop := s ≠ "" ∧ ' ' ∉ s.toList
 
 theorem tokens_append (a b : String) : tokens (a ++ " " ++ b) = tokens a ++ tokens b := by
-  simp [tokens, String.toList_split_char, List.splitOn_append_cons_self]
+  unfold tokens
+  rw [show " " = String.singleton ' ' from rfl]
+  simp only [Text.splitOn_char, String.toList_append, String.toList_singleton, List.append_assoc,
+    List.singleton_append, List.splitOn_append_cons_self, List.map_append, List.filter_append]
 
 theorem tokens_intercalate (ts : List String) (h : ∀ t ∈ ts, Clean t) :
     tokens (" ".intercalate ts) = ts := by
   unfold tokens
-  rw [show " " = String.singleton ' ' from rfl, String.toList_split_intercalate (fun t ht => (h t ht).2)]
-  split
-  · subst ts
+  rw [show " " = String.singleton ' ' from rfl, Text.splitOn_char, String.toList_intercalate, String.toList_singleton]
+  by_cases hts : ts = []
+  · subst hts
     rfl
-  · exact List.filter_eq_self.mpr fun t ht => by simp [(h t ht).1]
+  rw [List.splitOn_intercalate _ (by simpa using fun t ht => (h t ht).2) (by simpa using hts), List.map_map]
+  simp only [Function.comp_def, String.ofList_toList, List.map_id']
+  exact List.filter_eq_self.mpr fun t ht => by simp [(h t ht).1]
 
 theorem clean_nat (n : Nat) : Clean (toString n) := by
   obtain ⟨_, hd, _⟩ := String.isNat_iff.mp (Nat.isNat_repr n)
@@ -254,7 +304,7 @@ theorem one {s : String} (hs : Clean s) : Encoding token [s] s := ⟨by simpa, f
 theorem natural (n : Nat) : Encoding nat [toString n] n := by
   unfold nat
   apply thenPure (one (clean_nat n))
-  erw [Nat.toNat?_repr]
+  rw [Text.toNat?_toString]
 
 theorem integer (z : Int) : Encoding int [showInt z] z := by
   unfold int

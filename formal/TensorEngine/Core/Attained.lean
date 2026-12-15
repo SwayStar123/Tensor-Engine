@@ -187,7 +187,7 @@ structure Routing where
 /-- A product's role: the factors of both, sorted, without the unit. -/
 def joinRoles (x y : String) : String :=
   let atoms := ((Text.splitOn x "+") ++ (Text.splitOn y "+")).filter (· != "1")
-  if atoms.isEmpty then "1" else "+".intercalate (atoms.mergeSort fun a b => !(b < a))
+  if atoms.isEmpty then "1" else "+".intercalate (Exp.isort atoms)
 
 /-- The atoms of role `r` are among those of `whole`, each as often (a product role is a sorted `+` of atoms). -/
 def roleWithin (r whole : String) : Bool :=

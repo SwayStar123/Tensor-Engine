@@ -153,9 +153,10 @@ theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
       · rcases List.mem_cons.mp hx with rfl | hx
         exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
 
-/-- `closure` sorts what `reach` returns: its `getD` default never applies. -/
+/-- `closure` reads what `reach` returns: its `getD` default never applies. -/
 theorem closure_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
-    ∃ s, reach c ds (c.lp.order.length + 1) [k] [] = some s ∧ closure c ds k = s.mergeSort (· ≤ ·) := by
+    ∃ s, reach c ds (c.lp.order.length + 1) [k] [] = some s ∧
+      closure c ds k = (List.range (c.lp.order.length + k + 1)).filter s.contains := by
   obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp (reach_isSome c ds k)
   exact ⟨s, hs, by simp [closure, hs]⟩
 

@@ -55,9 +55,10 @@ def reach (c : Cert) (ds : List (List Row)) (fuel : Nat) (todo seen : List Nat) 
   | _ :: _, 0 => Option.none
   | j :: rest, fuel + 1 => reach c ds fuel (reads c ds j ++ rest) (j :: seen)
 
-/-- Step `k` and the steps it reads, transitively (their indices, ascending; `closure_isSome`: `reach` returns). -/
+/-- Step `k` and the steps it reads, transitively: their indices, ascending (`reach` returns `k` and indices into the
+    order, each once; `closure_isSome`). -/
 def closure (c : Cert) (ds : List (List Row)) (k : Nat) : List Nat :=
-  ((reach c ds (c.lp.order.length + 1) [k] []).getD []).mergeSort (· ≤ ·)
+  (List.range (c.lp.order.length + k + 1)).filter ((reach c ds (c.lp.order.length + 1) [k] []).getD []).contains
 
 /-- The rows with each rejected one replaced by `0 ≤ 0`. -/
 def masked (rows : List Row) (errors : List (Option Rejection)) : List Row :=
