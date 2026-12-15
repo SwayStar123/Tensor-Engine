@@ -12,7 +12,7 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
 /-- The G-only graph has no refocusing trees despite feedback through the scalar DAG. -/
 lemma decoder76_usage (D : Decoder76) :
-    ∃ U : Usage (Fin 2) 2,
+    ∃ U : Usage (Fin 2) 2 0,
       let P := program76 D
       U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
       U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
@@ -21,7 +21,7 @@ lemma decoder76_usage (D : Decoder76) :
       (∀ k < 3, ∀ (u v : Row k) (t : Row 4),
         (∀ j : Fin k, j.val ∈ U.reads k → u j = v j) → P.gate k u t = P.gate k v t) := by
   let P := program76 D
-  let U : Usage (Fin 2) 2 :=
+  let U : Usage (Fin 2) 2 0 :=
     { skeleton :=
         { mat := P.mat
           tr := P.tr
@@ -326,7 +326,7 @@ lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
 
 /-- Scalar feedback can hide the opposite read in moment scalars although it is absent from the G-only graph. -/
 theorem vardim_counterexample_76 :
-    ∃ (P : Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
+    ∃ (P : Program (Fin 2) 2 4) (U : Usage (Fin 2) 2 0),
       U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
       U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
       U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧

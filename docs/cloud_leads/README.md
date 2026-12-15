@@ -185,7 +185,14 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - generality;
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
-  Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
+  Fix every must-fix item, then re-review the fixes once. After that a new finding blocks only if it is a
+  soundness bug; everything else goes to `docs/todo.md`. Never a third round. Discard items whose only concern is
+  breakage or compatibility.
+- **Land in pieces.** Land the smallest piece that is correct on its own as soon as it is verified; never hold
+  finished work back for a whole batch or for the next piece.
+- **Verify once.** If master moves after your verification, compare master's diff since your verified base with
+  yours: no shared file means land on that verification; otherwise rerun only the touched set on the combined tree.
+  Never restart a full run because master moved.
 - **Assumption-removal bar.** Any change that stops stating an assumption somewhere is a soundness claim, and most first
   drafts of one have been false. Before you open the PR:
   - **List every removal** in the PR body: the family, the guard that decides it, the theorem, derivation, bound or

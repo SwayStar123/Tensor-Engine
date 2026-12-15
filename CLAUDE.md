@@ -117,7 +117,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
   - Same prompt rules as pool agents, and the same review before merge.
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
-  overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
+  overlong docs. Must-fix items are fixed and the fixes re-reviewed once; a new finding then blocks only if it is a soundness bug, everything else goes to `docs/todo.md`. Never a third round. Review items whose only concern is breakage
   or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
   "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
