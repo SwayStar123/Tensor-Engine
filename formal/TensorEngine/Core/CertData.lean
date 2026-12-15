@@ -579,19 +579,22 @@ def rowOf (s : String) : Except String Row := match s.splitOn "@" with
   | [b, f] => do pure ⟨← pairs f, ← rat b⟩
   | _ => throw s!"bad row '{s}'"
 
-/-- A proof in prefix order: `L dual`, `E dual`, `S disjunction n` and its `n` subproofs; the rest of the tokens. -/
-partial def proofP : List String → Except String (Proof × List String)
-  | "L" :: d :: rest => do pure (.leaf (← pairs d), rest)
-  | "E" :: d :: rest => do pure (.empty (← pairs d), rest)
-  | "S" :: i :: n :: rest => do
+/-- A proof in prefix order: `L dual`, `E dual`, `S disjunction n` and its `n` subproofs; the rest of the tokens. Each
+level takes a token, so fuel at least the token count never runs out. -/
+def proofF : Nat → List String → Except String (Proof × List String)
+  | _ + 1, "L" :: d :: rest => do pure (.leaf (← pairs d), rest)
+  | _ + 1, "E" :: d :: rest => do pure (.empty (← pairs d), rest)
+  | fuel + 1, "S" :: i :: n :: rest => do
     let mut rest := rest
     let mut children := []
     for _ in List.range (← nat n) do
-      let (child, more) ← proofP rest
+      let (child, more) ← proofF fuel rest
       children := children ++ [child]
       rest := more
     pure (.split (← nat i) children, rest)
-  | ts => throw s!"bad proof {ts.take 3}"
+  | _, ts => throw s!"bad proof {ts.take 3}"
+
+def proofP (ts : List String) : Except String (Proof × List String) := proofF ts.length ts
 
 def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (s.splitOn ",").mapM nat
 
