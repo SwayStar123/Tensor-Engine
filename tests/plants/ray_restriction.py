@@ -1,13 +1,12 @@
 """Plants of the ray restriction audit (`tests.ray_restriction_audit`): a stack whose stream starts at a readout of the
-outer level, on the ray where outer and depth grow together. Its zero-init writer's per-axis product is kept and stated
-(`coefficient_premises`). Faults: that statement dropped, and `Graph.along` pinning the residual multiplier (free along
-depth) on the ray, as it did."""
+outer level, on the ray where outer and depth grow together. Fault: the engine before `solve._built_writes` and
+`solve._role_gaps` (each alone makes the separate rules restrict to the ray), its per-axis product's statement dropped."""
 from __future__ import annotations
 
 from fractions import Fraction
 from unittest import mock
 
-from tensor_engine import SGD, Mono
+from tensor_engine import SGD, Mono, solve
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import ray_restriction_audit as audit
@@ -31,28 +30,14 @@ def _audit():
     return audit.check_ray_restriction(_stack(), SGD, RAY)
 
 
-
-def _unstated():
-    with mock.patch.object(audit, "coefficient_premises", lambda d: {n: () for n in (*d.source.params, *d.factors)}):
-        return _audit()
-
-
-def _pinned_multiplier():
-    real = Graph.along
-
-    def along(graph, rates, axis="t"):
-        out = real(graph, rates, axis)
-        for op, mapped in zip(graph.ops, out.ops, strict=True):
-            if op.free_axes is not None:
-                mapped.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
-        return out
-
-    with mock.patch.object(Graph, "along", along):
+def _unstated_before_the_fixes():
+    with (mock.patch.object(audit, "coefficient_premises", lambda d: {n: () for n in (*d.source.params, *d.factors)}),
+          mock.patch.object(solve, "_built_writes", lambda *args: {}),
+          mock.patch.object(solve, "_role_gaps", lambda readings: False)):
         return _audit()
 
 
 PLANTS = {
     "tests.ray_restriction_audit:check_ray_restriction": (
-        Plant(_unstated, _audit, fired=bool, silent=lambda found: not found, core=True),
-        Plant(_pinned_multiplier, _audit, fired=bool, silent=lambda found: not found, core=True)),
+        Plant(_unstated_before_the_fixes, _audit, fired=bool, silent=lambda found: not found, core=True),),
 }

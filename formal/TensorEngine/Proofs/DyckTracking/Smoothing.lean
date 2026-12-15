@@ -10,11 +10,11 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
 local notation "outC" => U.skeleton.outputClass k
 
 /-- The population kernel of the step from prefix `k` at a profile, applied to a test of the longer prefix. -/
-def Qn (U : Usage C M) (n : PosProfile C) (k : ℕ) (f : Row (k+1) → ℝ) : Row k → ℝ :=
+def Qn (U : Usage C M 0) (n : PosProfile C) (k : ℕ) (f : Row (k+1) → ℝ) : Row k → ℝ :=
   kernel (meanAt U n k) (√(pivot U n k)) f
 
 /-- The population kernel of the step from prefix `k` at a region. -/
