@@ -199,10 +199,34 @@ theorem step_record_close (h : Admissible U K) {t : ℕ} (hk : k < K) (ht : Link
   have := moment_bound hρ (mul_nonneg hBe4 hBm4) hB4 (show ce4 + cm4 ≤ c by omega)
   linarith [(abs_le.mp T.fourth).2]
 
+/-- The tests of a step: the four oscillating ones, then one slot per scalar and one for the observable. -/
+abbrev TestIdx (L : ℕ) := Fin (4 + (L + 1))
+
+/-- The tagged cross moment among the tests. -/
+abbrev tagged (L : ℕ) : TestIdx L := (3 : Fin 4).castAdd (L + 1)
+
+/-- The class read by slot `x` of step `k`: the moment class of the scalar `x` executed at `k`, the class `c` of the
+observable at the last slot and elsewhere. -/
+def slotClass (U : Usage C M L) (c : C) (k : ℕ) : Fin (L + 1) → C :=
+  Fin.lastCases c fun ℓ => if U.skeleton.time ℓ = k then U.skeleton.momentClass ℓ else c
+
+@[simp] lemma slotClass_last (U : Usage C M L) (c : C) (k : ℕ) : slotClass U c k (Fin.last L) = c := by
+  simp [slotClass]
+
 /-- The class read by the `i`-th test of a step: gram and fourth moment read the output class, the gate square and the
-cross moment the input class, and the extra test of a Borel observable the class `c`. -/
-def testClass (U : Usage C M L) (c : C) (k : ℕ) : Fin 5 → C :=
-  ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k, c]
+cross moment the input class, and the slots their `slotClass`. -/
+def testClass (U : Usage C M L) (c : C) (k : ℕ) : TestIdx L → C :=
+  Fin.append ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k]
+    (slotClass U c k)
+
+@[simp] lemma testClass_castAdd (U : Usage C M L) (c : C) (k : ℕ) (i : Fin 4) :
+    testClass U c k (i.castAdd (L + 1)) =
+      ![U.skeleton.outputClass k, U.skeleton.outputClass k, U.skeleton.inputClass k, U.skeleton.inputClass k] i :=
+  Fin.append_left _ _ i
+
+@[simp] lemma testClass_natAdd (U : Usage C M L) (c : C) (k : ℕ) (x : Fin (L + 1)) :
+    testClass U c k (x.natAdd 4) = slotClass U c k x :=
+  Fin.append_right _ _ x
 
 /-- A backward chain of a test reading the class `c`: controlled constants, jets and read class. -/
 structure TestChain (U : Usage C M L) (p : ℕ) (ρ : PosProfile C → ℝ) (c : C) (k : ℕ) where
@@ -348,11 +372,11 @@ theorem tests_close (hJ : D.Jets K) (hθ : ∀ j < K, Ctl D.ρ fun n => ‖theta
       (v : Fin 4 → PosProfile C → ℕ → Mask p → ℕ → ℝ) (G : Fin 4 → PosProfile C → ∀ j, Row j → Jet p),
       0 ≤ Bt ∧ (∀ i, 0 ≤ Bg i) ∧
       (∀ i n, ∀ j ≤ k, POsc (Bg i * D.ρ n ^ cg i) (r i j) (v i n j) (G i n j)) ∧
-      (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U D.cls k i.castSucc) fun u => G i n j u a' y) ∧
+      (∀ i n, ∀ j ≤ k, ∀ a' y, inside y → Reads U (testClass U D.cls k (i.castAdd (L + 1))) fun u => G i n j u a' y) ∧
       ∀ (y : Sample U K R k) (thr ε' : Fin 4 → ℕ → ℝ) (ε d : ℝ) (z : Param p), 0 ≤ ε → 0 ≤ d →
         d ≤ ε * (Dd * D.ρ y.i.val ^ cd) → inside z → (∀ j, |z j - 1 / 2| ≤ d) → D.AtTheta y z →
         Matches D.tt D.Mn D.Sd z y →
-        (∀ i, LocalGood (testClass U D.cls k i.castSucc) D.tt (G i y.i.val) (thr i) (ε' i) y) →
+        (∀ i, LocalGood (testClass U D.cls k (i.castAdd (L + 1))) D.tt (G i y.i.val) (thr i) (ε' i) y) →
           (∀ i j, 0 ≤ thr i j + ε' i j) →
         (∀ i, i ≠ 3 → ∑ j ∈ range k, (thr i j + ε' i j) ≤ ε) →
         U.edgeRatio k y.i.val * ∑ j ∈ range k, (thr 3 j + ε' 3 j) ≤ ε * floorScale y.i (U.skeleton.outputClass k) →

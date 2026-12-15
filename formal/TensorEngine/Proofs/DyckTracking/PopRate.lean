@@ -20,13 +20,13 @@ abbrev lastPkg (ch : Chains E K R) : FitData.ChainPkg U p E.ρ E.cls K := ch.pkg
 
 /-- The coefficient of `ε D` in the kernel error of step `j` of the extra test: the smoothing's Lipschitz constant at
 the record's constants times the shift and scale errors per `ε`. -/
-def stepW (E : FitData U p) (b : FitData.PkgBounds) (V : ℕ → ℝ) (n : PosProfile C) (j : ℕ) : ℝ :=
+def stepW (E : FitData U p) (b : FitData.PkgBounds 0) (V : ℕ → ℝ) (n : PosProfile C) (j : ℕ) : ℝ :=
   lipRaw (b.gcoef (Fin.last 4) (E.ρ n)) (E.coef n j + 1) (V j)
     (E.coef n j + 1) (E.coef n j + E.ρ n)⁻¹ (b.r (Fin.last 4) (j + 1)) *
     (E.coef n j * (2 * E.ρ n) + E.coef n j ^ 2)
 
 lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
-    (b : FitData.PkgBounds) (n : PosProfile C) (j : ℕ) : 0 ≤ stepW E b V n j := by
+    (b : FitData.PkgBounds 0) (n : PosProfile C) (j : ℕ) : 0 ≤ stepW E b V n j := by
   have hρ := h1 n
   have hBj := hB j
   have hm : 0 < E.coef n j := by positivity
@@ -35,7 +35,7 @@ lemma stepW_nonneg (h1 : ∀ n, 1 ≤ E.ρ n) (hB : ∀ j, 0 < E.B j) {V : ℕ �
     (inv_pos.mpr (by positivity) : 0 < (E.coef n j + E.ρ n)⁻¹) (b.r (Fin.last 4) (j + 1))
   exact mul_nonneg this (by positivity)
 
-lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBounds) (j : ℕ) :
+lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBounds 0) (j : ℕ) :
     Ctl E.ρ fun n => stepW E b V n j := by
   have hρ : Ctl E.ρ E.ρ := Ctl.size _ fun n => zero_le_one.trans (h1 n)
   have hc : Ctl E.ρ fun n => E.coef n j := (Ctl.const E.ρ (E.B j)).mul h1 (hρ.pow h1 _)
@@ -54,7 +54,7 @@ lemma ctl_stepW (h1 : ∀ n, 1 ≤ E.ρ n) {V : ℕ → ℝ} (b : FitData.PkgBou
   exact (((((((Ctl.const E.ρ _).mul h1 (hρ.pow h1 _)).mul h1 hX).mul h1 (Ctl.const E.ρ (V j + 1))).mul h1
     (Ctl.const E.ρ _)).mul h1 (hc.add h1 hρ)).mul h1 ((hc.mul h1 ((Ctl.const E.ρ 2).mul h1 hρ)).add h1 (hc.pow h1 2)))
 
-variable {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {Ens : ℕ → Finset (ℕ × ℝ)}
+variable {ch : Chains E K R} {i : Region U K R} {ε : ℝ} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {Ens : ℕ → Finset (ℕ × ℝ)}
 
 /-- The kernel errors of the prefixes of a good sample are at most `ε ν^(1/16)` times the step coefficients. -/
 lemma kernBounded_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ n, 1 ≤ E.ρ n)
@@ -119,7 +119,7 @@ theorem good_error (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1
       (⟨i, e⟩ : Sample U K R K) :=
     Bounded.of_good (n := K) le_rfl h htt (fun j hj => (lastPkg ch).fam (Fin.last 4) i.val j hj)
       (fun j hj => (lastPkg ch).reads (Fin.last 4) i.val j hj) (fun j => S.nonneg K (Fin.last 4) j) _ le_rfl
-      (localGood_of_chk S (Nat.lt_succ_self K) (Fin.last 4) K le_rfl e hc hr hl)
+      (localGood_of_chk S (Nat.lt_succ_self K) (Fin.last 4) K le_rfl e hc hr (fun ℓ => ℓ.elim0) hl)
   have hs := kernBounded_of_chk h htt h1 hB S hd hV hv cap (fun j hj => hTest (j + 1) hj) K le_rfl e hc hr
   have hT := telescope_pop h hz0 hG0 (fun j hj => (hTest j hj).meas) (fun j hj => ⟨_, _, (hTest j hj).growth⟩) le_rfl
     (⟨i, e⟩ : Sample U K R K) hdown hb hs

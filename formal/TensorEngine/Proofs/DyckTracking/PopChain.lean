@@ -122,43 +122,45 @@ theorem exists_slot {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Li
     simp only [constJ, hrd u v huv]
 
 /-- The slots of every step: the population ladder of the test at the end `K`, zero elsewhere. -/
-def slotFamily (K : ℕ) (S : FitData.Slot U p ρ a K) (k : ℕ) : FitData.Slot U p ρ a k :=
-  if h : k = K then h ▸ S else FitData.Slot.zero U p ρ a k
+def slotFamily (K : ℕ) (S : FitData.Slot U p ρ a K) (k : ℕ) : FitData.Slots U p ρ a k := fun x =>
+  (if h : k = K then h ▸ S else FitData.Slot.zero U p ρ a k).cast (by rw [show x = Fin.last 0 from Fin.ext (by omega), slotClass_last])
 
-lemma slotFamily_G (S : FitData.Slot U p ρ a K) : (slotFamily K S K).G = S.G := by
-  simp [slotFamily]
+lemma slotFamily_G (S : FitData.Slot U p ρ a K) (x) : (slotFamily K S K x).G = S.G := by
+  simp [slotFamily, FitData.Slot.cast_G]
 
-lemma slotFamily_bounds (S : FitData.Slot U p ρ a K) (k : ℕ) :
-    (slotFamily K S k).toSlotBounds = if k = K then S.toSlotBounds else (FitData.Slot.zero U p ρ a k).toSlotBounds := by
+lemma slotFamily_bounds (S : FitData.Slot U p ρ a K) (k : ℕ) (x) :
+    (slotFamily K S k x).toSlotBounds =
+      if k = K then S.toSlotBounds else (FitData.Slot.zero U p ρ a k).toSlotBounds := by
   by_cases h : k = K
   · subst h
-    simp [slotFamily]
-  · simp [slotFamily, h]
+    simp [slotFamily, FitData.Slot.cast_bounds]
+  · simp [slotFamily, h, FitData.Slot.cast_bounds]
 
 /-- Chains of every step whose last chain at the end is the population ladder of any Borel tests of the prefix `K` under
 the polynomial envelope: the constants of the chains do not depend on the tests. -/
 theorem exists_chains_test (D : FitData U p) (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j))
     (h1 : ∀ n, 1 ≤ D.ρ n) (hρ : ∀ n, size U K n ≤ D.ρ n) (H : Population U id D.ρ K)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
-    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (σ : Fin (K + 1) → FitData.PkgBounds), (∀ j, 0 < B j) ∧
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j')
+    (hbr : ∀ j < K, Branched U id D.ρ j) {A : ℝ} (q : ℕ) (hA : 0 ≤ A) :
+    ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (σ : Fin (K + 1) → FitData.PkgBounds 0), (∀ j, 0 < B j) ∧
       ∀ {f : PosProfile C → Row K → ℝ}, (∀ n, Measurable (f n)) → (∀ n, Reads U D.cls (f n)) →
       (∀ n u, |f n u| ≤ A * (1 + ‖u‖) ^ q) →
       ∃ (ch : Chains (D.withB B c) K R) (g : PosProfile C → ∀ j, Row j → ℝ), ch.bounds = σ ∧
         (∀ n, g n K = f n) ∧ (∀ n, ∀ j < K, g n j = Qn U n j (g n (j + 1))) ∧
         ∀ n, ∀ j ≤ K, (ch.pkg K (Nat.lt_succ_self K)).G (Fin.last 4) n j = fun u => constJ (g n j u) := by
   obtain ⟨b, hb⟩ := exists_slot (p := p) (a := D.cls) h htt h1 H (le_refl K) q hA
-  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hJ h htt h1 hρ H hκ hκ' hκκ'
-    fun k => if k = K then b else (FitData.Slot.zero U p D.ρ D.cls k).toSlotBounds
+  obtain ⟨B, c, hB, σ, hch⟩ := exists_chains D (R := R) hJ h htt h1 hρ H hbr hκ hκ' hκκ'
+    fun k _ => if k = K then b else (FitData.Slot.zero U p D.ρ D.cls k).toSlotBounds
   refine ⟨B, c, σ, hB, fun {f} hf hr hg => ?_⟩
   obtain ⟨S, g, hSb, htop, hdown, hG⟩ := hb hf hr hg
-  obtain ⟨ch, hσ, hchG⟩ := hch (slotFamily K S) fun k => by
+  obtain ⟨ch, hσ, hchG⟩ := hch (slotFamily K S) fun k x => by
     rw [slotFamily_bounds]
     split_ifs with hk
     · exact hSb
     · rfl
   refine ⟨ch, g, hσ, htop, hdown, fun n j _ => ?_⟩
-  rw [hchG K (Nat.lt_succ_self K), slotFamily_G]
+  rw [show Fin.last 4 = Fin.natAdd 4 (0 : Fin (0 + 1)) from rfl, hchG K (Nat.lt_succ_self K), slotFamily_G]
   funext u
   exact hG n j u
 

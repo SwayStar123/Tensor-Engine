@@ -129,11 +129,15 @@ lemma thz_eq {k : ℕ} {x : Sample U K R k} {z : Param p} (hz : D.AtTheta x z) (
   field_simp
   ring
 
-/-- The θ-jets of the step features: the cube coordinates of the scalars are an order embedding, the radius is at most
-one, every box carries a θ-jet of the link feature reading what the linked gate reads, and a first use has none. -/
+/-- The θ-jets of the step features: the cube coordinates of the scalars are an order embedding apart from those of the
+steps, the radius is at most one and at least the inverse size (so a scalar error `e ≤ ε ρ` is within `2 rθ` times the
+cube distance of `exists_param`), every box carries a θ-jet of the link feature reading what the linked gate reads, and
+a first use has none. -/
 structure Jets (D : FitData U p) (K : ℕ) : Prop where
   mono : StrictMono D.κθ
+  sep : ∀ l, ∀ j < K, D.κθ l ≠ D.κ j ∧ D.κθ l ≠ D.κ' j
   rad : ∀ n, 0 < D.rθ n ∧ D.rθ n ≤ 1
+  inv_rad : ∀ n, 1 ≤ D.rθ n * D.ρ n
   tjet : ∀ j < K, ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧ ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
     TJet (A * (2 + ‖c‖) ^ e) d c r (fun u θ => feature U j (D.tt j) θ u) (D.Γ j)
   reads : ∀ j < K, ∀ u v : Row j, (∀ i : Fin j, i.val ∈ U.reads (D.tt j) → u i = v i) → D.Γ j u = D.Γ j v

@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
-  {E : FitData U p} {ch : Chains E K R} {thr ε' : ℕ → Fin 5 → ℕ → ℝ} {ε : ℝ}
+  {E : FitData U p} {ch : Chains E K R} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {ε : ℝ}
 
 /-- The constant of the failure recursion of `K` steps. -/
 def recConst (K : ℕ) : ℕ := (rec_bound K).choose
@@ -23,7 +23,7 @@ lemma stepOk_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i
     (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) :
     StepOk E.tt (⟨i, e⟩ : Sample U K R k) := by
   obtain ⟨hr, hl⟩ := chk_record h htt S k hk.le e hc
-  obtain ⟨hstep, hlv⟩ := chk_step h htt S hk hc hd hr hl
+  obtain ⟨hstep, hlv⟩ := chk_step h htt S hk hc hd hr (fun ℓ => ℓ.elim0) hl
   exact fun hp => ⟨hlv, hstep.pos.mpr hp⟩
 
 /-- The good event fails with probability at most `recConst K` times `β`, when at every step the energy checks fail
@@ -87,9 +87,9 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ε thr ε' En) (hk : k < K)
     {e : StageSeed i k} (hc : Chk ch thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
     {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) 0 u| ≤ V * (1 + ‖u‖)^dk)
-    (s : ℕ → Fin 5 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → Fin 5 → ℝ) (hη : ∀ m a, 0 < η m a)
+    (s : ℕ → TestIdx 0 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → TestIdx 0 → ℝ) (hη : ∀ m a, 0 < η m a)
     (hthr : ∀ m a, k < m → testClass U E.cls m a = U.skeleton.outputClass k →
-      thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → Fin 5 → ℝ)
+      thr m a k = η m a * √((mL : ℝ) / width i (U.skeleton.outputClass k))) (Eg : ℕ → TestIdx 0 → ℝ)
     (hE : ∀ m : Fin (K + 1), ∀ a, k < m.val → testClass U E.cls m a = U.skeleton.outputClass k →
       emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
         (energy U (U.skeleton.outputClass k) ((4 * s m a + 4) * dk * (ch.pkg m m.2).r a (k+1))) ≤ Eg m a)
@@ -97,11 +97,11 @@ theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i 
     (hl : LevOk E.tt (⟨i, e⟩ : Sample U K R k)) :
     stdPi (Width i.val) {z | snocCol (e, z) ∈
         {e : StageSeed i (k+1) | NoBad ch thr (⟨i, e⟩ : Sample U K R (k+1))}ᶜ} ≤
-      ∑ m : Fin (K + 1), ∑ a : Fin 5, if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
+      ∑ m : Fin (K + 1), ∑ a : TestIdx 0, if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
         floorBound p (s m a) mL (η m a) ((ch.pkg m m.2).gcoef a (E.ρ i.val))
           (E.coef i.val k) V (E.coef i.val k) (Eg m a) ((ch.pkg m m.2).r a (k+1)) else 0 := by
-  obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr hl
-  set T : Fin (K + 1) → Fin 5 → Set (Row (Width i.val)) := fun m a =>
+  obtain ⟨hstep, hlev⟩ := chk_step h htt S hk hc hd hr (fun ℓ => ℓ.elim0) hl
+  set T : Fin (K + 1) → TestIdx 0 → Set (Row (Width i.val)) := fun m a =>
     if k < m.val ∧ testClass U E.cls m a = U.skeleton.outputClass k then
       {z | thr m a k ≤ ⨆ y : {y : Param p // inside y}, |emp (push (⟨i, e⟩ : Sample U K R k) z)
           (U.skeleton.outputClass k) (fun u => (ch.pkg m m.2).G a i.val (k+1) u (base p) y) -

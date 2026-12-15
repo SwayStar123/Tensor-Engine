@@ -110,7 +110,9 @@ lemma fbFit_jets {L : ℕ} {U : Usage C M L} (h : Admissible U K) (a : C) {tt : 
       exact ⟨Γ, fun _ => ⟨⟨A, d, e, hA, hd, hT⟩, hS, hz⟩⟩
     · exact ⟨fun _ _ _ => 0, fun hj' => absurd hj' hj⟩
   choose Γ hΓ using H
-  exact ⟨Γ, (fbFit_distinct (U := U) (K := K) a tt Γ).2.2.2.2.2, fun _ => ⟨one_pos, le_rfl⟩,
+  have hd := fbFit_distinct (U := U) (K := K) a tt Γ
+  exact ⟨Γ, hd.2.2.2.2.2, fun l j hj => ⟨hd.2.2.2.1 l j hj, hd.2.2.2.2.1 l j hj⟩, fun _ => ⟨one_pos, le_rfl⟩,
+    fun _ => by simpa [fbFit] using one_le_size,
     fun j hj => (hΓ j hj).1, fun j hj => (hΓ j hj).2.1, fun j hj => (hΓ j hj).2.2⟩
 
 /-- A probability at most `K' / ν^s` once `ν₀ ≤ ν` is at most `(|K'| + ν₀^s) / ν^s` for every `ν > 0`. -/
@@ -144,7 +146,8 @@ theorem dyck_rate_uniform (h : Admissible U K) (a : C) {A : ℝ} (hA : 0 ≤ A) 
       (fun _ hj => branched_of_subsingleton h hj) le_rfl hρ
   obtain ⟨hκ, hκ', hκκ', -⟩ := fbFit_distinct (U := U) (K := K) a tt Γ
   obtain ⟨B, c, σ, hB, hch⟩ :=
-    exists_chains_test (R := ⊤) (fbFit U K a tt Γ) hJ h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ' q hA
+    exists_chains_test (R := ⊤) (fbFit U K a tt Γ) hJ h (fun j _ => htt j) h1 hρ H hκ hκ' hκκ'
+      (fun _ hj => branched_of_subsingleton h hj) q hA
   have h1' : ∀ n, 1 ≤ ((fbFit U K a tt Γ).withB B c).ρ n := h1
   obtain ⟨c₀, C₀, V, d, hc₀, hC₀, hV, hd, hv, Hs⟩ := chk_rate h (fun j _ => htt j) h1' hB hρ σ
   obtain ⟨Cp, cp, hCp, hPb⟩ := Ctl.sum h1' (range K) fun j _ => ctl_stepW (V := V) h1' (σ (Fin.last K)) j
