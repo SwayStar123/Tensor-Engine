@@ -1223,3 +1223,19 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
     verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     assert verdicts and (not refused if passes else refused == verdicts), verdicts
+
+
+@needs_core
+def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
+    """The end-to-end theorem's `Accepted` (`formal/TensorEngine/EndToEnd.lean`): every coefficient strictly certified,
+    `mu[W_in]` included, whose tested input has a width-free fan-in (the stated `UPDATE_INPUT_ALIGNMENT`, not decided:
+    the certificate carries no sample configuration). Without it stated at one op, that op's coefficient is not."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    report, = certificate.check([emitted])
+    assert not report.accepted and all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    alignment = certificate.token(assumptions.UPDATE_INPUT_ALIGNMENT.name)
+    for op in ("W_in", "W_h1"):
+        lines = [line for line in emitted.text.split("\n") if line != f"stated {alignment} {op}"]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
+        assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
