@@ -292,9 +292,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `vanishing Z-dot`) and by noise reads (`unbuilt change independence`), so per-claim credit needs per-read credit
     or those reads on another claim; `equicorrelated_sum` needs the reductions' aligned c typed as an upper bound (#575);
     `linear_backward_random` rests on gradient independence.
+    `kronecker_damping` stays undeclared: its Lean needs lam + eps > 0, and Shampoo never validates eps >= 0.
+    Open (b6): `act_bounded_decay_backward_lower` keeps its own premise.
+    Open (2026-12-08): `act_relu_change`'s unmasked premise and `act_saturating_change`'s range premise are not derived
+    from the graph (a weight sign flip is no symmetry of training; saturation under training); a leaky_relu two-sided
+    change (s^2 ms(d) <= ms(Delta) <= ms(d), EXACT, any slope) is dropped: `act_leaky_relu_change_lower` covers the
+    lower side.
     Open: onset's premises reach no derivation's stated list: `Orders.stated` (`TRANSIENT_PROPAGATION`, its
     backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change
     independence` there only (a step before a gradient is live reads its change unbuilt).
+    Open (#292): the decay gate's float32 contraction certificate (`_upstream`) is read through unit-scaled ops
+    (`test_certified_decay_gap_rejects_growing_memory`). A write strength's erasure premise is always stated: deriving it
+    needs the gauge, which `Assumptions` does not carry (the unit gauge's constant is unbounded over the input law).
+    Open (#278): `stochastic_rounding_variance` stays one-sided: its Lean draw is a continuous uniform
+    (`stochastic_rounding_uniform_draw`), the executed `torch.rand` float64 is uniform on {k 2^-53}. EXACT needs the
+    hypothesis restated as P(U < k 2^-53) = k 2^-53 with (|x| - a)/h on that grid, the satisfiability theorem over the
+    grid draw, and the exact variance split from the `RoundingNoise` bound readers.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
@@ -1106,8 +1119,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `EXPOSED` must be empty (strict xfail flips to a pass).
     4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
        entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
-  - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
-    `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
+  - Activation changes (`act_lipschitz`) have a lower theorem for leaky_relu, relu (`act_relu_change`), tanh and sigmoid
+    (`act_saturating_change`; bounded_decay's is stated: `attained gate change`); silu / gelu need a change-law
+    statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
   - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
     scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
@@ -1194,8 +1208,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
   Spread routing over fixed members needs a score floor at a positive constant; a softmax or a sigmoid of unbounded
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
-  The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
-  (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
 - **Copy-axis coherence, over-stated (findings 2026-11-12, 2026-11-13).** A partly correlated prefix axis; relu
   means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
   do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):

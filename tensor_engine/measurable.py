@@ -444,10 +444,9 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
 
 
 def selects_once(facts: Facts, op: Op) -> Passed:
-    """A reshape's fixed table names no input position twice (`primitives.reshape.repeats_positions`): its selection is
-    injective."""
-    from .primitives.reshape import repeats_positions   # cycle: primitives import measurable
-    return not repeats_positions(op)
+    """A reshape takes no input entry twice (`primitives.reshape.repeats_entries`): its scatter is injective."""
+    from .primitives.reshape import repeats_entries   # cycle: primitives import measurable
+    return not repeats_entries(op)
 
 
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------

@@ -41,7 +41,8 @@ def sum_change_readings(d, name: str) -> set[str]:
     """The stated readings of op ``name``'s change rows (`positivity.READINGS`), which a change crossing it reads."""
     from tensor_engine.claims.positivity import READINGS
     kind = d.graph.tensors[name].producer.kind
-    return {r.name for key, r in READINGS.items() if key[:2] == (kind, "delta")} & {s.name for s in d.stated}
+    readings = {r.name for key, rs in READINGS.items() if key[:2] == (kind, "delta") for r in rs}
+    return readings & {s.name for s in d.stated}
 
 
 def _rules(graph, opt):
