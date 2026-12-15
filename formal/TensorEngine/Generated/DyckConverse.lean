@@ -15,7 +15,7 @@ namespace TensorEngine
 /-- P479 Lemma 2c: Var(chain mean) ≥ 2M²/n for cut output width n if the root matrix is unused inside.
     Used by: No rule reads it: a finite-width fluctuation floor for refocusing chains. -/
 def vardim_stein_inner_variance_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
       (T : Refocusing U k r)
       (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
       (u : ℕ), u ∈ T.derive.chain →
@@ -25,7 +25,7 @@ def vardim_stein_inner_variance_identity : Prop :=
 /-- P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: a downstream obstruction to VarDim tracking. -/
 def vardim_stein_downstream_converse_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
       (T : Refocusing U k r)
       (t : List ℕ) (a : ℕ), (k :: (t ++ [a])).IsChain (fun i j => i ∈ U.reads j) →
       ChainAdmissible U ((T.chain ++ t) ++ [a]) a ∧
@@ -44,7 +44,7 @@ def vardim_stein_downstream_converse_identity : Prop :=
 /-- P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: a closing-class obstruction to VarDim tracking. -/
 def vardim_stein_moving_centre_converse_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
       (T : Refocusing U k r),
       ChainAdmissible U T.chain k ∧
       (∀ p : ℕ, ∀ (n : PosProfile C) (L : ℝ),
@@ -62,7 +62,7 @@ def vardim_stein_moving_centre_converse_identity : Prop :=
 /-- P479 2c: M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: an inner-cut obstruction to VarDim tracking. -/
 def vardim_stein_inner_converse_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
       (T : Refocusing U k r)
       (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
       (u : ℕ), u ∈ T.derive.chain →

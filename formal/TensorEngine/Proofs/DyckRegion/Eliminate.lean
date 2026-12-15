@@ -22,15 +22,15 @@ def Program.eliminate (P : Program C M 0) (u : ℕ) (B : Finset ℕ) (c : ℕ �
 
 /-- `u` is a structural pivot over `B`: earlier uses of its matrix in its orientation whose reads
 `u` contains. -/
-structure Usage.Pivot (U : Usage C M) (u : ℕ) (B : Finset ℕ) : Prop where
+structure Usage.Pivot (U : Usage C M 0) (u : ℕ) (B : Finset ℕ) : Prop where
   earlier : ∀ a ∈ B, a < u
   mat_eq : ∀ a ∈ B, U.skeleton.mat a = U.skeleton.mat u
   tr_eq : ∀ a ∈ B, U.skeleton.tr a = U.skeleton.tr u
   reads_le : ∀ a ∈ B, U.reads a ⊆ U.reads u
 
 /-- The usage after eliminating the pivot: no instruction reads `u`, and its readers read `B`. -/
-def Usage.eliminate (U : Usage C M) (u : ℕ) (B : Finset ℕ) (c : ℕ → ℝ) (h : U.Pivot u B) :
-    Usage C M where
+def Usage.eliminate (U : Usage C M 0) (u : ℕ) (B : Finset ℕ) (c : ℕ → ℝ) (h : U.Pivot u B) :
+    Usage C M 0 where
   skeleton := U.skeleton.eliminate u B c
   reads k := if k = u then ∅ else (U.reads k).erase u ∪ if u ∈ U.reads k then B else ∅
   causal k j hj := by
@@ -46,7 +46,7 @@ def Usage.eliminate (U : Usage C M) (u : ℕ) (B : Finset ℕ) (c : ℕ → ℝ)
         rw [← hc.2, outputClass_eq, outputClass_eq, h.mat_eq j hj, h.tr_eq j hj]
       · simp at hj
 
-variable {U : Usage C M} {u : ℕ} {B : Finset ℕ}
+variable {U : Usage C M 0} {u : ℕ} {B : Finset ℕ}
 
 /-- An instruction and the pivot standing in for a block-mate of it. -/
 def Usage.Pivot.Sim (_ : U.Pivot u B) (a b : ℕ) : Prop := a = b ∨ (a ∈ B ∧ b = u)

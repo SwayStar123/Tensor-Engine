@@ -23,7 +23,7 @@ def exampleY : Program (Fin 2) 2 0 where
   φ := fun k x => if k = 0 then 1 else eg x.1 (k-1)
   momentClass := Fin.elim0
 
-def exampleYUsage : Usage (Fin 2) 2 where
+def exampleYUsage : Usage (Fin 2) 2 0 where
   skeleton := exampleY
   reads k := if k ∈ Icc (1 : ℕ) 3 then {k-1} else ∅
   causal := by

@@ -83,7 +83,7 @@ section Centre
 
 open BorelFeedback.VarDim VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} {U : Usage C M} {N : ι → PosProfile C}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} {U : Usage C M 0} {N : ι → PosProfile C}
   {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- A parameter giving every step the population mean and std makes the chain the population law. -/

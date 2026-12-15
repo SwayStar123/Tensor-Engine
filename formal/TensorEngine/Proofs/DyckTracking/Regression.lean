@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} (U : Usage C M)
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} (U : Usage C M 0)
 
 /-- Regular gates whose reads cover their actual dependencies: any reuse, simple or not. -/
 structure Reusable (K : ℕ) : Prop where

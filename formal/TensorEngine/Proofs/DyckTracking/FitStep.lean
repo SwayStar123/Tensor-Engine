@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p : ℕ} {U : Usage C M}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t p : ℕ} {U : Usage C M 0}
   {N : ι → PosProfile C} {ρ : ι → ℝ} {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- Rescaling the weights of an oscillation by `κ` costs the factor `max 1 κ⁻¹` in the amplitude. -/

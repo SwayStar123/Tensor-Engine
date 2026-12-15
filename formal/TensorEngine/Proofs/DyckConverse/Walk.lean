@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 open Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-variable (U : Usage C M)
+variable (U : Usage C M 0)
 
 namespace Dyck
 

@@ -12,7 +12,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
 variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ}
-  (U : Usage C M) (N : ι → PosProfile C) (ρ : ι → ℝ)
+  (U : Usage C M 0) (N : ι → PosProfile C) (ρ : ι → ℝ)
 
 abbrev lawsAt (k : ℕ) : ι → Measure (Row k) := fun i => lawAt U (N i) k
 

@@ -156,7 +156,7 @@ lemma instance_initial_scalars :
     · exact energy_h1 rfl
 
 /-- A two-use usage graph contains a direct Stein edge and its smallest refocusing tree. -/
-def directUsage : Usage (Fin 2) 1 where
+def directUsage : Usage (Fin 2) 1 0 where
   skeleton := {momentFreeWitness with toProgram := {momentFreeWitness.toProgram with tr := fun k => decide (k = 1)}}
   reads k := if k = 1 then {0} else ∅
   causal := by
@@ -189,12 +189,12 @@ def selfLoopProgram : Program (Fin 2) 4 0 where
 
 /-- A positive refocusing exponent need not make its own edge ratio diverge. -/
 theorem refocusing_self_loop :
-    ∃ (U : Usage (Fin 2) 4) (T : Refocusing U 7 0),
+    ∃ (U : Usage (Fin 2) 4 0) (T : Refocusing U 7 0),
       U.skeleton = selfLoopProgram ∧ U.skeleton.edge 7 = (0,0) ∧
       Refocusing.exponent U T 0 = 1 ∧
       (∀ j, Refocusing.monomial U T (wideClass 0 j) = √((j : ℝ)+1)) ∧
       (∀ j, ((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0 = 1) := by
-  let U : Usage (Fin 2) 4 :=
+  let U : Usage (Fin 2) 4 0 :=
     { skeleton := selfLoopProgram
       reads := fun j => if j ∈ Finset.Icc (1 : ℕ) 7 then {j-1} else ∅
       causal := by
