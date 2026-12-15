@@ -14,17 +14,19 @@
   refuses biases with zero law), C1b (tanh outputs outside `limitOps_sound`), T1.
 
 ## Open branches
-- `gradpath` (worktree /home/user/te-ovfix): a norm's backward passes a gradient where its group grows
-  (`Attained.structuralHolds`, op field `grp`). Reviewed, no blocker (items in todo R0). gpt rejected rows 122 -> 61
-  (no attained gradient path 36 -> 16, wte/wpe 2 -> 0; add_bound upper-only 9 -> 23 unmasked). Strict count unchanged.
-  Being landed after its merged-head gate (core, derivation_certificate, plants).
+- Landed gradpath (55710e1bde: norm backward on a growing group, field `grp`) and addlower (a4bd35b9d3:
+  `add_bound` lower credit). gpt rejected rows 122 -> 61 -> 38 on master; strict count unchanged.
+- `qkpath` (2b61884a5c, reviewed, no blocker; not landed alone): softmax backward row conditional on `spread attention
+  beyond the sample`; `injective selection` decided in the core (`Core/Selection.lean`, op field `mv`). Clears the 8
+  V-path rows. Review todo: delete Python's twin discharge (`measurable.selects_once`), `repeats_positions` ignores
+  pad, crop's zero fill in `once_injective`, docs.
+- `positions` (worktree te-ovfix, on qkpath + master): `equicorrelated_sum`'s position premise
+  (INDEPENDENT_POSITIONS) wrongly reaches attend/contract backward (8 q/k rows); move it to position_reduce's
+  readings if the claim is premise-free. Land qkpath then positions from its verified head.
 
 ## Next
-1. gpt's last 16 gradient-path rows: softmax backward `softmax_derivative` row conditional given
-   `spread attention beyond the sample` (precedent `SPREAD_FEATURE_READINGS`); reshape scatter's `injective
-   selection` decided in the core from the op line.
-2. `add_bound` lower credit (23 gpt rows) via `LowerCredit` like `mul_delta_lower`.
-3. `equicorrelated_sum` (18 gpt rows). 4. across overlap (llama-dense's 75). 5. mlp `Scope` (row W, C1b).
+1. Land qkpath + positions.
+2. `equicorrelated_sum` (18 gpt rows). 4. across overlap (llama-dense's 75). 5. mlp `Scope` (row W, C1b).
 
 ## Traps
 - Master's own failures: test_release_tree (ray_restriction files), test_claims_positivity sign_update_coherence,
