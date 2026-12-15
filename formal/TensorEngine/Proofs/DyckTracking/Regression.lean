@@ -38,13 +38,6 @@ structure Admissible (K : ℕ) : Prop where
   moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
   map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
 
-/-- The rate theorems' extension of `Admissible`: every null pivot stays null within the radius `r n` of the
-population scalars (stage S6 uses `inactive` at the fitted scalars, S8 the radius in the size). -/
-structure Inactivity (K : ℕ) (r : PosProfile C → ℝ) : Prop where
-  radius : ∀ n, 0 < r n ∧ r n ≤ 1
-  inactive : ∀ k < K, ∀ n, pivot U n k = 0 → ∀ θ, ‖θ - thetaStar U n k‖ ≤ r n →
-    ∀ᵐ u ∂lawAt U n k, gate U k u θ = 0
-
 /-- Scalars are never overwritten, so the norm of the population scalars grows with the prefix. -/
 lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thetaStar U n t‖ ≤ ‖thetaStar U n k‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => ?_
@@ -113,16 +106,6 @@ lemma Admissible.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : 
         growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
   moment_jet ℓ := Fin.elim0 ℓ
   map_lip ℓ := Fin.elim0 ℓ
-
-/-- Without scalars, a null pivot makes the gate vanish almost everywhere, so inactivity holds with unit radius. -/
-lemma Inactivity.of_moment_free {U : Usage C M 0} (hs : simplePrefix U K) (hr : MomentFreeRegular U.skeleton K) :
-    Inactivity U K fun _ => 1 where
-  radius _ := ⟨one_pos, le_rfl⟩
-  inactive k hk n hz θ _ := by
-    rw [Subsingleton.elim θ (thetaStar U n k)]
-    exact gate_ae_zero_of hs (moment_free_borel hr.1) (fun j hj => by
-      rw [moment_free_freeze]
-      exact hr.2 j hj) hk hz
 
 variable (h : Admissible U K)
 include h
