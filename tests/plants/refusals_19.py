@@ -5,6 +5,7 @@ import dataclasses
 import functools
 import math
 from fractions import Fraction
+from types import SimpleNamespace
 
 import torch
 from torch import nn
@@ -13,11 +14,14 @@ from tensor_engine import ADAM, Graph, derive_for, parameterize, parts, solve, t
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import Rotated
 from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT
-from tensor_engine.errors import DerivationError, EngineBug, FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, EngineBug, FirstStepRefused, FrontendError, UnsupportedMeasurementError
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused, _load_refuted
+from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.step_constants import Stat
+from tensor_engine.use_kernels import Uses
 from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
@@ -28,6 +32,19 @@ from tests.plants import Plant, calls, guards
 from tests.test_executor import _residual_layout, _residual_run
 from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
+
+
+def _act_first_step(variance):
+    """A relu's first step over two positions of the given variances, read by its backward uses."""
+    import numpy as np
+
+    graph = Graph()
+    x = graph.input("a", graph.dim("w", width=1), encoding="dense")
+    within = np.diag(np.asarray(variance, dtype=float))
+    uses = Uses(within, np.zeros((2, 2)))
+    sc = SimpleNamespace(uses_of=lambda stat: uses)
+    return PRIMITIVES["act"].first_step(graph.act(x, "relu").producer, [Stat(1.0, uses=uses, positions=2)], None, sc)
+
 
 TOKENS = {"x": "BTF"}
 HALF = Fraction(1, 2)
@@ -231,6 +248,8 @@ PLANTS = {
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.rules_data:_load_refuted": guards(_load_refuted, ([["y", "p"]], "W"), [
         ("why", "W"), ([["y"]], "W"), ([["y", 1]], "W")]),
+    "tensor_engine.primitives.act:Act.first_step": guards(_act_first_step, ([1., 1.],), [([1., 4.],)],
+                                                          FirstStepRefused),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
     "tensor_engine.solve:maxima_alone": guards(_maxima, (False,), [(True,)], EngineBug),
 }

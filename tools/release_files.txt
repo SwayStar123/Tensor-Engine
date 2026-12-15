@@ -4671,6 +4671,7 @@ tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py
 tests/plants/premise_violations.py
+tests/plants/ray_restriction.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
 tests/plants/refusals_10.py
@@ -4710,6 +4711,7 @@ tests/propagation_cases.py
 tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
+tests/ray_restriction_audit.py
 tests/read_levels_grid.py
 tests/read_stamp.py
 tests/references.py
@@ -5082,6 +5084,7 @@ tests/test_provenance.py
 tests/test_quickstart_errors.py
 tests/test_qwen_flash_next.py
 tests/test_rank_reading.py
+tests/test_ray_restriction.py
 tests/test_read_capture.py
 tests/test_read_levels.py
 tests/test_readout_coherence.py

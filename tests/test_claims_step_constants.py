@@ -248,7 +248,7 @@ def test_masked_scaled_normalised_entries_keep_abs_and_kurt():
     a = graph.input("a", w, encoding="dense")
     ctx = SimpleNamespace(numel=lambda dims: 8 ** len(dims), init_scale=lambda op: 2., multiplier=lambda op: 1.,
                           factor=lambda op: 3. if op.kind == "scale" else 1., training=True, notes={},
-                          base_std={})
+                          base_std={}, unit=True)
     context = sc.StepContext(ctx, 2, 1, frozenset())
 
     def apply(t, x):
