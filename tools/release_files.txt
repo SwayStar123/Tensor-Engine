@@ -1719,8 +1719,11 @@ formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
+formal/TensorEngine/Proofs/DyckTracking/HatOsc.lean
+formal/TensorEngine/Proofs/DyckTracking/HatStep.lean
 formal/TensorEngine/Proofs/DyckTracking/Hermite.lean
 formal/TensorEngine/Proofs/DyckTracking/HermiteBound.lean
+formal/TensorEngine/Proofs/DyckTracking/HermiteDeriv.lean
 formal/TensorEngine/Proofs/DyckTracking/HermiteShift.lean
 formal/TensorEngine/Proofs/DyckTracking/High.lean
 formal/TensorEngine/Proofs/DyckTracking/JetCalc.lean
