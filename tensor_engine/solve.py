@@ -9065,7 +9065,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "differ across blocks only through a per-layer fixed buffer (`GraphModel.fixed_buffer`) "
                              "the graph does not hold, so the buffers' part is read as a CLT sum (sqrt L; what is "
                              "identical in every block whatever they hold adds coherently); if their values coincide "
-                             "it adds coherently (L) and this reading under-estimates it.", at=tuple(buffered)))
+                             "it adds coherently (L) and this reading under-estimates it.", at=tuple(buffered),
+                             consequence=("residual_forward", "residual_depth_bound")))
     unproved = {name: why for name, why in roles.unproved_writes(graph).items() if name not in (a.depth_tied or ())}
     if unproved:
         stated.append(Stated("writes mean zero over depth", "A part of these writes carried through a per-block value, "
@@ -9073,7 +9074,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "bound); any other part neither identical in every block nor shown mean zero given the "
                              "earlier blocks (a sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a "
                              "mean it keeps across blocks would add coherently.", at=tuple(unproved),
-                             reasons=tuple(f"{name}: {why}" for name, why in unproved.items())))
+                             reasons=tuple(f"{name}: {why}" for name, why in unproved.items()),
+                             consequence=("residual_forward", "residual_depth_bound")))
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
@@ -9082,7 +9084,7 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
                              "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
                              "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not "
-                             "derived.", at=tuple(names)))
+                             "derived.", at=tuple(names), consequence=("residual_forward",)))
     return tuple(stated)
 
 

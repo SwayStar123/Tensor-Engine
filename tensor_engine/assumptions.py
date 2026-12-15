@@ -865,21 +865,33 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     "backward. The claims give its second moment only; claims.TRANSPOSE_EVENT_PROGRAM gives no law.",
 )
 
+REPRESENTATIVE_SELECTION = Stated(
+    "representative selection",
+    "A selection (a feature slice, an index select, a position gather, a concat's slice of g) reads the whole input's "
+    "scale [x] for the kept entries and for their change: a slice holding all the energy has a larger scale, one "
+    "holding none a smaller "
+    "(`Ops.reindex`: m ms(out) = sum_j c_j x_j^2, c_j the times entry j is kept), so the kept entries are read as not "
+    "holding a vanishing or a dominant share of it.",
+    consequence=("select_forward",),
+)
+
 REPEATED_SELECTION = Stated(
     "repeated selection",
-    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
-    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
-    "as not cancelling.",
+    "A selection whose index map may take an entry twice (a fixed table repeating a position, indices of mixed "
+    "signs, or a dims-changing slice with no recorded map) accumulates the copies' gradients there (`Ops.scatter`, "
+    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the largest "
+    "multiplicity, assumed bounded and fixed when no index map is recorded), so the scatter's exponent is an upper "
+    "bound, read as attained: the copies' gradients are read as not cancelling.",
+    consequence=("select_backward_scatter",),
 )
 
 INJECTIVE_SELECTION = Stated(
     "injective selection",
-    "A reshape's backward scatters the output gradient into the input entries its selection reads, each at most once "
-    "(claims.RESHAPE_BACKWARD_SCATTER: `Function.Injective`): a plain regroup, a slice or a position table naming no "
-    "position twice. Decided from the op's fixed table (`primitives.reshape.repeats_positions`); a repeating table is "
-    "outside the claim and read under `repeated selection`.",
-    consequence=("reshape_backward_scatter",),
+    "A reshape's backward scatters the output gradient into the input entries it reads, each at most once "
+    "(`Function.Injective`: claims.RESHAPE_BACKWARD_SCATTER for a bijection, SELECT_BACKWARD_SCATTER's exact case for "
+    "a selection): a regroup, a permutation, or a selection taking no entry twice. Decided from the op's index map "
+    "(`primitives.reshape.repeats_entries`); one that may repeat an entry is read under `repeated selection`.",
+    consequence=("reshape_backward_scatter", "select_backward_scatter"),
 )
 
 UNDERIVED_DEPTH_SUM = Stated(
@@ -2031,7 +2043,8 @@ SUMMED_LOSS_COTANGENTS = Stated(
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
     "A feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
-    "stated where the engine does not decide those slices.")
+    "stated where the engine does not decide those slices; the slices are read as the whole gradient's scale.",
+    consequence=("select_forward",))
 
 
 # stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
@@ -2040,7 +2053,8 @@ CONTRACTED_CONCAT_AXIS = Stated(
     "A feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
     "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
     "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
-    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power.")
+    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power.",
+    consequence=("select_forward",))
 
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
@@ -2270,6 +2284,29 @@ SOFTPLUS_RARE_STRADDLE = Stated(
     "20.0: the jump exists only over R and in float64.",
     consequence=("act_softplus_lipschitz",))
 
+ACT_CHANGE_IN_RANGE = Stated(
+    "activation change in range",
+    "At each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range "
+    "|x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then "
+    "claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), sigma(R) (1 "
+    "- sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with rho = 1 "
+    "where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its "
+    "saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or "
+    "the change sits on a vanishing share of the entries.",
+    consequence=("act_saturating_change",))
+
+RELU_CHANGE_UNMASKED = Stated(
+    "relu change unmasked",
+    "At each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry "
+    "by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 "
+    "(independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= rho "
+    "ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign "
+    "symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that "
+    "produces x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked "
+    "by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), "
+    "which relu removes.",
+    consequence=("act_relu_change",))
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, initialization "
@@ -2305,14 +2342,6 @@ SYMMETRIC_ACT_INPUT = Stated(
     "input entry's sign flips alone under a law-preserving slice flip, the slices growing along every axis the input "
     "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).",
     consequence=("act_hardsigmoid_forward",))
-
-ACT_GRADIENT_INDEPENDENCE = Stated(
-    "activation gradient independence",
-    "An activation's incoming gradient G is read as independent of its pre-activation X at init, so its backward "
-    "dy * phi'(x) has E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] (the `IndepFun G X` hypothesis of the backward lower "
-    "bounds): a real backward pass computes G through the forward, so this is a premise, not a fact.",
-    consequence=("act_backward_lower", "act_gelu_backward_lower"),
-)
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
@@ -2354,6 +2383,23 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "channels does not cancel below its read channel sums, and with erasure the two paths do not cancel each other "
     "(write/erasure path noncancellation).",
     consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
+
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "At init, per entry in expectation: an activation's incoming gradient entry is independent of its pre-activation "
+    "entry, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v) (v <= 1 for "
+    "the saturating tanh, sigmoid, relu6 and hardsigmoid), which the bounds E[phi'(x)^2] >= c read; exp reads only "
+    "the independence. A pre-activation shifted off phi's active range (relu of a vanishing W x plus a bias -1) has "
+    "phi' = 0 on almost every entry.",
+    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
+                 "act_exp_nonpositive_backward"))
+
+GAUSSIAN_ACT_INPUT = Stated(
+    "Gaussian activation input",
+    "At init a tanh or sin pre-activation is a centred Gaussian N(0, v), v <= 1, per entry in expectation: their "
+    "forward lower bounds (E tanh(z)^2 >= v/4, E sin(z)^2 >= v/2 - v^2/4) are Gaussian statements; a heavy-tailed "
+    "input can fall below tanh's (its moment form needs E x^4 / (E x^2)^2 bounded), a shifted one below sin's.",
+    consequence=("act_tanh_lower", "act_sin_lower"))
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

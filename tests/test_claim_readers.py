@@ -468,7 +468,8 @@ def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field
     """`Activation.lipschitz_claim` names the Lipschitz claims of the activations whose bound is not the shared one,
     which the Lipschitz certificate reads through the field, never by name."""
     fields = claim_fields([ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()])
-    assert fields["lipschitz_claim"] == {"ACT_SOFTPLUS_LIPSCHITZ", "ACT_EXP_LIPSCHITZ", "ACT_SQRT_LIPSCHITZ"}
+    assert fields["lipschitz_claim"] == {"ACT_SOFTPLUS_LIPSCHITZ", "ACT_EXP_LIPSCHITZ", "ACT_SQRT_LIPSCHITZ",
+                                         "ACT_RELU_CHANGE", "ACT_SATURATING_CHANGE"}
 
 
 def test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim():
