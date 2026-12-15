@@ -30,11 +30,10 @@ def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, rando
     return g
 
 
-def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool = True, sink: bool = True,
-                   key_bias: bool = False) -> Graph:
+def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool = True, sink: bool = True) -> Graph:
     """Causal attention with a learned sink per head (``sink``; else a plain softmax, the control); queries from dense
     inputs, keys and values from dense inputs (uncorrelated across positions) or a token lookup (``"tokens"``: two
-    positions share a token, so correlated); ``key_bias``: a randomly initialised bias shared by the keys."""
+    positions share a token, so correlated)."""
     g = Graph()
     feats, vocab, d = g.dim("feats"), g.dim("vocab"), g.dim("d", width=1)
     heads, hd = g.dim("heads"), g.dim("head_dim", width=1)
@@ -43,7 +42,6 @@ def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool =
     source = {"dense": dense, "tokens": embed}
     q, k, v = (g.linear(x, (heads, hd), name) for x, name in ((dense, "W_q"), (source[keys], "W_k"),
                                                               (source[values], "W_v")))
-    k = g.bias(k, "b_k", zero_init=False) if key_bias else k
     scores = g.contract(q, k, over=hd, name="scores", scale=Mono.of(width=-1))
     probs = (g.sink_softmax(scores, "probs", sink="sink", mask="causal", zero_init=zero_init) if sink
              else g.softmax(scores, "probs"))

@@ -58,6 +58,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         red since 4e402363): the core quad's enclosure is wider than `MOMENT_TOLERANCE` times min(|h|, |1 - h|), so
         `correlation_midpoint` is Undetermined (tanh: 1.3e-6 off, the test claims 1e-14). Both are bounded Θ(1)
         constants; the certified moment must resolve them, or the test restates its accuracy claim.
+      - Attention with a learned sink logit, head width 16, Adam, 3 seeds (predicted / measured): sink 1.36, W_k
+        1.44, W_q 1.40 (± 0.2) while W_out, W_v, W_in agree; with a key bias shared by every key, W_k 2.06 ± 0.01,
+        b_k 1.68 ± 0.05 and W_out, W_v, W_in ~1.37. The row law matches execution (5-7% on E Σp²) and the same
+        shared bias beside a zero key matches (W_out 1.02 ± 0.02), so the miss sits in the sink's hand-written
+        gradient or cross-row rules; a sink beside a shared part stays refused until it is found.
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,

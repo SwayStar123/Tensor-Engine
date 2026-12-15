@@ -39,7 +39,9 @@ ATTENDING = Need(Attr("queries"), "attrs[queries]")      # the queries that see 
 
 SCORE_ROWS = Stated(
     "independent score rows",
-    "Independent rows of i.i.d. Gaussian scores at their key-centred RMS, with score zero at zero keys. Cotangents "
+    "Independent rows of Gaussian scores, each key at its own RMS (per-key score scales) and score zero at zero "
+    "keys; keys of one row at most equicorrelated, whose shared part against constant mass (a zero key) is one "
+    "Gaussian of its own and otherwise cancels. Cotangents "
     "are independent of their factors, with position powers at their mean. Shared-input query energy has uniform "
     "factor a + b m where stated. At random scores the query rule drops the frozen-weight realised Gram term "
     "(a - 1) + c b with row-dependent c >= 0.")
@@ -720,7 +722,9 @@ class ScoreRows:
         k = np.eye(n)
         operands = [(weights, "tu")]
         if self.classes is not None and any(self.law.common or ()):
-            k = self.classes.keys       # shared parts against constant mass: the keys' correlations are not centred away
+            # shared parts against constant mass are not centred away; a row without constant mass has dS_t summing to
+            # zero, so the full K reads it as the centred share does (alike for equicorrelated keys, exactly)
+            k = self.classes.keys
         elif self.classes is not None:
             share = np.sqrt(self.classes.centred(self.visible))
             operands.extend([(share, "t"), (share, "u")])
@@ -779,12 +783,12 @@ class ScoreClasses:
     _centred: dict = field(default_factory=dict, init=False, repr=False)
 
     def centred(self, visible: np.ndarray) -> np.ndarray:
-        """`centred_share` of the keys over each row's ``visible`` keys, once per visibility (`classified` reads it for
+        """`centred_share` of the keys over each row's visible Gaussian keys, once per visibility (`classified` reads it for
         the rows' score RMS, `ScoreRows.query` for the keys)."""
         visible = np.asarray(visible, dtype=bool)
         key = (visible.shape, visible.tobytes())
         if key not in self._centred:
-            self._centred[key] = centred_share(visible, self.keys)
+            self._centred[key] = centred_share(visible & ~self.constant, self.keys)
         return self._centred[key]
 
     @property
@@ -821,18 +825,21 @@ def _key_scales(share: np.ndarray, constant: np.ndarray) -> np.ndarray:
     return scale
 
 
+CORRELATION_RTOL = 1e-9        # correlations under this share of the keys' variance are none
+
+
 def _require_equicorrelated(op, keys: np.ndarray, active: np.ndarray, row: int) -> float:
     """The row's visible Gaussian keys' one correlation rho >= 0, so their scores are a + w_i, the shared part a
     ~ N(0, rho s^2) and the w_i i.i.d.; rejects any other keys."""
     sub = keys[np.ix_(active, active)]
     off = sub[~np.eye(len(sub), dtype=bool)]
     scale = np.diag(sub).mean()
-    if not np.allclose(off, off[0], rtol=0.0, atol=1e-9 * scale):
+    if not np.allclose(off, off[0], rtol=0.0, atol=CORRELATION_RTOL * scale):
         raise UnsupportedFirstStepError(
             op.kind, op, f"query row {row} sees nonzero keys that are not equicorrelated (pairwise correlations "
                          f"{off.min() / scale:.3g} to {off.max() / scale:.3g}): their common score part against the "
                          "constant mass (zero keys, a sink) is one Gaussian only for equicorrelated keys")
-    if off[0] < -1e-9 * scale:
+    if off[0] < -CORRELATION_RTOL * scale:
         raise UnsupportedFirstStepError(
             op.kind, op, f"query row {row} sees anticorrelated nonzero keys (correlation {off[0] / scale:.3g}): their "
                          "common score part has a negative variance")
@@ -843,8 +850,8 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
                sink: float | None = None) -> tuple:
     """(each query row's score RMS, the constant keys, each Gaussian key's score RMS over its row's, each row's shared
     score RMS) of rows with the predicted ``score_rms`` under ``classes`` (None: every key Gaussian at ``score_rms``). The
-    softmax sees each row's key-centred scores: where a row also has constant mass (a zero key, a sink) the shared part
-    does not cancel and is its own Gaussian, for equicorrelated keys."""
+    softmax sees each row's key-centred scores: where a row also has a zero key the shared part does not cancel and is
+    its own Gaussian, for equicorrelated keys; beside a sink it is refused."""
     if classes is None:
         return score_rms, None, None, None
     if (len(classes.row_scale), len(classes.constant)) != visible.shape:
@@ -853,18 +860,24 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
     share = np.diag(classes.keys)
     scale = _key_scales(share, classes.constant)
     gaussian = visible & ~classes.constant
-    coupled = np.einsum("ta,ab,tb->t", gaussian.astype(float), np.abs(classes.keys - np.diag(share)) > 1e-12,
-                        gaussian.astype(float)) > 0
+    correlated = np.abs(classes.keys - np.diag(share)) > CORRELATION_RTOL * share.mean()
+    coupled = np.einsum("ta,ab,tb->t", gaussian.astype(float), correlated, gaussian.astype(float)) > 0
     coupled &= classes.row_scale > 0
     if coupled.any() and np.any(scale != 1.0):
         raise UnsupportedFirstStepError(
             op.kind, op, f"nonzero keys of unequal per-position variances ({share.round(3).tolist()}) and correlated: "
                          "the classes' scores have no common shared part")
+    if sink is not None and coupled.any():
+        raise UnsupportedFirstStepError(
+            op.kind, op, "keys correlated across positions beside a sink: the row law reads them (the shared part "
+                         "against the sink's mass is one Gaussian), but the first-step gradients miss execution "
+                         "(head 16, Adam, 3 seeds: W_k 2.06 +- 0.01, b_k 1.68 +- 0.05 against predicted), the cause "
+                         "unfound (docs/todo.md, R10: the sink misses)")
     rms = score_rms * classes.row_scale
-    centred = classes.centred(visible).copy()
-    shared = coupled & ((visible & classes.constant).any(axis=1) | (sink is not None))
+    shared = coupled & (visible & classes.constant).any(axis=1)
     for row in np.flatnonzero(shared):
-        centred[row] = 1.0 - _require_equicorrelated(op, classes.keys, gaussian[row], row)
+        _require_equicorrelated(op, classes.keys, gaussian[row], row)
+    centred = classes.centred(visible)
     common = np.where(shared, rms * np.sqrt(1.0 - centred), 0.0)
     return rms * np.sqrt(centred), classes.constant, scale, common
 

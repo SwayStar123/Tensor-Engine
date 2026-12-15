@@ -406,8 +406,8 @@ CAUSAL4 = np.tril(np.ones((4, 4), dtype=bool))
 BLOCKS = Visibility("blocks", block=2)          # query 0 sees no key
 
 
-def _classified(classes):
-    return classified(_masked()[2].producer, classes, 1.0, CAUSAL4)
+def _classified(classes, sink=None):
+    return classified(_masked()[2].producer, classes, 1.0, CAUSAL4, sink)
 
 
 def _first_step_visibility(mask, queries=4):
@@ -449,7 +449,8 @@ ATTENTION = {
         Plant(lambda c=c: _classified(c), lambda: _classified(_score_classes()), raises=raises)
         for c, raises in ((_score_classes(scales=(1, 1, 1)), ValueError),
                           (_score_classes(keys=[[1, 0.3, 0, 0], [0.3, 2, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]),
-                           FirstStepRefused))),
+                           FirstStepRefused))) + (
+        Plant(lambda: _classified(_shared(EQUI), 0.0), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused),),
     "tensor_engine.primitives.softmax:_require_equicorrelated": tuple(
         Plant(lambda c=c: _classified(c), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused)
         for c in (_shared([[1, 0.5, 0], [0.5, 1, 0], [0, 0, 1]]), _shared([[1, -0.3, -0.3], [-0.3, 1, -0.3],

@@ -1,5 +1,5 @@
 /- Translate the Gaussian instead of the inner program. A block of outer cells shares
-   one enclosure of exp(-δ²/2) ∫ g(z - δ, m + δ) φ(z) exp(zδ) dz as a polynomial in δ.
+   one enclosure of exp(-δ²/2) ∫ g(z - δ, m + ratio·δ) φ(z) exp(zδ) dz as a polynomial in s = ratio·δ.
    The moving algebra checks that δ cancels in g. Soundness: Proofs/Core/Shift.lean. -/
 import TensorEngine.Core.Nest
 import TensorEngine.Core.Series

@@ -295,7 +295,7 @@ class SinkSoftmax(Primitive):
 SINK_ROWS = Stated(
     "sink rows",
     "first-step sink attention: `SCORE_ROWS` with a sink slot at the sink's init logit 0 in every row's normaliser, "
-    "keys at most equicorrelated across positions and values uncorrelated (checked); the sink logit's gradient "
+    "keys and values uncorrelated across positions (checked); the sink logit's gradient "
     "-p_sink <p, dP> per use read Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
     "(`sink_shrink` through `step_constants.population_gradient`: derived, its linearised softmax and isotropic "
     "Jacobian not proved; no claim), its spread over the init not read")

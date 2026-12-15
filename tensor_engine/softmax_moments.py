@@ -22,6 +22,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from functools import lru_cache
 from statistics import NormalDist
@@ -64,8 +65,23 @@ def homogeneous(powers, gaussian):
     return {(k, 0): c for k, c in terms.items() if c}
 
 
+class _Table:
+    """The reads of a lazy row table from its ``enclosure(terms, level)``."""
+
+    def read(self, terms) -> float:
+        from .gauss_quad import refined
+        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
+
+    def enclose(self, terms) -> tuple[Fraction, Fraction]:
+        """The first enclosure `checked` within `MOMENT_TOLERANCE`, unread."""
+        from .constants import checked
+        from .gauss_quad import refined
+        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level),
+                       read=lambda what, bounds: checked(what, *bounds, 0))
+
+
 @dataclass(frozen=True)
-class Moments:
+class Moments(_Table):
     """Lazy row table: (descending powers of distinct Gaussian keys, constant power) → rational endpoints."""
     gaussian: int
     constant: int
@@ -89,17 +105,6 @@ class Moments:
             if raised.keys() <= terms.keys():
                 return self.bounds(raised, level)
         return self.bounds(terms, level)
-
-    def read(self, terms) -> float:
-        from .gauss_quad import refined
-        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
-
-    def enclose(self, terms) -> tuple[Fraction, Fraction]:
-        """The first enclosure `checked` within `MOMENT_TOLERANCE`, unread."""
-        from .constants import checked
-        from .gauss_quad import refined
-        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level),
-                       read=lambda what, bounds: checked(what, *bounds, 0))
 
 
 @lru_cache(maxsize=4096)
@@ -249,19 +254,24 @@ def _program(g, c, s, sink, parts, e):
         factor = b.power(x, parts.count(j)) if j else b.power(b.sub(b.rat(1), x), others)
         slot = factor if slot is None else b.mul(slot, factor)
     if c or sink is not None:
-        y = b.scaled(s, b.var())
-        u = b.scaled(e, y)
-        if c:
-            u = b.sub(u, b.scaled(c, b.exp(y)))
-        if sink is not None:
-            z = b.add(y, b.rat(sink))
-            # The constant class already supplies right-tail decay. Use a zero minorant for a tiny sink.
-            mass = b.sq(b.exp(b.scaled(Fraction(1, 2), z))) if c and sink < 0 else b.exp(z)
-            u = b.sub(u, mass)
-        power = boost if boost and not parts else 8
-        root = b.exp(b.scaled(Fraction(1, power), u))
-        slot = b.mul(slot, b.power(b.scaled(2, root) if boost and not parts else root, power))
+        slot = _constant_mass(b, slot, s, c, sink, e, 0 if parts else boost)
     return dict(inner=inner, outer=b, slot=slot, right=e + 2 if c else 0)
+
+
+def _constant_mass(b, slot, scale, c, sink, e, boost):
+    """``slot`` times the constant mass's factor exp(e y - c e^y - e^(y + sink)), y = ``scale`` var, as one root's power."""
+    y = b.scaled(scale, b.var())
+    u = b.scaled(e, y)
+    if c:
+        u = b.sub(u, b.scaled(c, b.exp(y)))
+    if sink is not None:
+        z = b.add(y, b.rat(sink))
+        # The constant class already supplies right-tail decay. Use a zero minorant for a tiny sink.
+        mass = b.sq(b.exp(b.scaled(Fraction(1, 2), z))) if c and sink < 0 else b.exp(z)
+        u = b.sub(u, mass)
+    power = boost or 8
+    root = b.exp(b.scaled(Fraction(1, power), u))
+    return b.mul(slot, b.power(b.scaled(2, root) if boost else root, power))
 
 
 def _grid(g, c, s, sink, parts, e, level):
@@ -309,7 +319,7 @@ def _class_keys(classes: int, degree: int):
 
 
 @dataclass(frozen=True)
-class ClassMoments:
+class ClassMoments(_Table):
     """Lazy row table over Gaussian classes ``classes`` = ((count, sigma), ...) (a class may hold no key), ``constant``
     keys of score 0 and an optional sink logit; ``common``: the RMS of the score part the Gaussian keys share (0: none, or
     nothing to cancel against). Entries are keyed ((descending powers of the distinct keys of each class), constant
@@ -354,16 +364,6 @@ class ClassMoments:
             return single.enclosure(self._merged(terms), level)
         return self.bounds(terms, level)
 
-    def read(self, terms) -> float:
-        from .gauss_quad import refined
-        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
-
-    def enclose(self, terms) -> tuple[Fraction, Fraction]:
-        from .constants import checked
-        from .gauss_quad import refined
-        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level),
-                       read=lambda what, bounds: checked(what, *bounds, 0))
-
 
 def class_moments(classes: tuple, constant: int, degree: int, sink: float | None = None,
                   common: float = 0.0) -> ClassMoments:
@@ -386,12 +386,16 @@ def _class_entry(classes, c, sink, common, parts, e, level):
     classes, parts = tuple(cls for cls, _ in live), tuple(p for _, p in live)
     scales = [s for _, s in classes] + ([common] if common else [])
     if not all(1 / 32 <= s < 6 for s in scales):
-        raise DerivationError(f"the nested integral of a row of several score scales reads RMS {scales} in [1/32, 6)")
+        raise DerivationError(f"the nested integral of a row of several score scales reads RMS {scales} in [1/32, 6): "
+                              "the translated grid starts at 1/32 (smaller scales use "
+                              "the single-class heat series) and, unlike the single-class rule's, has no "
+                              "peak-centred grid for scales from 6")
     others = sum(n - len(p) for p, (n, _) in zip(parts, classes))
     if others >= 256 or c >= 256 or _boost(sum(n for n, _ in classes), c, max(scales), sink,
                                           tuple(j for p in parts for j in p), e):
         raise DerivationError(f"the nested integral of a row of several score scales reads at most 255 other keys "
-                              f"and 255 constant keys, got {others} and {c}")
+                              f"and 255 constant keys, got {others} and {c} (or a product too small for the core's 2^-64 "
+                              "floor, which the single-class rule boosts and this program does not)")
     from .gauss_quad import nested, translated_grid
     ref = min(scales)
     kernels = tuple((s, float(Fraction(ref) / Fraction(s))) for s in scales)
@@ -413,10 +417,15 @@ def _log_mass(c, sink):
     return _outward(arithmetic.ln(lo)[0], -1), _outward(arithmetic.ln(hi)[1], 1)
 
 
+with localcontext() as _exact:
+    _exact.prec = 200
+    _TINY = Decimal(2) ** -200      # exact: 5^200 10^-200
+
+
 def _outward(x, side: int) -> Fraction:
-    """``x`` as a Fraction; a Decimal beyond 2^-200 of 0 (ln 1's widening, whose exact value has 10^18 digits) rounds
+    """``x`` as a Fraction; a Decimal within 2^-200 of 0 (ln 1's widening, whose exact value has 10^18 digits) rounds
     outward to 0 or +-2^-200 on ``side``."""
-    if x.is_zero() or x.adjusted() > -60:
+    if not x or abs(x) > _TINY:
         return Fraction(x)
     return Fraction(0) if (x > 0) == (side < 0) else Fraction(side, 1 << 200)
 
@@ -440,16 +449,7 @@ def _class_program(classes, c, sink, common, parts, e, ref):
         factor = b.mul(x, b.exp(b.scaled(-e, b.param(len(inner))))) if e else b.sub(b.rat(1), x)
         return dict(inner=inner, outer=b, slot=b.mul(slot, factor), right=0, box=(_log_mass(c, sink),))
     if c or sink is not None:
-        y = b.scaled(ref, b.var())
-        u = b.scaled(e, y)
-        if c:
-            u = b.sub(u, b.scaled(c, b.exp(y)))
-        if sink is not None:
-            z = b.add(y, b.rat(sink))
-            mass = b.sq(b.exp(b.scaled(Fraction(1, 2), z))) if c and sink < 0 else b.exp(z)
-            u = b.sub(u, mass)
-        root = b.exp(b.scaled(Fraction(1, 8), u))
-        slot = b.mul(slot, b.power(root, 8))
+        slot = _constant_mass(b, slot, ref, c, sink, e, 0)
     return dict(inner=inner, outer=b, slot=slot, right=e + 2 if c else 0, box=())
 
 

@@ -77,7 +77,8 @@ def _row_replies(classes, constant, sink, common, degree, level):
     """The replies of every entry of one row's `ClassMoments` table up to ``degree``, the table unread."""
     global _recorded
     from . import softmax_moments
-    softmax_moments._class_entry.cache_clear()
+    for cached in (softmax_moments._class_entry, softmax_moments._entry, softmax_moments._means):
+        cached.cache_clear()
     moments = softmax_moments.class_moments(tuple(map(tuple, classes)), constant, degree, sink, common)
     _recorded = {}
     try:

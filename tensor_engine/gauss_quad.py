@@ -260,7 +260,7 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
 
 
 def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, blocks, box=(), shift=False):
-    # Inner tuples: (program, slot, uniform, left, right), reading x=Z and parameters (v, θ...).
+    # Inner tuples: (program, slot, uniform, left, right, ratio), reading x=Z and parameters (ratio·v, θ...).
     # Positive slope hints select affine minorants of exp; nonpositive selects zero.
     # A block (z_points, v_stops) shares the Z grid, coordinates in units of 2^-{z_grid,grid}.
 

@@ -668,8 +668,9 @@ BUILDER = {
 
 
 PLANTS = {
-    "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": Plant(
-        lambda: _sink("dense", "dense", False), _sink, raises=UnsupportedFirstStepError),
+    "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": tuple(
+        Plant(lambda case=case: _sink(*case), _sink, raises=UnsupportedFirstStepError)
+        for case in (("dense", "dense", False), ("tokens", "dense"))),
     "tensor_engine.primitives.sink_softmax:_uncorrelated_values": Plant(
         lambda: _sink("dense", "tokens"), _sink, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Plant(
