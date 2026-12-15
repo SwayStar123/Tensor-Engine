@@ -1,15 +1,15 @@
-"""`readout_into_stack` under SGD on the joint ray depth = outer (inner fixed): the two-axis rules executed there.
+"""`readout_into_stack` under SGD on the joint ray depth = outer (inner fixed): the two-axis rules against the ray's.
 
-The graph is restricted to the ray (`Graph.along`) and every rendered coefficient and op multiplier is replaced by the
-two-axis rule's exponent on the ray, so the run executes the shipped two-axis rules, not a derivation of the ray graph.
-That derivation's own residual multiplier is printed beside the two-axis one: on the ray they differ (an open
-question, findings 2026-12-14 'Zero-init writes add as L over depth...').
+The graph is restricted to the ray (`Graph.along`). Arm two_axis replaces every rendered coefficient and op multiplier
+by the two-axis rule's exponent on the ray (the shipped two-axis rules); arm ray executes the ray graph's own
+derivation.
 
 Measured per ratio (outer = 32 r, L = 2 r, inner 32) and seed: |delta mid.down| / |forward mid|, the writes' step-1
-change over the stream they are added to (0 is the maximal-update slope), and the slopes of its factors. The null
-quantities, whose exponents are exact at init (forward mid: -1/2, forward gelu(mid.up): 0), calibrate the band.
+change over the stream they are added to (0 is the maximal-update slope), and the slopes of its factors, over all
+ratios and per successive pair (a crossover near the base drifts). The null quantities, whose exponents are exact at
+init (forward mid: -1/2, forward gelu(mid.up): 0), calibrate the band.
 
-    python -m experiments.readout_stack_joint_ray --seeds 24 --out results/readout_stack_joint_ray.json
+    python -m experiments.readout_stack_joint_ray --seeds 96 --out results/readout_stack_joint_ray.json
 """
 from __future__ import annotations
 
@@ -29,16 +29,22 @@ from tensor_engine.model_zoo.models import readout_into_stack  # noqa: E402
 
 RATES = {"depth": Fraction(1), "outer": Fraction(1)}
 FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
-RATIOS = (1, 2, 4, 8)
+RATIOS = (1, 2, 4, 8, 16)
 BASE = {"a": 32, "b": 32, "f": 32, "in": 32, "out": 32}
 NULLS = {("forward", "mid"): -0.5, ("forward", "gelu(mid.up)"): 0.0}
 FACTORS = (("grad", "mid.res"), ("grad", "mid.down"), ("delta", "mid.down"), ("delta", "mid.res"))
 
 
-def _slopes(values: np.ndarray) -> tuple[float, float]:
-    """Mean and standard error over seeds of the log-log slope of ``values`` (ratio x seed)."""
-    s = [float(np.polyfit(np.log(RATIOS), np.log(values[:, k]), 1)[0]) for k in range(values.shape[1])]
+def _slopes(values: np.ndarray, ratios=RATIOS) -> tuple[float, float]:
+    """Mean and standard error over seeds of the log-log slope of ``values`` (ratio x seed) over ``ratios``."""
+    rows = [RATIOS.index(r) for r in ratios]
+    s = [float(np.polyfit(np.log(ratios), np.log(values[rows, k]), 1)[0]) for k in range(values.shape[1])]
     return float(np.mean(s)), float(np.std(s, ddof=1) / np.sqrt(len(s)))
+
+
+def _local(values: np.ndarray) -> dict:
+    """The slope between each two successive ratios: a crossover near the base shows as a drift."""
+    return {f"{a}-{b}": _slopes(values, (a, b)) for a, b in zip(RATIOS, RATIOS[1:])}
 
 
 def run(seeds: int) -> dict:
@@ -56,17 +62,23 @@ def run(seeds: int) -> dict:
                                                       if getattr(src, f) is not None})
         return rendered
 
-    _, _, data, _ = validate.measure(ray, SGD, "t", RATIOS, BASE, {"mid": 2}, batch=1, seq=1, seeds=seeds,
-                                     edit_rules=on_ray, derivation=replace(own, factors=factors))
-    series = {k: np.array([data[r][k] for r in RATIOS], dtype=float) for k in (*NULLS, *FACTORS)}
-    ratio = series[("delta", "mid.down")] / series[("forward", "mid")]
+    def measured(**rules_of):
+        _, _, data, _ = validate.measure(ray, SGD, "t", RATIOS, BASE, {"mid": 2}, batch=1, seq=1, seeds=seeds,
+                                         **rules_of)
+        series = {k: np.array([data[r][k] for r in RATIOS], dtype=float) for k in (*NULLS, *FACTORS)}
+        return dict(nulls={f"{q} {n}": dict(exact=e, measured=_slopes(series[(q, n)])) for (q, n), e in NULLS.items()},
+                    factors={f"{q} {n}": _slopes(series[(q, n)]) for q, n in FACTORS},
+                    ratio=_slopes(ratio := series[("delta", "mid.down")] / series[("forward", "mid")]),
+                    local={"ratio": _local(ratio), "grad mid.res": _local(series[("grad", "mid.res")])})
+
+    ray_rules = parameterize(own, SGD)
     return dict(
-        lr={n: f"{rules[n].lr} -> t^({rules[n].lr.at(RATES)})" for n in ("mid.up", "mid.down")},
+        lr={n: f"two-axis {rules[n].lr} -> t^({rules[n].lr.at(RATES)}); ray {ray_rules[n].lr}"
+            for n in ("mid.up", "mid.down")},
         multiplier={"two-axis": {k: str(v) for k, v in factors.items()},
                     "ray graph's own": {k: str(v) for k, v in own.factors.items()}},
-        nulls={f"{q} {n}": dict(exact=e, measured=_slopes(series[(q, n)])) for (q, n), e in NULLS.items()},
-        factors={f"{q} {n}": _slopes(series[(q, n)]) for q, n in FACTORS},
-        ratio=_slopes(ratio))
+        two_axis=measured(edit_rules=on_ray, derivation=replace(own, factors=factors)),
+        ray=measured(derivation=own))
 
 
 def main() -> None:
