@@ -745,6 +745,24 @@ def test_lake_build_everything(full_build):
     assert not warnings, "declarations that use sorry:\n" + "\n".join(warnings[:20])
 
 
+@requires_lean
+@pytest.mark.parametrize("module", list(fm.OPEN_STATEMENTS))
+def test_an_open_statement_builds_with_its_one_sorry(module):
+    """A registered open statement (`formalization_map.OPEN_STATEMENTS`) compiles, and its only `sorry` is its
+    theorem's proof; outside the default build, so `test_lake_build_everything` keeps the rest sorry-free."""
+    theorem = fm.OPEN_STATEMENTS[module][0]
+    build = lake("build", module)
+    assert build.returncode == 0, failure(build)
+    path = module.replace(".", "/") + ".lean"
+    warnings = [line for line in (build.stdout + build.stderr).splitlines()
+                if _SORRY_WARNING.search(line) and path in line]
+    assert len(warnings) == 1, warnings
+    line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))
+    source = (FORMAL / path).read_text(encoding="utf-8").splitlines()
+    assert source[line - 1].startswith(f"theorem {theorem} "), source[line - 1]
+    assert module not in _reachable_default_modules()
+
+
 def test_axiom_scan_parses_lean_output():
     """The scan's reading of `#print axioms` output, and what it refuses."""
     out = ("info: A.lean:3:0: 'TensorEngine.a' depends on axioms: [propext, Classical.choice, Quot.sound]\n"
@@ -773,6 +791,15 @@ def test_axiom_scan_parses_lean_output():
 def _reachable_lean_modules() -> set[str]:
     """The project modules the lake roots import, transitively (imports of Mathlib and core have no file here)."""
     return reachable_project_modules(FORMAL)
+
+
+def _reachable_default_modules() -> set[str]:
+    """The project modules `lake build` compiles: those the default targets' roots import, transitively."""
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    default = set(config["defaultTargets"])
+    roots = [r for lib in config["lean_lib"] if lib["name"] in default for r in lib.get("roots", [lib["name"]])]
+    roots += [exe["root"] for exe in config["lean_exe"] if exe["name"] in default]
+    return reachable_project_modules(FORMAL, roots)
 
 
 def test_every_lean_file_is_reachable_from_a_lake_root():

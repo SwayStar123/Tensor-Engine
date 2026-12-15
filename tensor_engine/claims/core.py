@@ -319,6 +319,13 @@ class Bounds(Enum):
     LOWER = "lower"
 
 
+@dataclass(frozen=True)
+class LowerCredit:
+    """A lower bound a claim's Lean statements prove on named stated premises (`Claim.lower`); ``lean``: its Lean Prop."""
+    conditions: tuple[str, ...]
+    lean: str
+
+
 TERMS_BOUNDS = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}     # the `bounds` a one-sided `terms_kind` declares
 
 
@@ -500,6 +507,8 @@ class Claim:
     read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `rests` names; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
+    ``lower``: a lower bound of the claim's own, proved on top of its ``bounds`` under the stated premises it names
+    (`LowerCredit`): a lower-bound row that reads the claim is credited when it states them all.
     ``betas``: the hypotheses on the optimizer betas its Lean statements state (`BetaHypothesis`: the source of
     that Lean text, `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
@@ -536,6 +545,7 @@ class Claim:
     discharges: tuple[str, ...] = ()
     entails: tuple[tuple[str, str], ...] = ()
     betas: tuple[BetaHypothesis, ...] = ()
+    lower: LowerCredit | None = None
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -654,7 +664,8 @@ class Claim:
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
-        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
+        parts = (["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
+                 + (["lower"] if self.lower is not None else []))
         return [f"{self.name}_{part}_holds" for part in parts]
 
     def _fill(self, template: str) -> str:
@@ -691,6 +702,10 @@ class Claim:
         for fact, template in self.facts.items():
             out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
+        if self.lower is not None:
+            out += (f"\n/-- A lower bound of `{self.name}_identity`'s change, on the premises "
+                    f"{', '.join(self.lower.conditions)}. -/\n"
+                    f"def {self.name}_lower : Prop :=\n{indent(self._fill(self.lower.lean))}\n")
         return out
 
 

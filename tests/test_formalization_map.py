@@ -415,6 +415,8 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
     for area in fm.RESEARCH_AREA_REASONS:
         assert f"- **{area}** (" in published and fm.RESEARCH_AREA_REASONS[area] in published
+    for module, (theorem, what) in fm.OPEN_STATEMENTS.items():
+        assert f"- `{module}.{theorem}` — {what}" in published
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
     assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)

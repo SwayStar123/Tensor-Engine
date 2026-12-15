@@ -14,12 +14,15 @@ open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} (U : Usage C M 0)
 
-/-- Reads must cover the actual dependencies of the masked gates. -/
-structure Admissible (K : ℕ) : Prop where
-  simple : simplePrefix U K
+/-- Regular gates whose reads cover their actual dependencies: any reuse, simple or not. -/
+structure Reusable (K : ℕ) : Prop where
   regular : MomentFreeRegular U.skeleton K
   reads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
     U.skeleton.gate k u 0 = U.skeleton.gate k v 0
+
+/-- Reusable, with every matrix orientation used at most once on the executed prefix. -/
+structure Admissible (K : ℕ) : Prop extends Reusable U K where
+  simple : simplePrefix U K
 
 def moving (n : PosProfile C) : Scales := ⟨1, fun k => U.edgeRatio k n⟩
 
@@ -33,18 +36,22 @@ def meanAt (n : PosProfile C) (k : ℕ) :=
 
 def touched (k j : ℕ) : ℝ := if j ∈ U.reads k then 1 else 0
 
-variable {U} (h : Admissible U K)
+variable {U}
+
+section Gates
+
+variable (h : Reusable U K)
 include h
 
-lemma Admissible.borel : U.skeleton.jointBorel K := moment_free_borel h.regular.1
+lemma Reusable.borel : U.skeleton.jointBorel K := moment_free_borel h.regular.1
 
-lemma Admissible.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
+lemma Reusable.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
   intro j hj
   rw [moment_free_freeze]
   exact h.regular.2 j hj
 
 omit [Fintype C] [Nonempty C] in
-lemma Admissible.gate_osc (hk : k < K) :
+lemma Reusable.gate_osc (hk : k < K) :
     ∃ A d, 1 ≤ d ∧ Osc A d (touched U k) (gate U k) := by
   obtain ⟨B,hB,p,hb⟩ := (h.regular.2 k hk).exists_nonneg
   have he (u : Row k) {R : ℝ} (hu : ‖u‖ ≤ R) : |gate U k u| ≤ B * (1 + R)^(p+1) := by
@@ -66,12 +73,49 @@ lemma Admissible.gate_osc (hk : k < K) :
       contradiction)
       simp only [gate, eq, sub_self, abs_zero, touched, ite_eq_right hj, mul_zero, zero_mul, le_refl]
 
+end Gates
+
 variable (n : PosProfile C) (hk : k < K)
 include hk
 
 local notation "P" => U.skeleton
 local notation "a" => moving U n
 local notation "J" => VarDim.Program.keep P a k (oppClass U.skeleton.mat U.skeleton.tr k)
+
+section Reuse
+
+variable (h : Reusable U K)
+include h
+
+/-- The positive-pivot opposite uses of an earlier step are retained. -/
+private lemma Reusable.mem_block (ht : U.Opp t k) (hp : 0 < pivot U n t) : t ∈ J :=
+  (mem_keep_iff_positive h.borel (h.growth n) hk).mpr ⟨ht.1,ht.2,hp⟩
+
+private lemma Reusable.stein_zero (hz : pivot U n t ≤ 0) : stein U n k t = 0 := by
+  unfold stein VarDim.Program.stein dStar
+  apply solveMat_of_not_mem
+  exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel (h.growth n) hk).mp hi).2.2
+
+/-- The Gram solve defining the Stein vector on the retained opposite block. -/
+private lemma Reusable.stein_normal (ht : t ∈ J) :
+    ∑ j ∈ J, popGram (a).σ ((P).freeze a) (lawAt U n k) t j * stein U n k j =
+      (a).γ k * ∫ u, eg u t * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k :=
+  sum_mul_solveMat (isUnit_det_gramMat_retained (population_inp_memLp h.borel (h.growth n) hk) subset_rfl)
+    (fun j => (a).γ k * ∫ u, eg u j * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k) ht
+
+omit h hk [Fintype C] [Nonempty C] in
+/-- The conditional mean: regression on the retained same-class hats plus the Stein sum over the opposite block. -/
+private lemma meanAt_eq (u : Row k) :
+    meanAt U n k u = ∑ j ∈ (P).keep a k (cls (P).mat (P).tr k),
+        cStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) j * eg u j +
+      ∑ j ∈ J, stein U n k j * inp (a).σ ((P).freeze a) k j u := rfl
+
+end Reuse
+
+section Simple
+
+variable (h : Admissible U K)
+include h
 
 omit [Fintype C] [Nonempty C] in
 lemma Admissible.no_same : (P).keep a k (cls (P).mat (P).tr k) = ∅ := by
@@ -94,10 +138,7 @@ lemma Admissible.pivot_eq : pivot U n k = ∫ u, gate U k u ^ 2 ∂lawAt U n k :
 omit [Fintype C] [Nonempty C] in
 lemma Admissible.mean_eq (u : Row k) :
     meanAt U n k u = ∑ j ∈ J, stein U n k j * inp (a).σ ((P).freeze a) k j u := by
-  unfold meanAt meanStar
-  have hz : retained (P).mat (P).tr 1 ((P).freeze a) (lawAt U n k) (cls (P).mat (P).tr k) = ∅ := h.no_same n hk
-  rw [hz, sum_empty, zero_add]
-  rfl
+  rw [meanAt_eq n u, h.no_same n hk, sum_empty, zero_add]
 
 omit [Fintype C] [Nonempty C] in
 lemma Admissible.first_mean (h₀ : U.partners k = ∅) : meanAt U n k = 0 := by
@@ -131,22 +172,13 @@ lemma Admissible.regression :
     (0 < pivot U n t → pivot U n t * stein U n k t =
       U.edgeRatio k n * ∫ u, eg u t * gate U k u ∂lawAt U n k) := by
   rw [show pivot U n t = (P).pivot a t from rfl]
-  constructor
-  · intro hz
-    unfold stein VarDim.Program.stein dStar
-    apply solveMat_of_not_mem
-    exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel (h.growth n) hk).mp hi).2.2
-  intro hp
-  have hj : t ∈ J := (mem_keep_iff_positive h.borel (h.growth n) hk).mpr ⟨ht.1,ht.2,hp⟩
+  refine ⟨h.toReusable.stein_zero n hk, fun hp => ?_⟩
+  have hj := h.toReusable.mem_block n hk ht hp
   have hJ : J = {t} := by
     refine eq_singleton_iff_unique_mem.mpr ⟨hj,fun j hj' => ?_⟩
     obtain ⟨hl,he,_⟩ := mem_retained_iff.mp hj'
     exact h.simple (hl.trans hk) (ht.1.trans hk) (he.trans ht.2.symm)
-  have hdet := isUnit_det_gramMat_retained (population_inp_memLp h.borel (h.growth n) hk)
-    (show J ⊆ retained (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) (oppClass (P).mat (P).tr k) from subset_rfl)
-  have H := sum_mul_solveMat hdet (fun j => (a).γ k *
-    ∫ u, eg u j * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k) hj
-  change (∑ j ∈ J, popGram (a).σ ((P).freeze a) (lawAt U n k) t j * stein U n k j) = _ at H
+  have H := h.toReusable.stein_normal n hk hj
   rw [hJ, sum_singleton, ← scaled_population_gram_stage h.borel ht.1.le hk.le (ht.1.trans hk) le_rfl le_rfl] at H
   have he : popGram (a).σ ((P).freeze a) (lawAt U n t) t t = (P).pivot a t := by
     rw [popGram, VarDim.Program.pivot, qStar]
@@ -155,5 +187,7 @@ lemma Admissible.regression :
     simp only [resStar, he, sum_empty, sub_zero, sq]
   simp_rw [he, h.residual n hk] at H
   exact H
+
+end Simple
 
 end TensorEngine.DyckTracking
