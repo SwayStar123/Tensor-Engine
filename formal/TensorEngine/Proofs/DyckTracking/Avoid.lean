@@ -34,10 +34,6 @@ lemma measurableSet_avoidBad (h : Admissible U K) (hk : k ≤ K) (i : Region U K
     exact ((hm.comp ((measurable_pi_apply j).comp (rows_meas h hk i))) (MeasurableSet.singleton 0).compl)
   · simp [hj]
 
-lemma Admissible.pivot_nonneg (h : Admissible U K) (hk : k < K) (n : PosProfile C) : 0 ≤ pivot U n k := by
-  rw [h.simple.pivot_eq₀ n hk]
-  exact integral_nonneg fun _ => sq_nonneg _
-
 lemma avoidBad_zero (i : Region U K R) (a : C) {F : Row 0 → ℝ} (hz : F =ᵐ[laws U K R 0 i] 0)
     (hm : Measurable F) : AvoidBad i a F = ∅ := by
   have h : F Fin.elim0 = 0 := (ae_dirac_iff (measurableSet_eq_fun hm measurable_const)).mp hz
@@ -74,7 +70,7 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
   | succ k ih =>
     intro hk a F hm hr hz
     have hkK : k < K := hk
-    have hn := null_fiber h hkK i hz
+    have hn := null_fiber h hkK ((region_population (R := R) h hkK).steps k (Nat.lt_succ_self k)) i hz
     rw [sum_range_succ]
     generalize hP : ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} = P at ih ⊢
     obtain ⟨h1, h2, h3⟩ := arith k P (seedLaw i k {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R k)})
@@ -84,9 +80,10 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
       · have hdz : drop F =ᵐ[laws U K R k i] 0 := by
           filter_upwards [hn] with u hu
           obtain ⟨z, he⟩ := hu.exists
-          rw [dead_extend h hkK i hz0.symm] at he
+          rw [dead_extend ((region_population (R := R) h hkK).steps k (Nat.lt_succ_self k)) i hz0.symm] at he
           exact he
-        have hgz := gate_ae_zero h hkK i hz0.symm
+        have hgz : gate₀ U k =ᵐ[laws U K R k i] 0 := by
+          simpa only [thetaStar_zero] using gate_ae_zero h hkK i hz0.symm
         have hsub : AvoidBad i (U.skeleton.outputClass k) F ⊆
             initCol ⁻¹'
               (AvoidBad i (U.skeleton.outputClass k) (drop F) ∪ AvoidBad i (U.skeleton.inputClass k) (gate₀ U k)) := by
@@ -98,10 +95,10 @@ theorem avoid_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Lin
               gate₀ U k (rows (⟨i, e⟩ : Sample U K R (k+1)).prev l) = 0 :=
             fun l hl => by_contra fun hx => hc2 ⟨l, hl, hx⟩
           refine hne' ?_
-          rw [dead_row (htt k hkK) h hkK ⟨i, e⟩ hg j hj]
+          rw [dead_row (htt k hkK) h hkK ⟨i, e⟩ (fun l hl => by simpa only [thetaHat_zero] using hg l hl) j hj]
           exact by_contra fun hx => hc1 ⟨j, hj, hx⟩
         have hA := ih hkK.le _ (drop F) (drop_meas hm) hr.drop hdz
-        have hB := ih hkK.le _ (gate₀ U k) ((h.gate_meas hkK 0)) (gate_reads U k) hgz
+        have hB := ih hkK.le _ (gate₀ U k) ((h.gate_meas hkK 0)) (gate_reads U k 0) hgz
         calc seedLaw i (k+1) (AvoidBad i (U.skeleton.outputClass k) F)
             ≤ seedLaw i (k+1) (initCol ⁻¹' _) := measure_mono hsub
           _ ≤ seedLaw i k _ := seedLaw_initCol_le i _
@@ -166,9 +163,10 @@ theorem dead_zero {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link
     seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)} ≤
       2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
   refine le_trans (measure_mono fun e he => ?_)
-    (avoid_prob h htt i k hk.le (U.skeleton.inputClass k) (gate₀ U k) ((h.gate_meas hk 0)) (gate_reads U k)
-      (gate_ae_zero h hk i hz))
+    (avoid_prob h htt i k hk.le (U.skeleton.inputClass k) (gate₀ U k) ((h.gate_meas hk 0)) (gate_reads U k 0)
+      (by simpa only [thetaStar_zero] using gate_ae_zero h hk i hz))
   by_contra hc
-  exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩)
+  exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) fun j hj => by
+    simpa only [thetaHat_zero] using by_contra fun hx => hc ⟨j, hj, hx⟩)
 
 end TensorEngine.DyckTracking

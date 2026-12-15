@@ -51,6 +51,51 @@ lemma POsc.relax {A' : ℝ} (h : POsc A q w F) (hA : A ≤ A') : POsc A' q w F w
   osc j hj u v huv a x hx := (h.osc j hj u v huv a x hx).trans
     (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hA (h.weights a j)) (by positivity))
 
+/-- The product of two parametrised oscillations, by the Leibniz product of their jets, has the summed weights. -/
+lemma POsc.mul {A₂ : ℝ} {q₂ : ℕ} {w₂ : Mask p → ℕ → ℝ} {G : Row k → Jet p} (hF : POsc A q w F)
+    (hG : POsc A₂ q₂ w₂ G) :
+    POsc (2 ^ p * (A * A₂)) (q + q₂) (fun a j => w a j + w₂ a j) fun u => mulJ (F u) (G u) where
+  nonneg := by have := hF.nonneg; have := hG.nonneg; positivity
+  weights a j := add_nonneg (hF.weights a j) (hG.weights a j)
+  mono j a b hab := add_le_add (hF.mono j hab) (hG.mono j hab)
+  meas := hF.meas.mulJ hG.meas
+  reg u := (hF.reg u).mulJ (hG.reg u)
+  growth u a x hx := by
+    have hA := hF.nonneg
+    have hA₂ := hG.nonneg
+    have := mulJ_bound (φ := fun _ => A * (1 + ‖u‖) ^ q) (ψ := fun _ => A₂ * (1 + ‖u‖) ^ q₂) monotone_const
+      monotone_const (fun _ => by positivity) (fun _ => by positivity) (f := F u) (g := G u)
+      (fun a x hx => hF.growth u a x hx) (fun a x hx => hG.growth u a x hx) a x hx
+    refine this.trans_eq ?_
+    ring
+  osc j hj u v huv a x hx := by
+    have hA := hF.nonneg
+    have hA₂ := hG.nonneg
+    have hn : 0 ≤ ‖(u, v)‖ := norm_nonneg _
+    have hu : ∀ a x, inside x → |G u a x| ≤ A₂ * (1 + ‖(u, v)‖) ^ q₂ := fun a x hx =>
+      (hG.growth u a x hx).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+        (by linarith [norm_fst_le (u, v)]) q₂) hA₂)
+    have hv : ∀ a x, inside x → |F v a x| ≤ A * (1 + ‖(u, v)‖) ^ q := fun a x hx =>
+      (hF.growth v a x hx).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+        (by linarith [norm_snd_le (u, v)]) q) hA)
+    have b1 := mulJ_bound (φ := fun a => A * w a j * (1 + ‖(u, v)‖) ^ q) (ψ := fun _ => A₂ * (1 + ‖(u, v)‖) ^ q₂)
+      (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (hF.mono j hab) hA) (by positivity))
+      monotone_const (fun a => by have := hF.weights a j; positivity) (fun _ => by positivity)
+      (f := F u - F v) (g := G u) (fun a x hx => hF.osc j hj u v huv a x hx) hu a x hx
+    have b2 := mulJ_bound (φ := fun _ => A * (1 + ‖(u, v)‖) ^ q) (ψ := fun a => A₂ * w₂ a j * (1 + ‖(u, v)‖) ^ q₂)
+      monotone_const
+      (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (hG.mono j hab) hA₂) (by positivity))
+      (fun _ => by positivity) (fun a => by have := hG.weights a j; positivity)
+      (f := F v) (g := G u - G v) hv (fun a x hx => hG.osc j hj u v huv a x hx) a x hx
+    have e : mulJ (F u) (G u) a x - mulJ (F v) (G v) a x =
+        mulJ (F u - F v) (G u) a x + mulJ (F v) (G u - G v) a x := by
+      rw [mulJ_sub_left, mulJ_sub_right]
+      simp only [Pi.sub_apply]
+      ring
+    rw [e]
+    refine (abs_add_le _ _).trans ((add_le_add b1 b2).trans_eq ?_)
+    ring
+
 /-- One mask and one parameter of a parametrised family is an `Osc`. -/
 lemma POsc.at (h : POsc A q w F) (a : Mask p) {x : Param p} (hx : inside x) :
     Osc A q (w a) fun u => F u a x where
