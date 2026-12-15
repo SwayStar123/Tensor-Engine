@@ -41,7 +41,7 @@ def check_ray_restriction(graph: Graph, optimizer, rays: list[dict[str, Fraction
         scales = {name: ray.scales[name] if name in unchecked else s for name, s in restricted.scales.items()}
         factors = {name: ray.evaluated_factors[name] if name in unchecked else m
                    for name, m in restricted.evaluated_factors.items()}
-        with rule_memo.scope(), provenance.scoped(provenance.zero_set(ray)):
+        with rule_memo.scope(), provenance.scoped():
             runs = [(solve._evaluated(ray.graph, s, ray.assumptions, f), s, f)
                     for s, f in ((ray.scales, ray.evaluated_factors), (scales, factors))]
             ray.degenerate()
