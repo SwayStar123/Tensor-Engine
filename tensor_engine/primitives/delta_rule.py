@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Decided,
+                           Decision, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -83,7 +83,7 @@ EFFECTIVE_MEMORY = Stated(
     "Reading these energies as positions of memory is a modelling convention. Not covered: biased keys, a per-channel "
     "decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), read at the init horizon. An "
     "erasing scan's decay horizon also needs theta in [0, 2] (claims.DELTA_RULE_DECAY_WEIGHTS (2)).",
-    consequence=("delta_rule_state_bound",))
+    consequence=("delta_rule_state_bound", "delta_rule_unroll", "delta_rule_decay_weights", "delta_rule_state_cap"))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",
@@ -150,6 +150,14 @@ INTEGRABLE_READ = Stated(
     "the others'), and a rule that is linear in the "
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
     "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
+
+
+CONTRACTION_PREMISE = Stated(
+    "erasure within its contraction",
+    "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
+    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
+    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`_erasure_contracts`)",
+    consequence=("delta_rule_contraction",))
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -437,14 +445,15 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
 def _erasure_contracts(op) -> bool:
     """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
     (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
-    execution, `_rounds_to_unit`) and a write strength within [0, 1] (`Primitive.value_bounds`; none: 1)."""
+    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
+    none: 1)."""
     slots = op.attrs["slots"]
     if _unit_key(op.inputs[slots.index("k")]) is None:
         return False
     if "beta" not in slots:
         return True
     bounds = upstream_fact(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
-    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
+    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 2
 
 
 def _short_memory(op) -> bool:
@@ -577,9 +586,17 @@ class DeltaRule(Primitive):
                    and bool(laws["decay"].fan_ins))
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+                + ((CONTRACTION_PREMISE,) if op.attrs["erase"] and not _erasure_contracts(op) else ())
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
                 + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
                 + ((CHANNEL_COUPLING,) if coupled else ()))
+
+    def decided(self, op, assumptions=None):
+        if not (op.attrs["erase"] and _erasure_contracts(op)):
+            return ()
+        beta = "no write strength" if "beta" not in op.attrs["slots"] else "a write strength in [0, 2]"
+        return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
+                        f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings

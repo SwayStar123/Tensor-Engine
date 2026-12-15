@@ -20,7 +20,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
 from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
-from tensor_engine.claims.positivity import READINGS, premises
+from tensor_engine.claims.positivity import ATTAINS, READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.kernel_regularity import two_sided_hidden
@@ -253,7 +253,8 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
                 read = upstream_params([op.inputs[0] for op in graph.ops if of(op).scalar_function(op)])
                 key = ("carried relu", "kink", where)
             else:
-                kinds = {key[0] for key, reading in READINGS.items() if premise in {p.name for p in premises(reading)}}
+                kinds = {key[0] for key, readings in READINGS.items() if stated[premise] in readings} | {
+                    key[0] for key in ATTAINS if key[2] in stated[premise].consequence}     # its entries' op kinds
                 read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
                 key = ("carried relu", where)
             assert_carriers(carriers, read, key)
