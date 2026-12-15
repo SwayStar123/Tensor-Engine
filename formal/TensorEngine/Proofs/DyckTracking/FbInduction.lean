@@ -104,7 +104,7 @@ def MomentSlot (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ch : Chains E K 
       SlotTest K R E ix (U.skeleton.momentClass ℓ) (U.skeleton.time ℓ)
         ((ch.pkg _ (Nat.lt_succ_of_le hℓ)).G ((ℓ.castSucc).natAdd 4) ix) F Cb
 
-/-- The fitted slot of the observable `f` at the profile `ix`: a parametrised test of `f` at the scalars of the last step,
+/-- The fitted slot of the observable `f` at the profile `ix`: a parametrised test of `f` at the last step's scalars,
 read through the chain of the last slot, with polynomial coefficient `Mf * ρ ^ cf`. -/
 def ObservableSlot (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ch : Chains E K R) (ix : ι) (f : Row K → Row L → ℝ)
     (Mf : ℝ) (cf : ℕ) : Prop :=

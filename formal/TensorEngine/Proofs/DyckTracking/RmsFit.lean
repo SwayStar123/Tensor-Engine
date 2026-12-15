@@ -53,7 +53,9 @@ def rmsFit {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ) : FitData 
 lemma rms_fitted {ι : Type} (N : ι → PosProfile Bool) {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i) :
     (rmsFit N ρ).Fitted 2 := by
   have hΓ := rms_gammas.choose_spec
-  refine ⟨rms_admissible, ⟨fun a b h => absurd h (by rw [Subsingleton.elim a b]; exact lt_irrefl _),
+  refine ⟨rms_admissible, ⟨fun a b h => absurd h (by
+      rw [Subsingleton.elim a b]
+      exact lt_irrefl _),
     fun l j hj => by interval_cases j <;> simp [rmsFit], fun i => ⟨one_pos, le_rfl⟩,
     fun i => by
       show 1 ≤ 1 * ρ i
@@ -63,8 +65,9 @@ lemma rms_fitted {ι : Type} (N : ι → PosProfile Bool) {ρ : ι → ℝ} (h1 
   · interval_cases j <;> interval_cases j' <;> simp_all [rmsFit]
   · interval_cases j <;> interval_cases j' <;> simp [rmsFit]
 
-/-- The forward induction has a witness at the RMS usage with the observable `θ ↦ rmsScale (θ 0)`: the hypotheses of
-`exists_fb_chains` hold. -/
+/-- The hypotheses of `exists_fb_chains` hold at the RMS usage with the observable `θ ↦ rmsScale (θ 0)`. The only
+moment, ψ at ℓ = 0, does not depend on θ and the observable is constant in `u`, so the witness exercises the θ-pull
+through the gate and the observable, not through a θ-dependent moment. -/
 theorem rms_fb_chains {ι : Type} {R : WithTop ℝ} (N : ι → PosProfile Bool) {ρ : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i)
     (hρ : ∀ i, size rmsUsage 2 (N i) ≤ ρ i) :
     ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (ch : Chains ((rmsFit N ρ).withB B c) 2 R) (Cm : Fin 1 → ℝ) (cm : Fin 1 → ℕ) (Mf : ℝ)

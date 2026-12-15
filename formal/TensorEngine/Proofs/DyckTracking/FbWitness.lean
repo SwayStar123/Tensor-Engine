@@ -169,7 +169,9 @@ theorem exists_slots (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, 
     · obtain ⟨S, Bc, cc, h0, hS⟩ := D.moment_slot (R := R) hF h1 hρ H hh.1 hh.2
       refine ⟨S.cast (by simp [slotClass, hh.1]), Bc, cc, h0, fun hℓ _ ψ hψ => ?_⟩
       obtain ⟨F, hv, hT⟩ := hS ψ hψ
-      exact ⟨F, hv, fun m => by rw [Slot.cast_G]; exact hT m⟩
+      refine ⟨F, hv, fun m => ?_⟩
+      rw [Slot.cast_G]
+      exact hT m
     · exact ⟨Slot.zero U p D.ρ _ k, 0, 0, le_rfl, fun hℓ hk => absurd ⟨hℓ, hk⟩ hh⟩
   choose Sm Bm cm h0m hSm using hm
   have hl : ∃ (S : Slot U p D.ρ D.cls k) (Bc : ℝ) (cc : ℕ), 0 ≤ Bc ∧ ∀ hkK : k = K, ∃ F : ι → Row k → Jet p,
@@ -189,7 +191,9 @@ theorem exists_slots (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, 
   · obtain ⟨F, hv, hT⟩ := hSm ℓ hℓ hk ψ hψ
     exact ⟨F, hv, fun m => by simpa [Slots.ofParts] using hT m⟩
   · obtain ⟨F, hv, hT⟩ := hSl hkK
-    exact ⟨F, hv, fun m => by rw [Slots.ofParts_last_G]; simpa using hT m⟩
+    refine ⟨F, hv, fun m => ?_⟩
+    rw [Slots.ofParts_last_G]
+    simpa using hT m
 
 omit [Fintype C] [Nonempty C] in
 /-- The coefficient of a slot test with a controlled constant is controlled by the size. -/
@@ -230,7 +234,7 @@ namespace FitData
 variable (D : FitData U N p)
 
 /-- Chains of every step whose slots are fitted tests of every moment scalar and of the observable `f`, with the
-coefficients of the tests controlled by the size: the witness of the hypotheses of `fb_good_error`. -/
+coefficients of the tests controlled by the size: the witness of the hypotheses of `fb_good_error`, for the same `D.withB B c` that the induction consumes. -/
 theorem exists_fb_chains (hF : D.Fitted K) (h1 : ∀ m, 1 ≤ D.ρ m) (hρ : ∀ m, size U K (N m) ≤ D.ρ m)
     (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j) {f : Row K → Row L → ℝ} (hfJ : PolyJet f)
     (hfR : ∀ θ, Reads U D.cls fun u => f u θ) :
