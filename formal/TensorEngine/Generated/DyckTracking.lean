@@ -149,10 +149,11 @@ def dyck_region_unbounded_witness_identity : Prop :=
     Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop
 
 /-- One matrix used forward then transposed, with a single moment scalar (the mean square of the first row coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar (inactivity radius one), and the scalar is available by step K = 2, so the structural hypotheses of dyck_population and dyck_rate_uniform are not vacuous at L = 1.
-    Used by: No rule reads it: shows the scalar-feedback hypotheses of dyck_population are satisfiable at L = 1. -/
+    Used by: No rule reads it: shows the scalar-feedback hypotheses of dyck_population and dyck_rate_uniform are satisfiable at L = 1. -/
 def dyck_feedback_witness_identity : Prop :=
   Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
-    (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
+    (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
+    (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
 
 end TensorEngine

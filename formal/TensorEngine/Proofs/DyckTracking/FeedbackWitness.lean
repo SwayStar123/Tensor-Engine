@@ -262,7 +262,7 @@ theorem rms_usage_witness : Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 
     (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
     (∃ (u θ θ' : Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k := by
-  refine ⟨rms_admissible, rms_inactive, fun _ => show 1 ≤ 2 from by norm_num, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
+  refine ⟨rms_admissible, rms_inactive, fun _ => Nat.le_succ 1, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
     fun N ρ k hk => rms_branched N ρ hk⟩
   rw [gate_one, gate_one]
   have h3 : rmsScale 3 = 1 / 2 := by

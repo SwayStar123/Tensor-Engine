@@ -156,8 +156,8 @@ theorem chk_prob_rate {V : ℕ → ℝ} {d : ℕ → ℕ}
     unfold floorCap
     positivity
   have e : failConst L p K s₁ α δ rm / ν ^ s₁ = recConst K * ((((K + 1) * (2 * (4 + (L + 1))) : ℕ) : ℝ) *
-      (momCap α δ K ((64 * s₁ + 4) *
-      (δ * (rm + 1))) / ν ^ s₁) + ((K + 1 : ℕ) : ℝ) * (((4 + (L + 1) : ℕ) : ℝ) * (floorCap p K s₁ α rm / ν ^ s₁))) := by
+      (momCap α δ K ((64 * s₁ + 4) * (δ * (rm + 1))) / ν ^ s₁) +
+        ((K + 1 : ℕ) : ℝ) * (((4 + (L + 1) : ℕ) : ℝ) * (floorCap p K s₁ α rm / ν ^ s₁))) := by
     unfold failConst
     push_cast
     ring
@@ -167,8 +167,8 @@ theorem chk_prob_rate {V : ℕ → ℝ} {d : ℕ → ℕ}
     ENNReal.ofReal_natCast]
 
 /-- The constants of the steps, features and chains, the step degrees and the chain degrees are uniformly bounded. -/
-lemma exists_uniform_consts (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ι → ℕ → ℝ} (hVc : ∀ j,
-    Ctl E.ρ fun ix => V ix j) (hV : ∀ ix j, 0 ≤ V ix j)
+lemma exists_uniform_consts (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ι → ℕ → ℝ}
+    (hVc : ∀ j, Ctl E.ρ fun ix => V ix j) (hV : ∀ ix j, 0 ≤ V ix j)
     {d : ℕ → ℕ} (σ : Fin (K + 1) → FitData.PkgBounds L) :
     ∃ (α : ℝ) (c δ rm : ℕ), 0 ≤ α ∧ 1 ≤ δ ∧
       (∀ ix, (∀ j < K, E.coef ix j ≤ α * E.ρ ix ^ c ∧ V ix j ≤ α * E.ρ ix ^ c) ∧

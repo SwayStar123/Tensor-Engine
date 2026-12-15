@@ -300,7 +300,8 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 
 DYCK_FEEDBACK_WITNESS = Claim(
     name="dyck_feedback_witness",
-    used_by="No rule reads it: shows the scalar-feedback hypotheses of dyck_population are satisfiable at L = 1",
+    used_by=("No rule reads it: shows the scalar-feedback hypotheses of dyck_population and dyck_rate_uniform "
+             "are satisfiable at L = 1"),
     statement=(
         "One matrix used forward then transposed, with a single moment scalar (the mean square of the first row "
         "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
@@ -311,7 +312,8 @@ DYCK_FEEDBACK_WITNESS = Claim(
     terms=(),
     lean_identity="""
 Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
-  (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
+  (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
+  (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
   ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
 """,
 )

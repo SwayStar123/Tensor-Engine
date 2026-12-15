@@ -197,7 +197,8 @@ lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : C
   have hs := (S.sums k hkK.le)
   have hstep := (ch.claims k hkK) (⟨i, e⟩ : Sample U K R k) S.site (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr hθ
     (Chk.deadFit _ hc)
-    (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) (a.castAdd (L + 1)) k le_rfl e hc hr (fun ℓ hℓ => hθ ℓ hℓ.le) hl)
+    (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) (a.castAdd (L + 1)) k le_rfl e hc hr
+      (fun ℓ hℓ => hθ ℓ hℓ.le) hl)
     (fun a j => S.nonneg k (a.castAdd (L + 1)) j)
     (fun a ha => hs.1 (a.castAdd (L + 1)) fun h' => ha (Fin.castAdd_injective _ _ h')) hs.2 hd.1 hd.2
   exact ⟨hstep, fun j => (StepRecord.proj_le (y := (⟨i, e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1
@@ -397,7 +398,8 @@ theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     have hP := (hEn k hkK).inter (measurableSet_dead h i hkK (htt k hkK))
     have hstep := seedLaw_step i hG hP (measurableSet_noBad h i hkK (htt k hkK)) (hN k hkK)
       (c := cE k + cD k) (by
-        refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans (add_le_add (hE k hkK) (hD k hkK)))
+        refine le_trans (measure_mono fun e he => ?_)
+          ((measure_union_le _ _).trans (add_le_add (hE k hkK) (hD k hkK)))
         obtain ⟨hg, hp⟩ := he
         by_cases h1 : En k (⟨i, e⟩ : Sample U K R k)
         · exact Or.inr ⟨hg, fun h2 => hp ⟨h1, h2⟩⟩

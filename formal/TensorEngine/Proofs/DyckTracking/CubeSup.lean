@@ -124,8 +124,8 @@ lemma measurable_thetaHat (hk : k ≤ K) : Measurable fun e : StageSeed i k => t
 
 omit ht in
 /-- The average over a class of a test that is jointly measurable in the seed and the row is measurable. -/
-lemma emp_meas_joint (a : C) {F : StageSeed i k → Row k →
-    ℝ} (hF : Measurable fun p : StageSeed i k × Row k => F p.1 p.2) :
+lemma emp_meas_joint (a : C) {F : StageSeed i k → Row k → ℝ}
+    (hF : Measurable fun p : StageSeed i k × Row k => F p.1 p.2) :
     Measurable fun e : StageSeed i k => emp (⟨i, e⟩ : Sample U K R k) a (F e) :=
   measurable_winAvg (width i a) fun j => hF.comp (measurable_id.prodMk ((measurable_rows h hk i j)))
 
