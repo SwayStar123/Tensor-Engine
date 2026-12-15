@@ -149,4 +149,72 @@ lemma HatCtl.step (h : Reusable U K) (H : HatCtl U N ρ k) (hk : k ≤ K) (h1 : 
     sqrt_le_sqrt (pivotFloor_le_pivot hj hp), le_add_of_nonneg_left zero_le_one, le_rfl,
     osc_yangShift hA hg (hj.le.trans hk)⟩
 
+variable (U N ρ) in
+/-- Integrating the hats of the prefix `k` from the last down, from a hat oscillation: every level is a hat
+oscillation with amplitude polynomial in the size, and the row weights unroll through the Yang links to the budget. -/
+def HatChain (k : ℕ) : Prop :=
+  ∀ q : ℕ, ∃ (B : ℝ) (c : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : ℕ → ℝ)
+    (D : Finset (Fin k) → Row k → Row k → ℝ), HOsc A q w D →
+    ∃ (G : ∀ j, Finset (Fin j) → Row j → Row j → ℝ) (v : ℕ → ℕ → ℝ), G k = D ∧
+      (∀ j ≤ k, HOsc (A * B * ρ i ^ c) (r j) (v j) (G j)) ∧
+      (∀ j ≤ k, ∀ t < j, v j t ≤ wbudget (yangT U (N i)) k t w) ∧
+      ∀ j < k, G j = hatIntegral (hatCoef U (N i) j) (√(pivot U (N i) j)) (yangShift U (N i) j) (G (j + 1))
+
+omit [Fintype C] [Nonempty C] in
+theorem hatChain (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ j < k, HatStep U N ρ j) : HatChain U N ρ k := by
+  induction k with
+  | zero =>
+    refine fun q => ⟨1, 0, fun _ => q, zero_le_one, fun i A w D hD => ?_⟩
+    refine ⟨Function.update (fun j (_ : Finset (Fin j)) (_ : Row j) (_ : Row j) => (0 : ℝ)) 0 D, fun _ => w,
+      Function.update_self _ _ _, fun j hj => ?_, fun j hj t ht => (Nat.not_lt_zero _ (ht.trans_le hj)).elim,
+      fun j hj => (Nat.not_lt_zero _ hj).elim⟩
+    obtain rfl : j = 0 := Nat.le_zero.mp hj
+    rw [Function.update_self]
+    simpa using hD
+  | succ k ih =>
+    intro q
+    obtain ⟨d, V, Cc, l, S, hd, hV, hCc, hl, hS, hdat⟩ := hs k (Nat.lt_succ_self k)
+    obtain ⟨C₀, e₀, hC₀, hcc⟩ := ctl_stepCost h1 hV hCc hl hS (fun i => (hdat i).1) k q
+    have hsk : ∀ j < k, HatStep U N ρ j := fun j hj => hs j (hj.trans (Nat.lt_succ_self k))
+    obtain ⟨B₁, c₁, r₁, hB₁, hq₁⟩ := ih hsk (stepDeg k q d)
+    refine ⟨1 + C₀ * B₁, e₀ + c₁, fun j => if j = k + 1 then q else r₁ j, by positivity, fun i A w D hD => ?_⟩
+    obtain ⟨-, hl0, hls, hsS, hc, hŻ⟩ := hdat i
+    obtain ⟨G, v, hGk, hG, hv, hrec⟩ := hq₁ i _ _ _ (hD.step hŻ hd hc hl0 hls hsS)
+    have hA := hD.nonneg
+    have hρ : 0 < ρ i := zero_lt_one.trans_le (h1 i)
+    have hρe : 1 ≤ ρ i ^ (e₀ + c₁) := one_le_pow₀ (h1 i)
+    have hCB : 0 ≤ C₀ * B₁ := mul_nonneg hC₀ hB₁
+    have hbw : ∀ k' < k + 1, ∀ j, 0 ≤ yangT U (N i) k' j := fun k' _ j =>
+      transferWith_nonneg U (fun k r => yangW_nonneg k r) k' j
+    refine ⟨Function.update G (k + 1) D, Function.update v (k + 1) w, Function.update_self _ _ _, fun j hj => ?_,
+      fun j hj t ht => ?_, fun j hj => ?_⟩
+    · rcases hj.lt_or_eq with hj | rfl
+      · rw [Function.update_of_ne hj.ne, Function.update_of_ne hj.ne]
+        beta_reduce
+        rw [ite_eq_right_iff.2 fun e => absurd e hj.ne]
+        refine (hG j (Nat.le_of_lt_succ hj)).relax ?_
+        have hci : stepCost k q (V i) (Cc i) (l i) (S i) ≤ C₀ * ρ i ^ e₀ := (le_abs_self _).trans (hcc i)
+        calc A * stepCost k q (V i) (Cc i) (l i) (S i) * B₁ * ρ i ^ c₁ ≤ A * (C₀ * ρ i ^ e₀) * B₁ * ρ i ^ c₁ := by
+              gcongr
+          _ = A * (C₀ * B₁) * ρ i ^ (e₀ + c₁) := by ring
+          _ ≤ A * (1 + C₀ * B₁) * ρ i ^ (e₀ + c₁) := by gcongr; linarith
+      · rw [Function.update_self, Function.update_self]
+        beta_reduce
+        rw [ite_eq_left_iff.2 fun e => absurd rfl e]
+        refine hD.relax ?_
+        calc A = A * 1 * 1 := by ring
+          _ ≤ A * (1 + C₀ * B₁) * ρ i ^ (e₀ + c₁) := by gcongr; linarith
+    · rcases hj.lt_or_eq with hj | rfl
+      · rw [Function.update_of_ne hj.ne]
+        refine (hv j (Nat.le_of_lt_succ hj) t ht).trans ?_
+        have e : (fun j => w j + w k * yangT U (N i) k j) = fun j => w j + yangT U (N i) k j * w k :=
+          funext fun j => by rw [mul_comm]
+        rw [e, wbudget_step (ht.trans_le (Nat.le_of_lt_succ hj))]
+      · rw [Function.update_self]
+        exact le_wbudget hbw ht hD.weights
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+      · rw [Function.update_of_ne (by omega : j ≠ k + 1), Function.update_of_ne (by omega : j + 1 ≠ k + 1)]
+        exact hrec j hj
+      · rw [Function.update_of_ne (by omega : j ≠ j + 1), Function.update_self, hGk]
+
 end TensorEngine.DyckTracking
