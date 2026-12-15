@@ -68,12 +68,12 @@ def _lineage(unlinked: bool):
 
 
 def _transposed(matrix: bool):
-    """The default `Primitive.param_transposed` on a linear op (a matrix of undeclared orientation) or an act op."""
+    """The default `Primitive.param_transposed` on a grouped matrix (an undeclared orientation) or an act op."""
     g = Graph()
-    y = g.linear(g.input("x", g.dim("in", base_size=2), encoding=DENSE), g.dim("h", width=1), "W")
-    g.act(y, "tanh", "z")
-    op = g.ops[0 if matrix else 1]
-    return Primitive.param_transposed(of(op), op)
+    x = g.input("x", g.dim("in", base_size=2), encoding=DENSE)
+    y = (g.grouped(x, g.dim("group", base_size=2), g.dim("h", width=1), "W") if matrix
+         else g.act(g.linear(x, g.dim("h", width=1), "W"), "tanh", "z"))
+    return Primitive.param_transposed(of(y.producer), y.producer)
 
 
 def _gauge_direction(coupling: Fraction):

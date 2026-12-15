@@ -1,5 +1,5 @@
 """Quantities of an op read off its rule set (shared by the claim tests)."""
-from tensor_engine.primitives.norm import L2_SHIFT
+from tensor_engine.defn.normalise import L2_SHIFT
 from tensor_engine.rulelang.semantics import quantity
 
 

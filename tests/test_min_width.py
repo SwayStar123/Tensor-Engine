@@ -19,7 +19,7 @@ from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameter
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_SATURATING_CHANGE
-from tensor_engine.primitives.act import _lipschitz_claim
+from tensor_engine.primitives.act import lipschitz_claim
 from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
                                         RESIDUAL_INIT_WINDOW, FirstLayerConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
@@ -71,7 +71,7 @@ def lean_constants(model, name, act, q):
     claim's constants, with no margin on q."""
     sigma = chain_sigma(model, name)
     last = len(sigma) - 1
-    lipschitz = _lipschitz_claim(act).value(f"lipschitz_{act}")
+    lipschitz = lipschitz_claim(act).value(f"lipschitz_{act}")
     phi0 = abs(float(_NUMPY[act](np.array(0.0))))
 
     def bound(n):
@@ -232,7 +232,7 @@ def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
     """E phi(rZ)^p of the registry's activations at every r of a wide root range lies in `_moment`'s enclosure of it,
     which is only as wide as the Lipschitz radius needs for a narrow range (relative 1e-8 at the margin's own width)."""
     at_zero = abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0))))
-    phi = min_width.Nonlin(act, _lipschitz_claim(act).value(f"lipschitz_{act}"), at_zero)
+    phi = min_width.Nonlin(act, lipschitz_claim(act).value(f"lipschitz_{act}"), at_zero)
     margin = Fraction(1, 10 ** 9)
     for q in ((Fraction(1, 4), Fraction(9, 4)), (1 - margin, 1 + margin)):
         for p in (2, 4):
@@ -377,7 +377,7 @@ def kernel_reference(act, rms):
 
 
 @pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT
-                                       if f"lipschitz_{fn}" in dict(_lipschitz_claim(fn).constants)))
+                                       if f"lipschitz_{fn}" in dict(lipschitz_claim(fn).constants)))
 def test_kernel_prediction_is_accurate(act):
     """The engine's predicted q_l (the value `min_width` reports; its enclosures are the core's certified ones) is
     accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
@@ -550,7 +550,7 @@ def residual_oracle(model, depth, act, factor, delta):
     sigma = model.weight_std(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
     scale = next(op for op in model.graph.ops if op.kind == "scale")
     c = model.ctx.factor(scale)
-    lip = float(_lipschitz_claim(act).value(f"lipschitz_{act}"))
+    lip = float(lipschitz_claim(act).value(f"lipschitz_{act}"))
     if act == "relu":
         moments = lambda q: (q / 2, 1.5 * q ** 2)
     else:

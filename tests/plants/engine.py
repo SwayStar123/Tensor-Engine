@@ -40,7 +40,7 @@ from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, che
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
-from tensor_engine.primitives.norm import _not_feature_statistics
+from tensor_engine.primitives.norm import not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import _routed_members, broadcast_parameter_means
@@ -269,7 +269,7 @@ def _ambiguous_norm_coherence(dims: tuple[str, ...]):
     g = Graph()
     d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
     x = g.input("x", (d, d, a, n), encoding="dense")
-    x.layout = ("batch", g.seq, d, a, d, n)
+    x.layout = ("batch", g.counts.seq, d, a, d, n)
     over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
     y = g.norm(x, "norm", gain=False, over=over, eps=0.)
     z = g.feature_softmax(y, n, "softmax")
@@ -804,7 +804,7 @@ def _norm_over(**options):
     x.layout = None
     y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", **options))
     g.loss(y)
-    return _not_feature_statistics(y.producer)
+    return not_feature_statistics(y.producer)
 
 
 def _executed_axes():
@@ -814,7 +814,7 @@ def _executed_axes():
     x.layout = None
     y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", executed=((2,), 3)))
     g.loss(y)
-    return _not_feature_statistics(y.producer)
+    return not_feature_statistics(y.producer)
 
 
 def _support(edit=lambda op: None):
@@ -850,7 +850,7 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives:check_forward_homogeneity": Plant(
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE, Mono.of(width=1)]),
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE]), raises=RuntimeError),
-    "tensor_engine.primitives.norm:_not_feature_statistics": (
+    "tensor_engine.primitives.norm:not_feature_statistics": (
         Plant(lambda: _norm_over(groups=2), lambda: _norm_over()),
         Plant(_executed_axes, lambda: _norm_over())),
     "tensor_engine.primitives.position_reduce:_checked_table": tuple(
