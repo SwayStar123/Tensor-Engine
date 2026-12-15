@@ -2,9 +2,10 @@
    unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous relu /
    linear chain of initial columns. Backward: the transposed G-var of a matrix whose backward instruction reads the
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
-   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. The
-   checker replaces what the pass replaces there (`restsOn`) by the
-   stated Gaussian init draws. Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
+   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
+   checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
+   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`). Soundness and
+   the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
 import TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Netsor
@@ -99,27 +100,30 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-/-- Why no backward row is read through the master theorem: the lift (`bwdLimitOps_lift_bounded`) needs the logits' gain
-    over the LP's feasible set certified bounded, and the call's row tied to the chain's gain. -/
+/-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
+def outside : Except Refusal Prog → Option String
+  | .error e => some e
+  | .ok p => if p.unshared && p.kinkFree then none else some "outside the unshared kink-free class"
+
+/-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
+    core shows its premises) and, when empty, its reason. -/
+def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
+  match r, outside r with
+  | .ok p, none =>
+    let mask := (List.range c.ops.length).map fun i => (p.limitOps c .forward).getD i false && !c.indep.getD i false
+    ⟨mask, if mask.any id then "" else s!"no op's {Pass.forward.reads} is read through the master theorem"⟩
+  | _, why => ⟨[], why.getD ""⟩
+
+/-- `c` with its forward limit mask. -/
+def withLimit (c : Cert) : Cert := { c with limit := limitOf c (compile c) }
+
+/-- Why no backward edge is relabelled: the lift (`bwdLimitOps_lift_bounded`) needs the logits' gain over the LP's
+    feasible set certified bounded (a certified `ub` on the gain form) and the call's row tied to the chain's gain. -/
 def bwdRefusal : String :=
   "the backward row's lift across the LP's feasible set is unproved (feasible-gain bound and row tie not certified)"
 
-/-- One pass's effective mask over the compiled `r` (a forward row at an op shown independent is not read through the
-    master theorem: the core shows its premises; no backward row is, `bwdRefusal`) and, when empty, its reason. -/
-def limitOf (c : Cert) (r : Except Refusal Prog) (pass : Pass) : Limit :=
-  match r with
-  | .error e => ⟨[], e⟩
-  | .ok p =>
-    if p.unshared && p.kinkFree then
-      if pass == .backward then ⟨[], bwdRefusal⟩ else
-      let mask := (List.range c.ops.length).map fun i =>
-        (p.limitOps c pass).getD i false && !(pass == .forward && c.indep.getD i false)
-      ⟨mask, if mask.any id then "" else s!"no op's {pass.reads} is read through the master theorem"⟩
-    else ⟨[], "outside the unshared kink-free class"⟩
-
-/-- `c` with its limit masks (one compile). -/
-def withLimit (c : Cert) : Cert :=
-  let r := compile c
-  { c with limit := limitOf c r }
+/-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
+    hold. Empty until a certified `ub` is tied to the gain form: `bwdRefusal`. -/
+def bwdLift (c : Cert) : Lift := { limit := ⟨[], (outside (compile c)).getD bwdRefusal⟩ }
 
 end TensorEngine.Core.Netsor

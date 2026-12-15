@@ -17,7 +17,6 @@ from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, co
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
-from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
@@ -558,8 +557,8 @@ def test_a_known_value_side_parameter_is_no_draw_to_be_independent_of():
 def test_the_cores_limit_route_names_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     names = {key: re.search(rf'def {key} : String := "([^"]+)"', source).group(1)
-             for key in ("limitPremise", "bwdClaim", "bwdPremise")}
-    assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name, "bwdClaim": LINEAR_BACKWARD_RANDOM.name,
+             for key in ("limitPremise", "bwdPremise")}
+    assert names == {"limitPremise": assumptions.GAUSSIAN_INIT_DRAWS.name,
                      "bwdPremise": assumptions.RANDOM_BACKWARD_INDEPENDENCE.name}
 
 

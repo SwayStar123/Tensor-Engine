@@ -13,18 +13,21 @@ def settle (prior : List Solved) (c : Cert) : Solved :=
   let ds := splitsOf c (replays c)
   let steps := c.lp.steps.zipIdx.map fun (s, n) => (s.target, verdict c ds errs recipe (pinWhy prior c) n)
   let ubs := (List.range c.ubs.length).map (ubVerdict c ds errs recipe (pinWhy prior c))
-  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, justify prior c i)⟩
+  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, justify prior c i), Netsor.bwdLift c⟩
 
 def chain (cs : List Cert) : List Solved :=
   cs.foldl (fun prior c => prior ++ [settle prior c]) []
 
+/-- The report: each certified read's premises relabelled by the backward route (`relabel`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
   let solve := if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
-  s.lines (covered s.cert rs) (readsOf s.cert rs solve) (readsOfUb s.cert rs solve)
+  let gain := (s.lift.ub.map fun j => (readsOfUb s.cert rs solve j).2.1.map (·.premise)).getD []
+  let relabelled := fun ((claims, ps, frag) : Read) =>
+    (claims, relabel s.lift.limit.mask (limitPremise :: gain) ps, frag)
+  s.lines (covered s.cert rs) (relabelled ∘ readsOf s.cert rs solve) (relabelled ∘ readsOfUb s.cert rs solve)
 
-/-- The certificate a block's checks run on: its master-theorem masks (`withLimit`), then the attained updates that read
-    them. -/
+/-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def ready (c : Cert) : Cert :=
   let c := Netsor.withLimit c
   { c with updated := attainedUpdates c }

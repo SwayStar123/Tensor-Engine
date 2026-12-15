@@ -206,9 +206,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       bound is uncertified on every grid graph: its proof weighs the first layer's non-laziness row, whose premise
       ("non-lazy tensor at W_in") `_decide_desiderata` does not state and whose claim `propagation_split` is credited
       only for its upper side. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
-      point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Cleanups: a per-kernel homogeneity flag in
-      place of hard-coded relu; `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`);
-      make the refusal test's docstring match its `any` assertion.
+      point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Its slice A landed: reads' premises carry
+      their update-path edge (`Source`), the backward mask is decided after the solve (`bwdLift`, `Solved.lift`, empty)
+      and a report relabels random backward independence only where all its sources are marked edges (`relabel_iff`).
+      Next: `bwdLift` marks ops once a certified `ub` equals the gain form, with its pins justified and Gaussian init
+      draws stated there. Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
+      docstring match its `any` assertion.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137

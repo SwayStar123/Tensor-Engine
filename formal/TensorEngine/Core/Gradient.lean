@@ -6,29 +6,31 @@
 
 namespace TensorEngine.Core.Gradient
 
+variable {α : Type}
+
 /-- What the decision reads of an op: the tensors its rules read, its output, its parameter, whether its output is a
     loss input, per input whether its gradient edge is attained, and whether it attains its parameter's update from an
-    attained output gradient. -/
-structure Node where
+    attained output gradient, each with the premises (`α`) it reads. -/
+structure Node (α : Type) where
   ins : List String
   out : String
   param : Option String
   loss : Bool
-  pass : List (Option (List String))
-  attains : Option (List String)
+  pass : List (Option (List α))
+  attains : Option (List α)
 
 /-- The path to an input extends the selected path to this output. -/
-def Node.passed (n : Node) (via : List String) : List (String × List String) :=
+def Node.passed (n : Node α) (via : List α) : List (String × List α) :=
   (n.ins.zip n.pass).filterMap fun (t, edge) => edge.map fun ps => (t, via ++ ps)
 
 /-- Keep one complete witness at each read, preferring the first attained path. -/
-def attained (ns : List Node) : List (String × List String) :=
+def attained (ns : List (Node α)) : List (String × List α) :=
   ns.reverse.foldl (fun ts n => match ts.lookup n.out with
     | some via => ts ++ n.passed via
     | none => ts) (ns.filterMap fun n => if n.loss then some (n.out, []) else none)
 
 /-- Witness premises from a loss to one use of `p`, including that use's own reading. -/
-def updateAttained (ns : List Node) (p : String) : Option (List String) :=
+def updateAttained (ns : List (Node α)) (p : String) : Option (List α) :=
   let ts := attained ns
   ns.findSome? fun n => do
     guard (n.param == some p)
