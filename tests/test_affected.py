@@ -29,7 +29,7 @@ def pytest_addoption(parser):
 def pytest_configure(config):
     read_stamp.configure(config)
 """
-IGNORED = "__pycache__/\nscratch/\nartifacts/\n"
+IGNORED = "__pycache__/\nscratch/\nartifacts/\ndata/out.txt\n"
 PASS = "def test():\n    pass\n"
 OTHER = {"tests/test_other.py": PASS}
 READ = "from pathlib import Path\n\ndef test():\n    assert (Path(__file__).parents[1] / {name!r}).read_text()\n"
@@ -55,7 +55,7 @@ def repo(root, files, runs=None, uncovered=None, session=()):
     if runs is not None:
         blobs = {line.split("\t")[1]: line.split()[1] for line in git(root, "ls-files", "-s").splitlines()}
         every = {path: [] for path in blobs if TEST_FILE.fullmatch(path)}
-        record = {"blobs": blobs, "uncovered": uncovered or {}, "session": list(session), "runs": {**every, **runs}}
+        record = {"blobs": blobs, "uncovered": uncovered or {}, "roots": ["tests"], "session": list(session), "runs": {**every, **runs}}
         (root / RECORD).write_text(json.dumps(record))
         git(root, "add", "-A")
         git(root, "commit", "-qm", "record")
@@ -247,6 +247,43 @@ def test_a_run_charges_a_path_that_did_not_exist_to_its_reader_when_it_appears(t
     assert selected("HEAD", None, root) == only("tests/test_probe.py")
 
 
+def test_a_run_charges_the_existence_of_a_path_probed_to_its_prober(tmp_path):
+    probes = ("from pathlib import Path\n\ndef test():\n    root = Path(__file__).parents[1]\n"
+              "    assert not (root / 'data' / 'later.txt').exists()\n    assert (root / 'data').is_dir()\n"
+              "    assert (root / 'data' / 'x.txt').is_file()\n")
+    root = recorded(tmp_path, {"data/x.txt": "x", "tests/test_probes.py": probes, **OTHER}, check=False)
+    change(root, "data/sub/y.txt", "y")
+    assert selected("HEAD", None, root) == [ALWAYS]     # (a directory's content is not its existence)
+    git(root, "clean", "-fdq")
+    change(root, "data/x.txt", "y")
+    assert selected("HEAD", None, root) == only("tests/test_probes.py")
+    git(root, "checkout", "data/x.txt")
+    change(root, "data/later.txt", "l")
+    assert selected("HEAD", None, root) == only("tests/test_probes.py")
+
+
+def test_a_run_charges_a_module_name_looked_for_to_the_test_file_when_a_file_of_that_name_appears(tmp_path):
+    skip = ("import importlib\n\ndef test():\n    try:\n        importlib.import_module('zzmissing')\n"
+            "    except ImportError:\n        pass\n")
+    path = "\nsys.path.insert(0, str(Path(__file__).parent / 'lib'))\n"
+    root = recorded(tmp_path, {"tests/test_skip.py": skip, "lib/helper.py": "X = 1\n", **OTHER}, conftest=path)
+    assert "lib" in record(root)["roots"]
+    change(root, "lib/zzmissing.py", "X = 1\n")
+    assert selected("HEAD", None, root) == only("tests/test_skip.py")
+    (root / "lib/zzmissing.py").unlink()
+    change(root, "lib/other_name.py", "X = 1\n")
+    assert selected("HEAD", None, root) == [ALWAYS]
+
+
+def test_a_run_gives_a_reader_of_a_tracked_file_another_test_file_wrote_that_writer_s_reads(tmp_path):
+    write = ("from pathlib import Path\n\ndef test():\n    root = Path(__file__).parents[1] / 'data'\n"
+             "    (root / 'a.txt').read_text()\n    path = root / 't.txt'\n    path.write_text(path.read_text())\n")
+    root = recorded(tmp_path, {"data/a.txt": "a", "data/t.txt": "t", "tests/test_write.py": write,
+                               "tests/test_read.py": READ.format(name="data/t.txt"), **OTHER})
+    change(root, "data/a.txt", "b")
+    assert selected("HEAD", None, root) == only("tests/test_read.py", "tests/test_write.py")
+
+
 def test_a_run_charges_what_pytest_s_own_code_imports_to_the_test_file(tmp_path):
     patch = "def test(monkeypatch):\n    monkeypatch.setattr('pkg.patched.X', 2)\n"
     skip = "import pytest\n\npkg = pytest.importorskip('pkg.skipped')\n\ndef test():\n    pass\n"
@@ -271,10 +308,9 @@ def test_a_run_resolves_a_relative_open_against_the_working_directory_of_the_rea
 
 def test_a_run_reads_an_untracked_file_a_test_file_wrote_as_that_test_file_s_reads(tmp_path):
     write = ("from pathlib import Path\n\ndef test():\n    (Path(__file__).parents[1] / 'data' / 'a.txt').read_text()\n"
-             "    out = Path(__file__).parents[1] / 'artifacts'\n    out.mkdir(exist_ok=True)\n"
-             "    (out / 'out.txt').write_text('made')\n")
+             "    (Path(__file__).parents[1] / 'data' / 'out.txt').write_text('made')\n")
     read = ("import time\nfrom pathlib import Path\n\ndef test():\n"
-            "    path = Path(__file__).parents[1] / 'artifacts' / 'out.txt'\n"
+            "    path = Path(__file__).parents[1] / 'data' / 'out.txt'\n"
             "    for _ in range(600):\n        if path.exists():\n            break\n        time.sleep(0.1)\n"
             "    assert path.read_text() == 'made'\n")
     root = recorded(tmp_path, {"data/a.txt": "a", "tests/test_write.py": write, "tests/test_read.py": read, **OTHER})

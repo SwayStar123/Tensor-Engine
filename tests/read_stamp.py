@@ -9,11 +9,14 @@ same-size edit within one clock tick of a digest taken (digests are memoised on 
 shared by checkouts with different sources rebuilds its entries alternately (sound, slow).
 
 `--record-reads FILE` also writes what `tools/affected.py` selects on: ``{"blobs": {tracked file: git blob},
-"uncovered": {test file: why the record does not vouch for it}, "session": [reads of every test file], "runs": {test
-file: [its other reads]}}``, a read being a path, a directory listed ("dir/") or the whole repository ("**"). The
+"uncovered": {test file: why the record does not vouch for it}, "roots": [repository directories that were on
+`sys.path`], "session": [reads of every test file], "runs": {test file: [its other reads]}}``, a read being a path, a
+directory listed ("dir/"), the existence of a directory or of a missing path ("path?"), a top-level module name looked
+for ("import:name") or the whole repository ("**"). The
 controller runs each test file in a fresh pytest process (`run_files`, its own disk cache), so a test file's reads are
 everything its process and their descendants read: opens (also `r+`), listings, bytecode loaded (charged to its source),
-the files of a stamp consumed by `merge`, and paths that did not exist (a path read when it appears). A fork child
+the files of a stamp consumed by `merge`, paths that did not exist (a path read when it appears) and the probes
+`os.stat`, `os.lstat` and `os.access` make (`exists`, `is_file`, ...). A fork child
 leaves its row at each new read, as its parent may kill it; every process leaves one before an exec. A descendant is
 found by ancestry (the id each process puts in its environment: its pid and a nonce); a spawn no recording process
 answers (`-I`, `-S`, an explicit environment, a program that is not Python, a run with its own `--record-reads`) is
@@ -50,6 +53,7 @@ SPAWNS = ("subprocess.Popen", "os.system", "os.posix_spawn", "os.exec")
 # audit events creating or replacing a path -> the index of that path in their arguments
 WRITES = {"os.mkdir": 0, "os.rename": 1}
 LISTINGS = ("os.listdir", "os.scandir")
+IMPORT = "import:"      # a read: the top-level module name an import looked for
 PROGRAMS = (*SPAWNS, "ctypes.dlopen")
 # the audit events `_record` reads (it returns first on any other: `sys._getframe` alone fires per import)
 EVENTS = frozenset({"open", "ctypes.dlopen", *LISTINGS, *SPAWNS, *WRITES})
@@ -100,7 +104,7 @@ def _by_import_machinery(directory) -> bool:
     `pkgutil` (their directory caches and scans are not reads of the build)."""
     if os.path.abspath(directory) not in {os.path.abspath(entry or ".") for entry in sys.path}:
         return False
-    frame = sys._getframe(2)
+    frame = sys._getframe(3)       # (the audited call's: `_record` and `_event` are above this)
     for _ in range(8):
         if frame is None:
             return False
@@ -130,8 +134,12 @@ def _command(event: str, args: tuple) -> tuple:
 
 
 def _record(event: str, args: tuple) -> None:
-    if event not in EVENTS or not args or _own.depth:
-        return
+    if event in EVENTS and args and not _own.depth:
+        with _private():        # (what handling an event does is no event)
+            _event(event, args)
+
+
+def _event(event: str, args: tuple) -> None:
     cwd = None
     if event in SPAWNS:
         path, command, cwd = _command(event, args)
@@ -158,7 +166,46 @@ def _record(event: str, args: tuple) -> None:
         return
     _files.add(name)
     if _recording is not None:
-        _charge(name, event in LISTINGS)
+        _charge(name, "/" if event in LISTINGS else "")
+
+
+class _Probing:
+    """`os.stat`, `os.lstat` and `os.access` (what `exists`, `is_file` and `Path.exists` reach) charging the probe of an
+    in-repository path: of a file as a read, of a directory or a missing path as its existence ("path?")."""
+
+    def __init__(self, real: Callable):
+        self.real = real
+        functools.update_wrapper(self, real)
+
+    def __call__(self, path, *args, **kwargs):
+        try:
+            return self.real(path, *args, **kwargs)
+        finally:
+            if not _own.depth and isinstance(path, (str, bytes, os.PathLike)):
+                with _private():
+                    name = os.path.abspath(os.fsdecode(path))
+                    _charge(name, "" if os.path.isfile(name) else "?")
+
+
+class _Attempts:
+    """A finder at the front of `sys.meta_path` noting every top-level module name an import looks for (it finds
+    nothing): a file of that name added to a `sys.path` directory later would be found."""
+
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if _recording is not None and not _own.depth:
+            read = IMPORT + name.partition(".")[0]
+            if read not in _recording.reads:
+                with _recording.lock, _private():
+                    _recording.reads.add(read)
+                    _recording.roots |= _roots()
+                    _eager()
+
+
+def _roots() -> set[str]:
+    """The repository directories on `sys.path` now."""
+    return {relative for entry in sys.path if isinstance(entry, str)
+            and (relative := _relative(os.path.abspath(entry or "."))) is not None}
 
 
 class _Recording:
@@ -188,6 +235,7 @@ class _Recording:
         """Forget what this process has read, written and spawned (a fork child's start)."""
         self.reads: set[str] = set()            # "dir/": listed
         self.existing: set[str] = set()         # the reads that found their path existing
+        self.roots: set[str] = set()            # the repository directories that were on `sys.path`
         self.writes: set[str] = set()
         self.created: set[str] = set()          # the writes that found their path missing
         self.spawns: list[tuple[str, list[str]]] = []   # (working directory, arguments) of each child
@@ -214,15 +262,15 @@ def _relative(name: str) -> str | None:
     return names[name]
 
 
-def _charge(name: str, listing: bool = False) -> None:
-    """Charge a read of the absolute path ``name`` (a directory listed) to this process; bytecode is a read of its
-    source."""
+def _charge(name: str, suffix: str = "") -> None:
+    """Charge a read of the absolute path ``name`` to this process, ``suffix`` "/" for a directory listed and "?" for
+    its existence only; bytecode is a read of its source."""
     directory, file = os.path.split(name)
-    if file.endswith(".pyc") and os.path.basename(directory) == "__pycache__":
+    if not suffix and file.endswith(".pyc") and os.path.basename(directory) == "__pycache__":
         name = os.path.join(os.path.dirname(directory), file.split(".")[0] + ".py")
     if (relative := _relative(name)) is None:
         return
-    read = relative + "/" if listing else relative
+    read = relative + suffix
     existing = os.path.lexists(name)
     with _recording.lock:
         grew = read not in _recording.reads or existing and read not in _recording.existing
@@ -311,6 +359,13 @@ def _start(target: str, controller: bool, root: Path) -> None:
         os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [str(_recording.site), *inherited]))
     os.register_at_fork(after_in_child=_forked)
     os._exit = _flushing(os._exit)
+    sys.meta_path.insert(0, _Attempts)
+    for name in ("stat", "lstat", "access"):
+        probing = _Probing(getattr(os, name))
+        for supported in (os.supports_dir_fd, os.supports_fd, os.supports_follow_symlinks, os.supports_effective_ids):
+            if probing.real in supported:       # (`shutil` and others look the function up in these)
+                supported.add(probing)
+        setattr(os, name, probing)
     atexit.register(_leave)
 
 
@@ -350,8 +405,9 @@ def _leave() -> None:
         row = {"process": recording.process, "ancestor": recording.ancestor, "cwd": recording.cwd,
                "test": recording.test, "top": recording.top, "forked": recording.forked,
                "argv": sys.orig_argv[1:], "spawns": [list(spawn) for spawn in recording.spawns],
-               "collected": len(recording.collected), "torn": len(recording.torn), "unrun": recording.unrun,
+               "roots": sorted(recording.roots), "collected": len(recording.collected), "torn": len(recording.torn), "unrun": recording.unrun,
                **{field: sorted(getattr(recording, field)) for field in FIELDS}}
+        recording.roots |= _roots()
         recording.parts.mkdir(exist_ok=True)
         part = recording.parts / f"{recording.process}.json"
         temporary = part.with_suffix(".tmp")
@@ -484,12 +540,13 @@ def finish(session) -> None:
     derived = tuple(relative for path in (recording.parts, base, core.LIBRARY.parent)
                     if (relative := _relative(str(path))) is not None)
     runs, uncovered = _combine(rows, blobs, recording.exits, derived)
+    roots = sorted({root_dir for row in rows for root_dir in row["roots"]})
     for file, why in uncovered.items():
         print(f"--record-reads: {file} is not covered by the record: {why}", flush=True)
     covered = [reads for file, reads in runs.items() if file not in uncovered]
     session_reads = set.intersection(*covered) if covered else set()
     recording.target.write_text(json.dumps({
-        "blobs": blobs, "uncovered": uncovered, "session": sorted(session_reads),
+        "blobs": blobs, "uncovered": uncovered, "roots": roots, "session": sorted(session_reads),
         "runs": {file: sorted(reads - session_reads) for file, reads in sorted(runs.items())}}, indent=0) + "\n")
 
 
@@ -507,8 +564,9 @@ def _status(code: int, row: dict | None) -> str | None:
 def _combine(rows: list[dict], blobs: dict[str, str], exits: dict[str, int], derived: tuple[str, ...]) -> tuple:
     """({test file: reads}, {test file: why it is uncovered}). A test file reads everything its process, its fork
     children and its spawned descendants read; a spawn no recording process answers reads the whole repository. A read
-    of an untracked path that exists adds the reads of each test file that wrote it, or leaves the reader uncovered
-    when no process created it; `derived` (prefixes) and packaging metadata are the run's own products."""
+    of a path adds the reads of each other test file that wrote it (made it appear: a probe; made an entry of it
+    appear: a listing); an untracked one that exists and no process
+    created leaves the reader uncovered (a directory probed apart); `derived` (prefixes) and packaging metadata are the run's own products."""
     from tools.affected import ancestors
     known = {".", *blobs, *(parent for name in blobs for parent in ancestors(name))}
     flats, answered, children = {}, set(), defaultdict(list)
@@ -536,12 +594,13 @@ def _combine(rows: list[dict], blobs: dict[str, str], exits: dict[str, int], der
 
     tops = {row["test"]: row for row in rows if row["top"]}
     trees = {file: flat(tops[file]) if file in tops else {field: set() for field in FIELDS} for file in exits}
-    writers, creators = defaultdict(set), defaultdict(set)
+    writers, creators, children = defaultdict(set), defaultdict(set), defaultdict(set)
     for file, tree in trees.items():
-        for field, index in (("writes", writers), ("created", creators)):
-            for path in tree[field]:
-                for node in (path, *ancestors(path)):
-                    index[node].add(file)
+        for path in tree["writes"]:
+            writers[path].add(file)
+        for path in tree["created"]:
+            creators[path].add(file)
+            children[path.rpartition("/")[0] or "."].add(file)
     kept, why, links = {}, {}, {}
     for file in trees:
         if reason := _status(exits[file], tops.get(file)):
@@ -549,18 +608,24 @@ def _combine(rows: list[dict], blobs: dict[str, str], exits: dict[str, int], der
     for file, tree in trees.items():
         kept[file], links[file] = set(), {}
         for read in tree["reads"]:
-            path = read.removesuffix("/") or "."
-            if read == "**" or path in known:
+            path = read.removesuffix("/").removesuffix("?") or "."
+            # whom the read depends on: the writers of a path, those who made a path appear, those who made an entry
+            made, sources = creators[path], {"/": children, "?": creators}.get(read[-1:], writers)[path]
+            if read.endswith("/"):
+                made = made | children[path]
+            if read == "**" or read.startswith(IMPORT):
                 kept[file].add(read)
-            elif path.startswith(derived) or any(part.endswith(".egg-info") for part in path.split("/")):
                 continue
-            elif read not in tree["existing"]:
+            if path.startswith(derived) or any(part.endswith(".egg-info") for part in path.split("/")):
+                continue
+            if path in known or read not in tree["existing"]:
                 kept[file].add(read)        # (a path that did not exist: a read of it when it appears)
-            elif creators[path]:
-                for writer in writers[path] - {file}:
-                    links[file].setdefault(writer, path)
-            else:
-                why.setdefault(file, f"reads untracked {path}")
+            elif not made:
+                if not read.endswith("?"):      # (a directory probed: only its appearing could matter, and no diff has it)
+                    why.setdefault(file, f"reads untracked {path}")
+                continue
+            for writer in sources - {file}:
+                links[file].setdefault(writer, path)
     runs, uncovered = {}, {}
     for file in trees:
         seen, stack = set(), [file]
@@ -656,7 +721,7 @@ def merge(root: Path, recorded: dict) -> None:
     _versions.update(recorded["versions"])
     if _recording is not None:
         for name in recorded["files"]:
-            _charge(os.path.join(root, name), (root / name).is_dir())
+            _charge(os.path.join(root, name), "/" if (root / name).is_dir() else "")
 
 
 def _digest(path: Path) -> str:

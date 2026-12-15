@@ -8,10 +8,10 @@ every test file is selected. Import it as `from tools import affected`: `selecte
 The comparison point is the recording (`tests/file_reads.json`, `--record-reads` in `tests/read_stamp.py`), a snapshot:
 the git blob of every tracked file when it ran and, per test file, what its process read. A test file is selected when it
 is absent from the record or not covered by it, or when a path it read changed, a directory it listed gained or lost
-an entry, or it read the whole repository or a tree that changed. Everything is selected without a record, when a
+an entry, a path it probed or a module name it looked for appeared or vanished (in a `sys.path` directory), or it read
+the whole repository or a tree that changed. Everything is selected without a record, when a
 top-level entry was added or removed, and when a file pytest or setuptools read before the recording hook installed or a
-`conftest.py` changed. The core's inputs changing counts as `tensor_engine/core.py` changing. The stat-only probe of a
-path (`exists`, `stat`) is no read, so a test whose only use of a file is its existence is not selected when it appears.
+`conftest.py` changed. The core's inputs changing counts as `tensor_engine/core.py` changing.
 """
 import argparse
 import json
@@ -93,11 +93,17 @@ def entries(paths):
     return {*paths, *(parent for path in paths for parent in ancestors(path))}
 
 
-def touched(read, changed, listings):
-    """Whether a recorded read ("dir/": listed, "dir/**": a tree, "**": the repository) is affected by the changed
-    paths, `listings` being the directories that gained or lost an entry."""
+def touched(read, changed, moved, listings, shadows):
+    """Whether a recorded read ("dir/": listed, "path?": its existence, "import:name": a module looked for, "dir/**": a
+    tree, "**": the repository) is affected by the changed paths; `moved` are the files and directories that appeared
+    or vanished, `listings` the directories that gained or lost an entry, `shadows` the module names such an entry in
+    a `sys.path` directory could provide."""
     if read == "**":
         return bool(changed)
+    if read.startswith("import:"):
+        return read[7:] in shadows
+    if read.endswith("?"):
+        return read[:-1] in moved
     if read.endswith("/**"):
         return any(path.startswith(read[:-2]) for path in changed)
     if read.endswith("/"):
@@ -121,11 +127,14 @@ def selected(base, head=None, root=ROOT, record=None):
     inputs = core_inputs(snapshot, tree)
     if any(path in inputs or any(path.startswith(i) for i in inputs if i.endswith("/")) for path in changed):
         changed.add(CORE_LIBRARY)
-    listings = {path.rpartition("/")[0] or "." for path in entries(snapshot) ^ entries(now)}
+    moved = entries(snapshot) ^ entries(now)
+    listings = {path.rpartition("/")[0] or "." for path in moved}
+    shadows = {path.rpartition("/")[2].split(".")[0] for path in moved
+               if (path.rpartition("/")[0] or ".") in recorded["roots"]}
     session, runs, uncovered = recorded["session"], recorded["runs"], recorded["uncovered"]
     suite = {path for path in now if TEST_FILE.fullmatch(path)}
     tests = {path for path in suite if path not in runs or path in uncovered
-             or any(touched(read, changed, listings) for read in (*session, *runs[path]))}
+             or any(touched(read, changed, moved, listings, shadows) for read in (*session, *runs[path]))}
     return ["tests"] if suite <= tests else sorted(tests | {ALWAYS})
 
 
