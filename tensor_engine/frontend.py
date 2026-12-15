@@ -1251,8 +1251,7 @@ class Traced:
             if (graph_param is not None and graph_param.pretrained) or rule and rule.status is Status.UNREACHED:
                 continue
             kind, value = self.base_init[engine]
-            declared = (kind, value) if graph_param is None else (graph_param.init_law, graph_param.init_constant)
-            zero = declared == ("const", 0.0) or graph_param is not None and graph_param.zero_init
+            zero = (kind, value) == ("const", 0.0) or (graph_param is not None and graph_param.zero_init)
             if zero:
                 plan.append((name, "zero", 0.0))
                 continue
