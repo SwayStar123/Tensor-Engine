@@ -1537,6 +1537,7 @@ formal/TensorEngine/Proofs/Core/NestLine.lean
 formal/TensorEngine/Proofs/Core/NestTail.lean
 formal/TensorEngine/Proofs/Core/NetsorBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
+formal/TensorEngine/Proofs/Core/NetsorGain.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean

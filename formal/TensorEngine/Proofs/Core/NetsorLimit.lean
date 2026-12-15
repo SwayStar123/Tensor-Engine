@@ -265,7 +265,7 @@ theorem Model.TracedValue.ne_zero {μ : Model} (h : μ.TracedValue) (hd : 0 < μ
     ∃ r, μ.loss v r ≠ 0 :=
   ⟨⟨0, hd⟩, by rw [h]; exact one_ne_zero⟩
 
-/-- The compiled program's loss law is proved: continuous, and nonzero at some entry at the zero readout. -/
+/-- The compiled program's loss law is proved: continuous, with a nonzero gradient at every readout. -/
 theorem lossLaw_proved {c : Cert} {x : String × Nat} (h : lossLaw c = .ok x) : provedLoss x.1 x.2 = true := by
   unfold lossLaw at h
   split at h

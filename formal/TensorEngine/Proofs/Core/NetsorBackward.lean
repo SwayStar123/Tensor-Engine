@@ -265,10 +265,17 @@ theorem Prog.bwd_pivot (h : p.Env μ) : ∀ j, p.bwdOk j = true →
   simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ, hins]
   rfl
 
+theorem Prog.bwdHom_ok {j : ℕ} (h : p.bwdHom j = true) : p.bwdOk j = true := by
+  unfold Prog.bwdHom at h
+  rcases hi : p.instrs[j]? with _ | i
+  · simp [hi] at h
+  · simp only [hi, Bool.and_eq_true] at h
+    exact h.1.1.1
+
 /-- A marked op's input tensor and the row its backward call returns. -/
 theorem Prog.bwdMarked_row {g : Cert.GOp} (h : p.bwdMarked g = true) :
     ∃ t r, g.ins = [t] ∧ p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
   unfold Prog.bwdMarked at h
   rcases hins : g.ins with _ | ⟨t, _ | ⟨t', ts⟩⟩ <;> rcases hpar : g.param with _ | q <;> simp [hins, hpar] at h
   rcases hfind : p.rows.find? (fun r => r.tensor == t && r.backward) with _ | r
@@ -289,7 +296,7 @@ theorem bwdLimitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) :
     p.unshared = true ∧ p.kinkFree = true ∧ ∃ g t r, c.ops[i]? = some g ∧ g.ins = [t] ∧
       p.rows.find? (fun r => r.tensor == t && r.backward) = some r ∧
-      ((∃ j, r.expr = .g j ∧ p.bwdOk j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
+      ((∃ j, r.expr = .g j ∧ p.bwdHom j = true) ∨ ∃ k, r.expr = .mul (.c k) .seed ∧ k < p.params.length) := by
   have hrow : (limitOps c .backward)[i]? = some true := hi
   simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
@@ -347,7 +354,7 @@ theorem bwdLimitOps_cv {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     have hfl := Prog.unshared_forward hU
     have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
     rcases hrow with ⟨j, hj, hok⟩ | ⟨k, hk, hkl⟩
-    · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j hok
+    · obtain ⟨hfw, hjl, hpos⟩ := Prog.bwd_pivot env j (Prog.bwdHom_ok hok)
       have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
       have hgs : p.gStage μ.dOut j = p.vecs.length + μ.dOut + μ.dOut + j := by
         simp only [Prog.gStage, if_neg (not_lt.2 hfw)]

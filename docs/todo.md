@@ -193,9 +193,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
-    - Backward lift across the feasible set (O34): seed linearity plus a fixed-loss K form. Cross-entropy needs a
-      bounded-in-probability statement at the logits-Θ(1) boundary and K = c·I; then lift the backward refusal
-      (`bwdRefusal`; `bwdLimitOps_sound` / `_abc` cover x* and the step-0 abc directions only). Until then
+    - Backward lift across the feasible set (O34): pieces 1-2 landed (`NetsorSeed`: seed linearity, PD Gram K;
+      `NetsorGain`: exact gain on `bwdHom` chains, `bwdLimitOps_lift_logits` / `_value`). Piece 3 lifts the refusal:
+      cross-entropy needs the rescaled logits -> 0 at every feasible point (compiled readout -> 0 at mu, plus a
+      certified bound on the feasible gain relative to x*), and ties the row's exponent to log_n F; logits Θ(1) or
+      growing stay refused. Then drop or generalise `bwdLimitOps_abc`; dedupe `linear_gain`/`linearT_gain` and
+      `facK`/`cfacK`, `gainK`/`bgainK`; drop `BwdClass.η` (unread at step 0); a per-kernel homogeneity flag in place of
+      hard-coded relu; fix the `provedLoss` and `BwdLift` docs and `bwdRefusal`'s wording. Until then
       `bwdMarked`, `limitOps .backward` and `Pass.replaces/adds .backward` are kept for it; fix the stale backward
       wording in the `NetsorLimit.lean` header and `Report.limit`'s docstring, state the refusal as a lemma
       (`withLimit_backward_empty`), and make the refusal test's docstring match its `any` assertion.
