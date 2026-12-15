@@ -32,10 +32,10 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .primitives.linear import drawn, limit_square
+from .provenance import drawn, limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
+from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
@@ -143,7 +143,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
             "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
                               for k, srcs in measurable.joint_carries(op)) or "-",
-            **overlap.fields(op, enc)}
+            "grp": group(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:

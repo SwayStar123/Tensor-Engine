@@ -53,32 +53,19 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
-def _stating(emitted, premise: str):
-    """``emitted`` with ``premise`` stated for the whole derivation (its bound lines' digest recomputed)."""
-    lines = emitted.text.split("\n") + ["stated " + quote(premise, safe="")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return replace(emitted, text="\n".join(lines), bound_digest=bound)
-
-
 @needs_core
 def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
     """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
-    every point of the feasible set. Its proof weighs the first layer's non-laziness row, so it is uncertified without
-    that premise stated, and strictly while the row's claim `propagation_split` is credited only for its upper side;
-    in the what-if accepting that credit, certified at the derivation's own exponents."""
+    every point of the feasible set, certified at the derivation's own exponents with no non-laziness premise (the
+    first layer's non-laziness row is covered)."""
     derivation, emitted = _emitted()
     (line,) = [line for line in emitted.text.split("\n") if line.startswith("ub ")]
     chain = [emitted.variables[i] for i in certificate.entries(line.split()[1])]
     assert {(v.kind, v.owner) for v in chain} == {("sigma", w) for w in ("W_in", "W_h1", "W_out")}
-    report, = certificate.check([emitted])
-    assert "non-lazy tensor at W_in, not stated" in report.bounds[0].verdict
-    stated = _stating(emitted, "non-lazy tensor at W_in")
-    strict, = certificate.check([stated])
-    assert "propagation_split: proved upper only, read in a lower-bound row" in strict.bounds[0].verdict
-    accepted, = certificate.check([stated], ACCEPTED_CREDIT)
-    assert accepted.bounds[0].verdict == "certified"
-    assert accepted.bounds[0].value == sum(getattr(derivation.scales[v.owner], v.kind).get("width") for v in chain)
-    assert "non-lazy tensor at W_in" in accepted.bounds[0].premises
+    (bound,) = certificate.check([emitted])[0].bounds
+    assert bound.verdict == "certified"
+    assert bound.value == sum(getattr(derivation.scales[v.owner], v.kind).get("width") for v in chain)
+    assert "non-lazy tensor at W_in" not in bound.premises
 
 
 @needs_core
@@ -365,6 +352,21 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
 
 
 @needs_core
+def test_a_covered_ops_non_lazy_row_needs_no_member_premise():
+    """W_in (x is an input of exact scale 1) is covered: a listed non-lazy row is justified, none is refused for its
+    member, and no read carries it, whether or not the derivation states it (the uncovered `ln` above needs it)."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    member = assumptions.non_lazy_tensor("W_in").name
+    for drop in ((), (member,)):
+        report = _members(e, certificate.DECIDED, drop=drop)
+        assert set(report.verdicts.values()) == {"certified"}
+        whys = [line for line in e.text.splitlines() if line.startswith("why ")]
+        listed = [i for i, why in enumerate(whys) if why == "why desideratum non_lazy"]
+        assert set(listed) - set(report.rejected) and not any(member in why for why in report.rejected.values())
+        assert not any(member in premises for _, premises in report.reads.values())
+
+
+@needs_core
 @pytest.mark.parametrize("kind", ["sink", "delta"])
 def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     g = Graph()
@@ -448,6 +450,29 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
     assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
+
+
+@needs_core
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_share(fixed):
+    """The updates below a norm are attained where its statistic's group grows (two entries at least) and the engine's
+    stated `bounded radial share` holds; over a fixed-size group, or with the share unstated, no path passes the norm."""
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    d, w, h = g.dim("d"), g.dim("w", width=1), g.dim("h", base_size=4)
+    a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
+    c = g.linear(g.act(a, "bounded_decay", "gate"), h if fixed else w, "c")
+    g.loss(g.bias(g.linear(g.norm(c, "ln"), d, "b"), "out"), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+
+    def blocked(report):
+        return sum("no attained gradient path" in why for why in report.rejected.values())
+    report, = certificate.check([e])
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token("bounded radial share")]]
+    unstated = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
+    assert blocked(unstated) > 0
+    assert (blocked(report) > 0) == fixed
 
 
 @needs_core

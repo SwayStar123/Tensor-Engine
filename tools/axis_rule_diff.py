@@ -53,7 +53,7 @@ class Row:
 def carried_axes(derivation: Derivation, rules: dict[str, Rule]) -> set[str]:
     """The axes the graph's dims, sequence, positions and uses grow with, and those the rules' exponents mention."""
     graph = derivation.graph
-    axes = set().union(*(d.size.axes for d in graph.dims.values()), graph.seq.axes, graph.positions.axes,
+    axes = set().union(*(d.size.axes for d in graph.dims.values()), graph.counts.seq.axes, graph.positions.axes,
                        graph.uses.axes)
     for rule in rules.values():
         for coefficient in COEFFICIENTS:

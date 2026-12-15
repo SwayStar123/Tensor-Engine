@@ -1,7 +1,8 @@
 /- Soundness of the credit decision (`Core/Credit.lean`): in the strict check, every claim a row of a certified
    coefficient's LP reads is credited by the table for the row's side, each of its own conditions a premise of the row stated for
    the row's ops and undecided. Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
-   (`checkRow`'s `read.1`) holding every claim its check relies on; a row reading no claim is vacuously credited. -/
+   (`checkRow`'s `read.1`) holding every claim its check relies on (for a replay, its `used`: the claims
+   `usedExpr` counts, a superset of those the engine logs; that it holds every claim a row rests on is not mechanised); a row reading no claim is vacuously credited. -/
 import TensorEngine.Proofs.Core.Cert
 
 namespace TensorEngine.Core.Cert

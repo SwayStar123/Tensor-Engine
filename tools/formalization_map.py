@@ -233,11 +233,13 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
+    "position Gram at its mean": "conditional modelling assumption, not proved: a cross-position kernel reads the expected Gram; at joint Gaussian entries its relative variance is (1 + rho^2)/n, shared latent scales and lookup collisions need not obey it",
+    "row energy at its mean": "conditional modelling assumption, not proved: a nonlinear read without a finite radial integral takes the row energy at its mean; relative variance (kurtosis - 1)/n for independent entries",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
-    "erasure within its contraction": "conditional modelling assumption — an erasing delta rule's beta ||k||^2 = O(1) is read within claims.DELTA_RULE_CONTRACTION's [0, 2]; derived for a unit-L2 key and no write strength, stated elsewhere",
+    "erasure within its contraction": "conditional modelling assumption — an erasing delta rule's beta ||k||^2 = O(1) is read within claims.DELTA_RULE_CONTRACTION's [0, 2]; derived for a unit-L2 key and a write strength within [0, 2] (or none), stated elsewhere",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
@@ -513,10 +515,10 @@ ASSUMPTION_DISPOSITIONS = {
                                  "input's scale [x]; Lean proves only m ms(out) = sum_j c_j x_j^2 (claims.SELECT_FORWARD)"),
     "repeated selection": ("conditional modelling assumption — a selection that may take an entry twice accumulates "
                            "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
-                           "over a bounded multiplicity), read as attained (the copies do not cancel)"),
-    "injective selection": ("decided from the op's index map (`primitives.reshape.repeats_entries`) — the "
+                           "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
+    "injective selection": ("decided from the op's fixed table (`defn.structure.repeats_positions`) — the "
                             "injectivity hypothesis of reshape_backward_scatter and select_backward_scatter's exact "
-                            "case; a selection that may repeat an entry is read under repeated selection"),
+                            "case; a repeating table is read under repeated selection"),
     "propagation split's draw law": ("conditional modelling assumption — propagation_split proves its "
                                      "operator-norm tail and CLT term for i.i.d. Gaussian init entries; a uniform or "
                                      "orthogonal init is an unproved extension (restated by `init_law`)"),
@@ -558,7 +560,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "the members is summed aligned, an upper bound; their cross-correlation is not "
                                "derived (its c is fitted, pending derivation)"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
-    "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
+    "per-block grown action": (
+        "conditional modelling assumption — a grown part's top singular directions need not spread over its row "
+        "blocks; read by `defn.matrix.routed_grown`, carried by the parameters upstream "
+        "(`provenance.backward_regimes`)"),
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "limiting member tail": ("conditional modelling assumption — the Chernoff and union bound on the least member's "
                              "count over the run's steps is standard over balanced exposure; delta and eta are "

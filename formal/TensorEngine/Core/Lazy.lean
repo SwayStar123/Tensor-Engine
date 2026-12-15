@@ -99,18 +99,16 @@ abbrev Read := List String × List Source × Bool
 abbrev LazyRead := Unit → Nat → GOp → Checked (List Lazy)
 
 /-- What op `j`'s non-laziness reads when its choice of the inputs' forms is `l` among `ls`: the desideratum covers
-    every choice, rests on a stated premise and on the claims its calls read. -/
+    every choice (a covered op's row needs no member premise: `lazyAssessment`) and rests on the claims its calls
+    used. -/
 def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy) (ls : List Lazy) : Checked Read := do
   -- the op's rows are imposed only when every choice is covered (`lazyAssessment`)
   if let some why := ls.findSome? (uncovered c replays g) then throw why
-  let premise := nonLazyPremise g
-  if !statedMember c premise then
-    throw (Rejection.mk "unstated premise" s!"the desideratum rests on {premise}, not stated or decided")
   let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
-  let claims := (read.flatMap (·.claims)).eraseDups
+  let claims := (read.flatMap (·.used)).eraseDups
   if let some e := unstated c j (restsOn c j .change claims) then throw e
   let premises := (restsOn c j .change claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, ((premise :: premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
+  pure (claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
     read.all (·.frag))
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/

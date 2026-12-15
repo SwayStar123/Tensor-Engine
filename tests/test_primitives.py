@@ -21,16 +21,65 @@ REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward
             "predict")
 
 
+@pytest.fixture(scope="module")
+def sample_ops():
+    from tests.defn_corpus import corpus, graph
+    samples = {}
+    for make, _, _ in corpus(primitives.KINDS).values():
+        for op in graph(make).ops:
+            samples.setdefault(op.kind, op)
+        if samples.keys() == primitives.KINDS:
+            break
+    return samples
+
+
+def _prediction(op):
+    """One position and unit input moments, including the notes passed by a normalizer."""
+    from tensor_engine.torch_ops import Context
+
+    def extent(dim):
+        return dim.base_size or 4
+
+    ctx = Context(size=extent, base_size=extent, factor=lambda _: 1.0, init_scale=lambda _: 1.0,
+                  multiplier=lambda _: 1.0, base_residuals=lambda _: 1, base_std={}, seq_len=1, batch=1)
+
+    def predict(node):
+        return primitives.of(node).predict(node, [(1.0, 0.0)] * len(node.inputs), ctx)
+
+    for x in op.inputs:
+        if x.producer and primitives.of(x.producer).normalises:
+            predict(x.producer)
+    return predict(op)
+
+
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
-def test_every_primitive_defines_the_required_rules(kind):
+def test_every_primitive_defines_the_required_rules(kind, sample_ops):
     primitive = primitives.PRIMITIVES[kind]
+    op = sample_ops.get(kind)
     assert primitive.kind == kind
     direct = type(primitive).run is not Primitive.run
     defined = type(primitive).defn is not Primitive.defn
     assert direct != defined, f"{kind} must supply exactly one kernel: run or the term's executes_as"
+    z = [False] * len(op.inputs) if op else None
+    pz = False if op and op.param else None
     for name in REQUIRED:
-        assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
-            getattr(Primitive, name), f"{kind} does not define {name}"
+        if name in DIRECTIONS:
+            assert primitive.defines(name)
+        elif getattr(type(primitive), name) is getattr(Primitive, name):
+            assert op is not None, f"{kind} does not define {name}"     # derived from its term, which needs a sample
+            if name == "predict":
+                rms, rho = _prediction(op)
+                assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "forward_zero":
+                assert isinstance(primitive.forward_zero(op, z, pz), bool)
+            elif name == "backward_zero":
+                inputs, weight = primitive.backward_zero(op, z, pz)
+                assert len(inputs) == len(z) and all(isinstance(v, bool) for v in inputs)
+                assert isinstance(weight, bool) if op.param else weight is None
+            elif name == "changes":
+                assert isinstance(primitive.changes(op, z, z, z, False, pz), bool)
+            else:
+                assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
 
 
@@ -1137,11 +1186,12 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
     all its terms (no term's dominance changes); the gradients that carry it are the ones it computes."""
     from tensor_engine import rules
     from tensor_engine.claims import core
-    from tensor_engine.primitives import delta_rule
-    made = []
+    made, claims = [], set()
 
     def probe(fn):
         def probed(*args, **kwargs):
+            if args and isinstance(args[0], core.Claim):
+                claims.add(args[0].name)
             axis = f"probe{len(made)}"
             made.append((core._GRADIENT_OF.get(), axis))
             out = fn(*args, **kwargs)
@@ -1149,8 +1199,7 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
             return out + fresh if isinstance(out, Mono) else [t + fresh for t in out]
         return probed
 
-    for owner, name in ((core.Claim, "exponent"), (rules, "aligned_gain"), (rules, "sum_gains"),
-                        (delta_rule, "_memory_gain")):
+    for owner, name in ((core.Claim, "exponent"), (rules, "aligned_gain"), (rules, "sum_gains")):
         monkeypatch.setattr(owner, name, probe(getattr(owner, name)))
     checked, wrong = set(), []
     for graph in _backward_corpus():
@@ -1167,6 +1216,7 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
                 if reached:
                     checked.add(op.kind)
                 wrong += [(op.kind, op.output.name, scale, i, sorted(r)) for i, r in reached.items() if r != {i}]
+    assert "delta_rule_readout_moment" in claims     # the memory gain is a term of this claim
     assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route"} <= checked
     assert not wrong
 
@@ -1286,7 +1336,7 @@ def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut
     ({"top": 1}, {"top": 1}, set(), {"A", "B"}),
 ], ids=["growing_top", "fixed_top", "fixed_experts_and_top", "fixed_experts_per_top"])
 def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligned):
-    """W's grown part acts on a gradient on top of the experts' blocks (`linear.routed_grown`): read block by block
+    """W's grown part acts on a gradient on top of the experts' blocks (`defn.matrix.routed_grown`): read block by block
     (`PER_BLOCK_ACTION`, (N / k)^1/2 below Muon's whole-matrix spectral bound) where N / k grows, not where N and k grow
     together; the blocks' coherent sum (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing."""
     from tensor_engine import MUON, Graph
@@ -1498,8 +1548,21 @@ def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat()
 def test_the_overlap_carry_is_declared_by_the_allow_list_only():
     """Exactly these primitives define `Primitive.overlap_carry`; every other one (residuals, the normalised one
     included, expand, mix, scale, bias, rotary, dropout, routing, ...) refuses by default (grouped maps, pools and
-    unfolds inherit a definition that refuses them: a group of matrices, entries not kept)."""
-    allowed = {"act", "add", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
+    unfolds inherit a definition that refuses them: a group of matrices, entries not kept). A plain sum (`add`) is
+    carried by the default, from its term."""
+    allowed = {"act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"}
     assert {p.kind for p in primitives.PRIMITIVES.values() if "overlap_carry" in vars(type(p))} == allowed
+    from tensor_engine.overlap import Carry, Role
+    g = _stream_graph(normalized=False)
+    summed = g.add(g.tensors["res"], g.tensors["res"], "twice").producer
+    width = g.dim("w", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    spread = g.add(h, g.slice(h, (width,), "token", position_index=(1, slice(0, 1))), "spread").producer
+    table, rows = g.input("table", width, encoding="dense"), g.input("rows", width, encoding="dense")
+    table.layout, rows.layout = (g.counts.seq, width), ("batch", g.counts.seq, width)
+    shared = g.add(table, rows, "shared").producer           # the table broadcast over the batch
+    for op in (summed, shared):
+        assert [primitives.of(op).overlap_carry(op, i) for i in range(2)] == [Carry(Role.SUM)] * 2
+    assert [primitives.of(spread).overlap_carry(spread, i) for i in range(2)] == [None, None]    # over the positions
     res = _stream_graph(normalized=True).tensors["res"].producer
     assert [primitives.of(res).overlap_carry(res, i) for i in range(2)] == [None, None]

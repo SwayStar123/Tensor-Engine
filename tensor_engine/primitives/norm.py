@@ -99,7 +99,7 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
         if isinstance(expr, Dim):
             size = expr.extent if expr.extent is not None or expr.size.powers else undeclared
         elif isinstance(expr, tuple) and graph is not None:
-            base, scale = graph.position_extents.get(expr[1:], (None, None))
+            base, scale = graph.counts.position_extents.get(expr[1:], (None, None))
             size = base if scale == ONE else None
         else:
             size = None
@@ -309,16 +309,16 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
 
 
 def _fits(layout: tuple, rank: int) -> bool:
-    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default ``g.seq``
-    among them, which a module's tensor drops)."""
+    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default sequence
+    count among them, which a module's tensor drops)."""
     return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
 
 
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
-    """One label per executed axis: the recorded layout's (without its size-1 entries, the default ``g.seq`` among
-    them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
-    the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where the
-    named axes leave the batch or the features' placement undetermined."""
+    """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
+    among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
+    *dims) as the reduction's and the channel's named axes place them (no axes named: the canonical one). Refused where
+    the named axes leave the batch or the features' placement undetermined."""
     layout = x.physical_layout
     if layout is not None:
         if not _fits(layout, rank):
@@ -390,18 +390,16 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
                        else _copy_statistic_axes(x, reduction))
             mean = term.red("mean", over, xs, "mean", reduction.groups)
-            y = term.co("sub", xs, mean, grads=(None, "mean gradient"))
+            y = term.co("sub", xs, mean)
         eps = term.Const((), lambda ctx: _eps(op, ctx))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square", reduction.groups)
         if op.attrs.get("clamp"):
-            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)),
-                        grads=(None, "radial gradient"))
+            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)))
         else:
-            y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)), grads=(None, "radial gradient"))
+            y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
             gain = _gain_labels(op.param.out_dims, op.attrs.get("channel_axis"), op.output.name, labels, entries)
-            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
-                        grads=(None, "weight gradient"))
+            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))))
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), lambda ctx: constant_gain))
@@ -500,11 +498,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float = 1e-12,
              constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False,
-             param_name: str | None = None) -> Tensor:
+             param_name: str | None = None, channel_axis: int | None = None) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
         positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
         below at its eps (`F.normalize`) instead of eps added to its square. ``param_name``: the gain's name, reused if
-        declared."""
+        declared. ``channel_axis``: the executed axis of a one-channel-dim gain."""
         if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
         if eps < 0:
@@ -513,8 +511,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
-        # a reduction the term cannot label is refused here (the gain waits for the frontend's channel axis)
-        _labels(x, over, None, name)
+        # a reduction the term cannot label is refused here
+        _labels(x, over, channel_axis, name)
         p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
@@ -523,6 +521,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             attrs["constant_gain"] = constant_gain
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
+        if channel_axis is not None:
+            attrs["channel_axis"] = channel_axis
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     def capture_law(self, op, laws, scales):
@@ -871,14 +871,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         over = op.attrs["over"]
         ones = op.param is None or (not op.param.zero_init and op.param.init_law is None
                                     and unknown_value(op) is None)
-        if _not_feature_statistics(op) or not all(isinstance(e, Dim) for e in over.extents) or not ones:
+        if not_feature_statistics(op) or not all(isinstance(e, Dim) for e in over.extents) or not ones:
             return None
         law = inner()
         return None if law is None else law.normed(over.extents)
 
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
-        if kind != "l2" and (why := _not_feature_statistics(op)):
+        if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
@@ -904,7 +904,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                                       with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
-        if why := _not_feature_statistics(op):
+        if why := not_feature_statistics(op):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
         n = reduction_count(op, ctx)
@@ -1417,7 +1417,7 @@ def radial_share(op, x, eps):
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 
-def _not_feature_statistics(op) -> str | None:
+def not_feature_statistics(op) -> str | None:
     """Why the statistic is not one over the trailing feature dims (which prediction and first-step rules read), or
     None."""
     over = op.attrs["over"]

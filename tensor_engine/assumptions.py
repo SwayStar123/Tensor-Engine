@@ -877,20 +877,19 @@ REPRESENTATIVE_SELECTION = Stated(
 
 REPEATED_SELECTION = Stated(
     "repeated selection",
-    "A selection whose index map may take an entry twice (a fixed table repeating a position, indices of mixed "
-    "signs, or a dims-changing slice with no recorded map) accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the largest "
-    "multiplicity, assumed bounded and fixed when no index map is recorded), so the scatter's exponent is an upper "
+    "A selection whose fixed table may take an entry twice (a repeated position, or indices of mixed signs) "
+    "accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r times the injective "
+    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity), so the scatter's exponent is an upper "
     "bound, read as attained: the copies' gradients are read as not cancelling.",
     consequence=("select_backward_scatter",),
 )
 
 INJECTIVE_SELECTION = Stated(
     "injective selection",
-    "A reshape's backward scatters the output gradient into the input entries it reads, each at most once "
+    "A reshape's backward scatters the output gradient into the input entries its selection reads, each at most once "
     "(`Function.Injective`: claims.RESHAPE_BACKWARD_SCATTER for a bijection, SELECT_BACKWARD_SCATTER's exact case for "
-    "a selection): a regroup, a permutation, or a selection taking no entry twice. Decided from the op's index map "
-    "(`primitives.reshape.repeats_entries`); one that may repeat an entry is read under `repeated selection`.",
+    "a selection): a plain regroup, a slice or a position table naming no position twice. Decided from the op's "
+    "fixed table (`defn.structure.repeats_positions`); a repeating table is read under `repeated selection`.",
     consequence=("reshape_backward_scatter", "select_backward_scatter"),
 )
 
