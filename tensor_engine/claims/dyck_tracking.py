@@ -94,7 +94,7 @@ DYCK_POPULATION = Claim(
         "in the scalars, scalar moments that are polynomial jets, scalar maps with polynomial growth and polynomially"
         " bounded difference quotients, and declared reads (the "
         "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
-        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max theta 0; and the jets are regular: absolutely continuous slices of the "
+        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
         "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
         "whenever the row laws before a gate are regular (mutually absolutely continuous with moments at most a "
         "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
@@ -296,7 +296,7 @@ DYCK_FEEDBACK_WITNESS = Claim(
     used_by="No rule reads it: shows the scalar-feedback hypotheses of dyck_population are satisfiable at L = 1",
     statement=(
         "One matrix used forward then transposed, with a single moment scalar (the mean square of the first row "
-        "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max theta 0 + 1), clamped "
+        "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
         "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
         "and every family of profiles is branched at both gates, so the hypotheses of dyck_population are not "
         "vacuous at L = 1."),
