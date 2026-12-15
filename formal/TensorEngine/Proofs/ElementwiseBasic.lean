@@ -372,6 +372,17 @@ lemma meanSquare_add_le {n : ℕ} (x y : Fin n → ℝ) :
   rw [← Finset.sum_add_distrib, Finset.mul_sum]
   exact Finset.sum_le_sum fun i _ => by nlinarith [sq_nonneg (x i - y i)]
 
+/-- Nonnegative inner product: the sum's mean square is at least each part's. -/
+lemma meanSquare_add_ge {n : ℕ} (x y : Fin n → ℝ) (h : 0 ≤ ∑ i, x i * y i) :
+    meanSquare n x ≤ meanSquare n (fun i => x i + y i) ∧ meanSquare n y ≤ meanSquare n (fun i => x i + y i) := by
+  have hsum : ∑ i, (x i + y i) ^ 2 = ∑ i, x i ^ 2 + ∑ i, y i ^ 2 + 2 * ∑ i, x i * y i := by
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hx : 0 ≤ ∑ i, x i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hy : 0 ≤ ∑ i, y i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  simp only [meanSquare_eq]
+  refine ⟨?_, ?_⟩ <;> refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n) <;> rw [hsum] <;> linarith
+
 /-- Independence with one factor mean zero gives orthogonality, E[XY] = E[X] E[Y] = 0 (the hypothesis of the
     weakened `add_forward` / `lerp_forward`). -/
 lemma Elementwise.orth_of_indepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

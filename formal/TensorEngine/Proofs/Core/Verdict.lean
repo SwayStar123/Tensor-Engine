@@ -91,6 +91,50 @@ theorem relabel_iff (marked : List Bool) (adds : List String) (ps : List Source)
       · cases hp
       · exact Or.inr hp
 
+/-- `closure`'s fuel suffices: each step `reach` adds is unseen and is `k` or an index into the order. -/
+theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
+    (reach c ds (c.lp.order.length + 1) [k] []).isSome := by
+  let S : Finset Nat := insert k (Finset.range c.lp.order.length)
+  have hreads : ∀ j, ∀ x ∈ reads c ds j, x ∈ S := by
+    intro j x hx
+    simp only [reads] at hx
+    split at hx
+    · obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp hx
+      exact Finset.mem_insert_of_mem (Finset.mem_range.mpr (List.idxOf?_eq_some_iff.mp hy).1)
+    · simp at hx
+  suffices h : ∀ fuel todo seen, seen.Nodup → (∀ x ∈ todo, x ∈ S) → (∀ x ∈ seen, x ∈ S) →
+      S.card ≤ fuel + seen.length → (reach c ds fuel todo seen).isSome from
+    h _ [k] [] List.nodup_nil (by simp [S]) (by simp)
+      (by simpa using (Finset.card_insert_le k (Finset.range c.lp.order.length)))
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · exfalso
+      have hj : j ∈ todo := List.dropWhile_subset _ (hd ▸ List.mem_cons_self)
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      have hcard := Finset.card_le_card (s := (j :: seen).toFinset) (t := S) fun x hx => by
+        rcases List.mem_cons.mp (List.mem_toFinset.mp hx) with rfl | hx
+        exacts [ht _ hj, hs _ hx]
+      rw [List.toFinset_card_of_nodup (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩)] at hcard
+      simp at hcard
+      omega
+  | succ fuel ih =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · have hsub : j :: rest ⊆ todo := hd ▸ List.dropWhile_subset _
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      refine ih _ _ (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩) (fun x hx => ?_) (fun x hx => ?_) (by simp; omega)
+      · rcases List.mem_append.mp hx with hx | hx
+        exacts [hreads j x hx, ht _ (hsub (List.mem_cons_of_mem _ hx))]
+      · rcases List.mem_cons.mp hx with rfl | hx
+        exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
+
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
     (h : (masked rows errs)[i]? = some r) : r = ⟨[], 0⟩ ∨ (rows[i]? = some r ∧ errs[i]? = some none) := by

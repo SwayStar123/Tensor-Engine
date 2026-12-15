@@ -566,7 +566,7 @@ def add_forward_scaling : Prop :=
   ∀ (N α β : ℝ), 0 < N →
     (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2
 
-/-- For any two tensors, with no assumption on their relation (so also for changes, which are correlated by construction): (x + y)^2 <= 2 (x^2 + y^2) per entry and ms(x + y) <= 2 (ms(x) + ms(y)) for vectors (`Ops.biasAdd`). The scale of a sum is at most the max of the parts' scales up to the constant 2 (the rule's max of the terms); a lower bound needs the parts not to cancel (independent mean-zero parts: `add_forward`). If one part is zero (an absent change) the sum is the other, exactly.
+/-- For any two tensors, with no assumption on their relation (so also for changes, which are correlated by construction): (x + y)^2 <= 2 (x^2 + y^2) per entry and ms(x + y) <= 2 (ms(x) + ms(y)) for vectors (`Ops.biasAdd`). The scale of a sum is at most the max of the parts' scales up to the constant 2 (the rule's max of the terms); a lower bound needs the parts not to cancel (independent mean-zero parts: `add_forward`; a nonnegative inner product: ms(x + y) >= ms(x), ms(y), the lower credit on `change terms not anticorrelated`). If one part is zero (an absent change) the sum is the other, exactly.
     Used by: rules.delta (bias, add, offset: the change of a sum is the sum of the changes).
     Read by (generated): primitives.bias.Bias.rule_set.delta, primitives.add.Add.rule_set.delta, primitives.offset.Offset.rule_set.delta. -/
 def add_bound_identity : Prop :=
@@ -579,6 +579,12 @@ def add_bound_identity : Prop :=
 def add_bound_scaling : Prop :=
   ∀ (N α β : ℝ), 0 < N →
     2 * ((N ^ α) ^ 2 + (N ^ β) ^ 2) = 2 * ((N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2)
+
+/-- A lower bound of `add_bound_identity`'s change, on the premises change terms not anticorrelated. -/
+def add_bound_lower : Prop :=
+  ∀ (n : ℕ) (x y : Fin n → ℝ), 0 ≤ ∑ i, x i * y i →
+    Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧
+      Ops.meanSquare n y ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
 
 /-- The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, and likewise in y (the gradient w.r.t. a broadcast bias also sums over the copies: `broadcast_backward_adjoint`). Deterministic. Exponent g.
     Used by: rules.backward (bias / add / offset, and the stream input of a residual: [g]).
