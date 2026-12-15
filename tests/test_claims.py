@@ -551,7 +551,6 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
 def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
     derivation's parameter scales and gradient ``scale``, when the rule reads ``claim``."""
-
     from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
     p = derivation.scales[op.param.name] if op.param is not None else None
