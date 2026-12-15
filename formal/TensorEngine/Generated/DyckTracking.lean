@@ -6,7 +6,6 @@ import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.NullSet
 import TensorEngine.Proofs.DyckTracking.Reuse
 import TensorEngine.Proofs.DyckTracking.Source
-import TensorEngine.Proofs.DyckTracking.ThetaJet
 import TensorEngine.Proofs.DyckTracking.Witness
 open MeasureTheory
 open ProbabilityTheory

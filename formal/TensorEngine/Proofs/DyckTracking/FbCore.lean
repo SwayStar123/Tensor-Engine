@@ -1,9 +1,9 @@
 /- P485 Theorem 13.1: the tracking rate of the observable and of the scalars of a feedback program on the good event,
    at every profile of a family whose gates are all dead or all live, for observables with a polynomial θ-jet
    envelope. -/
-import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.ChkTheorem
 import TensorEngine.Proofs.DyckTracking.FbWitness
+import TensorEngine.Proofs.DyckTracking.Matrices
 
 open MeasureTheory Finset Filter Real
 open scoped ENNReal Classical

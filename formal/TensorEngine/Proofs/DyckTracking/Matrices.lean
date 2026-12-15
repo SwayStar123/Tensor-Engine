@@ -1,6 +1,5 @@
 /- Matrix draws of an observable through the Dyck stage seed. -/
 import TensorEngine.Proofs.DyckTracking.Scalars
-import TensorEngine.Proofs.DyckTracking.Tracking
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

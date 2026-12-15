@@ -1235,10 +1235,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_population` (P479 Lemma 2, P483): per-profile moment, pivot and return-coefficient bounds polynomial in
       the size bound ρ, with the cross moment and conditional-expectation oscillation of a first use under the
       read-path budget.
-      `dyck_rate_uniform` (P483 Theorem 1', P484 chain lemmas): constants fixed by the program, class and envelope
-      (not by the observables); rate `ν^-κ size^cc` at every positive profile with `size^c₀ ≤ √ν/C₀`.
-      `dyck_rate_subpoly` (P483 Theorem 1', P484 chain lemmas): every-order tracking when size is `ν^o(1)`.
-      Theorem 1 below is derived from them.
+      `dyck_rate_uniform` (P485 Theorem 3', from `fb_rate_core`): constants fixed by the program, class, radius and
+      θ-jet envelope (not by the observables); rate `ν^-κ (size/r)^cc` for the average and the scalars at every
+      positive profile with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is `ν^o(1)`.
+      Theorem 1 below is the L = 0 case.
       `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.
