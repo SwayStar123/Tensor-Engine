@@ -558,8 +558,6 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
-    # W_out is no forward limit op: its mu reads the init draws only through its backward call
-    assert "W_out" in report.limit["backward"][0] and law in reads["mu[W_out]"]
     assert _verdict(report, "sigma[W_h1]") == "certified"
     # W_h1's init forward row needs its Gaussian init draws, not its forward premises (at the row: the emitted step of
     # sigma[W_h1] may read another row)
@@ -568,7 +566,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     f = str(e.variables.index(Var("F", "W_h1")))
     rows = {i for i, why in enumerate(plants._of(e.text.split("\n"), "why ")) if why.split()[1:3] == ["rule", f]}
     lawless = _unstated(e, {law}, "W_h1").rejected
-    why = f"linear_init_forward rests on {law}, not stated for W_h1 (only for other ops)"
+    why = f"linear_init_forward rests on {law}, not stated"  # stated at no other op of mlp2_relu
     refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
@@ -577,48 +575,23 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
 
 
 @needs_core
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_backward_route_replaces_random_backward_independence_at_init_backward_calls(optimizer):
+@pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
+def test_the_core_refuses_every_backward_row_until_its_lift_is_proved(name):
+    """No op's init backward call is read through the master theorem (`bwdRefusal`): every read keeps `backward`."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), optimizer))
-    report, = certificate.check([e])
-    assert report.limit["backward"] == (("W_h1", "W_out"), "")
-    reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
-    # W_out's zero-init bias adds nothing at init: both backward calls are marked, so every read sheds `backward`
-    assert reads and all(backward not in premises for premises in reads.values())
-    assert any(assumptions.GAUSSIAN_INIT_DRAWS.name in premises for premises in reads.values())
-    uncertified = {str(v) for v, verdict in report.verdicts.items() if verdict != "certified"}
-    assert uncertified == ({"mu[W_in]"} if optimizer is SGD else set())
-    if optimizer is SGD:
-        assert "update-input alignment, not stated for W_in" in _verdict(report, "mu[W_in]")
-
-
-def _stated_draws(e) -> set[str]:
-    return {certificate.untoken(line.split()[2]) for line in e.text.split("\n")
-            if line.startswith(f"stated {quote(assumptions.GAUSSIAN_INIT_DRAWS.name, safe='')} ")}
-
-
-@needs_core
-@pytest.mark.parametrize("name, marked, stated", [
-    ("mlp2_relu", {"W_h1", "W_out"}, {"W_h1", "W_out"}),
-    ("mlp3_tanh_nobias", {"W_h1", "W_h2", "W_out"}, {"W_h1", "W_h2", "W_out"}),
-    ("mlp2_unitbias", set(), {"W_h1"})])
-def test_the_core_marks_the_square_layers_and_the_readout_whose_init_draws_the_engine_states(name, marked, stated):
-    """mlp's backward mask is every square layer and the readout; a drawn readout bias refuses the program (and the
-    engine then states the draws at the square layer only)."""
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
     report, = certificate.check([e])
-    assert set(report.limit["backward"][0]) == marked
-    assert _stated_draws(e) == stated
-    assert bool(marked) or "a drawn readout bias" in report.limit["backward"][1]
+    assert report.limit["backward"][0] == ()
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][1]
+    assert any(backward in premises for _, premises in report.reads.values())
 
 
 @needs_core
-def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_random_backward_independence():
+def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
     report = plants._callable_loss(False)
-    assert report.limit["forward"][0] == report.limit["backward"][0] == ()
-    assert all("loss law callable" in report.limit[p][1] for p in ("forward", "backward"))
-    assert any(assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
+    assert report.limit["forward"][0] == ()
+    assert "loss law callable" in report.limit["forward"][1]
+    assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
 def test_the_cores_lookup_encodings_are_the_engines():
