@@ -37,7 +37,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
+    - Port `residual` and `stream_map` onto the Fold term (their rules derived from it, replacing their hand-written
+      RuleSets) in the group that ports them.
     - Cases the derivation must get right (input; shipped; correct):
+      - `Graph(seq=s, positions=s, uses=s)`, `h = W_in x`, `z = h + slice(h, position_index=(1, slice(0, 1)))`,
+        `W_out z`, MSE: the token gradient is a sum of `seq` terms at one position. Excluding position copies (shipped) gives
+        it `n^-1`, correct `seq n^-1`; counting them gives `W_in` SGD lr `seq^-1 n` and Adam eps `seq^(1/2) n^-1`, correct
+        `n` and `n^-1` (needs a position-share / support calculus).
       - Sliced weight, fan-in 16, the contraction sums 8 of its rows; the unit-scaling constant reads fan-in 16
         (1/√16); the sum's 8 terms (1/√8, √2 larger), unless the derivation shows the other 8 enter. A count:
         the linear port's projection law reads the summed labels' extent in the term, not the parameter's slots.
@@ -47,6 +53,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - A norm after one metadata-only `unsqueeze`: the frontend leaves the tensor's physical layout stale (rank 3 on a
         rank-4 tensor) and norm labelling reads the extra axis as part of the one position run; recording it needs a
         layout on the unsqueezed value without a graph op (`Reduction.rank` is the recorded rank).
+      - Sinkhorn (no term yet): `eps_moment` claims no fixed epsilon; `soundness.check_eps_moment` refutes it
+        (findings).
+      - Normalised residual, depth_read (no term yet): `floored` claims no norm, so `roles` reads them as "not a
+        normaliser" (findings 2026-11-26).
+      - A kind with no term claims `pair_restriction` None (restricts no (query, key) pair): true where relied on
+        (keymask overrides), unprobed.
+      - Norm / linear `local_along` went False -> None (a batch statistic, a traced conv): a route that needs a
+        proven False can now refuse.
+      - `group_norm`'s index_map `unsure` went False -> True: the term's read is not yet as sharp as the hand map.
+      - A 2-D traced conv's positions read window -> top: needs a radix case in `Core/Term.lean` `transfer` and a
+        reproof of `transfer_up`.
       - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).

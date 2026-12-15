@@ -32,7 +32,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .primitives.linear import drawn, limit_square
+from .provenance import drawn, limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken

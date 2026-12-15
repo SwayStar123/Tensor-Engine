@@ -5,12 +5,11 @@ from dataclasses import replace
 
 from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
+from ..defn import pointwise, term
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
-from ..overlap import Carry, Role
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
@@ -51,17 +50,12 @@ class Add(BaseValue, InitRows, Primitive):
     def axis_links(self, op):
         return same_axes(op, [0, 1])
 
-    def overlap_carry(self, op, i):
-        # a plain sum: no multiplier, every input of the output's dims
-        plain = not op.has_factor and all(t.dims == op.output.dims for t in op.inputs)
-        return Carry(Role.SUM) if plain else None
+    def defn(self, op):
+        return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: self.jet(op, xs))
 
     builders = ("add",)
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
-
-    def index_map(self, op):
-        return position_wise(op)
 
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a
@@ -166,9 +160,6 @@ class Add(BaseValue, InitRows, Primitive):
         return ()
 
     def jet(self, op, xs):
-        return xs[0] + xs[1]
-
-    def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):

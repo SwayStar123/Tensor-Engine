@@ -39,13 +39,9 @@ GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs d
             'constant default): classify')
 PLUMBING = 'todo: an execution or dispatch default on the analysis class: stage 2 moves plumbing off `Primitive`'
 UNSTATED = "todo: claims the op's rules rest on no such premise; one left undeclared is dropped silently (no probe)"
-EPS_MOMENT = 'todo: claims no fixed epsilon; `soundness.check_eps_moment` refutes it for sinkhorn (findings)'
 STREAM_UPDATE = 'todo: a stream update claim (identity stream, objective order), true where relied on today, unprobed'
 COMPOSITION_DEPTH = 'todo: claims a consumer composes no Sinkhorn output over depth; false for mix in a repeated block'
 IMPOSED_SCALE = 'todo: claims no imposed-scale input; read only under `imposed_scale_inputs`, set by residual alone'
-FLOORED = ('todo: claims the op divides by no norm; false for a normalised residual and depth_read, which `roles` reads '
-           'as "not a normaliser" (findings 2026-11-26)')
-PAIR_RESTRICTION = 'todo: claims the op restricts no (query, key) pair; true where relied on today (keymask), unprobed'
 INF = 'an infinity sentinel: compared exactly'
 ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not a statistic'
 KNOWN_MISS = 'a listed known miss (tests/known_misses.py) xfailed by hand; XPASS fails'
@@ -361,20 +357,14 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_moment', 'return None', 1, EPS_MOMENT),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.floored', 'return None', 1, FLOORED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.input_composition_depth', 'return None',
          1, COMPOSITION_DEPTH),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.numeric_scales', 'return {}', 1, PLUMBING),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.pair_restriction', 'return None',
-         1, PAIR_RESTRICTION),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.param_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.parameter_scaled_inputs', 'return ()',
          1, IMPOSED_SCALE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.post_solve_premises', 'return ()',
          1, UNSTATED),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.renormalises_output', 'return False',
-         1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.upstream_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.variant', 'return None', 1, PLUMBING),
     Site('dead-code', 'tensor_engine/uniqueness.py', 'undetermined', 'def undetermined', 1, DEAD_TODO),
@@ -744,7 +734,5 @@ DEFECTS: tuple[Site, ...] = (
     Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero',
          "op.attrs.get('norm_kind', 'rms')", 1, GUARD462),
     Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', 'import torch', 1,
-         GUARD462),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/route.py', 'Route.divisor_nonzero', 'import torch', 1,
          GUARD462),
 )

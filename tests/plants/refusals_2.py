@@ -174,7 +174,7 @@ def _relative_step(weight):
 
 def _raw(count):
     g = Graph()
-    return raw_scale(g, count, CountAnalysis(g))
+    return raw_scale(g.counts, count, CountAnalysis(g.counts))
 
 
 def _rounding(step):

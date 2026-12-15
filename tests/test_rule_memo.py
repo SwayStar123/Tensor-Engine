@@ -757,7 +757,7 @@ def test_along_copies_are_shared_per_graph_and_rates_within_a_scope():
 
     def described(g):
         return ([(name, str(dim.size)) for name, dim in g.dims.items()]
-                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.seq), str(g.positions)])
+                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.counts.seq), str(g.positions)])
     assert described(copy) == described(graph.along(rates))
 
 
@@ -849,3 +849,42 @@ def test_a_typed_replay_equals_a_fresh_run_on_a_key_differing_in_one_component(c
         else:
             with requiring():
                 assert call(L) == typed(L)
+
+
+def test_a_changed_binding_is_visible_inside_a_rule_scope():
+    """Neither an edited operation nor an edited upstream placement can leave its old term in the next reading."""
+    from tensor_engine.defn import term
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import term_for
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.act(x, "relu", "a").producer
+    act = of(op)
+    with rule_memo.scope():
+        first = term_for(act, op)
+        assert first.out.fn == "relu"
+        assert term_for(act, op) is first
+        op.attrs["fn"] = "tanh"
+        assert term_for(act, op).out.fn == "tanh"
+        x.layout = ("batch", d, 7)
+        placed = term_for(act, op)
+        assert placed.out.labels == (term.B, term.feature(d), term.P)
+        assert term_for(act, op) is placed
+    assert term_for(act, op) is not placed
+
+
+def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
+    """Inside one structural scope a repeated floor reading is one computation, and an edited operation changes the
+    next reading (a reader's scope, `validate.build_readings`, cannot answer from before an edit)."""
+    from tensor_engine.defn import memo
+    from tensor_engine.primitives.base import entry_floor
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    out = g.act(g.input("x", d, encoding="dense"), "relu", "a")
+    with memo.scope():
+        first = entry_floor(out)
+        assert memo.table("entry floors")[out.producer] == first
+        out.producer.attrs["fn"] = "tanh"
+        assert entry_floor(out) is None and first is not None
+
