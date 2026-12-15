@@ -534,6 +534,7 @@ formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
 formal/TensorEngine/Core/shim.c
+formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
 formal/TensorEngine/Generated/AdamBatch.lean
