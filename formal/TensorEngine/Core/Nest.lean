@@ -1,4 +1,4 @@
-/- Nested quadrature. A Gaussian program reads x = Z and parameters v :: θ.
+/- Nested quadrature. A Gaussian program reads x = Z and parameters (ratio · v) :: θ.
    The outer program reads x = v and parameters (inner means) ++ θ.
    Soundness: Proofs/Core/Nest.lean. -/
 import TensorEngine.Core.Envelope
@@ -12,6 +12,8 @@ structure Inner where
   uniformSlope : Rat
   left : Rat
   right : Rat
+  /-- The program's first parameter is `ratio` times the outer variable. -/
+  ratio : Rat
 
 structure Request where
   box : List (Rat × Rat)
@@ -27,11 +29,12 @@ def zBound : Bound := .affine { c := 0, z := 1 }
 def boxes (bs : List (Rat × Rat)) : List Bound :=
   bs.map fun (l, h) => { lo := some { c := l }, hi := some { c := h } }
 
-def Inner.check (g : Inner) (bs : List (Rat × Rat)) (t : Rat) (r : Bool) : Option Bound :=
-  output (bounds t r (nth {} (vBound :: boxes bs)) zBound) g.p g.k
+/-- The program's bound with its first parameter `k` times the outer variable. -/
+def Inner.check (g : Inner) (bs : List (Rat × Rat)) (k t : Rat) (r : Bool) : Option Bound :=
+  output (bounds t r (nth {} (.affine { c := 0, v := k } :: boxes bs)) zBound) g.p g.k
 
 def Inner.uniform (g : Inner) (bs : List (Rat × Rat)) : Option Rat := do
-  let a ← (← g.check bs g.uniformSlope false).cap
+  let a ← (← g.check bs 1 g.uniformSlope false).cap
   guard (a.z = 0 ∧ a.v = 0)
   return a.c
 
@@ -46,7 +49,7 @@ def gaussianTail (G : Nat) (c : Rat) (n : Int) : Option Int :=
   else none
 
 def Inner.tail (g : Inner) (bs : List (Rat × Rat)) (r : Bool) : Option Bound :=
-  (g.check bs (if r then g.right else g.left) r).map Bound.avg
+  (g.check bs g.ratio (if r then g.right else g.left) r).map Bound.avg
 
 /-- The absolute integral on one half-line, from a global exponential majorant. -/
 def tail (q : Request) (r : Bool) (x : Rat) : Option Ival := do
@@ -172,7 +175,9 @@ def window (q : Request) (G : Nat) (a b : Int) (As : List Line) : Option Ival :=
   return flatOf G (b - a) (centered C D.d1 H)
 
 def cell (q : Request) (G Z : Nat) (pts : List Int) (a b : Int) : Check Ival := do
-  let As ← q.ins.mapM fun g => inner g q.box (grid G a b) (mid G a b) Z pts
+  let As ← q.ins.mapM fun g =>
+    if g.ratio = 1 then inner g q.box (grid G a b) (mid G a b) Z pts
+    else throw "a ratio other than 1 needs nest-shift"
   requireSome "no outer enclosure or slope" (window q G a b As)
 
 def integrate (q : Request) (G Z : Nat) : Int → List Block → Check Ival :=

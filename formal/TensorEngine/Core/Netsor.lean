@@ -3,7 +3,7 @@
    Refuses the rest. Trusted op fields (the engine's translation of the graph, not proved): `law`, `square`, and, on the
    loss input, `lossLaw` (the objective's law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its output
    width, 2 where undeclared: the engine reads an undeclared class count as more than one class). Only one loss input,
-   with a law of proved continuity and a nonzero gradient at the zero readout (`provedLoss`), compiles.
+   with a law of proved continuity and a nonzero gradient at every readout (`provedLoss`), compiles.
    Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/
 import TensorEngine.Core.CertData
 
@@ -234,7 +234,7 @@ def backwardPass (c : Cert) (r : Nat) (input : String) : M Unit := do
   let rows := s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
   set { s with prog.rows := rows }
 
-/-- The loss laws with proved continuity and a nonzero gradient at the zero readout: cross-entropy over at least two
+/-- The loss laws with proved continuity and a nonzero gradient at every readout: cross-entropy over at least two
     outputs (the gradient `softmax - e_y`), a traced value (one). -/
 def provedLoss : String → Nat → Bool
   | "cross_entropy", d => decide (2 ≤ d)

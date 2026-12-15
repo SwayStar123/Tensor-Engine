@@ -233,10 +233,13 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
+    "position Gram at its mean": "conditional modelling assumption, not proved: a cross-position kernel reads the expected Gram; at joint Gaussian entries its relative variance is (1 + rho^2)/n, shared latent scales and lookup collisions need not obey it",
+    "row energy at its mean": "conditional modelling assumption, not proved: a nonlinear read without a finite radial integral takes the row energy at its mean; relative variance (kurtosis - 1)/n for independent entries",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
+    "erasure within its contraction": "conditional modelling assumption — an erasing delta rule's beta ||k||^2 = O(1) is read within claims.DELTA_RULE_CONTRACTION's [0, 2]; derived for a unit-L2 key and a write strength within [0, 2] (or none), stated elsewhere",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
@@ -468,6 +471,12 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
+    "activation change in range": (
+        "conditional modelling assumption — the in-range share `claims.ACT_SATURATING_CHANGE` reads is not derived"
+    ),
+    "relu change unmasked": (
+        "conditional modelling assumption — the symmetry or active mass `claims.ACT_RELU_CHANGE` reads is not derived"
+    ),
     "rare threshold straddles": (
         "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus "
         "2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in "
@@ -502,12 +511,14 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (docs/findings_log.md 2026-11-10)"),
-    "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
+    "representative selection": ("conditional modelling assumption — a selection's kept entries read at the whole "
+                                 "input's scale [x]; Lean proves only m ms(out) = sum_j c_j x_j^2 (claims.SELECT_FORWARD)"),
+    "repeated selection": ("conditional modelling assumption — a selection that may take an entry twice accumulates "
                            "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
                            "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
-    "injective selection": ("decided from the op's fixed table (`primitives.reshape.repeats_positions`) — the "
-                            "injectivity hypothesis of reshape_backward_scatter; a repeating table is read "
-                            "under repeated selection"),
+    "injective selection": ("decided from the op's fixed table (`defn.structure.repeats_positions`) — the "
+                            "injectivity hypothesis of reshape_backward_scatter and select_backward_scatter's exact "
+                            "case; a repeating table is read under repeated selection"),
     "propagation split's draw law": ("conditional modelling assumption — propagation_split proves its "
                                      "operator-norm tail and CLT term for i.i.d. Gaussian init entries; a uniform or "
                                      "orthogonal init is an unproved extension (restated by `init_law`)"),
@@ -549,7 +560,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "the members is summed aligned, an upper bound; their cross-correlation is not "
                                "derived (its c is fitted, pending derivation)"),
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
-    "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
+    "per-block grown action": (
+        "conditional modelling assumption — a grown part's top singular directions need not spread over its row "
+        "blocks; read by `defn.matrix.routed_grown`, carried by the parameters upstream "
+        "(`provenance.backward_regimes`)"),
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "limiting member tail": ("conditional modelling assumption — the Chernoff and union bound on the least member's "
                              "count over the run's steps is standard over balanced exposure; delta and eta are "
@@ -711,6 +725,12 @@ ASSUMPTION_DISPOSITIONS = {
     "asserted duration exponent": ("conditional transfer regime — asserted by the user, not checked: the tuned lr "
                                    "scales as D^gamma_D over the transfer range; gamma_D is not graph-determined "
                                    "(P135) and measured local exponents drift (findings 2026-11-19)"),
+    "at least one full step": "conditional modelling assumption — the schedule reads B <= D at every size it is applied at (the training scale holds size ratios only), the range where the executed ceil(D/B) is within [D/B, 2D/B]",
+    "independent per-sample noise": "conditional modelling assumption — per-sample gradient noise is independent, mean zero and of bounded variance; correlated samples (repeated data, shared augmentation) break the 1/B variance",
+    "sign arguments nonzero": ("conditional modelling assumption — a constant fraction of a sign step's argument "
+                               "entries is nonzero at every step (claims.SIGN_STEP reads +-1 entries)"),
+    "typical masked counts": ("conditional modelling assumption — a window's or block mask's counts are read at a "
+                              "typical query and key, which a constant fraction attains"),
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
@@ -1185,6 +1205,8 @@ ASSUMPTION_DISPOSITIONS = {
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
+    "activation gradient independence": "conditional modelling assumption — the act backward lower bounds (`claims.act_lower.ACT_BACKWARD_LOWER`, ...) need the incoming gradient independent of the pre-activation (and a centred Gaussian one for most); true at init only approximately (GIA), not discharged",
+    "Gaussian activation input": "conditional modelling assumption — tanh's and sin's forward lower bounds (`claims.act_lower.ACT_TANH_LOWER`, `claims.act_lower.ACT_SIN_LOWER`) are proved for a centred Gaussian pre-activation; exact given the input at a Gaussian init, not for other init laws or in training",
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "window ids": ("conditional modelling assumption — ids computed from token ids (maps, shifts, n-gram hashes) are "
                    "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),
@@ -1232,6 +1254,12 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
+
+# Statements whose proof is a deliberate `sorry`: open, never credited (module -> (theorem, what it states)).
+OPEN_STATEMENTS = {
+    "TensorEngine.EndToEnd": ("end_to_end", "the end-to-end statement every engine lemma composes into "
+                              "(docs/research/end_to_end.md)"),
+}
 
 # Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
@@ -1707,6 +1735,8 @@ def file_areas() -> dict[str, str]:
             out[module] = "Core"        # the verified core (`tensor_engine.core`) and its soundness proofs
         elif parts[1] == "Proofs" and len(parts) > 2 and parts[2] in stems:
             out[module] = stems[parts[2]]
+        elif module in OPEN_STATEMENTS:
+            out[module] = "open statement"
         elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
             out[module] = "Common"
         elif len(owner[module]) == 1:
@@ -2311,6 +2341,8 @@ def flags(bridge) -> list[str]:
             out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {uncredited_area_reason(area, cats)}")
     out.extend(f"- **{area}** (proofs only) — {reason}" for area, reason in RESEARCH_AREA_REASONS.items()
                if area not in AREAS)
+    out += ["", "### Open statements: stated, proof `sorry`, not credited", ""]
+    out += [f"- `{module}.{theorem}` — {what}" for module, (theorem, what) in OPEN_STATEMENTS.items()]
     out.append("")
     return out
 

@@ -533,7 +533,7 @@ def fixed_draw(op, rms: float) -> bool:
     whatever the input). Conservative where such a draw leaves the Gram alike (over-gates, never under)."""
     from .graph import total_size
     from .primitives import differs_at_init
-    from .primitives.linear import drawn
+    from .provenance import drawn
     p = op.param
     return (p is not None and p.pretrained is None and differs_at_init(op) and drawn(p) and rms > 0
             and (not total_size(p.shape).powers or not total_size(op.output.dims).powers))

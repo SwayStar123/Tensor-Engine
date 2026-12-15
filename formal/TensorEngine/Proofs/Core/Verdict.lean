@@ -171,7 +171,34 @@ theorem verdict_none_lexMax (c : Cert) (ds : List (List Row)) (errs : List (Opti
         refine ⟨⟨violated_none c.lp hv, fun j hj y hy hd hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp, ?_⟩
         · exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hd hfix
         · simpa only [Option.any_eq_true, List.contains_iff_mem] using ht
-      · split at h <;> simp at h
+      · simp at h
+
+/-- **A certified bound** (`ubVerdict` none): over the real points that meet the justified rows (`masked`) and some
+    alternative of every disjunction of `ds` and agree with `x*` on the pins the bound holds fixed (each justified, `why`), the form is at
+    most its value at `x*`. The recipe was checked. -/
+theorem ubVerdict_none_bound (c : Cert) (ds : List (List Row)) (errs : List (Option Rejection))
+    (recipe : Option Rejection) {why : Nat → Option Rejection} {j : Nat} (h : ubVerdict c ds errs recipe why j = none) :
+    recipe = none ∧ Feasible c.lp.rows (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ (∀ p ∈ c.ubPins ds j, why p = none) ∧
+      ∃ form, (c.ubs[j]?).map (·.1) = some form ∧
+      ∀ x : ℕ → ℝ, Feasible (masked c.lp.rows errs) x → DisjOk ds x →
+        (∀ k ∈ c.ubPins ds j, x k = ((c.lp.at k : ℚ) : ℝ)) →
+        evalR form x ≤ evalR form (fun i => ((c.lp.at i : ℚ) : ℝ)) := by
+  unfold ubVerdict at h
+  rcases hub : c.ubs[j]? with _ | ⟨form, proof⟩
+  · simp [hub] at h
+  rcases hv : violated c.lp with _ | i
+  · simp only [hub, hv] at h
+    split at h
+    · simp at h
+    · rename_i hp
+      split at h
+      · rename_i hcheck
+        refine ⟨h, violated_none c.lp hv, List.findSome?_eq_none_iff.mp hp, form, by simp, fun x hx hd hfix => ?_⟩
+        have := proofOk_sound ds c.lp.at (c.ubPins ds j) form (ds.length + 2) (masked c.lp.rows errs) proof hcheck x
+          hx hd hfix
+        rwa [← evalR_cast form c.lp.at] at this
+      · simp at h
+  · simp [hub, hv] at h
 
 /-- More rows `x*` satisfies keep it lexicographically maximal. -/
 theorem lexMaxU_append (ds : List (List Row)) (rows more : List Row) (pins order : List Nat) (x : Nat → ℝ)

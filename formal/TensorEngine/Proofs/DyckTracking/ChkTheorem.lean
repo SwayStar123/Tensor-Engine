@@ -242,7 +242,7 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
       2 * c * ((4 * (16 * (s + 1)) + 4) * (rm + 1)) by ring] at this
   obtain ⟨mL, hmL, hm1, hm2⟩ := exists_mL hν
   have hpoly : ∀ k < K, PolyMoments (laws U K R k i) := fun k hk =>
-    (dyck_population (N := fun i : Region U K R => i.val) (ρ := fun i => E.ρ i.val) h hk.le
+    (dyck_population (N := fun i : Region U K R => i.val) (ρ := fun i => E.ρ i.val) h (fun _ hj => branched_of_subsingleton h hj) hk.le
       (fun i => (size_mono hk.le).trans (hρ i.val))).regular.poly i
   refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i V ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))),

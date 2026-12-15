@@ -245,7 +245,7 @@ def test_even_reused_weight_input_does_not_certify_linear_init_forward(n):
     y = graph.linear(x, one, "reread", shared=w.producer.param.name, parameter_transpose=True)
     graph.loss(y)
     for tensor in (w, total, copied, x, y):
-        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+        assert tensor.physical_layout == ("batch", graph.counts.seq, *tensor.dims)
     reading = next(c for c in provenance.init_coherence(graph) if c.op == y.name)
     assert not reading.coherent
     with claims_used() as used:
@@ -877,7 +877,7 @@ def test_change_channels_split_coherent_and_own_parts():
     "shared" (correlated across the members through shared positions). Any other use keeps the whole update and grown
     action in its channel and sends the whole random part to "local"."""
     from tensor_engine.assumptions import Assumptions, Propagation
-    from tensor_engine.primitives.linear import POSITIONS
+    from tensor_engine.defn.matrix import POSITIONS
     from tensor_engine.primitives.route import moe_block
     from tensor_engine.rulelang import semantics
     op = next(o for o in moe_block().ops if o.output.name == "W_down")

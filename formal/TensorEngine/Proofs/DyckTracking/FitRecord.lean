@@ -83,8 +83,8 @@ lemma Link.feature_classOsc (h : Admissible U K) {k t : ℕ} (hk : k < K) (ht : 
 
 /-- The gate of a step is a test of its input class. -/
 lemma Admissible.gate_classOsc (h : Admissible U K) {k : ℕ} (hk : k < K) :
-    ClassOsc U (U.skeleton.inputClass k) (gate U k) := by
-  obtain ⟨A, d, -, hg⟩ := h.gate_osc hk
+    ClassOsc U (U.skeleton.inputClass k) (gate₀ U k) := by
+  obtain ⟨A, d, -, hg⟩ := h.gate_osc₀ hk
   exact ⟨A, d, touched U k, hg, fun j _ hc => by
     simp only [touched, ite_eq_right_iff, one_ne_zero, imp_false]
     exact fun hr => hc (U.causal k j hr).2⟩

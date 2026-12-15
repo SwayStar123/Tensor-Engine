@@ -1,0 +1,289 @@
+/- θ-jets: Borel families whose mixed θ-derivatives, each coordinate differentiated at most once, live on a box and
+are controlled there; their cube form and the pull of cube jets into larger cubes (P484 §2, §10). -/
+import TensorEngine.Proofs.DyckTracking.POsc
+
+open MeasureTheory Set Finset Real
+open scoped Classical
+
+noncomputable section
+
+namespace TensorEngine.DyckTracking
+
+open BorelFeedback (Row)
+
+variable {k L p : ℕ}
+
+section Pull
+
+/-- A jet in `L` axes pulled back along `ι` into `p` axes; masks outside the range of `ι` vanish. -/
+def pullJ (ι : Fin L → Fin p) (J : Jet L) : Jet p :=
+  fun a x => if ∀ i, a i = true → i ∈ range ι then J (fun l => a (ι l)) (fun l => x (ι l)) else 0
+
+lemma pullJ_base (ι : Fin L → Fin p) (J : Jet L) (x : Param p) :
+    pullJ ι J (base p) x = J (base L) (fun l => x (ι l)) := by
+  have hc : ∀ i, base p i = true → i ∈ range ι := fun i hi => by simp [base] at hi
+  simp only [pullJ, eq_true hc, ↓reduceIte]
+  rfl
+
+lemma slice_pullJ_succ_false (ι : Fin L → Fin p) (J : Jet L) (t : ℝ) :
+    slice (pullJ (fun l => (ι l).succ) J) false t = pullJ ι J := by
+  funext a x
+  have : (∀ i, front false a i = true → i ∈ range fun l => (ι l).succ) ↔ ∀ i, a i = true → i ∈ range ι := by
+    simp [Fin.forall_fin_succ, front, Fin.succ_inj]
+  simp only [slice, pullJ, this]
+  simp [front]
+
+lemma slice_pullJ_succ_true (ι : Fin L → Fin p) (J : Jet L) (t : ℝ) :
+    slice (pullJ (fun l => (ι l).succ) J) true t = fun _ _ => 0 := by
+  funext a x
+  have : ¬ ∀ i, front true a i = true → i ∈ range fun l => (ι l).succ := fun h => by
+    obtain ⟨l, hl⟩ := h 0 (by simp [front])
+    exact (Fin.succ_ne_zero _) hl
+  simp only [slice, pullJ, this, ↓reduceIte]
+
+lemma slice_pullJ_cons (ι : Fin L → Fin p) (J : Jet (L+1)) (b : Bool) (t : ℝ) :
+    slice (pullJ (Fin.cons 0 fun l => (ι l).succ : Fin (L+1) → Fin (p+1)) J) b t = pullJ ι (slice J b t) := by
+  funext a x
+  have : (∀ i, front b a i = true → i ∈ range (Fin.cons 0 fun l => (ι l).succ : Fin (L+1) → Fin (p+1))) ↔
+      ∀ i, a i = true → i ∈ range ι := by
+    simp only [Fin.forall_fin_succ, front, Fin.cons_zero, Fin.cons_succ]
+    refine ⟨fun h i hi => ?_, fun h => ⟨fun _ => ⟨0, by simp⟩, fun i hi => ?_⟩⟩
+    · obtain ⟨l, hl⟩ := h.2 i hi
+      cases l using Fin.cases with
+      | zero => exact absurd hl (Fin.succ_ne_zero _).symm
+      | succ l => exact ⟨l, Fin.succ_inj.mp (by simpa using hl)⟩
+    · obtain ⟨l, rfl⟩ := h i hi
+      exact ⟨l.succ, by simp⟩
+  have hv : (fun l : Fin (L+1) => front b a ((Fin.cons 0 fun l => (ι l).succ : Fin (L+1) → Fin (p+1)) l)) =
+      front b fun l => a (ι l) := by
+    funext l
+    cases l using Fin.cases <;> simp [front]
+  have hw : (fun l : Fin (L+1) => front t x ((Fin.cons 0 fun l => (ι l).succ : Fin (L+1) → Fin (p+1)) l)) =
+      front t fun l => x (ι l) := by
+    funext l
+    cases l using Fin.cases <;> simp [front]
+  simp only [slice, pullJ, this, hv, hw]
+
+/-- Pulling a regular jet back along an order embedding of axes keeps it regular. -/
+lemma JReg.pull : ∀ {p L : ℕ} {ι : Fin L → Fin p}, StrictMono ι → ∀ {J : Jet L}, JReg J → JReg (pullJ ι J) := by
+  intro p
+  induction p with
+  | zero => intro L ι _ J _; trivial
+  | succ p ih =>
+    intro L ι hι J hJ
+    by_cases h0 : ∃ l, ι l = 0
+    · obtain ⟨l₀, hl₀⟩ := h0
+      cases L with
+      | zero => exact l₀.elim0
+      | succ L =>
+        have hz : ι 0 = 0 := by
+          by_contra hne
+          have := hι (Fin.pos_iff_ne_zero.mpr (fun h => hne (h ▸ hl₀)) : (0 : Fin (L+1)) < l₀)
+          exact absurd (hl₀ ▸ this) (Fin.not_lt_zero _)
+        have hne (l : Fin L) : ι l.succ ≠ 0 := fun h =>
+          absurd (hz ▸ h ▸ hι (Fin.succ_pos l)) (lt_irrefl _)
+        obtain ⟨ι', rfl⟩ : ∃ ι' : Fin L → Fin p, ι = Fin.cons 0 fun l => (ι' l).succ :=
+          ⟨fun l => (ι l.succ).pred (hne l), by
+            funext l
+            cases l using Fin.cases with
+            | zero => simpa using hz
+            | succ l => simp⟩
+        have hι' : StrictMono ι' := fun a b hab => Fin.succ_lt_succ_iff.mp (by simpa using hι (Fin.succ_lt_succ_iff.mpr hab))
+        refine ⟨fun x hx => ?_, fun b t ht => ?_⟩
+        · have := hJ.1 (fun l => x (ι' l)) fun l => hx _
+          simp only [slice_pullJ_cons, pullJ_base]
+          exact this
+        · rw [slice_pullJ_cons]
+          exact ih hι' (hJ.2 b t ht)
+    · obtain ⟨ι', rfl⟩ : ∃ ι' : Fin L → Fin p, ι = fun l => (ι' l).succ :=
+        ⟨fun l => (ι l).pred (fun h => h0 ⟨l, h⟩), funext fun l => (Fin.succ_pred _ _).symm⟩
+      have hι' : StrictMono ι' := fun a b hab => Fin.succ_lt_succ_iff.mp (hι hab)
+      refine ⟨fun x hx => ?_, fun b t ht => ?_⟩
+      · simp only [slice_pullJ_succ_false, slice_pullJ_succ_true]
+        exact acPair.const _
+      · cases b
+        · rw [slice_pullJ_succ_false]
+          exact ih hι' hJ
+        · rw [slice_pullJ_succ_true]
+          exact JReg.zero
+
+end Pull
+
+section Cube
+
+/-- A bounded derivative makes an absolutely continuous function Lipschitz on the unit interval. -/
+lemma acPair.abs_sub_le {f f' : ℝ → ℝ} {B : ℝ} (h : acPair f f') (hB : ∀ t ∈ Icc (0 : ℝ) 1, |f' t| ≤ B)
+    {s t : ℝ} (hs : s ∈ Icc (0 : ℝ) 1) (ht : t ∈ Icc (0 : ℝ) 1) (hst : s ≤ t) : |f t - f s| ≤ B * (t - s) := by
+  have ha := h.1.mono (show uIcc s t ⊆ uIcc (0 : ℝ) 1 by
+    rw [Set.uIcc_of_le hst, Set.uIcc_of_le zero_le_one]
+    exact Icc_subset_Icc hs.1 ht.2)
+  have hd : ∀ᵐ x ∂(volume : Measure ℝ), x ∈ Ioc (0 : ℝ) 1 → f' x = deriv f x :=
+    (ae_restrict_iff' measurableSet_Ioc).mp h.2
+  have := intervalIntegral.norm_integral_le_of_norm_le hst (f := deriv f) (g := fun _ => B) ?_
+    (intervalIntegrable_const (μ := volume))
+  · rw [ha.integral_deriv_eq_sub, intervalIntegral.integral_const, smul_eq_mul, mul_comm] at this
+    simpa [Real.norm_eq_abs] using this
+  · filter_upwards [hd] with x hx hxm
+    have hx0 : x ∈ Ioc (0 : ℝ) 1 := ⟨hs.1.trans_lt hxm.1, hxm.2.trans ht.2⟩
+    rw [← hx hx0, Real.norm_eq_abs]
+    exact hB x ⟨hx0.1.le, hx0.2⟩
+
+/-- A regular jet bounded on the cube changes along its base mask by at most the bound times the coordinate gaps. -/
+lemma JReg.abs_sub_le {B : ℝ} : ∀ {p : ℕ} {J : Jet p}, JReg J → (∀ a x, inside x → |J a x| ≤ B) →
+    ∀ {x y : Param p}, inside x → inside y → |J (base p) x - J (base p) y| ≤ B * ∑ i, |x i - y i| := by
+  intro p
+  induction p with
+  | zero => intro J _ _ x y _ _; rw [Subsingleton.elim x y]; simp
+  | succ p ih =>
+    intro J hJ hB x y hx hy
+    obtain ⟨s, x', rfl⟩ := exists_front x
+    obtain ⟨t, y', rfl⟩ := exists_front y
+    obtain ⟨hs, hx'⟩ := inside_front_iff.mp hx
+    obtain ⟨ht, hy'⟩ := inside_front_iff.mp hy
+    have hg : ∀ τ ∈ Icc (0 : ℝ) 1, |slice J true τ (base p) x'| ≤ B := fun τ hτ => hB _ _ (inside_front hτ hx')
+    have h1 : |J (base (p+1)) (front s x') - J (base (p+1)) (front t x')| ≤ B * |s - t| := by
+      have := hJ.1 x' hx'
+      simp only [slice, front_base] at this hg
+      rcases le_total s t with hst | hst
+      · rw [abs_sub_comm, abs_sub_comm s t, abs_of_nonneg (sub_nonneg.mpr hst)]
+        exact this.abs_sub_le hg hs ht hst
+      · rw [abs_of_nonneg (sub_nonneg.mpr hst)]
+        exact this.abs_sub_le hg ht hs hst
+    have h2 : |J (base (p+1)) (front t x') - J (base (p+1)) (front t y')| ≤ B * ∑ i, |x' i - y' i| := by
+      have := ih (hJ.2 false t ht) (fun a z hz => hB _ _ (inside_front ht hz)) hx' hy'
+      simpa only [slice, front_base] using this
+    rw [Fin.sum_univ_succ]
+    simp only [front, Fin.cons_zero, Fin.cons_succ]
+    calc _ ≤ _ := _root_.abs_sub_le (J (base (p+1)) (front s x')) (J (base (p+1)) (front t x'))
+            (J (base (p+1)) (front t y'))
+      _ ≤ B * |s - t| + B * ∑ i, |x' i - y' i| := add_le_add h1 h2
+      _ = _ := by ring
+
+
+/-- The jet `(2r)^|a| Γ a (c + r (2x - 1))` of the box `c ± r`, as a jet on the unit cube. -/
+def cubeJ (c : Row L) (r : ℝ) (Γ : Mask L → Row L → ℝ) : Jet L :=
+  fun a x => (2 * r) ^ (univ.filter fun i => a i = true).card * Γ a fun i => c i + r * (2 * x i - 1)
+
+/-- A family in `u` and `θ` with a Borel mixed-derivative jet `Γ` on the box `c ± r`: each coordinate of `θ` is
+differentiated at most once (the jets of the cube are regular), `Γ` at the base mask is the family itself, and every
+mixed derivative on the box has the envelope `A (1 + ‖u‖)^d`. -/
+structure TJet (A : ℝ) (d : ℕ) (c : Row L) (r : ℝ) (g : Row k → Row L → ℝ)
+    (Γ : Row k → Mask L → Row L → ℝ) : Prop where
+  at_base : ∀ u, Γ u (base L) = g u
+  meas : ∀ a, Measurable fun z : Row k × Row L => Γ z.1 a z.2
+  reg : ∀ u, JReg (cubeJ c r (Γ u))
+  growth : ∀ u a θ, ‖θ - c‖ ≤ r → |Γ u a θ| ≤ A * (1 + ‖u‖) ^ d
+
+variable {A : ℝ} {d : ℕ} {c : Row L} {r : ℝ} {g : Row k → Row L → ℝ} {Γ : Row k → Mask L → Row L → ℝ}
+
+lemma norm_box_le (hr : 0 ≤ r) {x : Param L} (hx : inside x) :
+    ‖(fun i => c i + r * (2 * x i - 1)) - c‖ ≤ r := by
+  refine (pi_norm_le_iff_of_nonneg hr).mpr fun i => ?_
+  have := hx i
+  simp only [Pi.sub_apply, add_sub_cancel_left, Real.norm_eq_abs, abs_mul, abs_of_nonneg hr]
+  exact mul_le_of_le_one_right hr (abs_le.mpr ⟨by linarith [this.1], by linarith [this.2]⟩)
+
+lemma abs_cubeJ_le {G : Mask L → Row L → ℝ} {E : ℝ} (hr : 0 ≤ r) (h : ∀ a θ, ‖θ - c‖ ≤ r → |G a θ| ≤ E)
+    (a : Mask L) {x : Param L} (hx : inside x) : |cubeJ c r G a x| ≤ max 1 (2 * r) ^ L * E := by
+  have h1 : (2 * r) ^ (univ.filter fun i => a i = true).card ≤ max 1 (2 * r) ^ L :=
+    (pow_le_pow_left₀ (by linarith) (le_max_right _ _) _).trans
+      (pow_le_pow_right₀ (le_max_left _ _) ((card_le_univ _).trans_eq (Fintype.card_fin L)))
+  have hE : 0 ≤ E := (abs_nonneg _).trans (h a c (by simpa using hr))
+  rw [cubeJ, abs_mul, abs_of_nonneg (by positivity)]
+  exact mul_le_mul h1 (h a _ (norm_box_le hr hx)) (abs_nonneg _) (by positivity)
+
+lemma TJet.nonneg (h : TJet A d c r g Γ) (hr : 0 ≤ r) : 0 ≤ A := by
+  have := h.growth 0 (base L) c (by simpa using hr)
+  simpa using (abs_nonneg _).trans this
+
+/-- The cube jets of a θ-jet are a parametrised oscillation whose weights are those of the reads `S`. -/
+lemma TJet.posc {S : Finset ℕ} (h : TJet A d c r g Γ) (hr0 : 0 ≤ r) (hr1 : r ≤ 1)
+    (hS : ∀ u v : Row k, (∀ i : Fin k, i.val ∈ S → u i = v i) → Γ u = Γ v) :
+    POsc (2 ^ L * A) d (fun _ j => 2 * if j ∈ S then 1 else 0) fun u => cubeJ c r (Γ u) := by
+  have hA := h.nonneg hr0
+  have hm : max 1 (2 * r) ^ L ≤ 2 ^ L := pow_le_pow_left₀ (by positivity) (max_le (by norm_num) (by linarith)) L
+  have hg (u : Row k) (a : Mask L) {x : Param L} (hx : inside x) :
+      |cubeJ c r (Γ u) a x| ≤ 2 ^ L * A * (1 + ‖u‖) ^ d :=
+    (abs_cubeJ_le hr0 (h.growth u) a hx).trans (by
+      rw [mul_assoc]
+      exact mul_le_mul_of_nonneg_right hm (by positivity))
+  refine ⟨by positivity, fun a j => by positivity, fun j _ _ _ => le_rfl, fun a => ?_, h.reg, fun u a x hx => hg u a hx,
+    fun j _ u v huv a x hx => ?_⟩
+  · have hθ : Measurable fun z : Row k × Param L => fun i => c i + r * (2 * z.2 i - 1) :=
+      measurable_pi_iff.mpr fun i => measurable_const.add (measurable_const.mul
+        ((measurable_const.mul ((measurable_pi_apply i).comp measurable_snd)).sub measurable_const))
+    exact measurable_const.mul ((h.meas a).comp (measurable_fst.prodMk hθ))
+  · by_cases hj : j ∈ S
+    · have hu := hg u a hx
+      have hv := hg v a hx
+      have hn : (1 + ‖u‖) ≤ 1 + ‖(u, v)‖ := by linarith [norm_fst_le (u, v)]
+      have hn' : (1 + ‖v‖) ≤ 1 + ‖(u, v)‖ := by linarith [norm_snd_le (u, v)]
+      have hp := pow_le_pow_left₀ (by positivity) hn d
+      have hp' := pow_le_pow_left₀ (by positivity) hn' d
+      have h2 : 0 ≤ 2 ^ L * A := by positivity
+      calc |cubeJ c r (Γ u) a x - cubeJ c r (Γ v) a x| ≤ |cubeJ c r (Γ u) a x| + |cubeJ c r (Γ v) a x| :=
+            abs_sub _ _
+        _ ≤ 2 ^ L * A * (1 + ‖(u, v)‖) ^ d + 2 ^ L * A * (1 + ‖(u, v)‖) ^ d :=
+            add_le_add (hu.trans (mul_le_mul_of_nonneg_left hp h2)) (hv.trans (mul_le_mul_of_nonneg_left hp' h2))
+        _ = 2 ^ L * A * (2 * if j ∈ S then 1 else 0) * (1 + ‖(u, v)‖) ^ d := by
+            simp only [hj, ↓reduceIte]
+            ring
+    · have : Γ u = Γ v := hS u v fun i hi => huv i (fun e => hj (e ▸ hi))
+      simp [this, hj]
+
+/-- A θ-jet is continuous on its box. -/
+lemma TJet.continuousOn (h : TJet A d c r g Γ) (hr : 0 < r) (u : Row k) :
+    ContinuousOn (g u) (Metric.closedBall c r) := by
+  have hJ : ∀ (a : Mask L) (x : Param L), inside x →
+      |cubeJ c r (Γ u) a x| ≤ max 1 (2 * r) ^ L * (A * (1 + ‖u‖) ^ d) :=
+    fun a x hx => abs_cubeJ_le hr.le (h.growth u) a hx
+  have hξ (θ : Row L) (hθ : θ ∈ Metric.closedBall c r) : inside fun i => (θ i - c i + r) / (2 * r) := fun i => by
+    have := abs_le.mp (by simpa [Real.dist_eq] using (dist_le_pi_dist θ c i).trans (Metric.mem_closedBall.mp hθ))
+    exact ⟨div_nonneg (by linarith [this.1]) (by positivity), div_le_one_of_le₀ (by linarith [this.2]) (by positivity)⟩
+  have hg (θ : Row L) : g u θ = cubeJ c r (Γ u) (base L) fun i => (θ i - c i + r) / (2 * r) := by
+    have hθ : (fun i => c i + r * (2 * ((θ i - c i + r) / (2 * r)) - 1)) = θ := by
+      funext i
+      field_simp
+      ring
+    have hc : (univ.filter fun i : Fin L => base L i = true).card = 0 := by simp [base]
+    rw [cubeJ, hc, hθ, pow_zero, one_mul, h.at_base]
+  have hB0 : 0 ≤ max 1 (2 * r) ^ L * (A * (1 + ‖u‖) ^ d) := by
+    have := h.nonneg hr.le
+    positivity
+  refine (LipschitzOnWith.of_dist_le_mul (K := Real.toNNReal (max 1 (2 * r) ^ L * (A * (1 + ‖u‖) ^ d) * L / (2 * r)))
+    fun θ hθ θ' hθ' => ?_).continuousOn
+  rw [hg θ, hg θ', Real.dist_eq, Real.coe_toNNReal _ (by positivity)]
+  refine (JReg.abs_sub_le (h.reg u) hJ (hξ θ hθ) (hξ θ' hθ')).trans ?_
+  have hs : ∑ i, |(θ i - c i + r) / (2 * r) - (θ' i - c i + r) / (2 * r)| ≤ L * (dist θ θ' / (2 * r)) := by
+    refine (sum_le_card_nsmul univ _ (dist θ θ' / (2 * r)) fun i _ => ?_).trans_eq (by simp)
+    rw [← sub_div, abs_div, abs_of_pos (by positivity : 0 < 2 * r)]
+    refine div_le_div_of_nonneg_right ?_ (by positivity)
+    simpa [Real.dist_eq] using dist_le_pi_dist θ θ' i
+  calc _ ≤ _ := mul_le_mul_of_nonneg_left hs hB0
+    _ = _ := by ring
+
+/-- Jets on every box of radius at most one, with a constant polynomial in the centre. Shrinking a radius-one jet needs
+`JReg` of an affine sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the
+size worth carrying here), and the rate theorems (S4-S8) need boxes of radius `r n ≤ 1` around the population scalars. -/
+def PolyJet (g : Row k → Row L → ℝ) : Prop :=
+  ∃ (Γ : Row k → Mask L → Row L → ℝ) (A : ℝ) (d e : ℕ), ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
+    TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
+
+/-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
+lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
+  obtain ⟨Γ, A, d, e, hT⟩ := h
+  refine ⟨A, d, e, ?_, fun θ u => ?_⟩
+  · exact (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp
+      ((hT 0 1 one_pos le_rfl).nonneg zero_le_one)
+  · have := (hT θ 1 one_pos le_rfl).growth u (base L) θ (by simp)
+    rwa [congrFun ((hT θ 1 one_pos le_rfl).at_base u) θ] at this
+
+end Cube
+
+/-- Polynomial growth and polynomially bounded difference quotients. -/
+def PolyLip (Φ : Row L → ℝ) : Prop :=
+  ∃ (A : ℝ) (e : ℕ), 0 ≤ A ∧ (∀ x, |Φ x| ≤ A * (1 + ‖x‖) ^ e) ∧
+    ∀ x y, |Φ x - Φ y| ≤ A * (1 + ‖x‖ + ‖y‖) ^ e * ‖x - y‖
+
+end TensorEngine.DyckTracking

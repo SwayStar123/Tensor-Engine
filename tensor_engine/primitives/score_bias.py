@@ -56,9 +56,9 @@ class ScoreBias(AddedParameter):
         """Add the learned table, stored (``rows``, *``dims``), ``dims`` a suffix of the pairwise ``x``'s (none: shared
         by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
         needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
-        if graph.seq.powers or graph.positions.powers:
+        if graph.counts.seq.powers or graph.positions.powers:
             raise DerivationError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
-                                  f"queries, {graph.seq} keys) needs its row-exposure law")
+                                  f"queries, {graph.counts.seq} keys) needs its row-exposure law")
         if x.physical_layout is not None:
             raise DerivationError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:

@@ -54,6 +54,43 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
+def _stating(emitted, premise: str):
+    """``emitted`` with ``premise`` stated for the whole derivation (its bound lines' digest recomputed)."""
+    lines = emitted.text.split("\n") + ["stated " + quote(premise, safe="")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return replace(emitted, text="\n".join(lines), bound_digest=bound)
+
+
+@needs_core
+def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
+    """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
+    every point of the feasible set. Its proof weighs the first layer's non-laziness row, so it is uncertified without
+    that premise stated, and strictly while the row's claim `propagation_split` is credited only for its upper side;
+    in the what-if accepting that credit, certified at the derivation's own exponents."""
+    derivation, emitted = _emitted()
+    (line,) = [line for line in emitted.text.split("\n") if line.startswith("ub ")]
+    chain = [emitted.variables[i] for i in certificate.entries(line.split()[1])]
+    assert {(v.kind, v.owner) for v in chain} == {("sigma", w) for w in ("W_in", "W_h1", "W_out")}
+    report, = certificate.check([emitted])
+    assert "non-lazy tensor at W_in, not stated" in report.bounds[0].verdict
+    stated = _stating(emitted, "non-lazy tensor at W_in")
+    strict, = certificate.check([stated])
+    assert "propagation_split: proved upper only, read in a lower-bound row" in strict.bounds[0].verdict
+    accepted, = certificate.check([stated], ACCEPTED_CREDIT)
+    assert accepted.bounds[0].verdict == "certified"
+    assert accepted.bounds[0].value == sum(getattr(derivation.scales[v.owner], v.kind).get("width") for v in chain)
+    assert "non-lazy tensor at W_in" in accepted.bounds[0].premises
+
+
+@needs_core
+def test_a_loss_input_with_a_drawn_bias_has_no_bound():
+    """Its init scale is not the chain of its draws': no `ub` line, so a read of one has nothing to rest on."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
+    assert "\nub " not in emitted.text
+    report, = certificate.check([emitted])
+    assert report.bounds == ()
+
+
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
     from tests.test_pretrained_pins import stack
 
@@ -319,9 +356,12 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
     accept = certificate.DECIDED | {"kind M", "decided premise"}
-    known = _members(es[0], accept)
+    # The residual claims' premises, stated so that only the member varies.
+    residual = tuple(sorted({p for c, p in rests.pairs() if c in ("residual_forward", "residual_depth_bound")}))
+    assert member not in residual
+    known = _members(es[0], accept, add=residual)
     assert known.reads and all(member in ps for _, ps in known.reads.values())
-    missing = _members(es[0], accept, drop=(member,))
+    missing = _members(es[0], accept, drop=(member,), add=residual)
     assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
 
 
@@ -781,9 +821,9 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
-            # only: the core covers W_in alone, a lookup of the declared one-hot input.
-            assert engine == {"W_in", "b_in", "b_h1", "b_out"}
-            assert core_ == {"W_in"}
+            # only: the core covers W_in, a lookup of the declared one-hot input, and the relu outputs' attained change.
+            assert engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
+            assert core_ == {"W_in", "h0", "h1"}
 
 
 @cache
@@ -1223,3 +1263,19 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
     verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     assert verdicts and (not refused if passes else refused == verdicts), verdicts
+
+
+@needs_core
+def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
+    """The end-to-end theorem's `Accepted` (`formal/TensorEngine/EndToEnd.lean`): every coefficient strictly certified,
+    `mu[W_in]` included, whose tested input has a width-free fan-in (the stated `UPDATE_INPUT_ALIGNMENT`, not decided:
+    the certificate carries no sample configuration). Without it stated at one op, that op's coefficient is not."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    report, = certificate.check([emitted])
+    assert not report.accepted and all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    alignment = certificate.token(assumptions.UPDATE_INPUT_ALIGNMENT.name)
+    for op in ("W_in", "W_h1"):
+        lines = [line for line in emitted.text.split("\n") if line != f"stated {alignment} {op}"]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
+        assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}

@@ -169,6 +169,20 @@ NO_ISO_HORIZON_FAMILY = (
     "factors are derived on the family only (`TrainingScale.noise_dominated`)"
 )
 
+PER_SAMPLE_NOISE = Stated(
+    "independent per-sample noise",
+    "A minibatch gradient is the mean of B per-sample gradients whose noise parts are independent, mean zero and of "
+    "one second moment across the compared batch sizes (claims.SDE_GRADIENT_NOISE); packed or correlated samples "
+    "break it.",
+    consequence=("sde_moment_candidate",),
+)
+AT_LEAST_ONE_STEP = Stated(
+    "at least one full step",
+    "The schedule reads K = D/B steps at every size it is applied at, so B <= D there (the executed ceil(D/B) is in "
+    "[D/B, 2D/B] only then; for B > D a run is one step, not D/B < 1). `TrainingScale` holds size ratios, with no "
+    "absolute B and D to decide it from.",
+    consequence=("sde_steps",),
+)
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states, with "
@@ -372,6 +386,7 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
     "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
     "(findings 2026-11-10).",
+    consequence=("sde_step_diffusion",),
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",
@@ -1055,7 +1070,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return Undetermined(text.reason(tag, reply))
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
-    assumptions, decided = [], []
+    assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:

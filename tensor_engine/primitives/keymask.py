@@ -63,6 +63,12 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
+TYPICAL_MASK_COUNTS = Stated(
+    "typical masked counts",
+    "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "
+    "typical query and key: none exceeds them and a constant fraction attains them (later queries, earlier keys); "
+    "an early query or a late key sees or is seen by fewer",
+    consequence=("keymask_visible_counts", "keymask_attending_counts"))
 
 
 HIDDEN = Var("hidden_diagonal")
@@ -144,8 +150,10 @@ class Keymask(Primitive):
     def own_stated(self, op, assumptions=None):
         if op.attrs["mode"] == "topk":
             return self.assumes                 # both are about the top-k selection
-        # its maps' law and its input's Gram magnitude (`Assumptions.hidden_diagonals`) are stated, not derived
-        return (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
+        # its maps' law and its input's Gram magnitude (`Assumptions.hidden_diagonals`) are stated, not derived; counts
+        # it read, typical
+        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
+        return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":
@@ -225,7 +233,7 @@ class Keymask(Primitive):
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
+            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.counts.seq, ratio=block.size)[0]
         else:
             if not isinstance(count, Dim) and (type(count) is not int or count < 1):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count (a positive integer or Dim)")
@@ -237,7 +245,8 @@ class Keymask(Primitive):
             selected = default
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
-        before = visible_counts(scores, MASKED) or contracted_pairs(scores) or PairCounts(graph.seq, graph.seq)
+        before = (visible_counts(scores, MASKED) or contracted_pairs(scores)
+                  or PairCounts(graph.counts.seq, graph.counts.seq))
         # top-k: a key is seen by 1 + Binomial(Q - 1, k / K) of the Q queries both the scores and the selector show it
         # to, under balanced exposure, k of the K selector entries a query sees selected; a window by min(w, Q),
         # block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and queries it

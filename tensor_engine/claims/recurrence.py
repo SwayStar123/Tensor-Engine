@@ -77,8 +77,8 @@ DELTA_RULE_UNROLL = Claim(
                "reading: with entry scales N^beta, N^q, N^k, N^v and the gains of the two sums (key_sum over the n "
                "channels: n/2 for a CLT sum, n aligned; memory_sum over the effective memory, `delta_rule_readout_"
                "moment`), the read's scale is beta + q + k + v + key_sum + memory_sum. Phi carries k_s at most at "
-               "its own norm (`delta_rule_contraction`), so the reading is an upper bound in that factor, attained "
-               "while the decay over the memory is Theta(1)."),
+               "its own norm (`delta_rule_contraction`), attained within the effective memory, which is "
+               "`primitives.delta_rule.EFFECTIVE_MEMORY`'s premise (linked)."),
     terms=((("beta", F(1)), ("q", F(1)), ("k", F(1)), ("v", F(1)), ("key_sum", F(1)), ("memory_sum", F(1))),),
     lean_identity="""
 ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)
@@ -100,7 +100,7 @@ DELTA_RULE_UNROLL = Claim(
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
              "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
@@ -109,11 +109,12 @@ DELTA_RULE_CONTRACTION = Claim(
                "amax^2 ||x||^2 for |alpha_i| <= amax; hence for 0 <= e beta and e beta ||k||^2 <= 2 the transition "
                "A x = alpha (.) x - e beta k (k . (alpha (.) x)) and its transpose A^T x = alpha (.) (x - e beta k "
                "(k . x)) (the backward pass's adjoint recurrence) satisfy ||A x||, ||A^T x|| <= amax ||x||. "
-               "Deterministic. With an L2-normalised key and beta in [0, 1] (KDA, Gated DeltaNet) the condition holds "
-               "by construction; with erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and "
-               "the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key "
-               "channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing "
-               "delta rule."),
+               "Deterministic. With erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and the "
+               "state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key channels "
+               "of entry scale N^k: beta + 2 k + size, a Theta band like every exponent; the rule requires it <= 0 "
+               "for an erasing delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, "
+               "e beta ||k||^2 <= 2, derived where the graph gives it, else stated (`erasure within its "
+               "contraction`)."),
     terms=((("beta", F(1)), ("k", F(2)), ("size", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),
@@ -588,7 +589,7 @@ DELTA_RULE_STATE_CAP = Claim(
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "
@@ -831,7 +832,7 @@ def _without_beta(role: str) -> str | None:
 
 def _per_head_decay(role: str) -> str:
     """A delta-rule role with one decay per head: the decay's gradient also sums over the key channels
-    (`delta_rule.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
+    (`defn.scan.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
     prefix, terms = _terms(role)
     if not prefix.startswith("in_decay"):
         return role

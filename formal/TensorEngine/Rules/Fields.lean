@@ -190,7 +190,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            coherentMembers := bool f "coherent_members",
            selectsAll := bool f "selects_all",
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
-           floorBound := bool f "floor_bound",
+           floorBound := bool f "floor_bound", selectsEntries := bool f "selects_entries",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",

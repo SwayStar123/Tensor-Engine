@@ -511,7 +511,7 @@ def _pooled(keepdim):
 
 
 def _growing():
-    """An MLP over a sequence that grows (`Graph.seq`): its inputs' position axis is that sequence."""
+    """An MLP over a sequence that grows (`Graph.counts.seq`): its inputs' position axis is that sequence."""
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
@@ -613,7 +613,7 @@ def test_a_dim_lead_axis_counts_its_base_size():
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", g.seq, group, d)
+    x.layout = ("batch", g.counts.seq, group, d)
     g.loss(g.linear(x, g.dim("out"), "W"))
     measured_graph = validate.at_measurement(g, {"group": 3, "d": 4, "out": 2}, {}, batch=2, seq=5)
     assert measured_graph.base_uses == {"W": 2 * 5 * 3}
