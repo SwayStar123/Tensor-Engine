@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
-from .graph import Dim, Graph
+from .graph import CountContext, Dim, Graph
 from .lipschitz import layout_of
 from .physical_layout import holds_features
 
@@ -13,8 +13,8 @@ from .physical_layout import holds_features
 class CountAnalysis:
     """Share upper-bound and attainment work for one graph snapshot, without hashing nested expressions."""
 
-    def __init__(self, graph: Graph):
-        self.graph = graph
+    def __init__(self, counts: CountContext):
+        self.counts = counts
         self.memo = {}
 
     def raw(self, count) -> tuple[Mono, ...] | None:
@@ -26,15 +26,15 @@ class CountAnalysis:
     def _read(self, count, positive: bool) -> tuple[Mono, ...] | None:
         key = (positive, id(count))
         if key not in self.memo:
-            scale = (positive_count_scale(self.graph, count, self) if positive
-                     else raw_scale(self.graph, count, self))
+            scale = (positive_count_scale(self.counts, count, self) if positive
+                     else raw_scale(self.counts, count, self))
             self.memo[key] = (count, scale)    # retain temporary expressions so their ids cannot be reused
         return self.memo[key][1]
 
 
-def count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+def count_scale(counts: CountContext, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """`raw_scale` with each term's negative powers dropped (a count read as growing or not)."""
-    scale = (analysis or CountAnalysis(graph)).raw(count)
+    scale = (analysis or CountAnalysis(counts)).raw(count)
     return None if scale is None else tuple(dict.fromkeys(
         Mono.from_dict({axis: power for axis, power in term.powers if power > 0}) for term in scale))
 
@@ -56,7 +56,7 @@ def _count_product(scales: list[tuple[Mono, ...]]) -> tuple[Mono, ...] | None:
     return terms
 
 
-def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+def raw_scale(counts: CountContext, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a floor quotient
     may vanish only for a nonnegative numerator, and a divisor needs its exact scale; lengths have an O(1) rounding
     term): of a layout entry or `count_value` expression ("batch" grows with the batch size; the example axis is removed
@@ -65,9 +65,9 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     largest term, a convolution whose window grows, a product exceeding `MAX_COUNT_TERMS`). Dimension and input
     extents include their executor's minimum-one clamp before any count arithmetic; bare monomials stay algebraic."""
     if analysis is None:
-        return CountAnalysis(graph).raw(count)
+        return CountAnalysis(counts).raw(count)
     if count is None:
-        count = graph.seq
+        count = counts.seq
     if isinstance(count, Dim):
         return tuple(dict.fromkeys((ONE, count.size)))
     if is_mono(count):
@@ -81,7 +81,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     if not isinstance(count, tuple):
         raise ValueError(f"unknown count {count!r}")
     if count[0] == "input":
-        scale = graph.position_extents.get(count[1:], (None, None))[1]
+        scale = counts.position_extents.get(count[1:], (None, None))[1]
         return None if scale is None else tuple(dict.fromkeys((ONE, scale)))
     kind, *args = count
     if kind == "pool":
@@ -128,13 +128,13 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     return tuple(dict.fromkeys(quotient + (ONE,)))   # signed floors can round away from zero: -1 // T = -1
 
 
-def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+def positive_count_scale(counts: CountContext, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """Certify positivity and an attained count scale, rather than divide by an upper bound. Positive leaves, sums,
     products, forward slices from the start and convolutions padded to cover their window preserve attainment; signed
     arithmetic, zero factors and other lengths/quotients do not certify it. None keeps `USE_SUM_NONCANCELLATION` where
     the resulting position count is unresolved."""
     if analysis is None:
-        return CountAnalysis(graph).positive(count)
+        return CountAnalysis(counts).positive(count)
     if isinstance(count, Dim):
         return None if count.base_size is not None and count.base_size <= 0 else analysis.raw(count)
     if _is_int(count):
@@ -170,6 +170,13 @@ def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = N
 def _dominates(a: Mono, b: Mono) -> bool:
     """Whether ``a`` is at least ``b`` at every size (no axis power of ``b`` above ``a``'s)."""
     return all(power >= 0 for _, power in (a - b).powers)
+
+
+def largest_scale(scale: tuple[Mono, ...] | None) -> Mono | None:
+    """The count's single largest power on every ray, if there is one."""
+    if scale is None:
+        return None
+    return next((term for term in scale if all(_dominates(term, other) for other in scale)), None)
 
 
 def _is_int(value) -> bool:
@@ -252,7 +259,8 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
 
 def on_sequence(graph: Graph, t) -> bool:
     """Whether ``t`` (read by name) has exactly the positions of a graph input on the sequence (no layout, or a (batch,
-    `Graph.seq`) lead), through ops keeping every positioned input's positions or one input's (`index_maps.extents`)."""
+    `Graph.counts.seq`) lead), through ops keeping every positioned input's positions or one input's
+    (`index_maps.extents`)."""
     from .index_maps import extents
     return extents(graph)[graph.tensors[t.name]].sequence
 
@@ -270,7 +278,7 @@ def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     count = absolute(found.count)
     if count is None or count.source is not None:
         return graph.positions, False
-    if count.scale == ONE or graph.positions == graph.seq != ONE:      # a fixed count, or independent positions
+    if count.scale == ONE or graph.positions == graph.counts.seq != ONE:      # a fixed count, or independent positions
         return count.scale, True
     return (count.scale if _dominates(graph.positions, count.scale) else graph.positions), False
 
@@ -282,6 +290,5 @@ def layout_positions(t, analysis: CountAnalysis) -> Positions | None:
     lead = layout_lead(t)
     if lead == ("mul",):
         return POSITION_FREE
-    scale = None if lead is None else analysis.positive(lead)
-    top = [] if scale is None else [term for term in scale if all(_dominates(term, other) for other in scale)]
-    return Positions(None, top[0]) if top else None
+    top = None if lead is None else largest_scale(analysis.positive(lead))
+    return Positions(None, top) if top is not None else None

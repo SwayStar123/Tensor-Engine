@@ -218,7 +218,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
     width = g.dim("width", width=1)
     h = g.bias(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W"), "b", zero_init=zero_init)
     if appended:
-        g.position_extents[("x", 1)] = (_SEQ, None)
+        g.counts.position_extents[("x", 1)] = (_SEQ, None)
         token = g.zero(g.slice(h, (width,), "token", position_index=(1, slice(0, 1))), "token_zero")
         out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions")
     else:

@@ -614,7 +614,7 @@ def _losses(model, states) -> dict[str, Measured]:
 
 def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
     """The graph's scaling axes, and those that grow its positions (key counts, traced extents)."""
-    fixed = set(graph.seq.axes) | {a for _, scale in graph.position_extents.values() if scale is not None
+    fixed = set(graph.counts.seq.axes) | {a for _, scale in graph.counts.position_extents.values() if scale is not None
                                    for a in scale.axes}
     fixed |= {a for op in graph.ops if is_mono(op.attrs.get("keys")) for a in op.attrs["keys"].axes}
     return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
