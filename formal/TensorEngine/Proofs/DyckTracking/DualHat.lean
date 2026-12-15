@@ -107,6 +107,22 @@ end Level
 def shiftBound (p : ℕ) (V Cc l S : ℝ) : ℝ :=
   ShiftLemma.shiftConst (1 / (4 * S ^ 2)) (p + 1) * (envC 0 0 l + envC 1 0 l) * ((1 + Cc) ^ p * (2 + Cc + V) ^ (p + 1))
 
+lemma shiftBound_nonneg (hV : 0 ≤ V) (hC : 0 ≤ Cc) (hl : 0 < l) (p : ℕ) : 0 ≤ shiftBound p V Cc l S :=
+  mul_nonneg (mul_nonneg (shiftConst_nonneg _ _) (add_nonneg (envC_nonneg 0 le_rfl hl) (envC_nonneg 1 le_rfl hl)))
+    (mul_nonneg (pow_nonneg (by linarith) _) (pow_nonneg (by linarith) _))
+
+section Ctl
+
+variable {ρ V Cc l S : ι → ℝ} (h1 : ∀ i, 1 ≤ ρ i)
+include h1
+
+lemma ctl_shiftBound (hV : Ctl ρ V) (hC : Ctl ρ Cc) (hl : Ctl ρ fun i => (l i)⁻¹) (hS : Ctl ρ S)
+    (hS1 : ∀ i, 1 ≤ S i) (p : ℕ) : Ctl ρ fun i => shiftBound p (V i) (Cc i) (l i) (S i) :=
+  ((ctl_shiftConst h1 hS hS1 (p + 1)).mul h1 ((ctl_envC h1 hl 0).add h1 (ctl_envC h1 hl 1))).mul h1
+    ((((Ctl.const ρ 1).add h1 hC).pow h1 p).mul h1 ((((Ctl.const ρ 2).add h1 hC).add h1 hV).pow h1 (p + 1)))
+
+end Ctl
+
 section Last
 
 omit [Fintype C] [Nonempty C] in
@@ -244,5 +260,73 @@ lemma abs_level_diff (ht : t < K) (hs : 0 < pivot U n t) {D : Finset (Fin (t + 1
   · rw [integral_const_mul, integral_const_mul]
 
 end Chain
+
+section Dual
+
+variable (h : Reusable U K)
+include h
+
+/-- The cancellation of `Y_t R` for a test `R` of the row, for one position and one degree. -/
+lemma dual_at (hk : k ≤ K) (H : HatCtl U N ρ k) (h1 : ∀ i, 1 ≤ ρ i) (hρ : ∀ i, size U k (N i) ≤ ρ i) (t : Fin k)
+    (q : ℕ) : ∃ (B : ℝ) (c : ℕ), 0 ≤ B ∧ ∀ (i : ι) (A : ℝ) (w : ℕ → ℝ) (R : Row k → ℝ), Osc A q w R →
+      |∫ x, dualAt U (N i) k t x * R (rowOf U (N i) k x) ∂hatLaw U (N i) k| ≤
+        B * ρ i ^ c * A * wbudget (yangT U (N i)) k t w := by
+  obtain ⟨B0, c0, r, hB0, hch⟩ := hatChain h1 (fun j hj => H.step h hk h1 hρ hj) q
+  obtain ⟨d, V, Cc, l, S, hd, hV, hC, hl, hS, hP⟩ := H.step h hk h1 hρ t.isLt
+  obtain ⟨B2, c2, hB2, hb2⟩ := ((ctl_shiftBound h1 hV hC hl hS (fun i => (hP i).1) (r (t + 1))).mul h1
+    (H.moment t t.isLt.le (r (t + 1) + d * (r (t + 1) + 1))))
+  refine ⟨B0 * B2, c0 + c2, by positivity, fun i A w R hR => ?_⟩
+  obtain ⟨G, v, hGk, hGo, hv, hrec⟩ := hch i A w (Osc.toHOsc R) hR.hOsc
+  obtain ⟨hS1, hl0, hls, hsS, hc, hŻ⟩ := hP i
+  have hp := H.positive i
+  have hGl : ∀ a, ∫ x, G k ∅ x (rowOf U (N i) k (x + shiftAt k t a)) ∂hatLaw U (N i) k =
+      ∫ z, R (rowOf U (N i) k (z + a • Pi.single t 1)) ∂hatLaw U (N i) k := fun a => by
+    simp [hGk, Osc.toHOsc, shiftAt_single]
+  have hRr : Measurable fun z : Row k => R (rowOf U (N i) k z) := hR.meas.comp (measurable_rowOf h hk)
+  have hRb : PolyBounded fun z : Row k => R (rowOf U (N i) k z) :=
+    PolyBounded.of_abs_le (g := fun z => A * (1 + ‖rowOf U (N i) k z‖) ^ q)
+      (PolyBounded.mul (PolyBounded.const A) (PolyBounded.pow (PolyBounded.add (PolyBounded.const 1)
+        (polyBounded_norm_rowOf h hk)) q)) fun z => (hR.growth _).trans (le_abs_self _)
+  obtain ⟨B, p, hB⟩ := hRb
+  have hder := CameronMartin.hasDerivAt_shift_gaussLaw (cholAt_det_unit h hk hp) hRr hB t 0
+  simp only [zero_smul, add_zero] at hder
+  have hD1 : HOsc (A * B0 * ρ i ^ c0) (r (t + 1)) (v (t + 1)) (G (t + 1)) := hGo (t + 1) t.isLt
+  have hX : 0 ≤ shiftBound (r (t + 1)) (V i) (Cc i) (l i) (S i) *
+      ∫ x, (1 + ‖x‖ + ‖rowOf U (N i) t x‖) ^ (r (t + 1) + d * (r (t + 1) + 1)) ∂hatLaw U (N i) t :=
+    mul_nonneg (shiftBound_nonneg hŻ.nonneg (le_trans (sum_nonneg fun _ _ => abs_nonneg _) hc) hl0 _)
+      (integral_nonneg fun x => by positivity)
+  set M := A * B0 * ρ i ^ c0 * v (t + 1) t * (shiftBound (r (t + 1)) (V i) (Cc i) (l i) (S i) *
+    ∫ x, (1 + ‖x‖ + ‖rowOf U (N i) t x‖) ^ (r (t + 1) + d * (r (t + 1) + 1)) ∂hatLaw U (N i) t) with hM
+  have hev : ∀ᶠ a in nhds (0 : ℝ), ‖(∫ z, R (rowOf U (N i) k (z + a • Pi.single t 1)) ∂hatLaw U (N i) k) -
+      ∫ z, R (rowOf U (N i) k (z + (0 : ℝ) • Pi.single t 1)) ∂hatLaw U (N i) k‖ ≤ M * ‖a - 0‖ := by
+    filter_upwards [Metric.ball_mem_nhds (0 : ℝ) one_pos] with a ha
+    have ha1 : |a| ≤ 1 := by simpa using (mem_ball_zero_iff.1 ha).le
+    have e : ∀ a, ∫ z, R (rowOf U (N i) k (z + a • Pi.single t 1)) ∂hatLaw U (N i) k =
+        ∫ x, G (t + 1) ∅ x (rowOf U (N i) (t + 1) (x + shiftAt (t + 1) t a)) ∂hatLaw U (N i) (t + 1) := fun a => by
+      rw [← hGl, chain_level h hk hp (fun j hj => ⟨_, _, _, hGo j hj⟩) hrec t.isLt a]
+    rw [e, e, Real.norm_eq_abs, sub_zero, Real.norm_eq_abs]
+    calc _ ≤ |a| * (A * B0 * ρ i ^ c0 * v (t + 1) t * shiftBound (r (t + 1)) (V i) (Cc i) (l i) (S i) *
+          ∫ x, (1 + ‖x‖ + ‖rowOf U (N i) t x‖) ^ (r (t + 1) + d * (r (t + 1) + 1)) ∂hatLaw U (N i) t) :=
+          abs_level_diff h (t.isLt.trans_le hk) (hp t t.isLt) hD1 hŻ hd hc hl0 hls hsS ha1
+      _ = _ := by rw [hM]; ring
+  have hP0 : 0 ≤ A * B0 * ρ i ^ c0 :=
+    mul_nonneg (mul_nonneg hR.nonneg hB0) (pow_nonneg (zero_le_one.trans (h1 i)) _)
+  have hM0 : 0 ≤ M := mul_nonneg (mul_nonneg hP0 (hD1.weights t)) hX
+  have hlip := hder.le_of_lip' hM0 hev
+  have hX2 : shiftBound (r (t + 1)) (V i) (Cc i) (l i) (S i) *
+      ∫ x, (1 + ‖x‖ + ‖rowOf U (N i) t x‖) ^ (r (t + 1) + d * (r (t + 1) + 1)) ∂hatLaw U (N i) t ≤
+        B2 * ρ i ^ c2 := (le_abs_self _).trans (hb2 i)
+  have hvw : v (t + 1) t ≤ wbudget (yangT U (N i)) k t w := hv (t + 1) t.isLt t (Nat.lt_succ_self _)
+  have hw0 : 0 ≤ wbudget (yangT U (N i)) k t w := (hD1.weights t).trans hvw
+  rw [Real.norm_eq_abs] at hlip
+  calc _ ≤ M := hlip
+    _ = (A * B0 * ρ i ^ c0) * (v (t + 1) t * (shiftBound (r (t + 1)) (V i) (Cc i) (l i) (S i) *
+      ∫ x, (1 + ‖x‖ + ‖rowOf U (N i) t x‖) ^ (r (t + 1) + d * (r (t + 1) + 1)) ∂hatLaw U (N i) t)) := by
+        rw [hM]; ring
+    _ ≤ (A * B0 * ρ i ^ c0) * (wbudget (yangT U (N i)) k t w * (B2 * ρ i ^ c2)) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul hvw hX2 hX hw0) hP0
+    _ = _ := by rw [pow_add]; ring
+
+end Dual
 
 end TensorEngine.DyckTracking
