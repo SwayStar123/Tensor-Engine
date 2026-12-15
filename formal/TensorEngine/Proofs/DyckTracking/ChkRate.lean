@@ -231,23 +231,24 @@ def EnergyCap (ch : Chains E K R) (d : ℕ → ℕ) (i : Region U K R) (Ens : �
     emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
       (energy U (U.skeleton.outputClass k) (d k * ((ch.pkg m hm).r a (k + 1) + 1))) ≤ (least i : ℝ) ^ (1 / 16 : ℝ)
 
-section ZeroScalars
-
-variable {U : Usage C M 0} {E : FitData U N p}
-
 omit [Fintype C] [Nonempty C] in
-/-- Polynomial growth constants of the features of the first `K` steps, total in the step. -/
+/-- Polynomial growth constants of the features of the first `K` steps within unit distance of any scalar vector `c`,
+total in the step. -/
 lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
-    ∃ (V : ℕ → ℝ) (d : ℕ → ℕ), (∀ j, 0 ≤ V j) ∧ (∀ j, 1 ≤ d j) ∧
-      ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖) ^ d j := by
-  have H : ∀ j, ∃ (V : ℝ) (d : ℕ), 0 ≤ V ∧ 1 ≤ d ∧ (j < K → ∀ u, |feature U j (tt j) 0 u| ≤ V * (1 + ‖u‖) ^ d) := by
+    ∃ (A : ℕ → ℝ) (d e : ℕ → ℕ), (∀ j, 0 ≤ A j) ∧ (∀ j, 1 ≤ d j) ∧ ∀ j < K, ∀ c θ : Row L, ‖θ - c‖ ≤ 1 → ∀ u,
+      |feature U j (tt j) θ u| ≤ A j * (2 + ‖c‖) ^ e j * (1 + ‖u‖) ^ d j := by
+  have H : ∀ j, ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧ (j < K → ∀ c θ : Row L, ‖θ - c‖ ≤ 1 → ∀ u,
+      |feature U j (tt j) θ u| ≤ A * (2 + ‖c‖) ^ e * (1 + ‖u‖) ^ d) := by
     intro j
     by_cases hj : j < K
-    · obtain ⟨A, d, e, hA, hd, ho⟩ := (htt j hj).feature_osc h hj
-      exact ⟨_, d, (ho 0).nonneg, hd, fun _ => (ho 0).growth⟩
-    · exact ⟨0, 1, le_rfl, le_rfl, fun h' => absurd h' hj⟩
-  choose V d hV hd hg using H
-  exact ⟨V, d, hV, hd, hg⟩
+    · obtain ⟨Γ, A, d, e, hA, hd, hT, -, -⟩ := (htt j hj).tjet h hj
+      refine ⟨A, d, e, hA, hd, fun _ c θ hθ u => ?_⟩
+      have hJ := hT c 1 one_pos le_rfl
+      have := hJ.growth u (base L) θ hθ
+      rwa [congrFun (hJ.at_base u) θ] at this
+    · exact ⟨0, 1, 0, le_rfl, le_rfl, fun h' => absurd h' hj⟩
+  choose A d e hA hd hg using H
+  exact ⟨A, d, e, hA, hd, hg⟩
 
 /-- Each step polynomial is at most `ν^(1/16)` under the polynomial bound. -/
 lemma stepPoly_le_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
@@ -269,11 +270,11 @@ lemma stepCap_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : �
 /-- The facts of `ChkSetup` at tolerances `ν^(-3/8) ≤ εc` follow from the polynomial bound and `εc * stepPoly ≤ 1`. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ m, 1 ≤ E.ρ m)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
-    (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
+    (ch : Chains E K R) (i : Region U K R)
     (ix : ι) (hix : i.val = N ix) (hρ : size U K i.val ≤ E.ρ ix) {s₁ mL : ℕ} (hs : 1 ≤ s₁) (hν : 1 ≤ (least i : ℝ))
     (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ))
     {εc : ℝ} (h0 : (least i : ℝ) ^ (-(3 / 8) : ℝ) ≤ εc)
-    (hcap : ∀ k (hk : k < K), εc * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1) :
+    (hcap : ∀ k (hk : k < K), εc * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1) (hv : FeatBound i E.tt V d εc) :
     ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) εc (floorThr E.cls i (1 / (2 * K + 2)) mL)
       (gapErr ch i ix V ((least i : ℝ) ^ (1 / 16 : ℝ)))
       (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) ((least i : ℝ) ^ (2 * s₁)))) := by
@@ -321,7 +322,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       nlinarith
   have hKpos (m j : ℕ) (hm : m < K + 1) (hj : j < m) : 0 < K :=
     (Nat.zero_le j).trans_lt (hj.trans_le (Nat.lt_succ_iff.mp hm))
-  have hterm (m : ℕ) (hm : m < K + 1) (a : TestIdx 0) (j : ℕ) (hj : j < m) :
+  have hterm (m : ℕ) (hm : m < K + 1) (a : TestIdx L) (j : ℕ) (hj : j < m) :
       floorThr E.cls i (1 / (2 * K + 2)) mL m a j + gapErr ch i ix V (ν ^ (1 / 16 : ℝ)) m a j ≤
         ν ^ (-(3 / 8) : ℝ) / K := by
     by_cases hcl : testClass U E.cls m a = U.skeleton.outputClass j
@@ -347,7 +348,7 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
   · rw [mul_sum]
     refine sum_le_of_term hm (mul_nonneg hε0 (floor_pos _ _).le) fun j hj => ?_
     have hj' := mem_range.mp hj
-    by_cases hcl : testClass U E.cls m (tagged 0) = U.skeleton.outputClass j
+    by_cases hcl : testClass U E.cls m (tagged L) = U.skeleton.outputClass j
     · obtain ⟨c, hc0, hc, e⟩ := floor_gap_coef h1 hB hV ch i ix hν hP hm1 (Nat.lt_succ_of_le hm) hj' hcl
       have hw : width i (U.skeleton.outputClass j) = width i (U.skeleton.inputClass m) := by
         rw [← hcl]
@@ -362,16 +363,12 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
         _ = _ := by rw [eight_div_sqrt hν0]
     · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero, mul_zero]
       exact div_nonneg (mul_nonneg hε0 (floor_pos _ _).le) (Nat.cast_nonneg _)
-  · intro m hm a n' hn' hcl e hEn hdd hr _ z hz
+  · intro m hm a n' hn' hcl e hEn hdd hr hθ z hz
     have hD := energy_cap hs hν hm a n' e hEn
     have := gap_of_energy h htt hd hV hB hρ hρ1 (fun j hj => (hlev j hj).1) (fun j hj => (hlev j hj).2)
       (fun _ _ _ => ν ^ (1 / 16 : ℝ)) hm a hn' hcl hD hdd hr
-      (fun u => by
-        rw [thetaHat_zero]
-        exact hv n' (hn'.trans_le (Nat.lt_succ_iff.mp hm)) u) hz
+      (hv n' (hn'.trans_le (Nat.lt_succ_iff.mp hm)) e hθ) hz
     rw [gapErr, dif_pos ⟨hm, hn', hcl⟩]
     exact this
-
-end ZeroScalars
 
 end TensorEngine.DyckTracking
