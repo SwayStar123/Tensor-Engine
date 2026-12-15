@@ -104,6 +104,15 @@ def MomentSlot (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ch : Chains E K 
       SlotTest K R E ix (U.skeleton.momentClass ℓ) (U.skeleton.time ℓ)
         ((ch.pkg _ (Nat.lt_succ_of_le hℓ)).G ((ℓ.castSucc).natAdd 4) ix) F Cb
 
+/-- The fitted slot of the observable `f` at the profile `ix`: a parametrised test of `f` at the scalars of the last step,
+read through the chain of the last slot, with polynomial coefficient `Mf * ρ ^ cf`. -/
+def ObservableSlot (K : ℕ) (R : WithTop ℝ) (E : FitData U N p) (ch : Chains E K R) (ix : ι) (f : Row K → Row L → ℝ)
+    (Mf : ℝ) (cf : ℕ) : Prop :=
+  ∃ (F : Row K → Jet p) (Cb : ℝ), 0 ≤ Cb ∧
+    1 + p * Cb * (E.ρ ix + ∑ j ∈ range K, E.coef ix j * E.ρ ix) ≤ Mf * E.ρ ix ^ cf ∧
+    (∀ u z, F u (base p) z = f u (E.thz K ix z)) ∧
+    SlotTest K R E ix E.cls K ((ch.pkg K (Nat.lt_succ_self K)).G ((Fin.last L).natAdd 4) ix) F Cb
+
 /-- A modulus `ω` of the scalar maps, valid on `[0, r]` around their population inputs at the profile `n`. -/
 def MapModulus (U : Usage C M L) (n : PosProfile C) (r : ℝ) (ω : Fin L → ℝ → ℝ) : Prop :=
   ∀ (ℓ : Fin L) Φ, U.skeleton.scalar ℓ = .map Φ → ∀ t, 0 ≤ t → t ≤ r → ∀ y : Row ℓ.val,
@@ -222,10 +231,7 @@ theorem fb_good_error (hF : E.Fitted K) (S : ChkSetup ch i ix ε₀ εc thr ε' 
     (hcap : σ.τ L ≤ εc) (hrθ : εc ≤ E.rθ ix) (hmom : MomentSlot K R E ch ix Cm cm)
     (hmap : MapModulus U (N ix) (E.rθ ix) ω) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) (f : Row K → Row L → ℝ)
     {Mf : ℝ} {cf : ℕ}
-    (hf : ∃ (F : Row K → Jet p) (Cb : ℝ), 0 ≤ Cb ∧
-      1 + p * Cb * (E.ρ ix + ∑ j ∈ range K, E.coef ix j * E.ρ ix) ≤ Mf * E.ρ ix ^ cf ∧
-      (∀ u z, F u (base p) z = f u (E.thz K ix z)) ∧
-      SlotTest K R E ix E.cls K ((ch.pkg K (Nat.lt_succ_self K)).G ((Fin.last L).natAdd 4) ix) F Cb)
+    (hf : ObservableSlot K R E ch ix f Mf cf)
     {e : StageSeed i K} (hch : Chk ch ix thr En (⟨i, e⟩ : Sample U K R K)) :
     |emp (⟨i, e⟩ : Sample U K R K) E.cls (fun u => f u (thetaHat (⟨i, e⟩ : Sample U K R K))) -
         pop i (fun u => f u (thetaStar U i.val K))| ≤ Mf * E.ρ ix ^ cf * σ.τ L ∧

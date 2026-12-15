@@ -24,6 +24,38 @@ def withB (B' : ℕ → ℝ) (c' : ℕ → ℕ) : FitData U N p := { D with B :=
 lemma Jets.withB {D : FitData U N p} (hJ : D.Jets K) (B' : ℕ → ℝ) (c' : ℕ → ℕ) : (D.withB B' c').Jets K :=
   ⟨hJ.mono, hJ.sep, hJ.rad, hJ.inv_rad, hJ.tjet, hJ.reads, hJ.zero⟩
 
+lemma withB_Mn {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {j : ℕ} (hB : B' j = B j) (hc : c' j = c j) :
+    (D.withB B' c').Mn j = (D.withB B c).Mn j := by
+  funext i u
+  simp [Mn, featJ, pulled, lc, lr, rad, coef, withB, hB, hc]
+
+/-- Matching a sample's prefix only reads the slope-cube constants of the steps it covers. -/
+lemma matches_withB {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} (i : ι) (z : Param p) :
+    ∀ {k} (x : Sample U K R k), (∀ j < k, B' j = B j ∧ c' j = c j) →
+      Matches i D.tt (D.withB B' c').Mn (D.withB B' c').Sd z x → Matches i D.tt (D.withB B c).Mn (D.withB B c).Sd z x
+  | 0, _, _, _ => trivial
+  | k+1, x, hj, hm => by
+    obtain ⟨hB, hc⟩ := hj k (Nat.lt_succ_self k)
+    refine ⟨fun u => ?_, hm.2.1, matches_withB i z x.prev (fun j hj' => hj j (hj'.trans (Nat.lt_succ_self k))) hm.2.2⟩
+    rw [← D.withB_Mn hB hc]
+    exact hm.1 u
+
+/-- A slot test only reads the slope-cube constants of the steps before its own. -/
+lemma SlotTest.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {ix : ι} {a : C} {G : ∀ j, Row j → Jet p} {F : Row k → Jet p}
+    {Cb : ℝ} (hBc : ∀ j < k, B' j = B j ∧ c' j = c j) (h : SlotTest K R (D.withB B c) ix a k G F Cb) :
+    SlotTest K R (D.withB B' c') ix a k G F Cb :=
+  fun x hx thr ε z d hz hd hm hg hη => h x hx thr ε z d hz hd (D.matches_withB ix z x hBc hm) hg hη
+
+lemma Fitted.withB {D : FitData U N p} (hF : D.Fitted K) {B' : ℕ → ℝ} (c' : ℕ → ℕ) (hB : ∀ j, 0 < B' j) :
+    (D.withB B' c').Fitted K :=
+  ⟨hF.adm, hF.jets.withB B' c', hF.link, hB, hF.kap, hF.kap', hF.kapkap'⟩
+
+/-- The population scalars of a prefix up to `K` are controlled by the size. -/
+lemma ctl_thetaStar (H : Population U N D.ρ K) {j : ℕ} (hj : j ≤ K) : Ctl D.ρ fun m => ‖thetaStar U (N m) j‖ :=
+  H.theta.mono fun m => by
+    rw [abs_of_nonneg (norm_nonneg _), abs_of_nonneg (norm_nonneg _)]
+    exact norm_thetaStar_le U (N m) hj
+
 /-- The controlled constants of the chain of one slot. -/
 structure SlotBounds where
   Bg : ℝ
@@ -124,6 +156,15 @@ def ChainPkg.Claims (D : FitData U N p) (P : ChainPkg U p D.ρ D.cls k) (K : ℕ
     (U.Opp (D.tt k) k → pivot U y.i.val (D.tt k) = 0 → empiricalD y (D.tt k) = 0) →
     StepRecord Bk ck ε (D.ρ m) (D.tt k) y
 
+/-- The slots of a step from the slot of the observable and the slots of the scalars. -/
+def Slots.ofParts {ρ : ι → ℝ} {c : C} (Sl : Slot U p ρ c k)
+    (Sm : ∀ ℓ : Fin L, Slot U p ρ (slotClass U c k ℓ.castSucc) k) : Slots U p ρ c k :=
+  Fin.lastCases (motive := fun x => Slot U p ρ (slotClass U c k x) k) (Sl.cast (slotClass_last U c k).symm) Sm
+
+@[simp] lemma Slots.ofParts_last_G {ρ : ι → ℝ} {c : C} (Sl : Slot U p ρ c k)
+    (Sm : ∀ ℓ : Fin L, Slot U p ρ (slotClass U c k ℓ.castSucc) k) : (Slots.ofParts Sl Sm (Fin.last L)).G = Sl.G := by
+  simp [Slots.ofParts, Slot.cast_G]
+
 /-- The package of four oscillating chains with the given slot chains. -/
 def ChainPkg.ofFour {ρ : ι → ℝ} {c : C} (Bsm : ℝ) (csm : ℕ) (hsm : 0 ≤ Bsm) (Bg : Fin 4 → ℝ) (cg : Fin 4 → ℕ)
     (r : Fin 4 → ℕ → ℕ) (v : Fin 4 → ι → ℕ → Mask p → ℕ → ℝ) (G : Fin 4 → ι → ∀ j, Row j → Jet p)
@@ -175,10 +216,7 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
   have hDd1 : 1 ≤ Dd := by
     have := sum_nonneg fun j (_ : j ∈ range k) => (hB j).le
     linarith
-  have hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaStar U (N m) j‖ := fun j hj =>
-    H.theta.mono fun m => by
-      rw [abs_of_nonneg (norm_nonneg _), abs_of_nonneg (norm_nonneg _)]
-      exact norm_thetaStar_le U (N m) hj.le
+  have hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaStar U (N m) j‖ := fun j hj => D.ctl_thetaStar H hj.le
   obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ hθ h htt h1 hρ
     (fun j => (hB j).le) H hk (zero_le_one.trans hDd1) cd
   obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) hbr hθ h1 hρ hBt ct
@@ -224,21 +262,23 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
       nlinarith [mul_le_mul_of_nonneg_left hcd1 hrθ.1.le, mul_nonneg hrθ.1.le (sub_nonneg.mpr hDd1),
         mul_nonneg (mul_nonneg hrθ.1.le (sub_nonneg.mpr hDd1)) (pow_nonneg hρ0.le cd)]
     nlinarith [mul_le_mul_of_nonneg_left h2 hε]
-  obtain ⟨z, hin, hz, hzt, hm⟩ := D.exists_param ⟨h, hJ, htt, hB, hκ, hκ', hκκ'⟩ m hρ1 (hρ m) hε hdl hdle he y hx hk.le hd2'
-    hrec hdf (fun _ => True) (fun _ _ => trivial) (fun ℓ _ hℓ => hθr ℓ hℓ)
+  obtain ⟨z, hin, hz, hzt, hm⟩ := D.exists_param ⟨h, hJ, htt, hB, hκ, hκ', hκκ'⟩ m hρ1 (hρ m) hε hdl hdle he y hx hk.le
+    hd2' hrec hdf (fun _ => True) (fun _ _ => trivial) (fun ℓ _ hℓ => hθr ℓ hℓ)
   have TC := T y hx (fun i => thr (i.castAdd (L + 1))) (fun i => ε' (i.castAdd (L + 1))) ε _ z hε hd0 le_rfl hin hz
       (fun ℓ hℓ => hzt ℓ trivial hℓ) hm
     (fun i => by simpa [ChainPkg.ofFour] using hgood i) hη hS hSc hd1 hd2
   have e : D.ρ m * (ε * (Bt * D.ρ m ^ ct)) * 2 = ε * (2 * Bt * D.ρ m ^ (ct + 1)) := by ring
   exact Hs y hx ε hε (by linarith) TC
 
-/-- Constants for the first `m` steps, each step claim holding at the constants of the earlier ones. -/
+/-- Constants for the first `m` steps, each step claim holding at the constants of the earlier ones, for slot constants
+`b` of a step that read only the slope-cube constants of the earlier steps. -/
 theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
     (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
-    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : ℕ → Fin (L + 1) → SlotBounds) :
+    (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : (ℕ → ℝ) → (ℕ → ℕ) → ℕ → Fin (L + 1) → SlotBounds)
+    (hb : ∀ B B' c c' k, (∀ j < k, B' j = B j ∧ c' j = c j) → b B' c' k = b B c k) :
     ∀ m ≤ K, ∃ (B : ℕ → ℝ) (c : ℕ → ℕ) (Q : ℕ → PkgBounds L), (∀ j, 0 < B j) ∧
-      ∀ k < m, (D.withB B c).StepClaim K R k (b k) (Q k) (B k) (c k) := by
+      ∀ k < m, (D.withB B c).StepClaim K R k (b B c k) (Q k) (B k) (c k) := by
   intro m
   induction m with
   | zero =>
@@ -248,7 +288,7 @@ theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Lin
     intro hn
     obtain ⟨B, c, Q, hB, hS⟩ := ih (Nat.le_of_succ_le hn)
     obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) (hJ.withB B c) h htt h1 hρ hB H hbr hκ hκ' hκκ' hn
-        (b m)
+        (b B c m)
     refine ⟨Function.update B m Bk, Function.update c m ck, Function.update Q m Qk, fun j => ?_, fun k hk => ?_⟩
     · by_cases hj : j = m
       · subst hj
@@ -262,9 +302,10 @@ theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Lin
       · have e1 : Function.update B m Bk k = B k := Function.update_of_ne hk.ne _ _
         have e2 : Function.update c m ck k = c k := Function.update_of_ne hk.ne _ _
         have e3 : Function.update Q m Qk k = Q k := Function.update_of_ne hk.ne _ _
-        rw [e1, e2, e3]
+        rw [e1, e2, e3, hb B (Function.update B m Bk) c (Function.update c m ck) k fun j hj => hold j (hj.trans hk)]
         exact StepClaim.congr D (fun j hj => hold j (hj.trans hk)) (hS k hk)
       · simp only [Function.update_self]
+        rw [hb B (Function.update B k Bk) c (Function.update c k ck) k fun j hj => hold j hj]
         exact StepClaim.congr D (fun j hj => hold j hj) hC
 
 end FitData

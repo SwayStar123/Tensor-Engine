@@ -126,17 +126,19 @@ lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → �
     have hQ0 : 0 ≤ Q := ht.trans hQ
     have hm1 : 1 ≤ max 1 (K n) := le_max_left _ _
     have hXe : 1 ≤ X ^ e n := one_le_pow₀ hX
-    have hT : Q * (max 1 (K n) * X ^ e n) ≤ (∏ j ∈ range (n + 1), max 1 (K j)) * X ^ (∑ j ∈ range (n + 1), e j) * ε₀ := by
+    have hT : Q * (max 1 (K n) * X ^ e n) ≤
+        (∏ j ∈ range (n + 1), max 1 (K j)) * X ^ (∑ j ∈ range (n + 1), e j) * ε₀ := by
       rw [prod_range_succ, sum_range_succ, pow_add, hQd]
       apply le_of_eq
       ring
     have hKX : K n * X ^ e n * σ.τ n ≤ Q * (max 1 (K n) * X ^ e n) :=
-      calc K n * X ^ e n * σ.τ n ≤ K n * X ^ e n * Q := mul_le_mul_of_nonneg_left hQ (mul_nonneg (hK n) (pow_nonneg hX0 _))
+      calc K n * X ^ e n * σ.τ n ≤ K n * X ^ e n * Q :=
+            mul_le_mul_of_nonneg_left hQ (mul_nonneg (hK n) (pow_nonneg hX0 _))
         _ ≤ Q * (max 1 (K n) * X ^ e n) := by
           have := le_max_right 1 (K n)
           nlinarith [mul_nonneg hQ0 (sub_nonneg.2 this), pow_nonneg hX0 (e n)]
     have hQT : Q ≤ Q * (max 1 (K n) * X ^ e n) := by
-      nlinarith [mul_nonneg hQ0 (sub_nonneg.2 hm1), mul_nonneg hQ0 (sub_nonneg.2 hXe), mul_nonneg hQ0 (sub_nonneg.2 hm1)]
+      nlinarith [mul_nonneg hQ0 (sub_nonneg.2 hm1), mul_nonneg hQ0 (sub_nonneg.2 hXe)]
     refine le_trans ?_ hT
     cases hs : U.skeleton.scalar ⟨n, hnL⟩ with
     | moment ψ =>

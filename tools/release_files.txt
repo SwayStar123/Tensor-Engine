@@ -1716,6 +1716,7 @@ formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
 formal/TensorEngine/Proofs/DyckTracking/FbInduction.lean
+formal/TensorEngine/Proofs/DyckTracking/FbWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Feature.lean
 formal/TensorEngine/Proofs/DyckTracking/FitArith.lean
 formal/TensorEngine/Proofs/DyckTracking/FitAssemble.lean

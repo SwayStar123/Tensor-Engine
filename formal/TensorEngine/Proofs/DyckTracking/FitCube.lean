@@ -265,11 +265,8 @@ lemma pulled_posc (hJ : D.Jets K) (h1 : ∀ i, 1 ≤ D.ρ i) {j t : ℕ} {g : Ro
   refine ⟨fun i => 2 ^ L * (A * (2 + ‖thetaStar U (N i) j‖) ^ e) * 2,
     ((Ctl.const _ (2 ^ L)).mul h1 ((Ctl.const _ A).mul h1 (((Ctl.const _ 2).add h1 hθ).pow h1 e))).mul h1
       (Ctl.const _ 2), fun i => ?_⟩
-  have P := TJet.posc (hT (thetaStar U (N i) j) (D.rθ i) (hJ.rad i).1 (hJ.rad i).2) (hJ.rad i).1.le (hJ.rad i).2 hS
-  have P' : POsc _ d (fun _ j' => 2 * touched U t j') (D.pulled j i Γ) := P.pull hJ.mono
-  refine P'.unscale (fun j' => ?_) (by norm_num)
-  unfold touched
-  split_ifs <;> norm_num
+  exact (hT (thetaStar U (N i) j) (D.rθ i) (hJ.rad i).1 (hJ.rad i).2).posc_pull hJ.mono (hJ.rad i).1.le
+    (hJ.rad i).2 hS
 
 /-- The feature jets of the steps are parametrised oscillations with controlled amplitude. -/
 lemma hjet (hJ : D.Jets K) (h1 : ∀ i, 1 ≤ D.ρ i) (hθ : ∀ j < K, Ctl D.ρ fun i => ‖thetaStar U (N i) j‖) :

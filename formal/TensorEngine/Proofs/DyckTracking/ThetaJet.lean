@@ -369,6 +369,14 @@ lemma POsc.unscale {w : ℕ → ℝ} {F : Row k → Jet p} {c : ℝ} (hw : ∀ j
     refine (h.osc j hj u v huv a x hx).trans (le_of_eq ?_)
     ring
 
+/-- The cube jets of a θ-jet, pulled into a cube of more coordinates, are a parametrised oscillation whose weights are
+those of the reads `S`. -/
+lemma TJet.posc_pull {l : ℕ} {ι : Fin l → Fin p} (hι : StrictMono ι) {S : Finset ℕ} {c : Row l} {g : Row k → Row l → ℝ}
+    {Γ : Row k → Mask l → Row l → ℝ} (h : TJet A d c r g Γ) (hr0 : 0 ≤ r) (hr1 : r ≤ 1)
+    (hS : ∀ u v : Row k, (∀ i : Fin k, i.val ∈ S → u i = v i) → Γ u = Γ v) :
+    POsc (2 ^ l * A * 2) d (fun _ j => if j ∈ S then 1 else 0) fun u => pullJ ι (cubeJ c r (Γ u)) :=
+  ((h.posc hr0 hr1 hS).pull hι).unscale (fun j => by split_ifs <;> norm_num) (by norm_num)
+
 /-- A parametrised oscillation times a fixed bounded regular jet is a parametrised oscillation. -/
 lemma POsc.mulJ_right {w : Mask p → ℕ → ℝ} {F : Row k → Jet p} (h : POsc A q w F) {G : Jet p} {Ψ : ℝ}
     (hG : JReg G) (hGm : ∀ a, Measurable (G a)) (hΨ : ∀ a x, inside x → |G a x| ≤ Ψ) :
