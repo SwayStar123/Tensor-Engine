@@ -1697,11 +1697,13 @@ formal/TensorEngine/Proofs/DyckTower/Theorem.lean
 formal/TensorEngine/Proofs/DyckTower/Witness.lean
 formal/TensorEngine/Proofs/DyckTracking.lean
 formal/TensorEngine/Proofs/DyckTracking/AcCalc.lean
+formal/TensorEngine/Proofs/DyckTracking/ActLeb.lean
 formal/TensorEngine/Proofs/DyckTracking/Active.lean
 formal/TensorEngine/Proofs/DyckTracking/Affine.lean
 formal/TensorEngine/Proofs/DyckTracking/Avoid.lean
 formal/TensorEngine/Proofs/DyckTracking/BackwardChain.lean
 formal/TensorEngine/Proofs/DyckTracking/Bounds.lean
+formal/TensorEngine/Proofs/DyckTracking/Centres.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainLaw.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainReads.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkCaps.lean

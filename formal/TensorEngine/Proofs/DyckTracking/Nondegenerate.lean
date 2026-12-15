@@ -1,8 +1,10 @@
-/- A common strictly positive density minorant gives uniform floors for positive tests on a bounded Gaussian
-transition. -/
+/- A common strictly positive density minorant against the active Lebesgue measure propagates along bounded Gaussian
+transitions and gives uniform floors for positive tests. -/
+import TensorEngine.Proofs.DyckTracking.ActLeb
 import TensorEngine.Proofs.DyckTracking.PTransition
 
 open MeasureTheory ProbabilityTheory Real Filter
+open scoped ENNReal
 
 noncomputable section
 
@@ -15,19 +17,36 @@ variable {ι : Type} {k p d : ℕ} {V S l : ℝ} {Vi li Si : ι → ℝ} {μ : �
 
 local notation "γ" => gaussianReal 0 1
 
-/-- Uniform separation of non-null positive tests. -/
-def Lower {ι : Type} (μ : ι → Measure (Row k)) : Prop :=
-  ∀ f : Row k → ℝ, Measurable f → PolyBounded f → 0 ≤ f →
-    (∃ i, 0 < ∫ u, f u ∂μ i) → ∃ δ : ℝ, 0 < δ ∧ ∀ i, δ ≤ ∫ u, f u ∂μ i
+/-- A strictly positive density `h` against `actLeb A` below every measure of the family. -/
+structure Minor {ι : Type} (μ : ι → Measure (Row k)) (A : Finset (Fin k)) (h : Row k → ℝ≥0∞) : Prop where
+  meas : Measurable h
+  pos : ∀ u, 0 < h u
+  le : ∀ i, (actLeb A).withDensity h ≤ μ i
 
-private def minor (V : ℝ) (d : ℕ) (l S : ℝ) (u : Row k) (y : ℝ) : ℝ :=
+/-- A positive test that is positive at one measure of a family below which sits a positive density minorant, with
+every measure absolutely continuous against the active Lebesgue measure, is uniformly positive. -/
+lemma floor_of_minor {ι : Type} {μ : ι → Measure (Row k)} {A : Finset (Fin k)} {h : Row k → ℝ≥0∞}
+    (hM : Minor μ A h) (hac : ∀ i, μ i ≪ actLeb A) (hp : ∀ i, PolyMoments (μ i)) {f : Row k → ℝ}
+    (hf : Measurable f) (hg : PolyBounded f) (hn : 0 ≤ f) (hex : ∃ i, 0 < ∫ u, f u ∂μ i) :
+    ∃ δ : ℝ, 0 < δ ∧ ∀ i, δ ≤ ∫ u, f u ∂μ i := by
+  obtain ⟨i₀, hi₀⟩ := hex
+  have hfi (i) : Integrable f (μ i) := (hp i).integrable hf.aestronglyMeasurable hg
+  have hfν : Integrable f ((actLeb A).withDensity h) := (hfi i₀).mono_measure (hM.le i₀)
+  refine ⟨_, (integral_nonneg hn).lt_of_ne fun he => hi₀.ne' ?_, fun i =>
+    integral_mono_measure (hM.le i) (ae_of_all _ hn) (hfi i)⟩
+  have hz := (integral_eq_zero_iff_of_nonneg hn hfν).mp he.symm
+  have hl : actLeb A ≪ (actLeb A).withDensity h :=
+    withDensity_absolutelyContinuous' hM.meas.aemeasurable (ae_of_all _ fun u => (hM.pos u).ne')
+  exact integral_eq_zero_of_ae ((hac i₀).ae_le (hl.ae_le hz))
+
+private def gaussMinor (V : ℝ) (d : ℕ) (l S : ℝ) (u : Row k) (y : ℝ) : ℝ :=
   (√(2 * π) * S)⁻¹ * exp (-(|y| + V * (1 + ‖u‖)^d)^2 / (2 * l^2))
 
-private lemma minor_le {m : Row k → ℝ} {s : ℝ} {b : ℕ → ℝ} (h : Osc V d b m) (hl : 0 < l) (hls : l ≤ s)
-    (hsS : s ≤ S) (u : Row k) (y : ℝ) : minor V d l S u y ≤ gaussDens (m u) s y := by
+private lemma gaussMinor_le {m : Row k → ℝ} {s : ℝ} {b : ℕ → ℝ} (h : Osc V d b m) (hl : 0 < l) (hls : l ≤ s)
+    (hsS : s ≤ S) (u : Row k) (y : ℝ) : gaussMinor V d l S u y ≤ gaussDens (m u) s y := by
   have hs0 : 0 < s := hl.trans_le hls
   have hS := hs0.trans_le hsS
-  unfold minor gaussDens
+  unfold gaussMinor gaussDens
   refine mul_le_mul ((inv_le_inv₀ (by positivity) (by positivity)).mpr ?_) (exp_le_exp.mpr ?_)
     (exp_pos _).le (by positivity)
   · exact mul_le_mul_of_nonneg_left hsS (sqrt_nonneg _)
@@ -36,89 +55,49 @@ private lemma minor_le {m : Row k → ℝ} {s : ℝ} {b : ℕ → ℝ} (h : Osc 
     · exact (abs_sub _ _).trans ((add_le_add le_rfl (h.growth u)).trans (le_abs_self _))
     · gcongr
 
+private lemma gaussMinor_pos (V : ℝ) (d : ℕ) {l S : ℝ} (hS : 0 < S) (u : Row k) (y : ℝ) : 0 < gaussMinor V d l S u y := by
+  unfold gaussMinor
+  positivity
+
 section At
 
 variable (H : PTransition μ ν d Vi li Si b M Sj) (hx : inside x) (hV : ∀ i, Vi i ≤ V) (hl0 : 0 < l)
   (hl : ∀ i, l ≤ li i) (hS : ∀ i, Si i ≤ S)
-include H hx hV hS
+include H hx hV hS hl0 hl
 
-private lemma growth_at (i : ι) {f : Row (k+1) → ℝ} {A : ℝ} {q : ℕ} (hA : 0 ≤ A)
-    (hf : ∀ u, |f u| ≤ A * (1 + ‖u‖)^q) (u : Row k) :
-    |kernel (meanAtP M x i) (scaleAtP Sj x i) f u| ≤ A * kernelCost V S q * (1 + ‖u‖)^(d*q) :=
-  ((H.osc_at hx i).relax (hV i)).growth_kernel H.degree (H.scale_bounds hx i).1
-    ((H.scale_bounds hx i).2.trans (hS i)) hA hf u
-
-include hl0 hl in
-private lemma common_test {f : Row (k+1) → ℝ} (hf : Measurable f) (hg : PolyBounded f) (hn : 0 ≤ f) (i₀ : ι) :
-    ∃ g : Row k → ℝ, Measurable g ∧ 0 ≤ g ∧
-      (∀ i u, g u ≤ kernel (meanAtP M x i) (scaleAtP Sj x i) f u) ∧
-      (∀ u, g u = 0 → kernel (meanAtP M x i₀) (scaleAtP Sj x i₀) f u = 0) := by
+/-- A positive density minorant of the inputs gives one for the outputs of a transition with uniform channel
+constants, against the active Lebesgue measure with the new coordinate active exactly when the std is positive. -/
+lemma PTransition.minor {A : Finset (Fin k)} {A' : Finset (Fin (k+1))} {h : Row k → ℝ≥0∞}
+    (hμ : Minor (fun i => μ i x) A h) (hA : ∀ j : Fin k, j.castSucc ∈ A' ↔ j ∈ A)
+    (hlast : ∀ i, Fin.last k ∈ A' ↔ 0 < scaleAtP Sj x i) : ∃ h', Minor (fun i => ν i x) A' h' := by
+  have hh : Measurable fun w : Row (k+1) => h (Fin.init w) :=
+    hμ.meas.comp (measurable_pi_iff.mpr fun j => measurable_pi_apply _)
+  rcases isEmpty_or_nonempty ι with hι | ⟨⟨i₀⟩⟩
+  · exact ⟨1, measurable_const, fun _ => one_pos, fun i => isEmptyElim i⟩
   rcases H.live_at hx with ha | ha
-  · let G := fun u : Row k => fun y => minor V d l S u y * f (append u y)
-    let D := fun i u y => gaussDens (meanAtP M x i u) (scaleAtP Sj x i) y * f (append u y)
-    have hm : Measurable (Function.uncurry G) := by
-      refine Measurable.mul ?_ (hf.comp (measurable_snoc _))
-      unfold minor
-      fun_prop
-    have hS0 := (ha i₀).trans_le ((H.scale_bounds hx i₀).2.trans (hS i₀))
-    have hpos (u : Row k) (y) : 0 < minor V d l S u y := by
-      unfold minor
-      positivity
-    have hn' (u : Row k) : 0 ≤ G u := fun y => mul_nonneg (hpos u y).le (hn _)
-    have hle (i u) : G u ≤ D i u := fun y => mul_le_mul_of_nonneg_right
-      (minor_le ((H.osc_at hx i).relax (hV i)) hl0
-        (hl i |>.trans ((H.branch_at hx i).resolve_right fun he => (ha i).ne' he.1))
-        ((H.scale_bounds hx i).2.trans (hS i)) u y) (hn _)
-    have hfm (u : Row k) : Measurable fun y => f (append u y) :=
-      hf.comp ((measurable_snoc _).comp (measurable_const.prodMk measurable_id))
-    have hi (i u) : Integrable (D i u) :=
-      integrable_gaussDens_mul (ha i) _ (hfm u) (fiber_integrable hf hg _ _ _)
-    have he (i u) : kernel (meanAtP M x i) (scaleAtP Sj x i) f u = ∫ y, D i u y :=
-      integral_affine_gaussianReal (ha i) _ (hfm u)
-    refine ⟨fun u => ∫ y, G u y, hm.stronglyMeasurable.integral_prod_right'.measurable,
-      fun u => integral_nonneg (hn' u), fun i u => ?_, fun u hu => ?_⟩
-    · rw [he]
-      exact integral_mono_of_nonneg (ae_of_all _ (hn' u)) (hi i u) (ae_of_all _ (hle i u))
-    · have hgu : Integrable (G u) := (hi i₀ u).mono' (hm.comp measurable_prodMk_left).aestronglyMeasurable
-        (ae_of_all _ fun y => by
-          rw [norm_eq_abs, abs_of_nonneg (hn' u y)]
-          exact hle i₀ u y)
-      have hz := (integral_eq_zero_iff_of_nonneg (hn' u) hgu).mp hu
-      rw [he]
-      refine (integral_congr_ae (g := fun _ => 0) ?_).trans (by simp)
-      filter_upwards [hz] with y hy
-      exact mul_eq_zero_of_right _ ((mul_eq_zero.mp hy).resolve_left (hpos u y).ne')
-  · have he (i u) : kernel (meanAtP M x i) (scaleAtP Sj x i) f u = f (append u 0) := by
-      have hm := H.mean_dead hx ha i
-      unfold kernel
-      rw [hm, ha i]
-      simp
-    exact ⟨_, kernel_meas (H.osc_at hx i₀).meas _ hf, fun u =>
-      (hn _).trans_eq (he i₀ u).symm, fun i u => (he i₀ u).trans_le (he i u).symm.le, fun _ => id⟩
-
-include hl0 hl in
-/-- Positive floors propagate along a transition with uniform channel constants. -/
-lemma PTransition.lower [∀ i, IsProbabilityMeasure (μ i x)] (hp : ∀ i, PolyMoments (μ i x))
-    (hμ : Lower fun i => μ i x) : Lower fun i => ν i x := by
-  intro f hf hg hn ⟨j,hj⟩
-  obtain ⟨g,hm,hn',hle,hz⟩ := common_test H hx hV hl0 hl hS hf hg hn j
-  obtain ⟨A,hA,q,hu⟩ := hg.exists_nonneg
-  have hpg : PolyBounded g := by
-    refine ⟨A * kernelCost V S q, d*q, fun u => ?_⟩
-    rw [abs_of_nonneg (hn' _)]
-    exact (hle j u).trans ((le_abs_self _).trans (growth_at H hx hV hS j hA hu _))
-  have hj' : 0 < ∫ u, g u ∂μ j x := by
-    refine (integral_nonneg hn').lt_of_ne fun he => ?_
-    have he' := (integral_eq_zero_iff_of_nonneg hn'
-      ((hp j).integrable hm.aestronglyMeasurable hpg)).mp he.symm
-    rw [H.integral hx j hf hg] at hj
-    exact hj.ne' ((integral_congr_ae (g := fun _ => 0) (he'.mono fun u => hz u)).trans (by simp))
-  obtain ⟨δ,hδ,hl'⟩ := hμ g hm hpg hn' ⟨j,hj'⟩
-  refine ⟨δ,hδ,fun i => ?_⟩
-  rw [H.integral hx i hf hg]
-  exact (hl' i).trans (integral_mono_of_nonneg (ae_of_all _ hn')
-    ((hp i).integrable (kernel_meas (H.osc_at hx i).meas _ hf).aestronglyMeasurable
-      ⟨_,_,growth_at H hx hV hS i hA hu⟩) (ae_of_all _ (hle i)))
+  · have hl' : Fin.last k ∈ A' := (hlast i₀).mpr (ha i₀)
+    have hS0 : 0 < S := (ha i₀).trans_le ((H.scale_bounds hx i₀).2.trans (hS i₀))
+    refine ⟨fun w => h (Fin.init w) * ENNReal.ofReal (gaussMinor V d l S (Fin.init w) (w (Fin.last k))),
+      ⟨hh.mul (ENNReal.measurable_ofReal.comp (by unfold gaussMinor; fun_prop)), fun w => ?_, fun i => ?_⟩⟩
+    · exact ENNReal.mul_pos (hμ.pos _).ne' (ENNReal.ofReal_pos.mpr (gaussMinor_pos V d hS0 _ _)).ne'
+    · calc _ ≤ (actLeb A').withDensity fun w => h (Fin.init w) *
+            ENNReal.ofReal (gaussDens (meanAtP M x i (Fin.init w)) (scaleAtP Sj x i) (w (Fin.last k))) :=
+          withDensity_mono (ae_of_all _ fun w => mul_le_mul' le_rfl (ENNReal.ofReal_le_ofReal
+            (gaussMinor_le ((H.osc_at hx i).relax (hV i)) hl0
+              (hl i |>.trans ((H.branch_at hx i).resolve_right fun he => (ha i).ne' he.1))
+              ((H.scale_bounds hx i).2.trans (hS i)) _ _)))
+        _ = (((actLeb A).withDensity h).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
+          (map_extend_live (H.osc_at hx i).meas (ha i) hμ.meas hA hl').symm
+        _ ≤ ((μ i x).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
+          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (H.measurable_extend hx i)
+        _ = ν i x := (H.next i x hx).symm
+  · have hl' : Fin.last k ∉ A' := fun hm => by simpa [ha i₀] using (hlast i₀).mp hm
+    refine ⟨fun w => h (Fin.init w), ⟨hh, fun w => hμ.pos _, fun i => ?_⟩⟩
+    calc _ = (((actLeb A).withDensity h).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
+          (map_extend_dead (H.osc_at hx i).meas (fun u => congrFun (H.mean_dead hx ha i) u) (ha i) hμ.meas hA hl').symm
+      _ ≤ ((μ i x).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
+          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (H.measurable_extend hx i)
+      _ = ν i x := (H.next i x hx).symm
 
 end At
 
