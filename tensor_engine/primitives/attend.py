@@ -9,8 +9,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
-                           PRODUCT_CHANGE_MOMENTS,
-                           SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
+                           PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
@@ -85,10 +84,10 @@ class Attend(Primitive):
         # the scores needs it
         heads = sizes is not None and any(_grows_apart(sizes[2], contracted) for contracted in sizes[1])
         values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-        # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
+        # the Gaussian case of the overlap read (claims.ATTENTION_SCORE_SCALE_MOMENT; its score remainder is derived)
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
         return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
-                + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
+                + ((GAUSSIAN_SCORE_MOMENT_REGIME,) if overlap else ()))
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
