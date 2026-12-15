@@ -1250,6 +1250,12 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
+# Statements whose proof is a deliberate `sorry`: open, never credited (module -> (theorem, what it states)).
+OPEN_STATEMENTS = {
+    "TensorEngine.EndToEnd": ("end_to_end", "the end-to-end statement every engine lemma composes into "
+                              "(docs/research/end_to_end.md)"),
+}
+
 # Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
@@ -1724,6 +1730,8 @@ def file_areas() -> dict[str, str]:
             out[module] = "Core"        # the verified core (`tensor_engine.core`) and its soundness proofs
         elif parts[1] == "Proofs" and len(parts) > 2 and parts[2] in stems:
             out[module] = stems[parts[2]]
+        elif module in OPEN_STATEMENTS:
+            out[module] = "open statement"
         elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
             out[module] = "Common"
         elif len(owner[module]) == 1:
@@ -2328,6 +2336,8 @@ def flags(bridge) -> list[str]:
             out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {uncredited_area_reason(area, cats)}")
     out.extend(f"- **{area}** (proofs only) — {reason}" for area, reason in RESEARCH_AREA_REASONS.items()
                if area not in AREAS)
+    out += ["", "### Open statements: stated, proof `sorry`, not credited", ""]
+    out += [f"- `{module}.{theorem}` — {what}" for module, (theorem, what) in OPEN_STATEMENTS.items()]
     out.append("")
     return out
 

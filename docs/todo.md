@@ -193,12 +193,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
-    - Backward lift across the feasible set (O34): seed linearity plus a fixed-loss K form. Cross-entropy needs a
-      bounded-in-probability statement at the logits-Θ(1) boundary and K = c·I; then lift the backward refusal
-      (`bwdRefusal`; `bwdLimitOps_sound` / `_abc` cover x* and the step-0 abc directions only). Until then
-      `bwdMarked`, `limitOps .backward` and `Pass.replaces/adds .backward` are kept for it; fix the stale backward
-      wording in the `NetsorLimit.lean` header and `Report.limit`'s docstring, state the refusal as a lemma
-      (`withLimit_backward_empty`), and make the refusal test's docstring match its `any` assertion.
+    - Backward lift across the feasible set (O34): pieces 1, 2 and 3a landed (`NetsorSeed`: seed linearity, PD Gram
+      K; `NetsorGain`: exact gain on `bwdHom` chains, `out_cv`, `bwdLimitOps_lift_bounded`). Lifting the refusal needs
+      3b, a polyhedron-wide linear-form bound (Farkas dual, own checker) on the logits gain over the feasible set, and
+      3c, the core checking each marked call's term is the chain sum (log_n F at a feasible point via a generalised
+      `gaugeAt`). Cleanups: delete `bwdLimitOps_abc` (a corollary of `lift_bounded`); a per-kernel homogeneity flag in
+      place of hard-coded relu; reword `bwdRefusal`, the `NetsorLimit.lean` and `NetsorGain.lean` headers and
+      `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`); make the refusal test's
+      docstring match its `any` assertion; wrap the long `bwdMarked` / `bwdMarked_row` lines.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
