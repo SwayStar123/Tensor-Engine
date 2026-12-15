@@ -164,6 +164,7 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
     subst f
     split at h
     · rename_i j g l found
+      simp only [lazyCovers, bind, Except.bind] at h
       split at h
       · cases h
       rename_i hu
