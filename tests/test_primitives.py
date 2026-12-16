@@ -1176,16 +1176,18 @@ def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
 
 def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
     """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
-    branch's sum_k c_k g_k the stream gradient's, and at init its terms' orthogonality (`claims.core.gradient_of`; the
-    conformance graph's streams are fixed, so the gate is off)."""
-    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS
+    branch's sum_k c_k g_k the stream gradient's; at init the coefficients' also uncorrelated summed coordinates and
+    the branch's its terms' orthogonality (`claims.core.gradient_of`; the conformance graph's streams are fixed, so the
+    gate is off)."""
+    from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS,
+                                           UNCORRELATED_SUMMED_COORDINATES)
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
-    for scale, branch in ((GradientScale.TRAINING, set()), (GradientScale.INIT, {ORTHOGONAL_TERMS})):
+    for scale, init in ((GradientScale.TRAINING, False), (GradientScale.INIT, True)):
+        coefficient = {COEFFICIENT_GRADIENT_INDEPENDENCE, *(UNCORRELATED_SUMMED_COORDINATES,) * init}
         assert _regimes_by_input(op, Assumptions(gradient_scale=scale))[0] == {
-            1: {COEFFICIENT_GRADIENT_INDEPENDENCE}, 2: {COEFFICIENT_GRADIENT_INDEPENDENCE},
-            3: {STREAM_GRADIENT_INDEPENDENCE} | branch}
+            1: coefficient, 2: coefficient, 3: {STREAM_GRADIENT_INDEPENDENCE, *(ORTHOGONAL_TERMS,) * init}}
 
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
