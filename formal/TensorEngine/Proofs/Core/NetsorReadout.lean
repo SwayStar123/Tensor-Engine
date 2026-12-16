@@ -1,7 +1,7 @@
 /- The limit readout moments of a compiled program are zero: a readout row is an initial vector, free of the forward
    chain, so E[u_r x̃] = 0 (`Prog.mstar_y`); and with them the loss gradient the backward pass is seeded with is ℓ'(0)
    (`Prog.seed_row`), a linear form of the readout rows. The positivity of a backward G-var reads this. -/
-import TensorEngine.Proofs.Core.NetsorCompile
+import TensorEngine.Proofs.Core.NetsorNorm
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorRowGrowth
 
