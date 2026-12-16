@@ -202,7 +202,8 @@ def formsValue (c : Cert) (forms : List Exp) : Option Rat := do
   (rows.map (residual · c.lp.at)).max?
 
 /-- A divisor the core decides attained: op `g`'s forward terms, read without the divisor premise, peak at its exact
-    scale (`ex`, `Cert.exacts`: attained forms) at the point. The value and the exact scale's premises. -/
+    scale (`ex`, `Cert.exacts`) at the point; attainment rests on `Cert.exactOf`'s trust. The value and the exact
+    scale's premises. -/
 def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (j : Nat) (g : GOp) :
     Option (Rat × List String) := do
   let some (.ok (some (forms, ps))) := ex.lookup g.out | Option.none
