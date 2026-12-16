@@ -19,9 +19,10 @@ def Jet.join (x y : Jet) : Jet :=
 def Jet.map (x : Jet) (preserves : Bool) : Jet :=
   { x with now := x.now && preserves, later := x.later && preserves }
 
-/-- B(x', y') - B(x, y) = B(dx, y') + B(x, dy). -/
+/-- B(x', y') - B(x, y) = B(dx, y') + B(x, dy) = B(dx, y) + B(x', dy): either split proves no change. -/
 def Jet.bilinear (x y : Jet) : Jet :=
-  ⟨x.now || y.now, x.later || y.later, (x.same || y.later) && (y.same || x.now),
+  ⟨x.now || y.now, x.later || y.later,
+    (x.same || y.later) && (y.same || x.now) || (x.same || y.now) && (y.same || x.later),
     ((if y.now then [] else x.live) ++ (if x.now then [] else y.live)).eraseDups⟩
 
 def Jet.covers (x y : Jet) : Bool :=
@@ -52,7 +53,8 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   match node.op with
   | .input k _ | .param k _ => here (s.input k)
   | .const q => here (if q == 0 then nilJet else { same := true })
-  | .leaf | .mask | .epsilon | .relation .. => here { same := true }
+  | .leaf sign fixed => here (if sign.nn && sign.np then nilJet else { same := fixed })
+  | .draw | .mask | .epsilon | .relation .. => here { same := true }
   | .sel _ | .partialSel _ => here { same := x.same }
   | .co "where" =>
     let z := (get (node.args.getD 2 st.size)).2

@@ -21,6 +21,7 @@ the linear map's rule.
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import replace
 
 from .. import rulelang
@@ -31,7 +32,7 @@ from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
-from .base import ForwardSum, first_order, declared_positions, param_axes
+from .base import ForwardSum, first_order, declared_positions, param_axes, weight_std
 from .linear import MatrixUse, selects_rows, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -59,6 +60,11 @@ class Grouped(MatrixUse):
     unit_constant = False
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
+
+    def predict(self, op, xs, ctx):
+        x, rho = xs[0]
+        fan_in = ctx.numel(summed_side(op))
+        return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
@@ -138,6 +144,15 @@ class Grouped(MatrixUse):
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
         backward=(If(Flag("batched"), matrix.BACKWARD, BROADCAST_BACKWARD),), param_activation=matrix.PARAM_ACTIVATION)
     claims = rule_set.claims()
+
+    def forward_zero(self, op, z, pz):
+        return z[0] or pz
+
+    def backward_zero(self, op, z, pz):
+        return [bool(pz)], z[0]
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
 
     def constants(self, op, step):
         if "kernel" in op.attrs:

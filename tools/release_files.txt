@@ -543,6 +543,7 @@ formal/TensorEngine/Core/TimeUnits.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
+formal/TensorEngine/Core/Witness.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
@@ -1559,6 +1560,7 @@ formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
+formal/TensorEngine/Proofs/Core/NetsorRepeat.lean
 formal/TensorEngine/Proofs/Core/NetsorRowGrowth.lean
 formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
@@ -1566,7 +1568,9 @@ formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
 formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainPivots.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
@@ -1632,6 +1636,7 @@ formal/TensorEngine/Proofs/Core/TimeUnits.lean
 formal/TensorEngine/Proofs/Core/Undecided.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/Core/Verdict.lean
+formal/TensorEngine/Proofs/Core/Witness.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -5225,7 +5230,6 @@ tests/test_release_slurm.py
 tests/test_release_stage1.py
 tests/test_release_stage1_calibration.py
 tests/test_release_stage1_hotelling.py
-tests/test_release_stage1_rows.py
 tests/test_release_stage1_support.py
 tests/test_release_tools.py
 tests/test_release_train.py

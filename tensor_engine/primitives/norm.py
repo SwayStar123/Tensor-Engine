@@ -390,7 +390,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 if not (reds := [t for t, _ in forward if isinstance(t, term.Red)]):
                     undeclared(op.kind, "parameter gradient: no statistic to span its slots")
                 spans = accumulate.slot_count(reds[0])
-                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=(spans,)))
             else:
                 sums.append(backward_sum(site.what, site.length, d))
         return tuple(sums)

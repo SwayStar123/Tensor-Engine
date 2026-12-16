@@ -27,7 +27,7 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
     _USED_FAN_IN as _USED_FAN_IN)
-from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
@@ -285,15 +285,6 @@ class MatrixUse(Primitive):
         pads = padding != "valid" and (padding == "same" or any(amount > 0 for amount in padding))
         return [passes(out, () if pads else {POSITION})] + [passes(out)] * (op.param is not None)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] or pz
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
-
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         p, x = op.param, xs[0]
@@ -460,12 +451,6 @@ class MatrixUse(Primitive):
         return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
                                          for key, value in attrs.items()})
 
-    # ----- init prediction ------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
-
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
         mixes positions) or a known or pretrained weight is not derived."""
@@ -494,11 +479,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
-
-    def keeps_entries(self, op):
-        return False
 
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),

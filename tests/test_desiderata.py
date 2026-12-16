@@ -428,6 +428,22 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
+def test_an_open_read_is_premised_not_violated():
+    """A read the softmax may partly absorb (`Read.change_open`) at muP's 1/d: its init n^-1/2, its change Theta(1).
+    It is stated (`nondegenerate_read`), and neither `unmet` nor the solver's check reports it."""
+    from tests.plants.desiderata import open_scores
+    d = derive_for(open_scores(), ADAM)
+    read = next(r for r in d.reads if r.tensor == "scores")
+    assert d.factors["scores"] == Mono.of(width=-1) and d.forward["scores"] == Mono.of(width=F(-1, 2))
+    assert read.change_open and d.regimes()[read] == "unknown"
+    assert "scores (read by probs)" in _listed(d, "nondegenerate read")[0]
+    assert d.unmet() == {} and not desiderata_module.unwitnessed(read, d, {"width": Fraction(1)})
+    shut = replace(read, change_open=False)         # the solver's check and `unmet` agree on the same read
+    assert desiderata_module.unwitnessed(shut, d, {"width": Fraction(1)})
+    with mock.patch.object(d, "reads", [shut]):
+        assert set(d.unmet()["nondegenerate"]) == {shut}
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
 def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     """Why nondegeneracy is not asked at init (documents the conflict; the rule under test is `require_unit`): scores

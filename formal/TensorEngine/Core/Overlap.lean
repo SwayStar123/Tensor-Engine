@@ -14,7 +14,8 @@
    coordinates it contracts, the same read.
    What the decision's soundness is: structural. The shape it decided is present in the bound graph
    (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law (P36 for the average,
-   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries and zero-parameter passes, the ids'
+   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries, zero init law and
+   emitted `kind` (the link from `add_forward`'s shape to `x + b`, `GOp.passes`), the ids'
    collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes.
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`; the op's three counts are keys per query,

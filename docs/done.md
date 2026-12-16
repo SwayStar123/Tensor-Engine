@@ -2895,3 +2895,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
   refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
   (Fraction of 1E-10^18).
+- **predict from the term for 16 kinds (H3, 2026-12-16).** `laws.evaluate` gains one law for elementwise arithmetic
+  over independent atoms (inputs, parameter entries, draws, constants; broadcast copies read cosine 1), a radial law
+  for a computed source, and reads of folds, stops and position picks; add, attend, bias, dropout, gain, lerp, linear,
+  mul, offset, reshape, residual, scale, stop_gradient, stream, stream_map and zero lose their `predict` (allowlist
+  1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
+  normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
+- O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).
+- Premise statements (2026-12-16): a nondegenerate read premised by `regimes` (an open scores read, head_dim ∝ width)
+  is no longer also reported unmet (`unmet` reads `degenerate`; the solver checks the row's witness, `unwitnessed`);
+  a sum the graph makes identically zero (`affine_lineage.identically_zero`) decides "correlated operands do not
+  cancel" failed and refuses the coefficients reading it instead of stating it. No coefficient moved.
+- H1 batch 1 (2026-12-16): `sum_rule`'s parameter site and `own_gains` derived from the term (`defn.accumulate`,
+  `defn.structure`); 18 overrides deleted (allowlist 1,405 -> 1,387). Fixed: drop path and a buffer scale claimed an
+  exact own coefficient (now inexact).
+- H1 batch 2 (2026-12-16): `forward_zero`, `backward_zero` and `changes` derived from the term's jet in the core
+  (`scalar.jet`; a `draw` leaf, both bilinear splits), `gradient_order` and `keeps_entries` from the term; 35 overrides
+  deleted (allowlist 1,387 -> 1,352). Fixed: attend's output can be zero, stream_map input 0 and `zero` read no value.
