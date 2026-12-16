@@ -66,7 +66,7 @@ def credits : List Credit := [
   ⟨"attend_backward_values", .upper, [], [("TensorEngine.attend_backward_values_identity_holds", "TensorEngine.attend_backward_values_identity"), ("TensorEngine.attend_backward_values_scaling_holds", "TensorEngine.attend_backward_values_scaling")]⟩,
   ⟨"attend_claims_real", .upper, ["gradient independence: the init weights independent of the changes reaching them (GIA)", "a zero witness history"], [("TensorEngine.attend_claims_real_identity_holds", "TensorEngine.attend_claims_real_identity")]⟩,
   ⟨"attend_claims_spread", .upper, ["gradient independence: the init weights independent of the changes reaching them (GIA)"], [("TensorEngine.attend_claims_spread_identity_holds", "TensorEngine.attend_claims_spread_identity")]⟩,
-  ⟨"attend_mean_plus_noise", .exact, ["value independence (the engine's beta)"], [("TensorEngine.attend_mean_plus_noise_identity_holds", "TensorEngine.attend_mean_plus_noise_identity"), ("TensorEngine.attend_mean_plus_noise_scaling_holds", "TensorEngine.attend_mean_plus_noise_scaling")]⟩,
+  ⟨"attend_mean_plus_noise", .exact, ["value independence"], [("TensorEngine.attend_mean_plus_noise_identity_holds", "TensorEngine.attend_mean_plus_noise_identity"), ("TensorEngine.attend_mean_plus_noise_scaling_holds", "TensorEngine.attend_mean_plus_noise_scaling")]⟩,
   ⟨"attend_random_weights", .upper, [], [("TensorEngine.attend_random_weights_identity_holds", "TensorEngine.attend_random_weights_identity")]⟩,
   ⟨"attend_spread_product", .upper, [], [("TensorEngine.attend_spread_product_identity_holds", "TensorEngine.attend_spread_product_identity")]⟩,
   ⟨"attention_score_features", .upper, [], [("TensorEngine.attention_score_features_identity_holds", "TensorEngine.attention_score_features_identity")]⟩,

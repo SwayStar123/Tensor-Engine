@@ -826,6 +826,18 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
 
 
 @needs_core
+def test_attends_forward_rows_rest_on_its_stated_value_independence():
+    """`attend_mean_plus_noise`'s identity needs the values a common part plus pairwise-uncorrelated noise: attend
+    states `value independence`, which credits its forward rows; unstated at attend, they are refused."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    premise = assumptions.VALUE_INDEPENDENCE.name
+    stated, = certificate.check([e], certificate.DECIDED)
+    assert not any("attend_mean_plus_noise" in why for why in stated.rejected.values()), _rejections(stated)
+    without = _unstated(e, {premise}, "attn")
+    assert any(f"attend_mean_plus_noise rests on {premise}, not stated" in why for why in without.rejected.values())
+
+
+@needs_core
 def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
     """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
     change scale puts the dropped term above it, and the replay is refused again."""
