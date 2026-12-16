@@ -10,7 +10,9 @@ inductive Op
   | const (q : Rat)
   | mask
   | epsilon
-  | leaf
+  | leaf (sign : Sign) (fixed : Bool)  -- a finite table, its entries of this sign (executed or stated); fixed: the
+    -- same in both executions compared, else a buffer that may move between them
+  | draw  -- a finite sample, held fixed like the batch: one realisation in both executions compared
   | sel (axis : Nat)
   | partialSel (axis : Nat)
   | relation (op : String) (i j left right : Nat)
@@ -112,7 +114,8 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
     { form := .literal (q != 0) (decide (0 ≤ q)), range := { sign := literal env.precision q } }
   | .epsilon => { form := .literal true true, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
-  | .leaf | .state => {}
+  | .leaf sign _ => { range := { sign } }
+  | .draw | .state => {}
   | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } } }
   | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
@@ -171,7 +174,7 @@ def entry (labels : Array (List Nat)) (st : Array Entry) (n : Node) : Entry :=
   let same := fun (k : Nat) => labels[k]? == labels[st.size]? && (get k).inPlace
   match n.op with
   | .input .. => .input
-  | .const _ | .epsilon | .mask | .leaf | .relation .. => .fixed
+  | .const _ | .epsilon | .mask | .leaf .. | .relation .. => .fixed
   | .fold => if i != j && (get i).inPlace then .affine else .other
   | .stop => if (get i).inPlace then .affine else .other
   | .radix => if get i == .input || get i == .view then .view else .other

@@ -1492,7 +1492,7 @@ def _zero_bias_emitted() -> certificate.Emitted:
 
 def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
     """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
-    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map), after which the bias is no x + 0."""
+    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`: no `add_forward` rule), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
     lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
     assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
@@ -1505,18 +1505,21 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
     norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
     verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
+    if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
+        assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
     assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
 def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
     (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
@@ -1527,6 +1530,9 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     assert certificate.token(premise) not in emitted.text
     verdicts = list(certificate.check([emitted])[0].verdicts.values())
     unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
+    if fault == "kind=linear":
+        assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
     assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 
 

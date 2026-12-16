@@ -52,7 +52,7 @@ structure GOp where
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
-  odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `measurable.init_odd_slots`)
+  odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `Primitive.odd_slots`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots (`Node.sums`, `rules.summed_slots`)
   blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
@@ -260,20 +260,8 @@ def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.
     value is the `ur` entry's). -/
 def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .exact)
 
-/-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
-def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
-  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
-    odd := g.odd, carry := g.carry, sums := g.sums, blocks := g.blocks, regroup := g.regroup,
-    joint := g.joint,
-    zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
-
-/-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
-def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
-
-/-- The op as read by the product law decision. -/
-def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
-
-/-- The input whose rule-level forward is `x + b`: `add_forward` of it and the parameter's own scale, nothing else. -/
+/-- The input whose rule-level forward is `x + b`: `add_forward` of it and the parameter's own scale, nothing else.
+    Trusted: the emitted `kind` is what links this rule shape to the value `x + b`. -/
 def addsParam : Rules.Expr → Option Nat
   | .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) _)) .nil)) _ =>
     if c.name == "add_forward" then some i else none
@@ -285,6 +273,19 @@ def GOp.passes (g : GOp) : Option Nat :=
   if g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero" then
     (Gen.forwardRules (Protocol.str g.fields "kind" "")).bind (addsParam ·.forward)
   else none
+
+/-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
+def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
+  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
+    odd := g.odd ++ g.passes.toList.map some, carry := g.carry, sums := g.sums, blocks := g.blocks, regroup := g.regroup,
+    joint := g.joint,
+    zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
+
+/-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
+def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
+
+/-- The op as read by the product law decision. -/
+def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
 
 /-- The op as read by the overlap decision. -/
 def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap with passes := g.passes }⟩

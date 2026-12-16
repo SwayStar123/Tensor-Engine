@@ -557,15 +557,19 @@ class Primitive:
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
 
-    def gradient_order(self, op: Op, i: int | None) -> int | None:
-        """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
-        operating point, as `step_damping` reads it (`first_order` the uniform case).
+    def gradient_order(self, op: Op, i: int | None) -> float | None:
+        """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
+        only of an op with one) at the generic operating point, as `step_damping` reads it: 1 where its first-order
+        change is not zero (`defn.diff.tangent` of the value: a stop-gradient passes it), inf where the value does not
+        read the input (`reads_value`), else (only a selection or a branch's condition reads it) undetermined.
         Top: undetermined, `step_damping` reports the step undetermined."""
-        from ..defn.diff import tangent
+        from ..defn.diff import reads_value, tangent
         defn = term_for(self, op)
         if defn is None:        # transitional: a kind with no Defn keeps master's rule, until the last group
             return None
-        return 1 if tangent(defn, i) is not None else None
+        if tangent(defn, i, values=True) is not None:
+            return 1
+        return None if reads_value(defn, i) else math.inf
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -1675,7 +1679,8 @@ class Primitive:
 
     def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:
         """Does the output change over a step? ``d``: input changes; ``z0`` / ``z1``: input zero flags before /
-        after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
+        after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference at a
+        fixed batch and draw (a buffer updated between steps, `term.Buf.moving`, may change)."""
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
