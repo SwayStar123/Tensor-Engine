@@ -124,9 +124,10 @@ def test_a_user_transform_runs_only_under_its_recorded_key(user_transforms):
 
 
 @pytest.mark.parametrize("edit, refusal", [({"sphere": True, "step": "raw"}, "executes manifold: "),
-                                           ({"eps": None}, "carries no eps"), ({"eps": -1e-8}, "negative eps"),
+                                           ({"eps": None}, "carries no eps"), ({"eps": -1e-8}, "not ≥ 0"),
+                                           ({"eps": float("nan")}, "not ≥ 0"),
                                            ({"gradient_coupled_l2": True}, "executes coupled l2: 'True'")],
-                         ids=["manifold", "eps", "negative eps", "coupled l2"])
+                         ids=["manifold", "eps", "negative eps", "nan eps", "coupled l2"])
 def test_a_refused_added_group_is_not_added(edit, refusal):
     """A group refused by add_param_group leaves the optimizer as it was: its parameter in no group, unmoved by
     step()."""
