@@ -80,7 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, refresh_use_attrs, term_for
+from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -130,7 +130,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
-from .provenance import (DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
+from .provenance import (DILUTED_READS, NONCANCELLING, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
@@ -1357,8 +1357,13 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 
 def _unattained(graph: Graph, zero: set[str], a: Assumptions, structure: InitStructure | None = None) -> Unattained:
-    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it."""
-    return Unattained(graph, cache(lambda: structure or _init_structure(graph, zero, a)))
+    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it (one
+    per graph, zero set and assumptions within a `rule_memo` scope)."""
+    if structure is not None:
+        return Unattained(graph, lambda: structure)
+    held, frozen = rule_memo.token(a), frozenset(zero)
+    return rule_memo.once(("unattained", graph, frozen, id(held)), (graph, held),
+                          lambda: Unattained(graph, cache(lambda: _init_structure(graph, frozen, a))))
 
 
 def _claimed(unattained: Unattained, op: Op, used, direction: str) -> dict[int, tuple[str, ...]]:
@@ -3038,7 +3043,7 @@ def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
         own, closure = _row_premises(d, _init_structure(d.graph, zero, d.assumptions), d.gradient_sized)
     rows = [row for op in cone for row in (("forward", op.output.name), *(("grad", t.name) for t in op.inputs))]
     met = [c for c in correlated_operands(d.graph)[0]
-           if c.op in {op.output.name for op in cone} and (not c.derived or c.growing)]
+           if c.op in {op.output.name for op in cone} and c.premised]
     found = _union(closure.get(("forward", name), ()), *(own.get(row, ()) for row in rows))
     found = {s for s in found if s is not BROAD_PREMISE_EXPORT} | ({noncancelling(met)} if met else set())
     return tuple(sorted(found, key=lambda s: s.name))
@@ -4755,6 +4760,17 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
 
+def _cancelled_sums(d: Derivation) -> None:
+    """Decide NONCANCELLING failed at each op its graph makes identically zero (`Correlated.cancels`), withholding the
+    coefficients that read it."""
+    for c in correlated_operands(d.graph)[0]:
+        if c.cancels:
+            decided, refusal = refute_premise(d.graph.tensors[c.op].producer, d, NONCANCELLING, (
+                "a fixed linear combination whose coefficients cancel: identically zero", None))
+            decide(d, decided, decided.outcome, decided.reason)
+            d.issues.append(refusal)
+
+
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
@@ -5313,6 +5329,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
+        _cancelled_sums(derivation)
         _tied_updates(derivation)
         certificates = derivation.certificates
         derivation.certification = (
@@ -7807,6 +7824,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
+    _cancelled_sums(derivation)
     _tied_updates(derivation)
     return derivation
 
@@ -9641,6 +9659,9 @@ class OwnExponents:
     read: list | None = None     # where given, the ops whose parameter value a rule read (`_own_walk`)
     mean_zero: frozenset = frozenset()  # the updates whose writes are mean zero over the blocks (`_own_component`)
 
+    def number(self, v):
+        return ONE if v else None
+
     def factor(self, op: Op):
         return self.ctx.factor(op)
 
@@ -10103,10 +10124,11 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
                 if primitives.of(op).stream_role == "update" else gains)
         terms: dict = {}
         for t, g, g1 in zip(op.inputs, gains, once):
-            for c, whys in own.get(t, {}).items() if g is not None else ():
-                notes = whys | why | (folded if whys and g != g1 and op.output.name not in algebra.mean_zero
-                                      else frozenset())
-                terms[c + g] = terms.get(c + g, frozenset()) | notes
+            for gp, gp1 in zip(gain_paths(g), gain_paths(g1)):
+                for c, whys in own.get(t, {}).items():
+                    notes = whys | why | (folded if whys and gp != gp1 and op.output.name not in algebra.mean_zero
+                                          else frozenset())
+                    terms[c + gp] = terms.get(c + gp, frozenset()) | notes
         for c, whys in carried.get(op.output, ()):
             terms[c] = terms.get(c, frozenset()) | whys
         own[op.output] = terms
@@ -10181,7 +10203,7 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
             continue
         rule = primitives.of(o).own_gains(o)
         gains = [] if rule is None else rule.gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
-        terms = [c + g for t, g in zip(o.inputs, gains) if g is not None
+        terms = [c + gp for t, g in zip(o.inputs, gains) for gp in gain_paths(g)
                  for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())]
         if mean.adds:
             terms.append(fwd[o.output])          # an added term at the output's scale (`roles._Mean.adds`)
@@ -11192,8 +11214,8 @@ def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:
 def position_reads(graph: Graph) -> tuple[dict, dict]:
     """(per tensor, what the loss reads of it through no stream's branch read, `_branch_reads`; per edge, what it
     reads: `index_maps.reads`). At a tensor's unread positions its gradient is what the branches send, summed over the
-    blocks (`_backward_sweep`)."""
-    return index_maps.reads(graph, _branched(graph))
+    blocks (`_backward_sweep`). Once per graph within a `rule_memo` scope."""
+    return rule_memo.once(("position reads", graph), graph, lambda: index_maps.reads(graph, _branched(graph)))
 
 
 def _branched(graph: Graph) -> frozenset:

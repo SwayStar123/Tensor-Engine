@@ -563,7 +563,7 @@ def _residual_depth_bound(drop: str = ""):
     for name in (*RESIDUAL_PREMISES, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
         if name != drop and f"stated {rulecheck_fields.token(name)}" not in lines:
             lines.append(f"stated {rulecheck_fields.token(name)}")
-    return _checked(lines, certificate.DECIDED | {"kind M", "decided premise"}, rebound=True, of=_stack_emitted)
+    return _checked(lines, certificate.DECIDED | {"decided premise"}, rebound=True, of=_stack_emitted)
 
 
 def _require_unstated(report) -> bool:
@@ -645,7 +645,7 @@ def _divisor(zero=False, crop=False, omit=False):
     lines.extend("stated " + quote(p) for p in ("random forward independence", "unbuilt change independence",
                                                "vanishing Z-dot", "attained divisors at b", "non-lazy tensor at n",
                                                ATTAINED_TRAINING_GRADIENT_SUM.name))
-    return _checked(lines, frozenset({"kind M", "init coherence"}), rebound=True, of=lambda: emitted)
+    return _checked(lines, frozenset({"init coherence"}), rebound=True, of=lambda: emitted)
 
 
 @cache

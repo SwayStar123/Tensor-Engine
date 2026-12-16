@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .bound_types import Lowered
+from .checks import Fired
 from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError, DerivationError
 from . import lp
@@ -83,6 +84,15 @@ class Read:
         if self.change is not None and derivation.attained_delta.get(self.tensor) is not None:
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
+
+    def witnessed_scale(self, derivation):
+        """`attained_scale` with an open change (`change_open`) as an alternative, as the read's nondegenerate row
+        has it: what the solver checks that row against."""
+        found = [self.attained_scale(derivation)]
+        if self.change_open and (change := derivation.attained_delta.get(self.tensor)) is not None:
+            found.append(change + self.gain)
+        found = [s for s in found if s is not None]
+        return mono_max(found) if found else None
 
 
 @dataclass(frozen=True)
@@ -174,16 +184,17 @@ class DesiderataReport:
     def _read(self, r: Read):
         return r.scale(self)
 
-    def _nondegenerate_violations(self) -> dict[Read, Mono]:
-        """Enforced reads lacking an attained Theta(1) alternative."""
-        return {read: scale for read in self.reads if read.enforced
-                and (scale := read.attained_scale(self)) is not None and _vanishing_ray(scale) is not None}
-
     def degenerate(self) -> dict[Read, Mono]:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
         unless nothing stable avoids it (`Assumptions.desiderata`)."""
         return {r: self._read(r) for r, ray in self.regimes().items()
                 if r.enforced and ray not in (None, "unknown")}
+
+    def unwitnessed(self) -> dict[Read, Mono]:
+        """The reads whose nondegenerate row the solver finds unmet (`unwitnessed`) on a ray, with their witnessed
+        scale: an open read met by its change is premised (`nondegenerate_read`), not violated."""
+        return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
+                and (ray := _vanishing_ray(s)) is not None and unwitnessed(r, self, ray)}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
@@ -210,12 +221,12 @@ class DesiderataReport:
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
-        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
+        (``"nondegenerate"``: `unwitnessed`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
         ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
-        found = {"nondegenerate": self._nondegenerate_violations(),
+        found = {"nondegenerate": self.unwitnessed(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
@@ -423,14 +434,20 @@ def lazy_along(d, weights: dict[str, Fraction], exempt=()):
             yield t.name
 
 
+def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
+    """Whether the enforced ``read``'s nondegenerate row is unmet along ``weights``: its witnessed alternatives
+    (`Read.witnessed_scale`) vanish there; one with none violates nothing."""
+    return read.enforced and (s := read.witnessed_scale(d)) is not None and s.at(weights) < 0
+
+
 def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
     """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
     (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
     def lazy() -> bool:
         return next(lazy_along(d, weights, exempt), None) is not None
 
-    def degenerate() -> bool:       # an open read (`Read.change_open`) with no attained alternative violates nothing
-        return any((s := r.attained_scale(d)) is not None and s.at(weights) < 0 for r in reads if r.enforced)
+    def degenerate() -> bool:
+        return any(unwitnessed(r, d, weights) for r in reads)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

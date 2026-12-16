@@ -17,7 +17,7 @@ from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MASKED, RELEASED, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   own_first, suffix_axes, use_positions, weight_gradient)
 from .bias import AddedParameter, Bias
 
 
@@ -44,8 +44,15 @@ class ScoreBias(AddedParameter):
     def elementwise(self, op):
         return True
 
+    def sum_rule(self, op, d):       # goes when score_bias has a term: the base derives it
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
+
     def forward_sums(self, op):
         return ()                           # its parameter's gradient sums; the forward adds one term
+
+    def own_gains(self, op):
+        return own_first()                  # a bias independent of the rows
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz

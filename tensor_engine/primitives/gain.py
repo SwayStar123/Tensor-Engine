@@ -5,10 +5,10 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+                   sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
                    multiplied_ceiling)
 
 
@@ -76,10 +76,6 @@ class Gain(BaseValue, Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
     def capture_law(self, op, laws, scales):
         return laws[0]
 
@@ -132,9 +128,6 @@ class Gain(BaseValue, Primitive):
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
 
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (a.param(op),))
-
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
@@ -154,9 +147,6 @@ class Gain(BaseValue, Primitive):
         norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
         return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
                        also={"max": weight * x.size_in("max")})
-
-    def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

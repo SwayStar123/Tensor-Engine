@@ -557,8 +557,8 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
 def test_every_primitive_states_its_sums():
     """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
-    returns none), or ``Sums.DECLARED`` (its own `sum_rule`, with numerical conformance cases or hand-derived
-    declarations, `HAND`). Every sum the setups' graphs declare is one of those."""
+    returns none), or ``Sums.DECLARED`` (its term's sums or its own `sum_rule`, with numerical conformance cases or
+    hand-derived declarations, `HAND`). Every sum the setups' graphs declare is one of those."""
     undeclared = {kind for kind, p in PRIMITIVES.items() if isinstance(p.sums, str)}
     sum_free = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.NONE}
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
@@ -567,7 +567,6 @@ def test_every_primitive_states_its_sums():
         with pytest.raises(UndeclaredSums, match="not declared"):
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
-    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
     assert declaring == {kind for kind, *_ in CASES} | {kind for kind, *_ in HAND.values()}
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]
@@ -737,7 +736,7 @@ def test_declared_sums_by_hand(case):
     * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
       backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
     * score_bias (a fixed (bucket, head) table read at fixed (query, key) pairs): its rows' gradient sums the batch
-      and a fixed count of pairs, independent: B^(1/2), as `Bias.sum_rule`.
+      and a fixed count of pairs, independent: B^(1/2), a bias's `weight_gradient`.
     * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
       training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
     * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over

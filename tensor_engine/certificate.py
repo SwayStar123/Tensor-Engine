@@ -138,7 +138,6 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
             "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
-            "passes": "-" if (passes := measurable.init_passes(op)) is None else str(passes),
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
@@ -202,9 +201,10 @@ def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
     """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
     parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
     blocks, and a `sigma` variable for every other parameter."""
-    zero, zeros = zero_at_init(graph, zero)
+    zero_params, zeros = zero_at_init(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name]),
+        **node_fields(graph, op, zeros[op.output.name]), "kind": op.kind, "law": _law(op, zero_params),
+        "mapped": "1" if op.param is not None and op.param.name in graph.fixed_inits else "0",
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
     lines += stream_lines(graph)
     kept = [p for p in graph.params if p not in zero]
