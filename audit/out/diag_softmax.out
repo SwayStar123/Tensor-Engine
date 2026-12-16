@@ -1,0 +1,9 @@
+  init scores0 RMS: seeds slopes -0.483 -0.515 -0.475  @r1 0.968 @r8 0.345  engine forward n^(-1/2)
+  init softmax relative deviation from uniform-over-unmasked probs0: seeds slopes -0.490 -0.447 -0.480  @r1 0.796 @r8 0.295
+  init scores0 RMS: seeds slopes -0.483 -0.515 -0.475  @r1 3.87 @r8 1.38  engine forward n^(-1/2)
+  init softmax relative deviation from uniform-over-unmasked probs0: seeds slopes -0.253 -0.229 -0.241  @r1 1.67 @r8 1
+  init scores0 RMS: seeds slopes -0.483 -0.515 -0.475  @r1 3.87 @r8 1.38  engine forward n^(-1/2)
+  init softmax relative deviation from uniform-over-unmasked probs0: seeds slopes -0.253 -0.229 -0.241  @r1 1.67 @r8 1
+  init scores0 RMS: seeds slopes +0.021 -0.013 +0.044  @r1 0.968 @r8 1.01  engine forward 1
+  init softmax relative deviation from uniform-over-unmasked probs0: seeds slopes +0.027 +0.005 +0.014  @r1 0.796 @r8 0.825
+DONE

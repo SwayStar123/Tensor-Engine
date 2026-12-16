@@ -1,0 +1,78 @@
+=== hd_grows_free: rows 487 487 graph cc400345098e31ea799ce5bbe0ecc28feceb7e2540edc985bc56876abc330c30
+   assume ua%3Daligned%20st%3Dwte%3Esign%7Cwpe%3Esign%7Cln1_0%3Esign%7Cln1_b0%3Esign%7CW_q0%3Esign%7Cb_q0%3Esign%7CW_k0%3Esign%7CW_v0%3Esign%7Cb_v0%3Esign%7CW_o0%3Esign%7Cb_o0%3Esign%7Cln2_0%3Esign%7Cln2_b0%3Esign%7CW_up0%3Esign%7Cb_up0%3Esign%7CW_down0%3Esign%7Cb_down0%3Esign%7Cln1_1%3Esign%7Cln1_b1%3Esign%7CW_q1%3Esign%7Cb_q1%3Esign%7CW_k1%3Esign%7CW_v1%3Esign%7Cb_v1%3Esign%7CW_o1%3Esign%7Cb_o1%3Es
+   stated nondegenerate%20read%20at%20scores0%20%28input%200%2C%20input%29%20at%20probs0
+   stated nondegenerate%20read%20at%20scores1%20%28input%200%2C%20input%29%20at%20probs1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln1_0
+   stated floored%20divisor%20attenuation%20attained%20in%20training
+   stated floored%20divisor%20gradient%20at%20its%20mean%20moment%20at%20init
+   stated floored%20divisor%20gradient%20at%20its%20mean%20moment%20in%20training
+   stated floored%20divisor%20eps-free%20branch%20at%20ln2_0
+   stated floored%20divisor%20eps-free%20branch%20at%20ln1_1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln2_1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln_f
+   0 235 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   1 215 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   2 234 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   3 214 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   4 229 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   5 204 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   6 206 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   7 222 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   8 187 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   9 218 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   10 183 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   11 226 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   12 191 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+   13 197 uncertified: x%2A%20violates%20a%20row%20the%20recipe%20imposes%20%28the%20nondegenerate%20read%20of%20scores0%20at%20probs0%29
+=== hd_grows_fixed1: rows 487 503 graph 4415084d170d403b7f1f505a1effb778b424a081d5c74a959dc1fb703ac9a5b3
+   assume ua%3Daligned%20st%3Dwte%3Esign%7Cwpe%3Esign%7Cln1_0%3Esign%7Cln1_b0%3Esign%7CW_q0%3Esign%7Cb_q0%3Esign%7CW_k0%3Esign%7CW_v0%3Esign%7Cb_v0%3Esign%7CW_o0%3Esign%7Cb_o0%3Esign%7Cln2_0%3Esign%7Cln2_b0%3Esign%7CW_up0%3Esign%7Cb_up0%3Esign%7CW_down0%3Esign%7Cb_down0%3Esign%7Cln1_1%3Esign%7Cln1_b1%3Esign%7CW_q1%3Esign%7Cb_q1%3Esign%7CW_k1%3Esign%7CW_v1%3Esign%7Cb_v1%3Esign%7CW_o1%3Esign%7Cb_o1%3Es
+   stated nondegenerate%20read%20at%20scores0%20%28input%200%2C%20input%29%20at%20probs0
+   stated nondegenerate%20read%20at%20scores1%20%28input%200%2C%20input%29%20at%20probs1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln1_0
+   stated floored%20divisor%20attenuation%20attained%20in%20training
+   stated floored%20divisor%20gradient%20at%20its%20mean%20moment%20at%20init
+   stated floored%20divisor%20gradient%20at%20its%20mean%20moment%20in%20training
+   stated floored%20divisor%20eps-free%20branch%20at%20ln2_0
+   stated floored%20divisor%20eps-free%20branch%20at%20ln1_1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln2_1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln_f
+   rejected 485 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 486 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 487 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 488 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 489 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 490 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 491 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 492 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k0%2C%20W_q0%20at%20its%20midpoint
+   rejected 493 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k1%2C%20W_q1%20at%20its%20midpoint
+   rejected 494 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k1%2C%20W_q1%20at%20its%20midpoint
+   rejected 495 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k1%2C%20W_q1%20at%20its%20midpoint
+   rejected 496 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k1%2C%20W_q1%20at%20its%20midpoint
+   rejected 497 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k1%2C%20W_q1%20at%20its%20midpoint
+   rejected 498 no%20rule%20emitted%20it%3A%20the%20exchange%20of%20W_k1%2C%20W_q1%20at%20its%20midpoint
+=== dff_w2: rows 487 487 graph 2dc1bb0b89b61f8dac3d9c5f794e0409c5ff5bcf16da2c3898b84aa8c1f1fc71
+   assume ua%3Daligned%20st%3Dwte%3Esign%7Cwpe%3Esign%7Cln1_0%3Esign%7Cln1_b0%3Esign%7CW_q0%3Esign%7Cb_q0%3Esign%7CW_k0%3Esign%7CW_v0%3Esign%7Cb_v0%3Esign%7CW_o0%3Esign%7Cb_o0%3Esign%7Cln2_0%3Esign%7Cln2_b0%3Esign%7CW_up0%3Esign%7Cb_up0%3Esign%7CW_down0%3Esign%7Cb_down0%3Esign%7Cln1_1%3Esign%7Cln1_b1%3Esign%7CW_q1%3Esign%7Cb_q1%3Esign%7CW_k1%3Esign%7CW_v1%3Esign%7Cb_v1%3Esign%7CW_o1%3Esign%7Cb_o1%3Es
+   stated nondegenerate%20read%20at%20scores0%20%28input%200%2C%20input%29%20at%20probs0
+   stated nondegenerate%20read%20at%20b_up0%20%28input%200%2C%20input%29%20at%20act0
+   stated nondegenerate%20read%20at%20scores1%20%28input%200%2C%20input%29%20at%20probs1
+   stated nondegenerate%20read%20at%20b_up1%20%28input%200%2C%20input%29%20at%20act1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln1_0
+   stated floored%20divisor%20attenuation%20attained%20in%20training
+   stated floored%20divisor%20gradient%20at%20its%20mean%20moment%20at%20init
+   stated floored%20divisor%20gradient%20at%20its%20mean%20moment%20in%20training
+   stated floored%20divisor%20eps-free%20branch%20at%20ln2_0
+   stated floored%20divisor%20eps-free%20branch%20at%20ln1_1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln2_1
+   stated floored%20divisor%20eps-free%20branch%20at%20ln_f
+   0 235 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   1 215 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   2 234 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   3 214 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   4 229 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   5 204 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   6 206 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   7 222 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   8 187 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   9 218 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   10 183 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated
+   11 226 uncertified: the%20recipe%27s%20rows%20are%20not%20rebuilt%3A%20call%20150%3A%20divisor%20rests%20on%20attained%20divisors%20at%20b_down0%2C%20not%20stated

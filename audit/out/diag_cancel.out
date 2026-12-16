@@ -1,0 +1,48 @@
+W: forward 1 attained 1 delta 1
+negh: forward 1 attained 1 delta 1
+diff: forward 1 attained 1 delta 1
+z: forward n^(-1/2) attained n^(-1/2) delta 1
+y: forward 1 attained 1 delta 1
+ln: forward 1 attained None delta 1
+stated: correlated operands do not cancel | at ('diff',) | ops reading operands that share a source as independent (`provenance.correlated_operands`): a sum's or product's exponent is read as not cancelling at leading o
+stated: Gaussian scalar-map sources | at () | An init moment computed as one scalar function of one tensor z (`scalar_maps`) reads z per entry as Gaussian with one variance at every position: its width limi
+stated: uncancelled entrywise paths | at ('W',) | a tensor read by entrywise ops on two or more paths that meet again (`entrywise_cones`) whose sum the backward sweep does not read (no primitive's exact expansi
+stated: propagation split's draw law | at () | A matrix whose action on an input change is read split into a part built through its transpose and the rest (claims.PROPAGATION_SPLIT) has the split's operator-
+stated: unbuilt change independence | at () | A change's part not built through W^T (all of it at a `Propagation` share of None, declared or derived; a dropout mask's noise) is read as independent of W, so 
+stated: tested-use noncancellation | at () | Assume a common mean mu = E Z_j across the n terms Z_j = x_j sign G_j. A sign-like matrix update U acting on a tested input x (fan-in n, coordinates normalised 
+stated: declared P_eff | at () | A sign-like update reads P_eff = 1 effective positions in its weight gradient per step, as declared or derived from the declared positions (the graph's or the u
+stated: canonical built part | at () | The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`transpo
+stated: change terms not anticorrelated | at () | The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's change on the other factor, their second-order pro
+stated: conditionally Gaussian update coherence | at () | A sign-like update's coherence is the actual response mu = E[x sign G] of a tested coordinate to its gradient entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 
+stated: attained change not cancelled | at ('diff', 'negh', 'y') | Each reading takes the attained part of a change as a lower bound of the whole, whose unattained part (a claim, update or input part, or the blocks' writes besi
+stated: non-lazy tensor at ln0 | at ('ln0',) | Each listed tensor changes under its own parameters' updates at least as much as its budget requires; not derived here.
+stated: non-lazy tensor at z | at ('z',) | Each listed tensor changes under its own parameters' updates at least as much as its budget requires; not derived here.
+stated: non-lazy tensor at ln | at ('ln',) | Each listed tensor changes under its own parameters' updates at least as much as its budget requires; not derived here.
+stated: non-lazy tensor at W | at ('W',) | Each listed tensor changes under its own parameters' updates at least as much as its budget requires; not derived here.
+stated: non-lazy tensor at Q | at ('Q',) | Each listed tensor changes under its own parameters' updates at least as much as its budget requires; not derived here.
+stated: non-lazy tensor at head | at ('head',) | Each listed tensor changes under its own parameters' updates at least as much as its budget requires; not derived here.
+stated: trained random backward independence | at () | At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the 
+stated: backward alignment | at () | A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it acts on its tested input, the fans swapped (claim
+stated: summed backward noncancellation | at () | Where a stored parameter gradient upstream of a random init matrix's backward product W0^T g sums those vectors (batch, positions, a shared or depth-tied weight
+stated: use-sum noncancellation | at () | At init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses within each example (positions, broadcast copies an
+stated: use-sum noncancellation beyond the sample | at () | A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, broadcast copies), has a coherent part that kee
+stated: floored divisor eps-free branch at ln0 | at ('ln0',) | At the base build the mean of its rows' normalising second moment is above its epsilon: the rules read the eps-free branch, along the axes the moment moves on u
+stated: floored divisor attenuation attained in training | at ('ln0',) | Each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads it on the branch E m selects at the base build: eps-fr
+stated: floored divisor gradient at its mean moment at init | at ('ln0',) | The backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input change passes the same way. The rule reads the o
+stated: floored divisor gradient at its mean moment in training | at ('ln0',) | The backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input change passes the same way. The rule reads the o
+stated: floored divisor eps-free branch at ln | at ('ln',) | At the base build the mean of its rows' normalising second moment is above its epsilon: the rules read the eps-free branch, along the axes the moment moves on u
+stated: floored divisor attenuation attained at init | at ('ln',) | Each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads it on the branch E m selects at the base build: eps-fr
+stated: floored divisor attenuation attained in training | at ('ln',) | Each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads it on the branch E m selects at the base build: eps-fr
+stated: floored divisor gradient at its mean moment at init | at ('ln',) | The backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input change passes the same way. The rule reads the o
+stated: floored divisor gradient at its mean moment in training | at ('ln',) | The backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input change passes the same way. The rule reads the o
+stated: bounded radial share | at () | At init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part orthogonal to the normalised input exceeds the 
+stated: bounded radial share beyond the sample | at () | The output gradient's radial share stays below a constant c < 1 along the scaling axes and in training, so the input gradient is the output gradient times the g
+stated: feature-reduction trained-change coherence | at () | a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper bound, not derived; `FeatureReduce.init_parity`
+stated: fixed id law | at () | Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the same at every size. Check: declare each size's to
+stated: consumer-sum noncancellation | at ('W', 'ln0') | Each tensor's gradient sums its consumers' contributions and is read at the largest of them; no witness shows the sum attained (one consumer, one contribution s
+stated: random backward independence | at () | The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's depend
+stated: attained step magnitude | at () | A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing the update over its normalisation basis (entries,
+stated: dense gradient support | at () | At init on the base build, no coordinate of the parameter's gradient (for a column lookup, of the columns its ids reach) is structurally zero through the graph:
+stated: dense gradient support beyond the sample | at () | Every coordinate of the parameter's gradient (for a column lookup, every coordinate of the columns it reads) receives signal on the user's data and at every siz
+stated: normaliser input not cancelled, generic constants | at () | Where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it or not comparable), the change cancels the init 
+stated: readout coherence, generic constants | at ('head',) | The derivation reads each readout's init weight W acting on its input's change dx with the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, a

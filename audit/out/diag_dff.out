@@ -1,0 +1,78 @@
+conformance dff_w2 pooled 3 seeds: 290 checks, failing 0, unresolved 213
+  UNRES forward W_up0            engine +0.00 measured -0.01 se 0.007: underpowered, k se 0.52 > allowance 0.25: needs ~4 seeds
+  UNRES grad    W_up0            engine -2.00 measured -1.99 se 0.015: underpowered, k se 1.13 > allowance 0.25: needs ~5 seeds
+  UNRES forward act0             engine +0.00 measured -0.00 se 0.010: underpowered, k se 0.79 > allowance 0.25: needs ~4 seeds
+  UNRES grad    act0             engine -2.00 measured -1.98 se 0.026: underpowered, k se 2.00 > allowance 0.25: needs ~6 seeds
+  UNRES forward W_down0          engine -0.50 measured -0.50 se 0.029: underpowered, k se 2.25 > allowance 0.25: needs ~6 seeds
+  UNRES grad    W_down0          engine -1.00 measured -0.99 se 0.014: underpowered, k se 1.08 > allowance 0.25: needs ~5 seeds
+  UNRES forward b_down0          engine -0.50 measured -0.50 se 0.029: underpowered, k se 2.25 > allowance 0.25: needs ~6 seeds
+  UNRES grad    b_down0          engine -1.00 measured -0.99 se 0.014: underpowered, k se 1.08 > allowance 0.25: needs ~5 seeds
+  UNRES forward res_mlp0         engine +0.00 measured -0.04 se 0.004: underpowered, k se 0.30 > allowance 0.25: needs ~4 seeds
+  UNRES grad    res_mlp0         engine -1.00 measured -0.99 se 0.014: underpowered, k se 1.08 > allowance 0.25: needs ~5 seeds
+  UNRES forward W_down1          engine -0.50 measured -0.50 se 0.005: underpowered, k se 0.38 > allowance 0.25: needs ~4 seeds
+  UNRES grad    W_down1          engine -1.00 measured -0.95 se 0.015: underpowered, k se 1.15 > allowance 0.25: needs ~5 seeds
+  UNRES param   W_up0            engine -2.00 measured -2.00 se 0.029: underpowered, k se 2.24 > allowance 0.25: needs ~6 seeds
+  UNRES param   W_down0          engine -1.00 measured -0.97 se 0.040: underpowered, k se 3.03 > allowance 0.25: needs ~7 seeds
+  UNRES param   b_down0          engine -1.00 measured -0.93 se 0.083: underpowered, k se 6.36 > allowance 0.25: needs ~12 seeds
+  UNRES param   W_down1          engine -1.00 measured -0.94 se 0.021: underpowered, k se 1.63 > allowance 0.25: needs ~5 seeds
+  UNRES own     W_up0            UNDETERMINED measured -0.12: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.004), within 0.29 of the allowance 0.25: needs ~4 seeds
+  UNRES own     W_down0          UNDETERMINED measured -0.10: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.17 (se 0.007), within 0.57 of the allowance 0.25: needs ~6 seeds
+  UNRES own     W_down1          UNDETERMINED measured -0.11: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.17 (se 0.011), within 0.82 of the allowance 0.25: needs ~6 seeds
+  UNRES damped  W_up0            engine -2.00 measured -2.00 se 0.028: underpowered, k se 2.14 > allowance 0.25: needs ~6 seeds
+  UNRES damped  W_down0          engine -1.00 measured -0.97 se 0.040: underpowered, k se 3.08 > allowance 0.25: needs ~7 seeds
+  UNRES damped  b_down0          engine -1.00 measured -0.92 se 0.080: underpowered, k se 6.06 > allowance 0.25: needs ~11 seeds
+  UNRES damped  W_down1          engine -1.00 measured -0.93 se 0.021: underpowered, k se 1.56 > allowance 0.25: needs ~5 seeds
+  UNRES delta   W_up0            engine +0.00 measured -0.13 se 0.023: underpowered, k se 1.73 > allowance 0.25: needs ~5 seeds
+  UNRES delta   act0             engine +0.00 measured -0.15 se 0.027 (upper bound): underpowered, k se 1.44 > allowance 0.25: needs ~5 seeds
+  UNRES delta   W_down0          engine +0.00 measured -0.38 se 0.034: underpowered, k se 2.58 > allowance 0.25: needs ~6 seeds
+  UNRES delta   b_down0          engine +0.00 measured -0.36 se 0.034: underpowered, k se 2.58 > allowance 0.25: needs ~6 seeds
+  UNRES delta   res_mlp0         engine +0.00 measured -0.13 se 0.023: underpowered, k se 1.79 > allowance 0.25: needs ~5 seeds
+  UNRES delta   W_down1          engine +0.00 measured -0.51 se 0.036: underpowered, k se 2.77 > allowance 0.25: needs ~7 seeds
+  forward  W_up0     engine +0.00 measured -0.006 se 0.007
+  grad     W_up0     engine -2.00 measured -1.991 se 0.015
+  forward  act0      engine +0.00 measured -0.001 se 0.010
+  grad     act0      engine -2.00 measured -1.983 se 0.026
+  forward  W_down0   engine -0.50 measured -0.495 se 0.029
+  grad     W_down0   engine -1.00 measured -0.985 se 0.014
+  forward  b_down0   engine -0.50 measured -0.495 se 0.029
+  grad     b_down0   engine -1.00 measured -0.985 se 0.014
+  forward  res_mlp0  engine +0.00 measured -0.044 se 0.004
+  grad     res_mlp0  engine -1.00 measured -0.985 se 0.014
+  forward  W_down1   engine -0.50 measured -0.497 se 0.005
+  grad     W_down1   engine -1.00 measured -0.954 se 0.015
+  param    W_up0     engine -2.00 measured -1.996 se 0.029
+  param    W_down0   engine -1.00 measured -0.974 se 0.040
+  param    b_down0   engine -1.00 measured -0.931 se 0.083
+  param    W_down1   engine -1.00 measured -0.938 se 0.021
+  own      W_up0     engine +nan measured -0.116 se 0.001 UNDET its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (
+  own      W_down0   engine +nan measured -0.099 se 0.028 UNDET its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.17 (
+  own      b_down0   engine +0.00 measured +0.001 se 0.001
+  own      W_down1   engine +nan measured -0.114 se 0.016 UNDET its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.17 (
+  damped   W_up0     engine -2.00 measured -2.004 se 0.028
+  damped   W_down0   engine -1.00 measured -0.972 se 0.040
+  damped   b_down0   engine -1.00 measured -0.922 se 0.080
+  damped   W_down1   engine -1.00 measured -0.926 se 0.021
+  delta    W_up0     engine +0.00 measured -0.128 se 0.023
+  delta    act0      engine +0.00 measured -0.145 se 0.027
+  delta    W_down0   engine +0.00 measured -0.378 se 0.034
+  delta    b_down0   engine +0.00 measured -0.358 se 0.034
+  delta    res_mlp0  engine +0.00 measured -0.129 se 0.023
+  delta    W_down1   engine +0.00 measured -0.507 se 0.036
+  update   W_down0   engine -2.00 measured -2.000 se 0.000
+  update   W_down1   engine -2.00 measured -2.000 se 0.000
+  update   W_up0     engine -1.00 measured -1.000 se 0.000
+  update   b_down0   engine +0.00 measured +0.001 se 0.001
+--- derived: W_down0 init_std n^(-3/2)
+  ('forward', 'W_down0'): per-seed slopes -0.509 -0.439 -0.538  @r1 0.658 @r8 0.233
+  ('delta', 'W_down0'): per-seed slopes -0.444 -0.332 -0.356  @r1 0.0224 @r8 0.01
+  ('delta', 'act0'): per-seed slopes -0.196 -0.106 -0.134  @r1 0.0176 @r8 0.0126
+  ('forward', 'res_mlp0'): per-seed slopes -0.036 -0.049 -0.047  @r1 1.75 @r8 1.6
+  ('delta', 'res_mlp0'): per-seed slopes -0.171 -0.125 -0.090  @r1 0.0438 @r8 0.0327
+  ('delta', 'ln_f'): per-seed slopes -0.179 -0.022 -0.085  @r1 0.0522 @r8 0.0411
+--- W_down init n^-1: W_down0 init_std n^-1
+  ('forward', 'W_down0'): per-seed slopes -0.009 +0.061 -0.038  @r1 0.658 @r8 0.66
+  ('delta', 'W_down0'): per-seed slopes -0.063 +0.057 +0.024  @r1 0.0224 @r8 0.0223
+  ('delta', 'act0'): per-seed slopes -0.183 -0.084 -0.113  @r1 0.0176 @r8 0.0132
+  ('forward', 'res_mlp0'): per-seed slopes -0.001 -0.017 -0.012  @r1 1.75 @r8 1.72
+  ('delta', 'res_mlp0'): per-seed slopes -0.059 -0.006 +0.026  @r1 0.0438 @r8 0.0419
+  ('delta', 'ln_f'): per-seed slopes -0.092 +0.059 +0.003  @r1 0.0522 @r8 0.0492

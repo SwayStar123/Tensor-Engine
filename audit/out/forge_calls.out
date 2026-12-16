@@ -1,0 +1,121 @@
+    (core 14s)
+[base] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 0
+    (core 10s)
+[mu_other_param] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the parameter's mu is not $187:1 (its variable in a forward call in channel shared); needs non-lazy tensor 
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the parameter's mu is not $187:1 (its variable in a forward call in channel shared); needs non-lazy tensor 
+    rejected 27 call 27%3A the parameter%27s mu is not %24187%3A1 %28its variable in a forward call in channel shared%29
+    (core 10s)
+[mu_absent_shared] digest SAME; certified 0/57; WRONG 0; rejected rows 3; edits 1
+   unc 235: the recipe's rows are not rebuilt: call 28: the parameter's mu is not $187:1 (its variable in a delta call in channel shared)
+   unc 215: the recipe's rows are not rebuilt: call 28: the parameter's mu is not $187:1 (its variable in a delta call in channel shared)
+    rejected 29 call 28%3A the parameter%27s mu is not %24187%3A1 %28its variable in a delta call in channel shared%29
+    rejected 30 call 28%3A the parameter%27s mu is not %24187%3A1 %28its variable in a delta call in channel shared%29
+    (core 10s)
+[sigma_other] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the parameter's sigma is not $222:1 (its variable in a forward call in channel shared); needs non-lazy tens
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the parameter's sigma is not $222:1 (its variable in a forward call in channel shared); needs non-lazy tens
+    rejected 27 call 27%3A the parameter%27s sigma is not %24222%3A1 %28its variable in a forward call in channel shared%29
+    (core 11s)
+[p0_param_op] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the parameter's p is not 1 (its variable in a forward call in channel shared); needs non-lazy tensor at b_q
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the parameter's p is not 1 (its variable in a forward call in channel shared); needs non-lazy tensor at b_q
+    rejected 27 call 27%3A the parameter%27s p is not 1 %28its variable in a forward call in channel shared%29
+    (core 10s)
+[xs_other_F] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A input ln1_b0 is not read at its forward variable
+    (core 15s)
+[xs_zero_pad] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 1
+    (core 10s)
+[retarget_op] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 29 reads an attained change %28its terms bound an attained variable%29
+    (core 10s)
+[channel_shared_to_local] digest SAME; certified 0/57; WRONG 0; rejected rows 3; edits 1
+   unc 235: the recipe's rows are not rebuilt: no call of op 5 in channel shared reads its inputs as variable 40's rows do
+   unc 215: the recipe's rows are not rebuilt: no call of op 5 in channel shared reads its inputs as variable 40's rows do
+    rejected 29 call 28%3A the change of ln1_b0 is not its change variable in channel local
+    rejected 30 call 28%3A the change of ln1_b0 is not its change variable in channel local
+    (core 10s)
+[fn_forward_to_delta] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A missing dxs%5Bi%5D
+    (core 10s)
+[exact_dash] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A bad monomial item %27-%27 in %27-%27
+    (core 10s)
+[exact_value] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A call 27 sets exact %28an exact point%3A solve%27s desiderata and attained runs%29%2C decided by the engine%3A no core fact checker
+    (core 10s)
+[tie_set] digest SAME; certified 0/57; WRONG 0; rejected rows 3; edits 1
+   unc 235: the recipe's rows are not rebuilt: call 28: call 28 sets tie (an exact tie, its update read whole: copies.ties), decided by the engine: no core fact checker
+   unc 215: the recipe's rows are not rebuilt: call 28: call 28 sets tie (an exact tie, its update read whole: copies.ties), decided by the engine: no core fact checker
+    rejected 29 call 28%3A call 28 sets tie %28an exact tie%2C its update read whole%3A copies.ties%29%2C decided by the engine%3A no core fact checker
+    rejected 30 call 28%3A call 28 sets tie %28an exact tie%2C its update read whole%3A copies.ties%29%2C decided by the engine%3A no core fact checker
+    (core 10s)
+[deviations_set] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the deviation of ln1_b0 reads another tensor; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: the deviation of ln1_b0 reads another tensor; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A the deviation of ln1_b0 reads another tensor
+    (core 14s)
+[dup_key_deviations] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 1
+    (core 15s)
+[dup_key_xs] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 1
+    (core 14s)
+[dxs_not_var] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 1
+    (core 10s)
+[dxs_drop_change] digest SAME; certified 0/57; WRONG 0; rejected rows 3; edits 1
+   unc 235: the recipe's rows are not rebuilt: no call of op 5 in channel shared reads its inputs as variable 40's rows do
+   unc 215: the recipe's rows are not rebuilt: no call of op 5 in channel shared reads its inputs as variable 40's rows do
+    rejected 29 call 28 leaves out the change of ln1_b0 in channel shared
+    rejected 30 call 28 leaves out the change of ln1_b0 in channel shared
+    (core 9s)
+[drop_forward_call] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: no forward call of W_q0 reads its inputs at their forward scales; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A call 27 is in a noise channel%3A its assumptions %28rules.noise_assumptions%29 are not rebuilt by the checker
+    (core 14s)
+[extra_noise_call] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 515
+    (core 10s)
+[extra_op_field] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: call 27 sets pin, a field of its op; needs non-lazy tensor at b_q0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_q0's non-lazy row: call 27 at its inputs' exact scales: call 27 sets pin, a field of its op; needs non-lazy tensor at b_q0, not stated or decided
+    rejected 27 call 27%3A call 27 sets pin%2C a field of its op
+    (core 14s)
+[why_other_calls] digest SAME; certified 57/57; WRONG 0; rejected rows 1; edits 1
+    rejected 0 no replayed term of calls %5B27%5D in the variable%27s channels justifies the row
+    (core 14s)
+[why_swap] digest SAME; certified 56/57; WRONG 0; rejected rows 2; edits 2
+   unc 234: row 4: no replayed term of calls [0, 1, 2, 3, 4] in the variable's channels justifies the row
+    rejected 0 no replayed term of calls %5B5%2C 6%2C 7%2C 8%2C 9%5D in the variable%27s channels justifies the row
+    rejected 4 no replayed term of calls %5B0%2C 1%2C 2%2C 3%2C 4%5D in the variable%27s channels justifies the row
+    (core 14s)
+[why_require_on_rule] digest SAME; certified 57/57; WRONG 0; rejected rows 1; edits 1
+    rejected 0 no replayed term of calls %5B0%2C 1%2C 2%2C 3%2C 4%5D in the variable%27s channels justifies the row
+    (core 14s)
+[mult_up0 base] digest SAME; certified 57/57; WRONG 0; rejected rows 0; edits 0
+    (core 5s)
+[mult_up0 forward call of op 19 + (('factor', '1'),)] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_up0's non-lazy row: call 122 at its inputs' exact scales: call 122 sets factor, a field of its op; needs non-lazy tensor at b_up0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_up0's non-lazy row: call 122 at its inputs' exact scales: call 122 sets factor, a field of its op; needs non-lazy tensor at b_up0, not stated or decided
+    rejected 165 call 122%3A call 122 sets factor%2C a field of its op
+    (core 14s)
+[score_fixed1 base] digest SAME; certified 55/55; WRONG 0; rejected rows 0; edits 0
+    (core 11s)
+[score_fixed1 forward call of op 10 + (('factor', 'width:-1/2'),)] digest SAME; certified 0/55; WRONG 0; rejected rows 1; edits 1
+   unc 233: the recipe's rows are not rebuilt: scores0's non-lazy row: call 59 at its inputs' exact scales: call 59 sets factor, a field of its op; needs non-lazy tensor at scores0, not stated or decided
+   unc 213: the recipe's rows are not rebuilt: scores0's non-lazy row: call 59 at its inputs' exact scales: call 59 sets factor, a field of its op; needs non-lazy tensor at scores0, not stated or decided
+    rejected 76 call 59%3A call 59 sets factor%2C a field of its op
+    (core 5s)
+[mult_up0 forward call of op 19 + (('oname', 'W_up1'),)] digest SAME; certified 0/57; WRONG 0; rejected rows 1; edits 1
+   unc 235: the recipe's rows are not rebuilt: b_up0's non-lazy row: call 122 at its inputs' exact scales: call 122 sets oname, a field of its op; needs non-lazy tensor at b_up0, not stated or decided
+   unc 215: the recipe's rows are not rebuilt: b_up0's non-lazy row: call 122 at its inputs' exact scales: call 122 sets oname, a field of its op; needs non-lazy tensor at b_up0, not stated or decided
+    rejected 165 call 122%3A call 122 sets oname%2C a field of its op
