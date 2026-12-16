@@ -682,6 +682,8 @@
   "tests/test_damping.py": [95.7, 76],
   "tests/test_damping_observation.py": [13.2, 23],
   "tests/test_decay_reading.py": [394.2, 103],
+  "tests/test_defn.py": [57.7, 47],
+  "tests/test_defn_reads.py": [55.7, 34],
   "tests/test_delta_mixers.py": [29.4, 4],
   "tests/test_delta_mixers_gate.py": [55.4, 13],
   "tests/test_delta_rule_gate_laws.py": [37.7, 35],

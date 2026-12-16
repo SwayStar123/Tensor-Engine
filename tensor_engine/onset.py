@@ -1248,7 +1248,7 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
 
     def unraised():     # may run after `_scoped` exits: reopen its scopes
-        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+        with rule_memo.scope(), provenance.scoped():
             return _recurrence(derivation, optimizer, damping, start, peak, aligned=True, raising=False)
     if out.raised:
         out.raise_bears = functools.cache(lambda: _raise_bears(out, unraised))
