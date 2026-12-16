@@ -158,6 +158,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
   Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
+  Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
+  `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
+  and check the untied plant flips only ln_f, give the ledTied downgrade a refusal reason, fold `leads` into `averageAt`.
   `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
@@ -181,13 +184,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
   the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
   and Theorem 3 through S8 (θ-general core, scalar errors in program order, the probability of `Chk`, Theorem 3′ of
-  size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`). Next:
-  S10 (`Centres.lean` on `cl-136-r3-centres`, `region_size` under dich), S11; Corollary 2*(2) (P486: the uniform floor
-  needs a limit-parameter argument), the L = 0 `Branched`
-  corollary in the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`) and S10
+  (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`, general-L `region_size`,
+  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`). Next: S11 (`dyck_feedback_rate`
+  consuming `inactive_radius_of_dich`, L = 0 corollaries); Corollary 2*(2) (P486 refereed, in progress); a Dich
+  witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims for the S10 results;
+  P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
   Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
   `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
-  `open Filter` in Kernel; rename `Population.dichotomy` to `liveAgree`; `Slot.cast` cleanup; lines over 120.
+  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; lines over 120.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -315,13 +320,42 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (e) By inspection, not yet reached: the CSA attention's top-k key mask (`keymask` refuses top-k: the selected keys'
         law given the indexer's scores).
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
-  - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
-    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
-  - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
-    files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
-    recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects
-    every test); `Generated/` stays committed (the verified core compiles three of its files; every commit since
-    12-01 that rewrote one also changed the engine).
+  - **O36 Premises derived (assumption calculus stage 1).** Landed (6e24dc3e08): `Claim.rests`, the switch
+    `rests.DERIVED` (a premise in it is stated only where a row's read logs it), premise lint (`tests/premise_audit.py`).
+    Derived: route margin. The operation calculus (H2) deletes the per-op hooks (`own_stated`, `assumes`) holding most
+    hand sites; a family derived through claims takes its premises from the claims it reads (add it to `DERIVED`, delete
+    the override; the lint fails a leftover site). Record: `cl-premise-p2b` (eight hook families; parity unchecked).
+    Next: each claim's own premise list checked against its Lean hypotheses.
+    1. Each premise standing for a hypothesis gets a named Lean `Prop` (or binder tag). Each credited theorem's
+       hypotheses (`formalization_map`'s dump) map to a declared premise, a core-decided fact or a listed
+       definition-level side condition; an unmapped one fails the build, an unused premise is reported.
+    2. Generate `rests` and the conditions (`conditional_on`, `regime`, `identity_under`, `lower.conditions`) from that
+       where the mapping is total.
+    3. The first comparison found four unstated hypotheses (findings_log, 2026-12-16): fix those first, soundness
+       before coverage; then the 636 regularity-looking and the unshipped hypotheses.
+  - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
+    files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
+    a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
+    three of its files; every commit since 12-01 that rewrote one also changed the engine).
+    Suite work (2026-12-16 audit, `file_times.json` rows, 95.3 ks over 489 files; target ≤ ~50 ks for 3,600 s at `-n 14`):
+
+    | Category | ks | Delete | Share | Optimise |
+    |---|---|---|---|---|
+    | Measurement runs (conformance cases, lineage growth MC, damped, delta mixers, copy_sum, fused, liveness) | ~22 | per-case mutants (the plant is `validate:conformance`) 4.9; lineage growth MC 1.6–2.3; init-law axes 0.6 | – | damped per eps transform class 0.85; tangent pilot, attnres xfail 0.5 |
+    | Rulecheck (corpus, kinds, model, attributes) | 10.1 (corpus rows interim, ~3 real) | kinds / model mutants 1.15 | – | cells adding no query 1–1.5 |
+    | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | replica `derived` per model 2.5–3; generality witness rows into positivity 1.2; hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
+    | Experiment audits and Monte Carlo of closed-form nulls | ~4 | softmax_change audit 1.5–2; low_side, replica gate, stage1 rows, fused measured, ablation 1.7 | – | – |
+    | Lean builds and exe runs (primcheck coverage, claims, map, quad) | ~3.2 | map release render 0.35 | primcheck keyed on build + files, not run 1.4 (unchanged inputs only) | quad references 0.35 |
+    | Plants | 3.2 | soundness probes duplicating `test_soundness` 0.4 | – | act_corr_bound clean input, measurement builds 0.35 |
+    | Traces, frontend, test-infra corpus builds | ~3.9 | – | – | disk_cache corpus tests on one graph 0.85; `check=True` only 0.25 |
+    | Tail (444 files under 330 s each) | 25.7 | unaudited | sample: 14 of 773 derive keys cross files (repeats 0.17 of 5.5 ks) | – |
+    | **Expected** | 95.3 | ~13 | ~5 (+1.4) | ~4 |
+
+    Duplicate derivation is small: on a 46-file tail sample (5.5 ks of tests) derivations are 2.3 ks (42 %), the run
+    cache already serves 250 repeats, and 1.6 ks of calls bypass it (unpicklable args 0.8, args mutated 0.5, engine
+    not pristine 0.3). Projection: ~95 → ~70 ks real (−21 ks tests, ~5 ks of interim corpus rows). **The target is not
+    reachable by test changes alone**: with the tail at ~20 % cuts, ~65 ks remains, about half of it distinct
+    derivations; ≤ 50 ks needs the engine's derivations ~1.6x faster (`_couplings`, HiGHS) as well.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
   - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the

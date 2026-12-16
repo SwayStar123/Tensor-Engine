@@ -134,6 +134,12 @@ lemma Reusable.gate_meas (hk : k < K) (θ : Row L) : Measurable fun u => gate U 
   (h.borel.1.1 k hk).comp (measurable_id.prodMk measurable_const)
 
 omit [Fintype C] [Nonempty C] in
+lemma Reusable.gate_continuous (hk : k < K) (u : Row k) : Continuous (gate U k u) := by
+  obtain ⟨A, d, e, Γ, hT⟩ := h.gate_jet k hk
+  exact continuous_iff_continuousAt.mpr fun η =>
+    ((hT η 1 one_pos le_rfl).continuousOn one_pos u).continuousAt (Metric.closedBall_mem_nhds η one_pos)
+
+omit [Fintype C] [Nonempty C] in
 /-- The envelope of a gate at a fixed scalar vector is polynomial in that vector. -/
 lemma Reusable.gate_bound (hk : k < K) :
     ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |gate U k u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by

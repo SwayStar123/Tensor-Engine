@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
+
+Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151
+non-regularity hypotheses. Of the 507 read by shipped rules, an Opus triage left 11 unstated and a referee confirmed
+four (unfixed):
+- `add_forward`'s attained lower side (`positivity.py` `offset_lower`) needs c·E[X] ≥ 0 or Var X comparable to E X²:
+  an offset cancelling a concentrating mean is read Θ(1).
+- `attend_backward_probs` and `coefficient_gradient` (mix, hyper_residual) read the INIT count/2 under noise
+  uncorrelated across the summed coordinates, which `coefficient-gradient independence` does not say.
+- `weighted_sum_orthogonal` at the hyper_residual backward reads `orthogonal mixed terms` unstated; the certificate
+  checker rejects the row (uncertified, INIT only).
+The referee rejected two (`linear_init_coherent`'s `IndepFun`; the sink logit's range, bounded by
+`Regime("sink logit")`). Five LOW items (kurtosis, E z = 0, uniform Lipschitz constant, top-k ties) are unrefereed.
 ## 2026-12-16 — readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale
 
 `experiments/readout_stack_joint_ray.py` read its step-1 rows at the steady exponents (`exponent_at`), as does

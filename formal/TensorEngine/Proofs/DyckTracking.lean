@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
 
@@ -55,6 +56,15 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 
 /-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
 #print axioms DyckTracking.DeadNull.of_inactive
+
+/-! The dichotomy of each gate on the Dyck region gives the uniform size and the inactivity radius. -/
+#print axioms DyckTracking.pivot_zero_of_inactive
+#print axioms DyckTracking.pivot_floor_of_active
+#print axioms DyckTracking.region_size
+#print axioms DyckTracking.dich_of_zero_iff
+#print axioms DyckTracking.dich_zero
+#print axioms DyckTracking.rms_dich
+#print axioms DyckTracking.inactive_radius_of_dich
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness

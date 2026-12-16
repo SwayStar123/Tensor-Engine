@@ -40,6 +40,7 @@ SLICE_FLIP_ZERO_CROSS_MOMENT = Claim(
     IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume ∧
     Integrable (fun ω => X ω * Y ω) ∧ ∫ ω, X ω ^ 2 = 1 ∧ ∫ ω, Y ω = 1 ∧ Y = fun ω => X ω ^ 2
 """,
+    rests=(FINITE_PRODUCT_MOMENTS,),
 )
 
 
@@ -166,6 +167,7 @@ ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
   Integrable (fun ω => b ω * a' ω) ∧ Integrable (fun ω => b ω * b' ω) ∧
   ∫ ω, a ω * a' ω = 0 ∧ ∫ ω, a ω * b' ω = 0 ∧ ∫ ω, b ω * a' ω = 0 ∧ ∫ ω, b ω * b' ω = 0
 """,
+    rests=(FINITE_PRODUCT_MOMENTS,),
 )
 
 CLAIMS = (SLICE_FLIP_ZERO_CROSS_MOMENT, NORM_SIGN_EQUIVARIANT, ROPE_PAIR_ZERO_CROSS_MOMENT)

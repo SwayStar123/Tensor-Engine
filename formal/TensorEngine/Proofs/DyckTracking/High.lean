@@ -1,5 +1,5 @@
 /- Samples of a profile in the Dyck region: class widths, floor scales, and empirical and population averages. -/
-import TensorEngine.Proofs.DyckTracking.Uniform
+import TensorEngine.Proofs.DyckTracking.Dichotomy
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical

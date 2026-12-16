@@ -49,7 +49,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
-from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
+from ..assumptions import (ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT,
+                          CONTRACTION_PREMISE, EFFECTIVE_MEMORY)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
@@ -78,7 +79,7 @@ DELTA_RULE_UNROLL = Claim(
                "channels: n/2 for a CLT sum, n aligned; memory_sum over the effective memory, `delta_rule_readout_"
                "moment`), the read's scale is beta + q + k + v + key_sum + memory_sum. Phi carries k_s at most at "
                "its own norm (`delta_rule_contraction`), attained within the effective memory, which is "
-               "`primitives.delta_rule.EFFECTIVE_MEMORY`'s premise (linked)."),
+               "`assumptions.EFFECTIVE_MEMORY`'s premise (linked)."),
     terms=((("beta", F(1)), ("q", F(1)), ("k", F(1)), ("v", F(1)), ("key_sum", F(1)), ("memory_sum", F(1))),),
     lean_identity="""
 ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)
@@ -96,6 +97,7 @@ DELTA_RULE_UNROLL = Claim(
   N ^ b * N ^ ξq * N ^ ξk * N ^ ξv * N ^ gk * N ^ gm
     = N ^ ({c0_beta} * b + {c0_q} * ξq + {c0_k} * ξk + {c0_v} * ξv + {c0_key_sum} * gk + {c0_memory_sum} * gm)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 DELTA_RULE_CONTRACTION = Claim(
@@ -130,6 +132,7 @@ DELTA_RULE_CONTRACTION = Claim(
 ∀ (N b ξ s : ℝ), 0 < N →
   N ^ b * (N ^ s * (N ^ ξ) ^ 2) = N ^ ({c0_beta} * b + {c0_k} * ξ + {c0_size} * s)
 """,
+    rests=(CONTRACTION_PREMISE,),
 )
 
 DELTA_RULE_STATE_BOUND = Claim(
@@ -159,6 +162,7 @@ DELTA_RULE_STATE_BOUND = Claim(
 ∀ (N μ ω : ℝ), 0 < N →
   N ^ μ * N ^ ω = N ^ ({c0_memory} * μ + {c0_write} * ω)
 """,
+    rests=(ATTAINED_MEMORY_SUM, EFFECTIVE_MEMORY),
 )
 
 DELTA_RULE_READOUT_MOMENT = Claim(
@@ -197,6 +201,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
   N ^ t * (N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2)) = (N ^ ({c0_size} * t + {c0_weight} * w + {c0_value} * ξ)) ^ 2 ∧
   N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2) = (N ^ ({c1_size} * t + {c1_weight} * w + {c1_value} * ξ)) ^ 2
 """,
+    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_SHARED_PROJECTION = Claim(
@@ -345,6 +350,7 @@ DELTA_RULE_BACKWARD_KEY = Claim(
     = N ^ ({c1_beta} * b + {c1_q} * ξq + {c1_k} * ξk + {c1_v} * ξv + {c1_g} * γ + {c1_value_sum} * gv
         + {c1_key_sum} * gk + {c1_memory_sum} * gm)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 DELTA_RULE_BACKWARD_BETA = Claim(
@@ -381,6 +387,7 @@ DELTA_RULE_BACKWARD_BETA = Claim(
     = N ^ ({c1_beta} * b + {c1_q} * ξq + {c1_k} * ξk + {c1_v} * ξv + {c1_g} * γ + {c1_key_sum} * gk
         + {c1_value_sum} * gv + {c1_memory_sum} * gm)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 DELTA_RULE_BACKWARD_DECAY = Claim(
@@ -418,6 +425,7 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
     = N ^ ({c1_q} * ξq + {c1_g} * γ + {c1_beta} * b + {c1_k} * ξk + {c1_v} * ξv + {c1_value_sum} * gv
         + {c1_key_sum} * gk + {c1_memory_sum} * gm + {c1_channel_sum} * gc)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 # a write's score through the later transitions Phi, read in `delta_rule_decay_weights` and `delta_rule_state_cap`
@@ -479,6 +487,7 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
 ∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
   S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 SHORTCONV_WINDOW = Claim(
@@ -585,6 +594,7 @@ DELTA_RULE_STATE_CAP = Claim(
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
   dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 BOUNDED_DECAY_FORWARD = Claim(
