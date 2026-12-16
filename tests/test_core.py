@@ -204,15 +204,15 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
-    set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, and a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0]."""
+    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, nothing
+    is carried, a zero set is undecided, a parity unknown, no use is token-separable, an update structure is the
+    largest-gain `ALIGNED`, which reads no rank, and a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0]."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "mehler_enclose",
-        "normalizers", "scalar", "covers_members",
+        "normalizers", "scalar", "covers_members", "carried",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -277,6 +277,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
+    assert defn_reads.carried(op, of(op).defn(op)) == ()
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
