@@ -37,6 +37,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
+    - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
+      or the core, not in a wrapper override.
+    - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
+    - `fold._stated` and `normalise._stated` key on attr names, not on term structure.
     - Port `residual` and `stream_map` onto the Fold term (their rules derived from it, replacing their hand-written
       RuleSets) in the group that ports them.
     - Cases the derivation must get right (input; shipped; correct):

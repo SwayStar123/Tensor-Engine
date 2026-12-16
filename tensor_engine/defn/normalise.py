@@ -52,10 +52,12 @@ def applies(op, parts_):
     from .scalar import machine_epsilon
     x, _, square, gain, constant, floor, clamp = parts_
     reduction = op.attrs["over"]
-    axes = tuple(x.labels.index(l) for l in square.over if l in x.labels)
+    first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
+    axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
-            and square.groups == reduction.groups and axes == reduction.executed(len(x.labels))
-            and len(axes) == len(square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
+            and square.groups == reduction.groups
+            and axes == reduction.executed(sum(l.width or 1 for l in x.labels))
+            and all(l in first for l in square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
             and bool(op.attrs.get("clamp")) == clamp
             and (floor if clamp else floor.value) == (
                 machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])

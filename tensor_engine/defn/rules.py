@@ -291,10 +291,12 @@ def _fold(t, visit):
         b, weight = write
         return Reading(t, (x, visit(b)),
                        lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       None, weight)
+                       summary(fold.writes, 2), weight, domain=lambda op: (
+                           bool(op.attrs.get("normalized")) == (weight is not None)))
     require(t.step.labels == t.stream.labels, t,
             "a transport bound for repeated non-additive writes")
-    return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n))
+    return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
+                   summary(fold.through, 2))
 
 
 def _coordinate(t, visit):

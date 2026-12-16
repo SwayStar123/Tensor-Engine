@@ -165,3 +165,12 @@ def test_even_products_require_the_same_physical_coordinate():
     assert entry_floor(cube) is None
     other = g.slice(x, x.dims, "other", position_index=(1, (1, 0)))
     assert entry_floor(g.mul(cube, other)) is None
+
+
+def test_a_factor_repeated_through_a_broadcast_product_is_a_repeat():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x, s = g.input("x", d, encoding="dense"), g.input("s", d, encoding="dense")
+    x.layout, s.layout = ("batch", 3, d), (d,)                      # s broadcast over the batch and positions
+    y = g.mul(g.mul(x, s), x)
+    assert scalar.powers(y.producer.inputs) == (True, False)        # x twice, s once: no derived law, not independent

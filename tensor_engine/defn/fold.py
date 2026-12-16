@@ -1,7 +1,9 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
-from ..rulelang import (K, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, Need, Ref, Require, Str, Sub, Sum,
-                        SumGains, Term, Var, claim, present_, str_eq)
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT
+from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
+                        Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
+from .rules import Transfer, broadcast
 from .structure import projection
 
 
@@ -63,3 +65,31 @@ def summed_forward(summed: dict) -> Expr:
 
 
 GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
+
+
+def _stated(self, op, assumptions=None):
+    return (NORMALIZED_STREAM_TRANSPORT,) if op.attrs.get("normalized") else ()
+
+
+def writes(x, b):
+    """The projected step uses the same relative change at unit scale, under the transport premise."""
+    value = If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"), summed_forward(SUMMED))
+    moved = If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), b.change))
+    endpoints = Cat(x.value, b.value)
+    change = Let("over_depth", SumGains(DEPTH, Str("depth_how")),
+                 Cat(x.change, moved, Sum(K, UPDATE, Ref("over_depth"), endpoints)))
+
+    def pull(g):
+        yield from x.pull(claim("ADD_BACKWARD", g=g))
+        yield from b.pull(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR),
+                             claim("RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR)))
+    return Transfer(value, change, pull, parameter=Sum(K, broadcast(MaxOf(endpoints))), stated=_stated)
+
+
+def through(x, y):
+    """When the step reads a map of the stream, only the map receives a gradient."""
+    keeps = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
+    value = Do(Require(y.value, keeps, bound=x.value), Do(Require(x.value, keeps, bound=y.value), y.value))
+    own = StrIn(Str("channel"), ("shared", "local"))
+    change = Cat(x.change, If(own, Sum(SumGains(DEPTH, Str("depth_how")), y.change), y.change))
+    return Transfer(value, change, lambda g: (*x.pull(NOTHING), *y.pull(g)))

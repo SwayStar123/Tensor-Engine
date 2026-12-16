@@ -209,11 +209,24 @@ def _scalar(op, defn, floors, ceilings, zeros, precision):
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
 
 
+def _port(arg, out):
+    """(the input an operand reads, None where at the output's coordinate or else the operand's labels), None where it
+    is more than an input, singleton-broadcast or dropped."""
+    leaf = arg
+    while isinstance(leaf, term.Move) and isinstance(leaf.ix, (term.Bc, term.Drop)):
+        leaf, = leaf.args
+    if not isinstance(leaf, term.Input):
+        return None
+    return leaf.index, None if arg is leaf and arg.labels == out.labels else arg.labels
+
+
 def _operands(out):
-    """The ports of a product at one physical coordinate. Never identify two gathered entries."""
-    if isinstance(out, term.Co) and out.fn == "mul" and all(
-            isinstance(a, term.Input) and a.labels == out.labels for a in out.args):
-        return tuple(a.index for a in out.args)
+    """The ports of a product with the labels of each broadcast one (None: read at the output's coordinate). Never
+    identify two gathered entries."""
+    if isinstance(out, term.Co) and out.fn == "mul":
+        ports = tuple(_port(a, out) for a in out.args)
+        if None not in ports:
+            return ports
     return ()
 
 
@@ -223,23 +236,26 @@ def powers(inputs):
     from ..primitives.base import scoped_memo, term_for
     if not core.available():
         return None
-    seen = scoped_memo("pointwise powers")
+    seen = scoped_memo("pointwise powers")        # by tensor name
     stack = list(inputs)
     while stack:
         x = stack[-1]
-        if x in seen:
+        if x.name in seen:
             stack.pop()
             continue
         op = x.producer
         defn = None if op is None else term_for(of(op), op)
         slots = () if defn is None else _operands(defn.out)
         if not slots:
-            seen[x] = Counter({x: 1})
-        elif pending := [op.inputs[i] for i in slots if op.inputs[i] not in seen]:
+            seen[x.name] = Counter({x.name: 1})
+        elif pending := [op.inputs[i] for i, _ in slots if op.inputs[i].name not in seen]:
             stack.extend(pending)
-        else:
-            seen[x] = sum((seen[op.inputs[i]] for i in slots), Counter())
-    counts = sum((seen[x] for x in inputs), Counter())
+        else:    # a broadcast factor is another coordinate's entry: never one with the same tensor read in place;
+            # keyed by its tensor and final labels, so a repeat through nested broadcasts still merges
+            seen[x.name] = sum((seen[op.inputs[i].name] if labels is None else
+                                Counter({(k[0] if isinstance(k, tuple) else k, labels): n for k, n in seen[op.inputs[i].name].items()})
+                                for i, labels in slots), Counter())
+    counts = sum((seen[x.name] for x in inputs), Counter())
     repeated, even = core.ask("scalar.powers " + _list(counts.values()))
     return repeated == "1", even == "1"
 
@@ -247,7 +263,7 @@ def powers(inputs):
 def lower(op, defn, floors, precision="exact"):
     bound = scalar(op, defn, floors, None, (), precision).lower
     if bound is None and (slots := _operands(defn.out)):
-        facts = powers([op.inputs[i] for i in slots])
+        facts = powers([op.inputs[i] for i, _ in slots])
         if facts is not None and facts[1]:
             return "nonnegative"
     return bound

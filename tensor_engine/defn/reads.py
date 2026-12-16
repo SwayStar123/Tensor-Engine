@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
+from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
@@ -374,6 +375,7 @@ def _read(op, defn, tiles):
         return _top(op, defn)
     wire = _encode(op, defn) if tiles is None else _encode(op, defn, tiles=tiles)
     tokens = iter(ask(wire).split())
+    dropped = (DROPOUT_EVAL_SUPPORT,) if any(isinstance(t, term.Draw) for t in term.walk(defn.out)) else ()
     dims = {core._name(d.name): d for x in (*op.inputs, op.output) for d in x.dims}
     maps, local, consumed = [], [], []
     for i in range(int(next(tokens))):
@@ -402,7 +404,7 @@ def _read(op, defn, tiles):
             keys, support = keys[:-1], (2, TWO_VISIBLE_KEYS)
         use = "whole" if keyed and i == 0 and not unsure and _weighted_sum(defn.out) else ""
         maps.append(Map(positions, keys, features, passes, whole, moves, covers, detached=detached, lag=lag,
-                        unsure=unsure, row_use=use, through=through, key_support=support))
+                        unsure=unsure, row_use=use, through=through, key_support=support, assumes=dropped))
         absent = _verdict(next(tokens))
         verdicts = [_verdict(next(tokens)) for _ in range(int(next(tokens)))]
         local.append((dict(zip(op.inputs[i].dims, verdicts)), absent))
