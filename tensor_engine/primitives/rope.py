@@ -184,30 +184,29 @@ class Rope(Primitive):
                                    op.attrs.get("position_scale", 1), _frequencies(op, ctx))
             return value.movedim(1, position_axis)
 
-        attrs = op.attrs
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims))
         x = term.Input(labels, 0)
-        if attrs.get("position_scale", 1) == 0:
+        if op.attrs.get("position_scale", 1) == 0:
             return term.Defn(x, execute)
-        position = labels[attrs.get("position_axis", 1)]
+        position = labels[op.attrs.get("position_axis", 1)]
         d = next(lab for lab in reversed(labels) if lab != position)
         half = ("floordiv", d, 2)
         pair = term.Label("pair", term.FEATURE, extent=half)
-        if "buffer" in attrs:
-            freq = term.Buf((pair,), lambda ctx: ctx.buffer(attrs["buffer"]))
-        elif "frequencies" in attrs:
-            freq = term.Const((pair,), attrs["frequencies"])
+        if "buffer" in op.attrs:
+            freq = term.Buf((pair,), lambda ctx: _frequencies(op, ctx))
+        elif "frequencies" in op.attrs:
+            freq = term.Const((pair,), op.attrs["frequencies"])
         else:
             power = term.co("div", term.co("neg", term.coord(pair)), term.size(pair))
-            freq = term.co("pow", term.Const((), attrs.get("base", ROPE_BASE)), power)
+            freq = term.co("pow", term.Const((), op.attrs.get("base", ROPE_BASE)), power)
         tiled = term.move((d,), term.Mod(pair, d, extent=d), freq)
-        time = term.co("mul", term.coord(position), term.Const((), attrs.get("position_scale", 1)))
+        time = term.co("mul", term.coord(position), term.Const((), op.attrs.get("position_scale", 1)))
         angle = term.co("mul", time, tiled)
         sine = term.co("sin", angle)
         first = term.pred(("<", d, ("floordiv", ("size", d), 2)))
         signed = term.co("where", first, term.co("neg", sine), sine)
         other = term.move(labels, term.Mod(d, d, shift=half), x)
-        out = term.co("sub" if attrs.get("inverse") else "add",
+        out = term.co("sub" if op.attrs.get("inverse") else "add",
                       term.co("mul", x, term.co("cos", angle)), term.co("mul", other, signed))
         return term.Defn(out, execute)
 

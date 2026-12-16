@@ -132,7 +132,7 @@ def _overlap(x, both, channel, fill):
     labels = (*x.labels[:-1], channel)
     first, second = (term.move(labels, term.Gat(side, None, i), halves) for i in range(2))
     previous = term.move(labels, term.Aff(blocks, blocks, lo=1, hi=-1, fill=fill), first)
-    return term.move((*labels[:2], both, *labels[3:]), term.Cat(both, (slot, slot)), previous, second)
+    return term.move((*labels[:2], both, *dims[:-1], channel), term.Cat(both, (slot, slot)), previous, second)
 
 
 class Pool(BaseValue, Primitive):
@@ -456,10 +456,11 @@ class Pool(BaseValue, Primitive):
         slot = term.Label("slot", term.ENTRIES, count=block.size, extent=block)
         windows = term.Aff(term.P, blocks, slot, stride=block, kernel=block)
         lead = term.leading(op.inputs[0])
-        labels = (term.B, blocks, slot, *lead[2:], *dims)
+        assert len(lead) == 2, lead
+        labels = (term.B, blocks, slot, *dims)
         v, z = (term.move(labels, windows, term.Input((*lead, *dims), i)) for i in range(2))
         if op.param is not None:
-            bias = term.Param(labels[-len(dims) - 1:], tuple(("out_dims", k) for k in range(len(dims) + 1)))
+            bias = term.Param((slot, *dims), tuple(("out_dims", k) for k in range(len(dims) + 1)))
             z = term.co("add", z, bias)
         if overlap:
             channel = term.feature(op.output.dims[-1], "/half")
