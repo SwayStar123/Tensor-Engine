@@ -165,7 +165,7 @@ structure Scope (c : Cert) : Prop where
   gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
   /-- Every backward instruction has a positive init limit pivot (`Prog.bwdOk`, `Prog.bwd_pivot`). -/
   bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
-  /-- Step 1 gives each trained forward use a nonzero pivot, with `RateNondeg` and no kink (`Prog.fwd1_pivot`). -/
+  /-- Step 1 gives each trained forward use a nonzero pivot, given no kink (`Prog.fwd1_pivot`; `RateNondeg` follows from positive rates). -/
   fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
 
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
