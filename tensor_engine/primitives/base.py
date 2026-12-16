@@ -1064,14 +1064,10 @@ class Primitive:
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): the fans a linear use reads (`defn.matrix.FAN_IN`), the stream sides of weights (`roles`).
-        Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
+        Default: read off the term; an op with none or applying no matrix has no orientation (False)."""
         from ..defn.structure import transposed
         defn = term_for(self, op)
-        if defn is None:
-            if self.applies_matrix(op):
-                raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
-            return False
-        return self.applies_matrix(op) and transposed(defn.out)
+        return defn is not None and self.applies_matrix(op) and transposed(defn.out)
 
     def gradient_support(self, op: Op) -> str | None:
         """Structural support of this parameter-gradient application: full, columns, or undeclared.
@@ -3491,15 +3487,6 @@ def grown_attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, .
 def same_axes(op: Op, inputs) -> list[list]:
     """Output axis k with axis k of each of ``inputs``."""
     return [[("out", k), *(("in", i, k) for i in inputs)] for k in range(len(op.output.dims))]
-
-
-def suffix_axes(rank: int, slots: list) -> list[list]:
-    """``slots`` (one per axis of a suffix) with the last ``len(slots)`` axes of input 0 (``rank`` axes)."""
-    return [[slot, ("in", 0, rank - len(slots) + j)] for j, slot in enumerate(slots)]
-
-
-def param_axes(op: Op, side: str) -> list:
-    return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
 
 def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
