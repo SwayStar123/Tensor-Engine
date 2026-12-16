@@ -164,7 +164,7 @@ class Budgeted(LoadFileScheduling):
         fit only while the workers hold little), then the rest, units leaving a leftover last; longest first in each."""
         def key(unit):
             increase, retained = self.row(unit)     # a unit without a row counts the largest rows, as in `rows`
-            group = 0 if increase >= self.budget / WORKERS else 2 if retained > 0 else 1
+            group = 0 if increase >= self.budget / self.numnodes else 2 if retained > 0 else 1
             return file_of(unit) not in FIRST, group, -self.weights[unit], unit
         for scope in sorted(self.workqueue, key=key):
             self.workqueue.move_to_end(scope)
@@ -179,7 +179,7 @@ class Budgeted(LoadFileScheduling):
         return self._held(node)[0]
 
     def _assign_work_unit(self, node):
-        """Assign the longest unit that fits; refuse (False) when none does."""
+        """Assign the first unit in `_order` that fits; refuse (False) when none does."""
         if not self.workqueue:
             return False
         self._plan()

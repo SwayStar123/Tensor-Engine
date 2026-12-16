@@ -1034,9 +1034,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 7,068 s (8,876 s longest first; the high-increase units now go out first), 6,761 s without the
-  memory budget (9,337 s before; the memory-bound tail swings by a few hundred s on small row changes; the 2026-12-12
-  run stopped at 1 h with 13 % of items done). The gap was retained memory: a worker keeps its units' leftovers (~1 GiB
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 7,068 s (8,876 s longest first;
+  high-increase units now go out first), 6,809 s without the memory
+  budget (9,337 s before; the memory-bound tail swings by a few hundred s on small row changes; the 2026-12-12 run
+  stopped at 1 h with 13 % of items done). The gap was retained memory: a worker keeps its units' leftovers (~1 GiB
   each by the end), so the high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only
   fit once others shut down. `Budgeted` now shuts down a worker whose leftover alone blocks the head of the queue
   (never the last one). Replacing it by a fresh worker ran no unit on the clones (the room went to the others during
