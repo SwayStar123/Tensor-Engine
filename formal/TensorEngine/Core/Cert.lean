@@ -312,10 +312,6 @@ def fallback (c : Cert) (name : String) (rows : List Entry) (used : List String 
     { assumed := ps, rows := rows.map fun r => r.mapError fun e =>
         { e with text := s!"{e.text}; needs {name}, not stated or decided" } }
 
-/-- An exact scale: the largest of a few attained affine forms (one; a sum of uncorrelated inputs has its terms'; an
-    added zero-init parameter's input's), and its transitive premises. Missing evidence is not a model error. -/
-abbrev Exact := Checked (Option (List Exp × List String))
-
 def exactInput (known : List (String × Exact)) (t : String) : Exact :=
   (known.lookup t).getD (pure (some ([Exp.one], [])))
 
@@ -545,7 +541,7 @@ def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)
 /-- Desiderata the derivation enables, one decision per member. -/
 def assessments (c : Cert) (rs : List Replay) : List Assessment :=
   let ex := exacts c
-  let ss := scales c (witnessed c rs)
+  let ss := scales c (witnessed c rs) ex
   ((Protocol.str c.assume "ds" "-").splitOn "|").flatMap fun family =>
     if family == "-" then []
     else if family == "non_lazy" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
@@ -586,7 +582,7 @@ def entries (c : Cert) (rs : List Replay) : List Entry :=
     | .error why => !c.accepts why.family
     | .ok _ => true
   let refused := c.ops.filterMap fun g => (refusedOp c g).map .error
-  let ss := scales c rs
+  let ss := scales c rs (exacts c)
   let byVar := (List.range c.vars.length).flatMap fun i => match c.vars[i]? with
     | some (kind, _) =>
       if capped kind then varEntries (lowerCall c) c rs ss i kind
@@ -616,8 +612,9 @@ def errors (c : Cert) : List (Option Rejection) :=
 
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
-  let scaled := (scalePremises c rs (members.flatMap (·.roots))).map fun premise => ({ premise } : Source)
-  (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs).eraseDups
+  let ex := exacts c
+  let scaled := (scalePremises c rs ex (members.flatMap (·.roots))).map fun premise => ({ premise } : Source)
+  (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs ex).eraseDups
 
 /-- The disjunctions a proof may split on (`splits`). -/
 def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ => lazyOf c rs (exacts c)) c rs
@@ -634,15 +631,13 @@ def readsFrom (c : Cert) (rs : List Replay) (solve : List Source) (rows used : L
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
 
 /-- Coefficient `k`'s reads: those of the rows its steps' duals weigh and the disjunctions its proofs split on. -/
-def readsOf (c : Cert) (rs : List Replay) (solve : List Source) (k : Nat) : Read :=
-  let ds := splitsOf c rs
+def readsOf (c : Cert) (rs : List Replay) (solve : List Source) (k : Nat) (ds := splitsOf c rs) : Read :=
   let steps := closure c ds k
   readsFrom c rs solve (steps.flatMap (c.stepRows ds))
     (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2)))
 
 /-- Bound `j`'s reads: those of the rows its multipliers weigh and the disjunctions its proof splits on. -/
-def readsOfUb (c : Cert) (rs : List Replay) (solve : List Source) (j : Nat) : Read :=
-  let ds := splitsOf c rs
+def readsOfUb (c : Cert) (rs : List Replay) (solve : List Source) (j : Nat) (ds := splitsOf c rs) : Read :=
   readsFrom c rs solve (c.ubRows ds j) (((c.ubs[j]?).map fun (_, p) => p.used (ds.length + 2)).getD [])
 
 end TensorEngine.Core.Cert

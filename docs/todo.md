@@ -157,6 +157,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  Decided divisors (`Divisor.exactScale`): attainment rests on `exactOf`'s trust, so prove `exacts` attained or list
+  that trust; compute `exacts` / `scales` once per solve (twice today) and reuse the decided `termsValue`; make
+  `readsOf`'s `ds` required; `assessments` reads `witnessed rs`, the premises plain `rs`; the clean test case asserts
+  only the premise's absence.
   Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
   Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
   `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
@@ -186,13 +190,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   and Theorem 3 through S8 (θ-general core, scalar errors in program order, the probability of `Chk`, Theorem 3′ of
   size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`) and S10
   (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`, general-L `region_size`,
-  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`). Next: S11 (`dyck_feedback_rate`
-  consuming `inactive_radius_of_dich`, L = 0 corollaries); Corollary 2*(2) (P486 refereed, in progress); a Dich
-  witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims for the S10 results;
-  P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`), and Corollary 2*(2) (P486:
+  positive pivots at one profile ⇔ at every profile ⇔ `GateIndep`; `reuse_region`, one pivot and Gram floor on
+  D_R; `li_witness`, `li_fails_witness`). Next: S11 (`dyck_feedback_rate` consuming `inactive_radius_of_dich`, L = 0
+  corollaries); a Dich witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims
+  for the S10 results; Netsor norms as feedback slots (`research/netsor_norm_feedback.md`); the order in R of the
+  reuse floor and Cor 2*(3) (zero pivots under reuse); P479's converses, Theorem 4 and the refocusing combinatorics
+  are in progress.
   Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
   `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
-  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; lines over 120.
+  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; merge
+  `FamilyFloor.succ` with `region_size`; `GramFloor` to a shared module; lines over 120.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -320,12 +328,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (e) By inspection, not yet reached: the CSA attention's top-k key mask (`keymask` refuses top-k: the selected keys'
         law given the indexer's scores).
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
-  - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
-    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint. Landed:
-    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants). Derived: route
-    margin (the `route_flips` claims' read of `ROUTE_FLIP`; `tests/premise_audit.py`). Still hand-written: every other
-    premise, among them `SELECTION_BIAS`, `Route.decided`'s `ROUTE_CROSSING` / `EXPERT_CONTRAST` (they key on `_flips`, not
-    on the read) and `Premise`s (`selected-mean centering`, `orthogonal saturated Newton-Schulz branch`).
+  - **O36 Premises derived (assumption calculus stage 1).** Landed (6e24dc3e08): `Claim.rests`, the switch
+    `rests.DERIVED` (a premise in it is stated only where a row's read logs it), premise lint (`tests/premise_audit.py`).
+    Derived: route margin. The operation calculus (H2) deletes the per-op hooks (`own_stated`, `assumes`) holding most
+    hand sites; a family derived through claims takes its premises from the claims it reads (add it to `DERIVED`, delete
+    the override; the lint fails a leftover site). Record: `cl-premise-p2b` (eight hook families; parity unchecked).
+    Next: each claim's own premise list checked against its Lean hypotheses.
+    1. Each premise standing for a hypothesis gets a named Lean `Prop` (or binder tag). Each credited theorem's
+       hypotheses (`formalization_map`'s dump) map to a declared premise, a core-decided fact or a listed
+       definition-level side condition; an unmapped one fails the build, an unused premise is reported.
+    2. Generate `rests` and the conditions (`conditional_on`, `regime`, `identity_under`, `lower.conditions`) from that
+       where the mapping is total.
+    3. The first comparison found four unstated hypotheses (findings_log, 2026-12-16): fix those first, soundness
+       before coverage; then the 636 regularity-looking and the unshipped hypotheses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
@@ -1109,10 +1124,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **A non-lazy premise the onset recurrence refutes stays stated.** On readout_stack/SGD where outer outgrows inner,
+  `onset.orders` keeps the stream gradient and start change at their init order at every step (steady never reached,
+  `unattained_delta`), yet "non-lazy tensor at merge / mid.down / W_a" are stated, not refuted (findings_log
+  2026-12-16). Refute a non-lazy premise whose recurrence fixed point sits below its steady order.
+- **Steady readings of measured later steps.** `experiments/coord_check_axes.py` and `experiments/release/coord.py`
+  read delta rows at `exponent_at` after a few steps; where the onset recurrence never reaches the steady order they
+  misread as the joint-ray experiment did; read them at `onset.orders`' step.
+- **`bounds._init_gradients` floors at the init exponent**, not the init reading's scale through `engine_slope`
+  (laxer or stricter near an init crossover); its earliest-layer selection still reads the training scale; an
+  unsettled init reading (readout_into_stack/Adam, `EPS_DAMPED_ONSET`) gives no floor and keeps the steady comparison.
 - **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
   coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
-  zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray they are lazy by the
-  stream gradient's width factor, findings_log 2026-12-14 "Zero-init writes").
+  zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray the stream gradient stays
+  at its init order at every fixed step, findings_log 2026-12-16).
 - **Attained re-run: ask the core.** `solve._attained_roles` approximates the core's lower replay (`Attributed.routed`
   against `directRoutes` / `Expr.dropSlots` / `Expr.avoids` / `directPremises`): stricter on a claim read with
   arguments, laxer on `.saturate` and other unrouted leaves. Export the roles the replay keeps per call from the core
