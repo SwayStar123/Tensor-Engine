@@ -8,7 +8,6 @@ import numpy as np
 
 from .. import lineage, provenance
 from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
-from ..capture import shifted
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
@@ -249,9 +248,6 @@ class Bias(AddedParameter):
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("param_slice") is not None:
             self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
-
-    def capture_law(self, op, laws, scales):
-        return shifted(laws[0])
 
     rule_set = AddedParameter.rule_set      # owned here: its claims are Bias's (`claim_readers`, `rulelang.lean`)
     claims = rule_set.claims()

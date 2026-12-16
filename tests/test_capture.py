@@ -591,11 +591,11 @@ def test_executed_shared_update_counterexample():
 
 
 def test_law_lattice():
-    from tensor_engine.capture import averaged, join, shifted
+    from tensor_engine.capture import averaged, join
     F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
     assert join(F, F) is F and join(F, D) is M and join(M, D) is M and join(D, D) is D
     assert join(M, M) is U and join(M, U) is U and join(D, U) is U
-    assert averaged(F) is M and averaged(D) is D and shifted(D) is U and shifted(F) is F
+    assert averaged(F) is M and averaged(D) is D
 
 
 def test_primitive_laws_on_a_lookup_stream():
@@ -640,48 +640,22 @@ def test_primitive_capture_laws_by_branch():
         values.assumptions = assumptions
         return of(op).capture_law(op, laws, values)
 
-    passthrough = ("linear", "depth_stack", "expand", "gain", "grouped", "scale", "stop_gradient", "stream")
-    for kind in passthrough:
+    for kind in ("depth_stack", "expand", "grouped", "keymask"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, D, U]
-    assert law("route", [U, F]) is U
-    assert [law("keymask", [x]) for x in (F, M, D, U)] == [F, M, D, U]
     assert [law("sinkhorn", [x]) for x in (F, M, D, U)] == [M, M, M, M]
-    assert [law("delta_rule", [F, F, x]) for x in (F, M, D, U)] == [U, U, U, U]
 
-    for kind in ("dropout", "position_reduce", "shortconv"):
+    for kind in ("position_reduce", "shortconv"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [M, M, D, U]
     assert [law("pool", [x, F]) for x in (F, M, D, U)] == [U, U, U, U]
-    assert law("attend", [U, F]) is M
-    assert law("attend", [F, D]) is D
     assert law("mix", [U, F], {"keys": Mono()}) is M
     assert law("mix", [U, F], {"keys": None}) is F
 
-    for kind in ("add", "residual", "lerp", "depth_push", "depth_read"):
+    for kind in ("depth_push", "depth_read"):
         assert law(kind, [F, D]) is M
         assert law(kind, [D, U]) is U
     assert law("hyper_residual", [D, M, M, D]) is D
-
-    assert law("norm", [M], {"norm_kind": "layer"}) is U
-    assert law("norm", [M], {"norm_kind": "rms"}) is M
-    assert law("norm", [F], {"norm_kind": "layer"}) is F
     assert [law("rope", [x]) for x in (D, F, M, U)] == [D, U, U, U]
-    assert law("reshape", [F]) is F
-    assert law("reshape", [F], {"position_index": 0}) is U
-    for kind in ("bias", "offset"):
-        assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, U, U]
-
-    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M)):
-        assert law("mul", laws) is expected
-    assert law("mul", [D, D]) is U
-    assert law("mul", [D, F]) is U
-    joint = Assumptions(capture_joint_law="independent")
-    assert law("mul", [D, D], assumptions=joint) is D
-    x = tensor("x")
-    square = SimpleNamespace(kind="mul", inputs=[x, x], attrs={})
-    assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
-    assert law("route", [F, D], assumptions=joint) is D
-    assert law("pool", [D, F], assumptions=joint) is D
-    assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]
+    assert law("pool", [D, F], assumptions=Assumptions(capture_joint_law="independent")) is D
 
     big, small = Mono(), Mono.of(width=-1)
     assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M
@@ -714,22 +688,65 @@ def test_delta_rule_capture_requires_joint_score_value_independence():
     assert stated[read.name] == (JOINT_CAPTURE_INDEPENDENCE,)
 
 
-@pytest.mark.parametrize("fn, scale, input_law, expected", [
-    ("relu", Mono(), Law.FRAME, Law.FRAME),
-    ("relu", Mono(), Law.DIFFUSE, Law.MEAN),
-    ("gelu", Mono(), Law.DIFFUSE, Law.MEAN),
-    ("tanh", Mono(), Law.DIFFUSE, Law.DIFFUSE),
-    ("gelu", Mono.of(width=1), Law.DIFFUSE, Law.UNKNOWN),
+def _term_law(build, joint=False, scales=None):
+    """The derived law (`defn.capture`) and premises of ``build(g, x, e, d)``: x a diffuse dense input, e a frame
+    lookup, every scale and parameter scale Theta(1) unless ``scales`` says otherwise."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    e = g.linear(g.input("tokens", g.dim("vocab")), d, "embed")
+    y = build(g, x, e, d)
+    stated = {}
+    laws = input_laws(g, {t: Mono() for t in g.tensors} | (scales or {}), {}, {p: Mono() for p in g.params},
+                      Assumptions(capture_joint_law="independent" if joint else "unknown"), stated)
+    return laws[y.name], stated[y.name]
+
+
+def _attend(g, x, e, d, query=None):
+    q = g.linear(x if query is None else query, d, "W_q")
+    probs = g.softmax(g.contract(q, g.linear(x, d, "W_k"), over=d, name="sc", scale=None), "p")
+    return g.attend(probs, g.linear(x, d, "W_v"), "att")
+
+
+F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
+JOINT = (JOINT_CAPTURE_INDEPENDENCE,)
+
+
+@pytest.mark.parametrize("build, joint, law, stated", [
+    (lambda g, x, e, d: g.linear(x, d, "W"), False, D, ()),                    # an i.i.d. W keeps the law
+    (lambda g, x, e, d: g.gain(e, "g", (d,)), False, F, ()),
+    (lambda g, x, e, d: g.dropout(e), False, M, ()),                            # a fresh mask averages a frame
+    (lambda g, x, e, d: g.add(x, e), False, M, ()),                             # co-leading summands join
+    (lambda g, x, e, d: g.add(g.act(x, "relu"), e), False, U, ()),             # two means may cancel
+    (lambda g, x, e, d: g.bias(x, "b"), False, M, ()),                          # a co-leading parameter is a frame
+    (lambda g, x, e, d: g.norm(x, "n"), False, D, ()),
+    (lambda g, x, e, d: g.norm(g.act(x, "relu"), "n"), False, U, ()),         # renormalisation loses a mean
+    (lambda g, x, e, d: g.norm(e, "n", kind="layer"), False, F, ()),
+    (lambda g, x, e, d: g.act(x, "tanh"), False, D, ()),                        # odd
+    (lambda g, x, e, d: g.act(x, "relu"), False, M, ()),                        # homogeneous, centred mean
+    (lambda g, x, e, d: g.act(g.act(x, "relu"), "tanh"), False, U, ()),       # a mean is not kept by every phi
+    (lambda g, x, e, d: g.act(e, "relu"), False, F, ()),
+    (lambda g, x, e, d: g.mul(x, x), False, M, ()),                             # an even power has a mean
+    (lambda g, x, e, d: g.mul(x, g.linear(x, d, "W")), False, U, ()),
+    (lambda g, x, e, d: g.mul(x, g.linear(x, d, "W")), True, D, JOINT),
+    (lambda g, x, e, d: g.zero(x), False, U, ()),
+    (_attend, False, D, ()),                    # weights even in the data the values are odd in
+    (lambda g, x, e, d: _attend(g, x, e, d, query=e), False, U, ()),         # logits odd in x: a mean can form
+    (lambda g, x, e, d: _attend(g, x, e, d, query=e), True, D, JOINT),
 ])
-def test_activation_capture_metadata(fn, scale, input_law, expected):
-    """Exact activation metadata determines zero versus nonzero Gaussian means."""
-    from types import SimpleNamespace
+def test_term_capture_laws(build, joint, law, stated):
+    """Each rule of the term calculus (`defn.capture`) on a one-op graph."""
+    assert _term_law(build, joint) == (law, stated)
 
-    from tensor_engine.primitives import of
-    x = SimpleNamespace(name="x")
-    op = SimpleNamespace(kind="act", inputs=[x], attrs={"fn": fn})
-    assert of(op).capture_law(op, [input_law], {"x": scale}) is expected
 
+@pytest.mark.parametrize("fn, scale, expected", [
+    ("gelu", Mono(), Law.MEAN),
+    ("gelu", Mono.of(width=1), Law.UNKNOWN),
+])
+def test_activation_gaussian_mean_reads_a_unit_scale(fn, scale, expected):
+    """A non-homogeneous phi's Gaussian mean share holds at its Theta(1) input only."""
+    law, _ = _term_law(lambda g, x, e, d: g.act(g.scale(x, scale, "s"), fn, name="a"), scales={"s": scale})
+    assert law is expected
     from tensor_engine.activations import ACTIVATIONS
     assert all(a.gaussian_mean_nonzero is None for a in ACTIVATIONS.values() if a.odd)
     assert all(a.gaussian_mean_nonzero is True for a in ACTIVATIONS.values() if not a.odd)

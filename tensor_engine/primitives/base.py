@@ -185,6 +185,11 @@ class RegimeRead:
     desideratum: bool = False
 
 
+def _capture(op: Op, defn, laws: list, scales: dict):
+    from ..defn.capture import law
+    return law(op, defn, laws, scales)
+
+
 def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
     """A re-selecting op's (`rules.reselects`) selection margin, read at init against its trained scale as a diagnostic:
     where it vanishes on a ray the step re-ranks from a margin that is 0 in the limit, singular at lr -> 0 (p22
@@ -859,16 +864,20 @@ class Primitive:
         return self.capture_law(op, laws, scales)
 
     def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
-        """Operands whose established laws are used to establish this op's capture law."""
-        return tuple(range(len(laws)))
+        """Operands whose established laws are used to establish this op's capture law.
+        Top: every operand. Its term's: the uses of `defn.capture.law`."""
+        defn = term_for(self, op)
+        return tuple(range(len(laws))) if defn is None else tuple(sorted(_capture(op, defn, laws, scales).uses))
 
     def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this stream write's law."""
         return self.capture_inputs(op, laws, scales)
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
-        """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return ()
+        """Premises used by this op's capture-law result, apart from those carried by its inputs.
+        Top: none. Its term's: those of `defn.capture.law`."""
+        defn = term_for(self, op)
+        return () if defn is None else _capture(op, defn, laws, scales).stated
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
@@ -1663,8 +1672,10 @@ class Primitive:
 
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
-        input capture of the updates that read it (`capture.input_laws`). Default: not determined."""
-        return Law.UNKNOWN
+        input capture of the updates that read it (`capture.input_laws`).
+        Top: not determined. Its term's: `defn.capture.law`."""
+        defn = term_for(self, op)
+        return Law.UNKNOWN if defn is None else _capture(op, defn, laws, scales).law
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None

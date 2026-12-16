@@ -45,12 +45,10 @@ from types import MappingProxyType
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
+                           PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
-from ..capture import Law, averaged
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, NotDerived, Stated, Structure)
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
@@ -552,17 +550,6 @@ class Route(Primitive):
         exact = op.attrs["normalize"] and not op.attrs["eps"]
         return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[1])
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)

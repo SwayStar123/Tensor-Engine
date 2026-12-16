@@ -52,9 +52,6 @@ class StopGradient(BaseValue, Primitive):
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
 

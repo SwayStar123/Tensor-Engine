@@ -110,9 +110,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         given = {} if base_factor is None else {"base_factor": base_factor}
         return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes, **given)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def decided(self, op, assumptions=None):
         if not known_scale(op):
             return ()

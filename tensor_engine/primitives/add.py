@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import provenance, rulelang
-from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -77,12 +76,6 @@ class Add(BaseValue, InitRows, Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         # a sum of nonpositive terms
         return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

@@ -11,9 +11,7 @@ from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
-from ..capture import Law
 from ..errors import DerivationError
-from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
@@ -237,21 +235,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         a = ACTIVATIONS[executed(op)]
         homogeneous = a.scale == "homogeneous" and a.numpy(1.0) + a.numpy(-1.0) != 0
         return "claims.ACT_HOMOGENEOUS_MEAN" if homogeneous else None
-
-    def capture_law(self, op, laws, scales):
-        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, a homogeneous
-        one with a mean (`centred_mean`) gives every coordinate that mean at any input scale, and any other phi with a
-        nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input does at that input."""
-        if laws[0] is not Law.DIFFUSE:
-            return laws[0]
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if a.odd:
-            return Law.DIFFUSE
-        if a.scale == "homogeneous":
-            return Law.MEAN if self.centred_mean(op) else Law.DIFFUSE
-        if scales[op.inputs[0].name] != ONE:
-            return Law.UNKNOWN
-        return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     def variant(self, op):
         # its rules differ (`defn.rules._by_fn`)

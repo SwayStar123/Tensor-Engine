@@ -11,7 +11,6 @@ import numpy as np
 
 from .. import coordinates, lineage, rulelang
 from ..assumptions import SCALED_REGROUP_DIVISIBLE
-from ..capture import Law
 from ..defn import movement, term
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -817,9 +816,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
-
-    def capture_law(self, op, laws, scales):
-        return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
         # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of

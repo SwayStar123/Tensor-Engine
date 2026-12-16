@@ -7,7 +7,6 @@ from dataclasses import replace
 from fractions import Fraction
 
 from .. import provenance
-from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
@@ -80,12 +79,6 @@ class Lerp(Primitive):
         p = graph._param(param_name, dims, shared=True)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""

@@ -23,7 +23,7 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | contracts_pairs | False | — | `onset` (KEYS), `step_constants`, `solve`, `validate` | probed both ways (a gained pair axis) |
 | flat_at | all False | — | `onset._live_gradients` | probed both ways (autograd at uniform inputs) |
 | change_coherence | None | `provenance.change_coherence` (a report) | — | open: derive from `multiplicative_inputs` |
-| capture_stated | () | — | `capture` premises (attend, mix, depth_read state none) | open: needs a gate-or-premise decision |
+| capture_stated | () | — | `capture` premises (mix, depth_read state none) | a kind with a term: derived (`defn.capture`) |
 | unit_l2_over | None | — | `delta_rule` self-read issue | default probed (an undeclared unit norm) |
 | numeric_scales | {} | every op reading only fixed attributes | — | keep: cross-size, not probeable |
 | eps_moment | None | — | `solve` eps crossovers and uncertified lists | probed (output moves with the op's `eps` attribute): sinkhorn refuted, open |

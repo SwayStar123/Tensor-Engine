@@ -99,9 +99,6 @@ class StreamMap(Primitive):
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
 
-    def capture_law(self, op, laws, scales):
-        return laws[1]
-
     def rescaling(self, op):
         return rescaled(op, {1: 1})
 

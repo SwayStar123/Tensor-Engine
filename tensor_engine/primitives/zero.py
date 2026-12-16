@@ -34,9 +34,6 @@ class Zero(Primitive):
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         return graph._op(Zero.kind, (x,), x.dims, name or f"zero({x.name})")
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def rescaling(self, op):
         return rescaled(op, {0: 0})        # zeros whatever x
 

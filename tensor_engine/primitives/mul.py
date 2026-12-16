@@ -4,12 +4,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import provenance
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
-from ..capture import Law
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
-from ..defn.scalar import powers
 from ..defn import rules as exponents
 from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
@@ -63,24 +60,6 @@ class Mul(Primitive):
         # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
         # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
         return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
-
-    def capture_law(self, op, laws, scales):
-        if Law.UNKNOWN in laws:
-            return Law.UNKNOWN
-        counts = powers(op.inputs)
-        if Law.DIFFUSE in laws and counts is None:
-            return Law.UNKNOWN
-        if Law.DIFFUSE in laws and counts[0]:
-            # a product of powers of shared factors: of even powers it is >= 0 with a Theta(1) mean share (x * x has
-            # mean E x^2); else its law is not derived (x^3 of a symmetric x is centred, of a skewed one not)
-            return Law.MEAN if counts[1] else Law.UNKNOWN
-        if Law.DIFFUSE not in laws:
-            return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
-        return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
-
-    def capture_stated(self, op, laws, scales):
-        used = Law.DIFFUSE in laws and self.capture_law(op, laws, scales) is Law.DIFFUSE
-        return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""

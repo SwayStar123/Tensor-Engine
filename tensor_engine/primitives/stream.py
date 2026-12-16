@@ -95,9 +95,6 @@ class Stream(InitRows, BaseValue, Primitive):
         """
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # the blocks' writes join at `capture.input_laws`
-
     def netsor(self, op, ctx):
         return Identity()
 

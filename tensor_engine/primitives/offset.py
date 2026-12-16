@@ -6,7 +6,6 @@ from fractions import Fraction
 
 from .. import provenance
 from ..buffers import BufferFamily
-from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -67,9 +66,6 @@ class Offset(ConditionalMean, Primitive):
         if buffer is not None:
             attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
-
-    def capture_law(self, op, laws, scales):
-        return shifted(laws[0])
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail

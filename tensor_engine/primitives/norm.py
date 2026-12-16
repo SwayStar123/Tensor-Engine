@@ -11,7 +11,6 @@ from .. import affine_lineage, lineage, measurable, provenance, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
-from ..capture import Law
 from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -460,12 +459,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if channel_axis is not None:
             attrs["channel_axis"] = channel_axis
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    def capture_law(self, op, laws, scales):
-        # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
-        if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
-            return Law.UNKNOWN
-        return laws[0]
 
     def permutes(self, op, axis):
         """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""

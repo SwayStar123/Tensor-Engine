@@ -71,10 +71,6 @@ def averaged(law: Law) -> Law:
     return Law.MEAN if law is Law.FRAME else law
 
 
-def shifted(law: Law) -> Law:
-    return Law.UNKNOWN if law is Law.DIFFUSE else law
-
-
 def renormalized(law: Law) -> Law:
     """Law after sample-wise RMS rescaling under each law's stated premises."""
     return Law.UNKNOWN if law is Law.MEAN else law
@@ -226,6 +222,7 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
         from .assumptions import Assumptions
         assumptions = Assumptions()
     capture_scales.assumptions = assumptions
+    capture_scales.graph = graph
 
     def combine(result, previous, start_op, ops):
         exponents = [capture_scales[start_op.output.name],
