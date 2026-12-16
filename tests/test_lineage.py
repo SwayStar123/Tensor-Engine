@@ -1188,6 +1188,38 @@ def test_every_primitive_declares_what_its_rules_read_as_independent():
         type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
 
 
+def test_attend_route_and_delta_rule_dependence_derives_from_their_terms(monkeypatch):
+    """The derived `Dependence` at the boundary: an attention averages its values over its keys under weights a softmax
+    normalised, a routing over its top k, a delta rule over its declared memory, where beta meets k and v across
+    positions as they meet each other and q meets k (its scores' contraction is its own record); without the core every
+    pair meets, across too, every input is a vector, nothing is given or carried."""
+    from tensor_engine import core
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Dependence, weights_logits
+    from tests import defn_corpus
+    graphs = (transformer(), defn_corpus.route(False, 0.0), defn_corpus.delta_rule("channel", True, True))
+    attend, route, delta = (next(op for g in graphs for op in g.ops if op.kind == kind)
+                            for kind in ("attend", "route", "delta_rule"))
+    keys, top, memory = attend.attrs["keys"], route.attrs["top"], delta.attrs["memory"]
+    logits = weights_logits(attend.inputs[0])
+    every = tuple(itertools.combinations(range(5), 2))
+    assert logits is not None
+    assert of(attend).dependence(attend) == Dependence(
+        ((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),), logits=logits,
+        across_moment=True, means=(1,))
+    assert of(route).dependence(route) == Dependence(((0, 1),), averaged=top, given_input=True)
+    assert of(delta).dependence(delta) == Dependence(
+        every, averaged=memory, given_input=not provenance.count_grows(memory), across=((1, 2), (1, 3), (2, 3)),
+        means=(1, 2))
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    assert of(attend).dependence(attend) == Dependence(((0, 1),), averaged=keys, across=((0, 1),), logits=logits,
+                                                       means=(0, 1))
+    assert of(route).dependence(route) == Dependence(((0, 1),), averaged=top, across=((0, 1),), means=(0, 1))
+    assert of(delta).dependence(delta) == Dependence(every, averaged=memory, across=every, means=tuple(range(5)))
+
+
 def _rms_at(traced, derivation, width: int, seed: int = 0, batch: int = 512) -> dict[str, list[float]]:
     """The executed module's init RMS of every tensor at ``width`` over a batch of tokens, and the model."""
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}

@@ -206,9 +206,9 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a term's
-    inputs all meet by products with nothing averaged, a zero set is undecided, a parity unknown, no use is
-    token-separable, an update structure is the largest-gain `ALIGNED`, which reads no rank, and a Mehler
-    enclosure is Cauchy-Schwarz's [-M_0, M_0]."""
+    inputs all meet by products, a zero set is undecided, a parity unknown, no use is token-separable, an update
+    structure is the largest-gain `ALIGNED`, which reads no rank, and a Mehler enclosure is Cauchy-Schwarz's
+    [-M_0, M_0]."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",

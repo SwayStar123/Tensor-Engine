@@ -986,6 +986,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
                     for i in c.operands}
+        # an intermediate contraction's own record reads its operands whatever its verdict (delta_rule's scores)
+        contracted = coherent | {i for c in prov.contractions if not c.of_output and c.op == op.output.name
+                                 for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
@@ -997,7 +1000,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                     growing=growing, **kw))
         met_pairs = {}                      # pair -> its record in found
         for i, j in dependence.pairs:
-            if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
+            if {i, j} <= contracted:        # read as a contraction, not as independent operands: its own record
                 continue
             a, b = op.inputs[i], op.inputs[j]
             if {a.name, b.name} & prov.deterministic:

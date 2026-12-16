@@ -522,7 +522,7 @@ namespace TensorEngine.Core.Term
 #print axioms TensorEngine.Core.Term.Member.covers_all
 #print axioms TensorEngine.Core.Term.Meets.pairs_sound
 #print axioms TensorEngine.Core.Term.Meets.onlySums_sound
-#print axioms TensorEngine.Core.Term.Meets.average_terms
+#print axioms TensorEngine.Core.Term.Meets.total_terms
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms readings_sound

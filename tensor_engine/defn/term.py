@@ -11,10 +11,10 @@ Instructions: `Ein` (product of its operands over the union of their labels, sum
 `Co` (a coordinatewise function, operands broadcast over the union), `Red` (sum, mean, max or prod over labels), `Sel`
 (a detached top-k indicator along a label), `Move` (an index map: Aff, Mod, Gat, Cat, Radix, Bc or Drop),
 `Pred` (an index predicate), `Stop` (no gradient), `Draw` (fresh noise), `Fold` (one step along a stream),
-`Rec` (a recurrence along the position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids; ``convex``:
-weights summing to one along a label), `Param` (the op's parameter, each axis its slot), `Fac` (the engine's
-multiplier), `Const`, `Buf`, and inside a `Rec` its `Slot`s. ``name``: what a sum is called (`counts`).
-``executes_as``: the kernel `Primitive.run` calls; the term interpreted (`defn.run`) gives the same output
+`Rec` (a recurrence along the position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids),
+`Param` (the op's parameter, each axis its slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec`
+its `Slot`s. ``name``: what a sum is called
+(`counts`). ``executes_as``: the kernel `Primitive.run` calls; the term interpreted (`defn.run`) gives the same output
 (`tests/test_defn.py`)."""
 from __future__ import annotations
 
@@ -178,7 +178,6 @@ class Term:
 class Input(Term):
     index: int
     one_hot: bool = False
-    convex: Label | None = None     # read as weights normalised along this label (a softmax's output)
 
 
 @dataclass(frozen=True, eq=False)
@@ -457,8 +456,7 @@ class Slot(Term):
 @dataclass(frozen=True, eq=False)
 class Rec(Term):
     """A recurrence along the position: the state starts at zero; at each position ``step`` reads it and the operands
-    there and gives the next state and the output there. ``memory``: the positions the state sums; ``effective``: those
-    its rules read it as averaging (a declared premise where ``memory`` is the span, None: ``memory``)."""
+    there and gives the next state and the output there. ``memory``: the positions the state sums."""
     args: tuple[Term, ...] = ()
     state: Slot = None
     at: tuple[Slot, ...] = ()
@@ -467,7 +465,6 @@ class Rec(Term):
     memory: Mono = None
     name: str | None = None
     reverse: bool = False
-    effective: Mono | None = None
 
     @property
     def operands(self):
@@ -484,13 +481,13 @@ class Defn:
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
-               step: Callable, name: str, effective: Mono | None = None) -> Rec:
+               step: Callable, name: str) -> Rec:
     """``step(state, *operands at the position) -> (next state, output there)`` along the position label of ``out``."""
     here = Slot(state)
     position = next(lab for lab in out if lab.sort == POSITION)
     at = tuple(Slot(tuple(lab for lab in a.labels if lab != position)) for a in args)
     following, there = step(here, *at)
-    return Rec(out, args, here, at, following, there, memory, name, effective=effective)
+    return Rec(out, args, here, at, following, there, memory, name)
 
 
 def ein(out: tuple[Label, ...], *args: Term, name: str | None = None) -> Ein:

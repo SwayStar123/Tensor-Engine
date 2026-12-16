@@ -38,7 +38,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 def _expression(key, query, heads, tail):
     values = heads + tail
-    return term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0, convex=key),
+    return term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
                     term.Input((term.B, key, *values), 1), name="values")
 
 
@@ -178,7 +178,7 @@ class Attend(Primitive):
                   claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
                         mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
                   softmax.ATTENDING)),
-        reads_logits=True)
+        reads_logits=True, carries_across=True)
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 

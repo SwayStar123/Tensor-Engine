@@ -508,6 +508,9 @@ class RuleSet:
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
     reads_logits: bool = False
+    # its init moment carries its terms' meeting across positions and their shared mean through the values' position
+    # correlation (`Dependence.across_moment`)
+    carries_across: bool = False
     # Module defining the instruction transfer, for its named subexpressions in generated Lean.
     source: str | None = field(default=None, repr=False)
 

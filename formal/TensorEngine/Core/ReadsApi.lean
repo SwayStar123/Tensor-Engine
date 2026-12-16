@@ -27,7 +27,7 @@
    then keys, consumed, through, absent, locals), then the row count. The second returns normalization sum nodes with
    their direct feature inputs, if any. `reads.member` takes an input and a feature slot and returns its structural
    coverage bit. `reads.meets` (`Core/Meets.lean`) returns the pairs `<k> (<i> <j>)…`, whether they meet only by sums
-   `0|1`, and the average `_` or `<node> <label> <k> <term>… <k> <vector>…`. -/
+   `0|1`, and the root's sum `_` or `<node> <label> <k> <term>… <k> <vector>…`. -/
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Meets
@@ -447,12 +447,12 @@ def op : Parser String := do
         let some (_, l) := xs[i]?.bind (·[k]?) | return "0"
         return showBit (Member.covers t i l)
       if tag == "reads.meets" then
-        let (ps, sums, avg) := Meets.analyse t
-        let average := match avg with
+        let (ps, sums, total) := Meets.analyse t
+        let shown := match total with
           | none => "_"
           | some a => " ".intercalate [toString a.node, toString a.label, showList toString a.terms,
               showList toString a.vectors]
-        return " ".intercalate [showList (fun (i, j) => s!"{i} {j}") ps, showBit sums, average]
+        return " ".intercalate [showList (fun (i, j) => s!"{i} {j}") ps, showBit sums, shown]
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

@@ -1297,9 +1297,9 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: carried")
 
     def dependence(self, op: Op) -> Dependence:
-        """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
-        approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Its term's (`defn.meets`). Top: none, without a term."""
+        """What its init rules (moments, first-step statistics) read as independent (`Dependence`); where its operands
+        share a source, `provenance.correlated_operands` records it. Default: derived from its term (`defn.meets`); a
+        kind without a term declares its own."""
         from ..defn.meets import dependence
         defn = term_for(self, op)
         if defn is None:

@@ -362,7 +362,7 @@ def _scan(op, xs, ctx):
 
 
 def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
-                memory=None, position=term.P, effective=None):
+                memory=None, position=term.P):
     shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
     if "decay" in slots:      # per channel or per head
         shapes["decay"] = lead + (dk,) * channel
@@ -380,7 +380,7 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
         s = term.co("add", s, term.co("mul", write, a["v"]))
         return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
 
-    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory", effective)
+    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
 
 
 from ..defn import scan as scan_rules  # noqa: E402  (after the statements it reads: it imports them from this module)
@@ -424,8 +424,7 @@ class DeltaRule(Primitive):
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]),
-                          op.attrs["memory"])
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
     sums = Sums.DECLARED
@@ -438,7 +437,7 @@ class DeltaRule(Primitive):
 
         definition = term_for(self, op)
         scan = definition.out
-        memory = self.dependence(op).averaged
+        memory = op.attrs["memory"]
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
         sums = []
         for t, site in forward:
@@ -538,7 +537,7 @@ class DeltaRule(Primitive):
 
     def coherence_count_dims(self, op):
         # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
-        return (Dim(AVERAGED, self.dependence(op).averaged),)
+        return (Dim(AVERAGED, op.attrs["memory"]),)
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds

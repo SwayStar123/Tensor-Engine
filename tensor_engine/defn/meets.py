@@ -1,24 +1,26 @@
-"""What a term reads as independent (`Primitive.dependence`), from where its inputs meet, decided in the verified core
-(`Core/Meets.lean`, `reads.meets`): pairs a coordinatewise function or a product combines (a contraction over a feature
-label both vary along is the contraction's, which provenance reads), whether they meet only by sums, and the average
-whose terms are products of inputs along a summed label (a key, selected members, a recurrence's memory). Without the
-core every pair meets by a product and nothing is averaged."""
+"""Where a term's inputs meet (`Primitive.dependence`), decided in the verified core (`Core/Meets.lean`,
+`reads.meets`): every pair a coordinatewise function, a product or an opaque node combines, whether all meet by sums,
+and the sum at its root over a label. That sum averages over a selection's k, over the label of weights a softmax
+normalised (`weights_logits`), or over the count its rules declare averaged (`Primitive.coherence_count_dims`); else it
+is a sum. Without the core (`_every_pair`) every pair meets by a product and any such sum is read with nothing given."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
 
 from .. import core
+from ..graph import AVERAGED
 from . import term
+from .contractions import summed
 from .reads import _unplaced, ask, encoding
 
 POSITIONS = (term.POSITION, term.KEY, term.ENTRIES)
 
 
 @dataclass(frozen=True)
-class Average:
-    """A sum over ``label`` at ``node`` of products of ``terms`` (input indices) varying along it; ``vectors``: the
-    terms carrying a feature label another lacks (the rest: weights and gates)."""
+class Total:
+    """A sum over ``label`` at ``node`` of products of ``terms`` (input indices); ``vectors``: the terms carrying a
+    feature label another lacks."""
     node: term.Term
     label: term.Label
     terms: tuple[int, ...]
@@ -29,11 +31,22 @@ class Average:
 class Meets:
     pairs: tuple[tuple[int, int], ...]
     sum: bool
-    average: Average | None
+    total: Total | None
+    decided: bool = True
 
 
 def _every_pair(op, defn) -> Meets:
-    return Meets(tuple(combinations(range(len(op.inputs)), 2)), False, None)
+    every = tuple(range(len(op.inputs)))
+    return Meets(tuple(combinations(every, 2)), False, _syntactic(defn.out, every), decided=False)
+
+
+def _syntactic(root: term.Term, every: tuple[int, ...]) -> Total | None:
+    """A recurrence's, a selection's or a product's sum over a label not a feature's, anywhere, over every input."""
+    nodes = term.walk(root)
+    found = ([(x, lab) for x in nodes if isinstance(x, term.Rec) for lab in x.labels if lab.sort == term.POSITION]
+             + [(x, x.along) for x in nodes if isinstance(x, term.Sel)]
+             + [(x, lab) for x in nodes if isinstance(x, term.Ein) for lab in summed(x) if lab.sort != term.FEATURE])
+    return Total(*found[0], every, every) if found else None
 
 
 @core.verified(_every_pair)
@@ -52,39 +65,47 @@ def meets(op, defn: term.Defn) -> Meets:
         return Meets(pairs, only_sums, None)
     label = labels[int(next(tokens))]
     terms = ints()
-    return Meets(pairs, only_sums, Average(term.walk(defn.out)[int(node)], label, terms, ints()))
+    return Meets(pairs, only_sums, Total(term.walk(defn.out)[int(node)], label, terms, ints()))
 
 
-def _count(average: Average):
-    """The terms its sum adds: a recurrence's memory its rules read, a selection's k, else its label's."""
-    at = average.node
-    if isinstance(at, term.Rec):
-        return at.memory if at.effective is None else at.effective
-    sel = next((x for x in term.walk(at) if isinstance(x, term.Sel) and x.along == average.label), None)
-    return average.label.terms if sel is None else sel.k
+def _averaged(op, defn: term.Defn, total: Total, normalised: tuple[int, ...]):
+    """The count ``total`` averages over; None: a sum."""
+    from ..primitives import of
+    if isinstance(total.node, term.Rec):
+        declared = of(op).coherence_count_dims(op) if total.node is defn.out else ()
+        return next((d.size for d in declared if d.name == AVERAGED), None)
+    sel = next((x for x in term.walk(total.node) if isinstance(x, term.Sel) and x.along == total.label), None)
+    if sel is not None:
+        return sel.k
+    return total.label.terms if normalised and total.label.sort in POSITIONS else None
 
 
 def dependence(op, defn: term.Defn):
-    """Its pairs and whether only by sums; its average's count, read given the input its terms share unless over a
-    growing number of positions; over positions, its terms meet across them, as does an input that is the same tensor
-    as one of them, and its vector terms are those a shared mean makes coherent; normalised weights
-    (`term.Input.convex`) carry their logits, read across positions where its average is along their label."""
+    """Its pairs and whether only by sums. Over an average: its count, read given the input its terms share unless over
+    a growing number of positions; over positions its terms meet across them, as does an input that is the same tensor
+    as one of them, its vectors are the terms a shared mean makes coherent, and normalised weights carry their logits,
+    through which a `RuleSet.carries_across` rule carries the meeting. Without the core: nothing given, every pair
+    across, every input a vector, nothing carried."""
     from .. import provenance
+    from ..primitives import of
     from ..primitives.base import Dependence, weights_logits
     found = meets(op, defn)
-    weights = [x.index for x in term.walk(defn.out) if isinstance(x, term.Input) and x.convex is not None]
-    logits = None if not weights else weights_logits(op.inputs[weights[0]]) or op.inputs[weights[0]]
-    a = found.average
-    if a is None:
-        return Dependence(found.pairs, sum=found.sum, logits=logits)
-    count = _count(a)
-    if a.label.sort not in POSITIONS:
-        return Dependence(found.pairs, averaged=count, sum=found.sum, given_input=True, logits=logits)
-    across = tuple(combinations(a.terms, 2)) + tuple(
-        (min(i, j), max(i, j)) for j in a.terms for i in range(len(op.inputs))
-        if i not in a.terms and op.inputs[i] is op.inputs[j])
-    return Dependence(found.pairs, averaged=count, sum=found.sum, given_input=not provenance.count_grows(count),
-                      across=tuple(dict.fromkeys(across)), logits=logits,
-                      across_moment=logits is not None and any(x.convex == a.label for x in term.walk(a.node)
-                                                               if isinstance(x, term.Input)),
-                      means=a.vectors)
+    total = found.total
+    normalised = () if total is None else tuple(i for i in total.terms if weights_logits(op.inputs[i]) is not None)
+    count = None if total is None else _averaged(op, defn, total, normalised)
+    if count is None:
+        return Dependence(found.pairs, sum=found.sum)
+    over_positions = total.label.sort in POSITIONS
+    shared = dict(averaged=count, sum=found.sum,
+                  logits=weights_logits(op.inputs[normalised[0]]) if normalised and over_positions else None)
+    if not found.decided:
+        return Dependence(found.pairs, **shared, across=tuple(combinations(total.terms, 2)), means=total.terms)
+    if not over_positions:
+        return Dependence(found.pairs, **shared, given_input=True)
+    across = tuple(combinations(total.terms, 2)) + tuple(
+        (min(i, j), max(i, j)) for j in total.terms for i in range(len(op.inputs))
+        if i not in total.terms and op.inputs[i] is op.inputs[j])
+    rule_set = of(op).rule_set
+    return Dependence(found.pairs, **shared, given_input=not provenance.count_grows(count),
+                      across=tuple(dict.fromkeys(across)), means=total.vectors,
+                      across_moment=rule_set is not None and rule_set.carries_across)
