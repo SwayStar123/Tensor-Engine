@@ -36,7 +36,7 @@ from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, IN
                           floor_attained, joint_rule)
 from .checks import Passed
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, Scale, is_envelope, is_mono, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_max, normal, ray_label, witness
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -1430,6 +1430,14 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
     return corners, rests
 
 
+def _scales_key(scales: dict | None) -> tuple | None:
+    return None if scales is None else tuple((p, rule_memo.param_key(s)) for p, s in scales.items())
+
+
+def _map_key(scales: dict | None) -> tuple | None:
+    return None if scales is None else tuple((t, exact_key(v)) for t, v in scales.items())
+
+
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
                 aligned: bool, raising: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
@@ -1458,15 +1466,26 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
+    states: dict = {}       # `solve.state` by its exact inputs, with its falls: a step can read the last one's state
 
-    def boxed_state(*args, **kwargs):
+    def boxed_state(at_scales, a, forward, early_reads=None, **kwargs):
         """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
-        order (N3), the reason stated."""
+        order (N3), the reason stated. ``early_reads``: what ``forward_at`` reads besides ``earliest``."""
         while True:
+            token = rule_memo.token(a)      # kept with the entry: its id is in the key
+            key = (_scales_key(at_scales), _scales_key(kwargs.get("earliest")), _map_key(forward), _map_key(low),
+                   id(token), kwargs.get("layers", True), early_reads)
+            if key in states:
+                _, found, falls = states[key]
+                if fell is not None:
+                    fell.clear()
+                    fell.update((t, set(boxed)) for t, boxed in falls.items())
+                break
             if fell is not None:
                 fell.clear()        # this state's falls only, read against its own step's change
             try:
-                found = state(derivation, *args, low=low, fell=fell, **kwargs)
+                found = state(derivation, at_scales, a, forward, low=low, fell=fell, **kwargs)
+                states[key] = token, found, {t: set(boxed) for t, boxed in (fell or {}).items()}
                 break
             except BoxDiverges as error:
                 if low is None or not error.tensors & low.keys():      # not a kept box's divergence
@@ -1555,8 +1574,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
-                                                    forward_at=None if plain and early == grown else forward_at)
+        early_reads = None if plain and early == grown else (frozenset(still_zero | dormant), frozenset(nonzero))
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, early_reads, earliest=now_early,
+                                                    forward_at=None if early_reads is None else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
