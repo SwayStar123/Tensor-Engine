@@ -450,6 +450,11 @@ BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a for
 BOUND_OK = OK + "\nub 0 certified 3 syntactic - - -"
 
 
+def _routed(reply: str) -> str:
+    """``reply`` with a backward route marking ``x`` on bound 0."""
+    return reply.replace("limit backward - planted", "limit backward x 0")
+
+
 def _bound_report(forged: bool):
     """mlp's upper bound on the loss input's init scale, with the premise it rests on stated, its multipliers forged
     empty or not."""
@@ -775,6 +780,11 @@ PLANTS = {
         Plant(lambda: _stand_in(BOUND_OK.replace("certified 3", "certified 4"), text=BOUNDED),
               lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         Plant(lambda: _stand_in(OK, text=BOUNDED), lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
+        # the backward route names a certified bound
+        Plant(lambda: _stand_in(_routed(BOUND_OK.replace("certified 3 syntactic - - -", "uncertified: planted")),
+                                text=BOUNDED),
+              lambda: _stand_in(_routed(BOUND_OK), text=BOUNDED), raises=core.CoreError,
+              silent=lambda r: r.limit["backward"] == (("x",), 0, "")),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
               lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
               raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),

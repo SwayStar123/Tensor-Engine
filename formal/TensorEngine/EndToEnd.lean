@@ -174,7 +174,8 @@ structure Scope (c : Cert) : Prop where
         nonzero limit;
     (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that agrees
         with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it;
-    (4) the rule table's learning rates are the ones the run applies. -/
+    (4) the rule table's learning rates are the ones the run applies.
+    (3)'s open bridge: stable ∧ realises y ⇒ y meets the recipe, the only place RBI is consumed off `x*`. -/
 theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀) (hacc : Accepted (ready c₀))
     (hscope : Scope (ready c₀)) :
     let c := ready c₀

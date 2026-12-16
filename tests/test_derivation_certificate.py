@@ -712,7 +712,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
-    assert report.limit["forward"] == (("W_h1", "b_h1"), "")
+    assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
@@ -729,26 +729,36 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
-    assert report.limit["forward"] == ((), "b_out: a drawn readout bias")
+    assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
 @needs_core
 @pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
-def test_the_core_refuses_every_backward_row_until_its_lift_is_proved(name):
-    """No op's init backward call is read through the master theorem (`bwdRefusal`): every read keeps `backward`."""
+def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name):
+    """No op's init backward call is read through the master theorem (`bwdRefusal`): some read keeps `backward`."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
     report, = certificate.check([e])
-    assert report.limit["backward"][0] == ()
-    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][1]
+    assert report.limit["backward"][:2] == ((), None)
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
     assert any(backward in premises for _, premises in report.reads.values())
+
+
+@needs_core
+def test_the_backward_route_names_its_bounds_rejection():
+    """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    report, = certificate.check([e])
+    verdict = report.bounds[0].verdict
+    assert verdict.startswith("uncertified: ")
+    assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
 @needs_core
 def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
     report = plants._callable_loss(False)
     assert report.limit["forward"][0] == ()
-    assert "loss law callable" in report.limit["forward"][1]
+    assert "loss law callable" in report.limit["forward"][2]
     assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 

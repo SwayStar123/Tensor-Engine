@@ -4,8 +4,9 @@
    `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
    `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
    certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). Open (`bwdRefusal`): the
-   rescaled program as the network at a feasible point, and each marked tensor's backward row tied to its chain's gain. -/
+   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). The rescaled program is
+   the engine's network at every point (`Proofs/Core/NetsorTie.lean`, `network_at`). Open (`bwdRefusal`): each marked
+   tensor's backward row tied to its chain's gain. -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 
@@ -85,9 +86,8 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
 
 /-! ### The lift across the feasible set -/
 
-/-- A modelling choice: base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its
-    gauge form (`gaugeOf`) from `x*`. At `x*` the forms are `compile`'s gauges; elsewhere `compile` refuses, and that
-    this rescaled program is the engine's network at `y` is unproved (`bwdRefusal`). -/
+/-- Base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its gauge form
+    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`network_at`). -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 
@@ -189,26 +189,43 @@ theorem lifted_site {marked : List Bool} {src : Source} (h : src.lifted marked =
   · exact ⟨_, ‹_›, hs⟩
   · cases hs
 
+/-- `Solved.route` is the lift's route, its bound certified in the strict check. -/
+theorem Solved.route_ok {s : Solved} {j : ℕ} {mask : List Bool} (h : s.route = .ok (j, mask)) :
+    s.lift.route = some (j, mask) ∧ s.cert.whatIf = [] ∧ s.ubs[j]? = some none := by
+  unfold Solved.route at h
+  cases hr : s.lift.route with
+  | none => simp [hr] at h
+  | some route =>
+    obtain ⟨j', mask'⟩ := route
+    simp only [hr] at h
+    cases hu : s.ubs[j']? with
+    | none => simp [hu] at h
+    | some v =>
+      cases v with
+      | some w => simp [hu] at h
+      | none =>
+        by_cases hw : s.cert.whatIf.isEmpty = true
+        · simp only [hu, hw, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨rfl, List.isEmpty_iff.mp hw, hu⟩
+        · simp [hu, hw] at h
+
 /-- An op `Solved.liftMask` marks is the route's, in the strict check, its bound certified in the solve with its pins
     among `pins`. -/
 theorem liftMask_spec {s : Solved} {pins : List ℕ} {op : ℕ} (h : (s.liftMask pins).getD op false = true) :
     ∃ j mask, s.lift.route = some (j, mask) ∧ s.cert.whatIf = [] ∧ s.ubs[j]? = some none ∧
       (∀ k ∈ s.cert.ubPins s.splits j, k ∈ pins) ∧ mask.getD op false = true := by
   unfold Solved.liftMask at h
-  cases hr : s.lift.route with
-  | none => simp [hr] at h
-  | some route =>
+  cases hr : s.route with
+  | error e => simp [hr] at h
+  | ok route =>
     obtain ⟨j, mask⟩ := route
+    obtain ⟨hl, hw, hu⟩ := Solved.route_ok hr
     simp only [hr] at h
-    by_cases hc : (s.cert.whatIf.isEmpty && (s.ubs[j]?).any (·.isNone) &&
-        (s.cert.ubPins s.splits j).all pins.contains) = true
+    by_cases hc : (s.cert.ubPins s.splits j).all pins.contains = true
     · simp only [hc, ↓reduceIte] at h
-      simp only [Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true, List.contains_iff_mem] at hc
-      obtain ⟨⟨hw, hu⟩, hp⟩ := hc
-      refine ⟨j, mask, rfl, hw, ?_, hp, h⟩
-      cases hj : s.ubs[j]? with
-      | none => simp [hj] at hu
-      | some v => cases v <;> simp_all
+      simp only [List.all_eq_true, List.contains_iff_mem] at hc
+      exact ⟨j, mask, hl, hw, hu, hc, h⟩
     · simp [hc] at h
 
 /-- A bound `settle` reports certified has the verdict `ub_lift` reads. -/
@@ -225,7 +242,8 @@ theorem settle_ub {prior : List Solved} {c : Cert} {l : Lift} {j : ℕ} (h : (se
     `prepare_sound`) `lifts` at the mask `Solved.liftMask` gives it (so `relabel` drops `bwdPremise`), then every source
     of `bwdPremise` is a claim's reading at the backward edge of an op whose lift (`BwdLift`) holds at every point of the
     LP's feasible set agreeing with the read's pins (`ub_lift`: the route's bound is certified in the strict solve, its
-    pins among the read's). -/
+    pins among the read's). The lift holds only at points where the masked rows hold, the marked backward rows
+    included: it does not show they hold (`end_to_end`'s open bridge). -/
 theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l.Sound c)
     {pins : List ℕ} {ps : List Source} (h : Source.lifts ((settle prior c l).liftMask pins) ps = true) :
     ∃ p, compile c = .ok p ∧ ∀ src ∈ ps, src.premise = bwdPremise → src.claim.isSome ∧
@@ -281,6 +299,11 @@ theorem named_relabelled {prior : List Solved} {c : Cert} {l : Lift} {name : Str
     `Generated/Rests.lean`). -/
 theorem credit_bwdPremise : ∀ cr ∈ Generated.credits, bwdPremise ∈ cr.conditions →
     (cr.claim, bwdPremise) ∈ Generated.rests := by
+  decide +kernel
+
+/-- The one claim the table rests on `bwdPremise`: `Source.lifted` accepts only its readings, so the row tie is owed for
+    it alone (a new pairing fails this build until its tie is proved). -/
+theorem rests_bwdPremise : ∀ e ∈ Generated.rests, e.2 = bwdPremise → e.1 = "linear_backward_random" := by
   decide +kernel
 
 /-- **Credit conditions survive the relabelling (gate c).** Each condition of a credit row that a read rests on is
