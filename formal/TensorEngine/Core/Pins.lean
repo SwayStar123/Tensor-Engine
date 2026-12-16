@@ -57,10 +57,18 @@ def part (prior : List Solved) (c : Cert) (i : Nat) (aw : String × Rat) : Check
     else .ok (aw.2 * s.cert.lp.at i)
   | _ => .error ⟨"pinned", s!"pinned: expected exactly one earlier solve on {aw.1}"⟩
 
-/-- An input exponent, or the weighted sum of settled single-axis exponents. -/
+/-- A pin the core refuses whatever its justification: listed twice, or also a step's target, whose value a dual then
+bounds instead of the pin fixing it. -/
+def pinFault (c : Cert) (i : Nat) : Option Rejection :=
+  if 1 < c.lp.pins.count i then some ⟨"pinned", s!"pinned: {i} is pinned more than once"⟩
+  else if c.lp.steps.any (·.target == i) then some ⟨"pinned", s!"pinned: {i} is also a step's target"⟩
+  else Option.none
+
+/-- An input exponent whose point meets every row, or the weighted sum of settled single-axis exponents. -/
 def justify (prior : List Solved) (c : Cert) (i : Nat) : Checked String :=
-  if (c.vars[i]?).any (fun v => v.1 == "sigma" || v.1 == "alpha") && c.given.contains (i, c.lp.at i) then
-    .ok "given"
+  if let some why := pinFault c i then .error why
+  else if (c.vars[i]?).any (fun v => v.1 == "sigma" || v.1 == "alpha") && c.given.contains (i, c.lp.at i) then
+    if (violated c.lp).isNone then .ok "given" else .error ⟨"pinned", "pinned: the given point violates a row"⟩
   else if singleAxis c.weights || c.weights.isEmpty || c.vars[i]?.isNone then
     .error ⟨"pinned", "pinned: not given and not a joint ray"⟩
   else match c.weights.mapM (part prior c i) with

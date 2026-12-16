@@ -104,15 +104,19 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-@needs_core
-def test_ray_step_holds_the_product_of_given_inits():
+def _given_inits():
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
     initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM, init=initial))
+    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+
+
+@needs_core
+def test_ray_step_holds_the_product_of_given_inits():
+    initial, emitted = _given_inits()
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
@@ -121,6 +125,38 @@ def test_ray_step_holds_the_product_of_given_inits():
     assert held and set(held) <= ray.justified.keys()
 
 
+def _edited(emitted, edit) -> certificate.Emitted:
+    lines = edit(emitted.text.split("\n"))
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)
+
+
+def _given_at(value: int):
+    """The `given` pin of variable 13 and the point's entry there set to ``value`` (a hole in a row, off zero)."""
+    def edit(lines):
+        point = lambda line: "point " + " ".join(str(value) if i == 13 else q for i, q in enumerate(line.split()[1:]))
+        return [f"given 13 {value}" if line == "given 13 0" else point(line) if line.startswith("point ") else line
+                for line in lines]
+    return edit
+
+
+@needs_core
+@pytest.mark.parametrize("value, justified", [(0, True), (5, False)])
+def test_a_given_pin_is_justified_only_at_a_point_meeting_the_rows(value, justified):
+    """`Cert.justify`: the given point must be feasible; moved off its rows, the pin and everything resting on it is refused."""
+    _, (_, width, _) = _given_inits()
+    report, = certificate.check([_edited(width, _given_at(value))], certificate.DECIDED)
+    assert (Var("sigma", "embed") in report.justified) == justified, report.verdicts
+    assert (all(v == "certified" for v in report.verdicts.values())) == justified, report.verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("extra, why", [("pin 13", "13 is pinned more than once"), ("pin 10", "10 is also a step's target")])
+def test_a_pin_listed_twice_or_also_a_step_target_is_refused(extra, why):
+    """`Cert.pinFault`, read from the core's own report (the report parser rejects a doubled verdict)."""
+    _, (_, width, _) = _given_inits()
+    reply = core.ask("cert\n" + _edited(width, lambda lines: lines + [extra]).text)
+    assert f"pin {why.split()[0]} uncertified: {quote('pinned: ' + why, safe='')}" in reply.split("\n"), reply
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
