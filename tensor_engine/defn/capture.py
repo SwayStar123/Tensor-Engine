@@ -72,11 +72,7 @@ class _Walk:
                 params = getattr(self.scales, "params", None) or {}
                 return Value(Law.FRAME, scale=params.get(self.op.param.name), source=FIXED)
             case term.Fac():
-                try:
-                    scale = factor_scale(self.scales, self.op)
-                except ValueError:
-                    scale = None
-                return Value(Law.FRAME, scale=scale, source=FIXED)
+                return Value(Law.FRAME, scale=factor_scale(self.scales, self.op), source=FIXED)
             case term.Const(value=c):
                 if isinstance(c, (int, float)) and c == 0:
                     return Value(Law.FRAME, source=ZERO)
@@ -289,15 +285,8 @@ class _Walk:
     def _flips(self, values, weights) -> bool:
         """Whether negating every graph input negates the values and keeps the weights (`provenance.data_parity`), so
         the weighted sum of a jointly symmetric diffuse law stays symmetric."""
-        from ..errors import DerivationError
         from ..provenance import init_provenance
-        graph = getattr(self.scales, "graph", None)
-        if graph is None:
-            return False
-        try:
-            p = init_provenance(graph)
-        except (DerivationError, NotImplementedError):     # no parity: the joint premise decides
-            return False
+        p = init_provenance(self.scales.graph)
 
         def parity(i):
             return [v for s, v in p.data_parity.get(self.op.inputs[i].name, {}).items() if s in p.inputs]

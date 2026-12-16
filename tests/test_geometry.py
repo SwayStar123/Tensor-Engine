@@ -2,7 +2,8 @@
 import pytest
 import torch
 
-from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine import Assumptions, Mono, derive_for, parameterize
+from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, NORMALISATION_FLOOR, Law
 from tensor_engine.geometry import PRESETS
@@ -58,8 +59,11 @@ def test_ngpt_scaling_vectors_against_the_paper():
 
 def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():
     graph = deep_transformer(stream=PRESETS["ngpt"].stream)
-    d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), init_independent_of=("depth",))
+    # attention averages its values' mean only under the joint premise (its logits read those values)
+    d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), Assumptions(capture_joint_law="independent"),
+                   init_independent_of=("depth",))
     assert d.capture["W_o"].law is Law.MEAN
+    assert d.capture["W_o"].law_stated == (JOINT_CAPTURE_INDEPENDENCE,)
     assert d.capture["W_o"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
     for name in ("step_attn", "step_mlp"):
         assert d.params[name].sigma == d.scales[name].grown == Mono.of(depth=-1)
