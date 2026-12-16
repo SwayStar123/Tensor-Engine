@@ -17,6 +17,8 @@ from torch import nn
 from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
 from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
+from tensor_engine.defn import program, term
+from tensor_engine.defn.rules import _activation_stated
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
@@ -31,7 +33,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine import gram_softmax as gram_softmax_module
 from tensor_engine.gram_softmax import moment, scope_failure
-from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
+from tensor_engine.model_zoo.models import gated_residual, mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, parameterize
@@ -116,6 +118,14 @@ def _normed() -> Graph:
     return g
 
 
+def _biased() -> Graph:
+    """A bias, the only parameter its op is not linear in, between W_1's input and W_2."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.bias(g.linear(g.input("x", d_in), n, "W_1"), "b"), d_out, "W_2"))
+    return g
+
+
 @functools.cache
 def _chain_derived(optimizer=SGD, frozen: bool = False):
     return derive_for(_chain(frozen), optimizer)
@@ -173,8 +183,8 @@ SEEDED = {
                                           (lambda: seeded._use(_linear_chain(), "W_9"), ValueError),
                                         (lambda: seeded._use(_twice_used_pair(), "W_1"), DerivationError)),
     "tensor_engine.seeded:pair_path": guards(seeded.pair_path, (_linear_chain(), "W_1", "W_2"), [
-        (_normed(), "W_1", "ln"), (_linear_chain(), "W_3", "W_1"), (_chain(embedding={}), "W_1", "W_2"),
-        (_linear_chain(), "W_1", "W_3"), (_dead_end(), "W_1", "W_2")]),
+        (_normed(), "W_1", "ln"), (_biased(), "b", "W_2"), (_linear_chain(), "W_3", "W_1"),
+        (_chain(embedding={}), "W_1", "W_2"), (_linear_chain(), "W_1", "W_3"), (_dead_end(), "W_1", "W_2")]),
     "tensor_engine.seeded:_mono": guards(seeded._mono, (Mono(), "x"), [(WIDE.max(Mono.of(batch=1)), "x")],
                                          raises=DerivationError),
     "tensor_engine.seeded:blocks": _against(
@@ -870,9 +880,9 @@ RESCALING = {
 
 
 # ---- activations and small guards -------------------------------------------------------------------------------
-def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False):
-    """``fn`` of tanh(W x) (of W2 W1 x, unbounded, if ``stacked``); ``rewired``: the premises its op states once
-    rewired onto W2 W1 x after the build."""
+def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False, stated=lambda op: Act().own_stated(op)):
+    """``fn`` of tanh(W x) (of W2 W1 x, unbounded, if ``stacked``); ``rewired``: the premises ``stated`` gives its op
+    once rewired onto W2 W1 x after the build."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
@@ -880,18 +890,20 @@ def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False):
     out = g.act(unbounded if stacked else g.act(g.linear(x, d, "W"), "tanh", "t"), fn, "e")
     if not rewired:
         return out
-    return Act().own_stated(dataclasses.replace(out.producer, inputs=(unbounded,)))
+    return stated(dataclasses.replace(out.producer, inputs=(unbounded,)))
 
 
 SMALL = {
+    "tensor_engine.defn.program:require": guards(
+        lambda ok: program.require(ok, term.Input((term.B,), 0), "a claim"), (True,), [(False,)], DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
     "tensor_engine.primitives.act:input_regime": Plant(
         lambda: input_regime("tanh", _exp("tanh").producer.inputs[0]),
         lambda: input_regime("tanh", _exp("tanh", stacked=True).producer.inputs[0])),
-    "tensor_engine.primitives.act:Act.own_stated": Plant(lambda: _exp(rewired=True),
-                                                         lambda: Act().own_stated(_exp().producer),
-                                                         raises=DerivationError),
+    "tensor_engine.defn.rules:_activation_stated": Plant(
+        lambda: _exp(rewired=True, stated=lambda op: _activation_stated(Act(), op)),
+        lambda: _activation_stated(Act(), _exp().producer), raises=DerivationError),
     "tensor_engine.claims.lipschitz:_growth": guards(_growth, ("exp", (-1,)), [("exp", (0,))]),
     "tensor_engine.tp.nulltest:particle_t": guards(particle_t, ([1.0, 2.0], [1.0, 2.0], 2.0), [([1.0], [1.0, 2.0],
                                                                                                2.0)]),
@@ -931,8 +943,9 @@ def _conditioned_norms() -> Graph:
 
 
 # No certified derivation prunes an alternative or a desideratum. Each graph is a small one reaching its step kind at
-# the solver's pruning site: a routed block's duplicated router alternatives; norms conditioned like HDiT's.
-PRUNING_GRAPHS = {"routed": lambda: moe_block(shared_act=None, normalize=False), "conditioned": _conditioned_norms}
+# the solver's pruning site: a gated residual's product alternatives, one implied by its factors'; norms conditioned
+# like HDiT's.
+PRUNING_GRAPHS = {"gated": gated_residual, "conditioned": _conditioned_norms}
 
 
 @functools.cache
@@ -966,7 +979,7 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("routed", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
+    (("gated", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
     (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
@@ -1030,9 +1043,9 @@ SOLVER_CERTIFICATES = {
         *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
           for fault, raises in PRUNING_FAULTS)),
     "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
-        lambda: _pruning_lines("routed", "alternative",
+        lambda: _pruning_lines("gated", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _pruning_lines("routed", "alternative"), raises=ValueError),
+        lambda: _pruning_lines("gated", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [

@@ -55,8 +55,9 @@ from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import (FINITE_PRODUCT_MOMENTS, NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation,
-                          Stated, Structure, Verdict)
+from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENTS, GRAM_ACROSS_POSITIONS,
+                          GradientScale, NESTED_SHARE, Propagation, Stated, Structure,
+                          Verdict)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -455,6 +456,17 @@ _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
 def zero_at_init(p: Param) -> bool:
     """Whether ``p`` is exactly zero at init (`zero_params`, with the enclosing `memoized`'s ``init``)."""
     return _zero(p, (_memo.get() or {}).get("init", {}))
+
+
+def drawn(p: Param) -> bool:
+    """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
+    return p.init_law in (None, "normal")
+
+
+def limit_square(p: Param) -> bool:
+    """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
+    matrix (its fan-in and fan-out one and the same dim)."""
+    return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
 def memoized_state() -> dict | None:
@@ -869,25 +881,6 @@ NONCANCELLING = Stated(
 
 AVERAGED_READING = f"init_coherent={AVERAGED}"   # an averaged count read coherent, as the core keys its premise
 
-COHERENT_AVERAGE = Stated(
-    "coherent averages",
-    "averages over a growing count whose operands meet at init (`Assumptions.init_coherent`: their averaged count): "
-    "their cross moment "
-    "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]; across positions for `Dependence.across` pairs) "
-    "does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
-    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)): a "
-    "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
-    "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
-    "draw, so the weights O(1/T) (attention, pool, route; a causal row "
-    "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
-    "and for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2]; so "
-    "the derived multipliers and lrs are on the stable side."
-    " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
-    " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
-    " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
-    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned",
-    consequence=("weighted_sum_coherent",))
-
 
 DILUTED_READS = Stated(
     "diluted reads do not saturate",
@@ -903,30 +896,6 @@ GIVEN_INPUT = Stated(
     "derived (a self-score's E|x|^4 / E[|x|^2]^2, 1 + 2/k for Gaussian x of k features; an attention's covariance of "
     "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
     "through x_s . x_s', an O(1) constant that depends on the count")
-
-GRAM_ACROSS_POSITIONS = Stated(
-    "a shared input's Gram across positions",
-    "Averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
-    "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
-    "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant; the delta "
-    "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and the "
-    "kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance read "
-    "(`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one normed input of fresh i.i.d. "
-    "Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
-    "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at a "
-    "fixed vocab), score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
-    "and a stated value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no "
-    "unit-scaling constant comes from m + lambda P: it needs a further integral), the crossover (the values' common "
-    "part against var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries "
-    "the meeting or its terms' shared position mean (`Dependence.across_moment`: attend, pool; a mean only from inputs "
-    "whose law gives rho, ids and position indices) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho "
-    "the values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
-    "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
-    "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
-    "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) for "
-    "ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
-    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table).",
-    consequence=("keymask_hidden_diagonal",))
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -1145,7 +1114,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
-    from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
+    from .own_rows import own_rows                         # cycle: own_rows reads provenance
     stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
     stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
                                                        (GRAM_ACROSS_POSITIONS, gram)) if labels]

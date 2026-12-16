@@ -1,28 +1,28 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
-import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
+import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
-import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorSound
-import TensorEngine.Proofs.Core.NetsorLimit
-import TensorEngine.Proofs.Core.NetsorTrain
-import TensorEngine.Proofs.Core.NetsorTrainGauge
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarReply
+import TensorEngine.Proofs.Core.ScalarSweep
+import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.Solver
+import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -31,11 +31,35 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
-import TensorEngine.Proofs.Core.Verdict
+import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
 #print axioms signLog_sound
+#print axioms Scalar.denominator_sound
+#print axioms Scalar.statistic_sound
+#print axioms Scalar.Sound.bilinear
+#print axioms Scalar.Sound.join
+#print axioms Scalar.Sound.map
+#print axioms Scalar.affine_sound
+#print axioms Scalar.feedback_sound
+#print axioms Scalar.rowSign_sound
+#print axioms Scalar.divide_sound
+#print axioms Scalar.rsqrt_sound
+#print axioms Scalar.difference_sound
+#print axioms Scalar.row_witness
+#print axioms Scalar.window_cap
+#print axioms Scalar.released_sound
+#print axioms Scalar.softmax_safe
+#print axioms Scalar.facts_sound
+#print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.multiplicities_sound
+#print axioms Scalar.uniform_sound
+#print axioms Scalar.resolve_sound
+#print axioms Scalar.keyReply_sound
+#print axioms Scalar.signals_sound
+#print axioms Scalar.analyze_sound
+#print axioms Scalar.keeps_sound
 
 end TensorEngine.Core
 
@@ -46,6 +70,7 @@ namespace TensorEngine.Orthogonal
 #print axioms blocks_orthogonal
 #print axioms block_second_moment
 #print axioms convex_gram_lower
+#print axioms led_gram_lower
 
 end TensorEngine.Orthogonal
 namespace TensorEngine.Core.Box
@@ -108,6 +133,7 @@ namespace TensorEngine.Core.Time
 #print axioms Program.prepare_spec
 #print axioms Program.schedule_trace
 #print axioms Program.clock_bound_spec
+#print axioms Program.certified_clock_bound
 #print axioms Program.law_of_gaussian
 #print axioms Program.varies_depends
 #print axioms Program.follows_live
@@ -167,6 +193,12 @@ namespace TensorEngine.Core.Time
 #print axioms Filter.report_moves
 #print axioms Filter.report_carried
 #print axioms Filter.ema_ratio
+#print axioms stepBound_bounded
+#print axioms stepBound_unsupported
+#print axioms stepBound_growing
+#print axioms stepBound_growing_unbounded
+#print axioms stepBound_unsupported_unbounded
+#print axioms stepBound_adam_unbounded
 
 end TensorEngine.Core.Time
 
@@ -174,10 +206,28 @@ namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
 #print axioms discharged_iff
-#print axioms restsOn_limit
+#print axioms withLimit_limit
+#print axioms restsOn_route
+#print axioms relabel_iff
+#print axioms lifts_iff
+#print axioms lifts_nil
+#print axioms relabel_empty
+#print axioms bwdLift_mask_nil
+#print axioms lifted_site
+#print axioms Solved.route_ok
+#print axioms liftMask_spec
+#print axioms settle_ub
+#print axioms report_relabel_sound
+#print axioms relabelled_spec
+#print axioms named_relabelled
+#print axioms credit_bwdPremise
+#print axioms relabel_credit
 #print axioms verdict_none_lexMax
+#print axioms ubVerdict_none_bound
+#print axioms reach_isSome
 #print axioms masked_row
 #print axioms feasible_masked
+#print axioms masked_holds
 #print axioms violated_none
 #print axioms callFields_selects
 #print axioms fieldsOf_selects
@@ -194,6 +244,7 @@ namespace TensorEngine.Core.Cert
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
 #print axioms floorPremised_stated
+#print axioms coreAverage_true
 
 end TensorEngine.Core.Cert
 
@@ -226,6 +277,49 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.ev_gain
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
+#print axioms Prog.bwd_pivot
+#print axioms bwdLimitOps_cv
+#print axioms bwdLimitOps_sound
+#print axioms Prog.bwd_linear
+#print axioms Prog.val_seed_linear
+#print axioms bwdLimitOps_gram
+#print axioms Prog.ev_gainK
+#print axioms Prog.bwd_gainK
+#print axioms Prog.val_gainK
+#print axioms bwdLimitOps_lift
+#print axioms bwdLimitOps_lift_logits
+#print axioms bwdLimitOps_lift_value
+#print axioms Prog.out_cv
+#print axioms Prog.out_gainK
+#print axioms bwdLimitOps_lift_bounded
+#print axioms Expr.facK_atoms
+#print axioms Prog.gainK_atoms
+#print axioms Prog.logit_atoms
+#print axioms gainForm_eval
+#print axioms prepare_sound
+#print axioms sameForm_eval
+#print axioms ub_lift
+#print axioms gaugeForm_gauge
+#print axioms Prog.weight_gaugeGain
+#print axioms gaugeGain_bwdClass
+#print axioms network_at
+#print axioms ruleGrad_linear
+#print axioms bwdOk_chain
+#print axioms Compiled.live
+#print axioms bwdForm_eval
+#print axioms row_tie
+#print axioms row_tie_gain
+#print axioms row_tie_marked
+#print axioms bwdRoute_spec
+#print axioms bwdRoute_sound
+#print axioms bwdLift_sound
+#print axioms lossLaw_proved
+#print axioms compile_lossLaw
+#print axioms Model.Proved.loss
+#print axioms Model.CrossEntropy.continuous
+#print axioms Model.CrossEntropy.ne_zero
+#print axioms Model.TracedValue.continuous
+#print axioms Model.TracedValue.ne_zero
 #print axioms compile_shaped
 #print axioms compile_gauge
 #print axioms Prog.delta_gauge
@@ -261,6 +355,9 @@ namespace TensorEngine.Core.Overlap
 #print axioms grams_sound
 #print axioms lookupBuilt_sound
 #print axioms averageAt_sound
+#print axioms summands_spec
+#print axioms ledBy_sound
+#print axioms leads_sound
 #print axioms averages_sound
 
 end TensorEngine.Core.Overlap
@@ -279,8 +376,15 @@ namespace TensorEngine.Rules
 
 end TensorEngine.Rules
 
+namespace TensorEngine.Core.Selection
+
+#print axioms once_injective
+
+end TensorEngine.Core.Selection
+
 namespace TensorEngine.Core.Gradient
 
+#print axioms grows_iff
 #print axioms attained_sound
 #print axioms updateAttained_sound
 
@@ -396,6 +500,7 @@ end TensorEngine.Core.Separable
 
 namespace TensorEngine.Core.Interval
 
+#print axioms cellsInt_mem
 #print axioms expectMany_sound
 #print axioms expectRat_sound
 #print axioms Nest.integrate_sound
@@ -421,12 +526,31 @@ namespace TensorEngine.Core.Term
 #print axioms settle_sound
 #print axioms passes_shared
 #print axioms localAlong_true
+#print axioms TensorEngine.Core.Term.Member.covers_all
+#print axioms Test.coversPair_sound
+#print axioms analyse_upper
+#print axioms readings_sound
+#print axioms tiled_sound
+#print axioms wholeCut_sound
+#print axioms aligned_sound
+#print axioms analyse_certain
+#print axioms analyse_position
+#print axioms certain_projection
+#print axioms time_upper
+#print axioms time_certain
+#print axioms normalizer_spec
+#print axioms selection_whole
+#print axioms rows_unknown
+#print axioms kept_key
+#print axioms covered_interval
+#print axioms stride_not_covered
+#print axioms other_position
 
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler
 
-#print axioms sound
+#print axioms TensorEngine.Core.Mehler.sound
 
 end TensorEngine.Core.Mehler
 
@@ -473,3 +597,17 @@ namespace TensorEngine.Core.SolverData
 #print axioms answer_sound
 
 end TensorEngine.Core.SolverData
+
+namespace TensorEngine.Core.Witness
+
+#print axioms accepted_sound
+#print axioms ray_sound
+#print axioms depth_sound
+#print axioms given_sound
+#print axioms targets_sound
+#print axioms live_sound
+#print axioms plain_sound
+#print axioms compiles_sound
+#print axioms all_sound
+
+end TensorEngine.Core.Witness

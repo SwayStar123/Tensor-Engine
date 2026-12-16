@@ -199,16 +199,16 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
   rfl
 
 /-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward G-var of a homogeneous chain. -/
-theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true) :
+theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr = .g j ∧ j < p.forward ∧
       p.homog j = true := by
-  have hrow : (limitOps c)[i]? = some true := hi
-  simp only [limitOps, limitStatus, hc] at hrow
+  have hrow : (limitOps c .forward)[i]? = some true := hi
+  simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
   · simp only [Bool.and_eq_true] at hup
     refine ⟨hup.1, hup.2, ?_⟩
-    simp only [Except.toOption, Option.getD_some, List.getElem?_map, Option.map_eq_some_iff] at hrow
+    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
     obtain ⟨g, hg, hf⟩ := hrow
     rcases hfind : p.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r
     · simp [hfind] at hf
@@ -217,17 +217,104 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
       cases ex <;> simp at hf
       rename_i j
       exact ⟨g, ⟨tn, bw, .g j⟩, j, hg, hfind, rfl, hf.1, hf.2⟩
-  · simp [Except.toOption, List.getElem?_replicate] at hrow
+  · simp [List.getElem?_replicate] at hrow
+
+/-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
+def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
+  ∀ q r, μ.loss q r = Real.exp (q r) / ∑ s, Real.exp (q s) - if r = y then 1 else 0
+
+/-- A traced value: the loss gradient is one at every entry. -/
+def Model.TracedValue (μ : Model) : Prop := ∀ q r, μ.loss q r = 1
+
+theorem Model.CrossEntropy.continuous {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) :
+    Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
+  have : (fun q : Fin μ.dOut → ℝ => μ.loss q) =
+      fun q r => Real.exp (q r) / ∑ s, Real.exp (q s) - if r = y then 1 else 0 := by
+    funext q r
+    exact h q r
+  rw [this]
+  refine continuous_pi fun r => Continuous.sub (Continuous.div ?_ ?_ fun q => ?_) continuous_const
+  · exact Real.continuous_exp.comp (continuous_apply r)
+  · exact continuous_finsetSum _ fun s _ => Real.continuous_exp.comp (continuous_apply s)
+  · exact (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩).ne'
+
+/-- Over at least two classes the cross-entropy gradient is nowhere zero: `softmax - e_y` is positive at any class other
+    than the target. -/
+theorem Model.CrossEntropy.ne_zero {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) (hC : 2 ≤ μ.dOut)
+    (v : Fin μ.dOut → ℝ) : ∃ r, μ.loss v r ≠ 0 := by
+  obtain ⟨r, hr⟩ : ∃ r : Fin μ.dOut, r ≠ y := by
+    by_contra hne
+    push Not at hne
+    have : Fintype.card (Fin μ.dOut) ≤ 1 := Fintype.card_le_one_iff.2 fun a b => (hne a).trans (hne b).symm
+    simp at this
+    omega
+  refine ⟨r, ?_⟩
+  rw [h, if_neg hr, sub_zero]
+  exact (div_pos (Real.exp_pos _) (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩)).ne'
+
+theorem Model.TracedValue.continuous {μ : Model} (h : μ.TracedValue) :
+    Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
+  have : (fun q : Fin μ.dOut → ℝ => μ.loss q) = fun _ _ => 1 := by
+    funext q r
+    exact h q r
+  rw [this]
+  exact continuous_const
+
+/-- A traced value's gradient is nowhere zero. -/
+theorem Model.TracedValue.ne_zero {μ : Model} (h : μ.TracedValue) (hd : 0 < μ.dOut) (v : Fin μ.dOut → ℝ) :
+    ∃ r, μ.loss v r ≠ 0 :=
+  ⟨⟨0, hd⟩, by rw [h]; exact one_ne_zero⟩
+
+/-- The compiled program's loss law is proved: continuous, with a nonzero gradient at every readout. -/
+theorem lossLaw_proved {c : Cert} {x : String × Nat} (h : lossLaw c = .ok x) : provedLoss x.1 x.2 = true := by
+  unfold lossLaw at h
+  split at h
+  · dsimp only at h
+    split at h
+    · rename_i hp
+      simp only [Except.ok.injEq] at h
+      subst h
+      exact hp
+    · simp at h
+  · simp at h
+  · simp at h
+
+/-- A program `compile` accepts has a proved loss law. -/
+theorem compile_lossLaw {c : Cert} {p : Prog} (hc : compile c = .ok p) : ∃ x, lossLaw c = .ok x := by
+  cases h : lossLaw c with
+  | error e =>
+    unfold compile at hc
+    split_ifs at hc <;> simp_all [bind, Except.bind, pure, throw, throwThe, MonadExceptOf.throw]
+  | ok x => exact ⟨x, rfl⟩
+
+/-- The model's loss is the certificate's declared law: its width, and a target class (cross-entropy) or all-one
+    gradients (a traced value). The only link between the compiled law and the model, trusted as `lossLaw`'s fields. -/
+def Model.Proved (μ : Model) (c : Cert) : Prop :=
+  ∀ law d, lossLaw c = .ok (law, d) → μ.dOut = d ∧
+    ((law = "cross_entropy" ∧ ∃ y, μ.CrossEntropy y) ∨ (law = "value" ∧ μ.TracedValue))
+
+/-- The model of a compiled program has the loss the theorems assume: continuous, with a nonzero gradient at every
+    readout. -/
+theorem Model.Proved.loss {c : Cert} {p : Prog} (hc : compile c = .ok p) {μ : Model} (hμ : μ.Proved c) :
+    Continuous (fun q : Fin μ.dOut → ℝ => μ.loss q) ∧ ∀ v, ∃ r, μ.loss v r ≠ 0 := by
+  obtain ⟨⟨law, d⟩, hl⟩ := compile_lossLaw hc
+  have hp := lossLaw_proved hl
+  obtain ⟨hd, hlaw⟩ := hμ law d hl
+  simp only [provedLoss] at hp
+  rcases hlaw with ⟨rfl, y, hy⟩ | ⟨rfl, hv⟩
+  · exact ⟨hy.continuous, hy.ne_zero (by simpa [hd] using hp)⟩
+  · exact ⟨hv.continuous, hv.ne_zero (by simpa [hd] using hp)⟩
 
 /-- **A forward row at a limit op**: if `limitOps` marks op `i` of a certificate that compiles to `p`, then for nonzero
     base constants and a continuous loss gradient, the compiled value of its output has a mean square converging, at
     any rate ideal, to a positive limit (the master theorem's, `Prog.rows_converge`). -/
-theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
-    (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
+    (μ : Model) (hμ : μ.Proved c) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g, c.ops[i]? = some g ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W g.out false x ^ 2) / n) L := by
   obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, -⟩ := limitOps_row hc hi
+  obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
   have hG : p.gaussFwd = true := by
     simp only [Prog.kinkFree, Bool.and_eq_true] at hK
     exact hK.1.1.1
@@ -257,7 +344,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     factor `t`, the compiled value of a marked op's output is its gain (the product of the factors along its chain:
     `Prog.gain`) times the unscaled one, at every width, draw and coordinate. The chain is one path: `Expr.homog`
     admits no sum, so each G-var reads one earlier G-var or one column. -/
-theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
+theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
     (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
     ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
       p.val μ (scaleDraw t W) g.out false x = p.gain t j * p.val μ W g.out false x := by

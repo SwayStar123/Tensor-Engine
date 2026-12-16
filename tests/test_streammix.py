@@ -1048,7 +1048,7 @@ def _indexer_graph():
     k = g.expand(g.linear(x, (hd,), "W_k"), (heads, hd), "k_shared", new=(0,))
     scores = g.act(g.contract(q, k, hd, "scores"), "relu", name="relu")
     w = g.linear(x, (heads,), "W_w")
-    index = g.mix(w, scores, heads, "index", scale=None, keys=g.seq)
+    index = g.mix(w, scores, heads, "index", scale=None, keys=g.counts.seq)
     o = g.attend(g.softmax(index, "probs"), g.linear(x, (d,), "W_v"), "attn")
     g.loss(g.linear(o, vocab, "head"), CROSS_ENTROPY)
     return g
@@ -1064,7 +1064,7 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
     assert attainment.attains_table()[SCORE_GRADIENT][0] == "conditional"
-    assert positivity.READINGS[SCORE_GRADIENT] in d.stated
+    assert set(positivity.READINGS[SCORE_GRADIENT]) <= set(d.stated)
     read = next(read for read in d.reads if read.op == "probs")
     assert (read.forward is not None, read.change is not None) == (True, True) and d.regimes()[read] is None
     assert d.unmet() == {}
@@ -1076,6 +1076,6 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     op = next(o for o in g.ops if o.kind == "mix")
     from tensor_engine.primitives.mix import SUMMED
     from tensor_engine.rulelang.semantics import quantity
-    assert quantity(SUMMED, op) == g.seq
+    assert quantity(SUMMED, op) == g.counts.seq
     # the head sum keeps the pair values' key axis, the attention consumes it (`key_axis`)
     assert key_axis(g.tensors["index"]) is True and key_axis(g.tensors["attn"]) is False

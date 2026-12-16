@@ -1,14 +1,20 @@
-"""Base betas above a transform's slow-moment floors (`Transform.beta_domain`), for executing it in tests."""
+"""Base betas inside a transform's beta domain and step bound (`calculus.check_betas`), for executing it in tests."""
 from __future__ import annotations
 
-from tensor_engine.claims.core import BetaSlowStep
+from tensor_engine.calculus import check_betas, with_settings
 from tensor_engine.torch_optim import DEFAULT_BETAS
 
 
 def domain_betas(transform) -> tuple[float, float]:
-    """`DEFAULT_BETAS`, with b2 raised to the midpoint of (beta3^2, 1) where a slow-moment hypothesis needs b2 > beta3^2;
-    other hypotheses are left to `check_betas`, which refuses betas outside them."""
+    """`DEFAULT_BETAS`, with 1 - b2 divided by 10 until `check_betas` accepts them (a slow numerator moment, AdEMAMix's,
+    needs b2 above its beta squared), read at full rank (an unresolved "auto" rank sets no beta); a transform refused at
+    every such b2 raises."""
     b1, b2 = DEFAULT_BETAS
-    floors = [h.at(owner).slow(b1) ** 2 for claim, owner in transform.owned_reads() for h in claim.betas
-              if isinstance(h, BetaSlowStep)]
-    return b1, max([b2, *((1 + floor) / 2 for floor in floors)])
+    transform = with_settings(transform, rank="full")
+    for _ in range(8):
+        try:
+            check_betas(transform, (b1, b2), "W")
+            return b1, b2
+        except ValueError as refusal:
+            last, b2 = refusal, 1 - (1 - b2) / 10
+    raise ValueError(f"no b2 in [{DEFAULT_BETAS[1]}, 1) at b1 = {b1} passes check_betas for {transform}") from last

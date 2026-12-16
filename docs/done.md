@@ -1,4 +1,8 @@
 # Done
+- **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
+  with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
+  out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
+  rule moves.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
@@ -2468,6 +2472,32 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **O6 batch 1 ported (#262, 2026-12-07).** `rank_one_frobenius`, read at full rank by `calculus._singular`, is
+  `entry_frobenius` at any rank. Credited: `sde_steps` (ceil(D/B) within 2x), `adam_damping`, `orthogonal_damping`,
+  `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
+  `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
+  Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
+- **O6 batch 3 ported (#278, 2026-12-08).** `spectral_entry_scale` and `bounded_decay_forward` exact (Lean pins both
+  sides; the entry scale rests on `FLAT_SPECTRUM`, so conditional), the four rate claims and
+  `sinkhorn_step_derivative` declare `terms_kind="bound"`; the latter is restated for the executed row sum
+  1 - eps/(sum x + eps) <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` stays one-sided (todo O6).
+- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
+  `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
+  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
+  `step_first_order_gain` is exact for G = 0.
+- **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact; its premise `erasure within its contraction`
+  is derived (`Decided`) only for a unit-L2 key and no write strength, else stated; a capped write strength's short
+  memory rests on it. `residual_depth_bound` two-sided;
+  the depth Stateds (`depth-tied blocks` included) link it or `residual_forward`.
+  `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
+  `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
+- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward`, `hyper_depth_sum_coherent` credited as
+  bounds; `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean `Proofs/ActLower/Backward`).
+  The backward rows' premises are stated (`activation gradient independence`, now also `act_exp_nonpositive_backward`'s;
+  `Gaussian activation input`); `positivity.READINGS` holds a tuple of premises per key.
+- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
+  (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
+  `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
@@ -2806,6 +2836,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
@@ -2824,6 +2862,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
   quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
   replies unchanged (stamp only).
+- **Theorem 1' in Lean** (2026-12-14, task 136): `dyck_rate_uniform` / `dyck_rate_subpoly` (P483 Theorem 1', P484 chain
+  lemmas) with constants fixed by program, class and polynomial envelope, not by the observables; Theorem 1 derived from
+  them. Old tracking route deleted; DyckTracking files folded and split by concept.
 - **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
   and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
   on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
@@ -2840,3 +2881,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
   Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
   certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
+- **Rules restrict to their rays** (2026-12-14): `Graph.along` pinned a multiplier free on depth alone on a ray growing
+  depth with another axis, so readout_stack/SGD's merged derivation solved another problem; it now varies along a ray
+  one of its free axes grows on. `tests/ray_restriction_audit.py` derives per axis and on each diagonal: the separate
+  point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
+  which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
+  update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.
+- O36 piece 0 (premise derivation, infrastructure): `Stated.consequence` is `Claim.rests` (`Premise` for one stated where it is used); `rests.DERIVED` (empty) names the premises a read logs in place of a hand site, kept per op in `Derivation.op_stated` / `stated_at`. Rests.lean, Credit.lean and every derivation golden unchanged; Generated/Decay.lean moved one "Mentioned, not read, by" comment line (`decay_reading.run_record`, `decay_reading.readings`). `Claim.premises` now includes `rests`, so `irreducible` and `discharges` are checked against them.
+- O36 piece 1 (route margin, the first derived family): `route.own_stated` no longer lists `ROUTE_MARGIN`; `rests.DERIVED = {route margin}`, so a route op states it where its rows' reads of the `route_flips` claims logged it (`Derivation.op_stated`). `tests/premise_audit.py` (premise lint, `tests/test_premise_lint.py`): built by one `Stated(`, no hand site (module names, attributes and local imports), none stated that no row logged. Derivation goldens and `_premise_lines` / `stated` / `param_stated` unchanged over the moe grid cases and the nine release replicas.
+- **Softmax rows over score classes (O35, 2026-12-15).** nest-shift's inner kernels carry a rational translation
+  ratio (`Nest.translated_sound`, standard axioms; r = 1 replies byte-identical), so a row's keys may sit at several
+  score scales (keys independent) or share a Gaussian part against a zero key (equicorrelated keys): softmax's
+  unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
+  refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
+  (Fraction of 1E-10^18).
+- **predict from the term for 16 kinds (H3, 2026-12-16).** `laws.evaluate` gains one law for elementwise arithmetic
+  over independent atoms (inputs, parameter entries, draws, constants; broadcast copies read cosine 1), a radial law
+  for a computed source, and reads of folds, stops and position picks; add, attend, bias, dropout, gain, lerp, linear,
+  mul, offset, reshape, residual, scale, stop_gradient, stream, stream_map and zero lose their `predict` (allowlist
+  1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
+  normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).

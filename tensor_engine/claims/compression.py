@@ -26,7 +26,9 @@ functions of their primitive modules), except the hidden diagonal's, which are a
 `Ops.linear`."""
 from __future__ import annotations
 
-from ..assumptions import SPREAD_POOLING_DERIVATIVE
+from ..assumptions import (GRAM_ACROSS_POSITIONS, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
+                          SPREAD_MEMBERS_DERIVATIVE, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE, TYPICAL_MASK_COUNTS,
+                          UNCORRELATED_COPY_GRADIENTS)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 
@@ -62,6 +64,7 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
 ∀ (N t : ℝ), 0 < N →
   (N ^ t)⁻¹ = N ^ ({c0_size} * t)
 """,
+    rests=(SPREAD_POOLING, SPREAD_MEMBERS),
 )
 
 BLOCK_SOFTMAX_DERIVATIVE = Claim(
@@ -100,6 +103,7 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
 ∀ (N γ t : ℝ), 0 < N →
   N ^ γ / N ^ t = N ^ ({c0_v} * γ + {c0_size} * t)
 """,
+    rests=(SPREAD_POOLING_DERIVATIVE, SPREAD_MEMBERS_DERIVATIVE),
 )
 
 CONVEX_MEAN_PLUS_NOISE = Claim(
@@ -136,6 +140,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
   (N ^ μ) ^ 2 + (N ^ σ) ^ 2 / N ^ k
     = (N ^ ({c0_mean} * μ)) ^ 2 + (N ^ ({c1_noise} * σ + {c1_size} * k)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS, SPREAD_POOLING),
 )
 
 _S = "(∑ j, Real.exp (s j) + Real.exp b)"
@@ -176,6 +181,7 @@ SINK_SOFTMAX_NORMALISATION = Claim(
 ∀ (N t : ℝ), 0 < N →
   (N ^ t)⁻¹ = N ^ ({c0_keys} * t)
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 # the restricted softmax over a visible set V, and the full softmax with every invisible score set to -L
@@ -264,32 +270,37 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
 ∀ (N ξ o : ℝ), 0 < N →
   N ^ ξ * N ^ o = N ^ ({c0_x} * ξ + {c0_overlap} * o)
 """,
+    rests=(GRAM_ACROSS_POSITIONS,),
 )
 
 KEYMASK_VISIBLE_COUNTS = Claim(
     name="keymask_visible_counts",
-    used_by=("the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend "
-             "rules read (block causality: T / r, i.e. seq - ratio in exponents)"),
+    bounds=Bounds.EXACT,
+    used_by=("the keymask primitive's builder: the keys a query sees (block causality: seq - ratio), read at a typical "
+             "query (`typical masked counts`)"),
     statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
                "1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / "
                "r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: "
-               "between 0 and T / r, about T / (2 r) for a typical query. Exponent reading with T = N^seq, r = "
-               "N^ratio: seq - ratio (the window's count is its own size)."),
+               "at most floor(T / r), and at least (floor(T / r) - 1) / 2 for a query in the later half (T <= 2 t). "
+               "Exponent reading (T = N^seq, r = N^ratio): seq - ratio; a window's count is its own size."),
     terms=((("seq", F(1)), ("ratio", F(-1))),),
     lean_identity="""
 (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
-  ∀ (T r t : ℕ), 0 < r → t < T → ((Finset.range (T / r)).filter (fun i => i < t / r)).card = t / r
+  ∀ (T r : ℕ) (t : Fin T), ((Finset.range (T / r)).filter (fun i => i < t.val / r)).card = t.val / r ∧
+    t.val / r ≤ T / r ∧ (T ≤ 2 * t.val → T / r ≤ 2 * (t.val / r) + 1)
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 0 < N →
   N ^ a / N ^ b = N ^ ({c0_seq} * a + {c0_ratio} * b)
 """,
+    rests=(TYPICAL_MASK_COUNTS,),
 )
 
 KEYMASK_ATTENDING_COUNTS = Claim(
     name="keymask_attending_counts",
-    used_by=("the keymask primitive's builder: how the queries that see a key grow under a window or block causality, "
-             "which the keys' and values' gradient rules read (contract / attend ``queries``)"),
+    bounds=Bounds.EXACT,
+    used_by=("the keymask primitive's builder: the queries that see a key under a window or block causality "
+             "(contract / attend ``queries``), read at a typical key (`typical masked counts`)"),
     statement=("Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
                "s < T to exactly min(w, T - s) queries: at most min(w, T), and at least half of it for every key "
                "s <= T / 2. Block causality (entry i visible to query t iff floor(t / r) > i) shows entry i to "
@@ -311,6 +322,7 @@ KEYMASK_ATTENDING_COUNTS = Claim(
 ∀ (N a b : ℝ), 1 ≤ N →
   min (N ^ a) (N ^ b) = N ^ (min ({c0_window} * a) ({c1_queries} * b))
 """,
+    rests=(TYPICAL_MASK_COUNTS,),
 )
 
 POOLED_BASE_LOWER = Claim(

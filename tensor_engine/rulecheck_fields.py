@@ -130,6 +130,11 @@ def _str(at: dict, key: str) -> str:
     return "-" if at.get(key) is None else at[key]
 
 
+def group(op) -> str:
+    """The size of the group ``op``'s reduction runs over on every axis (`_`: it has none), the core's `GOp.group`."""
+    return "_" if op.attrs.get("over") is None else mono(total_size(_dims(op.attrs["over"])))
+
+
 def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
@@ -137,6 +142,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f = {"kind": op.kind, "fn": _str(at, "fn"), "pname": token(p.name) if p else "_",
          "pin": mono(p.fan_in, enc) if p else "1", "pout": mono(p.fan_out, enc) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": _str(at, "norm_kind"),
+         "selects_entries": "1" if at.get("slice") else "0",
          "over": mono(total_size(_dims(at["over"])), enc) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)

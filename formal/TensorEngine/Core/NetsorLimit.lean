@@ -1,7 +1,11 @@
-/- Which ops' init forward rows the master theorem reads at a compiled program (`Core/Netsor.lean`): a square layer's
-   pre-activation, a G-var that is a homogeneous relu / linear chain of initial columns, in the program's unshared,
-   kink-free Gaussian class. The checker replaces the forward independence premises there (`restsOn`, forward calls only)
-   by the stated Gaussian init draws. Soundness and the gauge lift: `Proofs/Core/NetsorLimit.lean`. -/
+/- Which ops' init rows the master theorem reads at a compiled program (`Core/Netsor.lean`), per pass, in the program's
+   unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous relu /
+   linear chain of initial columns. Backward: the transposed G-var of a matrix whose backward instruction reads the
+   readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
+   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
+   checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
+   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`). Soundness and
+   the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
 import TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Netsor
@@ -19,26 +23,169 @@ def Expr.homog (b : Nat) : Expr → Bool
 def Prog.homog (p : Prog) (j : Nat) : Bool :=
   (List.range (j + 1)).all fun i => !decide (i < p.forward) || (p.instrs[i]?).all fun ins => ins.input.homog i
 
-/-- Per op, whether a forward row of its output is a homogeneous G-var of an unshared, kink-free program, or why not. -/
-def limitStatus (c : Cert) : Except Refusal (List Bool) :=
+/-- The gradient a backward instruction starts from: the seed or an earlier marked backward G-var. -/
+def Expr.cotBase (np : Nat) (ok : Nat → Bool) : Expr → Bool
+  | .mul (.c q) .seed => decide (q < np)
+  | .g j => ok j
+  | _ => false
+
+/-- A backward instruction's input: its base, or the VJP of its base at a Gaussian pre-activation. -/
+def Expr.cot (np nv fw : Nat) (ok : Nat → Bool) : Expr → Bool
+  | .vjp _ dy x => dy.cotBase np ok && x.gauss np nv fw
+  | e => e.cotBase np ok
+
+/-- Instruction `j` is a backward one whose input's first use of its matrix has a positive pivot. -/
+def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
+  match p.instrs[j]? with
+  | some i =>
+    decide (p.forward ≤ j ∧ i.scale < p.params.length) &&
+      i.input.cot p.params.length p.vecs.length p.forward fun j' => if j' < j then p.bwdOk j' else false
+  | none => false
+termination_by j
+decreasing_by omega
+
+/-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
+def Expr.cotHom (fw : Nat) : Expr → Bool
+  | .vjp .relu _ x => x.homog fw
+  | .vjp .. => false
+  | _ => true
+
+/-- The backward G-vars a backward input reads (through a VJP's gradient) satisfy `ok`. -/
+def Expr.cotDeps (ok : Nat → Bool) : Expr → Bool
+  | .g j => ok j
+  | .vjp _ dy _ => dy.cotDeps ok
+  | _ => true
+
+/-- Instruction `j` is a `bwdOk` one on a positively homogeneous chain: the forward pass is homogeneous (`Prog.homog`)
+    and each VJP on the chain reads one relu atom, so the chain scales exactly with its base constants' factors. -/
+def Prog.bwdHom (p : Prog) (j : Nat) : Bool :=
+  match p.instrs[j]? with
+  | some i =>
+    p.bwdOk j && p.homog p.forward && i.input.cotHom p.forward &&
+      i.input.cotDeps fun j' => if j' < j then p.bwdHom j' else false
+  | none => false
+termination_by j
+decreasing_by omega
+
+/-- The row an op returns to its input in a backward call, when it is the op's own matrix's transposed G-var or the
+    readout's `κ · seed`, on a program whose forward pass and readout are positively homogeneous (its logits scale
+    with the constants). -/
+def Prog.bwdMarked (p : Prog) (g : GOp) : Bool :=
+  p.homog p.forward && p.readout.homog p.forward &&
+  match g.ins, g.param with
+  | [t], some q =>
+    match p.rows.find? fun r => r.tensor == t && r.backward with
+    | some ⟨_, _, .g j⟩ => p.bwdHom j && (p.instrs[j]?.map fun i => p.mats[i.mat]? == some q).getD false
+    | some ⟨_, _, .mul (.c k) .seed⟩ => decide (k < p.params.length) && p.params[k]? == some q
+    | _ => false
+  | _, _ => false
+
+/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a homogeneous G-var below the
+    forward pass's end; backward, `bwdMarked`. -/
+def Prog.marked (p : Prog) : Pass → GOp → Bool
+  | .forward, g =>
+    match p.rows.find? fun r => r.tensor == g.out && !r.backward with
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.homog j
+    | _ => false
+  | .backward, g => p.bwdMarked g
+  | .change, _ => false
+
+/-- Per op, whether pass `pass` reads it through the master theorem; none outside the unshared, kink-free class. -/
+def Prog.limitOps (p : Prog) (c : Cert) (pass : Pass) : List Bool :=
+  if p.unshared && p.kinkFree then c.ops.map (p.marked pass) else List.replicate c.ops.length false
+
+/-- The marks of `Prog.limitOps`; none where `c` does not compile. -/
+def limitOps (c : Cert) (pass : Pass) : List Bool :=
   match compile c with
+  | .ok p => p.limitOps c pass
+  | .error _ => List.replicate c.ops.length false
+
+def outsideClass : String := "outside the unshared kink-free class"
+
+/-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
+def outside : Except Refusal Prog → Option String
+  | .error e => some e
+  | .ok p => if p.unshared && p.kinkFree then none else some outsideClass
+
+/-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
+    core shows its premises) and, when empty, its reason. -/
+def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
+  match r with
+  | .error e => ⟨[], e⟩
   | .ok p =>
     if p.unshared && p.kinkFree then
-      .ok <| c.ops.map fun g =>
-        match p.rows.find? fun r => r.tensor == g.out && !r.backward with
-        | some ⟨_, _, .g j⟩ => decide (j < p.forward) && p.homog j
-        | _ => false
-    else .error "outside the unshared kink-free class"
-  | .error e => .error e
+      let marks := p.limitOps c .forward
+      let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
+      ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
+    else ⟨[], outsideClass⟩
 
-/-- The marks of `limitStatus`; none where the program is outside the class. -/
-def limitOps (c : Cert) : List Bool := (limitStatus c).toOption.getD (List.replicate c.ops.length false)
+/-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
+def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
+  | .g j => tg j
+  | .mul (.c q) (.v _) => [q]
+  | .mul (.c q) .seed => [q]
+  | .act _ x => x.atoms tg
+  | .vjp _ dy _ => dy.atoms tg
+  | _ => []
 
-/-- `c` with its effective limit mask (`limitOps` at ops not shown independent) and, when empty, its reason. -/
-def withLimit (c : Cert) : Cert :=
-  let mask := (List.range c.ops.length).map fun i => (limitOps c).getD i false && !c.indep.getD i false
-  { c with limit := mask, limitWhy := match limitStatus c with
-    | .error e => e
-    | .ok _ => if mask.any id then "" else "no op's init forward row is read through the master theorem" }
+/-- G-var `j`'s base constants (`Prog.gainK`'s): its matrix's and its input's. -/
+def Prog.gainAtoms (p : Prog) (j : Nat) : List Nat :=
+  match p.instrs[j]? with
+  | none => []
+  | some ins => ins.scale :: ins.input.atoms fun i => if _ : i < j then p.gainAtoms i else []
+termination_by j
+decreasing_by assumption
+
+/-- The logits' base constants: the readout's and its input's. -/
+def Prog.logitAtoms (p : Prog) : List Nat := p.scale :: p.readout.atoms p.gainAtoms
+
+/-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
+def fixedFactor (c : Cert) (g : GOp) : Rat :=
+  match g.factor with
+  | some (some e) => (along c e).getD 0
+  | _ => 0
+
+/-- Parameter `q`'s gauge (`gauge`: its init scale times its op's factor) as a linear form of the LP's variables, less
+    `fixedFactor`; none where it has no `sigma` variable or its factor's `alpha`. -/
+def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
+  let g ← c.ops.find? (·.param == some q)
+  let s ← varOf c "sigma" q
+  match g.factor with
+  | some Option.none => (varOf c "alpha" g.out).map fun a => [(s, 1), (a, 1)]
+  | _ => pure [(s, 1)]
+
+/-- The exponent of the logits' gain as a linear form: the sum of its base constants' gauges (`Prog.logitAtoms`). -/
+def gainForm (c : Cert) (p : Prog) : Option Solver.Form :=
+  let forms := p.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
+  if forms.all Option.isSome then some (forms.flatMap (·.getD [])) else none
+
+/-- `f` and `g` are the same linear form. -/
+def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e.1, -e.2))).isEmpty
+
+/-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
+    backward; none outside the unshared, kink-free class or without such a bound. -/
+def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
+  if p.unshared && p.kinkFree then
+    (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
+  else none
+
+/-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
+    point, `network_at` ties that program to the engine's network and `row_tie_marked` each marked row's rule form to
+    its gain, but the gain bound allows order-one logits, whose seed ℓ'(f) is correlated with the readout weights:
+    that lift is unproved. -/
+def bwdRefusal : String :=
+  "the backward row's lift across the LP's feasible set is unproved (its gain bound allows order-one logits, whose " ++
+    "seed is correlated with the readout)"
+
+/-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
+    hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
+def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
+  { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD bwdRefusal }
+
+/-- `c` with its forward limit mask, and beside it (never inside it, so no check reads it) its backward lift: one
+    compile. -/
+def withLimit (c : Cert) : Cert × Lift :=
+  let r := compile c
+  ({ c with limit := limitOf c r }, bwdLift c r)
 
 end TensorEngine.Core.Netsor

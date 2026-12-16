@@ -724,8 +724,7 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
     odd under its flip, only those proved for a Gaussian alone stay stated (`positivity.SYMMETRIC_READS`): relu6's (a
     Gaussian's fourth moment) and the backward pairings (relu's P(z > 0) = 1/2 needs no atom at 0)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
-    readings = {key: reading for key, reading in positivity.READINGS.items()
-                if SYMMETRIC_ACT_INPUT in positivity.premises(reading)}
+    readings = {key for key, premises in positivity.READINGS.items() if SYMMETRIC_ACT_INPUT in premises}
     paired = {key[4].split(":")[0] for key in readings}
     assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu"}
     backward = {key[4].split(":")[0] for key in readings if key[1] == "backward"}
@@ -737,6 +736,18 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
     if fn in paired:
         shifted = _divided(lambda g, h: g.act(g.offset(h, "shift", value=1.0), fn, "act"))
         assert SYMMETRIC_ACT_INPUT in derive_for(shifted, ADAM).stated
+
+
+def test_the_core_reads_every_premise_of_an_attained_entry(monkeypatch):
+    """`attainment.readings_lean` gives the verified core an entry resting on several premises (`positivity.READINGS`)
+    as one row listing them all, so `Cert.lean`'s `attainedAt` needs every premise stated."""
+    from tensor_engine.assumptions import GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT
+    monkeypatch.setitem(positivity.READINGS, ("act", "forward", "act_bounded_forward", 0, "gelu: x0"),
+                        (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT))
+    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, '
+    lines = attainment.readings_lean().split("\n")
+    rows = [line.strip()[len(head):] for line in lines if line.strip().startswith(head)]
+    assert rows == [f'[], ["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']   # no structural gate, then premises
 
 
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
@@ -918,8 +929,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        read = positivity.premises(positivity.READINGS.get(key, ()))
-        premises = stated_by_kind.get(kind, set()) | {p.name for p in read}
+        premises = stated_by_kind.get(kind, set()) | {reading.name for reading in positivity.READINGS.get(key, ())}
         assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
@@ -945,11 +955,11 @@ def test_known_cancellation_cases_are_upper_only():
                 ("lerp", "delta", "lerp_delta", 0, "dx0"), ("lerp", "delta", "lerp_delta", 1, "dx1+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
-                ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
+                ("softmax", "delta", "softmax_derivative", 0, "dx0"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
     tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
-    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
+    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie][0].name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):
@@ -957,6 +967,10 @@ def test_known_cancellation_cases_are_upper_only():
     # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
+    # softmax backward: the e^(-4M) bound needs the spread and a noncancelling cotangent, which trained attention need
+    # not keep (P49): attained only under the stated premise
+    assert attains("softmax", "backward", "softmax_derivative", 0, "in0: g") == (
+        "conditional", "softmax_derivative given spread attention beyond the sample")
     # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
     # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (
@@ -1517,3 +1531,29 @@ def test_a_backward_rule_lists_only_its_uncut_inputs_gradients(monkeypatch):
     monkeypatch.setattr(attainment, "backward_cuts", lambda op: ([False], None))
     with pytest.raises(ValueError, match="lists 0 of 1 gradients"):
         attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,))
+
+
+@pytest.mark.parametrize("claim", ["act_bounded_forward", "act_backward"])
+def test_an_act_bound_credited_as_a_bound_has_no_upper_only_activation(claim):
+    """A "bound" credit reads the claim's terms as attained wherever its premises hold: every activation's entry is a
+    lower bound (premises stated through READINGS), exact, or conditional on a stated premise."""
+    assert CLAIMS[claim].terms_kind == "bound"
+    entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
+    assert entries and set(entries.values()) <= {"lower", "exact", "conditional"}, entries
+
+
+def test_change_claims_retire_the_lipschitz_upper_only_reading():
+    """relu's, tanh's and sigmoid's changes read their change claims, attained in the table (relu under its stated
+    unmasked premise, tanh and sigmoid under their range premise), so their act output's change is attained and each
+    states its premise; relu6's change still reads act_lipschitz upper-only, so its act output's is not."""
+    def derived(act):
+        return derive_for(M.mlp(act=act), ADAM)
+    relu, tanh, sigmoid, relu6 = (derived(a) for a in ("relu", "tanh", "sigmoid", "relu6"))
+    def attained(d):
+        return next(s.at for s in d.stated if s.name == "attained change not cancelled")
+    assert all("h1" in attained(d) for d in (relu, tanh, sigmoid)) and "h1" not in attained(relu6)
+    assert attainment.attains_table()[("act", "delta", "act_lipschitz", 0, "relu6: dx0")][0] == "upper_only"
+    assert any(op.kind == "act" for op in relu6.graph.ops)
+    names = lambda d: {s.name for s in d.stated}
+    assert "relu change unmasked" in names(relu) and "relu change unmasked" not in names(relu6)
+    assert all("activation change in range" in names(d) for d in (tanh, sigmoid))

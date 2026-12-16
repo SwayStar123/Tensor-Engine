@@ -218,7 +218,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
     width = g.dim("width", width=1)
     h = g.bias(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W"), "b", zero_init=zero_init)
     if appended:
-        g.position_extents[("x", 1)] = (_SEQ, None)
+        g.counts.position_extents[("x", 1)] = (_SEQ, None)
         token = g.zero(g.slice(h, (width,), "token", position_index=(1, slice(0, 1))), "token_zero")
         out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions")
     else:
@@ -686,8 +686,8 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
-    lookup (the norm's input is named `sum`, not `embed`), but for the premise of the sum's change row embed's change
-    crosses."""
+    lookup (the norm's input is named `sum`, not `embed`); the premises of the sum's change row embed's change crosses
+    are carried, those the single lookup's own change replay does not already state gained."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
@@ -695,8 +695,10 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     for name in one_rules:
         assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
         assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
-        gained = {s.name for s in two_rules[name].assumes} - {s.name for s in one_rules[name].assumes}
-        assert gained == sum_change_readings(two, "sum")
+        two_names, one_names = ({s.name for s in r[name].assumes} for r in (two_rules, one_rules))
+        readings = sum_change_readings(two, "sum")
+        assert readings <= two_names
+        assert two_names - one_names == readings - one_names
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
 
 

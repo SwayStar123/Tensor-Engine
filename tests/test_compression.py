@@ -26,7 +26,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
-                                              Visibility, keymask, objective, visible)
+                                              TYPICAL_MASK_COUNTS, Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
@@ -814,12 +814,14 @@ def test_a_concat_of_unrestricted_scores_has_no_pair_counts():
     assert visible_keys(g.concat(parts, (), "joined", along="positions")) is None
 
 
-def test_only_a_top_k_mask_states_its_selection_assumptions():
+def test_a_top_k_mask_states_its_selection_and_a_fixed_mask_its_typical_counts():
+    """A top-k mask selects (fixed selection, balanced exposure); a window or block causality reads its counts at a
+    typical query and key."""
     from tensor_engine.assumptions import BALANCED_EXPOSURE
     for mode in ("window", "blocks", "topk"):
         _, ops = _keymask_graph(mode)
         stated = of(ops["masked"]).stated(ops["masked"])
-        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else set()), mode
+        assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else {TYPICAL_MASK_COUNTS}), mode
 
 
 def _window_graph(seq=T):
@@ -880,7 +882,7 @@ def test_given_keys_do_not_stand_in_for_an_underived_restriction(join, builder):
     # `test_a_window_joined_with_unmasked_keys_counts_both`)
     g, _, joined = _joined_window(join)
     with pytest.raises(DerivationError, match=f"the keys of joined are needed: {join} joined "):
-        getattr(g, builder)(joined, "probs", mask="none", keys=g.seq)
+        getattr(g, builder)(joined, "probs", mask="none", keys=g.counts.seq)
 
 
 @pytest.mark.parametrize("join,kept", [("concat", False), ("mul", False), ("gain", False), ("bias", True),
@@ -1363,7 +1365,7 @@ def test_the_selector_loss_reports_an_underived_visible_count(pairwise):
     g = Graph()
     scores = g.input("selector", (), encoding="dense")
     if pairwise:
-        scores.layout = ("batch", g.seq, "infer")
+        scores.layout = ("batch", g.counts.seq, "infer")
     g.loss(scores)
     d = SimpleNamespace(graph=g, stated=(), decided=())
     _auxiliary_loss_premises(d)

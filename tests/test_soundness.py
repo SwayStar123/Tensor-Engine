@@ -297,9 +297,9 @@ def _keyed_mix_graph(single_query=False, key_extent=None, weight_query_extent=No
         q.layout = ("batch", 1, *q.dims)
     if key_extent is not None:
         k.layout = ("batch", key_extent, *k.dims)
-    keys = ONE if key_extent is not None else g.seq
-    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.seq,
-                        key_count=key_extent if key_extent is not None else g.seq if single_query else None)
+    keys = ONE if key_extent is not None else g.counts.seq
+    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.counts.seq,
+                        key_count=key_extent if key_extent is not None else g.counts.seq if single_query else None)
     g.mix(w, values, heads, "mixed", keys=keys)
     return g
 
@@ -344,8 +344,8 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
 
     g = _keyed_mix_graph(single_query, key_extent)
     values, mixed = (g.tensors[n] for n in ("values", "mixed"))
-    keys = g.seq if key_extent is None else ONE
-    mixed.layout = ("batch", g.seq, key_extent or g.seq, *mixed.dims)
+    keys = g.counts.seq if key_extent is None else ONE
+    mixed.layout = ("batch", g.counts.seq, key_extent or g.counts.seq, *mixed.dims)
     seq = 4
     window = g.dim("window_size", base_size=seq, seq=1) if key_extent == 2 else 1
     masked = g.keymask(mixed, "window", "window", count=window)
@@ -366,9 +366,10 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
     support = visible.any(dim=0, keepdim=True) if single_query else visible
     assert torch.equal(dv != 0, support[None, :, :, None, None].expand_as(dv))
     assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (keys if single_query else ONE, ONE)
-    assert contracted_pairs(mixed) == PairCounts(keys, g.seq)
-    assert position_counts(g)["mixed"].scale == g.seq
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq if key_extent == 2 else ONE)
+    assert contracted_pairs(mixed) == PairCounts(keys, g.counts.seq)
+    assert position_counts(g)["mixed"].scale == g.counts.seq
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (
+        ONE, g.counts.seq if key_extent == 2 else ONE)
 
 
 def keyed_mix_with_unresolved_queries():
@@ -389,12 +390,12 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
         g.softmax(mixed, "probs")
 
     # The stated query scale lets the window execute without discarding the known fixed key count.
-    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.seq)
+    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.counts.seq)
     joined = g.concat([mixed, masked], mixed.dims, "joined", along="positions", physical_axis=2)
     assert visible_counts(joined, MASKED) == PairCounts(ONE, None)
     with pytest.raises(DerivationError, match="query scale is unresolved"):
         g.softmax(joined, "p", mask="none")
-    probs = g.softmax(joined, "p", mask="none", queries=g.seq)
+    probs = g.softmax(joined, "p", mask="none", queries=g.counts.seq)
     g.loss(masked)
     g.loss(probs)
     for seq in (4, 8):
@@ -406,8 +407,8 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
         assert out.isfinite().all()
         assert p.shape[1:3] == (seq // 2, 2)
         torch.testing.assert_close(p.sum(dim=2), torch.ones_like(p[:, :, 0]))
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq)
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.seq)
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.counts.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.counts.seq)
     values = g.tensors["values"]
     assert values.producer.attrs["queries"] == ONE
 
@@ -415,9 +416,9 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("dot", base_size=2)
     q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
-    key_extent = ("mul", g.seq, g.seq)
+    key_extent = ("mul", g.counts.seq, g.counts.seq)
     k.layout = ("batch", key_extent, d)
-    scores = g.contract(q, k, d, "scores", keys=g.seq + g.seq, key_count=key_extent)
+    scores = g.contract(q, k, d, "scores", keys=g.counts.seq + g.counts.seq, key_count=key_extent)
     probs = g.softmax(scores, "probs", mask="causal")
     g.loss(probs)
     for seq in (3, 5):
@@ -427,7 +428,7 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
         (out,), _ = model(None, inputs=xs)
         assert out.shape[1:3] == (seq, seq * seq)
         assert (out != 0).sum(dim=2).tolist() == [list(range(1, seq + 1))] * 2
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.seq, g.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.counts.seq, g.counts.seq)
 
 
 @pytest.mark.parametrize("queries,keys,extent_from", [
@@ -711,10 +712,11 @@ _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a pla
 
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
-    ("elementwise", "softmax", "elementwise", True),
+    ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
-    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    # part maps, not gathers: a gather of the identity is a bijection, so that plant was arguably true
+    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
     ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
     ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
@@ -734,11 +736,11 @@ PLANTED = [
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
-    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
+    ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
+    ("projects_backward", "residual", "projects_backward", Primitive.projects_backward),     # the default's claim
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -762,7 +764,7 @@ PLANTED = [
     ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
-    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
+    ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
     ("constant_param", "linear", "constant_param", True),
     ("constant_param", "gain", "constant_param", False),                                      # the default's claim
@@ -959,17 +961,12 @@ _DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "d
 # dividing ops whose divisor cannot vanish, and why: their zero, constant and change rules need no guard
 NONVANISHING = {
     "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
-    "dropout": "1 - p, p < 1",
     "feature_reduce": "a mean's entry count",
     "keymask": "integer position arithmetic only",
     "position_reduce": "a mean's position count",
-    "residual": "the normalised step's sqrt(ms + eps), eps > 0",
     "rope": "constant frequencies",
-    "scale": "a fixed factor, a table refused where it holds a zero, or rsqrt(a variance + eps), eps > 0",
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
-    "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
-    "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
 
@@ -1075,15 +1072,14 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
 def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
     """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
-    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
-    instead of reporting no table."""
+    table; with the stop-gradient's term taken away (its `keeps_entries` then unknown), the walk refuses instead of
+    reporting no table."""
     from tensor_engine.frontend import _Builder
-    from tensor_engine.primitives.base import Primitive
     graph = _tabled_offset()
     shifted = next(op.output for op in graph.ops if op.kind == "offset")
     detached = graph.stop_gradient(shifted, "detached")
     assert _Builder.added_table(detached) == "feature_table"
-    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "defn", lambda self, op: None)
     assert "undeclared" in _Builder.added_table(detached)
 
 

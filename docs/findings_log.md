@@ -3,6 +3,114 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
+
+Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151
+non-regularity hypotheses. Of the 507 read by shipped rules, an Opus triage left 11 unstated and a referee confirmed
+four (unfixed):
+- `add_forward`'s attained lower side (`positivity.py` `offset_lower`) needs c·E[X] ≥ 0 or Var X comparable to E X²:
+  an offset cancelling a concentrating mean is read Θ(1).
+- `attend_backward_probs` and `coefficient_gradient` (mix, hyper_residual) read the INIT count/2 under noise
+  uncorrelated across the summed coordinates, which `coefficient-gradient independence` does not say.
+- `weighted_sum_orthogonal` at the hyper_residual backward reads `orthogonal mixed terms` unstated; the certificate
+  checker rejects the row (uncertified, INIT only).
+The referee rejected two (`linear_init_coherent`'s `IndepFun`; the sink logit's range, bounded by
+`Regime("sink logit")`). Five LOW items (kurtosis, E z = 0, uniform Lipschitz constant, top-k ties) are unrefereed.
+## 2026-12-16 — readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale
+
+`experiments/readout_stack_joint_ray.py` read its step-1 rows at the steady exponents (`exponent_at`), as does
+`validate.conformance` at its default training scale. The step-1 readings (`gradient_reading(d, "init", True)`,
+`first_step_reading`) give the stream gradient min(inner^-1, (inner outer)^-1/2), t^-1/2 on the ray (steady t^0);
+W_in / W_a's gradients t^-3/2 (the -1.0 against -1.44 of 2026-12-15's ray audit); mid.down's change t^-1/2; the
+write / stream ratio 0. The onset recurrence keeps t^-1/2 at every step. A blind derivation agrees: E G^2 ∝
+min(n_i^-2, (n_o n_i)^-1) B(v) (1 + O(1/n_o)), L-free at init, B the tanh'(split) factor; after k fixed steps (m, g)
+grow by a width-free factor per step, so the larger order needs ~ln t steps. No branch crosses on t >= 1.
+
+The rest is finite size: tanh' at split, whose input RMS falls from 0.49 at the base; shipped theory
+(`act_derivative_rms` at `predicted_rms`) adds +0.035 over ratios 1-64. Measured (96 seeds, outer 32-2048, L 2-128):
+stream gradient -0.457 ± 0.005 against -0.465, residual +0.008 (band 0.010); ratio +0.051 ± 0.008 against +0.035
+(band 0.017); local -0.32, -0.47, -0.46, -0.45, -0.505, -0.515. delta mid.down misses its band by 0.002 (+0.017 /
+0.015). One-off runs, not kept: a plain-torch replica (20000 seeds) gives -0.453 over 1-64, so the factor's dropped
+O(1/n_o) terms carry 0.012 of that; with identity for that tanh it is -0.500 at every pair (minimal graph: a stream
+of fixed width and vanishing RMS read by a tanh behind a fan-out-n_o linear into a muP readout); steps 1-5 stay at
+-0.44 (288 seeds, 1-16); the pure outer axis shows the same (-0.445, 1-32). delta mid.res (-0.635) adds the blocks'
+summed writes (t^-1, equal to the start's t^-1/2 change at the base; the layer-averaged sum (L + 1) / 2 c delta
+mid.down with the executed c reproduces it at t = 1 and 16).
+
+No rule moves, but stated premises fail on rays where outer outgrows inner: under the peak-sized rules the stream
+start's change stays at its init order at every fixed step (answering 2026-12-14's open entry on the measured side),
+so "non-lazy tensor at merge / mid.down / W_a" are false there, as the onset recurrence shows, yet stay stated. Shipped fix:
+`bounds._init_gradients` makes a first-pass gradient row compared at the training scale an upper bound floored at its
+init reading where that is lower along the axis (shipped conformance read this row two-sided at 0, measured -0.39).
+
+## 2026-12-14 — Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss
+
+The residual forward rule read a zero-init writer's trained write under claims.RESIDUAL_DEPTH_BOUND's independent-draw
+hypothesis (√L). That write is what the blocks' updates build, all along the stream's gradient at step 1, so it adds at
+the stated depth coherence, L when aligned (`solve._built_writes`). Against master, readout_stack / sgd (final norm or
+not) keeps lr ∝ L over depth and gains certified min branches in inner and outer (merge / split init, mid.up / mid.down
+lr; on inner = outer = n mid.up's lr goes from L n^1/2 to L, mid.down's from L n^-1/2 to L); a blind derivation agrees
+on every moved factor. On the joint ray depth = outer (inner fixed) the two-axis rules (mid.res multiplier t^-1,
+mid.down lr t^1/2) are the ray graph's own (t^-3/2, t^3/2) up to SGD's rescaling (multiplier c, lr c^-2, mid.down zero
+at init): `tests/ray_restriction_audit.py` finds no difference on any diagonal, and the joint solve now equals the
+per-axis product on every sampled ray (master's `per-axis product kept` at mid.down, merge and split is gone). Executed
+(`experiments/readout_stack_joint_ray.py`, 96 seeds, outer 32-512, L 2-32) the two arms' stream gradient and change
+agree within 4.4e-7 (relative). Against each arm's own derivation (band: null quantities within 0.006 of their predicted
+-1/2 and 0, plus 2 SE): the write change over the stream misses by -0.431 ± 0.014 in both (two-axis predicted 0,
+measured -0.431; ray predicted +1/2, measured +0.069), and the stream gradient, predicted flat by both, falls as
+t^-0.431 ± 0.008 (locally -0.32, -0.47, -0.46, -0.45, SE 0.03): the whole miss, to 0.00 ± 0.02. So the rules are stable
+and lazy on this ray by the stream gradient's width factor, which both derivations read as inner^-1 where the blind
+derivation gives min(inner^-1, inner^-1/2 outer^-1/2) (open, pre-existing; master's rules are the same on this ray). The
+raw ratio is gauge dependent: earlier slopes read from it against a fixed 0 (-0.41 against +0.09 for the √L rules)
+compared gauges. The inner branches are not executed (inner fixed). Not covered: a write mixing an init part with a
+grown part still reads its grown part as a CLT sum (an under-read, so too large an lr); and where an update has a built
+write beside a write that is not, that write is read coherently too (an over-read). No grid graph has either.
+
+## 2026-12-14 — The attained re-run's dropped roles move non-lazy members to stated (open)
+
+The attained re-run now drops each change role the core's lower replay drops. No verdict certified at master is lost
+across the scanned grid graphs (hourglass / sgd gains 11 of 12), but the goldens' `stated=` lists gain 1165 `non-lazy
+tensor at ...` premises (a norm whose change keeps no attained role no longer shows its output non-lazy), lose 56
+`nondegenerate read` and gain 8 `previous-solve fixed point`. The Python re-run still differs from the core in places:
+`Attributed.routed` names only claim readings (the core's `directRoutes` gives no route to other leaves either, and
+`dropRoles` keeps nothing of a let-bound sum with a gone role), and `Unattained.gaps` does not check that a reached
+row's premises are stated for the op; so some emitted attained changes are still refused (moe's Alocal[W_down], also at
+master; the new Ashared of ln, ln_attn0, b_in under sgd). Open: decide these from the core itself, which would also give
+back the shown non-lazy members.
+
+## 2026-12-14 — A stream's start change capped by its init where outer outgrows inner (open)
+
+Under SGD the stream start's change is upper_only, so the norm reading the stack is held to the start's init scale
+s0 = min(1, (inner / outer)^1/2), which bounds the blocks' writes (mid.down mu = s0 / inner). Read the same way, s0
+would cap the start's own Θ(1) change (W_a's and merge's maximal updates) where outer outgrows inner, which the
+derivation does not impose. Which reading is right (the linearised norm, or a bounded norm output) is open.
+
+## 2026-12-14 — readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's
+
+Along outer = depth = t, mid.down's lr is L outer^-1/2 per axis (t^1/2) and t on the ray. A blind hand derivation gives
+mid.down's lr L^(2a-1), no n_o factor: SGD suppresses the init stream and the init gradient by the same factor. At
+a = 1 that is t: the ray's rule is maximal, the per-axis product stable but lazy. Execution (`measure` along t, base
+32, ratios 1-8, 3 seeds): the ray rule's delta[mid.down] -0.42 ± 0.07 (predicted -1/2, inside the band); the
+product's lower by exactly 1/2, its update check failing. The joint values jump across the cone, so no min / max of
+monomials fits (`_envelope` returns none): the product is kept and stated (`mu[mid.down]: ... pieces not identified`).
+mid.up's lr (L outer^1/2) rests on it through its gradient but carries no premise (open, todo).
+
+## 2026-12-13 — One step bound decides every degree-0 optimizer step
+
+todo B1 C4. A step dividing a filter of the gradients by the root of a running second moment has worst case sqrt S, S
+= Σ a_k²/b_k (`step_bound` (a), (b)); the core decides S finite iff every numerator lag has denominator weight and r²
+< ρ for the slowest ratios, and (e) proves the step unbounded otherwise (on Adam's executed step,
+`Core.Time.stepBound_adam_unbounded`). At (0.9, 0.99) S = 5.5 for Adam, factored Adam, Adam-mini, SOAP and Shampoo at
+e = 1/2; 52.86 at (0.9, 0.999); a post second moment of its own beta gives 1/(1 - beta) (Muon's 20). Clipped,
+trust-ratio and post-normalised steps fix their own size and owe no bound. Steps of gradient degree != 0 (Kronecker at
+e != 1/2) are bounded against the history's scale and stay `power_direction_bound`'s: the (e) witness at (0.9, 0.8), e
+= 1/4 has step / M^(1-2e) at 0.2, 2e-4, 3e-17 for t = 50, 200, 800, so refusing there was wrong. AdEMAMix is now the
+general claim on its combined numerator over the inner's moment: the same region as `ademamix_slow_moment` (beta3² >=
+b2 or b1² >= b2: 165 grid cases, no mismatch); its refusal reads (e) on AdEMAMix's weights; the executed-step proof
+(`slowDir_unbounded`, eps = 0) is deleted, so it is not Lean-checked on `execute`. Non-entrywise moments are refused
+on a one-entry gradient (stated in the message); accepted, their O(1) stays `FACTORED_SECOND_MOMENT` /
+`BLOCK_SECOND_MOMENT`'s. On one clock `adam_clock_bound` (d) covers b2 < b1 with (1 - b1)² < 1 - b2, so the run-length
+premise is gone. Release rules unchanged.
 ## 2026-12-14 — Sinkhorn's small-sigma moments do not reduce to interval evaluation of the executed map
 
 A Cauchy-estimate route (Taylor part exact, tail from M = sup |B| on a complex polydisc) would replace P474's majorant

@@ -4,14 +4,15 @@ keeps its exchangeability, and a rotation of fixed pairs keeps zero cross moment
 
 Lean: statements generated into `formal/TensorEngine/Generated/SignFlip.lean`; proofs in
 `formal/TensorEngine/Proofs/SignFlip.lean`; the ops are `Ops.rmsnorm`, `Ops.rmsnormGain`, `Ops.l2norm`,
-`Ops.l2normGain` and `Ops.rope` (over ℝ)."""
+`Ops.l2normGain` and `Ops.ropeFreq` (over ℝ)."""
 from __future__ import annotations
 
 from ..assumptions import FINITE_PRODUCT_MOMENTS
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "SignFlip"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.IdentDistrib", "TensorEngine.Ops.Norm", "TensorEngine.OpsReal")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.IdentDistrib", "TensorEngine.Ops.Norm", "TensorEngine.Ops.Rope",
+                                 "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -39,6 +40,7 @@ SLICE_FLIP_ZERO_CROSS_MOMENT = Claim(
     IdentDistrib (fun ω => (X ω, Y ω)) (fun ω => (-X ω, Y ω)) volume volume ∧
     Integrable (fun ω => X ω * Y ω) ∧ ∫ ω, X ω ^ 2 = 1 ∧ ∫ ω, Y ω = 1 ∧ Y = fun ω => X ω ^ 2
 """,
+    rests=(FINITE_PRODUCT_MOMENTS,),
 )
 
 
@@ -89,8 +91,8 @@ NORM_SIGN_EQUIVARIANT = Claim(
 )
 
 _ROPE_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
-  (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h),
-  let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+  (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ) (inv : Bool) (t : ℕ) (i : Fin h),
+  let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
   Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
   Integrable (fun ω => X (Fin.castAdd h i) ω ^ 2) → Integrable (fun ω => X (Fin.natAdd h i) ω ^ 2) →
   ∫ ω, X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω = 0 →
@@ -100,9 +102,10 @@ _ROPE_WITHIN = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (vol
     ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2)"""
 
 _ROPE_CROSS = """(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
-  (X X' : Fin (h + h) → Ω → ℝ) (base : ℝ) (t t' : ℕ) (i i' : Fin h),
-  let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
-  let Y' := fun j ω => Ops.rope base t' h (fun k => X' k ω) j
+  (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ) (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ)
+  (i i' : Fin h),
+  let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
+  let Y' := fun j ω => Ops.ropeFreq freq' scale' inv' t' (fun k => X' k ω) j
   Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω) →
   Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω) →
   Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω) →
@@ -141,20 +144,20 @@ ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
     used_by=("measurable (`Facts.uncorrelated`: an op rotating fixed pairs of its one input along a dim, "
              "`index_maps` \"rotate\", keeps the dim's entries uncorrelated given the data, Ω the parameter draws, "
              "where the input is sliced along it, zero cross moments, and alike, equal second moments: i.i.d. rows, "
-             "or a norm's exchangeable groups of them. That a \"rotate\" feature is `Ops.rope`'s fixed disjoint "
+             "or a norm's exchangeable groups of them. That a \"rotate\" feature is `Ops.ropeFreq`'s fixed disjoint "
              "pairs is the frontend's recognition, not proved; `finite init product moments` is stated)"),
     statement=("Raw moments, products integrable (finite second moments, as in `slice_flip_zero_cross_moment`). (1) "
-               "On the executed `Ops.rope` over ℝ (rotate-half: pair i = entries i and i + h, angle t * "
-               "base^(-2 i / d)), any base and position t: a pair (a, b) with E[a b] = 0 and E a^2 = E b^2 maps to "
-               "(p, q) with E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) Pair i at position t and pair i' at position "
-               "t' (two inputs, or one with i ≠ i'; the engine reads only one position) with every cross moment between their entries zero map to "
-               "pairs with every cross moment zero. (3) The same for any rotation (a, b) -> (c a - s b, s a + c b), "
-               "c^2 + s^2 = 1, and across pairs any two such rotations: an inverse rotation, a position scale or a "
-               "frequency buffer only change the angle. Non-vacuous: four independent N(0, 1) (two pairs) meet the "
-               "hypotheses of (3), of which (1) and (2) are instances at the rope's angles."),
+               "On the executed `Ops.ropeFreq` over ℝ (rotate-half: pair i = entries i and i + h, angle (t scale) "
+               "freq_i, negated when inverse), any frequencies, position scale, direction and position: a pair (a, b) "
+               "with E[a b] = 0 and E a^2 = E b^2 maps to (p, q) with E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) Pair "
+               "i and pair i' (two inputs, each with its own rope, or one with i ≠ i'; the engine reads only one "
+               "position) with every cross moment between their entries zero map to pairs with every cross moment "
+               "zero. (3) The same for any rotation (a, b) -> (c a - s b, s a + c b), c^2 + s^2 = 1, and across pairs "
+               "any two such rotations. Non-vacuous: four independent N(0, 1) (two pairs) meet the hypotheses of "
+               "(3), of which (1) and (2) are instances at the rope's angles."),
     terms=(),
     conditional_on=(FINITE_PRODUCT_MOMENTS.name,
-                    "an `index_maps` \"rotate\" is `Ops.rope`'s fixed disjoint pairs"),
+                    "an `index_maps` \"rotate\" is `Ops.ropeFreq`'s fixed disjoint pairs"),
     facts={"rotation_keeps_zero_cross_moments": _ROPE_FACT},
     lean_identity=_ROPE_FACT + """ ∧
 ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (a b a' b' : Ω → ℝ),
@@ -164,6 +167,7 @@ ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
   Integrable (fun ω => b ω * a' ω) ∧ Integrable (fun ω => b ω * b' ω) ∧
   ∫ ω, a ω * a' ω = 0 ∧ ∫ ω, a ω * b' ω = 0 ∧ ∫ ω, b ω * a' ω = 0 ∧ ∫ ω, b ω * b' ω = 0
 """,
+    rests=(FINITE_PRODUCT_MOMENTS,),
 )
 
 CLAIMS = (SLICE_FLIP_ZERO_CROSS_MOMENT, NORM_SIGN_EQUIVARIANT, ROPE_PAIR_ZERO_CROSS_MOMENT)

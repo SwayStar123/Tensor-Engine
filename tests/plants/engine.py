@@ -9,6 +9,7 @@ from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 import torch
@@ -23,10 +24,10 @@ from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import contract, core
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
-from tensor_engine.claims.core import BetaPowerStep, BetaSlowStep
+from tensor_engine.claims.core import BetaPowerStep
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
@@ -39,7 +40,7 @@ from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, che
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
-from tensor_engine.primitives.norm import _not_feature_statistics
+from tensor_engine.primitives.norm import not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import _routed_members, broadcast_parameter_means
@@ -268,7 +269,7 @@ def _ambiguous_norm_coherence(dims: tuple[str, ...]):
     g = Graph()
     d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
     x = g.input("x", (d, d, a, n), encoding="dense")
-    x.layout = ("batch", g.seq, d, a, d, n)
+    x.layout = ("batch", g.counts.seq, d, a, d, n)
     over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
     y = g.norm(x, "norm", gain=False, over=over, eps=0.)
     z = g.feature_softmax(y, n, "softmax")
@@ -634,11 +635,17 @@ def _hidden(optimizer):
     return derive_for(mlp(2), optimizer).params["W_h1"]
 
 
+def _unbuilt(check, *args):
+    """``check`` with no compiled core."""
+    with mock.patch.object(core, "_LIB", None):
+        return check(*args)
+
+
 CALCULUS = {
     "tensor_engine.calculus:check_betas": (
         *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
                 [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]),
+                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
         # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
         *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
         # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
@@ -646,11 +653,11 @@ CALCULUS = {
         # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
         *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
                 [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
-                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")])),
+                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")]),
+        Plant(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"),
+              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True)),
     "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
         lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
-    "tensor_engine.claims.core:BetaSlowStep._beta3": guards(
-        lambda h: h.holds((0.9, 0.99)), (BetaSlowStep(lambda b1: b1),), [(BetaSlowStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
@@ -797,7 +804,7 @@ def _norm_over(**options):
     x.layout = None
     y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", **options))
     g.loss(y)
-    return _not_feature_statistics(y.producer)
+    return not_feature_statistics(y.producer)
 
 
 def _executed_axes():
@@ -807,7 +814,7 @@ def _executed_axes():
     x.layout = None
     y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", executed=((2,), 3)))
     g.loss(y)
-    return _not_feature_statistics(y.producer)
+    return not_feature_statistics(y.producer)
 
 
 def _support(edit=lambda op: None):
@@ -843,7 +850,7 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives:check_forward_homogeneity": Plant(
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE, Mono.of(width=1)]),
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE]), raises=RuntimeError),
-    "tensor_engine.primitives.norm:_not_feature_statistics": (
+    "tensor_engine.primitives.norm:not_feature_statistics": (
         Plant(lambda: _norm_over(groups=2), lambda: _norm_over()),
         Plant(_executed_axes, lambda: _norm_over())),
     "tensor_engine.primitives.position_reduce:_checked_table": tuple(
@@ -1122,6 +1129,5 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
     "tensor_engine.primitives.base:multiplied_ceiling": "the entry ceiling label of a one-signed multiple",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
-    "tensor_engine.primitives.base:weaker": "the weakest of entry floor labels",
     "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
 }

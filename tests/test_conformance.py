@@ -10,6 +10,7 @@ import contextlib
 import copy
 import dataclasses
 import math
+import pickle
 import re
 from dataclasses import replace
 from functools import partial
@@ -53,7 +54,7 @@ from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp, prenorm_attention_block
 from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
-from tests import bands
+from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _case_run, _cases,
                                           _counts, _deriving, _optimizer, _plain_derivation, _runs,
@@ -511,7 +512,7 @@ def _pooled(keepdim):
 
 
 def _growing():
-    """An MLP over a sequence that grows (`Graph.seq`): its inputs' position axis is that sequence."""
+    """An MLP over a sequence that grows (`Graph.counts.seq`): its inputs' position axis is that sequence."""
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
@@ -613,7 +614,7 @@ def test_a_dim_lead_axis_counts_its_base_size():
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", g.seq, group, d)
+    x.layout = ("batch", g.counts.seq, group, d)
     g.loss(g.linear(x, g.dim("out"), "W"))
     measured_graph = validate.at_measurement(g, {"group": 3, "d": 4, "out": 2}, {}, batch=2, seq=5)
     assert measured_graph.base_uses == {"W": 2 * 5 * 3}
@@ -897,12 +898,18 @@ INIT_LAWS = ("gaussian", "uniform", "orthogonal")
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
 
 
+def build_transformer_width(opt, init_law) -> bytes:
+    """One width run of the transformer, pickled."""
+    return pickle.dumps(conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
+                                    base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4,
+                                    seeds=TRANSFORMER_SEEDS, gradient_scale="init", init_law=init_law))
+
+
 @cache
 def _transformer_width(opt, init_law):
-    """One width run of the transformer (the head's deviation attached)."""
-    checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
-                         base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
-                         gradient_scale="init", init_law=init_law)
+    """One width run of the transformer (the head's deviation attached), built once per run for its readers."""
+    checks = pickle.loads(disk_cache.payload("transformer-width", f"{__name__}:build_transformer_width",
+                                             (opt, init_law)))
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
 
@@ -931,8 +938,14 @@ def test_transformer_width(opt, init_law):
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run."""
-    assert stale([_transformer_width(opt) for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law, read until seen."""
+    runs = []
+    for opt in WIDTH_OPTIMIZERS:
+        runs.append(_transformer_width(opt, "gaussian"))
+        if not stale(runs, HEAD, TRANSFORMER_SIZES):
+            break
+    else:
+        pytest.fail(f"unseen in every run: {stale(runs, HEAD, TRANSFORMER_SIZES)}")
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -2987,9 +3000,12 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
     for lead in (0.0, a):
         law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
         noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
-        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
-        passed = np.array([fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL) for fit in fits])
-        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+        passed, missed = [], []
+        for seeds in noisy:     # each draw judged as fitted: its certified statistic is read once (`exact_hotelling`)
+            fit = low_side(0.0, power, gaps, ratios, seeds)
+            passed.append(fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL))
+            missed.append(fit["t"] < fit["threshold"])
+        rates[lead] = np.mean(passed), np.mean(missed)
     band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
     assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
     assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates

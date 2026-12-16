@@ -4,7 +4,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE
+from ..assumptions import (BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE,
+                           UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
+                           VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
@@ -46,6 +48,7 @@ LINEAR_INIT_FORWARD = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
+    rests=(RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, VANISHING_Z_DOT),
 )
 
 
@@ -103,6 +106,7 @@ LINEAR_INIT_COHERENT = Claim(
   N ^ κ * (N ^ (ξ - σ) * (N ^ f * (N ^ σ) ^ 2))
     = N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
+    rests=(OWN_ROW,),
 )
 
 LINEAR_LOOKUP = Claim(
@@ -117,8 +121,8 @@ LINEAR_LOOKUP = Claim(
                "selects one column, exactly: y_i = k W_iJ, for every W (so also for an update dW and a grown W + dW: "
                "the output change is k dW_iJ). Hence a rank-one update built from this very input, dW = a x^T "
                "(SGD, and any first-step rank-one rule), acts with gain exactly 1, not fan_in: dW x = a (since "
-               "sum_j x_j^2 = 1); a sign update of a rank-one gradient is column-sparse, sign(a_i x_j) = 0 for "
-               "j != J (sign 0 = 0), and acts as sign(a_i): the step's entry at the selected column, again one term. "
+               "sum_j x_j^2 = 1); a sign update of a rank-one gradient is column-sparse, sign(a_i x_j) = sign(a_i) "
+               "[j = J] (sign 0 = 0), and acts as sign(a_i): the step's entry at the selected column, again one term. "
                "The input's own size: sum_j x_j^2 = 1, so its mean square over V = n entries is 1/V (RMS V^(-1/2)). "
                "The dense reading of `linear_init_forward` (sigma + fan_in/2 + x) with fan_in = V and that RMS gives "
                "sigma again, which the exponent reading states: it equals the reading with the sum's one term (constant "
@@ -135,15 +139,17 @@ LINEAR_LOOKUP = Claim(
     terms=(),
     constants=(("fan_in", F(0)),),
     lean_identity="""
-∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n) (i : Fin m),
-  Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
-  Ops.linear k (fun i' j => W i' j + dW i' j) (Pi.single J (1 : ℝ)) i = k * (W i J + dW i J) ∧
-  Ops.linear k (fun i' j => a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) (Pi.single J (1 : ℝ)) i = k * a i ∧
-  (∀ j, j ≠ J → ((SignType.sign (a i * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ) = 0) ∧
-  Ops.linear k (fun i' j => ((SignType.sign (a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
-    (Pi.single J (1 : ℝ)) i = k * ((SignType.sign (a i) : SignType) : ℝ) ∧
+∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n),
   (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 ∧
-  (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) / (n : ℝ) = 1 / (n : ℝ)
+  (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) / (n : ℝ) = 1 / (n : ℝ) ∧
+  ∀ i : Fin m,
+    Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
+    Ops.linear k (fun i' j => W i' j + dW i' j) (Pi.single J (1 : ℝ)) i = k * (W i J + dW i J) ∧
+    Ops.linear k (fun i' j => a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) (Pi.single J (1 : ℝ)) i = k * a i ∧
+    (∀ j, ((SignType.sign (a i * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ)
+      = (Pi.single J ((SignType.sign (a i) : SignType) : ℝ) : Fin n → ℝ) j) ∧
+    Ops.linear k (fun i' j => ((SignType.sign (a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
+      (Pi.single J (1 : ℝ)) i = k * ((SignType.sign (a i) : SignType) : ℝ)
 """,
     lean_scaling="""
 ∀ (N f σ κ : ℝ), 0 < N →
@@ -247,7 +253,8 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
-    regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out
+    regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out,
+    rests=(RANDOM_BACKWARD_INDEPENDENCE,),
 )
 
 LINEAR_BACKWARD_ALIGNED = Claim(
@@ -276,6 +283,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 """,
     regime=BACKWARD_ALIGNMENT,
     over="fan_out",
+    rests=(BACKWARD_ALIGNMENT,),
 )
 
 LINEAR_ZERO_INIT_GROWN = Claim(
@@ -389,6 +397,7 @@ GROUPED_MEMBER_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
     = (N ^ ({c0_members} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_members} * k + {c1_noise} * σ)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS,),
 )
 
 CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,

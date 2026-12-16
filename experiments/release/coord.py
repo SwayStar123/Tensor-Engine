@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, lru_cache
 from heapq import heappop, heappush
 from itertools import product
 import json
@@ -790,8 +790,14 @@ def exact_hotelling(fit) -> Fraction | None:
     (`lack_of_fit`: undetermined). The annihilator is enclosed, not rounded: Bᵀ = [−X₂X₁⁻¹, I] (X₁ the first k widths'
     rows) annihilates X exactly, and T² is the same for every exact annihilator and unchanged by a fixed per-width
     normaliser or a common scale of y; the seeds' sums and scatter are exact from the recorded floats, B in `iv`,
-    raised through HOTELLING_BITS until the bound is within 2⁻⁴⁰ of the upper one."""
-    ints = _integers(fit["samples"])
+    raised through HOTELLING_BITS until the bound is within 2⁻⁴⁰ of the upper one. Memoised on those three inputs:
+    `low_side` certifies a fit and `lack_of_fit` then decides it from the same samples."""
+    return _hotelling(tuple(map(tuple, fit["samples"])), tuple(fit["ratios"]), tuple(fit["exponents"]))
+
+
+@lru_cache(maxsize=4)
+def _hotelling(samples, ratios, exponents) -> Fraction | None:
+    ints = _integers(samples)
     n = len(ints)
     total = [sum(column) for column in zip(*ints)]
     scatter = [[n * sum(x[i] * x[j] for x in ints) - total[i] * total[j] for j in range(len(total))]
@@ -799,7 +805,7 @@ def exact_hotelling(fit) -> Fraction | None:
     bound = None
     for bits in HOTELLING_BITS:
         with iv_precision(bits):
-            annihilator = _annihilator(tuple(fit["ratios"]), tuple(fit["exponents"]), bits)
+            annihilator = _annihilator(ratios, exponents, bits)
             if annihilator is None:
                 continue
             moment = [_dot(b, [iv.mpf(t) for t in total]) for b in annihilator]

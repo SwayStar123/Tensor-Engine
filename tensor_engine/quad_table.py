@@ -73,16 +73,34 @@ def _shift_replies(sigma, level, requests):
     return replies
 
 
+def _row_replies(classes, constant, sink, common, degree, level):
+    """The replies of every entry of one row's `ClassMoments` table up to ``degree``, the table unread."""
+    global _recorded
+    from . import softmax_moments
+    for cached in (softmax_moments._class_entry, softmax_moments._entry, softmax_moments._means):
+        cached.cache_clear()
+    moments = softmax_moments.class_moments(tuple(map(tuple, classes)), constant, degree, sink, common)
+    _recorded = {}
+    try:
+        moments.bounds(dict.fromkeys(moments.keys(), 1), level)
+        return _recorded
+    finally:
+        _recorded = None
+
+
 def _run(cell: list) -> dict[str, str]:
     """The replies of every request a cell makes, from the core (the table unread, the caches cleared). A cell is
     ["hermite", fn, r, degree, derivative], ["abs", fn, r, tolerance, derivative] or
     ["moment", fn, p, r, tolerance, size, derivative], r an exact rational "n/d"; also
-    ["chi", k, damping, j, level] or ["softmax", sigma, level, requests]."""
+    ["chi", k, damping, j, level], ["softmax", sigma, level, requests] or
+    ["rows", classes, constant, sink, common, degree, level] (every entry of a multi-scale or shared-part row)."""
     global _recorded
     from . import gauss_quad
     kind, fn, *args = cell
     if kind == "softmax":
         return _shift_replies(fn, *args)
+    if kind == "rows":
+        return _row_replies(fn, *args)
     gauss_quad._request.cache_clear()
     gauss_quad._hermite.cache_clear()
     gauss_quad._abs_bound.cache_clear()

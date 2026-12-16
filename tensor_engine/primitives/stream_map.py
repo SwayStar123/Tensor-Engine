@@ -11,21 +11,15 @@ two never meet.
 """
 from __future__ import annotations
 
-from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
-from ..index_maps import IndexMap, Map
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
-from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
-from .base import (first_order, CARRIES, Dependence, DepthShare, ForwardSum, OwnGains, Primitive, Sums, rescaled,
-                   same_axes)
-from .residual import SUMMED_BOUND, stream_blocks
-
-STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
-KEEPS_SCALE = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
-OWN = StrIn(Str("channel"), ("shared", "local"))        # built by the map's own parameters' updates
+from ..defn import fold, rules as exponents
+from ..defn import pointwise, term
+from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
+from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
     "stream map transport",
@@ -44,35 +38,29 @@ TRANSPORT = Stated(
     "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
 
 
+def _expression(stream, value, depth=None):
+    return term.Fold(value.labels, value, stream, depth)
+
+
 class StreamMap(Primitive):
     kind = "stream_map"
-    assumes = ()
+    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
-    layout_preserving = True
     equivariant = True
     affine = True
-    elementwise = True
     stream_role = "update"
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
 
     builders = ("stream_map",)
 
+    def defn(self, op):
+        stream, value = pointwise.inputs(op)
+        out = _expression(stream, value, op.attrs["depth"])
+        return term.Defn(out, lambda xs, w, ctx: xs[1])
+
     sums = Sums.NONE  # executes no sum: at init it adds nothing
-
-    def forward_sums(self, op):
-        return (ForwardSum("depth", op.attrs["depth"], False, None),)      # its own writes' changes add over the blocks
-
-    def index_map(self, op):
-        # the stream read at each position through its value's ops (the residual reading's transport, `TRANSPORT`)
-        return IndexMap((Map(passes=True, through=True), Map(passes=True)), None)
 
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:
@@ -99,12 +87,6 @@ class StreamMap(Primitive):
         from ..roles import blocks
         return (blocks(graph)[graph.stream_of(op.output).name].output,)
 
-    rule_set = rulelang.RuleSet(
-        "stream_map",
-        forward=Do(Require(VALUE, KEEPS_SCALE, bound=STREAM), Do(Require(STREAM, KEEPS_SCALE, bound=VALUE), VALUE)),
-        delta=Cat(Change(0), If(OWN, Sum(SumGains(DEPTH, Str("depth_how")), Change(1)), Change(1))),
-        backward=(NOTHING, G))              # the stream is read through the map alone
-
     def depth_share(self, op, derivation):
         """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""
         stream, value = op.inputs
@@ -116,8 +98,6 @@ class StreamMap(Primitive):
                           mono_max(one_changes) if one_changes else None, None,
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
-
-    base_counts = stream_blocks
 
     def capture_law(self, op, laws, scales):
         return laws[1]
@@ -143,15 +123,6 @@ class StreamMap(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
 
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [True, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[1]
-
     def init_parity(self, op, xs, sweep):
         return xs[1]
 
@@ -166,12 +137,6 @@ class StreamMap(Primitive):
 
     def constants(self, op, step):
         return step.constants[1]
-
-    def run(self, op, xs, w, ctx):
-        return xs[1]
-
-    def predict(self, op, xs, ctx):
-        return xs[1]
 
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace

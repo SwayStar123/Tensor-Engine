@@ -6,22 +6,16 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
-from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
-                        claim, present)
-from ..index_maps import position_wise
+from ..defn import pointwise, term
+from ..defn import rules as exponents
 from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
-                   param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
-
-
-# the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
-TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
+                   per_entry_support, use_positions)
 
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
@@ -51,32 +45,26 @@ def _root_mean(ma: float, mb: float, s: float) -> float:
     return math.sqrt(top) * enclosed_midpoint(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}", low, high)
 
 
+def _expression(a, b, w):
+    return term.co("add", a, term.co("mul", w, term.co("sub", b, a)))
+
+
 class Lerp(Primitive):
     kind = "lerp"
+    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
+    claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
-    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
-    elementwise = True
-    layout_preserving = True
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     affine = True
     sums_operands = True
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # the executor broadcasts the weight against a's trailing axes
-        return same_axes(op, [0, 1]) + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
-
     builders = ("lerp",)
 
-    def index_map(self, op):
-        return position_wise(op)
-
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward adds two terms
+    def defn(self, op):
+        out = _expression(*pointwise.inputs(op), pointwise.weight(op))
+        return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]), origins=pointwise.sources(op, out))
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
@@ -87,6 +75,8 @@ class Lerp(Primitive):
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
         dims = graph._suffix(a, dims) if dims else ()        # broadcast against a's trailing axes when executed
+        for operand in (a, b):
+            pointwise.parameter_labels(operand, dims, name=param_name)
         p = graph._param(param_name, dims, shared=True)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
@@ -94,22 +84,8 @@ class Lerp(Primitive):
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
-    def parameter_multiplied_inputs(self, op):
-        return (0, 1)
-
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "lerp", forward=claim("LERP_FORWARD", a=X, b=Input(1), sigma=SIGMA),
-        # the mean-zero random weight's init part (terms 1, 2) and its grown part (5, 6) acting on the changes
-        delta=Acting(present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
-                             grown=Var("grown")), init=(1, 2), grown=(5, 6), decorrelates=True),
-        backward=(MaxOf(Cat(G, TO_END)), TO_END),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
-                                              noise=ONE_), (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
@@ -149,16 +125,6 @@ class Lerp(Primitive):
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
 
-    # ----- structural zeros: (1 - w) a + w b -----------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and (z[1] or pz)
-
-    def backward_zero(self, op, z, pz):
-        return [False, bool(pz)], z[0] and z[1]                 # d a = (1 - w) g, d b = w g, d w = g (b - a)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])   # da + dw (b1 - a1) + w0 (db - da)
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
@@ -176,17 +142,6 @@ class Lerp(Primitive):
             return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
         return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
                        weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
-
-    def run(self, op, xs, w, ctx):
-        return xs[0] + w * (xs[1] - xs[0])
-
-    def predict(self, op, xs, ctx):
-        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
-        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal

@@ -109,9 +109,10 @@ def _heads(layout: str):
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
     scores = g.contract(q, k, over=head_dim, name="scores")
-    q.layout = k.layout = {"full": ("batch", g.seq, head_dim, heads), "partial": ("batch", g.seq, head_dim),
-                           "packed": ("batch", g.seq, ("mul", head_dim, heads)),
-                           "other": ("batch", g.seq, head_dim, g.dim("other"))}[layout]
+    seq = g.counts.seq
+    q.layout = k.layout = {"full": ("batch", seq, head_dim, heads), "partial": ("batch", seq, head_dim),
+                           "packed": ("batch", seq, ("mul", head_dim, heads)),
+                           "other": ("batch", seq, head_dim, g.dim("other"))}[layout]
     return scores.producer, q
 
 
@@ -266,7 +267,7 @@ def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False, clamp: bool
     g = Graph()
     width = g.dim("two", base_size=size) if fixed else g.dim("width", width=1)
     x = g.input("x", width, encoding="dense")
-    over = Reduction.of(g, (width, Count(g.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
+    over = Reduction.of(g, (width, Count(g.counts.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
     return g, g.norm(x, "norm", gain=False, kind=kind, over=over, clamp=clamp,
                   **({} if eps is None else {"eps": eps})).producer
 
@@ -315,7 +316,8 @@ def _atom(floor=0.0):
 
 NORM = {
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
-        ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},)]),
+        ({"kind": "frobenius"},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
+        ({"kind": "l2", "clamp": True, "default_eps": True},)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),

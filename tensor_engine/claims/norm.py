@@ -3,7 +3,7 @@ residual.
 
 The identities hold for every eps >= 0 and the `*_scaling` Props are pure power identities of the eps-free reading,
 an upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the
-other bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `primitives.base.floor_bound`); that the branch
+other bound, m / (m + eps) <= m / eps (`defn.normalise.through_floor`, `primitives.base.floor_bound`); that the branch
 read is attained is stated per op (`assumptions.floor_attained`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
@@ -210,7 +210,7 @@ LAYER_NORM_BACKWARD_ADJOINT = Claim(
 L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
     bounds=Bounds.EXACT,
-    used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
+    used_by="defn.normalise.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, "
                "eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain "
                "g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = "

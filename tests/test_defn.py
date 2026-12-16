@@ -11,13 +11,23 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
+from tensor_engine.defn.term import Draw, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph
+from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, write_fold
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
+KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
+         "reshape", "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
+GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
+
+
+def gradients(run, xs):
+    leaves = [x.detach().clone().requires_grad_() for x in xs]
+    y = run(leaves)
+    cotangent = torch.randn(y.shape, dtype=y.dtype, generator=torch.Generator().manual_seed(2))
+    return torch.autograd.grad(y, leaves, cotangent)
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
@@ -27,7 +37,10 @@ def test_term_runs_as_its_kernel(make, base, inputs):
     model = build(g, base=own if base is None else base)
     model.tape = []
     torch.manual_seed(1)
-    model(None, inputs=inputs(model))
+    batch = inputs(model)
+    state = torch.get_rng_state()
+    model(None, inputs=batch)
+    torch.set_rng_state(state)     # replay the same draws in tape order
     checked = 0
     for op, layer, xs, out in model.tape:
         defn = of(op).defn(op)
@@ -36,10 +49,38 @@ def test_term_runs_as_its_kernel(make, base, inputs):
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         y = interpret(defn, op, xs, w, ctx)
-        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
+        # Hidden scores are -inf and must match exactly, not set the tolerance for the visible entries.
+        scale = out.masked_fill(out.isneginf(), 0).abs().max().item() if out.numel() else 0.0
+        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(scale, 1.0),
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
+        if any(isinstance(t, Draw) for t in walk(defn.out)):
+            evaluation = replace(ctx, training=False)
+            torch.testing.assert_close(interpret(defn, op, xs, w, evaluation), defn.executes_as(xs, w, evaluation),
+                                       rtol=0, atol=0)
+        if op.kind in GRADIENT_KINDS:
+            by_term = gradients(lambda leaves: interpret(defn, op, leaves, w, ctx), xs)
+            by_kernel = gradients(lambda leaves: defn.executes_as(leaves, w, ctx), xs)
+            for i, (a, b) in enumerate(zip(by_term, by_kernel)):
+                torch.testing.assert_close(a, b, rtol=0, atol=1e-12, msg=lambda m, i=i, op=op: (
+                    f"{op.kind} {op.output.name} input {i} gradient: {m}"))
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+def test_a_fold_of_a_write_runs_as_the_residual_kernel():
+    """A fold's step is the residual kernel's value on every (unnormalised) residual of the zoo's deep transformer."""
+    make, base, inputs = corpus(())["deep"]
+    model = build(graph(make), base=base)
+    model.tape = []
+    model(None, inputs=inputs(model))
+    residuals = [(op, layer, xs, out) for op, layer, xs, out in model.tape
+                 if op.kind == "residual" and not op.attrs.get("normalized")]
+    assert residuals
+    for op, layer, xs, out in residuals:
+        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        y = interpret(write_fold(op), op, xs, None, ctx)
+        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
+                                   msg=lambda m, op=op: f"{op.output.name}: {m}")
 
 
 def _executed_axes(t, rank: int) -> list[int]:
@@ -106,3 +147,71 @@ def test_a_norm_whose_named_axes_do_not_hold_its_extents_or_gain_is_refused(name
     with pytest.raises(ValueError, match=message):
         op = build_norm()
         of(op).defn(op)
+
+
+def test_a_slice_without_coordinates_is_a_plain_regroup_only_where_its_feature_count_is_provably_kept():
+    """`Reshape._run` refuses a slice that may change the feature count (which positions it folds in is not recorded):
+    its term regroups the innermost position axis and the features together, so it names no feature-only split; an
+    identical or equally sized feature set is a regroup."""
+    from tensor_engine.defn.structure import selects, splits
+    from tensor_engine.graph import Graph
+    g = Graph()
+    a, b, c = (g.dim(name, width=1, base_size=size) for name, size in (("a", 4), ("b", 8), ("c", 4)))
+    x = g.input("x", (a,), encoding="dense")
+    folded, same, resized = (g.slice(x, dims, name).producer for dims, name in (((b,), "f"), ((a,), "s"), ((c,), "r")))
+
+    def positions(op):
+        return [l for l in of(op).defn(op).out.labels if l.sort == "p"]
+    assert splits(folded, of(folded).defn(folded).out) == () and selects(of(folded).defn(folded).out)
+    assert len(positions(folded)) == len(positions(same)) == len(positions(resized)) == 1
+    assert positions(folded) != positions(same) == positions(resized)
+
+
+def test_a_sum_broadcast_over_the_batch_adds_no_copies_to_the_gradient_exponent():
+    """Gradients are per example: traced GPT's position table, added across the batch, has its token table's gradient
+    scale and eps."""
+    import torch
+    from tensor_engine import ADAM, derive_for, parameterize, trace
+    from tensor_engine.model_zoo.torch_models import GPT
+    graph = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"}).graph
+    d = derive_for(graph, ADAM)
+    assert d.grad["wpe.weight"] == d.grad["wte.weight"]
+    assert parameterize(d, ADAM)["wpe.weight"].eps == parameterize(d, ADAM)["wte.weight"].eps
+
+
+def test_a_position_broadcast_path_leaves_the_parameter_behind_the_scatter_as_without_it():
+    """The first position's token added to every position: `W_in` has the coefficients it has without the path (the
+    token's own gradient is a `seq` sum at one position, an open case: docs/todo.md R10)."""
+    from tensor_engine import ADAM, SGD, derive_for, parameterize
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import DENSE, Graph
+    from tensor_engine.objectives import MSE
+
+    def coefficients(token, optimizer):
+        seq = Mono.of(seq=1)
+        g = Graph(seq=seq, positions=seq, uses=seq)
+        w = g.dim("w", width=1)
+        h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), w, "W_in")
+        z = g.add(h, g.slice(h, (w,), "token", position_index=(1, slice(0, 1)))) if token else h
+        g.loss(g.linear(z, g.dim("out"), "W_out"), MSE)
+        rule = parameterize(derive_for(g, optimizer), optimizer)["W_in"]
+        return rule.lr, getattr(rule, "eps", None)
+    for optimizer in (SGD, ADAM):
+        assert coefficients(True, optimizer) == coefficients(False, optimizer)
+
+
+def test_an_outer_sum_over_two_positions_derives_with_the_sum_noncancellation_stated():
+    """a (B,1,T,d) + b (B,T,1,d): the outer sum's positions are the product of the two, not a regrouping."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import DENSE, Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    a, b = g.input("a", d, encoding=DENSE), g.input("b", d, encoding=DENSE)
+    a.layout, b.layout = ("batch", 1, g.counts.seq, d), ("batch", g.counts.seq, 1, d)
+    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"), CROSS_ENTROPY)
+    derived = derive_for(g, SGD)
+    assert str(parameterize(derived, SGD)["W"].lr) == "n^-1"
+    assert USE_SUM_NONCANCELLATION in derived.param_stated["W"]

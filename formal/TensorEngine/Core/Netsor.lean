@@ -1,6 +1,10 @@
 /- A certificate's init forward and backward passes compiled at x* to a NETSOR⊤+ program (O34): square Gaussian
    matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses the rest; trusts the bound graph's `law` and `square`. Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/
+   Refuses the rest. Trusted op fields (the engine's translation of the graph, not proved): `law`, `square`, and, on the
+   loss input, `lossLaw` (the objective's law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its output
+   width, 2 where undeclared: the engine reads an undeclared class count as more than one class). Only one loss input,
+   with a law of proved continuity and a nonzero gradient at every readout (`provedLoss`), compiles.
+   Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -101,7 +105,6 @@ def const (p : String) : M Nat := do
 
 def vec (p out : String) : M Nat := do
   let s ← get
-  if s.prog.vecs.contains p then throw s!"{p} read twice as an initial vector"
   set { s with prog.vecs := s.prog.vecs ++ [p], prog.vecOut := s.prog.vecOut ++ [(p, out)] }
   pure s.prog.vecs.length
 
@@ -230,10 +233,38 @@ def backwardPass (c : Cert) (r : Nat) (input : String) : M Unit := do
   let rows := s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
   set { s with prog.rows := rows }
 
+/-- The loss laws with proved continuity and a nonzero gradient at every readout: cross-entropy over at least two
+    outputs (the gradient `softmax - e_y`), a traced value (one). -/
+def provedLoss : String → Nat → Bool
+  | "cross_entropy", d => decide (2 ≤ d)
+  | "value", d => decide (0 < d)
+  | _, _ => false
+
+/-- The law and width of `c`'s one loss input, when it is a proved law. -/
+def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
+  match c.ops.filter (·.loss) with
+  | [g] =>
+    let law := Protocol.str g.fields "lossLaw" "-"
+    let d := (Protocol.str g.fields "lossDim" "0").toNat?.getD 0
+    if provedLoss law d then .ok (law, d)
+    else .error s!"{g.out}: loss law {law} over {d} outputs has no proved continuity and nonzero gradient at zero"
+  | [] => .error "no loss"
+  | _ => .error "several loss inputs"
+
+/-- An activation op carries a factor (`forwardAct` reads none). -/
+def scaledAct (c : Cert) : Bool := c.ops.any fun g => Protocol.str g.fields "kind" "" == "act" && g.factor.isSome
+
+/-- A parameter is read by two ops (`gaugeForm` reads only its first op's gauge; refused, an initial vector is fresh:
+    `InvF.fresh`). -/
+def sharedParam (c : Cert) : Bool := !decide (c.ops.filterMap (·.param)).Nodup
+
 /-- The program of `c`'s init forward and backward passes at its point, or why it is outside the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
   if !c.streams.isEmpty then throw "a repeated block (stream)"
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
+  if scaledAct c then throw "an activation with a factor"
+  if sharedParam c then throw "a parameter read by two ops"
+  let _ ← lossLaw c
   let ((), s) ← (go c).run {}
   pure s.prog
 where
@@ -241,7 +272,6 @@ where
     forwardPass c
     let some (r, input) := (← get).readout | throw "no readout"
     let losses := (c.ops.zipIdx.filter (·.1.loss)).map (·.2)
-    if losses.isEmpty then throw "no loss"
     if !losses.all fun l => l == r || (c.ops[l]?).any (·.ins == [((c.ops[r]?).map (·.out)).getD ""]) then
       throw "a loss input other than the readout or its bias"
     backwardPass c r input

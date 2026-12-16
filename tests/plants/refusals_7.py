@@ -401,16 +401,22 @@ RESHAPE = Reshape()
 
 
 def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
+    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement, producer=None)
     return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
 
-def _reshaped(width: int):
-    """``x`` (a, b) fixed regrouped to one dim growing as width^``width``."""
+def _sliced(pick):
+    g = Graph()
+    x = g.input("x", g.dim("a"), encoding="dense")
+    return Reshape.slice(g, x, x.dims, "s", position_index=pick)
+
+
+def _reshaped(width: int, order=None):
+    """``x`` (a, b) fixed regrouped to one dim growing as width^``width``, read in ``order``."""
     g = Graph()
     x = g.input("x", (g.dim("a", base_size=2), g.dim("b", base_size=3)), encoding="dense")
-    return Reshape.reshape(g, x, (g.dim("ab", width=width, base_size=6),), "r")
+    return Reshape.reshape(g, x, (g.dim("ab", width=width, base_size=6),), "r", order)
 
 
 RUN_CTX = SimpleNamespace(size=lambda dim: dim.base_size, runtime_size=lambda name, axis: 3)
@@ -443,11 +449,12 @@ RESHAPE_PLANTS = {
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
-    "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0,), [(1,)]),
-    "tensor_engine.primitives.reshape:Reshape.run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
+    "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [(0,), (slice(0, 1),), ([1],)]),
+    "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
+    "tensor_engine.primitives.reshape:_run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
-    "tensor_engine.primitives.reshape:Reshape.run.<locals>.runtime_extent": guards(
+    "tensor_engine.primitives.reshape:_run.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
     "tensor_engine.primitives.reshape:_features": guards(
         lambda layout: reshape_module._features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),

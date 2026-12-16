@@ -49,7 +49,7 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 
 ## Credit
 
-A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `certified_credited`).
+A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `masked_credited`).
 The credit table (`Generated/Credit.lean`, from `claims/lean_credit.py`) lists each claim whose conclusion has a side,
 the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, and `identity_under` for an
 exact claim: a one-sided claim's Lean statement proves its side without it) and its `_holds` theorems. The package
@@ -78,7 +78,9 @@ reports the member premises a solve uses with every certified step (`named_repor
   A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
   updates (`uncovered`, `Generated/Readings.lean`). At other ops, met rows are imposed; a miss or a row not
   rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
-  still need coverage, a single alternative and that tensor's premise. An empty set of alternatives
+  need coverage and a single alternative, no member premise (a covered op's rows are imposed without one), and are credited
+  against the claims their replays read (`Replayed.used`, `usedExpr`), not the call's whole rule body; that this list
+  holds every claim a row rests on is stated, not mechanised. An empty set of alternatives
   is allowed only with no change terms and no failure on this solve (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
   reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
@@ -107,6 +109,21 @@ exponents, and the same variable settled in each.
 Its value must be their weighted sum; a refusal carries the upstream blocker.
 A step is maximal with just the pins its closure reads held fixed (`Report.pins`), not jointly with them. Each must be
 given or a product (`Report.justified`).
+
+An `ub <form> <proof>` line states a linear form of the variables is at most its value at x* over the whole feasible set
+(the rows and the desiderata's alternatives, no earlier target fixed), with the pins its proof reads held fixed. The core
+reports `ub <j> certified <value> <fragment> <claims> <premises> <pins>` or `uncertified: <first rejection>` per line
+(`ubVerdict`, `certified_ub`; `Report.bounds`), as a step does: its claims and premises are those of the rows its
+multipliers weigh. `_upper_bounds` emits one for each tensor the loss reads whose init forward scale is one linear form
+(`_init_scale`: its one term row, through the ops that pass their input at init, exact at x*): the sum of the draws'
+exponents along its chain.
+
+The backward master-theorem route is decided after the solve (`Netsor.bwdLift`, `Solved.lift`), so it never changes
+which rows hold: the `ub` line on the logits' gain form (`bwdRoute`) and the ops it marks (none, `bwdRefusal`). A
+premise carries the update-path edge and claim that read it (`Source`). In the strict check, where the bound is
+certified with its pins among a read's and every source of `random backward independence` is at a marked edge, the
+report replaces it by `Gaussian init draws` and the bound's claims and premises (`Solved.relabelled`). Unproved until the
+point-to-network and row ties land (`docs/todo.md`, O34).
 
 ## Rows
 

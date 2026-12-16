@@ -36,7 +36,7 @@ import math
 from dataclasses import dataclass
 
 from . import core
-from .assumptions import NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
+from .assumptions import DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
@@ -61,23 +61,6 @@ BALANCED_POSITION_SUM = Stated(
     "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it. "
     "Read at step one from a zero state, as the sign step's.")
 
-DENSE_RANK_ONE_FACTOR = Stated(
-    "dense rank-one factor",
-    "A rank-one gradient a b^T's factor along the last-normalised side (b for side=\"in\", a for \"out\") has no zero "
-    "entries, and no entry of the other factor is at most tau x its mean magnitude (zeroed rows): the balanced step is "
-    "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
-    "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
-    "input is sparse.",
-    consequence=("balanced_rank_one_sign",), gradient_rank=True)
-
-CLIP_AS_MULTIPLIER = Stated(
-    "clip_as_multiplier",
-    "QK-Clip's repeated rescaling of a score's two factors acts on training like a fixed score multiplier of the "
-    "clip's factor (claims.QK_CLIP, (3)): exact for the forward at the step it fires, approximate for the dynamics "
-    "after it (a normalising optimizer's steps keep their size while the clipped weights shrink, so the clipped "
-    "factors move relatively faster than under a multiplier).",
-    consequence=("qk_clip",))
-
 
 @dataclass(frozen=True)
 class UnitRMS(Wrapper):
@@ -99,6 +82,10 @@ class UnitRMS(Wrapper):
     @property
     def clip_premise(self):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
+
+    @property
+    def step_size_fixed(self):
+        return self.by == "actual" or self.inner.step_size_fixed     # "actual" pins the step's RMS to gamma
 
     @property
     def lag_lift(self):
@@ -239,6 +226,7 @@ class Clipped(Wrapper):
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
+    step_size_fixed = True      # the clip bounds the step's RMS by d at every betas
     scalar_multiple = True
     scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
@@ -534,7 +522,7 @@ class SignOrthogonal(Orthogonal):
         return LagLift(Filter((1.0,)), None, single_direction=True) if self.momentum == 0 else None
 
     def eps(self, g, fi, fo):
-        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
+        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (ENTRY_FROBENIUS)
 
     def entry_crossovers(self, tensor, geometry):
         """A read fixed term count's entry (the rank-one reading's) holds only past the width j*_K(k) where Newton-Schulz's
@@ -637,6 +625,7 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+    step_size_fixed = True          # its own division bounds each entry by (1 - beta)^-1/2 whatever the inner's step
 
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
@@ -797,6 +786,10 @@ class PostSecondMoment(Wrapper):
     def full_rank_rms(self, rows, cols):
         return None         # Q / sqrt(V)'s RMS follows V's history (zero-initialised, uncorrected), not the shape
 
+    def step_bounds(self, betas):
+        # its own division of Q by the root of V's EMA of Q^2: |u| <= (1 - beta)^-1/2 per entry
+        return (*self.inner.step_bounds(betas), (Filter((1.0,)), Filter.ema(self._beta(betas))))
+
     def _beta(self, betas) -> float:
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""
         if self.beta is not None:
@@ -805,7 +798,7 @@ class PostSecondMoment(Wrapper):
         if len(filt.tails) > 1:
             raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
                                   f"inner's filter, which has {len(filt.tails)}")
-        return filt.slowest
+        return filt.tails[0][1] if filt.tails else 0.0      # its ratio (|r| = r for an EMA's), symbolic betas too
 
     def unit_ball(self):
         """None: dividing by a running second moment is a preconditioner, not a norm."""

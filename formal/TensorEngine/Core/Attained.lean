@@ -7,17 +7,16 @@
    reading the change of an operand with none is absent. Every claim a replay reads is checked, exact ones too.
    Every classified role needs an attainment witness, even for an exact claim, but the roles a lower change replay
    drops (`Cert.replay`'s `lowered`: `skip`). A witness matches the kind,
-   direction, variant and result slot, names only the operands and has no unresolved structural gate
-   (`Generated/Readings.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
+   direction, variant and result slot, names only the operands and meets its structural conditions
+   (`Generated/Readings.lean`, `structuralHolds`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
    call (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the
    claim `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is
    this op's parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term
    identity only. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
-import TensorEngine.Core.Lookup
-import TensorEngine.Rules.Gen
 import TensorEngine.Generated.Readings
+import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Core.Cert
 
@@ -93,7 +92,7 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .ref n => (lets.lookup n).getD ⟨some [], false, some []⟩
   | .require e b =>
     let y := usedExpr env lets b
-    { y with absent := true, kept := Used.keep (usedExpr env lets e).kept y.kept }
+    { y with absent := true, kept := Used.keep (usedExpr env lets e).all y.kept }
   | .regime a b _ _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
   | .emit _ b => (usedExpr env lets b).sent
   | .seq a b => (usedExpr env lets a).join (usedExpr env lets b) false
@@ -181,11 +180,30 @@ structure Routing where
   unchanged : List Nat := []
   /-- Roles as the attainment table names them (`directRoutes`): a gain helper is the factor `gain`, a claim none. -/
   gains : Bool := false
+  /-- With `some`, a claim read with arguments has only roles that are part of one of its listed roles (the attained
+      rows', which add the factors it is multiplied by): any other is `?`. -/
+  attained : Option (List (String × List String)) := Option.none
 
 /-- A product's role: the factors of both, sorted, without the unit. -/
 def joinRoles (x y : String) : String :=
   let atoms := ((x.splitOn "+") ++ (y.splitOn "+")).filter (· != "1")
   if atoms.isEmpty then "1" else "+".intercalate (atoms.mergeSort fun a b => !(b < a))
+
+/-- The atoms of role `r` are among those of `whole`, each as often (a product role is a sorted `+` of atoms). -/
+def roleWithin (r whole : String) : Bool :=
+  let atoms := fun x : String => (x.splitOn "+").filter (· != "1")
+  (atoms r).all fun a => ((atoms r).count a) ≤ ((atoms whole).count a)
+
+/-- The present terms of a claim read with arguments whose roles are `args` (an argument with none is left out, as
+    `Rules.combinations` leaves out one without terms), each with its index and roles: the product of its inputs'
+    arguments' roles. A term of an absent argument is not there; one read without `present`, or with a coefficient
+    other than 1, is unknown (`?`). -/
+def claimSlots (c : Claim) (args : List (String × List String)) (present : Bool) : List (Nat × List String) :=
+  c.terms.zipIdx.filterMap fun (term, i) =>
+    let rs := term.map fun (n, _) => (args.find? (·.1 == n)).bind fun (_, r) => if r.isEmpty then none else some r
+    if term.any (·.2 != 1) then some (i, ["?"])
+    else if rs.any Option.isNone then (if present then none else some (i, ["?"]))
+    else some (i, rs.filterMap id |>.foldl (fun acc r => acc.flatMap fun x => r.map (joinRoles x)) ["1"])
 
 /-- The channel `actOn` sends part `i` of an acting rule to. -/
 def partTarget (init grown : List Nat) (toInit toGrown : Option String) (i : Nat) : Option String :=
@@ -196,8 +214,9 @@ def routeTo (to : Option String) (rs : List String) : List String := rs.map ((to
 
 mutual
 /-- Possible claim-free returns, an emission's or acting part's with the channel it reaches. Only a claim or gain at the
-    root of a term covers that term: a claim buried in an unrecognised expression cannot rule out a direct route. The
-    change of an operand with none is absent (no route). -/
+    root of a term covers that term: a claim buried in an unrecognised expression cannot rule out a direct route. A
+    claim read with arguments is the sum of its present terms (`claimSlots`). The change of an operand with none is
+    absent (no route). -/
 def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr → List String
   | .input i => ["x" ++ (operandNames rt.g).getD i (toString i)]
   | .change i => if rt.unchanged.contains i then [] else ["dx" ++ (operandNames rt.g).getD i (toString i)]
@@ -220,12 +239,21 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .sum a b => (directRoutes rt lets a).flatMap fun x => (directRoutes rt lets b).map (joinRoles x)
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
-  | .claim _ args _ => if !rt.gains then [] else match args with
-    | .nil => ["1"]
-    | _ => ["?"]
+  | .claim c args present => if !rt.gains then [] else match args with
+    | .nil => ["1"]  -- a claim without arguments is the factor 1, whatever its terms
+    | _ =>
+      let rs := (claimSlots c (argRoutes rt lets args) present).flatMap (·.2)
+      match rt.attained with
+      | Option.none => rs
+      | some t => rs.map fun r => if ((t.lookup c.name).getD []).any (roleWithin r) then r else "?"
   | .effectiveCount .. | .updateGains .. | .sumGains .. | .propagationGain .. => if rt.gains then ["gain"] else []
   | .actingClaim .. => if rt.gains then ["?"] else []
   | _ => ["?"]
+
+/-- Each argument's routes. -/
+def argRoutes (rt : Routing) (lets : List (String × List String)) : Args → List (String × List String)
+  | .nil => []
+  | .cons n e rest => (n, directRoutes rt lets e) :: argRoutes rt lets rest
 
 /-- The routes of an acting rule's parts, from index `i`: each part's in the channel `actOn` sends it to. -/
 def directParts (rt : Routing) (lets : List (String × List String)) (init grown : List Nat)
@@ -251,9 +279,18 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
     Generated.readings.any (fun s => s.kind == r.kind && s.claim == Claims.LINEAR_LOOKUP.name) &&
     factors.contains "mu" && factors.contains input && factors.all (["factor", "gain", "mu", input].contains)
 
-/-- Row `r` is attained for op `g` on premises each stated for it and not decided by the engine. -/
+/-- The structural condition `name` (`positivity.STRUCTURAL`) holds at op `g`. A norm has room for a tangential gradient
+    where its statistic's group of entries grows on some axis and shrinks on none (its `group`, the size on every axis,
+    as `Norm.backward_entries` reads it); no other condition is decided. -/
+def structuralHolds (g : GOp) : String → Bool
+  | "two entries" | "three centred entries" => g.group.any Gradient.grows
+  | _ => false
+
+/-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or stated for
+    it and not decided by the engine. -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
-  (r.attained && r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
+  (r.attained && r.structural.all (structuralHolds g) &&
+    r.premises.all fun p => g.shows p || c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
 
 /-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the
@@ -272,16 +309,16 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
       (rows.find? fun r =>
         let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
         r.role == expected && readingAttained c g r).elim (throw s!"passthrough {role}") pure
-  pure (used.flatMap (·.premises))
+  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
 
 /-- Claim `claim`'s attained rows at this use and the roles of its listed rows (those reading no absent change)
-    that some variant has no attained row for (`none`: the use needs a decision this does not make). The op's own
-    unattainment decision is not discharged here. An upper bound additionally needs a row for every term. Only where
+    that some variant has no attained row for (`none`: the use needs a decision this does not make). A claim the op
+    decides (`Claim.unattained`) is read only where the structural conditions the op's decision comes to hold. An upper bound additionally needs a row for every term. Only where
     this use has no rows do we rely on an exact or lower claim alone: its bound already supplies the lower reading under
     the claim's premises, with no role-specific gate. -/
 def attainment (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat) (unchanged : List Nat) :
     Option (List Generated.Reading × List String) := do
-  guard (!Generated.unattainedClaims.contains claim)
+  guard ((Generated.unattainedClaims.lookup claim).all fun gates => !gates.isEmpty && gates.all (structuralHolds g))
   let listed := claimRows g direction claim
   let table := listed.filter (!readsChange g unchanged ·.role)
   let required := (Generated.upperClaims.lookup claim).getD 0
@@ -307,7 +344,7 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
   guard (gaps.all skip.contains)
   let used := rows.filter (!skip.contains ·.role)
   guard (!used.isEmpty || (rows.isEmpty && gaps.isEmpty))
-  pure (used.flatMap (·.premises))
+  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
 
 /-- The roles of the claims in `used` no attained row covers (`attainment`). -/
 def unattainedRoles (c : Cert) (g : GOp) (direction : String) (used : List String) (slot : Option Nat := Option.none)
@@ -325,32 +362,33 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
-def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) (slot : Option Nat)
-    (env : Env) (e : Expr) : Option (List String) := do
+def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction : String) (slot : Option Nat)
+    (env : Env) (e : Expr) : Option (List Source) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
   guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
   -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
-  let rests := (restsOn c j false claims).filter fun (claim, premise) =>
+  let rests := (restsOn c j pass claims).filter fun (claim, premise) =>
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
   guard (unstated c j rests).isNone
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
-  pure (ps ++ rests.map (·.2)).eraseDups
+  pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
     there outside a bounded copy sum and its backward rule gives one there on attained claims (`attainedRun`); its use
     where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does, neither
-    reading a sum CLT where that is an upper bound only. What does not evaluate is not attained. -/
-def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
-  let base : Gradient.Node :=
+    reading a sum CLT where that is an upper bound only. What does not evaluate is not attained. Each premise carries
+    this op, the pass that read it and the claim resting on it (`Source`). -/
+def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
+  let base : Gradient.Node Source :=
     { ins := g.ins, out := g.out, loss := g.loss, pass := [], attains := none,
       param := g.param }
-  let built : Except String Gradient.Node := do
+  let built : Except String (Gradient.Node Source) := do
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
     -- attainment needs lower bounds: a CLT reading over blocks is an upper bound only (`replay` blocks its witnesses)
     let own := { own with coherent := own.coherent && !c.coreUpperOnly j,
@@ -365,23 +403,24 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
       { sigma := unit "sigma", mu := unit "mu" }
     let factor := g.factor.map fun _ => Exp.one
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
-    let edge := fun (i : Nat) => do
+    let tag := fun (pass : Pass) (ps : List Source) => ps.map fun s => { s with site := (j, pass) }
+    let edge := fun (i : Nat) => tag .backward <$> do
       guard (i < xs.length && !g.csum && g.sends.getD i false)
       let rs ← Gen.backwardRules op.kind
       match rs.backward with
-      | .each e => attainedRun c j g own "backward" (some i) { env with item := some i } e
-      | .inputs es => attainedRun c j g own "backward" (some i) env (← es[i]?)
-    let use := do
+      | .each e => attainedRun c j g own .backward "backward" (some i) { env with item := some i } e
+      | .inputs es => attainedRun c j g own .backward "backward" (some i) env (← es[i]?)
+    let use := tag .change <$> do
       guard (g.live && !g.osum)
       let rs ← Gen.paramActivationRules op.kind
-      attainedRun c j g own "param_activation" Option.none
+      attainedRun c j g own .change "param_activation" Option.none
         { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
         (← rs.paramActivation)
     pure { base with pass := (List.range g.ins.length).map edge, attains := use }
   built.toOption.getD base
 
 /-- The parameters whose update the core shows attained (`Gradient.updateAttained`). -/
-def attainedUpdates (c : Cert) : List (String × List String) :=
+def attainedUpdates (c : Cert) : List (String × List Source) :=
   let ns := (List.range c.ops.length).zipWith (gradNode c) c.ops
   (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained ns p).map (p, ·)
 

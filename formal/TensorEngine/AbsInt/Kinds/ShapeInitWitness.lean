@@ -44,11 +44,12 @@ theorem expand_witness (asm : String → Prop) :
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
   simp [Cert.of, expandWitness, Pre.passκ, gaussRowCert]
 
-/-- The witness `rope` node: `⌈N⌉` rows of one feature pair, row `p` at position `p + 1` (base 10000). -/
+/-- The witness `rope` node: `⌈N⌉` rows of one feature pair, row `p` at position `p + 1` (frequency 1, scale 1,
+    forward). -/
 noncomputable def ropeWitness : Node WΩ :=
   { op := ⟨{ kind := "rope" }, [0], none, {}⟩
     exec := fun N _ xs i => if hi : i < ⌈N⌉₊ * (1 + 1) then
-      Ops.rope 10000 ((finProdFinEquiv.symm ⟨i, hi⟩).1 + 1) 1
+      Ops.ropeFreq (fun _ => 1) 1 false ((finProdFinEquiv.symm ⟨i, hi⟩).1 + 1)
         (fun f => (xs.headD fun _ => 0) (finProdFinEquiv.symm.symm ((finProdFinEquiv.symm ⟨i, hi⟩).1, f)))
         (finProdFinEquiv.symm ⟨i, hi⟩).2 else 0
     κ := Pre.passκ
@@ -63,9 +64,9 @@ theorem rope_witness (asm : String → Prop) :
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * (1 + 1)) (gaussRow 0 fun _ => 1)
         (gaussRowCert one) ∧
       ∃ c, ropeWitness.certify [gaussRowCert one] = some c ∧ c.hi = 1 ∧ c.lo = some 1 := by
-  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p =>
-      p + 1, rfl, rfl, rfl,
-    rfl, rfl, rfl⟩, gaussOne_conc asm fun N hN => Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) two_pos, ?_⟩
+  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ _ => 1, fun _ => 1,
+      fun _ => false, fun _ p => p + 1, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+    gaussOne_conc asm fun N hN => Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) two_pos, ?_⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
     (show (ropeWitness.rule.rule [(gaussRowCert one).exp]).isSome = true by decide)
   have hf : ropeWitness.fresh [gaussRowCert one] = true := rfl
