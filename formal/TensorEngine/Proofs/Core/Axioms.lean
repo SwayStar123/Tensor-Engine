@@ -7,9 +7,8 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorRepeat
-import TensorEngine.Proofs.Core.NetsorTrainBackward
 import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorTrainBackward
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity

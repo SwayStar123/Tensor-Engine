@@ -4,7 +4,6 @@
 import TensorEngine.Proofs.AdamNet.Horizon
 import TensorEngine.Proofs.Core.NetsorBackward
 import TensorEngine.Proofs.Core.NetsorRepeat
-import TensorEngine.Proofs.Programs.General.X.Congr
 
 open MeasureTheory
 
