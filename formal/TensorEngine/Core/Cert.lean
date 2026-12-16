@@ -491,23 +491,40 @@ def regimeScale (c : Cert) (ss : Scales) (r : RegimeRead) (t : String) : Option 
   else if produced c t then (ss.lookup t).bind Except.toOption
   else some 0
 
-/-- A forward read at a bare operand has that operand's exact forms. Delta reads use the point check. -/
-def regimeExact (c : Cert) (ex : List (String × Exact)) (rp : Replayed) (r : RegimeRead) (t : String) : Exact :=
+/-- What lower-bounds `t`'s trained scale beside its init forms: its producer's attained own change, where the op has
+    one choice of input forms and the non-laziness desideratum covers it (`uncovered`); with the premises it rests on. -/
+def changeWitness (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (t : String) : List Exp × List String :=
+  let producer := (List.range c.ops.length).findSome? fun j => (c.ops[j]?).bind fun g =>
+    if g.out == t then some (j, g) else Option.none
+  match producer with
+  | some (j, g) => match lazyData c rs ex j g with
+    | .ok [l] => match uncovered c rs g l, affine l.own, ownPaths c l with
+      | Option.none, .ok own, some paths => (own, l.exactPremises ++ paths.map (·.premise))
+      | _, _, _ => ([], [])
+    | _ => ([], [])
+  | Option.none => ([], [])
+
+/-- A forward read at a bare operand has that operand's exact forms and its trained change's. Delta reads use the
+    point check. -/
+def regimeExact (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (rp : Replayed) (r : RegimeRead)
+    (t : String) : Exact :=
   if rp.channel != "forward" then pure none
-  else if r.input.isSome then exactInput ex t
+  else if r.input.isSome then do
+    let (own, qs) := changeWitness c rs ex t
+    pure ((← exactInput ex t).map fun (xs, ps) => (xs ++ own, (ps ++ qs).eraseDups))
   else pure ((varOf c "sigma" t).map fun i => ([[(s!"${i}", 1)]], []))
 
 def nondegenerateRow (c : Cert) (r : RegimeRead) (x : Exp) : Option Row :=
   termRow c.axis (Exp.one.sub (x.add [(c.axis, r.gain)])) []
 
 /-- Impose the exact row even if missed. Otherwise require an attained value at x* or the member premise. -/
-def regimeAssessment (c : Cert) (ex : List (String × Exact)) (ss : Scales) (g : GOp) (rp : Replayed)
-    (r : RegimeRead) : Assessment :=
+def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (g : GOp)
+    (rp : Replayed) (r : RegimeRead) : Assessment :=
   match r.tensor g with
   | none => { rows := [.error (.other s!"missing regime operand at {g.out}")] }
   | some t =>
     let what := s!"the nondegenerate read of {t} at {g.out}"
-    match regimeExact c ex rp r t with
+    match regimeExact c rs ex rp r t with
     | .error e => { rows := [.error (e.prefixed s!"{what}: ")] }
     | .ok (some ([], _)) => { rows := [.error (.other s!"{what}: no exact form")] }
     -- a lower bound on the scale: its largest form at x* (each form is one; the checker's point picks the row)
@@ -536,7 +553,7 @@ def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)
     [{ rows := [.error (.other s!"no recipe forward call for {g.out}'s regime reads")] }]
   else (regimeCalls c j g).flatMap fun k => match rs.getD k (.error (.other s!"no call {k}")) with
     | .error e => [{ rows := [.error (e.prefixed s!"nondegenerate reads of call {k}: ")] }]
-    | .ok rp => rp.regimes.map (regimeAssessment c ex ss g rp)
+    | .ok rp => rp.regimes.map (regimeAssessment c rs ex ss g rp)
 
 /-- Desiderata the derivation enables, one decision per member. -/
 def assessments (c : Cert) (rs : List Replay) : List Assessment :=
@@ -572,9 +589,9 @@ variable of a capped kind: its bound `x ≤ 0` and, for each op owning it, the t
 emitted) and the requires of the op's calls reading every input as the recipe does (`recipeCall`), in every channel its
 kind's rows are built from (`callChannels`). The graph fixes such a call but for what the engine decides (an attained
 update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound. Not
-rebuilt, so refused: a variable of another kind than these and the free ones (an exact minimum `M`, a trained stream
-read `T`), an exactly unit tensor, an op whose forward reads are split, and in the strict check an op with a
-copy axis (its deviations are decided). -/
+rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`), an exactly
+unit tensor, an op whose forward reads are split, and in the strict check an op with a copy axis (its deviations are
+decided). -/
 
 /-- The rows the recipe imposes on the bound graph, and a refusal for each family it does not rebuild. -/
 def entries (c : Cert) (rs : List Replay) : List Entry :=
