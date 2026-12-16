@@ -71,7 +71,7 @@
     "floor_rows": ["norm", "residual"],
     "forward_sums": ["contract", "depth_push", "depth_read", "feature_softmax", "grouped", "hyper_residual", "mix", "pool", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax"],
     "forward_value": ["offset"],
-    "forward_zero": ["add", "attend", "contract", "depth_push", "depth_read", "depth_stack", "dropout", "feature_softmax", "grouped", "hyper_residual", "keymask", "linear", "mix", "offset", "pool", "position_reduce", "reshape", "rope", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform"],
+    "forward_zero": ["add", "attend", "contract", "depth_push", "depth_read", "depth_stack", "dropout", "feature_softmax", "grouped", "hyper_residual", "keymask", "linear", "mix", "offset", "pool", "position_reduce", "reshape", "rope", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_transform"],
     "gradient_order": ["add", "attend", "bias", "contract", "depth_push", "depth_read", "depth_stack", "dropout", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "offset", "pool", "reshape", "residual", "rope", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "softmax", "stop_gradient", "stream", "stream_map"],
     "gradient_outer_product": ["linear"],
     "gradient_positions": ["depth_read", "grouped", "linear"],

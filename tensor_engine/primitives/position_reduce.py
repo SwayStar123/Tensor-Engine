@@ -11,7 +11,6 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupporte
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import term
-from ..defn.movement import physical_labels
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
 from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
@@ -182,7 +181,8 @@ class PositionReduce(Primitive):
 
     def defn(self, op):
         attrs = op.attrs
-        labels = physical_labels(op.inputs[0])
+        source = op.inputs[0]
+        labels = term.laid_out(source, term.features(source.dims), layout=source.physical_layout, counted=True)
         x = term.Input(labels, 0)
         over = tuple(labels[i] for i in attrs["reduce_axes"])
         how = attrs["operation"]

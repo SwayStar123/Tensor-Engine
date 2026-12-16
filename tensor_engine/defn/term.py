@@ -102,7 +102,7 @@ def leading(t, pairwise=False) -> tuple[Label, ...]:
 
 
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,
-             layout: tuple | None = None) -> tuple[Label, ...]:
+             layout: tuple | None = None, counted: bool = False) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a lead dim the op is applied across, not among ``t``'s dims, a position label
     of its own). ``axis``: a label per executed position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's), a run
@@ -110,10 +110,10 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     if layout is None:
         layout = placement(t)
     if layout is None or len(layout) < 2 or (list(layout[2:]) == list(t.dims) and layout[0] == "batch"
-                                             and not isinstance(layout[1], Dim)):
+                                             and not isinstance(layout[1], Dim) and not counted):
         return (b, p if axis is None else axis(1), *features)
     if axis is None:
-        labels = bind_axes(layout, t.dims, features, b, p)
+        labels = bind_axes(layout, t.dims, features, b, p, counted=counted)
         if len(set(labels)) != len(labels):
             raise ValueError(f"{t.name} has repeated coordinate labels")
         return labels
@@ -137,8 +137,9 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     return tuple(labels)
 
 
-def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
-    """Read each storage axis once, unpacking a packed feature into its ordered factors."""
+def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", counted=False):
+    """Read each storage axis once, unpacking a packed feature into its ordered factors; ``counted``: the first
+    position too carries its axis's size as its count."""
     from ..physical_layout import factors
     placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in dims)
     slots = iter(feature_order(dims, placed))
@@ -154,7 +155,7 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
             labels.append(Label(f"packed{i}{tag}", FEATURE, extent=entry, packed=packed))
         else:
             pos = next(spare)
-            if pos != p and (is_mono(entry) or isinstance(entry, int)):
+            if (pos != p or counted) and (is_mono(entry) or isinstance(entry, int)):
                 pos = Label(pos.name, POSITION, count=entry if is_mono(entry) else ONE,
                             extent=entry if isinstance(entry, int) else "infer", width=pos.width)
             if pairwise and i == 2:

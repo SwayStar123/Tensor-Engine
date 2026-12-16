@@ -226,7 +226,8 @@ def moves():
     one = {"kind": "adaptive_avg", "output_size": 1}
 
     def head(t, name):
-        tokens = g.reshape(g.spatial_pool(t, name + "_one", one, input_shape=t.physical_layout), t.dims, name + "_tokens")
+        pooled = g.spatial_pool(t, name + "_one", one, input_shape=t.physical_layout)
+        tokens = g.reshape(pooled, t.dims, name + "_tokens")
         tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
         g.loss(g.linear(tokens, out, "W_" + name), CROSS_ENTROPY)
 
@@ -261,7 +262,8 @@ def moves():
         g.loss(g.linear(total, out, "W_rows_" + operation), CROSS_ENTROPY)
     fixed = g.reshape(h, h.dims, "fixed")
     fixed.layout = ("batch", Mono(), width)
-    mapped = g.position_reduce(fixed, "mapped", operation="table", table=[[float(i % 3) for i in range(12)], [0.5] * 12])
+    table = [[float(i % 3) for i in range(12)], [0.5] * 12]
+    mapped = g.position_reduce(fixed, "mapped", operation="table", table=table)
     g.loss(g.linear(mapped, out, "W_mapped"), CROSS_ENTROPY)
     kv, scalar = g.dim("kv_heads", base_size=2), g.dim("scalar", base_size=1)
     d, queries, copies = g.dim("head_dim", base_size=3), g.dim("heads", base_size=4), g.dim("copies", base_size=3)

@@ -388,11 +388,10 @@ class Concat(Gather, Primitive):
             if layout is not None:
                 labels = (movement.axes(layout[:n], pairwise) + features if layout[n:] == op.output.dims
                           else movement.axes(layout, pairwise))
-            elif layout is None and "physical_axis" in op.attrs and not pairwise:
-                j = op.attrs["physical_axis"]
-                labels = movement.at(j)
             else:
                 labels = lead + features
+                if "physical_axis" in op.attrs and not pairwise:
+                    j = op.attrs["physical_axis"]
             j %= len(labels)
             joined = labels[j]
             parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))

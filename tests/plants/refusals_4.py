@@ -44,7 +44,7 @@ from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives import position_reduce
-from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
+from tensor_engine.primitives.position_reduce import fixed_reduction_dims, reduction_shape
 from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
                                               row_law, row_visibility, softmax, softmax_pairs, visible_rows)
 from tensor_engine.sde import Undetermined

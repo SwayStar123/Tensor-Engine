@@ -210,9 +210,6 @@ class SpatialPool(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
