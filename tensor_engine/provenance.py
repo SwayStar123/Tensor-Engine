@@ -60,7 +60,7 @@ from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENT
                           Verdict)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
-from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
 from .overlap import decide
@@ -908,8 +908,7 @@ UNCORRELATED_COORDINATES = Stated(
 
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
-    ops = tuple(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
-    return replace(NONCANCELLING, at=ops)
+    return replace(NONCANCELLING, at=tuple(dict.fromkeys(c.op for c in found if c.premised)))
 
 
 @dataclass(frozen=True)
@@ -941,6 +940,12 @@ class Correlated:
     law_mean: bool = False
     overlap: Mono | None = None
     along: tuple[int, str] | None = None
+    cancels: bool = False     # its output is identically zero (`affine_lineage.identically_zero`): NONCANCELLING fails
+
+    @property
+    def premised(self) -> bool:
+        """Whether its exponents rest on NONCANCELLING."""
+        return (not self.derived or self.growing) and not self.cancels
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -974,7 +979,7 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
-    from . import measurable        # cycle: measurable reads provenance
+    from . import affine_lineage, measurable        # cycle: both read provenance
     from .primitives import of
     graph = graph.executed()                # a stream start read after its block is its final stream
     prov = init_provenance(graph, init)
@@ -1019,7 +1024,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 odd = not unknown and odd_product(without_sources(prov.parity[a.name], pretrained),
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
-                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
+                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
+                       cancels=affine_lineage.identically_zero(op.output))
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
@@ -1111,7 +1117,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                         f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
                                         f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)
               for c in prov.contractions if c.coherent]
-    if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
+    if any(c.premised for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import own_rows                         # cycle: own_rows reads provenance
@@ -1728,7 +1734,25 @@ def built_parts(d) -> list[BuiltPart]:
     through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
     jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
+    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it.
+    Once per exact inputs and `_CEILINGS` entry within a `rule_memo` scope (its writes only add entries or lower
+    budgets, so a hit's run wrote nothing); the parts are shared, never mutated."""
+    graph = d.graph
+    same, kept = rule_memo.token(d.assumptions), _CEILINGS.get()
+    ceilings = None if kept is None else kept.get(_ceilings_key(d), {})
+    key = ("built parts", graph, id(same), rule_memo.scales_key(d.scales),
+           tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()), exponents.scale_context_key(),
+           fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()))
+    return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
+
+
+def _ceilings_key(d) -> tuple:
+    """``d``'s entry in `_CEILINGS`: its graph and assumptions but the propagation and the starts it reads grown."""
+    return d.graph, replace(d.assumptions, propagation=None, grown_starts=None)
+
+
+def _built_parts(d) -> list[BuiltPart]:
+    """`built_parts`' computation."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1744,8 +1768,8 @@ def built_parts(d) -> list[BuiltPart]:
     swept = {}
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
-    unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
-    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
+    unscaled = rule_memo.scales_key(scales)
+    ceilings = {} if kept is None else kept.setdefault(_ceilings_key(d), {})
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -1780,7 +1804,7 @@ def built_parts(d) -> list[BuiltPart]:
                                      for o in graph.ops if o.param is graph.params[name]
                                      and through[o.output] is not None and grad[o.output] is not None)
                     scaled[name] = replace(s, mu=None if built is None else s.mu + built)
-                return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
+                return rule_memo.scales_key(scaled), (scaled, truncated)
 
             def built_sweep(key, scaled):
                 if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
@@ -2475,7 +2499,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     def sources(op, slot) -> frozenset[str]:
         if slot[0] == "param":
             return frozenset() if shared(op) else frozenset((op.param.name,))
-        if slot[0] != "in" or of(op).affine:
+        if slot[0] != "in" or of(op).affine(op):
             return frozenset()
         y, j = op.inputs[slot[1]], slot[2]
         apart = read_apart(graph, y, j)
@@ -2534,9 +2558,9 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read, fresh) for m in outs]
                 if not outs:
-                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
-                    params = [s for s in group if s[0] == "param" and of(op).affine]
-                    if len(ins) + len(params) < 2 and not of(op).affine:
+                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine(op))]
+                    params = [s for s in group if s[0] == "param" and of(op).affine(op)]
+                    if len(ins) + len(params) < 2 and not of(op).affine(op):
                         paths.add((read, False))            # a nonlinear sum of one operand: not read
                         continue
                     odd = own_odd(op, ins, params, fresh)

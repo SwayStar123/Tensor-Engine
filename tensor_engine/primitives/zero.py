@@ -8,7 +8,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+from .base import Dependence, Primitive, Sums, rescaled
 
 
 def _expression(x):
@@ -20,7 +20,6 @@ class Zero(Primitive):
     rule_set, assumes, _ = exponents.declare(kind, exponents.zero())
     sums_operands = False
     unit_constant = False
-    affine = True
     builders = ("zero",)
 
     def defn(self, op):
@@ -49,9 +48,6 @@ class Zero(Primitive):
     def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing
 
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (None,) * len(xs))
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
@@ -64,9 +60,6 @@ class Zero(Primitive):
     def constants(self, op, step):
         import torch
         return torch.zeros(step.out_shape, dtype=torch.float64)
-
-    def predict(self, op, xs, ctx):
-        return 0.0, 0.0
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule

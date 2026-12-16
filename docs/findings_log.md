@@ -3,6 +3,54 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-16 — An exactly cancelling sum was read under a noncancellation premise
+
+gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identically zero, yet the engine stated
+"correlated operands do not cancel" for it and read y at Θ(1); measured n^-1/2 (the mean's). The graph decides the
+premise false (fixed multiples of one tensor, coefficients summing to 0): it is now decided failed and the
+coefficients reading it refused. Partial cancellation, and shared-weight copies (W a - W' a, W' tied to W), are not
+detected: the premise stays stated there.
+
+## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
+
+Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151
+non-regularity hypotheses. Of the 507 read by shipped rules, an Opus triage left 11 unstated and a referee confirmed
+four (unfixed):
+- `add_forward`'s attained lower side (`positivity.py` `offset_lower`) needs c·E[X] ≥ 0 or Var X comparable to E X²:
+  an offset cancelling a concentrating mean is read Θ(1).
+- `attend_backward_probs` and `coefficient_gradient` (mix, hyper_residual) read the INIT count/2 under noise
+  uncorrelated across the summed coordinates, which `coefficient-gradient independence` does not say.
+- `weighted_sum_orthogonal` at the hyper_residual backward reads `orthogonal mixed terms` unstated; the certificate
+  checker rejects the row (uncertified, INIT only).
+The referee rejected two (`linear_init_coherent`'s `IndepFun`; the sink logit's range, bounded by
+`Regime("sink logit")`). Five LOW items (kurtosis, E z = 0, uniform Lipschitz constant, top-k ties) are unrefereed.
+## 2026-12-16 — readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale
+
+`experiments/readout_stack_joint_ray.py` read its step-1 rows at the steady exponents (`exponent_at`), as does
+`validate.conformance` at its default training scale. The step-1 readings (`gradient_reading(d, "init", True)`,
+`first_step_reading`) give the stream gradient min(inner^-1, (inner outer)^-1/2), t^-1/2 on the ray (steady t^0);
+W_in / W_a's gradients t^-3/2 (the -1.0 against -1.44 of 2026-12-15's ray audit); mid.down's change t^-1/2; the
+write / stream ratio 0. The onset recurrence keeps t^-1/2 at every step. A blind derivation agrees: E G^2 ∝
+min(n_i^-2, (n_o n_i)^-1) B(v) (1 + O(1/n_o)), L-free at init, B the tanh'(split) factor; after k fixed steps (m, g)
+grow by a width-free factor per step, so the larger order needs ~ln t steps. No branch crosses on t >= 1.
+
+The rest is finite size: tanh' at split, whose input RMS falls from 0.49 at the base; shipped theory
+(`act_derivative_rms` at `predicted_rms`) adds +0.035 over ratios 1-64. Measured (96 seeds, outer 32-2048, L 2-128):
+stream gradient -0.457 ± 0.005 against -0.465, residual +0.008 (band 0.010); ratio +0.051 ± 0.008 against +0.035
+(band 0.017); local -0.32, -0.47, -0.46, -0.45, -0.505, -0.515. delta mid.down misses its band by 0.002 (+0.017 /
+0.015). One-off runs, not kept: a plain-torch replica (20000 seeds) gives -0.453 over 1-64, so the factor's dropped
+O(1/n_o) terms carry 0.012 of that; with identity for that tanh it is -0.500 at every pair (minimal graph: a stream
+of fixed width and vanishing RMS read by a tanh behind a fan-out-n_o linear into a muP readout); steps 1-5 stay at
+-0.44 (288 seeds, 1-16); the pure outer axis shows the same (-0.445, 1-32). delta mid.res (-0.635) adds the blocks'
+summed writes (t^-1, equal to the start's t^-1/2 change at the base; the layer-averaged sum (L + 1) / 2 c delta
+mid.down with the executed c reproduces it at t = 1 and 16).
+
+No rule moves, but stated premises fail on rays where outer outgrows inner: under the peak-sized rules the stream
+start's change stays at its init order at every fixed step (answering 2026-12-14's open entry on the measured side),
+so "non-lazy tensor at merge / mid.down / W_a" are false there, as the onset recurrence shows, yet stay stated. Shipped fix:
+`bounds._init_gradients` makes a first-pass gradient row compared at the training scale an upper bound floored at its
+init reading where that is lower along the axis (shipped conformance read this row two-sided at 0, measured -0.39).
+
 ## 2026-12-14 — Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss
 
 The residual forward rule read a zero-init writer's trained write under claims.RESIDUAL_DEPTH_BOUND's independent-draw

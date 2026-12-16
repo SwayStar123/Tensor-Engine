@@ -14,7 +14,10 @@ namespace TensorEngine.Core.Cert
 #print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds
+#print axioms justify_fault
+#print axioms justify_ok
 #print axioms scales_sound
+#print axioms exactScale_attained
 #print axioms scales_capped
 #print axioms entry_scales
 #print axioms entry_spec
@@ -24,6 +27,11 @@ namespace TensorEngine.Core.Cert
 #print axioms splits_disjOk
 #print axioms accepts_strict
 #print axioms exactOf_average
+#print axioms passes_spec
+#print axioms decideZero_spec
+#print axioms zeroSweep_spec
+#print axioms decideZeros_spec
+#print axioms exactOf_passes
 #print axioms exists_peak
 #print axioms carries_dominates
 #print axioms carries_kept

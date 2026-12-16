@@ -738,9 +738,12 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-joint-ray-rules-lazy-by-the-stream-gradients-miss)
+- [An exactly cancelling sum was read under a noncancellation premise](findings_log.md#2026-12-16--an-exactly-cancelling-sum-was-read-under-a-noncancellation-premise)
+- [readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale](findings_log.md#2026-12-16--readout_stacksgd-joint-ray-the-stream-gradient-miss-was-a-step-1-row-read-at-the-steady-scale)
+- [Four Lean hypotheses no declared premise covers at a shipped read (open)](findings_log.md#2026-12-16--four-lean-hypotheses-no-declared-premise-covers-at-a-shipped-read-open)
+- (re-attributed by the entry above: the miss is the steady reading of a step-1 row; the laziness stands) [Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-joint-ray-rules-lazy-by-the-stream-gradients-miss)
 - [The attained re-run's dropped roles move non-lazy members to stated (open)](findings_log.md#2026-12-14--the-attained-re-runs-dropped-roles-move-non-lazy-members-to-stated-open)
-- [A stream's start change capped by its init where outer outgrows inner (open)](findings_log.md#2026-12-14--a-streams-start-change-capped-by-its-init-where-outer-outgrows-inner-open)
+- (answered on the measured side by the 2026-12-16 entry: capped at every fixed step) [A stream's start change capped by its init where outer outgrows inner (open)](findings_log.md#2026-12-14--a-streams-start-change-capped-by-its-init-where-outer-outgrows-inner-open)
 - (refined by the zero-init entry above: both arms are one network, lazy by the stream gradient) [readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's](findings_log.md#2026-12-14--readout_stacksgd-the-per-axis-product-of-a-zero-init-writers-step-is-n_o12-below-the-rays)
 - [One step bound decides every degree-0 optimizer step](findings_log.md#2026-12-13--one-step-bound-decides-every-degree-0-optimizer-step)
 - [A row-count reading of the readout's sign gain waits on Linear's population part](findings_log.md#2026-12-13--a-row-count-reading-of-the-readouts-sign-gain-waits-on-linears-population-part)

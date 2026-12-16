@@ -133,7 +133,7 @@ private lemma bounded_step (hk : k < K) (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ f
     fun hp => ⟨fun i u a x => by simp [popMean, h.meanAt_zero hk (N i) (hp i)], fun i a x => by simp [popStd, hp i]⟩
 
 /-- Population cancellation, nondegeneracy and relative coefficient bounds, including the null-pivot branch. -/
-theorem dyck_population (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+theorem dyck_population (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Population U N ρ k := by
   induction k with
   | zero =>
@@ -152,8 +152,9 @@ theorem dyck_population (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (hρ
       fun _ hj => (Nat.not_lt_zero _ hj).elim⟩
   | succ k ih =>
     have h1 i : 1 ≤ ρ i := one_le_size.trans (hρ i)
-    have H := ih (Nat.le_of_succ_le hk) (fun i => (size_mono (Nat.le_succ k)).trans (hρ i))
-    have hq := pivot_bounds h hk h1 H.theta H.regular (hbr k hk)
+    have H := ih (fun j hj => hbr j (hj.trans (Nat.lt_succ_self k))) (Nat.le_of_succ_le hk)
+      (fun i => (size_mono (Nat.le_succ k)).trans (hρ i))
+    have hq := pivot_bounds h hk h1 H.theta H.regular (hbr k (Nat.lt_succ_self k))
     have hd (t) (ht : U.Opp t k) := relative_bound h hk ht h1 H.theta H.cancel fun i hp =>
       (one_le_size_mul_pivot (ht.1.trans (Nat.lt_succ_self k)) hp).trans
         (mul_le_mul_of_nonneg_right (hρ i) hp.le)
@@ -180,18 +181,13 @@ theorem dyck_population (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (hρ
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.steins j hj, hd]
 
-/-- The population scalars are controlled by the size. -/
-theorem ctl_thetaStar (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
-    Ctl ρ fun i => ‖thetaStar U (N i) k‖ :=
-  (dyck_population h hbr hk hρ).theta
-
 omit h in
 variable (U N ρ) in
 /-- Backward on the whole prefix down to coordinate `t`, with oscillation at `t` bounded by the path budget. -/
 abbrev Backward (k t : ℕ) (ht : t < k) : Prop := PBackward ρ (popW U N) (popLaws U N) k (t+1) ht
 
 /-- Iterating the transition estimate costs exactly the read-path weights. -/
-theorem dyck_backward (hbr : ∀ j < K, Branched U N ρ j) (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
+theorem dyck_backward (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (ht : t < k) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
     Backward U N ρ k t ht :=
   pbackward (fun i => one_le_size.trans (hρ i)) ht (fun _ hj => (dyck_population h hbr hk hρ).steps _ hj)
     fun _ hj _ _ _ => population_probability h.borel (hj.trans hk)

@@ -257,12 +257,16 @@ theorem rms_inactive : InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) := by
   filter_upwards [h0] with u hu
   exact (gate_eq_zero_iff hk u _ _).mp hu
 
+/-- Every gate of the RMS usage is inactive or active on any Dyck region, at a scalar-dependent gate. -/
+theorem rms_dich {R : WithTop ℝ} : Dich rmsUsage 2 R :=
+  dich_of_zero_iff fun _ hk u θ θ' => gate_eq_zero_iff hk u θ θ'
+
 /-- Every hypothesis of the scalar-feedback rate theorem holds at one scalar, with a gate that depends on it. -/
 theorem rms_usage_witness : Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
-    (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
+    (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
     (∃ (u θ θ' : Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k := by
-  refine ⟨rms_admissible, rms_inactive, fun _ => Nat.le_succ 1, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
+  refine ⟨rms_admissible, rms_inactive, fun _ => Nat.le_succ 1, fun _ => rms_dich, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
     fun N ρ k hk => rms_branched N ρ hk⟩
   rw [gate_one, gate_one]
   have h3 : rmsScale 3 = 1 / 2 := by

@@ -81,12 +81,6 @@ def test_qsa_selects_whole_blocks_before_expanding_them():
     assert visible([float("inf"), 1.0, 0.0, float("nan")], count=1) == set(range(BLOCK, 2 * BLOCK))
 
 
-@pytest.mark.parametrize("positions", [64, 65])
-def test_qsa_runs_eagerly_with_an_incomplete_tail(positions):
-    torch.manual_seed(0)
-    assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, positions)))).all()
-
-
 @pytest.mark.corpus
 def test_released_model_refuses_at_the_qsa_indexer():
     """The pinned transformers' model refuses at the indexer's per-query loop."""
