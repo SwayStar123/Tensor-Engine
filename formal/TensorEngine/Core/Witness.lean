@@ -61,8 +61,14 @@ def answer (text : String) : Except String String := do
   let compiled := match compiles c with
     | .ok () => line "compiles" true
     | .error e => line "compiles" false e
-  pure ("\n".intercalate [line "accepted" (accepted c) "a coefficient is not certified, or a what-if", line "ray" (ray c) "not one axis at rate one",
-    line "depth" (depth c) "a repeated block", line "given" (given c) "an exponent is given", line "targets" (targets c) "a target is neither sigma nor mu",
-    line "live" (live c) "a parameter gets no gradient", line "plain" (plain c) "a parameter is not plain SGD", compiled])
+  pure ("\n".intercalate [
+    line "accepted" (accepted c) "a coefficient is not strictly certified",
+    line "ray" (ray c) "not one axis at rate one",
+    line "depth" (depth c) "a repeated block",
+    line "given" (given c) "an exponent is given",
+    line "targets" (targets c) "a certified coefficient is neither sigma nor mu",
+    line "live" (live c) "a parameter gets no gradient",
+    line "plain" (plain c) "a parameter is not plain SGD",
+    compiled])
 
 end TensorEngine.Core.Witness
