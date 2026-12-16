@@ -1098,11 +1098,11 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
 
 
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios, first_seed=0):
-    """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
-    the derivation predicts but no FX node observes."""
+    """The traced module's width checks (gradients measured at init read as CLT sums) and every quantity the
+    derivation predicts but no FX node observes."""
     checks = validate.module_conformance(build, example, traced, derivation, rules,
                                          ADAM, ratios=ratios, seeds=seeds, first_seed=first_seed, device="cpu",
-                                         gradient_scale="init", allow_unobservable=True)
+                                         allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
     return checks["width"]

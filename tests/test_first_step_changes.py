@@ -14,7 +14,6 @@ from torch import nn
 import pytest
 
 from tensor_engine import ADAFACTOR, ADAM, LION, SGD, derive, derive_for, parameterize, trace, validate
-from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.exponents import Mono, mono_max
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
@@ -127,14 +126,41 @@ def test_a_first_step_its_eps_damps_leaves_the_changes_it_moves_undetermined():
     assert _eps_undetermined(clean, ADAM, "width") == (set(), set())
 
 
-def test_a_gradient_measured_at_init_is_floored_at_its_init_reading_below_its_training_one():
-    """`bounds`' ``initial``: readout_into_stack/SGD's stream gradient reads inner^-1 at the training scale and
-    min(inner^-1, (inner outer)^-1/2) at init, which a step-1 measurement attains (findings_log 2026-12-16): compared
-    at the training scale along outer it is an upper bound floored at outer^-1/2. Clean: along depth the two agree and
-    it stays two-sided. Fault: without the init reading (the earlier compare) it is two-sided along outer too."""
+def test_a_gradient_measured_at_init_whose_init_reading_does_not_settle_is_undetermined():
+    """readout_into_stack/Adam's init reading does not settle (`EPS_DAMPED_ONSET`): the theory leaves the init gradient
+    open, so its first-pass row is undetermined, not compared with the training reading it does not measure."""
+    graph = validate.at_measurement(readout_into_stack(final_norm=True), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+                                    {"mid": 2}, batch=validate.BATCH, seq=validate.SEQ)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    data = {r: {("grad", "mid.res"): tuple(r ** (-0.5 + 0.004 * (k - 3.5)) for k in range(8))} for r in RATIOS}
+    earliest = validate.earliest_on(validate.gradient_reading(d, d.assumptions.gradient_scale, True)[0], "inner",
+                                    RATIOS)
+    executed = validate.Executed(tuple(np.log(RATIOS)), None, True, earliest=earliest)
+    (row,) = validate.compare(d.graph, d, "inner", RATIOS, data, executed=executed)
+    assert row.undetermined.startswith("measured at init, where its reading does not settle")
+
+
+def test_a_gradient_measured_at_init_is_compared_two_sided_with_its_init_reading(monkeypatch):
+    """readout_into_stack/SGD's stream gradient reads inner^-1 at its own (training) scale and min(inner^-1, (inner
+    outer)^-1/2) at init, which a step-1 measurement attains (findings_log 2026-12-16): its first-pass row is compared
+    two-sided at outer^-1/2. Clean: an RMS falling as outer^-1/2 passes. Fault: a step-1 rule at outer^-1/5, between
+    the init and steady readings, fails on it. mid.norm's rows are given above its eps, as `measure` records them."""
     d = derive_for(readout_into_stack(), SGD)
-    init = validate.gradient_reading(d, "init", True)[0]
-    found = bounds(d, d, "outer", None, initial=init)[("grad", "mid.res")]
-    assert (found.side, found.floor) == (UPPER, Mono.of(outer=Fraction(-1, 2)))
-    assert ("grad", "mid.res") not in bounds(d, d, "depth", None, initial=init)
-    assert ("grad", "mid.res") not in bounds(d, d, "outer", None)
+    ratios = (1, 4, 16, 64)
+    data = {r: {("grad", "mid.res"): tuple(r ** (-0.5 + 0.004 * (k - 3.5)) for k in range(8))} for r in ratios}
+    earliest = validate.earliest_on(validate.gradient_reading(d, d.assumptions.gradient_scale, True)[0], "outer",
+                                    ratios)
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, earliest=earliest,
+                                 on_branch=frozenset({"mid.norm"}), above_eps=frozenset({"mid.norm"}))
+    (clean,) = validate.compare(d.graph, d, "outer", ratios, data, executed=executed)
+    assert (clean.engine, clean.side) == pytest.approx((-0.5, None)) and clean.failure(SMALL_SIZES, ERROR_RATE) is None
+    reading = validate.init_reading
+
+    def planted(derivation, *scale):
+        found = reading(derivation, *scale)
+        return replace(found, grad={**found.grad, "mid.res": Mono.of(inner=-1, outer=Fraction(-1, 5))})
+    monkeypatch.setattr(validate, "init_reading", planted)
+    (fired,) = validate.compare(d.graph, d, "outer", ratios, data, executed=executed)
+    assert (fired.engine, fired.side) == pytest.approx((-0.2, None)) and fired.failure(SMALL_SIZES, ERROR_RATE) is not None
+
+
