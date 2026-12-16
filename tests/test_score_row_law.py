@@ -295,7 +295,6 @@ def test_contract_classifies_operand_positions_by_their_variance():
     pair, so a row's Gaussian keys sit at sqrt(query share x the nonzero keys' share) of it (here sqrt(4/3 x 5/4), the zero
     query's 0). Equal variances of independent keys note nothing, correlated ones their covariance (one law: their
     key-centred part is `classified`'s); unequal nonzero key variances give each position its own scale."""
-    from tensor_engine.primitives.base import UnsupportedFirstStepError
     from tensor_engine.primitives.contract import _score_classes
 
     classes = _score_classes(np.array([0.0, 4 / 3, 4 / 3, 4 / 3]), np.diag([1.25, 1.25, 1.25, 1.25, 0.0]))
