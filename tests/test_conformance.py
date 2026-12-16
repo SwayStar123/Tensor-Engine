@@ -3000,9 +3000,12 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
     for lead in (0.0, a):
         law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
         noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
-        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
-        passed = np.array([fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL) for fit in fits])
-        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+        passed, missed = [], []
+        for seeds in noisy:     # each draw judged as fitted: its certified statistic is read once (`exact_hotelling`)
+            fit = low_side(0.0, power, gaps, ratios, seeds)
+            passed.append(fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL))
+            missed.append(fit["t"] < fit["threshold"])
+        rates[lead] = np.mean(passed), np.mean(missed)
     band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
     assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
     assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates
