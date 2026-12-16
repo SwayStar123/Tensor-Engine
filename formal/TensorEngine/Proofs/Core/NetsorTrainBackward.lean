@@ -124,7 +124,9 @@ theorem Prog.train_stage {d T a : ℕ} {st : Stage}
     rw [Nat.eq_zero_of_not_pos h0, Nat.mul_zero] at hlen
     omega
   set n := a - (p.tape d).stages.length with hn
-  have hq : n / p.block d T < T - 1 := Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; omega)
+  have hq : n / p.block d T < T - 1 := Nat.div_lt_of_lt_mul (by
+    rw [Nat.mul_comm]
+    omega)
   have hj : n % p.block d T < p.block d T := Nat.mod_lt _ hB
   have hoff : a = p.off d T (n / p.block d T + 1) + n % p.block d T := by
     have := Nat.div_add_mod n (p.block d T)
@@ -143,7 +145,7 @@ theorem Prog.train_stage {d T a : ℕ} {st : Stage}
   unfold Prog.slot
   by_cases h1 : j < p.forward * T
   · simp only [h1, ite_true]
-    have hk : j / T < p.forward := Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; exact h1)
+    have hk : j / T < p.forward := Nat.div_lt_of_lt_mul (Nat.mul_comm T _ ▸ h1)
     have hdm := Nat.div_add_mod' j T
     generalize j / T = k' at hk hdm ⊢
     generalize j % T = s' at hdm ⊢
@@ -215,16 +217,16 @@ theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i :
     rcases lt_trichotomy a (p.gStage μ.dOut k) with h | h | h
     · exact absurd hcS (Prog.bwd_first hU hg hk hkl a h)
     · exact ⟨0, hT, by rw [h, Prog.gS, ite_eq_left rfl]⟩
-    · obtain ⟨hl', hst', hm'⟩ := Prog.bwd_stage (μ := μ) hU (a := a) (by rw [hgs] at h; omega) haK
+    · obtain ⟨hl', hst', hm'⟩ := Prog.bwd_stage (μ := μ) hU (a := a) (by omega) haK
       obtain ⟨hl0, -, hmk'⟩ := Prog.bwd_stage (μ := μ) hU (a := p.gStage μ.dOut k)
-        (by rw [hgs]; omega) (by omega)
+        (by omega) (by omega)
       have hmv := congrArg Fin.val ((cls_eq_iff _ _).1 hcS).1
       rw [hm', hmk'] at hmv
       have hidx : p.gStage μ.dOut k - p.vectors μ - μ.dOut = k := by
         rw [hgs]
         omega
       simp only [hidx] at hmv
-      have := Prog.bwd_unique hU hk (by rw [hgs] at h; omega) (List.getElem?_eq_getElem hkl)
+      have := Prog.bwd_unique hU hk (by omega) (List.getElem?_eq_getElem hkl)
         (List.getElem?_eq_getElem hl') hmv.symm
       omega
   · obtain ⟨st, hst'⟩ : ∃ st, (p.train μ.dOut T).stages[a]? = some st := ⟨_, List.getElem?_eq_getElem ha⟩
@@ -233,7 +235,9 @@ theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i :
     rcases Prog.train_stage (not_lt.1 haK) hst' with hmom | ⟨t, k', i', -, htT, hi', rfl, rfl⟩
     · have : (((p.train μ.dOut T).denote μ).mat a : ℕ) = p.momMat μ.dOut := by
         simp only [Tape.denote, hst', Option.map_some, Option.getD_some, hmom]
-        exact Nat.mod_eq_of_lt (by simp [Prog.momMat, Prog.train, Prog.tape]; omega)
+        exact Nat.mod_eq_of_lt (by
+          simp [Prog.momMat, Prog.train, Prog.tape]
+          omega)
       rw [this] at hmv
       simp only [Prog.momMat] at hmv
       omega
@@ -386,5 +390,116 @@ theorem Prog.seed1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hn
     rw [hcoord]
     simp only [hL, Term.eval]
     ring
+
+theorem Prog.gS_one (d k : ℕ) : p.gS d 2 1 k = (p.tape d).stages.length + p.islot d 2 k 1 := by
+  simp [Prog.gS, Prog.off]
+
+/-- A backward G-var's use at step 1 is its init use's class and that class's only other use. -/
+theorem Prog.step1_cls (hU : p.unshared = true) (hg : p.Good) {j : ℕ} {i : Instr} (hj : p.forward ≤ j)
+    (hi : p.instrs[j]? = some i) :
+    cls (p.trained μ).mat (p.trained μ).tr (p.gStage μ.dOut j) =
+        cls (p.trained μ).mat (p.trained μ).tr (p.gS μ.dOut 2 1 j) ∧
+      ∀ t < p.gS μ.dOut 2 1 j, cls (p.trained μ).mat (p.trained μ).tr t =
+        cls (p.trained μ).mat (p.trained μ).tr (p.gS μ.dOut 2 1 j) → t = p.gStage μ.dOut j := by
+  have h0 := p.train_gvar μ hg (T := 2) (t := 0) (by norm_num) hi
+  have h1 := p.train_gvar μ hg (T := 2) (t := 1) (by norm_num) hi
+  rw [Prog.gS, ite_eq_left rfl] at h0
+  have hc : cls (p.trained μ).mat (p.trained μ).tr (p.gStage μ.dOut j) =
+      cls (p.trained μ).mat (p.trained μ).tr (p.gS μ.dOut 2 1 j) := by
+    refine (cls_eq_iff _ _).2 ⟨Fin.ext ?_, ?_⟩
+    · rw [(Tape.denote_gvar h0).2.2, (Tape.denote_gvar h1).2.2]
+    · simp only [Tape.denote, h0, h1]
+  refine ⟨hc, fun t ht htc => ?_⟩
+  have hK : p.gS μ.dOut 2 1 j < (p.trained μ).K := (List.getElem?_eq_some_iff.1 h1).1
+  obtain ⟨t', ht', rfl⟩ := p.train_cls hU hg (by norm_num) hj hi (ht.trans hK) (htc.trans hc.symm)
+  interval_cases t'
+  · rw [Prog.gS, ite_eq_left rfl]
+  · exact absurd ht (lt_irrefl _)
+
+/-- A step-1 backward G-var, read at a later stage's row, leads in a coordinate past the forward stages: its own when
+    its limit pivot is nonzero, else its init use's, which it then repeats (`zG_repeat`) with a nonzero factor. -/
+theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j : ℕ} (hs : (p.denote μ).K ≤ s)
+    (hsK : s ≤ (p.trained μ).K) (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s)
+    (hP : 0 < gramG (p.trained μ).mat (p.trained μ).tr (p.trained μ).σ (p.trained μ).φ (p.gS μ.dOut 2 1 j)
+      ((p.trained μ).star (p.gS μ.dOut 2 1 j)) (p.gS μ.dOut 2 1 j) (p.gS μ.dOut 2 1 j)) :
+    ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.g j))) := by
+  have hφ := Tape.phiPB h.loss hnk
+  obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j hj
+  have hi : p.instrs[j]? = some p.instrs[j] := List.getElem?_eq_getElem hjl
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
+    p.tape_length μ.dOut h.good.fwd
+  have hgs : p.gStage μ.dOut j = p.vectors μ + μ.dOut + j := by
+    simp only [Prog.gStage, Prog.vectors, ite_eq_right (not_lt.2 hF)]
+  have hgK : p.gStage μ.dOut j < (p.denote μ).K := by
+    rw [hgs, hKl]
+    simp only [Prog.vectors]
+    omega
+  have hKa : (p.denote μ).K ≤ p.gS μ.dOut 2 1 j := by
+    rw [Prog.gS_one]
+    exact Nat.le_add_right _ _
+  have hga : p.gStage μ.dOut j < p.gS μ.dOut 2 1 j := hgK.trans_le hKa
+  obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hF hi
+  have hlead : ∃ t : Fin s, p.vectors μ + p.forward ≤ t ∧
+      Lead t fun ξ => coord ((p.trained μ).row s ξ) (p.gS μ.dOut 2 1 j) := by
+    have hrow : (fun ξ => coord ((p.trained μ).row s ξ) (p.gS μ.dOut 2 1 j)) =
+        fun ξ => (p.trained μ).row s ξ ⟨p.gS μ.dOut 2 1 j, hjs⟩ := funext fun ξ => by
+      simp only [coord, hjs, dite_true]
+    rw [hrow]
+    by_cases hk0 : (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) = 0
+    · have hs0 : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
+        rw [(p.train_prefix 2).pivotStar hgK]
+        exact hpos.ne'
+      obtain ⟨c, hle, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
+      have hc : c ≠ 0 := fun h0 => by
+        rw [h0, zero_mul] at hle
+        exact absurd hle (not_le.2 hP)
+      refine ⟨⟨p.gStage μ.dOut j, hga.trans hjs⟩, ?_, ?_⟩
+      · show p.vectors μ + p.forward ≤ p.gStage μ.dOut j
+        rw [hgs]
+        omega
+      have hl := zG_lead _ _ _ _ _ hφ hsK ⟨p.gStage μ.dOut j, hga.trans hjs⟩
+        ((Spec.pg_diag _ (hga.trans hjs)).trans_ne hs0)
+      exact (funext hZ : _) ▸ Lead.const_mul hl hc
+    · refine ⟨⟨p.gS μ.dOut 2 1 j, hjs⟩, ?_, zG_lead _ _ _ _ _ hφ hsK _
+      ((Spec.pg_diag _ hjs).trans_ne hk0)⟩
+      have : p.vectors μ + p.forward ≤ (p.denote μ).K := by
+        rw [hKl]
+        simp only [Prog.vectors]
+        omega
+      exact this.trans hKa
+  obtain ⟨t, ht, hl⟩ := hlead
+  refine ⟨t, ?_⟩
+  have he : p.exprAt μ.dOut 2 1 (.g j) = p.exprAt μ.dOut 2 1 (.g j) := rfl
+  conv at he =>
+    rhs
+    rw [Prog.exprAt]
+  simp only [one_ne_zero, ite_false, hi] at he
+  rcases hf : p.useOf p.instrs[j].mat false with _ | f
+  · simp only [hf] at he
+    rw [he]
+    exact hl
+  rcases hb : p.useOf p.instrs[j].mat true with _ | b
+  · simp only [hf, hb] at he
+    rw [he]
+    exact hl
+  obtain ⟨-, -, -, htr⟩ := Prog.input_below h.good hi
+  obtain ⟨fi, hfi⟩ := Prog.useOf_mem hf
+  have hftr : f.tr = false := (by simpa using List.find?_some hf : _ ∧ _).2
+  obtain ⟨-, hfb, -, hftr'⟩ := Prog.input_below h.good hfi
+  have hfiF : fi < p.forward := by
+    rw [hftr] at hftr'
+    simpa using hftr'
+  have hX : (p.lower μ.dOut f.input).Below μ.dOut 1 (p.vectors μ + p.forward) :=
+    p.lower_below μ (fun j' hj' => by
+      simp only [Prog.gStage, show j' < p.forward by omega, ite_true]
+      omega) ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _))
+      (fun h' => absurd (decide_eq_true_iff.1 h') (not_le.2 hfiF)) f.input hfb
+  simp only [hf, hb, htr, decide_eq_true hF, ite_true, addAll, List.ofFn_succ, List.ofFn_zero, List.foldl,
+    Fin.val_zero, Prog.exprAt_zero] at he
+  rw [he]
+  refine Lead.of_free (Term.pb_row (S := p.trained μ) h.loss hφ hsK _ _ 0) hl
+    (B := fun ξ => p.evT μ s ((rate3 f.scale p.instrs[j].scale).mul ((Term.mom (p.mS μ.dOut 2 1 j 0)).mul
+      (p.lower μ.dOut f.input))) ξ) (fun ξ x => ?_) fun ξ => rfl
+  simp only [Prog.evT, Term.eval, p.trained_free h.unshared hs hX _ ht Nat.zero_lt_one ξ x, rate3, rate2]
 
 end TensorEngine.Core.Netsor
