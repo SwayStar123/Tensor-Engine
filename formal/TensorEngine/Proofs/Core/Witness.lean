@@ -1,13 +1,5 @@
 /- Soundness of the witness deciders (`Core/Witness.lean`): each `true` is its conjunct of `EndToEnd.Accepted` or
    `EndToEnd.Scope`, which `EndToEnd.witness_sound` assembles. -/
-import TensorEngine.Core.Cert
-import TensorEngine.Core.CertData
-import TensorEngine.Core.Netsor
-import TensorEngine.Core.NetsorLimit
-import TensorEngine.Core.NetsorTrain
-import TensorEngine.Core.Pins
-import TensorEngine.Core.Structure
-import TensorEngine.Core.Verdict
 import TensorEngine.Core.Witness
 
 namespace TensorEngine.Core.Witness

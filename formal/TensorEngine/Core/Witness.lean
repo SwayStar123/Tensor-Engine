@@ -1,13 +1,8 @@
 /- The non-vacuity witness of `EndToEnd.end_to_end`: a decider per conjunct of `Accepted ∧ Scope` on a certificate's
    `ready` form, evaluated by the compiled core (`witness` request). Soundness: `Proofs/Core/Witness.lean`,
    `EndToEnd.witness_sound`. -/
-import TensorEngine.Core.CertData
 import TensorEngine.Core.Chain
-import TensorEngine.Core.Netsor
-import TensorEngine.Core.NetsorLimit
 import TensorEngine.Core.NetsorTrain
-import TensorEngine.Core.Pins
-import TensorEngine.Core.Verdict
 
 namespace TensorEngine.Core.Witness
 
