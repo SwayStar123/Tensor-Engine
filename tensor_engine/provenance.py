@@ -60,7 +60,7 @@ from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENT
                           Verdict)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
-from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
 from .overlap import decide
@@ -1734,7 +1734,21 @@ def built_parts(d) -> list[BuiltPart]:
     through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
     jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
+    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it.
+    Once per exact inputs within a `rule_memo` scope (`_derive`'s coupled step at the cheap step's scales repeats it):
+    the graph, assumptions, scales, factors, and the `_CEILINGS` block with their entry's contents. A run's writes only
+    add entries or lower budgets, so after one the contents never recur in that block: a hit's run wrote nothing."""
+    graph, a = d.graph, d.assumptions
+    same, kept = rule_memo.token(a), _CEILINGS.get()
+    ceilings = None if kept is None else kept.get((graph, replace(a, propagation=None, grown_starts=None)), {})
+    key = ("built parts", graph, id(same), tuple((name, rule_memo.param_key(s)) for name, s in d.scales.items()),
+           tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()),
+           id(kept), None if ceilings is None else frozenset(ceilings.items()))
+    return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
+
+
+def _built_parts(d) -> list[BuiltPart]:
+    """`built_parts`' computation."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
