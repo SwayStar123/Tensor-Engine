@@ -249,14 +249,32 @@ lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Li
   choose V d hV hd hg using H
   exact ⟨V, d, hV, hd, hg⟩
 
-/-- The facts of `ChkSetup` at `ε = ν^(-3/8)` follow from the polynomial bound `ν^(1/16)` on the step and gap
-constants. -/
+/-- Each step polynomial is at most `ν^(1/16)` under the polynomial bound. -/
+lemma stepPoly_le_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
+    (ch : Chains E K R) (i : Region U K R) (ix : ι) (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
+    (k : ℕ) (hk : k < K) : stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ) :=
+  (stepPoly_le h1 hB hV ch.bounds ⟨k, hk⟩ ix).trans hP
+
+/-- The step polynomial at the tolerance `ν^(-3/8)` is at most one under the polynomial bound `ν^(1/16)`. -/
+lemma stepCap_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
+    (ch : Chains E K R) (i : Region U K R) (ix : ι) (hν : 1 ≤ (least i : ℝ))
+    (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (k : ℕ) (hk : k < K) :
+    (least i : ℝ) ^ (-(3 / 8) : ℝ) * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1 := by
+  have hν0 : 0 < (least i : ℝ) := by linarith
+  refine (mul_le_mul_of_nonneg_left (stepPoly_le_of_poly h1 hB hV ch i ix hP k hk)
+    (Real.rpow_nonneg hν0.le _)).trans ?_
+  rw [← Real.rpow_add hν0]
+  exact Real.rpow_le_one_of_one_le_of_nonpos hν (by norm_num)
+
+/-- The facts of `ChkSetup` at tolerances `ν^(-3/8) ≤ εc` follow from the polynomial bound and `εc * stepPoly ≤ 1`. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ m, 1 ≤ E.ρ m)
     (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (ch : Chains E K R) (i : Region U K R)
     (ix : ι) (hix : i.val = N ix) (hρ : size U K i.val ≤ E.ρ ix) {s₁ mL : ℕ} (hs : 1 ≤ s₁) (hν : 1 ≤ (least i : ℝ))
-    (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ)) :
-    ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) (floorThr E.cls i (1 / (2 * K + 2)) mL)
+    (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (hm1 : (mL : ℝ) ≤ (least i : ℝ) ^ (1 / 4 : ℝ))
+    {εc : ℝ} (h0 : (least i : ℝ) ^ (-(3 / 8) : ℝ) ≤ εc)
+    (hcap : ∀ k (hk : k < K), εc * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1) :
+    ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) εc (floorThr E.cls i (1 / (2 * K + 2)) mL)
       (gapErr ch i ix V ((least i : ℝ) ^ (1 / 16 : ℝ)))
       (EnergyOk (energyChecks ch d (16 * s₁) (32 * s₁) ((least i : ℝ) ^ (2 * s₁)))) := by
   set ν : ℝ := (least i : ℝ) with hνd
@@ -267,18 +285,15 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
   have hη : 0 ≤ 1 / (2 * (K : ℝ) + 2) := by positivity
   have hT0 : 0 ≤ ν ^ (1 / 16 : ℝ) := Real.rpow_nonneg hν0.le _
   have hstep (k : ℕ) (hk : k < K) : stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ ν ^ (1 / 16 : ℝ) :=
-    (stepPoly_le h1 hB hV ch.bounds ⟨k, hk⟩ ix).trans hP
-  have hεν : ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) ≤ 1 := by
-    rw [← Real.rpow_add hν0]
-    exact Real.rpow_le_one_of_one_le_of_nonpos hν (by norm_num)
-  have hlev (k : ℕ) (hk : k < K) : E.coef ix k * ν ^ (-(3 / 8) : ℝ) ≤ 1 / (2 * E.ρ ix) ∧
+    stepPoly_le_of_poly h1 hB hV ch i ix hP k hk
+  have hεc : 0 ≤ εc := hε0.trans h0
+  have hlev (k : ℕ) (hk : k < K) : E.coef ix k * εc ≤ 1 / (2 * E.ρ ix) ∧
       2 * E.ρ ix * √(E.coef ix k) / √(width i (U.skeleton.outputClass k)) ≤ 1 / 2 := by
     have hs := hstep k hk
     have hBk := hB k
     have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
     have ha : 0 ≤ E.coef ix k := by positivity
-    have e1 : 2 * E.ρ ix * E.coef ix k ≤ ν ^ (1 / 16 : ℝ) := by
-      refine le_trans ?_ hs
+    have e1 : 2 * E.ρ ix * E.coef ix k ≤ stepPoly E ch.bounds ⟨k, hk⟩ ix := by
       unfold stepPoly
       have : 0 ≤ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).Bsm * E.ρ ix ^ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).csm :=
         by positivity
@@ -293,10 +308,10 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
       linarith
     constructor
     · rw [le_div_iff₀ (by positivity)]
-      calc E.coef ix k * ν ^ (-(3 / 8) : ℝ) * (2 * E.ρ ix)
-          = 2 * E.ρ ix * E.coef ix k * ν ^ (-(3 / 8) : ℝ) := by ring
-        _ ≤ ν ^ (1 / 16 : ℝ) * ν ^ (-(3 / 8) : ℝ) := mul_le_mul_of_nonneg_right e1 hε0
-        _ ≤ 1 := hεν
+      calc E.coef ix k * εc * (2 * E.ρ ix)
+        _ = εc * (2 * E.ρ ix * E.coef ix k) := by ring
+        _ ≤ εc * stepPoly E ch.bounds ⟨k, hk⟩ ix := mul_le_mul_of_nonneg_left e1 hεc
+        _ ≤ 1 := hcap k hk
     · have hw : √ν ≤ √(width i (U.skeleton.outputClass k) : ℝ) :=
         Real.sqrt_le_sqrt (Nat.cast_le.mpr (minDim_le _ _))
       have hsq : ν ^ (1 / 16 : ℝ) ≤ √ν := by
@@ -316,23 +331,18 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     · simp only [floorThr, gapErr, hcl, and_false, ite_false, dite_false, add_zero]
       exact div_nonneg hε0 (Nat.cast_nonneg _)
   refine ⟨hix, hε0, fun k hk => ?_, fun m a j => ?_, fun m hm => ⟨fun a _ => ?_, ?_⟩, ⟨hρ1, hρ⟩, hlev, ?_⟩
-  · have hs := hstep k hk
-    have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
+  · have hsm := (ch.pkg k (Nat.lt_succ_of_lt hk)).sm_nonneg
     have e1 : (ch.bounds (Fin.castSucc ⟨k, hk⟩)).Bsm * E.ρ ix ^ (ch.bounds (Fin.castSucc ⟨k, hk⟩)).csm ≤
-      ν ^ (1 / 16 : ℝ) := by
-      refine le_trans ?_ hs
+      stepPoly E ch.bounds ⟨k, hk⟩ ix := by
       unfold stepPoly
       have := hB k
       have : 0 ≤ 2 * E.ρ ix * E.coef ix k := by positivity
       have : 0 ≤ 4 * E.ρ ix * √(E.coef ix k) := by positivity
       linarith
-    calc ν ^ (-(3 / 8) : ℝ) *
-      ((ch.pkg k (Nat.lt_succ_of_lt hk)).Bsm * E.ρ ix ^ (ch.pkg k (Nat.lt_succ_of_lt hk)).csm)
-        ≤ ν ^ (-(3 / 8) : ℝ) * ν ^ (1 / 16 : ℝ) := mul_le_mul_of_nonneg_left e1 hε0
-      _ ≤ 1 := by
-        rw [mul_comm]
-        exact hεν
-  · exact add_nonneg (by unfold floorThr; split_ifs <;> positivity) (gapErr_nonneg h1 hB hV ch i ix hT0 m a j)
+    exact (mul_le_mul_of_nonneg_left e1 hεc).trans (hcap k hk)
+  · refine add_nonneg ?_ (gapErr_nonneg h1 hB hV ch i ix hT0 m a j)
+    unfold floorThr
+    split_ifs <;> positivity
   · exact sum_le_of_term hm hε0 fun j hj => hterm m (Nat.lt_succ_of_le hm) a j (mem_range.mp hj)
   · rw [mul_sum]
     refine sum_le_of_term hm (mul_nonneg hε0 (floor_pos _ _).le) fun j hj => ?_
@@ -356,7 +366,9 @@ theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j
     have hD := energy_cap hs hν hm a n' e hEn
     have := gap_of_energy h htt hd hV hB hρ hρ1 (fun j hj => (hlev j hj).1) (fun j hj => (hlev j hj).2)
       (fun _ _ _ => ν ^ (1 / 16 : ℝ)) hm a hn' hcl hD hdd hr
-      (fun u => by rw [thetaHat_zero]; exact hv n' (hn'.trans_le (Nat.lt_succ_iff.mp hm)) u) hz
+      (fun u => by
+        rw [thetaHat_zero]
+        exact hv n' (hn'.trans_le (Nat.lt_succ_iff.mp hm)) u) hz
     rw [gapErr, dif_pos ⟨hm, hn', hcl⟩]
     exact this
 

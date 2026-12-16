@@ -24,6 +24,16 @@ structure StepRecord (B : ℝ) (c : ℕ) (ε ρ : ℝ) (t : ℕ) (y : Sample U K
   gram : |empiricalD y t - pop y.i (fun u => feature U k t (thetaStar U y.i.val k) u ^ 2)| ≤ B * ρ ^ c * ε
   fourth : emp y (U.skeleton.outputClass k) (fun u => (feature U k t (thetaHat y) u ^ 2) ^ 2) ≤ B * ρ ^ c
 
+/-- The step record weakens in the tolerance. -/
+lemma StepRecord.mono {B ε ε' ρ : ℝ} {c t : ℕ} {y : Sample U K R k} (hB : 0 ≤ B) (hρ : 0 ≤ ρ) (he : ε ≤ ε')
+    (h : StepRecord B c ε ρ t y) : StepRecord B c ε' ρ t y := by
+  have hc : 0 ≤ B * ρ ^ c := by positivity
+  have hs := (span_pos y.i k t).le
+  exact { h with
+    slope := h.slope.trans (by gcongr)
+    scale := h.scale.trans (by gcongr)
+    gram := h.gram.trans (by gcongr) }
+
 /-- The record at every prefix of a sample, along the links `tt`, with its own constants at each step. -/
 def Record (B : ℕ → ℝ) (c : ℕ → ℕ) (ε ρ : ℝ) (tt : ℕ → ℕ) : ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
@@ -34,6 +44,12 @@ lemma Record.step {B : ℕ → ℝ} {c : ℕ → ℕ} {ε ρ : ℝ} {tt : ℕ �
 
 lemma Record.prev {B : ℕ → ℝ} {c : ℕ → ℕ} {ε ρ : ℝ} {tt : ℕ → ℕ} {x : Sample U K R (k+1)}
     (h : Record B c ε ρ tt x) : Record B c ε ρ tt x.prev := h.2
+
+/-- The record weakens in the tolerance. -/
+lemma Record.mono {B : ℕ → ℝ} {c : ℕ → ℕ} {ε ε' ρ : ℝ} {tt : ℕ → ℕ} (hB : ∀ j, 0 ≤ B j) (hρ : 0 ≤ ρ) (he : ε ≤ ε') :
+    ∀ {k} (x : Sample U K R k), Record B c ε ρ tt x → Record B c ε' ρ tt x
+  | 0, _, _ => trivial
+  | k+1, x, h => ⟨(h.1).mono (hB k) hρ he, Record.mono hB hρ he x.prev h.2⟩
 
 /-- The record only reads the constants of the steps the sample covers. -/
 lemma Record.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {ε ρ : ℝ} {tt : ℕ → ℕ} :

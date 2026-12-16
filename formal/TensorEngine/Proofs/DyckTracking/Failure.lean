@@ -19,7 +19,7 @@ def recConst (K : ℕ) : ℕ := (rec_bound K).choose
 
 /-- A good sample with a step record and the dead steps has an ok step. -/
 lemma stepOk_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En) (hk : k < K) {e : StageSeed i k}
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) (hk : k < K) {e : StageSeed i k}
     (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k)) :
     StepOk E.tt (⟨i, e⟩ : Sample U K R k) := by
   obtain ⟨hr, hl⟩ := chk_record h htt S k hk.le e hc
@@ -29,7 +29,7 @@ lemma stepOk_of_chk (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i
 /-- The good event fails with probability at most `recConst K` times `β`, when at every step the energy checks fail
 and the local sampling events fail on the earlier good seeds with total probability at most `β`. -/
 theorem chk_fail (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    (Ens : ℕ → Finset (ℕ × ℝ)) (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ix ε thr ε' (EnergyOk Ens))
+    (Ens : ℕ → Finset (ℕ × ℝ)) (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ix ε ε thr ε' (EnergyOk Ens))
     {V : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j)
     (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (hB : ∀ j, 0 ≤ E.B j)
     (hpoly : ∀ k < K, PolyMoments (laws U K R k i)) {bN : ℕ → ℝ≥0∞}
@@ -85,7 +85,7 @@ lemma rowScale_le {x : Sample U K R k} {t : ℕ} {S : ℝ} (hS : scaleHat x ≤ 
 /-- The local sampling events of the later chains reading the class of step `k` fail, given a good prefix with its
 checks, with probability at most the sum of their floor bounds. -/
 theorem noBad_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {i : Region U K R}
-    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε thr ε' En) (hk : k < K)
+    {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) (hk : k < K)
     {e : StageSeed i k} (hc : Chk ch ix thr En (⟨i, e⟩ : Sample U K R k)) (hd : Dead E.tt (⟨i, e⟩ : Sample U K R k))
     {V : ℝ} {dk : ℕ} (hdk : 1 ≤ dk) (hV : 0 ≤ V) (hv : ∀ u, |feature U k (E.tt k) 0 u| ≤ V * (1 + ‖u‖)^dk)
     (s : ℕ → TestIdx 0 → ℕ) {mL : ℕ} (hmL : 0 < mL) (η : ℕ → TestIdx 0 → ℝ) (hη : ∀ m a, 0 < η m a)

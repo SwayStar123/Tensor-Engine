@@ -55,7 +55,10 @@ lemma POsc.relax {A' : ℝ} (h : POsc A q w F) (hA : A ≤ A') : POsc A' q w F w
 lemma POsc.mul {A₂ : ℝ} {q₂ : ℕ} {w₂ : Mask p → ℕ → ℝ} {G : Row k → Jet p} (hF : POsc A q w F)
     (hG : POsc A₂ q₂ w₂ G) :
     POsc (2 ^ p * (A * A₂)) (q + q₂) (fun a j => w a j + w₂ a j) fun u => mulJ (F u) (G u) where
-  nonneg := by have := hF.nonneg; have := hG.nonneg; positivity
+  nonneg := by
+    have := hF.nonneg
+    have := hG.nonneg
+    positivity
   weights a j := add_nonneg (hF.weights a j) (hG.weights a j)
   mono j a b hab := add_le_add (hF.mono j hab) (hG.mono j hab)
   meas := hF.meas.mulJ hG.meas
@@ -80,12 +83,16 @@ lemma POsc.mul {A₂ : ℝ} {q₂ : ℕ} {w₂ : Mask p → ℕ → ℝ} {G : Ro
         (by linarith [norm_snd_le (u, v)]) q) hA)
     have b1 := mulJ_bound (φ := fun a => A * w a j * (1 + ‖(u, v)‖) ^ q) (ψ := fun _ => A₂ * (1 + ‖(u, v)‖) ^ q₂)
       (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (hF.mono j hab) hA) (by positivity))
-      monotone_const (fun a => by have := hF.weights a j; positivity) (fun _ => by positivity)
+      monotone_const (fun a => by
+        have := hF.weights a j
+        positivity) (fun _ => by positivity)
       (f := F u - F v) (g := G u) (fun a x hx => hF.osc j hj u v huv a x hx) hu a x hx
     have b2 := mulJ_bound (φ := fun _ => A * (1 + ‖(u, v)‖) ^ q) (ψ := fun a => A₂ * w₂ a j * (1 + ‖(u, v)‖) ^ q₂)
       monotone_const
       (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (hG.mono j hab) hA₂) (by positivity))
-      (fun _ => by positivity) (fun a => by have := hG.weights a j; positivity)
+      (fun _ => by positivity) (fun a => by
+        have := hG.weights a j
+        positivity)
       (f := F v) (g := G u - G v) hv (fun a x hx => hG.osc j hj u v huv a x hx) a x hx
     have e : mulJ (F u) (G u) a x - mulJ (F v) (G v) a x =
         mulJ (F u - F v) (G u) a x + mulJ (F v) (G u - G v) a x := by
