@@ -9097,11 +9097,10 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
 
 
 def _unread_overlaps(d: Derivation) -> tuple[Stated, ...]:
-    """Each average whose rules read the score-value covariance, read coherent, with no overlap entry: it takes the
-    aligned arm, stated per op."""
+    """Each average whose rules read the score-value covariance and has no overlap entry, stated per op: the rules'
+    absent arm, which the checker reads wherever the coherent arm could be taken."""
     covered = {name for name, _ in d.assumptions.across_overlaps or ()}
-    coherent = set(rules.coherent_average_names(d.assumptions))
-    return tuple(score_overlap_unread(name) for name in score_readers(d.graph) if name in coherent - covered)
+    return tuple(score_overlap_unread(name) for name in score_readers(d.graph) if name not in covered)
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
