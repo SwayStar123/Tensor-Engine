@@ -64,7 +64,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     unit_constant = False
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     equivariant = True
-    affine = True
     output_factor = True
 
     builders = ("scale",)

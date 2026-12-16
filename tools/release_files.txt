@@ -504,8 +504,10 @@ formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/ReadsDemand.lean
 formal/TensorEngine/Core/Scalar.lean
+formal/TensorEngine/Core/ScalarAffine.lean
 formal/TensorEngine/Core/ScalarApi.lean
 formal/TensorEngine/Core/ScalarJet.lean
+formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarKeys.lean
 formal/TensorEngine/Core/ScalarKeysApi.lean
 formal/TensorEngine/Core/ScalarTerm.lean
@@ -1592,8 +1594,10 @@ formal/TensorEngine/Proofs/Core/ReadsRegroup.lean
 formal/TensorEngine/Proofs/Core/ReadsTransfer.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scalar.lean
+formal/TensorEngine/Proofs/Core/ScalarAffine.lean
 formal/TensorEngine/Proofs/Core/ScalarEntry.lean
 formal/TensorEngine/Proofs/Core/ScalarFlat.lean
+formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
 formal/TensorEngine/Proofs/Core/ScalarProject.lean

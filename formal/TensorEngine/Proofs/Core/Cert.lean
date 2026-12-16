@@ -5,7 +5,9 @@
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `zero`, `law`, `mapped` and `split` are Python analyses it trusts.
+   the op lines' `reads`, `budget`, `unit`, `zero` (sent only for an op without a term; else `decideZeros_spec`),
+   `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
+   the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
    `certified_maximal` and `certified_ub` also compare against points satisfying the recipe at arbitrary capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
@@ -732,30 +734,109 @@ private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
     · cases h
   · cases h
 
-/-- A decided `passes` is an op whose kind's forward rule (`Rules.Gen`) is `add_forward` of that input and the
-    parameter's own scale, with a parameter declared exactly zero (`law=zero`) and read through no value map. Trusted:
-    the emitted `kind` links that rule shape to the value `x + b`. -/
+/-- A decided `passes` is its term's copy (`Scalar.atInit`, sound by `Scalar.Sample.atInit_passes`) with no input known
+    zero, at an op starting no stream; or, without a term, an op whose kind's forward rule (`Rules.Gen`) is
+    `add_forward` of that input and the parameter's own scale, with a parameter declared exactly zero (`law=zero`) and
+    read through no value map. Trusted: the
+    emitted `kind` links that rule shape to the value `x + b`, and the program is the op's term. -/
 theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) :
-    g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧
+    (g.prog.isSome = true ∧ g.stream ≠ some g.out ∧
+      ∃ r, g.atInit (g.ins.map fun _ => false) = some r ∧ r.passes = some i) ∨
+    (g.prog = none ∧ g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧
       ∃ rs c grown present, Gen.forwardRules (Protocol.str g.fields "kind" "") = some rs ∧
         rs.forward = .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) grown)) .nil))
-          present ∧ c.name = "add_forward" := by
+          present ∧ c.name = "add_forward") := by
   unfold GOp.passes at h
   split at h
-  · rename_i hg
-    simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg
-    obtain ⟨⟨hp, hm⟩, hl⟩ := hg
-    refine ⟨hp, hm, hl, ?_⟩
-    generalize hr : Gen.forwardRules (Protocol.str g.fields "kind" "") = r at h
-    cases r with
-    | none => simp only [Option.bind_none] at h; cases h
-    | some rs =>
-      simp only [Option.bind_some] at h
-      obtain ⟨c, w, pr, he, hn⟩ := addsParam_spec h
-      exact ⟨rs, c, w, pr, rfl, he, hn⟩
-  · cases h
+  · rename_i hp
+    split at h
+    · cases h
+    · rename_i hs
+      refine .inl ⟨hp, fun e => hs (by simp [e]), ?_⟩
+      cases e : g.atInit (g.ins.map fun _ => false) with
+      | none => rw [e] at h; cases h
+      | some r => rw [e] at h; exact ⟨r, rfl, h⟩
+  · rename_i hp
+    split at h
+    · rename_i hg
+      simp only [GOp.paramZero, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg
+      obtain ⟨⟨hq, hm⟩, hl⟩ := hg
+      refine .inr ⟨by simpa using hp, hq, hm, hl, ?_⟩
+      generalize hr : Gen.forwardRules (Protocol.str g.fields "kind" "") = r at h
+      cases r with
+      | none => simp only [Option.bind_none] at h; cases h
+      | some rs =>
+        simp only [Option.bind_some] at h
+        obtain ⟨c, w, pr, he, hn⟩ := addsParam_spec h
+        exact ⟨rs, c, w, pr, rfl, he, hn⟩
+    · cases h
 
-/-- Where the core decides an op adds its zero parameter, the sum has its input's exact scale, no replay. -/
+/-- A decided `zero`: with a term, its jet at init is `now` (`Scalar.atInit`, sound by `Scalar.Sample.jet_sound` under
+    the divisor guard), with each input zero only where an op before it was decided zero, and at a stream start every
+    op updating the stream was zero in the sweep read (`held`); without one, the sent field. -/
+theorem decideZero_spec {g : GOp} {done : List GOp} {prev : List ZeroKey} (h : g.decideZero done prev = true) :
+    (g.atInit (g.ins.map fun t => (done.find? (·.out == t)).any (·.zero)) = none ∧ g.zero = true) ∨
+      ∃ r, g.atInit (g.ins.map fun t => (done.find? (·.out == t)).any (·.zero)) = some r ∧ r.zero = true ∧
+        g.held prev = true := by
+  unfold GOp.decideZero at h
+  split at h
+  · rename_i e
+    exact .inl ⟨e, h⟩
+  · rename_i r e
+    exact .inr ⟨r, e, (Bool.and_eq_true_iff.mp h).1, (Bool.and_eq_true_iff.mp h).2⟩
+
+theorem zeroSweep_append (pre : List GOp) (o : GOp) (prev : List ZeroKey) :
+    zeroSweep (pre ++ [o]) prev = zeroSweep pre prev ++ [{ o with zero := o.decideZero (zeroSweep pre prev) prev }] := by
+  simp [zeroSweep, List.foldl_append]
+
+theorem zeroSweep_length (ops : List GOp) (prev : List ZeroKey) : (zeroSweep ops prev).length = ops.length := by
+  induction ops using List.reverseRecOn with
+  | nil => simp [zeroSweep]
+  | append_singleton pre o ih => simp [zeroSweep_append, ih]
+
+/-- A sweep's op `j` is op `j` with its `zero` decided over the sweep's ops before it. -/
+theorem zeroSweep_spec {ops : List GOp} {prev : List ZeroKey} {j : Nat} {g : GOp}
+    (h : (zeroSweep ops prev)[j]? = some g) :
+    ∃ o, ops[j]? = some o ∧ g = { o with zero := o.decideZero ((zeroSweep ops prev).take j) prev } := by
+  induction ops using List.reverseRecOn generalizing j g with
+  | nil => simp [zeroSweep] at h
+  | append_singleton pre o ih =>
+    have hl := zeroSweep_length pre prev
+    rw [zeroSweep_append] at h ⊢
+    rcases Nat.lt_or_ge j pre.length with hj | hj
+    · rw [List.getElem?_append_left (by omega)] at h
+      obtain ⟨o', ho, rfl⟩ := ih h
+      refine ⟨o', by rw [List.getElem?_append_left hj]; exact ho, ?_⟩
+      rw [List.take_append_of_le_length (by omega)]
+    · rcases Nat.eq_or_lt_of_le hj with e | e
+      · subst e
+        rw [List.getElem?_append_right (by omega)] at h
+        simp only [hl, Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at h
+        refine ⟨o, by simp, ?_⟩
+        rw [← h, ← hl, List.take_left]
+      · rw [List.getElem?_eq_none (by simp [hl]; omega)] at h
+        cases h
+
+/-- `decideZeros` is a fixed point of the sweep (each op's `zero` is `decideZero` over the ops before it, reading
+    the result as the previous sweep, `zeroSweep_spec`), or the fallback, where no term decides a zero. -/
+theorem zeroFix_spec (ops : List GOp) (n : Nat) (prev : List ZeroKey) :
+    zeroFix ops n prev = zeroSweep ops ((zeroFix ops n prev).map zeroKey) ∨
+      zeroFix ops n prev = zeroFallback ops := by
+  induction n generalizing prev with
+  | zero => exact .inr rfl
+  | succ n ih =>
+    simp only [zeroFix]
+    split
+    · rename_i e
+      rw [eq_of_beq e]
+      exact .inl rfl
+    · exact ih _
+
+theorem decideZeros_spec (ops : List GOp) :
+    decideZeros ops = zeroSweep ops ((decideZeros ops).map zeroKey) ∨ decideZeros ops = zeroFallback ops :=
+  zeroFix_spec ops _ _
+
+/-- Where the core decides an op equals its input at init (`passes_spec`), it has that input's exact scale, no replay. -/
 theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}
     (hp : g.passes = some i) (hz : g.zero = false) (hs : g.split = false)
     (hv : g.param.any (fun p => !c.vars.contains ("sigma", p)) = true) :
