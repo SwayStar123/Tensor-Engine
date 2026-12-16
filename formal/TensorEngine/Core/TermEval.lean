@@ -12,7 +12,7 @@
    rsqrt, exp, max, min, identity, relu, tanh, sigmoid, silu), `red` (sum, mean). Every other node, and a `co` of an
    unknown fn, evaluates to 0 and `evaluable` refuses it. Out of scope for now: run.py's log, abs, pow, reciprocal,
    where, clamp, sqrt0, equal, sin, cos, share, slope, winner, gelu and torch_ops.act's other names, and red
-   max/prod. -/
+   max/prod. Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
 import TensorEngine.Core.Term
 import TensorEngine.Ops.Elementwise
 
@@ -175,8 +175,14 @@ def step (env : Env α) (at_ : Nat → Tensor α) (n : Nat) : Tensor α :=
     | _ => fun _ => 0
   | _ => fun _ => 0
 
-def values (env : Env α) : Array (Tensor α) :=
-  (List.range t.term.nodes.size).foldl (fun vs n => vs.push (t.step env (vs.getD · fun _ => 0) n)) #[]
+/-- Every node's value, in node order, each kept as `store` makes it and read back by `load` (`primcheck_term`
+    tabulates); `zero` is read where there is none. -/
+def valuesWith {β : Type} (env : Env α) (zero : β) (store : Nat → Tensor α → β) (load : Nat → β → Tensor α) :
+    Array β :=
+  (List.range t.term.nodes.size).foldl
+    (fun vs n => vs.push (store n (t.step env (fun m => load m (vs.getD m zero)) n))) #[]
+
+def values (env : Env α) : Array (Tensor α) := t.valuesWith env (fun _ => 0) (fun _ f => f) (fun _ f => f)
 
 def eval (env : Env α) : Tensor α := (t.values env).getD t.term.root fun _ => 0
 
@@ -198,15 +204,19 @@ def send (env : Env α) (at_ : Nat → Tensor α) (n : Nat) (dy : Tensor α) : L
     | _ => []
   | _ => []
 
-def addAt (cs : Array (Tensor α)) (a : Nat) (f : Tensor α) : Array (Tensor α) :=
-  cs.modify a fun g c => g c + f c
+/-- Every node's cotangent, from `dy` at the root, swept from the root down, values and cotangents kept as in
+    `valuesWith`. -/
+def cotangentsWith {β : Type} (env : Env α) (zero : β) (store : Nat → Tensor α → β) (load : Nat → β → Tensor α)
+    (dy : Tensor α) : Array β :=
+  let vs := t.valuesWith env zero store load
+  let init := (Array.replicate t.term.nodes.size zero).set! t.term.root (store t.term.root dy)
+  (List.range t.term.nodes.size).foldr (fun n cs =>
+    (t.send env (fun m => load m (vs.getD m zero)) n (load n (cs.getD n zero))).foldl
+      (fun cs (a, f) => cs.modify a fun g => store a fun c => load a g c + f c) cs) init
 
 /-- Every node's cotangent, from `dy` at the root, swept from the root down. -/
 def cotangents (env : Env α) (dy : Tensor α) : Array (Tensor α) :=
-  let vs := t.values env
-  let init := (Array.replicate t.term.nodes.size fun _ => 0).set! t.term.root dy
-  (List.range t.term.nodes.size).foldr (fun n cs =>
-    (t.send env (vs.getD · fun _ => 0) n (cs.getD n fun _ => 0)).foldl (fun cs (a, f) => addAt cs a f) cs) init
+  t.cotangentsWith env (fun _ => 0) (fun _ f => f) (fun _ f => f) dy
 
 /-- The cotangent of op input `i`, at its node's labels' coordinates. -/
 def vjpInput (env : Env α) (dy : Tensor α) (i : Nat) (xs : List Nat) : α :=

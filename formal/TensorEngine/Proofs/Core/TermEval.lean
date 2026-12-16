@@ -943,6 +943,9 @@ lemma adjoint (ht : t.evaluable) (env : Env ℝ) (d : Dir) {n : Nat} (hn : n < t
     · simp [hsum]
     · simp [pair_div_right, pair_div_left, hsum]
 
+/-- What `cotangents` adds at node `a` for one contribution `f`. -/
+def addAt (cs : Array (Tensor ℝ)) (a : Nat) (f : Tensor ℝ) : Array (Tensor ℝ) :=
+  cs.modify a fun g c => g c + f c
 
 lemma addAt_size (cs : Array (Tensor ℝ)) (a : Nat) (f : Tensor ℝ) : (addAt cs a f).size = cs.size :=
   Array.size_modify

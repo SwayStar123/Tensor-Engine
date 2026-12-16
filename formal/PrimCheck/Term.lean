@@ -4,8 +4,10 @@
                                                        vjpLeaf of each parameter or factor leaf
    The valued term is `Core/TermEvalApi.lean`'s wire, the extents one per label. Every tensor is over its node's label
    box, row-major in its label order: the data holds each input node's, then each parameter, factor or buffer leaf's,
-   then each draw's (each in node order), and `dy` is the root's cotangent. A term `evaluable` refuses is an error.
-   Each node's value and cotangent is tabulated once (`term`): `TermEval`'s closures recompute shared operands. -/
+   then each draw's (each in node order), and `dy` is the root's cotangent. A term `evaluable` refuses is an error naming
+   its first node `nodeOk` refuses.
+   `valuesWith` / `cotangentsWith` keep each node's value and cotangent as its table over that node's box, which is
+   exact: `nodeOk` makes each read only its node's labels. -/
 import PrimCheck.Parse
 import TensorEngine.Core.TermEvalApi
 
@@ -19,12 +21,6 @@ def box (ext : Nat → Nat) : List Nat → List (List Nat)
 /-- The row-major offset of the coordinates `xs` in the box over `ls`. -/
 def offset (ext : Nat → Nat) (ls xs : List Nat) : Nat :=
   (ls.zip xs).foldl (fun acc (l, x) => acc * ext l + x) 0
-
-def floats (n : Nat) : Parser (Array Float) := do
-  let mut xs := #[]
-  for _ in [0:n] do
-    xs := xs.push (← float)
-  pure xs
 
 def supplied (t : Valued) (n : Nat) : Bool := match t.nd n, t.val n with
   | .leaf _, .param | .leaf _, .factor | .leaf _, .buffer => true
@@ -43,15 +39,21 @@ def tabulate (t : Valued) (ext : Nat → Nat) (n : Nat) (f : Tensor Float) : Arr
   ((box ext (t.labelsOf n)).map fun xs => f (Coord.put (fun _ => 0) (t.labelsOf n) xs)).toArray
 
 /-- Node `n`'s table as a tensor. -/
-def lookup (t : Valued) (ext : Nat → Nat) (tables : Array (Array Float)) (n : Nat) : Tensor Float :=
-  fun c => (tables.getD n #[]).getD (offset ext (t.labelsOf n) ((t.labelsOf n).map c)) 0
+def lookup (t : Valued) (ext : Nat → Nat) (n : Nat) (table : Array Float) : Tensor Float :=
+  fun c => table.getD (offset ext (t.labelsOf n) ((t.labelsOf n).map c)) 0
 
-/-- `Valued.values` and `Valued.cotangents` with each node's tensor tabulated once over its box: the forward pass
-    applies `step` to the finished tables, the reverse sweep adds each `send` contribution to its operand's table
-    (what `addAt` adds), so `vjpInput` (one node per input) and `vjpLeaf` are the tables of their nodes. -/
+/-- A node's instruction, naming a `co` node's function. -/
+def tag : Node → String
+  | .input .. => "input" | .leaf _ => "leaf" | .masked => "masked" | .slot _ => "slot" | .ein .. => "ein"
+  | .co _ fn _ => s!"co {fn}" | .red .. => "red" | .sel .. => "sel" | .move .. => "move" | .fold .. => "fold"
+  | .shape .. => "shape" | .pred .. => "pred" | .table .. => "table" | .stop .. => "stop" | .draw _ => "draw"
+  | .recur .. => "rec" | .opaque .. => "opaque"
+
 def term : Parser (List Float) := do
   let t ← Valued.parse
-  unless t.evaluable do throw "the term is not evaluable"
+  unless t.evaluable do
+    let bad := (List.range t.term.nodes.size).find? (!t.nodeOk ·)
+    throw s!"the term is not evaluable: {(bad.map (tag ∘ t.nd)).getD "its structure"}"
   let exts ← TensorEngine.Core.Protocol.repeatP nat (← nat)
   unless exts.length == t.term.labels.size do throw "one extent per label"
   let ext := fun l => exts.getD l 0
@@ -59,20 +61,20 @@ def term : Parser (List Float) := do
   let size := fun n => (box ext (t.labelsOf n)).length
   let mut data : Array (Array Float) := Array.replicate nodes.length #[]
   for n in nodes.filter (isInput t) ++ nodes.filter (supplied t) ++ nodes.filter (isDraw t) do
-    data := data.set! n (← floats (size n))
-  let dy ← floats (size t.term.root)
-  let inputNode := fun i => (nodes.find? fun n => match t.nd n with | .input j _ => j == i | _ => false).getD 0
+    data := data.set! n (values (← vector (size n))).toArray
+  let dy := (values (← vector (size t.term.root))).toArray
   let read := fun n xs => (data.getD n #[]).getD (offset ext (t.labelsOf n) xs) 0
+  let inputNode := fun i => (nodes.find? fun n => match t.nd n with | .input j _ => j == i | _ => false).getD 0
   let env : Env Float := ⟨ext, fun i => read (inputNode i), read, read⟩
-  let vs := nodes.foldl (fun vs n => vs.push (tabulate t ext n (t.step env (lookup t ext vs) n))) #[]
-  let init := (nodes.map fun n => Array.replicate (size n) 0).toArray.set! t.term.root dy
-  let cs := nodes.foldr (fun n cs =>
-    (t.send env (lookup t ext vs) n (lookup t ext cs n)).foldl (fun cs (a, f) =>
-      cs.modify a fun g => (g.zip (tabulate t ext a f)).map fun (x, y) => x + y) cs) init
-  let inputs := nodes.filter (isInput t) |>.flatMap fun n => (cs.getD n #[]).toList
-  let leaves := nodes.filter (fun n => match t.val n with | .param | .factor => true | _ => false)
-    |>.flatMap fun n => (cs.getD n #[]).toList
-  pure (vs.toList.flatMap Array.toList ++ inputs ++ leaves)
+  let store := tabulate t ext
+  let load := lookup t ext
+  let vs := t.valuesWith env #[] store load
+  -- `vjpInput` (one node per input, `evaluable`) and `vjpLeaf` read these cotangents at their nodes
+  let cs := t.cotangentsWith env #[] store load (load t.term.root dy)
+  let leaves := nodes.filter fun n => match t.val n with | .param | .factor => true | _ => false
+  -- a node nothing reached holds `#[]`, read as zeros
+  let table := fun (ts : Array (Array Float)) n => (store n (load n (ts.getD n #[]))).toList
+  pure (nodes.flatMap (table vs) ++ (nodes.filter (isInput t)).flatMap (table cs) ++ leaves.flatMap (table cs))
 
 def run : String → Parser (List Float)
   | "term" => term

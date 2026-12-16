@@ -18,7 +18,8 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Rules.Protocol",
-         "TensorEngine.Core.Api"]  # the verified core's entry point (`tools/build_core.py`)
+         "TensorEngine.Core.Api",  # the verified core's entry point (`tools/build_core.py`)
+         "TensorEngine.Core.TermEvalApi"]  # the valued term wire (`primcheck_term`)
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
 # `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.
