@@ -529,6 +529,7 @@ formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/Tape.lean
 formal/TensorEngine/Core/Term.lean
+formal/TensorEngine/Core/TermEval.lean
 formal/TensorEngine/Core/TermIndex.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
