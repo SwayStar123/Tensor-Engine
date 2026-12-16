@@ -185,7 +185,8 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
       (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
-      -- the trained tape's open premises (`train_converge`): no relu kink hit, positive pivots
+      -- the trained tape's open premises (`train_converge`): no relu kink hit, and `pivots` (each pivot's
+      -- limit is nonzero, or its empirical pivot vanishes with overwhelming probability)
       p.TrainNoKink μ 2 → ((p.train μ.dOut 2).denote μ).pivots I ((p.train μ.dOut 2).denote μ).K →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
