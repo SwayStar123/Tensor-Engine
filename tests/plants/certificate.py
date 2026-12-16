@@ -9,7 +9,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, GradientScale
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value

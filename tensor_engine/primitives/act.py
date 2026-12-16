@@ -179,10 +179,6 @@ def lipschitz_claim(fn: str):
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
 
-def _expression(fn, x):
-    return term.co(fn, x)
-
-
 class _Registry:
     """The activation registry as last read and its rules (rebuilt only when the registry changed)."""
     snapshot: dict = {}
