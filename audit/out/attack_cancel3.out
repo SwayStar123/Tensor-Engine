@@ -1,0 +1,68 @@
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln0 <- ['wte'] param=None
+  op2 linear W <- ['ln0'] param=W
+  op3 scale negh <- ['W'] param=None
+  op4 add diff <- ['W', 'negh'] param=None
+  op5 linear Q <- ['ln0'] param=Q
+  op6 feature_reduce z <- ['Q'] param=None
+  op7 add y <- ['diff', 'z'] param=None
+  op8 norm ln <- ['y'] param=None
+  op9 linear head <- ['ln'] param=head
+[cancel_small] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[cancel_small] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  sigma[Q] = -1/2: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  mu[Q] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+[cancel_small] certified 0/8; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln0: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  negh: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  diff: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  Q: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p;1.p', 'sums': '0.0', 'split': '0'}
+  z: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '0.1', 'split': '0'}
+  y: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI mu[W] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI sigma[Q] = -1/2: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI mu[Q] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+  WI mu[head] = -1: uncertified: the recipe's rows are not rebuilt: no call of op 7 in channel shared reads its inputs as variable 5's rows do
+[cancel_small] what-if accepting []: certified 0/8
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln0 <- ['wte'] param=None
+  op2 linear Q <- ['ln0'] param=Q
+  op3 feature_reduce z <- ['Q'] param=None
+  op4 norm ln <- ['z'] param=None
+  op5 linear head <- ['ln'] param=head
+[small_only] derived+emitted in 0s; engine states 'attained divisors' at: nowhere
+[small_only] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: variable 18 is of kind M, whose rows the checker does not rebuild
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: variable 18 is of kind M, whose rows the checker does not rebuild
+  sigma[Q] = -1/2: uncertified: the recipe's rows are not rebuilt: variable 18 is of kind M, whose rows the checker does not rebuild
+  mu[Q] = -1: uncertified: the recipe's rows are not rebuilt: variable 18 is of kind M, whose rows the checker does not rebuild
+  sigma[head] = -1: uncertified: row 31: no replayed term of calls [26, 27, 28, 29, 30, 31, 32, 33] in the variable's channels justifies the row
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: variable 18 is of kind M, whose rows the checker does not rebuild
+[small_only] certified 0/6; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln0: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  Q: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p;1.p', 'sums': '0.0', 'split': '0'}
+  z: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '0.1', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+  WI mu[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+  WI sigma[Q] = -1/2: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+  WI mu[Q] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+  WI sigma[head] = -1: uncertified: row 31: no replayed term of calls [26, 27, 28, 29, 30, 31, 32, 33] in the variable's channels justifies the row
+  WI mu[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+[small_only] what-if accepting ['kind M']: certified 5/6

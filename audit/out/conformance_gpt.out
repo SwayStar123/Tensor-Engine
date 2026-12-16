@@ -1,0 +1,314 @@
+===== pooled3 290 checks; types Counter({'Check': 290})
+quantities Counter({'forward': 50, 'grad': 50, 'delta': 50, 'param': 35, 'own': 35, 'damped': 35, 'update': 35})
+allowance 0.25: failing 0 unresolved 217
+  UNRES forward wte              engine +0.00 measured +0.01 se 0.022: underpowered, k se 1.70 > allowance 0.25: needs ~5 seeds
+  UNRES grad    wte              engine -1.00 measured -1.05 se 0.017: underpowered, k se 1.30 > allowance 0.25: needs ~5 seeds
+  UNRES forward wpe              engine +0.00 measured +0.01 se 0.020: underpowered, k se 1.50 > allowance 0.25: needs ~5 seeds
+  UNRES grad    wpe              engine -1.00 measured -1.05 se 0.017: underpowered, k se 1.30 > allowance 0.25: needs ~5 seeds
+  UNRES forward embed            engine +0.00 measured +0.01 se 0.016: underpowered, k se 1.22 > allowance 0.25: needs ~5 seeds
+  UNRES grad    embed            engine -1.00 measured -1.05 se 0.017: underpowered, k se 1.30 > allowance 0.25: needs ~5 seeds
+  UNRES grad    ln1_0            engine -1.00 measured -1.06 se 0.051: underpowered, k se 3.89 > allowance 0.25: needs ~8 seeds
+  UNRES grad    ln1_b0           engine -1.00 measured -1.06 se 0.051: underpowered, k se 3.89 > allowance 0.25: needs ~8 seeds
+  UNRES forward W_q0             engine +0.00 measured +0.01 se 0.012: underpowered, k se 0.90 > allowance 0.25: needs ~4 seeds
+  UNRES grad    W_q0             engine -1.00 measured -1.03 se 0.029: underpowered, k se 2.23 > allowance 0.25: needs ~6 seeds
+  UNRES forward b_q0             engine +0.00 measured +0.01 se 0.012: underpowered, k se 0.90 > allowance 0.25: needs ~4 seeds
+  UNRES grad    b_q0             engine -1.00 measured -1.03 se 0.029: underpowered, k se 2.23 > allowance 0.25: needs ~6 seeds
+  UNRES forward W_k0             engine +0.00 measured +0.01 se 0.011: underpowered, k se 0.81 > allowance 0.25: needs ~4 seeds
+  UNRES grad    W_k0             engine -1.00 measured -1.06 se 0.028: underpowered, k se 2.11 > allowance 0.25: needs ~6 seeds
+  UNRES forward W_v0             engine +0.00 measured -0.02 se 0.012: underpowered, k se 0.92 > allowance 0.25: needs ~4 seeds
+  UNRES grad    W_v0             engine -1.00 measured -1.07 se 0.052: underpowered, k se 3.93 > allowance 0.25: needs ~8 seeds
+  UNRES forward b_v0             engine +0.00 measured -0.02 se 0.012: underpowered, k se 0.92 > allowance 0.25: needs ~4 seeds
+  UNRES grad    b_v0             engine -1.00 measured -1.07 se 0.052: underpowered, k se 3.93 > allowance 0.25: needs ~8 seeds
+  UNRES forward scores0          engine +0.00 measured +0.00 se 0.029: underpowered, k se 2.21 > allowance 0.25: needs ~6 seeds
+  UNRES grad    scores0          engine -1.00 measured -1.04 se 0.031: underpowered, k se 2.38 > allowance 0.25: needs ~6 seeds
+  UNRES forward probs0           engine +0.00 measured +0.01 se 0.011: underpowered, k se 0.85 > allowance 0.25: needs ~4 seeds
+  UNRES grad    probs0           engine -1.00 measured -1.07 se 0.049: underpowered, k se 3.75 > allowance 0.25: needs ~8 seeds
+  UNRES forward attn0            engine +0.00 measured +0.00 se 0.006: underpowered, k se 0.43 > allowance 0.25: needs ~4 seeds
+  UNRES grad    attn0            engine -1.00 measured -1.03 se 0.021: underpowered, k se 1.61 > allowance 0.25: needs ~5 seeds
+  UNRES forward merge0           engine +0.00 measured +0.00 se 0.006: underpowered, k se 0.43 > allowance 0.25: needs ~4 seeds
+  UNRES grad    merge0           engine -1.00 measured -1.03 se 0.021: underpowered, k se 1.61 > allowance 0.25: needs ~5 seeds
+  UNRES forward W_o0             engine +0.00 measured +0.00 se 0.036: underpowered, k se 2.77 > allowance 0.25: needs ~7 seeds
+  UNRES grad    W_o0             engine -1.00 measured -1.03 se 0.019: underpowered, k se 1.41 > allowance 0.25: needs ~5 seeds
+  UNRES forward b_o0             engine +0.00 measured +0.00 se 0.036: underpowered, k se 2.77 > allowance 0.25: needs ~7 seeds
+  UNRES grad    b_o0             engine -1.00 measured -1.03 se 0.019: underpowered, k se 1.41 > allowance 0.25: needs ~5 seeds
+  UNRES forward res_attn0        engine +0.00 measured +0.02 se 0.020: underpowered, k se 1.51 > allowance 0.25: needs ~5 seeds
+  UNRES grad    res_attn0        engine -1.00 measured -1.03 se 0.019: underpowered, k se 1.41 > allowance 0.25: needs ~5 seeds
+  UNRES grad    ln2_0            engine -1.00 measured -1.04 se 0.044: underpowered, k se 3.35 > allowance 0.25: needs ~7 seeds
+  UNRES grad    ln2_b0           engine -1.00 measured -1.04 se 0.044: underpowered, k se 3.35 > allowance 0.25: needs ~7 seeds
+  UNRES forward W_up0            engine +0.00 measured +0.00 se 0.005: underpowered, k se 0.37 > allowance 0.25: needs ~4 seeds
+  UNRES grad    W_up0            engine -1.00 measured -1.02 se 0.032: underpowered, k se 2.47 > allowance 0.25: needs ~6 seeds
+  UNRES forward b_up0            engine +0.00 measured +0.00 se 0.005: underpowered, k se 0.37 > allowance 0.25: needs ~4 seeds
+  UNRES grad    b_up0            engine -1.00 measured -1.02 se 0.032: underpowered, k se 2.47 > allowance 0.25: needs ~6 seeds
+  UNRES forward act0             engine +0.00 measured -0.02 se 0.027: underpowered, k se 2.07 > allowance 0.25: needs ~6 seeds
+  UNRES grad    act0             engine -1.00 measured -1.02 se 0.027: underpowered, k se 2.09 > allowance 0.25: needs ~6 seeds
+allowance 0.3: failing 0 unresolved 216
+  UNRES forward wte              engine +0.00 measured +0.01 se 0.022: underpowered, k se 1.70 > allowance 0.30: needs ~5 seeds
+  UNRES grad    wte              engine -1.00 measured -1.05 se 0.017: underpowered, k se 1.30 > allowance 0.30: needs ~5 seeds
+  UNRES forward wpe              engine +0.00 measured +0.01 se 0.020: underpowered, k se 1.50 > allowance 0.30: needs ~5 seeds
+  UNRES grad    wpe              engine -1.00 measured -1.05 se 0.017: underpowered, k se 1.30 > allowance 0.30: needs ~5 seeds
+  UNRES forward embed            engine +0.00 measured +0.01 se 0.016: underpowered, k se 1.22 > allowance 0.30: needs ~5 seeds
+  UNRES grad    embed            engine -1.00 measured -1.05 se 0.017: underpowered, k se 1.30 > allowance 0.30: needs ~5 seeds
+  UNRES grad    ln1_0            engine -1.00 measured -1.06 se 0.051: underpowered, k se 3.89 > allowance 0.30: needs ~7 seeds
+  UNRES grad    ln1_b0           engine -1.00 measured -1.06 se 0.051: underpowered, k se 3.89 > allowance 0.30: needs ~7 seeds
+  UNRES forward W_q0             engine +0.00 measured +0.01 se 0.012: underpowered, k se 0.90 > allowance 0.30: needs ~4 seeds
+  UNRES grad    W_q0             engine -1.00 measured -1.03 se 0.029: underpowered, k se 2.23 > allowance 0.30: needs ~6 seeds
+  UNRES forward b_q0             engine +0.00 measured +0.01 se 0.012: underpowered, k se 0.90 > allowance 0.30: needs ~4 seeds
+  UNRES grad    b_q0             engine -1.00 measured -1.03 se 0.029: underpowered, k se 2.23 > allowance 0.30: needs ~6 seeds
+  UNRES forward W_k0             engine +0.00 measured +0.01 se 0.011: underpowered, k se 0.81 > allowance 0.30: needs ~4 seeds
+  UNRES grad    W_k0             engine -1.00 measured -1.06 se 0.028: underpowered, k se 2.11 > allowance 0.30: needs ~5 seeds
+  UNRES forward W_v0             engine +0.00 measured -0.02 se 0.012: underpowered, k se 0.92 > allowance 0.30: needs ~4 seeds
+  UNRES grad    W_v0             engine -1.00 measured -1.07 se 0.052: underpowered, k se 3.93 > allowance 0.30: needs ~7 seeds
+  UNRES forward b_v0             engine +0.00 measured -0.02 se 0.012: underpowered, k se 0.92 > allowance 0.30: needs ~4 seeds
+  UNRES grad    b_v0             engine -1.00 measured -1.07 se 0.052: underpowered, k se 3.93 > allowance 0.30: needs ~7 seeds
+  UNRES forward scores0          engine +0.00 measured +0.00 se 0.029: underpowered, k se 2.21 > allowance 0.30: needs ~6 seeds
+  UNRES grad    scores0          engine -1.00 measured -1.04 se 0.031: underpowered, k se 2.38 > allowance 0.30: needs ~6 seeds
+  UNRES forward probs0           engine +0.00 measured +0.01 se 0.011: underpowered, k se 0.85 > allowance 0.30: needs ~4 seeds
+  UNRES grad    probs0           engine -1.00 measured -1.07 se 0.049: underpowered, k se 3.75 > allowance 0.30: needs ~7 seeds
+  UNRES forward attn0            engine +0.00 measured +0.00 se 0.006: underpowered, k se 0.43 > allowance 0.30: needs ~4 seeds
+  UNRES grad    attn0            engine -1.00 measured -1.03 se 0.021: underpowered, k se 1.61 > allowance 0.30: needs ~5 seeds
+  UNRES forward merge0           engine +0.00 measured +0.00 se 0.006: underpowered, k se 0.43 > allowance 0.30: needs ~4 seeds
+  UNRES grad    merge0           engine -1.00 measured -1.03 se 0.021: underpowered, k se 1.61 > allowance 0.30: needs ~5 seeds
+  UNRES forward W_o0             engine +0.00 measured +0.00 se 0.036: underpowered, k se 2.77 > allowance 0.30: needs ~6 seeds
+  UNRES grad    W_o0             engine -1.00 measured -1.03 se 0.019: underpowered, k se 1.41 > allowance 0.30: needs ~5 seeds
+  UNRES forward b_o0             engine +0.00 measured +0.00 se 0.036: underpowered, k se 2.77 > allowance 0.30: needs ~6 seeds
+  UNRES grad    b_o0             engine -1.00 measured -1.03 se 0.019: underpowered, k se 1.41 > allowance 0.30: needs ~5 seeds
+  UNRES forward res_attn0        engine +0.00 measured +0.02 se 0.020: underpowered, k se 1.51 > allowance 0.30: needs ~5 seeds
+  UNRES grad    res_attn0        engine -1.00 measured -1.03 se 0.019: underpowered, k se 1.41 > allowance 0.30: needs ~5 seeds
+  UNRES grad    ln2_0            engine -1.00 measured -1.04 se 0.044: underpowered, k se 3.35 > allowance 0.30: needs ~7 seeds
+  UNRES grad    ln2_b0           engine -1.00 measured -1.04 se 0.044: underpowered, k se 3.35 > allowance 0.30: needs ~7 seeds
+  UNRES forward W_up0            engine +0.00 measured +0.00 se 0.005: underpowered, k se 0.37 > allowance 0.30: needs ~4 seeds
+  UNRES grad    W_up0            engine -1.00 measured -1.02 se 0.032: underpowered, k se 2.47 > allowance 0.30: needs ~6 seeds
+  UNRES forward b_up0            engine +0.00 measured +0.00 se 0.005: underpowered, k se 0.37 > allowance 0.30: needs ~4 seeds
+  UNRES grad    b_up0            engine -1.00 measured -1.02 se 0.032: underpowered, k se 2.47 > allowance 0.30: needs ~6 seeds
+  UNRES forward act0             engine +0.00 measured -0.02 se 0.027: underpowered, k se 2.07 > allowance 0.30: needs ~5 seeds
+  UNRES grad    act0             engine -1.00 measured -1.02 se 0.027: underpowered, k se 2.09 > allowance 0.30: needs ~5 seeds
+uncalibrated: []
+undetermined: [('own', 'W_q0', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.009), within 0.71 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_k0', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.009), within 0.71 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_v0', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.009), within 0.71 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_o0', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.03 (se 0.018), within 1.35 of the allowance 0.25: needs ~5 seeds"), ('own', 'W_up0', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.008), within 0.61 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_down0', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.03 (se 0.010), within 0.76 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_q1', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.008), within 0.61 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_k1', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.008), within 0.61 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_v1', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.008), within 0.61 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_o1', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.013), within 0.97 of the allowance 0.25: needs ~5 seeds"), ('own', 'W_up1', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.03 (se 0.009), within 0.70 of the allowance 0.25: needs ~4 seeds"), ('own', 'W_down1', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.02 (se 0.004), within 0.34 of the allowance 0.25: needs ~4 seeds"), ('own', 'head', "its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.03 (se 0.012), within 0.90 of the allowance 0.25: needs ~5 seeds")]
+refuted: []
+===== powered 290 checks; types Counter({'Check': 290})
+quantities Counter({'forward': 50, 'grad': 50, 'delta': 50, 'param': 35, 'own': 35, 'damped': 35, 'update': 35})
+allowance 0.25: failing 0 unresolved 0
+allowance 0.3: failing 0 unresolved 0
+uncalibrated: []
+undetermined: []
+refuted: []
+
+##### TABLE
+forwardW_down0   exp +0.00 seeds0/1/2 -0.09/-0.01/+0.03 pooled3 -0.03 pooled23 -0.01±0.007 band[-0.30,+0.30]±0.03 err -0.01 ok
+param W_down0   exp -1.00 seeds0/1/2 -1.14/-1.06/-1.02 pooled3 -1.08 pooled23 -1.04±0.014 band[-0.30,+0.30]±0.06 err -0.04 ok
+updateW_down0   exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_down0   exp +0.00 seeds0/1/2 -0.13/-0.14/+0.00 pooled3 -0.09 pooled23 -0.05±0.009 band[-0.30,+0.30]±0.04 err -0.05 ok
+delta W_down0   exp +0.00 seeds0/1/2 -0.09/-0.13/+0.03 pooled3 -0.06 pooled23 -0.04±0.010 band[-0.30,+0.30]±0.04 err -0.04 ok
+dampedW_down0   exp -1.00 seeds0/1/2 -1.16/-1.07/-1.02 pooled3 -1.08 pooled23 -1.04±0.015 band[-0.30,+0.30]±0.07 err -0.04 ok
+forwardW_down1   exp +0.00 seeds0/1/2 -0.06/-0.03/-0.01 pooled3 -0.03 pooled23 +0.00±0.009 band[-0.30,+0.30]±0.04 err +0.00 ok
+param W_down1   exp -1.00 seeds0/1/2 -1.07/-1.00/-1.04 pooled3 -1.04 pooled23 -1.01±0.012 band[-0.30,+0.30]±0.05 err -0.01 ok
+updateW_down1   exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_down1   exp +0.00 seeds0/1/2 -0.07/-0.07/-0.03 pooled3 -0.06 pooled23 -0.02±0.010 band[-0.30,+0.30]±0.04 err -0.02 ok
+delta W_down1   exp +0.00 seeds0/1/2 -0.05/-0.18/+0.02 pooled3 -0.07 pooled23 -0.03±0.014 band[-0.30,+0.30]±0.06 err -0.03 ok
+dampedW_down1   exp -1.00 seeds0/1/2 -1.07/-1.01/-1.04 pooled3 -1.04 pooled23 -1.01±0.013 band[-0.30,+0.30]±0.06 err -0.01 ok
+forwardW_k0      exp +0.00 seeds0/1/2 +0.01/+0.03/-0.00 pooled3 +0.01 pooled23 -0.00±0.005 band[-0.30,+0.30]±0.02 err -0.00 ok
+param W_k0      exp -1.00 seeds0/1/2 -1.04/-1.14/-0.97 pooled3 -1.05 pooled23 -1.04±0.027 band[-0.30,+0.30]±0.12 err -0.04 ok
+updateW_k0      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_k0      exp +0.00 seeds0/1/2 -0.06/-0.07/-0.07 pooled3 -0.06 pooled23 -0.06±0.004 band[-0.30,+0.30]±0.02 err -0.06 ok
+delta W_k0      exp +0.00 seeds0/1/2 -0.05/-0.08/-0.06 pooled3 -0.06 pooled23 -0.06±0.004 band[-0.30,+0.30]±0.02 err -0.06 ok
+dampedW_k0      exp -1.00 seeds0/1/2 -1.02/-1.17/-0.98 pooled3 -1.06 pooled23 -1.04±0.030 band[-0.30,+0.30]±0.13 err -0.04 ok
+forwardW_k1      exp +0.00 seeds0/1/2 -0.00/+0.04/+0.02 pooled3 +0.02 pooled23 +0.00±0.006 band[-0.30,+0.30]±0.03 err +0.00 ok
+param W_k1      exp -1.00 seeds0/1/2 -1.08/-1.03/-1.00 pooled3 -1.04 pooled23 -1.02±0.026 band[-0.30,+0.30]±0.12 err -0.02 ok
+updateW_k1      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_k1      exp +0.00 seeds0/1/2 -0.06/-0.10/-0.08 pooled3 -0.08 pooled23 -0.08±0.006 band[-0.30,+0.30]±0.03 err -0.08 ok
+delta W_k1      exp +0.00 seeds0/1/2 -0.03/-0.15/-0.03 pooled3 -0.07 pooled23 -0.04±0.014 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedW_k1      exp -1.00 seeds0/1/2 -1.06/-1.02/-0.97 pooled3 -1.02 pooled23 -1.02±0.026 band[-0.30,+0.30]±0.12 err -0.02 ok
+forwardW_o0      exp +0.00 seeds0/1/2 -0.01/-0.05/+0.07 pooled3 +0.00 pooled23 +0.00±0.011 band[-0.30,+0.30]±0.05 err +0.00 ok
+param W_o0      exp -1.00 seeds0/1/2 -1.17/-1.13/-1.00 pooled3 -1.10 pooled23 -1.05±0.019 band[-0.30,+0.30]±0.08 err -0.05 ok
+updateW_o0      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_o0      exp +0.00 seeds0/1/2 -0.03/-0.07/+0.02 pooled3 -0.03 pooled23 -0.04±0.012 band[-0.30,+0.30]±0.05 err -0.04 ok
+delta W_o0      exp +0.00 seeds0/1/2 -0.05/-0.11/-0.06 pooled3 -0.07 pooled23 -0.02±0.012 band[-0.30,+0.30]±0.05 err -0.02 ok
+dampedW_o0      exp -1.00 seeds0/1/2 -1.19/-1.16/-1.00 pooled3 -1.12 pooled23 -1.05±0.021 band[-0.30,+0.30]±0.09 err -0.05 ok
+forwardW_o1      exp +0.00 seeds0/1/2 -0.02/+0.03/+0.02 pooled3 +0.01 pooled23 -0.01±0.015 band[-0.30,+0.30]±0.07 err -0.01 ok
+param W_o1      exp -1.00 seeds0/1/2 -1.15/-1.01/-1.11 pooled3 -1.09 pooled23 -1.04±0.016 band[-0.30,+0.30]±0.07 err -0.04 ok
+updateW_o1      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_o1      exp +0.00 seeds0/1/2 -0.10/-0.12/-0.13 pooled3 -0.12 pooled23 -0.05±0.020 band[-0.30,+0.30]±0.09 err -0.05 ok
+delta W_o1      exp +0.00 seeds0/1/2 -0.07/-0.21/-0.02 pooled3 -0.10 pooled23 -0.04±0.018 band[-0.30,+0.30]±0.08 err -0.04 ok
+dampedW_o1      exp -1.00 seeds0/1/2 -1.15/-0.99/-1.13 pooled3 -1.09 pooled23 -1.04±0.018 band[-0.30,+0.30]±0.08 err -0.04 ok
+forwardW_q0      exp +0.00 seeds0/1/2 +0.03/+0.01/-0.01 pooled3 +0.01 pooled23 -0.00±0.005 band[-0.30,+0.30]±0.02 err -0.00 ok
+param W_q0      exp -1.00 seeds0/1/2 -1.01/-1.11/-1.00 pooled3 -1.04 pooled23 -1.06±0.024 band[-0.30,+0.30]±0.11 err -0.06 ok
+updateW_q0      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_q0      exp +0.00 seeds0/1/2 -0.05/-0.05/-0.05 pooled3 -0.05 pooled23 -0.06±0.003 band[-0.30,+0.30]±0.02 err -0.06 ok
+delta W_q0      exp +0.00 seeds0/1/2 -0.04/-0.05/-0.04 pooled3 -0.04 pooled23 -0.05±0.003 band[-0.30,+0.30]±0.01 err -0.05 ok
+dampedW_q0      exp -1.00 seeds0/1/2 -0.97/-1.12/-1.03 pooled3 -1.04 pooled23 -1.05±0.024 band[-0.30,+0.30]±0.11 err -0.05 ok
+forwardW_q1      exp +0.00 seeds0/1/2 +0.00/-0.06/+0.02 pooled3 -0.01 pooled23 +0.00±0.006 band[-0.30,+0.30]±0.03 err +0.00 ok
+param W_q1      exp -1.00 seeds0/1/2 -1.06/-0.99/-1.06 pooled3 -1.04 pooled23 -1.05±0.023 band[-0.30,+0.30]±0.10 err -0.05 ok
+updateW_q1      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_q1      exp +0.00 seeds0/1/2 -0.10/-0.09/-0.06 pooled3 -0.08 pooled23 -0.06±0.005 band[-0.30,+0.30]±0.02 err -0.06 ok
+delta W_q1      exp +0.00 seeds0/1/2 -0.07/-0.17/-0.04 pooled3 -0.09 pooled23 -0.05±0.011 band[-0.30,+0.30]±0.05 err -0.05 ok
+dampedW_q1      exp -1.00 seeds0/1/2 -1.03/-1.00/-1.05 pooled3 -1.03 pooled23 -1.05±0.022 band[-0.30,+0.30]±0.10 err -0.05 ok
+forwardW_up0     exp +0.00 seeds0/1/2 -0.01/-0.00/+0.01 pooled3 +0.00 pooled23 -0.00±0.003 band[-0.30,+0.30]±0.01 err -0.00 ok
+param W_up0     exp -1.00 seeds0/1/2 -1.10/-1.04/-0.97 pooled3 -1.04 pooled23 -1.03±0.011 band[-0.30,+0.30]±0.05 err -0.03 ok
+updateW_up0     exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_up0     exp +0.00 seeds0/1/2 -0.08/-0.07/-0.05 pooled3 -0.07 pooled23 -0.06±0.005 band[-0.30,+0.30]±0.02 err -0.06 ok
+delta W_up0     exp +0.00 seeds0/1/2 -0.07/-0.08/-0.08 pooled3 -0.08 pooled23 -0.04±0.011 band[-0.30,+0.30]±0.05 err -0.04 ok
+dampedW_up0     exp -1.00 seeds0/1/2 -1.10/-1.05/-0.97 pooled3 -1.04 pooled23 -1.03±0.011 band[-0.30,+0.30]±0.05 err -0.03 ok
+forwardW_up1     exp +0.00 seeds0/1/2 -0.01/+0.01/-0.00 pooled3 -0.00 pooled23 +0.00±0.004 band[-0.30,+0.30]±0.02 err +0.00 ok
+param W_up1     exp -1.00 seeds0/1/2 -1.04/-0.98/-1.02 pooled3 -1.01 pooled23 -1.01±0.009 band[-0.30,+0.30]±0.04 err -0.01 ok
+updateW_up1     exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   W_up1     exp +0.00 seeds0/1/2 -0.06/-0.07/-0.07 pooled3 -0.07 pooled23 -0.05±0.005 band[-0.30,+0.30]±0.02 err -0.05 ok
+delta W_up1     exp +0.00 seeds0/1/2 -0.07/-0.17/-0.02 pooled3 -0.08 pooled23 -0.04±0.014 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedW_up1     exp -1.00 seeds0/1/2 -1.06/-0.99/-1.01 pooled3 -1.02 pooled23 -1.02±0.009 band[-0.30,+0.30]±0.04 err -0.02 ok
+forwardW_v0      exp +0.00 seeds0/1/2 -0.02/-0.03/+0.01 pooled3 -0.02 pooled23 -0.01±0.004 band[-0.30,+0.30]±0.02 err -0.01 ok
+param W_v0      exp -1.00 seeds0/1/2 -1.15/-1.09/-1.00 pooled3 -1.08 pooled23 -1.03±0.019 band[-0.30,+0.30]±0.09 err -0.03 ok
+updateW_v0      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_v0      exp +0.00 seeds0/1/2 -0.05/-0.06/-0.09 pooled3 -0.07 pooled23 -0.06±0.005 band[-0.30,+0.30]±0.02 err -0.06 ok
+delta W_v0      exp +0.00 seeds0/1/2 -0.04/-0.05/-0.10 pooled3 -0.06 pooled23 -0.05±0.006 band[-0.30,+0.30]±0.03 err -0.05 ok
+dampedW_v0      exp -1.00 seeds0/1/2 -1.16/-1.10/-0.97 pooled3 -1.08 pooled23 -1.03±0.021 band[-0.30,+0.30]±0.10 err -0.03 ok
+forwardW_v1      exp +0.00 seeds0/1/2 +0.02/-0.00/-0.02 pooled3 +0.00 pooled23 -0.00±0.004 band[-0.30,+0.30]±0.02 err -0.00 ok
+param W_v1      exp -1.00 seeds0/1/2 -1.24/-1.04/-1.07 pooled3 -1.12 pooled23 -1.05±0.018 band[-0.30,+0.30]±0.08 err -0.05 ok
+updateW_v1      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   W_v1      exp +0.00 seeds0/1/2 -0.07/-0.05/-0.07 pooled3 -0.07 pooled23 -0.06±0.009 band[-0.30,+0.30]±0.04 err -0.06 ok
+delta W_v1      exp +0.00 seeds0/1/2 -0.08/-0.16/-0.00 pooled3 -0.08 pooled23 -0.04±0.013 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedW_v1      exp -1.00 seeds0/1/2 -1.27/-1.05/-1.07 pooled3 -1.13 pooled23 -1.05±0.021 band[-0.30,+0.30]±0.09 err -0.05 ok
+forwardb_down0   exp +0.00 seeds0/1/2 -0.09/-0.01/+0.03 pooled3 -0.03 pooled23 -0.01±0.007 band[-0.30,+0.30]±0.03 err -0.01 ok
+param b_down0   exp -1.00 seeds0/1/2 -1.12/-1.14/-1.06 pooled3 -1.11 pooled23 -1.04±0.022 band[-0.30,+0.30]±0.10 err -0.04 ok
+updateb_down0   exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   b_down0   exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta b_down0   exp +0.00 seeds0/1/2 -0.09/-0.13/+0.03 pooled3 -0.06 pooled23 -0.04±0.010 band[-0.30,+0.30]±0.04 err -0.04 ok
+dampedb_down0   exp -1.00 seeds0/1/2 -1.13/-1.12/-1.06 pooled3 -1.10 pooled23 -1.04±0.023 band[-0.30,+0.30]±0.10 err -0.04 ok
+forwardb_down1   exp +0.00 seeds0/1/2 -0.06/-0.03/-0.01 pooled3 -0.03 pooled23 +0.00±0.009 band[-0.30,+0.30]±0.04 err +0.00 ok
+param b_down1   exp -1.00 seeds0/1/2 -1.05/-1.03/-1.08 pooled3 -1.06 pooled23 -1.03±0.018 band[-0.30,+0.30]±0.08 err -0.03 ok
+updateb_down1   exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   b_down1   exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta b_down1   exp +0.00 seeds0/1/2 -0.05/-0.18/+0.02 pooled3 -0.07 pooled23 -0.03±0.014 band[-0.30,+0.30]±0.06 err -0.03 ok
+dampedb_down1   exp -1.00 seeds0/1/2 -1.07/-1.02/-1.09 pooled3 -1.06 pooled23 -1.02±0.018 band[-0.30,+0.30]±0.08 err -0.02 ok
+forwardb_o0      exp +0.00 seeds0/1/2 -0.01/-0.05/+0.07 pooled3 +0.00 pooled23 +0.00±0.011 band[-0.30,+0.30]±0.05 err +0.00 ok
+param b_o0      exp -1.00 seeds0/1/2 -1.09/-1.15/-1.04 pooled3 -1.09 pooled23 -1.04±0.022 band[-0.30,+0.30]±0.10 err -0.04 ok
+updateb_o0      exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   b_o0      exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta b_o0      exp +0.00 seeds0/1/2 -0.05/-0.10/-0.06 pooled3 -0.07 pooled23 -0.02±0.012 band[-0.30,+0.30]±0.05 err -0.02 ok
+dampedb_o0      exp -1.00 seeds0/1/2 -1.08/-1.14/-1.04 pooled3 -1.09 pooled23 -1.04±0.021 band[-0.30,+0.30]±0.09 err -0.04 ok
+forwardb_o1      exp +0.00 seeds0/1/2 -0.02/+0.03/+0.02 pooled3 +0.01 pooled23 -0.01±0.015 band[-0.30,+0.30]±0.07 err -0.01 ok
+param b_o1      exp -1.00 seeds0/1/2 -1.06/-1.06/-1.05 pooled3 -1.06 pooled23 -1.03±0.017 band[-0.30,+0.30]±0.08 err -0.03 ok
+updateb_o1      exp +0.00 seeds0/1/2 +0.00/-0.00/-0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   b_o1      exp +0.00 seeds0/1/2 +0.00/-0.00/-0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta b_o1      exp +0.00 seeds0/1/2 -0.07/-0.20/-0.01 pooled3 -0.10 pooled23 -0.04±0.018 band[-0.30,+0.30]±0.08 err -0.04 ok
+dampedb_o1      exp -1.00 seeds0/1/2 -1.06/-1.04/-1.07 pooled3 -1.06 pooled23 -1.03±0.018 band[-0.30,+0.30]±0.08 err -0.03 ok
+forwardb_q0      exp +0.00 seeds0/1/2 +0.03/+0.01/-0.01 pooled3 +0.01 pooled23 -0.00±0.005 band[-0.30,+0.30]±0.02 err -0.00 ok
+param b_q0      exp -1.00 seeds0/1/2 -0.94/-0.99/-0.90 pooled3 -0.94 pooled23 -0.99±0.029 band[-0.30,+0.30]±0.13 err +0.01 ok
+updateb_q0      exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   b_q0      exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta b_q0      exp +0.00 seeds0/1/2 -0.04/-0.04/-0.04 pooled3 -0.04 pooled23 -0.05±0.003 band[-0.30,+0.30]±0.01 err -0.05 ok
+dampedb_q0      exp -1.00 seeds0/1/2 -0.87/-0.98/-0.89 pooled3 -0.91 pooled23 -0.97±0.030 band[-0.30,+0.30]±0.13 err +0.03 ok
+forwardb_q1      exp +0.00 seeds0/1/2 +0.00/-0.06/+0.02 pooled3 -0.01 pooled23 +0.00±0.006 band[-0.30,+0.30]±0.03 err +0.00 ok
+param b_q1      exp -1.00 seeds0/1/2 -1.19/-1.01/-0.98 pooled3 -1.06 pooled23 -1.02±0.036 band[-0.30,+0.30]±0.16 err -0.02 ok
+updateb_q1      exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   b_q1      exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta b_q1      exp +0.00 seeds0/1/2 -0.07/-0.17/-0.04 pooled3 -0.09 pooled23 -0.05±0.011 band[-0.30,+0.30]±0.05 err -0.05 ok
+dampedb_q1      exp -1.00 seeds0/1/2 -1.15/-1.02/-0.96 pooled3 -1.04 pooled23 -1.00±0.037 band[-0.30,+0.30]±0.17 err +0.00 ok
+forwardb_up0     exp +0.00 seeds0/1/2 -0.01/-0.00/+0.01 pooled3 +0.00 pooled23 -0.00±0.003 band[-0.30,+0.30]±0.01 err -0.00 ok
+param b_up0     exp -1.00 seeds0/1/2 -1.14/-1.12/-0.96 pooled3 -1.07 pooled23 -1.03±0.016 band[-0.30,+0.30]±0.07 err -0.03 ok
+updateb_up0     exp +0.00 seeds0/1/2 +0.00/-0.00/+0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   b_up0     exp +0.00 seeds0/1/2 +0.00/-0.00/+0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta b_up0     exp +0.00 seeds0/1/2 -0.07/-0.08/-0.08 pooled3 -0.08 pooled23 -0.04±0.011 band[-0.30,+0.30]±0.05 err -0.04 ok
+dampedb_up0     exp -1.00 seeds0/1/2 -1.18/-1.14/-0.95 pooled3 -1.09 pooled23 -1.04±0.019 band[-0.30,+0.30]±0.08 err -0.04 ok
+forwardb_up1     exp +0.00 seeds0/1/2 -0.01/+0.01/-0.00 pooled3 -0.00 pooled23 +0.00±0.004 band[-0.30,+0.30]±0.02 err +0.00 ok
+param b_up1     exp -1.00 seeds0/1/2 -1.03/-1.01/-1.05 pooled3 -1.03 pooled23 -1.02±0.016 band[-0.30,+0.30]±0.07 err -0.02 ok
+updateb_up1     exp +0.00 seeds0/1/2 +0.00/-0.00/-0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   b_up1     exp +0.00 seeds0/1/2 +0.00/-0.00/-0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta b_up1     exp +0.00 seeds0/1/2 -0.07/-0.17/-0.02 pooled3 -0.08 pooled23 -0.04±0.014 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedb_up1     exp -1.00 seeds0/1/2 -1.04/-1.01/-1.02 pooled3 -1.02 pooled23 -1.01±0.018 band[-0.30,+0.30]±0.08 err -0.01 ok
+forwardb_v0      exp +0.00 seeds0/1/2 -0.02/-0.03/+0.01 pooled3 -0.02 pooled23 -0.01±0.004 band[-0.30,+0.30]±0.02 err -0.01 ok
+param b_v0      exp -1.00 seeds0/1/2 -1.09/-1.18/-0.99 pooled3 -1.09 pooled23 -1.03±0.025 band[-0.30,+0.30]±0.11 err -0.03 ok
+updateb_v0      exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   b_v0      exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta b_v0      exp +0.00 seeds0/1/2 -0.04/-0.05/-0.10 pooled3 -0.06 pooled23 -0.04±0.006 band[-0.30,+0.30]±0.03 err -0.04 ok
+dampedb_v0      exp -1.00 seeds0/1/2 -1.09/-1.18/-0.96 pooled3 -1.07 pooled23 -1.03±0.025 band[-0.30,+0.30]±0.11 err -0.03 ok
+forwardb_v1      exp +0.00 seeds0/1/2 +0.02/-0.00/-0.02 pooled3 +0.00 pooled23 -0.00±0.004 band[-0.30,+0.30]±0.02 err -0.00 ok
+param b_v1      exp -1.00 seeds0/1/2 -1.13/-1.07/-1.03 pooled3 -1.08 pooled23 -1.04±0.021 band[-0.30,+0.30]±0.09 err -0.04 ok
+updateb_v1      exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   b_v1      exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta b_v1      exp +0.00 seeds0/1/2 -0.08/-0.16/-0.00 pooled3 -0.08 pooled23 -0.04±0.013 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedb_v1      exp -1.00 seeds0/1/2 -1.16/-1.07/-1.01 pooled3 -1.08 pooled23 -1.03±0.022 band[-0.30,+0.30]±0.10 err -0.03 ok
+forwardhead      exp -0.50 seeds0/1/2 -0.49/-0.55/-0.50 pooled3 -0.51 pooled23 -0.50±0.006 band[-0.30,+0.30]±0.03 err +0.00 ok
+param head      exp +0.00 seeds0/1/2 -0.02/+0.00/-0.03 pooled3 -0.02 pooled23 -0.01±0.003 band[-0.30,+0.30]±0.01 err -0.01 ok
+updatehead      exp -1.00 seeds0/1/2 -1.00/-1.00/-1.00 pooled3 -1.00 pooled23 -1.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   head      exp +0.00 seeds0/1/2 -0.03/-0.04/-0.03 pooled3 -0.04 pooled23 -0.00±0.011 band[-0.30,+0.30]±0.05 err -0.00 ok
+delta head      exp +0.00 seeds0/1/2 -0.32/-0.38/-0.24 pooled3 -0.31 pooled23 -0.26±0.012 band[-0.30,+0.30]±0.06 err -0.26 ok
+dampedhead      exp +0.00 seeds0/1/2 -0.01/+0.00/-0.03 pooled3 -0.02 pooled23 +0.01±0.009 band[-0.30,+0.30]±0.04 err +0.01 ok
+forwardln1_0     exp +0.00 seeds0/1/2 -0.00/+0.00/+0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+param ln1_0     exp -1.00 seeds0/1/2 -1.04/-1.12/-0.98 pooled3 -1.05 pooled23 -1.02±0.025 band[-0.30,+0.30]±0.11 err -0.02 ok
+updateln1_0     exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln1_0     exp +0.00 seeds0/1/2 -0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-inf,+0.30]±0.00 err -0.00 ok
+delta ln1_0     exp +0.00 seeds0/1/2 -0.03/-0.01/-0.03 pooled3 -0.02 pooled23 -0.00±0.004 band[-inf,+0.30]±0.02 err -0.00 ok
+dampedln1_0     exp -1.00 seeds0/1/2 -1.03/-1.12/-0.95 pooled3 -1.03 pooled23 -1.01±0.027 band[-0.30,+0.30]±0.12 err -0.01 ok
+forwardln1_1     exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+param ln1_1     exp -1.00 seeds0/1/2 -1.11/-1.03/-1.03 pooled3 -1.06 pooled23 -1.03±0.022 band[-0.30,+0.30]±0.10 err -0.03 ok
+updateln1_1     exp +0.00 seeds0/1/2 +0.00/+0.00/+0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   ln1_1     exp +0.00 seeds0/1/2 -0.00/+0.00/+0.01 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta ln1_1     exp +0.00 seeds0/1/2 -0.06/-0.15/-0.04 pooled3 -0.08 pooled23 -0.05±0.011 band[-0.30,+0.30]±0.05 err -0.05 ok
+dampedln1_1     exp -1.00 seeds0/1/2 -1.12/-1.06/-1.00 pooled3 -1.06 pooled23 -1.02±0.025 band[-0.30,+0.30]±0.11 err -0.02 ok
+forwardln1_b0    exp +0.00 seeds0/1/2 -0.00/+0.00/+0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+param ln1_b0    exp -1.00 seeds0/1/2 -0.98/-1.16/-1.03 pooled3 -1.06 pooled23 -1.03±0.028 band[-0.30,+0.30]±0.13 err -0.03 ok
+updateln1_b0    exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln1_b0    exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta ln1_b0    exp +0.00 seeds0/1/2 -0.02/+0.00/-0.04 pooled3 -0.02 pooled23 +0.00±0.004 band[-0.30,+0.30]±0.02 err +0.00 ok
+dampedln1_b0    exp -1.00 seeds0/1/2 -0.96/-1.17/-1.05 pooled3 -1.06 pooled23 -1.03±0.027 band[-0.30,+0.30]±0.12 err -0.03 ok
+forwardln1_b1    exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+param ln1_b1    exp -1.00 seeds0/1/2 -1.09/-1.13/-1.02 pooled3 -1.08 pooled23 -1.04±0.025 band[-0.30,+0.30]±0.11 err -0.04 ok
+updateln1_b1    exp +0.00 seeds0/1/2 +0.00/+0.00/-0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln1_b1    exp +0.00 seeds0/1/2 +0.00/+0.00/-0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta ln1_b1    exp +0.00 seeds0/1/2 -0.06/-0.15/-0.04 pooled3 -0.08 pooled23 -0.05±0.011 band[-0.30,+0.30]±0.05 err -0.05 ok
+dampedln1_b1    exp -1.00 seeds0/1/2 -1.07/-1.15/-1.01 pooled3 -1.08 pooled23 -1.04±0.024 band[-0.30,+0.30]±0.11 err -0.04 ok
+forwardln2_0     exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+param ln2_0     exp -1.00 seeds0/1/2 -1.11/-1.19/-0.97 pooled3 -1.09 pooled23 -1.02±0.019 band[-0.30,+0.30]±0.09 err -0.02 ok
+updateln2_0     exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   ln2_0     exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta ln2_0     exp +0.00 seeds0/1/2 -0.05/-0.10/-0.10 pooled3 -0.08 pooled23 -0.04±0.013 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedln2_0     exp -1.00 seeds0/1/2 -1.07/-1.24/-0.96 pooled3 -1.09 pooled23 -1.03±0.022 band[-0.30,+0.30]±0.10 err -0.03 ok
+forwardln2_1     exp +0.00 seeds0/1/2 +0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+param ln2_1     exp -1.00 seeds0/1/2 -0.95/-0.98/-1.07 pooled3 -1.00 pooled23 -1.02±0.018 band[-0.30,+0.30]±0.08 err -0.02 ok
+updateln2_1     exp +0.00 seeds0/1/2 -0.00/+0.00/+0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln2_1     exp +0.00 seeds0/1/2 -0.00/+0.00/+0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta ln2_1     exp +0.00 seeds0/1/2 -0.08/-0.17/-0.05 pooled3 -0.10 pooled23 -0.05±0.014 band[-0.30,+0.30]±0.06 err -0.05 ok
+dampedln2_1     exp -1.00 seeds0/1/2 -0.96/-0.97/-1.07 pooled3 -1.00 pooled23 -1.02±0.021 band[-0.30,+0.30]±0.09 err -0.02 ok
+forwardln2_b0    exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+param ln2_b0    exp -1.00 seeds0/1/2 -1.11/-1.16/-0.91 pooled3 -1.06 pooled23 -1.03±0.023 band[-0.30,+0.30]±0.11 err -0.03 ok
+updateln2_b0    exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+own   ln2_b0    exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 +0.00 pooled23 +0.00±0.000 band[-0.30,+0.30]±0.00 err +0.00 ok
+delta ln2_b0    exp +0.00 seeds0/1/2 -0.05/-0.10/-0.09 pooled3 -0.08 pooled23 -0.04±0.013 band[-0.30,+0.30]±0.06 err -0.04 ok
+dampedln2_b0    exp -1.00 seeds0/1/2 -1.10/-1.20/-0.91 pooled3 -1.07 pooled23 -1.03±0.025 band[-0.30,+0.30]±0.11 err -0.03 ok
+forwardln2_b1    exp +0.00 seeds0/1/2 +0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+param ln2_b1    exp -1.00 seeds0/1/2 -1.01/-0.97/-1.09 pooled3 -1.02 pooled23 -1.02±0.020 band[-0.30,+0.30]±0.09 err -0.02 ok
+updateln2_b1    exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln2_b1    exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta ln2_b1    exp +0.00 seeds0/1/2 -0.08/-0.17/-0.04 pooled3 -0.10 pooled23 -0.05±0.014 band[-0.30,+0.30]±0.06 err -0.05 ok
+dampedln2_b1    exp -1.00 seeds0/1/2 -1.00/-0.96/-1.11 pooled3 -1.02 pooled23 -1.02±0.022 band[-0.30,+0.30]±0.10 err -0.02 ok
+forwardln_f      exp +0.00 seeds0/1/2 +0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+param ln_f      exp -1.00 seeds0/1/2 -1.03/-0.95/-1.14 pooled3 -1.04 pooled23 -1.06±0.014 band[-0.30,+0.30]±0.06 err -0.06 ok
+updateln_f      exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln_f      exp +0.00 seeds0/1/2 -0.00/+0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta ln_f      exp +0.00 seeds0/1/2 -0.08/-0.15/-0.04 pooled3 -0.09 pooled23 -0.05±0.011 band[-0.30,+0.30]±0.05 err -0.05 ok
+dampedln_f      exp -1.00 seeds0/1/2 -0.99/-0.94/-1.12 pooled3 -1.02 pooled23 -1.06±0.016 band[-0.30,+0.30]±0.07 err -0.06 ok
+forwardln_f_b    exp +0.00 seeds0/1/2 +0.00/-0.00/-0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+param ln_f_b    exp -1.00 seeds0/1/2 -1.06/-1.04/-1.10 pooled3 -1.07 pooled23 -1.03±0.017 band[-0.30,+0.30]±0.08 err -0.03 ok
+updateln_f_b    exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   ln_f_b    exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 +0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta ln_f_b    exp +0.00 seeds0/1/2 -0.08/-0.15/-0.04 pooled3 -0.09 pooled23 -0.05±0.011 band[-0.30,+0.30]±0.05 err -0.05 ok
+dampedln_f_b    exp -1.00 seeds0/1/2 -1.05/-1.04/-1.11 pooled3 -1.07 pooled23 -1.03±0.017 band[-0.30,+0.30]±0.07 err -0.03 ok
+forwardwpe       exp +0.00 seeds0/1/2 +0.05/-0.02/-0.00 pooled3 +0.01 pooled23 +0.00±0.006 band[-0.30,+0.30]±0.03 err +0.00 ok
+param wpe       exp -1.00 seeds0/1/2 -1.07/-1.06/-1.01 pooled3 -1.05 pooled23 -1.04±0.011 band[-0.30,+0.30]±0.05 err -0.04 ok
+updatewpe       exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+own   wpe       exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta wpe       exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+dampedwpe       exp -1.00 seeds0/1/2 -1.10/-1.09/-1.02 pooled3 -1.07 pooled23 -1.05±0.013 band[-0.30,+0.30]±0.06 err -0.05 ok
+forwardwte       exp +0.00 seeds0/1/2 +0.02/-0.03/+0.05 pooled3 +0.01 pooled23 +0.00±0.005 band[-0.30,+0.30]±0.02 err +0.00 ok
+param wte       exp -1.00 seeds0/1/2 -1.07/-1.06/-1.05 pooled3 -1.06 pooled23 -1.04±0.011 band[-0.30,+0.30]±0.05 err -0.04 ok
+updatewte       exp +0.00 seeds0/1/2 -0.02/-0.03/+0.03 pooled3 -0.01 pooled23 +0.00±0.007 band[-0.30,+0.30]±0.03 err +0.00 ok
+own   wte       exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+delta wte       exp +0.00 seeds0/1/2 -0.00/-0.00/+0.00 pooled3 -0.00 pooled23 -0.00±0.000 band[-0.30,+0.30]±0.00 err -0.00 ok
+dampedwte       exp -1.00 seeds0/1/2 -1.08/-1.06/-1.11 pooled3 -1.09 pooled23 -1.06±0.014 band[-0.30,+0.30]±0.06 err -0.06 ok
+scores rows:
+forwardscores0   exp +0.00 seeds0/1/2 +0.05/+0.01/-0.05 pooled3 +0.00 pooled23 +0.00±0.008 band[-0.30,+0.30]±0.04 err +0.00 ok
+grad  scores0   exp -1.00 seeds0/1/2 -1.06/-1.08/-0.98 pooled3 -1.04 pooled23 -1.04±0.023 band[-0.30,+0.30]±0.10 err -0.04 ok
+delta scores0   exp +0.00 seeds0/1/2 -0.00/-0.08/-0.07 pooled3 -0.05 pooled23 -0.07±0.007 band[-0.30,+0.30]±0.03 err -0.07 ok
+forwardscores1   exp +0.00 seeds0/1/2 +0.00/-0.02/+0.01 pooled3 -0.00 pooled23 +0.01±0.008 band[-0.30,+0.30]±0.04 err +0.01 ok
+grad  scores1   exp -1.00 seeds0/1/2 -1.06/-0.96/-1.06 pooled3 -1.03 pooled23 -1.01±0.020 band[-0.30,+0.30]±0.09 err -0.01 ok
+delta scores1   exp +0.00 seeds0/1/2 -0.08/-0.17/-0.04 pooled3 -0.10 pooled23 -0.06±0.016 band[-0.30,+0.30]±0.07 err -0.06 ok
+# no check for: ['embed', 'scores0', 'probs0', 'attn0', 'merge0', 'res_attn0', 'act0', 'res_mlp0', 'scores1', 'probs1', 'attn1', 'merge1', 'res_attn1', 'act1', 'res_mlp1']

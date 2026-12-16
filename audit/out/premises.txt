@@ -1,0 +1,98 @@
+solves 1 coefficients 57
+solve0 axis width sigma[wte] = 0 certified  claims=3 premises=22
+solve0 axis width mu[wte] = 0 certified  claims=2 premises=22
+solve0 axis width sigma[wpe] = 0 certified  claims=2 premises=22
+solve0 axis width mu[wpe] = 0 certified  claims=2 premises=22
+solve0 axis width sigma[ln1_0] = 0 certified  claims=5 premises=22
+solve0 axis width mu[ln1_0] = 0 certified  claims=2 premises=22
+solve0 axis width mu[ln1_b0] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[W_q0] = -1/2 certified  claims=3 premises=23
+solve0 axis width mu[W_q0] = -1 certified  claims=3 premises=22
+solve0 axis width sigma[W_k0] = -1/2 certified  claims=3 premises=23
+solve0 axis width mu[W_k0] = -1 certified  claims=3 premises=22
+solve0 axis width sigma[W_v0] = -1/2 certified  claims=3 premises=23
+solve0 axis width mu[W_v0] = -1 certified  claims=3 premises=22
+solve0 axis width mu[b_q0] = 0 certified  claims=1 premises=22
+solve0 axis width mu[b_v0] = 0 certified  claims=1 premises=22
+solve0 axis width alpha[scores0] = 0 certified  claims=5 premises=22
+solve0 axis width sigma[W_o0] = -1/2 certified  claims=7 premises=22
+solve0 axis width mu[W_o0] = -1 certified  claims=7 premises=23
+solve0 axis width mu[b_o0] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[ln2_0] = 0 certified  claims=12 premises=23
+solve0 axis width mu[ln2_0] = 0 certified  claims=2 premises=22
+solve0 axis width mu[ln2_b0] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[W_up0] = -1/2 certified  claims=3 premises=22
+solve0 axis width mu[W_up0] = -1 certified  claims=12 premises=23
+solve0 axis width mu[b_up0] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[W_down0] = -1/2 certified  claims=4 premises=23
+solve0 axis width mu[W_down0] = -1 certified  claims=6 premises=23
+solve0 axis width mu[b_down0] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[ln1_1] = 0 certified  claims=6 premises=23
+solve0 axis width mu[ln1_1] = 0 certified  claims=2 premises=22
+solve0 axis width mu[ln1_b1] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[W_q1] = -1/2 certified  claims=5 premises=23
+solve0 axis width mu[W_q1] = -1 certified  claims=6 premises=23
+solve0 axis width sigma[W_k1] = -1/2 certified  claims=8 premises=23
+solve0 axis width mu[W_k1] = -1 certified  claims=6 premises=23
+solve0 axis width sigma[W_v1] = -1/2 certified  claims=8 premises=23
+solve0 axis width mu[W_v1] = -1 certified  claims=6 premises=23
+solve0 axis width mu[b_q1] = 0 certified  claims=1 premises=22
+solve0 axis width mu[b_v1] = 0 certified  claims=1 premises=22
+solve0 axis width alpha[scores1] = 0 certified  claims=9 premises=23
+solve0 axis width sigma[W_o1] = -1/2 certified  claims=10 premises=23
+solve0 axis width mu[W_o1] = -1 certified  claims=12 premises=23
+solve0 axis width mu[b_o1] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[ln2_1] = 0 certified  claims=2 premises=22
+solve0 axis width mu[ln2_1] = 0 certified  claims=2 premises=22
+solve0 axis width mu[ln2_b1] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[W_up1] = -1/2 certified  claims=3 premises=22
+solve0 axis width mu[W_up1] = -1 certified  claims=10 premises=23
+solve0 axis width mu[b_up1] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[W_down1] = -1/2 certified  claims=4 premises=23
+solve0 axis width mu[W_down1] = -1 certified  claims=6 premises=23
+solve0 axis width mu[b_down1] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[ln_f] = 0 certified  claims=6 premises=23
+solve0 axis width mu[ln_f] = 0 certified  claims=2 premises=22
+solve0 axis width mu[ln_f_b] = 0 certified  claims=1 premises=22
+solve0 axis width sigma[head] = -1 certified  claims=3 premises=23
+solve0 axis width mu[head] = -1 certified  claims=3 premises=23
+stated (solve0): ("propagation split's draw law", 'unbuilt change independence', 'canonical built part', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'conditionally Gaussian update coherence', 'attained change not cancelled', 'non-lazy tensor at ln1_0', 'non-lazy tensor at probs0', 'non-lazy tensor at merge0', 'non-lazy tensor at probs1', 'non-lazy tensor at merge1', 'non-lazy tensor at W_q0', 'non-lazy tensor at W_k0', 'non-lazy tensor at W_v0', 'non-lazy tensor at attn0', 'non-lazy tensor at W_o0', 'non-lazy tensor at W_up0', 'non-lazy tensor at act0', 'non-lazy tensor at W_down0', 'non-lazy tensor at W_q1', 'non-lazy tensor at W_k1', 'non-lazy tensor at W_v1', 'non-lazy tensor at attn1', 'non-lazy tensor at W_o1', 'non-lazy tensor at W_up1', 'non-lazy tensor at act1', 'non-lazy tensor at W_down1', 'non-lazy tensor at head', 'nondegenerate read at scores0 (input 0, input) at probs0', 'nondegenerate read at b_up0 (input 0, input) at act0', 'nondegenerate read at scores1 (input 0, input) at probs1', 'nondegenerate read at b_up1 (input 0, input) at act1', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor eps-free branch at ln1_0', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at ln2_0', 'floored divisor eps-free branch at ln1_1', 'floored divisor eps-free branch at ln2_1', 'floored divisor eps-free branch at ln_f', 'consumer-sum noncancellation', 'random backward independence', 'at least two visible keys', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'normaliser input not cancelled, generic constants', 'readout coherence, generic constants', 'tested-use noncancellation', 'declared P_eff', 'spread attention beyond the sample', 'Gaussian init draws', 'bounded radial share', 'bounded radial share beyond the sample', 'contraction forward moments', 'contraction forward product law', 'fixed id law', 'head-averaged scores', 'product change moments', 'random forward independence', 'spread attention', 'value independence', 'vanishing Z-dot')
+PREMISES (coefficients using each):
+   57  contraction forward product law
+   57  contraction forward moments
+   57  coefficient-gradient independence
+   57  vanishing Z-dot
+   57  activation gradient independence
+   57  value independence
+   57  values-gradient independence
+   57  bounded radial share
+   57  floored divisor eps-free branch at ln2_0
+   57  gradient independence
+   57  floored divisor eps-free branch at ln1_1
+   57  unbuilt change independence
+   57  floored divisor eps-free branch at ln1_0
+   57  change terms not anticorrelated
+   57  floored divisor eps-free branch at ln_f
+   57  floored divisor eps-free branch at ln2_1
+   57  spread attention beyond the sample
+   57  symmetric activation input
+   57  random forward independence
+   57  conditionally Gaussian update coherence
+   57  random backward independence
+   57  product change moments
+   24  propagation split's draw law
+CLAIMS:
+   47  add_bound
+   32  sign_update_coherence
+   24  propagation_split
+   21  floor_bound=0
+   21  rms_norm_output
+   15  add_forward
+   15  act_lipschitz
+   12  linear_init_forward
+    9  equicorrelated_sum
+    8  mul_delta
+    7  softmax_uniform_init
+    7  reshape_forward
+    5  linear_lookup
+    3  attend_mean_plus_noise

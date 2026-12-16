@@ -1,0 +1,18 @@
+sigma[wte] 0 certified
+   claims: ('sign_update_coherence', 'linear_lookup', 'linear_init_forward')
+   premises: ('unbuilt change independence', 'random backward independence', 'bounded radial share', 'floored divisor eps-free branch at ln0', 'non-lazy tensor at ln', 'conditionally Gaussian update coherence', 'change terms not anticorrelated')
+mu[wte] 0 certified
+   claims: ('sign_update_coherence', 'linear_lookup')
+   premises: ('unbuilt change independence', 'random backward independence', 'bounded radial share', 'floored divisor eps-free branch at ln0', 'non-lazy tensor at ln', 'conditionally Gaussian update coherence', 'change terms not anticorrelated')
+sigma[W] -1/2 certified
+   claims: ('rms_norm_output', 'floor_bound=0', 'linear_init_forward')
+   premises: ('unbuilt change independence', 'random backward independence', 'bounded radial share', 'floored divisor eps-free branch at ln0', 'non-lazy tensor at ln', 'conditionally Gaussian update coherence', 'change terms not anticorrelated')
+mu[W] -1 certified
+   claims: ('rms_norm_output', 'floor_bound=0', 'sign_update_coherence', 'propagation_split')
+   premises: ('unbuilt change independence', 'random backward independence', 'bounded radial share', 'floored divisor eps-free branch at ln0', 'non-lazy tensor at ln', 'conditionally Gaussian update coherence', 'change terms not anticorrelated', "propagation split's draw law")
+sigma[head] -1 certified
+   claims: ('sign_update_coherence', 'linear_lookup', 'add_bound', 'rms_norm_output', 'floor_bound=0', 'propagation_split')
+   premises: ('unbuilt change independence', 'random backward independence', 'bounded radial share', 'floored divisor eps-free branch at ln0', 'non-lazy tensor at ln', 'conditionally Gaussian update coherence', 'change terms not anticorrelated', 'floored divisor eps-free branch at ln', "propagation split's draw law")
+mu[head] -1 certified
+   claims: ('rms_norm_output', 'floor_bound=0', 'sign_update_coherence')
+   premises: ('unbuilt change independence', 'random backward independence', 'bounded radial share', 'floored divisor eps-free branch at ln0', 'non-lazy tensor at ln', 'conditionally Gaussian update coherence', 'change terms not anticorrelated', 'floored divisor eps-free branch at ln')

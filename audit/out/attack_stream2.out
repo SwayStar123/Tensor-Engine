@@ -1,0 +1,120 @@
+  op0 linear wte <- ['tokens'] param=wte
+  op1 feature_reduce z <- ['wte'] param=None
+  op2 stream stream <- ['z'] param=None
+  op3 norm ln <- ['stream'] param=None
+  op4 linear W <- ['ln'] param=W
+  op5 residual res <- ['stream', 'W'] param=None
+  op6 norm ln_f <- ['res'] param=None
+  op7 linear head <- ['ln_f'] param=head
+[small_start] derived+emitted in 2s; engine states 'attained divisors' at: nowhere
+[small_start] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[W] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[W] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  alpha[res] = -1: uncertified: row 47: call 38: the delta rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[head] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[head] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  alpha[res] = -1/2: uncertified: row 38: call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  sigma[head] = -1: uncertified: row 55: no replayed term of calls [42, 43, 44, 45, 46, 47, 48, 49, 50] in the variable's channels justifies the row
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  alpha[res] = -1: uncertified: depends on pin 36: on depth: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact ch
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[wte] = 0: uncertified: on depth: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[W] = -1/2: uncertified: on depth: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[head] = -1: uncertified: on depth: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+[small_start] certified 0/21; text mentions premise token: False
+[small_start] forward: {'tokens': '1', 'wte': '1', 'z': 'n^(-1/2)', 'stream': 'n^(-1/2)', 'ln': '1', 'W': '1', 'res': 'n^(-1/2)', 'ln_f': '1', 'head': 'n^(-1/2)'}
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p;1.p', 'sums': '-', 'split': '0'}
+  z: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '0.1', 'split': '0'}
+  stream: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  res: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln_f: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[W] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[W] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI alpha[res] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[head] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[head] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[W] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI alpha[res] = -1/2: uncertified: row 38: no replayed term of calls [36, 37, 38, 39, 40, 41] in the variable's channels justifies the row
+  WI sigma[head] = -1: uncertified: row 55: no replayed term of calls [42, 43, 44, 45, 46, 47, 48, 49, 50] in the variable's channels justifies the row
+  WI mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[W] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI alpha[res] = -1: uncertified: depends on pin 36: on depth: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[wte] = 0: uncertified: on depth: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[W] = -1/2: uncertified: on depth: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[head] = -1: uncertified: on depth: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+[small_start] what-if accepting ['depth', 'depth tying']: certified 0/21
+  op0 linear wte <- ['tokens'] param=wte
+  op1 feature_reduce z <- ['wte'] param=None
+  op2 stream stream <- ['z'] param=None
+  op3 norm ln <- ['stream'] param=None
+  op4 linear W <- ['ln'] param=W
+  op5 residual res <- ['stream', 'W'] param=None
+  op6 norm ln_f <- ['res'] param=None
+  op7 linear head <- ['ln_f'] param=head
+[small_start_one] derived+emitted in 2s; engine states 'attained divisors' at: nowhere
+[small_start_one] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  sigma[W] = -1/2: uncertified: row 38: call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[W] = -1: uncertified: row 47: call 38: the delta rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[head] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  mu[head] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  sigma[W] = -1: uncertified: row 38: call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  sigma[head] = -1: uncertified: row 55: no replayed term of calls [42, 43, 44, 45, 46, 47, 48, 49, 50] in the variable's channels justifies the row
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[W] = -2: uncertified: row 47: call 38: the delta rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[wte] = 0: uncertified: on depth: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  sigma[W] = -3/2: uncertified: on depth: row 38: call 36: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  sigma[head] = -1: uncertified: on depth: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+[small_start_one] certified 0/18; text mentions premise token: False
+[small_start_one] forward: {'tokens': '1', 'wte': '1', 'z': 'n^(-1/2)', 'stream': 'n^(-1/2)', 'ln': '1', 'W': 'L^(-1/2) n^(-1/2)', 'res': 'n^(-1/2)', 'ln_f': '1', 'head': 'n^(-1/2)'}
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p;1.p', 'sums': '-', 'split': '0'}
+  z: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '0.1', 'split': '0'}
+  stream: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  res: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln_f: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  WI sigma[W] = -1/2: uncertified: row 38: no replayed term of calls [36, 37, 38, 39, 40, 41] in the variable's channels justifies the row
+  WI mu[W] = -1: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  WI sigma[head] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  WI mu[head] = 0: uncertified: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  WI sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[W] = -1: uncertified: row 38: no replayed term of calls [36, 37, 38, 39, 40, 41] in the variable's channels justifies the row
+  WI mu[W] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[head] = -1: uncertified: row 55: no replayed term of calls [42, 43, 44, 45, 46, 47, 48, 49, 50] in the variable's channels justifies the row
+  WI mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[W] = -2: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 36: residual_depth_bound rests on per-layer buffers differ, not stated
+  WI sigma[wte] = 0: uncertified: on depth: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+  WI sigma[W] = -3/2: uncertified: on depth: row 38: no replayed term of calls [36, 37, 38, 39, 40, 41] in the variable's channels justifies the row
+  WI sigma[head] = -1: uncertified: on depth: the recipe's rows are not rebuilt: W's non-lazy row: non-lazy tensor at W failed on this solve; needs non-lazy tensor at W, not stated or decided
+[small_start_one] what-if accepting ['depth', 'depth tying']: certified 0/18

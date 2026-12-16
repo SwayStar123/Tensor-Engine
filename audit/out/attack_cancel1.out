@@ -1,0 +1,49 @@
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln <- ['wte'] param=None
+  op2 linear w <- ['ln'] param=w
+  op3 bias b <- ['w'] param=b
+  op4 add res <- ['wte', 'b'] param=None
+  op5 norm ln_res <- ['res'] param=None
+  op6 linear head <- ['ln_res'] param=head
+[base_zero_bias] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[base_zero_bias] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  sigma[w] = -1/2: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[w] = -1: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[b] = 0: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+[base_zero_bias] certified 0/7; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  w: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  b: {'passes': '0', 'addends': '1', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  res: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln_res: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln0 <- ['wte'] param=None
+  op2 linear W <- ['ln0'] param=W
+  op3 scale negh <- ['W'] param=None
+  op4 add diff <- ['W', 'negh'] param=None
+  op5 add res <- ['diff', 'wte'] param=None
+  op6 norm ln <- ['res'] param=None
+  op7 linear head <- ['ln'] param=head
+[neg_cancel] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[neg_cancel] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+[neg_cancel] certified 0/6; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln0: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  negh: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  diff: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  res: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}

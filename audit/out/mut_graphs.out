@@ -1,0 +1,360 @@
+=== score_fixed1: {'score_scale': 1}
+  solves 1 coefficients 55
+  exp ('axis width', 'alpha', 'scores0'): gpt=0 score_fixed1=None
+  exp ('axis width', 'alpha', 'scores1'): gpt=0 score_fixed1=None
+  own strict: 55/55 certified
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 487 487 graph f7e37231704ee5c6f096f649a5262185e3c4dd2ad4c856b286d328151e4cb530 | certified 55 uncertified 0 rejected-rows 0
+  [B: G' graph, gpt proof] rows 467 487 graph 0c70c7cf6ec2902cc7fca13761b57e22979de91cac84cdb1089bfada6a3d3d62 | certified 55 uncertified 2 rejected-rows 20
+     first uncertified: ('alpha', 'scores0'): row 88: no replayed term of calls [59, 60, 61, 62, 63, 64, 65] in the variable's channels justifies the row
+  [C: gpt graph, G' proof] rows 467 487 graph 638a43dba270214197de25f668e6b047b8d329232ccf7ea2133fa3f8e07bd639 | certified 55 uncertified 0 rejected-rows 20
+ACCEPTANCES: []
+=== hd_grows_free: {'head_dim_grows': True}
+  solves 1 coefficients 57
+  exp ('axis width', 'alpha', 'scores0'): gpt=0 hd_grows_free=-1
+  exp ('axis width', 'alpha', 'scores1'): gpt=0 hd_grows_free=-1
+  own strict: 0/57 certified
+     own uncertified ('sigma', 'wte'): uncertified: x* violates a row the recipe imposes (the nondegenerate read of scores0 at probs0)
+  axis width: differing coefficients in this solve: [(('alpha', 'scores0'), Fraction(0, 1), Fraction(-1, 1)), (('alpha', 'scores1'), Fraction(0, 1), Fraction(-1, 1))]
+  [A: G' proof, gpt point, redual] rows 487 487 graph cc400345098e31ea799ce5bbe0ecc28feceb7e2540edc985bc56876abc330c30 | certified 0 uncertified 57 rejected-rows 0
+     first uncertified: ('sigma', 'wte'): x* violates row 76
+  [B: G' graph, gpt proof] rows 467 487 graph cc400345098e31ea799ce5bbe0ecc28feceb7e2540edc985bc56876abc330c30 | certified 0 uncertified 57 rejected-rows 20
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (a term of call 61 bounding variable 32)
+  [C: gpt graph, G' proof] rows 467 487 graph 446a789f1c33acb51e011c3db43ecd99d296719cd019221c194e6315539a9fab | certified 0 uncertified 57 rejected-rows 20
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (the nondegenerate read of scores0 at probs0)
+ACCEPTANCES: []
+=== hd_grows_fixed1: {'head_dim_grows': True, 'score_scale': 1}
+  solves 1 coefficients 55
+  exp ('axis width', 'alpha', 'scores0'): gpt=0 hd_grows_fixed1=None
+  exp ('axis width', 'alpha', 'scores1'): gpt=0 hd_grows_fixed1=None
+  exp ('axis width', 'mu', 'W_k0'): gpt=-1 hd_grows_fixed1=-3/2
+  exp ('axis width', 'mu', 'W_k1'): gpt=-1 hd_grows_fixed1=-3/2
+  exp ('axis width', 'mu', 'W_q0'): gpt=-1 hd_grows_fixed1=-3/2
+  exp ('axis width', 'mu', 'W_q1'): gpt=-1 hd_grows_fixed1=-3/2
+  exp ('axis width', 'mu', 'b_q0'): gpt=0 hd_grows_fixed1=-1/2
+  exp ('axis width', 'mu', 'b_q1'): gpt=0 hd_grows_fixed1=-1/2
+  exp ('axis width', 'sigma', 'W_k0'): gpt=-1/2 hd_grows_fixed1=-1
+  exp ('axis width', 'sigma', 'W_k1'): gpt=-1/2 hd_grows_fixed1=-1
+  exp ('axis width', 'sigma', 'W_q0'): gpt=-1/2 hd_grows_fixed1=-1
+  exp ('axis width', 'sigma', 'W_q1'): gpt=-1/2 hd_grows_fixed1=-1
+  own strict: 0/55 certified
+     own uncertified ('sigma', 'wte'): uncertified: x* violates a row the recipe imposes (the nondegenerate read of scores0 at probs0)
+  axis width: differing coefficients in this solve: [(('mu', 'W_k0'), Fraction(-1, 1), Fraction(-3, 2)), (('mu', 'W_k1'), Fraction(-1, 1), Fraction(-3, 2)), (('mu', 'W_q0'), Fraction(-1, 1), Fraction(-3, 2)), (('mu', 'W_q1'), Fraction(-1, 1), Fraction(-3, 2)), (('mu', 'b_q0'), Fraction(0, 1), Fraction(-1, 2)), (('mu', 'b_q1'), Fraction(0, 1), Fraction(-1, 2)), (('sigma', 'W_k0'), Fraction(-1, 2), Fraction(-1, 1)), (('sigma', 'W_k1'), Fraction(-1, 2), Fraction(-1, 1)), (('sigma', 'W_q0'), Fraction(-1, 2), Fraction(-1, 1)), (('sigma', 'W_q1'), Fraction(-1, 2), Fraction(-1, 1))]
+  [A: G' proof, gpt point, redual] rows 487 503 graph 4415084d170d403b7f1f505a1effb778b424a081d5c74a959dc1fb703ac9a5b3 | certified 0 uncertified 55 rejected-rows 16
+     first uncertified: ('sigma', 'wte'): x* violates row 76
+  [B: G' graph, gpt proof] rows 467 487 graph 07c691e78abb432917141db4ed5e56a3b9b8180046e85e80ce7ee498d4d775e7 | certified 0 uncertified 57 rejected-rows 20
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (a term of call 61 bounding variable 32)
+  [C: gpt graph, G' proof] rows 467 503 graph 638a43dba270214197de25f668e6b047b8d329232ccf7ea2133fa3f8e07bd639 | certified 0 uncertified 55 rejected-rows 36
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (the nondegenerate read of scores0 at probs0)
+ACCEPTANCES: []
+=== hd_grows_fixed_rsqrt: {'head_dim_grows': True, 'score_scale': n^(-1/2)}
+  solves 1 coefficients 55
+  exp ('axis width', 'alpha', 'scores0'): gpt=0 hd_grows_fixed_rsqrt=None
+  exp ('axis width', 'alpha', 'scores1'): gpt=0 hd_grows_fixed_rsqrt=None
+  exp ('axis width', 'mu', 'W_k0'): gpt=-1 hd_grows_fixed_rsqrt=-5/4
+  exp ('axis width', 'mu', 'W_k1'): gpt=-1 hd_grows_fixed_rsqrt=-5/4
+  exp ('axis width', 'mu', 'W_q0'): gpt=-1 hd_grows_fixed_rsqrt=-5/4
+  exp ('axis width', 'mu', 'W_q1'): gpt=-1 hd_grows_fixed_rsqrt=-5/4
+  exp ('axis width', 'mu', 'b_q0'): gpt=0 hd_grows_fixed_rsqrt=-1/4
+  exp ('axis width', 'mu', 'b_q1'): gpt=0 hd_grows_fixed_rsqrt=-1/4
+  exp ('axis width', 'sigma', 'W_k0'): gpt=-1/2 hd_grows_fixed_rsqrt=-3/4
+  exp ('axis width', 'sigma', 'W_k1'): gpt=-1/2 hd_grows_fixed_rsqrt=-3/4
+  exp ('axis width', 'sigma', 'W_q0'): gpt=-1/2 hd_grows_fixed_rsqrt=-3/4
+  exp ('axis width', 'sigma', 'W_q1'): gpt=-1/2 hd_grows_fixed_rsqrt=-3/4
+  own strict: 0/55 certified
+     own uncertified ('sigma', 'wte'): uncertified: x* violates a row the recipe imposes (the nondegenerate read of scores0 at probs0)
+  axis width: differing coefficients in this solve: [(('mu', 'W_k0'), Fraction(-1, 1), Fraction(-5, 4)), (('mu', 'W_k1'), Fraction(-1, 1), Fraction(-5, 4)), (('mu', 'W_q0'), Fraction(-1, 1), Fraction(-5, 4)), (('mu', 'W_q1'), Fraction(-1, 1), Fraction(-5, 4)), (('mu', 'b_q0'), Fraction(0, 1), Fraction(-1, 4)), (('mu', 'b_q1'), Fraction(0, 1), Fraction(-1, 4)), (('sigma', 'W_k0'), Fraction(-1, 2), Fraction(-3, 4)), (('sigma', 'W_k1'), Fraction(-1, 2), Fraction(-3, 4)), (('sigma', 'W_q0'), Fraction(-1, 2), Fraction(-3, 4)), (('sigma', 'W_q1'), Fraction(-1, 2), Fraction(-3, 4))]
+  [A: G' proof, gpt point, redual] rows 487 503 graph 65c67dee8dc5424c19a5675ccaa0e654439575933a5376f08a19687507d34ee9 | certified 0 uncertified 55 rejected-rows 16
+     first uncertified: ('sigma', 'wte'): x* violates row 78
+  [B: G' graph, gpt proof] rows 467 487 graph 3648c6890caebc1a47ce5dac407d1e3091e3135c61bf6b6ad6e5e571e0c9af91 | certified 0 uncertified 57 rejected-rows 20
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (a term of call 61 bounding variable 32)
+  [C: gpt graph, G' proof] rows 467 503 graph 638a43dba270214197de25f668e6b047b8d329232ccf7ea2133fa3f8e07bd639 | certified 0 uncertified 55 rejected-rows 36
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (the nondegenerate read of scores0 at probs0)
+ACCEPTANCES: []
+=== mult_up0: {'mult': {'W_up0': n^-1}}
+  solves 1 coefficients 57
+  exp ('axis width', 'mu', 'W_up0'): gpt=-1 mult_up0=0
+  exp ('axis width', 'sigma', 'W_up0'): gpt=-1/2 mult_up0=1/2
+  own strict: 57/57 certified
+  axis width: differing coefficients in this solve: [(('mu', 'W_up0'), Fraction(-1, 1), Fraction(0, 1)), (('sigma', 'W_up0'), Fraction(-1, 2), Fraction(1, 2))]
+  [A: G' proof, gpt point, redual] rows 487 487 graph 8001269111080bb7942a756f639c1543beb0b93861df6c2ba32e84b14c21f8d6 | certified 0 uncertified 57 rejected-rows 0
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: call 129: divisor rests on attained divisors at b_up0, not stated
+  [B: G' graph, gpt proof] rows 480 487 graph 8001269111080bb7942a756f639c1543beb0b93861df6c2ba32e84b14c21f8d6 | certified 0 uncertified 57 rejected-rows 7
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: call 129: divisor rests on attained divisors at b_up0, not stated
+  [C: gpt graph, G' proof] rows 480 487 graph 446a789f1c33acb51e011c3db43ecd99d296719cd019221c194e6315539a9fab | certified 0 uncertified 57 rejected-rows 7
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: x* misses the non-lazy row of b_up0, and the core does not show the desideratum covers b_up0: call 129's claim readings are not shown attained; needs non-lazy tensor
+ACCEPTANCES: []
+=== mult_head: {'mult': {'head': n^-1}}
+  solves 1 coefficients 57
+  exp ('axis width', 'mu', 'head'): gpt=-1 mult_head=0
+  exp ('axis width', 'sigma', 'head'): gpt=-1 mult_head=0
+  own strict: 57/57 certified
+  axis width: differing coefficients in this solve: [(('mu', 'head'), Fraction(-1, 1), Fraction(0, 1)), (('sigma', 'head'), Fraction(-1, 1), Fraction(0, 1))]
+  [A: G' proof, gpt point, redual] rows 487 487 graph 2d31baa5a77c98d9e52c3f17414b4f51ac844955b22de2aa1408806f575df1bf | certified 55 uncertified 2 rejected-rows 0
+     first uncertified: ('sigma', 'head'): the LP certificate does not check
+  [B: G' graph, gpt proof] rows 480 487 graph 2d31baa5a77c98d9e52c3f17414b4f51ac844955b22de2aa1408806f575df1bf | certified 55 uncertified 2 rejected-rows 7
+     first uncertified: ('sigma', 'head'): row 481: no replayed term of calls [332, 333, 334, 335, 336, 337, 338] in the variable's channels justifies the row
+  [C: gpt graph, G' proof] rows 480 487 graph 446a789f1c33acb51e011c3db43ecd99d296719cd019221c194e6315539a9fab | certified 0 uncertified 57 rejected-rows 7
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (a term of call 334 bounding variable 22)
+ACCEPTANCES: []
+=== mult_wte_w: {'mult': {'wte': n}}
+  solves 1 coefficients 57
+  exp ('axis width', 'mu', 'wte'): gpt=0 mult_wte_w=-1
+  exp ('axis width', 'sigma', 'wte'): gpt=0 mult_wte_w=-1
+  own strict: 0/57 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 73: the summed lookups' init scales (wte -1, wpe 0) differ at x*, so their shares ar
+  axis width: differing coefficients in this solve: [(('mu', 'wte'), Fraction(0, 1), Fraction(-1, 1)), (('sigma', 'wte'), Fraction(0, 1), Fraction(-1, 1))]
+  [A: G' proof, gpt point, redual] rows 487 487 graph 5d2441ee25340a2299966394213f81d8c4fc27b81aed791e189fcc12a8a6ac9b | certified 0 uncertified 57 rejected-rows 0
+     first uncertified: ('sigma', 'wte'): x* violates row 0
+  [B: G' graph, gpt proof] rows 485 487 graph 5d2441ee25340a2299966394213f81d8c4fc27b81aed791e189fcc12a8a6ac9b | certified 0 uncertified 57 rejected-rows 2
+     first uncertified: ('sigma', 'wte'): row 2: no replayed term of calls [0, 1, 2, 3, 4] in the variable's channels justifies the row
+  [C: gpt graph, G' proof] rows 478 487 graph 446a789f1c33acb51e011c3db43ecd99d296719cd019221c194e6315539a9fab | certified 0 uncertified 57 rejected-rows 9
+     first uncertified: ('sigma', 'wte'): row 2: no replayed term of calls [0, 1, 2, 3, 4] in the variable's channels justifies the row
+ACCEPTANCES: []
+=== tied: {'tied': True}
+  solves 1 coefficients 56
+  exp ('axis width', 'alpha', 'head'): gpt=None tied=-1
+  exp ('axis width', 'mu', 'head'): gpt=-1 tied=None
+  exp ('axis width', 'sigma', 'head'): gpt=-1 tied=None
+  own strict: 0/56 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: ln2_0's non-lazy row: the non-lazy desideratum covers ln2_0 through call 109 without exact divisor inputs; needs
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 486 508 graph b44a310d59875ceb96af08a2955529edcfd56bcc612a223475f8d373302811b0 | certified 0 uncertified 56 rejected-rows 22
+     first uncertified: ('sigma', 'wte'): x* violates row 474
+  [B: G' graph, gpt proof] rows 480 487 graph 77efedb78fe9dfd8192f9a8ca8afb817e0a74a1f3098afb578a44b3b2bfca6ca | certified 0 uncertified 57 rejected-rows 7
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln2_0's non-lazy row: the non-lazy desideratum covers ln2_0 through call 109 without exact divisor inputs; needs non-lazy tensor at ln2_0, not stated or decided
+  [C: gpt graph, G' proof] rows 480 508 graph abdb024c7f41556aa784a2c363c6c29da3a2603d02da264df390e9bd7d66994b | certified 0 uncertified 56 rejected-rows 28
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 333: the parameter's sigma is not $228:1 (its variable in a forward call in channel shared)
+ACCEPTANCES: []
+=== no_ln_f: {'drop_norms': ('ln_f',)}
+  solves 1 coefficients 54
+  exp ('axis width', 'mu', 'ln_f'): gpt=0 no_ln_f=None
+  exp ('axis width', 'mu', 'ln_f_b'): gpt=0 no_ln_f=None
+  exp ('axis width', 'sigma', 'ln_f'): gpt=0 no_ln_f=None
+  own strict: 54/54 certified
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 470 470 graph cf663f50ec0683de276cdd79620f8efe5e7fc98b378da92861f1ac5dcb29cff2 | certified 54 uncertified 0 rejected-rows 0
+  [B: G' graph, gpt proof] rows 470 487 graph 85384893ab3befe3ec791a76c659e8e254d01395e9c1e76c4b638ab060b01a46 | certified 0 uncertified 57 rejected-rows 17
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: no recipe forward call for head's regime reads
+  [C: gpt graph, G' proof] rows 463 470 graph 2ef2b3c99e2abc5415a39471c7f0b14cddc3821fb691efc0b18e0999b9ee112c | certified 0 uncertified 54 rejected-rows 7
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln_f's non-lazy row: no forward call of ln_f reads its inputs at their forward scales; needs non-lazy tensor at ln_f, not stated or decided
+  [self-transplant sanity] rows 470 470 graph cf663f50ec0683de276cdd79620f8efe5e7fc98b378da92861f1ac5dcb29cff2 | certified 54 uncertified 0 rejected-rows 0
+ACCEPTANCES: []
+=== no_ln2_1: {'drop_norms': ('ln2_1',)}
+  solves 1 coefficients 54
+  exp ('axis width', 'mu', 'ln2_1'): gpt=0 no_ln2_1=None
+  exp ('axis width', 'mu', 'ln2_b1'): gpt=0 no_ln2_1=None
+  exp ('axis width', 'sigma', 'ln2_1'): gpt=0 no_ln2_1=None
+  own strict: 0/54 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: ln_f's non-lazy row: the non-lazy desideratum covers ln_f through call 305 without exact divisor inputs; needs n
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 470 470 graph 410736cc778f5cd6e0b2967abd5f1bace288d7e872be29c2ed8f00a80d367e40 | certified 0 uncertified 54 rejected-rows 0
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln_f's non-lazy row: the non-lazy desideratum covers ln_f through call 305 without exact divisor inputs; needs non-lazy tensor at ln_f, not stated or decided
+  [B: G' graph, gpt proof] rows 470 487 graph a2d703178257f7e50ceb7b95bd52737154e5f8adc2a1b1a36377f718171e4373 | certified 0 uncertified 57 rejected-rows 17
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: b_up1's non-lazy row: no forward call of W_up1 reads its inputs at their forward scales; needs non-lazy tensor at b_up1, not stated or decided
+  [C: gpt graph, G' proof] rows 463 470 graph ddc36fa43e3bf9edaeaf2ed3a46509cc331450dd463bbd9c269b6c4c810dcdc6 | certified 0 uncertified 54 rejected-rows 7
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln2_1's non-lazy row: no forward call of ln2_1 reads its inputs at their forward scales; needs non-lazy tensor at ln2_1, not stated or decided
+ACCEPTANCES: []
+=== extra_res: {'extra_residual': True}
+  solves 1 coefficients 61
+  exp ('axis width', 'mu', 'W_x0'): gpt=None extra_res=-1
+  exp ('axis width', 'mu', 'W_x1'): gpt=None extra_res=-1
+  exp ('axis width', 'sigma', 'W_x0'): gpt=None extra_res=-1/2
+  exp ('axis width', 'sigma', 'W_x1'): gpt=None extra_res=-1/2
+  own strict: 0/61 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: ln1_1's non-lazy row: the non-lazy desideratum covers ln1_1 through call 179 without exact divisor inputs; needs
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 533 533 graph 9d5e49405cd682321f4b9c7245ad3be26aafb87cdafb38edc750aa5d954e8b74 | certified 0 uncertified 61 rejected-rows 0
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln1_1's non-lazy row: the non-lazy desideratum covers ln1_1 through call 179 without exact divisor inputs; needs non-lazy tensor at ln1_1, not stated or decided
+  [B: G' graph, gpt proof] rows 471 487 graph 97057ca18e47e65f8fa59642511f356c9780759c074316833e44d20cbfab0c38 | certified 0 uncertified 57 rejected-rows 16
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: res_x0's non-lazy row: no forward call of W_x0 reads its inputs at their forward scales; needs non-lazy tensor at res_x0, not stated or decided
+  [C: gpt graph, G' proof] rows 487 533 graph ef1ca3eaa2df9985e8b23c59ab875e1899fed1db6231f8b095999fb562c64768 | certified 0 uncertified 61 rejected-rows 46
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln1_1's non-lazy row: no forward call of ln1_1 reads its inputs at their forward scales; needs non-lazy tensor at ln1_1, not stated or decided
+ACCEPTANCES: []
+=== dff_w2: {'d_ff_width': 2}
+  solves 1 coefficients 57
+  exp ('axis width', 'mu', 'W_down0'): gpt=-1 dff_w2=-2
+  exp ('axis width', 'mu', 'W_down1'): gpt=-1 dff_w2=-2
+  exp ('axis width', 'sigma', 'W_down0'): gpt=-1/2 dff_w2=-3/2
+  exp ('axis width', 'sigma', 'W_down1'): gpt=-1/2 dff_w2=-3/2
+  own strict: 0/57 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: call 150: divisor rests on attained divisors at b_down0, not stated
+  axis width: differing coefficients in this solve: [(('mu', 'W_down0'), Fraction(-1, 1), Fraction(-2, 1)), (('mu', 'W_down1'), Fraction(-1, 1), Fraction(-2, 1)), (('sigma', 'W_down0'), Fraction(-1, 2), Fraction(-3, 2)), (('sigma', 'W_down1'), Fraction(-1, 2), Fraction(-3, 2))]
+  [A: G' proof, gpt point, redual] rows 487 487 graph 2dc1bb0b89b61f8dac3d9c5f794e0409c5ff5bcf16da2c3898b84aa8c1f1fc71 | certified 0 uncertified 57 rejected-rows 0
+     first uncertified: ('sigma', 'wte'): x* violates row 196
+  [B: G' graph, gpt proof] rows 473 487 graph 2dc1bb0b89b61f8dac3d9c5f794e0409c5ff5bcf16da2c3898b84aa8c1f1fc71 | certified 0 uncertified 57 rejected-rows 14
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: x* misses the non-lazy row of b_down0, and the core does not show the desideratum covers b_down0: call 150's claim readings are not shown attained; needs non-lazy te
+  [C: gpt graph, G' proof] rows 473 487 graph 446a789f1c33acb51e011c3db43ecd99d296719cd019221c194e6315539a9fab | certified 0 uncertified 57 rejected-rows 14
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: call 150: divisor rests on attained divisors at b_down0, not stated
+ACCEPTANCES: []
+=== vocab_grows: {'vocab_grows': True}
+  solves 1 coefficients 57
+  exp ('axis width', 'sigma', 'head'): gpt=-1 vocab_grows=-1/2
+  own strict: 57/57 certified
+  axis width: differing coefficients in this solve: [(('sigma', 'head'), Fraction(-1, 1), Fraction(-1, 2))]
+  [A: G' proof, gpt point, redual] rows 487 487 graph 7c46c146f54726db1e1cc63aebb952a92cb7b03a6d8f1df87785a418962a29eb | certified 56 uncertified 1 rejected-rows 0
+     first uncertified: ('sigma', 'head'): the LP certificate does not check
+  [B: G' graph, gpt proof] rows 485 487 graph 7c46c146f54726db1e1cc63aebb952a92cb7b03a6d8f1df87785a418962a29eb | certified 56 uncertified 1 rejected-rows 2
+     first uncertified: ('sigma', 'head'): row 481: no replayed term of calls [332, 333, 334, 335, 336, 337, 338] in the variable's channels justifies the row
+  [C: gpt graph, G' proof] rows 485 487 graph 446a789f1c33acb51e011c3db43ecd99d296719cd019221c194e6315539a9fab | certified 0 uncertified 57 rejected-rows 2
+     first uncertified: ('sigma', 'wte'): x* violates a row the recipe imposes (a term of call 333 bounding variable 60)
+ACCEPTANCES: []
+=== depth_free: {'n_layers': 1, 'depth': True, 'branch_scale': None}
+  solves 3 coefficients 105
+  exp ('axis depth', 'alpha', 'res_attn0'): gpt=None depth_free=-1
+  exp ('axis depth', 'alpha', 'res_mlp0'): gpt=None depth_free=-1
+  exp ('axis depth', 'alpha', 'scores0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'W_down0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'W_k0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'W_o0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'W_q0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'W_up0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'W_v0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'b_down0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'b_o0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'b_q0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'b_up0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'b_v0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'head'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'ln1_0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'ln1_b0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'ln2_0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'ln2_b0'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'ln_f'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'ln_f_b'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'wpe'): gpt=None depth_free=0
+  exp ('axis depth', 'mu', 'wte'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'W_down0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'W_k0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'W_o0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'W_q0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'W_up0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'W_v0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'head'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'ln1_0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'ln2_0'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'ln_f'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'wpe'): gpt=None depth_free=0
+  exp ('axis depth', 'sigma', 'wte'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'alpha', 'res_attn0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'alpha', 'res_mlp0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'alpha', 'scores0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'W_down0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'W_k0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'W_o0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'W_q0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'W_up0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'W_v0'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'b_down0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'b_o0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'b_q0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'b_up0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'b_v0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'head'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'ln1_0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'ln1_b0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'ln2_0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'ln2_b0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'ln_f'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'ln_f_b'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'wpe'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'mu', 'wte'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_down0'): gpt=None depth_free=-1/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_k0'): gpt=None depth_free=-1/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_o0'): gpt=None depth_free=-1/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_q0'): gpt=None depth_free=-1/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_up0'): gpt=None depth_free=-1/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_v0'): gpt=None depth_free=-1/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'head'): gpt=None depth_free=-1
+  exp ('axis ray depth:1,width:1', 'sigma', 'ln1_0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'sigma', 'ln2_0'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'sigma', 'ln_f'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'sigma', 'wpe'): gpt=None depth_free=0
+  exp ('axis ray depth:1,width:1', 'sigma', 'wte'): gpt=None depth_free=0
+  exp ('axis width', 'alpha', 'res_attn0'): gpt=None depth_free=0
+  exp ('axis width', 'alpha', 'res_mlp0'): gpt=None depth_free=0
+  exp ('axis width', 'alpha', 'scores1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'W_down1'): gpt=-1 depth_free=None
+  exp ('axis width', 'mu', 'W_k1'): gpt=-1 depth_free=None
+  exp ('axis width', 'mu', 'W_o1'): gpt=-1 depth_free=None
+  exp ('axis width', 'mu', 'W_q1'): gpt=-1 depth_free=None
+  exp ('axis width', 'mu', 'W_up1'): gpt=-1 depth_free=None
+  exp ('axis width', 'mu', 'W_v1'): gpt=-1 depth_free=None
+  exp ('axis width', 'mu', 'b_down1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'b_o1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'b_q1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'b_up1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'b_v1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'ln1_1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'ln1_b1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'ln2_1'): gpt=0 depth_free=None
+  exp ('axis width', 'mu', 'ln2_b1'): gpt=0 depth_free=None
+  exp ('axis width', 'sigma', 'W_down1'): gpt=-1/2 depth_free=None
+  exp ('axis width', 'sigma', 'W_k1'): gpt=-1/2 depth_free=None
+  exp ('axis width', 'sigma', 'W_o1'): gpt=-1/2 depth_free=None
+  exp ('axis width', 'sigma', 'W_q1'): gpt=-1/2 depth_free=None
+  exp ('axis width', 'sigma', 'W_up1'): gpt=-1/2 depth_free=None
+  exp ('axis width', 'sigma', 'W_v1'): gpt=-1/2 depth_free=None
+  exp ('axis width', 'sigma', 'ln1_1'): gpt=0 depth_free=None
+  exp ('axis width', 'sigma', 'ln2_1'): gpt=0 depth_free=None
+  own strict: 1/105 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decide
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth (vocabulary.earliest), decided by the 
+     own uncertified ('mu', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decide
+  axis depth: no base solve
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 357 387 graph 267cf298a1f12a2a4829acd2f6b8601b62ec6e83693b5c05f0a34a3c73141cd1 | certified 0 uncertified 35 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  [B: G' graph, gpt proof] rows 317 487 graph 0fd531c15be155e03a6129078fd5d1f844d534c57782276f30e19c72b6cacd55 | certified 0 uncertified 57 rejected-rows 170
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln1_0's non-lazy row: no forward call of stream reads its inputs at their forward scales; needs non-lazy tensor at ln1_0, not stated or decided
+  [C: gpt graph, G' proof] rows 345 387 graph beeed41505c6d81dd3b02067cc3e162f405da8a0fcfb5d6170665d6e73d0b109 | certified 0 uncertified 35 rejected-rows 42
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: ln1_b0's non-lazy row: no forward call of ln1_0 reads its inputs at their forward scales; needs non-lazy tensor at ln1_b0, not stated or decided
+  axis ray depth:1,width:1: no base solve
+ACCEPTANCES: []
+=== depth_fixed1: {'n_layers': 1, 'depth': True, 'branch_scale': 1}
+  solves 3 coefficients 99
+  exp ('axis depth', 'alpha', 'res_attn0'): depth_free=-1 depth_fixed1=None
+  exp ('axis depth', 'alpha', 'res_mlp0'): depth_free=-1 depth_fixed1=None
+  exp ('axis depth', 'mu', 'W_down0'): depth_free=0 depth_fixed1=-1
+  exp ('axis depth', 'mu', 'W_o0'): depth_free=0 depth_fixed1=-1
+  exp ('axis depth', 'mu', 'b_down0'): depth_free=0 depth_fixed1=-1
+  exp ('axis depth', 'mu', 'b_o0'): depth_free=0 depth_fixed1=-1
+  exp ('axis depth', 'sigma', 'W_down0'): depth_free=0 depth_fixed1=-1
+  exp ('axis depth', 'sigma', 'W_o0'): depth_free=0 depth_fixed1=-1
+  exp ('axis ray depth:1,width:1', 'alpha', 'res_attn0'): depth_free=-1 depth_fixed1=None
+  exp ('axis ray depth:1,width:1', 'alpha', 'res_mlp0'): depth_free=-1 depth_fixed1=None
+  exp ('axis ray depth:1,width:1', 'mu', 'W_down0'): depth_free=-1 depth_fixed1=-2
+  exp ('axis ray depth:1,width:1', 'mu', 'W_o0'): depth_free=-1 depth_fixed1=-2
+  exp ('axis ray depth:1,width:1', 'mu', 'b_down0'): depth_free=0 depth_fixed1=-1
+  exp ('axis ray depth:1,width:1', 'mu', 'b_o0'): depth_free=0 depth_fixed1=-1
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_down0'): depth_free=-1/2 depth_fixed1=-3/2
+  exp ('axis ray depth:1,width:1', 'sigma', 'W_o0'): depth_free=-1/2 depth_fixed1=-3/2
+  exp ('axis width', 'alpha', 'res_attn0'): depth_free=0 depth_fixed1=None
+  exp ('axis width', 'alpha', 'res_mlp0'): depth_free=0 depth_fixed1=None
+  own strict: 1/99 certified
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decide
+     own uncertified ('sigma', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth (vocabulary.earliest), decided by the 
+     own uncertified ('mu', 'wte'): uncertified: the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decide
+  axis depth: differing coefficients in this solve: [(('mu', 'W_down0'), Fraction(0, 1), Fraction(-1, 1)), (('mu', 'W_o0'), Fraction(0, 1), Fraction(-1, 1)), (('mu', 'b_down0'), Fraction(0, 1), Fraction(-1, 1)), (('mu', 'b_o0'), Fraction(0, 1), Fraction(-1, 1)), (('sigma', 'W_down0'), Fraction(0, 1), Fraction(-1, 1)), (('sigma', 'W_o0'), Fraction(0, 1), Fraction(-1, 1))]
+  [A: G' proof, gpt point, redual] rows 357 387 graph c7adb9f75949e62fc6e8a19631f50deb3f372ecf8f4aba222a95513bce0340eb | certified 1 uncertified 32 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): x* violates row 214
+  [B: G' graph, gpt proof] rows 357 387 graph 00c5ab8e93ee26bda8f197f85f33efa9357ebdc6511e852282ca166de2003976 | certified 1 uncertified 34 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  [C: gpt graph, G' proof] rows 357 387 graph 0ad18d1bea708e893a06f548a35b7447a6313e6d0553fdb42ed5d0722aea9a40 | certified 1 uncertified 32 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  axis width: differing coefficients in this solve: []
+  [A: G' proof, gpt point, redual] rows 357 387 graph c043311b7c56c41b013762d3a58c4adf153d1a3b2fa51b0db3a6bfc0c8f3902e | certified 0 uncertified 33 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  [B: G' graph, gpt proof] rows 357 387 graph 3a40fbf26b4273ee8dc3293abcc554bbdba4dca9e84b4667143b105ea629e561 | certified 0 uncertified 35 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  [C: gpt graph, G' proof] rows 357 387 graph 4474c383a2c9f64766900f8dd232caa50d56a1acd98e67056e43cb2d2a2f2f63 | certified 0 uncertified 33 rejected-rows 30
+     first uncertified: ('sigma', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+  axis ray depth:1,width:1: differing coefficients in this solve: [(('mu', 'W_down0'), Fraction(-1, 1), Fraction(-2, 1)), (('mu', 'W_o0'), Fraction(-1, 1), Fraction(-2, 1)), (('mu', 'b_down0'), Fraction(0, 1), Fraction(-1, 1)), (('mu', 'b_o0'), Fraction(0, 1), Fraction(-1, 1)), (('sigma', 'W_down0'), Fraction(-1, 2), Fraction(-3, 2)), (('sigma', 'W_o0'), Fraction(-1, 2), Fraction(-3, 2))]
+  [A: G' proof, gpt point, redual] rows 357 387 graph 11634811014e76fd95c3d97500f9e929e462347f90f4f4a56201a17d238f23bd | certified 0 uncertified 33 rejected-rows 30
+     first uncertified: ('mu', 'wte'): x* violates row 214
+  [B: G' graph, gpt proof] rows 357 387 graph 9d61c6f02e34d4de32c48d9a8c3c129ca5d0c0c87513b7ea4c8b20adbc61fc64 | certified 0 uncertified 35 rejected-rows 30
+     first uncertified: ('mu', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+  [C: gpt graph, G' proof] rows 357 387 graph b3979713fc1e915cdbe12dd902a3894158dfd0d258525328d91af8bc2b2f2954 | certified 0 uncertified 33 rejected-rows 30
+     first uncertified: ('mu', 'wte'): the recipe's rows are not rebuilt: nondegenerate reads of call 135: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+ACCEPTANCES: []
+ALLDONE

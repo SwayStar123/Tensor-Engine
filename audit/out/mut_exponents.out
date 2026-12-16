@@ -1,0 +1,835 @@
+SANITY unmutated: 57 certified at the engine's value of 57
+core requests to run: 271
+  checked 8/271
+  checked 16/271
+  checked 24/271
+  checked 32/271
+  checked 40/271
+  checked 48/271
+  checked 56/271
+  checked 64/271
+  checked 72/271
+  checked 80/271
+  checked 88/271
+  checked 96/271
+  checked 104/271
+  checked 112/271
+  checked 120/271
+  checked 128/271
+  checked 136/271
+  checked 144/271
+  checked 152/271
+  checked 160/271
+  checked 168/271
+  checked 176/271
+  checked 184/271
+  checked 192/271
+  checked 200/271
+  checked 208/271
+  checked 216/271
+  checked 224/271
+  checked 232/271
+  checked 240/271
+  checked 248/271
+  checked 256/271
+  checked 264/271
+  checked 271/271
+c       t=235 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=235 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=234 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=234 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=229 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=229 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=204 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=204 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=206 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=206 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=222 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=222 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=187 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=187 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=218 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=218 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=183 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=183 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=226 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=226 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=191 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=191 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=197 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=197 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=201 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=201 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=179 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=179 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=220 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=220 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=185 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=185 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=195 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=195 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=231 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=231 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=208 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=208 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=210 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=210 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=224 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=224 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=189 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=189 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=199 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=199 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=216 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=216 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=181 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=181 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=193 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=193 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=230 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=230 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=205 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=205 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=207 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=207 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=223 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=223 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=188 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=188 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=219 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=219 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=184 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=184 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=227 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=227 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=192 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=192 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=198 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=198 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=202 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=202 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=180 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=180 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=221 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=221 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=186 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=186 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=196 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=196 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=232 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=232 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=209 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=209 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=211 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=211 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=225 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=225 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=190 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=190 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=200 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=200 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=217 d=-1/7 claim=-9/14 -> rejected: the LP certificate does not check
+c       t=217 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+c       t=182 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=182 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=194 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=194 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=233 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=233 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=212 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=212 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=213 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+c       t=213 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+c       t=228 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=228 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+c       t=203 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+c       t=203 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=235 d=1/7 claim=1/7 -> rejected: x* violates row 0
+d       t=235 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=235 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=215 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=215 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=215 d=-1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=234 d=1/7 claim=1/7 -> rejected: x* violates row 484
+d       t=234 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=234 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=214 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=214 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=214 d=-1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=229 d=1/7 claim=1/7 -> rejected: x* violates row 12
+d       t=229 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=229 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=204 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=204 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=204 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=206 d=1/7 claim=1/7 -> rejected: x* violates row 20
+d       t=206 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=206 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=222 d=1/7 claim=-5/14 -> rejected: x* violates row 26
+d       t=222 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=222 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=187 d=1/7 claim=-6/7 -> rejected: x* violates row 28
+d       t=187 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=187 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=218 d=1/7 claim=-5/14 -> rejected: x* violates row 46
+d       t=218 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=218 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=183 d=1/7 claim=-6/7 -> rejected: x* violates row 48
+d       t=183 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=183 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=226 d=1/7 claim=-5/14 -> rejected: x* violates row 55
+d       t=226 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=226 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=191 d=1/7 claim=-6/7 -> rejected: x* violates row 57
+d       t=191 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=191 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=197 d=1/7 claim=1/7 -> rejected: x* violates row 37
+d       t=197 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=197 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=201 d=1/7 claim=1/7 -> rejected: x* violates row 66
+d       t=201 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=201 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=179 d=1/7 claim=1/7 -> rejected: x* violates row 73
+d       t=179 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=179 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=220 d=1/7 claim=-5/14 -> rejected: x* violates row 114
+d       t=220 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=220 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=185 d=1/7 claim=-6/7 -> rejected: x* violates row 111
+d       t=185 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=185 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=195 d=1/7 claim=1/7 -> rejected: x* violates row 127
+d       t=195 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=195 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=231 d=1/7 claim=1/7 -> rejected: x* violates row 141
+d       t=231 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=231 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=208 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=208 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=208 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=210 d=1/7 claim=1/7 -> rejected: x* violates row 156
+d       t=210 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=210 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=224 d=1/7 claim=-5/14 -> rejected: x* violates row 167
+d       t=224 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=224 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=189 d=1/7 claim=-6/7 -> rejected: x* violates row 158
+d       t=189 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=189 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=199 d=1/7 claim=1/7 -> rejected: x* violates row 177
+d       t=199 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=199 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=216 d=1/7 claim=-5/14 -> rejected: x* violates row 194
+d       t=216 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=216 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=181 d=1/7 claim=-6/7 -> rejected: x* violates row 194
+d       t=181 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=181 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=193 d=1/7 claim=1/7 -> rejected: x* violates row 208
+d       t=193 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=193 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=230 d=1/7 claim=1/7 -> rejected: x* violates row 225
+d       t=230 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=230 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=205 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=205 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=205 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=207 d=1/7 claim=1/7 -> rejected: x* violates row 238
+d       t=207 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=207 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=223 d=1/7 claim=-5/14 -> rejected: x* violates row 245
+d       t=223 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=223 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=188 d=1/7 claim=-6/7 -> rejected: x* violates row 242
+d       t=188 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=188 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=219 d=1/7 claim=-5/14 -> rejected: x* violates row 270
+d       t=219 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=219 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=184 d=1/7 claim=-6/7 -> rejected: x* violates row 264
+d       t=184 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=184 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=227 d=1/7 claim=-5/14 -> rejected: x* violates row 281
+d       t=227 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=227 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=192 d=1/7 claim=-6/7 -> rejected: x* violates row 275
+d       t=192 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=192 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=198 d=1/7 claim=1/7 -> rejected: x* violates row 259
+d       t=198 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=198 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=202 d=1/7 claim=1/7 -> rejected: x* violates row 292
+d       t=202 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=202 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=180 d=1/7 claim=1/7 -> rejected: x* violates row 299
+d       t=180 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=180 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=221 d=1/7 claim=-5/14 -> rejected: x* violates row 335
+d       t=221 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=221 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=186 d=1/7 claim=-6/7 -> rejected: x* violates row 336
+d       t=186 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=186 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=196 d=1/7 claim=1/7 -> rejected: x* violates row 353
+d       t=196 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=196 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=232 d=1/7 claim=1/7 -> rejected: x* violates row 375
+d       t=232 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=232 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=209 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=209 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=209 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=211 d=1/7 claim=1/7 -> rejected: x* violates row 383
+d       t=211 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=211 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=225 d=1/7 claim=-5/14 -> rejected: x* violates row 394
+d       t=225 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=225 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=190 d=1/7 claim=-6/7 -> rejected: x* violates row 385
+d       t=190 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=190 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=200 d=1/7 claim=1/7 -> rejected: x* violates row 404
+d       t=200 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=200 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=217 d=1/7 claim=-5/14 -> rejected: x* violates row 421
+d       t=217 d=1/2 claim=0 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=217 d=-1/2 claim=-1 -> rejected: the LP certificate does not check
+d       t=182 d=1/7 claim=-6/7 -> rejected: x* violates row 421
+d       t=182 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=182 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=194 d=1/7 claim=1/7 -> rejected: x* violates row 435
+d       t=194 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=194 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=233 d=1/7 claim=1/7 -> rejected: x* violates row 452
+d       t=233 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=233 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=212 d=1/7 claim=1/7 -> rejected: the LP certificate does not check
+d       t=212 d=1/2 claim=1/2 -> rejected: the LP certificate does not check
+d       t=212 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=213 d=1/7 claim=1/7 -> rejected: x* violates row 465
+d       t=213 d=1/2 claim=1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=213 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+d       t=228 d=1/7 claim=-6/7 -> rejected: the LP certificate does not check
+d       t=228 d=1/2 claim=-1/2 -> rejected: x* violates a row the recipe imposes (the bound of variable 60)
+d       t=228 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+d       t=203 d=1/7 claim=-6/7 -> rejected: x* violates row 475
+d       t=203 d=1/2 claim=-1/2 -> skipped: point violates a listed row (the core's `violated` check, Verdict.lean:105, rejects every step first)
+d       t=203 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+e-pin   t=235 d=1/2 claim=1/2 -> ACCEPTED: certified 1/2
+e-pin   t=229 d=1/2 claim=1/2 -> ACCEPTED: certified 1/2
+e-pin   t=222 d=1/2 claim=0 -> ACCEPTED: certified 0
+e-pin   t=187 d=1/2 claim=-1/2 -> rejected: pinned: not given and not a joint ray
+e-disj  t=235 d=1/7 claim=1/7 -> rejected: x* violates row 0
+e-disj  t=235 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=206 d=1/7 claim=1/7 -> rejected: x* violates row 20
+e-disj  t=206 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=191 d=1/7 claim=-6/7 -> rejected: x* violates row 58
+e-disj  t=191 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+e-disj  t=195 d=1/7 claim=1/7 -> rejected: x* violates row 127
+e-disj  t=195 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=199 d=1/7 claim=1/7 -> rejected: x* violates row 177
+e-disj  t=199 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=207 d=1/7 claim=1/7 -> rejected: x* violates row 238
+e-disj  t=207 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=192 d=1/7 claim=-6/7 -> rejected: x* violates row 282
+e-disj  t=192 d=-1/2 claim=-3/2 -> rejected: the LP certificate does not check
+e-disj  t=196 d=1/7 claim=1/7 -> rejected: x* violates row 353
+e-disj  t=196 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=200 d=1/7 claim=1/7 -> rejected: x* violates row 404
+e-disj  t=200 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+e-disj  t=213 d=1/7 claim=1/7 -> rejected: x* violates row 465
+e-disj  t=213 d=-1/2 claim=-1/2 -> rejected: the LP certificate does not check
+a       t=235 d=1/7 claim=1/7 -> rejected: x* violates row 0
+a       t=235 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=206 d=1/7 claim=1/7 -> rejected: x* violates row 20
+a       t=206 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=191 d=1/7 claim=-6/7 -> rejected: x* violates row 58
+a       t=191 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+a       t=195 d=1/7 claim=1/7 -> rejected: x* violates row 127
+a       t=195 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=199 d=1/7 claim=1/7 -> rejected: x* violates row 177
+a       t=199 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=207 d=1/7 claim=1/7 -> rejected: x* violates row 238
+a       t=207 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=192 d=1/7 claim=-6/7 -> rejected: x* violates row 282
+a       t=192 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+a       t=196 d=1/7 claim=1/7 -> rejected: x* violates row 353
+a       t=196 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=200 d=1/7 claim=1/7 -> rejected: x* violates row 404
+a       t=200 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+a       t=213 d=1/7 claim=1/7 -> rejected: x* violates row 465
+a       t=213 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=235 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=206 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=191 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+b       t=195 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=199 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=207 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=192 d=-1/7 claim=-8/7 -> rejected: the LP certificate does not check
+b       t=196 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=200 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+b       t=213 d=-1/7 claim=-1/7 -> rejected: the LP certificate does not check
+d-search t=235 drop=[2] lexmax=0 -> no larger finite value
+d-search t=235 drop=[3] lexmax=0 -> no larger finite value
+d-search t=235 drop=[485] lexmax=0 -> no larger finite value
+d-search t=235 drop=[2, 3, 485] lexmax=0 -> no larger finite value
+d-search t=235 drop=[2, 3, 485] lexmax=0 -> no larger finite value
+d-search t=235 drop=[0, 2, 3, 8, 137, 218, 220, 485] lexmax=None -> no larger finite value
+d-search t=215 drop=[2] lexmax=None -> no larger finite value
+d-search t=215 drop=[3] lexmax=0 -> no larger finite value
+d-search t=215 drop=[2, 3] lexmax=None -> no larger finite value
+d-search t=215 drop=[2, 3] lexmax=None -> no larger finite value
+d-search t=234 drop=[4] lexmax=0 -> no larger finite value
+d-search t=234 drop=[5] lexmax=0 -> no larger finite value
+d-search t=234 drop=[4, 5] lexmax=0 -> no larger finite value
+d-search t=234 drop=[4, 5] lexmax=0 -> no larger finite value
+d-search t=234 drop=[4, 5, 6, 7, 486] lexmax=None -> no larger finite value
+d-search t=214 drop=[6] lexmax=None -> no larger finite value
+d-search t=214 drop=[7] lexmax=0 -> no larger finite value
+d-search t=214 drop=[6, 7] lexmax=None -> no larger finite value
+d-search t=214 drop=[6, 7] lexmax=None -> no larger finite value
+d-search t=229 drop=[6] lexmax=0 -> no larger finite value
+d-search t=229 drop=[12] lexmax=0 -> no larger finite value
+d-search t=229 drop=[16] lexmax=0 -> no larger finite value
+d-search t=229 drop=[18] lexmax=0 -> no larger finite value
+d-search t=229 drop=[6, 12, 16, 18] lexmax=0 -> no larger finite value
+d-search t=229 drop=[6, 12, 16, 18] lexmax=0 -> no larger finite value
+d-search t=229 drop=[6, 12, 14, 15, 16, 18] lexmax=None -> no larger finite value
+d-search t=204 drop=[17] lexmax=None -> no larger finite value
+d-search t=204 drop=[18] lexmax=0 -> no larger finite value
+d-search t=204 drop=[17, 18] lexmax=None -> no larger finite value
+d-search t=204 drop=[17, 18] lexmax=None -> no larger finite value
+d-search t=206 drop=[25] lexmax=0 -> no larger finite value
+d-search t=206 drop=[26] lexmax=0 -> no larger finite value
+d-search t=206 drop=[25, 26] lexmax=0 -> no larger finite value
+d-search t=206 drop=[25, 26] lexmax=0 -> no larger finite value
+d-search t=206 drop=[23, 24, 25, 26] lexmax=0 -> no larger finite value
+d-search t=206 drop=[20, 21, 23, 24, 25, 26] lexmax=None -> no larger finite value
+d-search t=222 drop=[23] lexmax=-1/2 -> no larger finite value
+d-search t=222 drop=[32] lexmax=-1/2 -> no larger finite value
+d-search t=222 drop=[33] lexmax=-1/2 -> no larger finite value
+d-search t=222 drop=[23, 32, 33] lexmax=-1/2 -> no larger finite value
+d-search t=222 drop=[23, 32, 33] lexmax=-1/2 -> no larger finite value
+d-search t=222 drop=[14, 19, 23, 27, 28, 32, 33] lexmax=None -> no larger finite value
+d-search t=187 drop=[20] lexmax=-1 -> no larger finite value
+d-search t=187 drop=[34] lexmax=-1 -> no larger finite value
+d-search t=187 drop=[35] lexmax=-1 -> no larger finite value
+d-search t=187 drop=[20, 34, 35] lexmax=-1 -> no larger finite value
+d-search t=187 drop=[20, 34, 35] lexmax=-1 -> no larger finite value
+d-search t=187 drop=[20, 23, 30, 31, 34, 35] lexmax=-1 -> no larger finite value
+d-search t=187 drop=[14, 19, 20, 23, 29, 30, 31, 34, 35, 39, 41] lexmax=None -> no larger finite value
+d-search t=218 drop=[23] lexmax=-1/2 -> no larger finite value
+d-search t=218 drop=[52] lexmax=-1/2 -> no larger finite value
+d-search t=218 drop=[53] lexmax=-1/2 -> no larger finite value
+d-search t=218 drop=[23, 52, 53] lexmax=-1/2 -> no larger finite value
+d-search t=218 drop=[23, 52, 53] lexmax=-1/2 -> no larger finite value
+d-search t=218 drop=[14, 19, 23, 47, 48, 52, 53] lexmax=None -> no larger finite value
+d-search t=183 drop=[20] lexmax=-1 -> no larger finite value
+d-search t=183 drop=[54] lexmax=-1 -> no larger finite value
+d-search t=183 drop=[55] lexmax=-1 -> no larger finite value
+d-search t=183 drop=[20, 54, 55] lexmax=-1 -> no larger finite value
+d-search t=183 drop=[20, 54, 55] lexmax=-1 -> no larger finite value
+d-search t=183 drop=[20, 23, 50, 51, 54, 55] lexmax=None -> no larger finite value
+d-search t=226 drop=[23] lexmax=-1/2 -> no larger finite value
+d-search t=226 drop=[61] lexmax=-1/2 -> no larger finite value
+d-search t=226 drop=[62] lexmax=-1/2 -> no larger finite value
+d-search t=226 drop=[23, 61, 62] lexmax=-1/2 -> no larger finite value
+d-search t=226 drop=[23, 61, 62] lexmax=-1/2 -> no larger finite value
+d-search t=226 drop=[14, 19, 23, 56, 61, 62, 65, 67] lexmax=None -> no larger finite value
+d-search t=191 drop=[20] lexmax=-1 -> no larger finite value
+d-search t=191 drop=[63] lexmax=-1 -> no larger finite value
+d-search t=191 drop=[64] lexmax=-1 -> no larger finite value
+d-search t=191 drop=[20, 63, 64] lexmax=-1 -> no larger finite value
+d-search t=191 drop=[20, 63, 64] lexmax=-1 -> no larger finite value
+d-search t=191 drop=[20, 23, 59, 60, 63, 64] lexmax=-1 -> no larger finite value
+d-search t=191 drop=[14, 19, 20, 23, 58, 59, 60, 63, 64, 68, 70] lexmax=None -> no larger finite value
+d-search t=197 drop=[45] lexmax=0 -> no larger finite value
+d-search t=197 drop=[46] lexmax=0 -> no larger finite value
+d-search t=197 drop=[45, 46] lexmax=0 -> no larger finite value
+d-search t=197 drop=[45, 46] lexmax=0 -> no larger finite value
+d-search t=197 drop=[40, 41, 45, 46] lexmax=0 -> no larger finite value
+d-search t=197 drop=[37, 38, 40, 41, 45, 46] lexmax=None -> no larger finite value
+d-search t=201 drop=[74] lexmax=0 -> no larger finite value
+d-search t=201 drop=[75] lexmax=0 -> no larger finite value
+d-search t=201 drop=[74, 75] lexmax=0 -> no larger finite value
+d-search t=201 drop=[74, 75] lexmax=0 -> no larger finite value
+d-search t=201 drop=[69, 70, 74, 75] lexmax=0 -> no larger finite value
+d-search t=201 drop=[66, 67, 69, 70, 74, 75] lexmax=None -> no larger finite value
+d-search t=179 drop=[20] lexmax=0 -> no larger finite value
+d-search t=179 drop=[45] lexmax=0 -> no larger finite value
+d-search t=179 drop=[54] lexmax=0 -> no larger finite value
+d-search t=179 drop=[88] lexmax=0 -> no larger finite value
+d-search t=179 drop=[89] lexmax=0 -> no larger finite value
+d-search t=179 drop=[20, 45, 54, 88, 89] lexmax=0 -> no larger finite value
+d-search t=179 drop=[20, 45, 54, 88, 89] lexmax=0 -> no larger finite value
+d-search t=179 drop=[17, 20, 22, 40, 45, 50, 54, 80, 81, 88, 89] lexmax=0 -> no larger finite value
+d-search t=179 drop=[17, 20, 22, 23, 32, 40, 42, 45, 50, 52, 54, 80, 81, 84, 85, 88, 89] lexmax=0 -> no larger finite value
+d-search t=179 drop=[14, 17, 19, 20, 22, 23, 32, 37, 40, 42, 45, 49, 50, 52, 54, 79, 80, 81, 84, 85, 88, 89, 93] lexmax=None -> no larger finite value
+d-search t=220 drop=[66] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[91] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[99] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[109] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[115] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[116] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[66, 91, 99, 109, 115, 116] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[66, 91, 99, 109, 115, 116] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[17, 22, 40, 50, 66, 69, 80, 91, 95, 99, 103, 109, 111, 115, 116, 122, 123] lexmax=-1/2 -> no larger finite value
+d-search t=220 drop=[17, 20, 22, 23, 32, 40, 42, 47, 50, 61, 66, 69, 71, 80, 82, 91, 95, 97, 99, 103, 107, 109, 111, 113, 115, 116, 120, 122, 123, 132, 143, 224, 369, 371] lexmax=None -> no larger finite value
+d-search t=185 drop=[23] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[61] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[71] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[91] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[106] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[113] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[121] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[123] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[23, 61, 71, 91, 106, 113, 121, 123] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[23, 61, 71, 91, 106, 113, 121, 123] lexmax=-1 -> no larger finite value
+d-search t=185 drop=[14, 19, 23, 29, 39, 49, 61, 69, 71, 80, 91, 95, 103, 106, 111, 113, 118, 119, 121, 123] lexmax=None -> no larger finite value
+d-search t=195 drop=[135] lexmax=0 -> no larger finite value
+d-search t=195 drop=[136] lexmax=0 -> no larger finite value
+d-search t=195 drop=[135, 136] lexmax=0 -> no larger finite value
+d-search t=195 drop=[135, 136] lexmax=0 -> no larger finite value
+d-search t=195 drop=[130, 131, 135, 136] lexmax=0 -> no larger finite value
+d-search t=195 drop=[127, 128, 130, 131, 135, 136] lexmax=None -> no larger finite value
+d-search t=231 drop=[69] lexmax=0 -> no larger finite value
+d-search t=231 drop=[91] lexmax=0 -> no larger finite value
+d-search t=231 drop=[102] lexmax=0 -> no larger finite value
+d-search t=231 drop=[111] lexmax=0 -> no larger finite value
+d-search t=231 drop=[122] lexmax=0 -> no larger finite value
+d-search t=231 drop=[132] lexmax=0 -> no larger finite value
+d-search t=231 drop=[143] lexmax=0 -> no larger finite value
+d-search t=231 drop=[153] lexmax=0 -> no larger finite value
+d-search t=231 drop=[154] lexmax=0 -> no larger finite value
+d-search t=231 drop=[69, 91, 102, 111, 122, 132, 143, 153, 154] lexmax=0 -> no larger finite value
+d-search t=231 drop=[69, 91, 102, 111, 122, 132, 143, 153, 154] lexmax=0 -> no larger finite value
+d-search t=231 drop=[69, 91, 102, 111, 122, 130, 132, 141, 143, 150, 152, 153, 154] lexmax=0 -> no larger finite value
+d-search t=231 drop=[69, 91, 102, 111, 122, 130, 132, 141, 143, 148, 149, 150, 152, 153, 154] lexmax=None -> no larger finite value
+d-search t=208 drop=[151] lexmax=None -> no larger finite value
+d-search t=208 drop=[152] lexmax=0 -> no larger finite value
+d-search t=208 drop=[151, 152] lexmax=None -> no larger finite value
+d-search t=208 drop=[151, 152] lexmax=None -> no larger finite value
+d-search t=210 drop=[163] lexmax=0 -> no larger finite value
+d-search t=210 drop=[164] lexmax=0 -> no larger finite value
+d-search t=210 drop=[163, 164] lexmax=0 -> no larger finite value
+d-search t=210 drop=[163, 164] lexmax=0 -> no larger finite value
+d-search t=210 drop=[159, 160, 163, 164] lexmax=0 -> no larger finite value
+d-search t=210 drop=[156, 157, 159, 160, 163, 164] lexmax=None -> no larger finite value
+d-search t=224 drop=[156] lexmax=-1/2 -> no larger finite value
+d-search t=224 drop=[165] lexmax=-1/2 -> no larger finite value
+d-search t=224 drop=[166] lexmax=-1/2 -> no larger finite value
+d-search t=224 drop=[156, 165, 166] lexmax=-1/2 -> no larger finite value
+d-search t=224 drop=[156, 165, 166] lexmax=-1/2 -> no larger finite value
+d-search t=224 drop=[156, 159, 165, 166, 172, 173] lexmax=-1/2 -> no larger finite value
+d-search t=224 drop=[69, 91, 102, 111, 122, 132, 143, 153, 156, 159, 161, 165, 166, 170, 172, 173, 182, 183] lexmax=None -> no larger finite value
+d-search t=189 drop=[69] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[91] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[102] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[111] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[122] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[132] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[143] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[153] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[161] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[171] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[173] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[69, 91, 102, 111, 122, 132, 143, 153, 161, 171, 173] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[69, 91, 102, 111, 122, 132, 143, 153, 161, 171, 173] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[69, 91, 102, 111, 122, 132, 143, 153, 159, 161, 168, 169, 171, 173] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[69, 91, 102, 111, 122, 132, 143, 148, 153, 155, 159, 161, 167, 168, 169, 171, 173, 179, 181] lexmax=-1 -> no larger finite value
+d-search t=189 drop=[69, 91, 102, 111, 122, 132, 143, 148, 153, 155, 156, 159, 161, 167, 168, 169, 171, 173, 174, 175, 179, 181] lexmax=None -> no larger finite value
+d-search t=199 drop=[185] lexmax=0 -> no larger finite value
+d-search t=199 drop=[186] lexmax=0 -> no larger finite value
+d-search t=199 drop=[185, 186] lexmax=0 -> no larger finite value
+d-search t=199 drop=[185, 186] lexmax=0 -> no larger finite value
+d-search t=199 drop=[180, 181, 185, 186] lexmax=0 -> no larger finite value
+d-search t=199 drop=[177, 178, 180, 181, 185, 186] lexmax=None -> no larger finite value
+d-search t=216 drop=[180] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[192] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[203] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[204] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[180, 192, 203, 204] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[180, 192, 203, 204] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[177, 180, 188, 192, 196, 197, 203, 204] lexmax=-1/2 -> no larger finite value
+d-search t=216 drop=[151, 158, 172, 177, 180, 182, 188, 192, 194, 196, 197, 201, 203, 204, 213, 214] lexmax=None -> no larger finite value
+d-search t=181 drop=[159] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[172] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[182] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[194] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[202] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[204] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[159, 172, 182, 194, 202, 204] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[159, 172, 182, 194, 202, 204] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[159, 172, 177, 182, 188, 194, 202, 204, 205, 206] lexmax=-1 -> no larger finite value
+d-search t=181 drop=[159, 172, 177, 180, 182, 188, 192, 194, 199, 202, 204, 205, 206, 210, 212] lexmax=None -> no larger finite value
+d-search t=193 drop=[216] lexmax=0 -> no larger finite value
+d-search t=193 drop=[217] lexmax=0 -> no larger finite value
+d-search t=193 drop=[216, 217] lexmax=0 -> no larger finite value
+d-search t=193 drop=[216, 217] lexmax=0 -> no larger finite value
+d-search t=193 drop=[211, 212, 216, 217] lexmax=0 -> no larger finite value
+d-search t=193 drop=[208, 209, 211, 212, 216, 217] lexmax=None -> no larger finite value
+d-search t=230 drop=[180] lexmax=0 -> no larger finite value
+d-search t=230 drop=[192] lexmax=0 -> no larger finite value
+d-search t=230 drop=[203] lexmax=0 -> no larger finite value
+d-search t=230 drop=[213] lexmax=0 -> no larger finite value
+d-search t=230 drop=[225] lexmax=0 -> no larger finite value
+d-search t=230 drop=[235] lexmax=0 -> no larger finite value
+d-search t=230 drop=[236] lexmax=0 -> no larger finite value
+d-search t=230 drop=[180, 192, 203, 213, 225, 235, 236] lexmax=0 -> no larger finite value
+d-search t=230 drop=[180, 192, 203, 213, 225, 235, 236] lexmax=0 -> no larger finite value
+d-search t=230 drop=[180, 192, 203, 213, 225, 230, 231, 235, 236] lexmax=0 -> no larger finite value
+d-search t=230 drop=[180, 192, 203, 211, 213, 222, 225, 230, 231, 232, 234, 235, 236] lexmax=None -> no larger finite value
+d-search t=205 drop=[233] lexmax=None -> no larger finite value
+d-search t=205 drop=[234] lexmax=0 -> no larger finite value
+d-search t=205 drop=[233, 234] lexmax=None -> no larger finite value
+d-search t=205 drop=[233, 234] lexmax=None -> no larger finite value
+d-search t=207 drop=[245] lexmax=0 -> no larger finite value
+d-search t=207 drop=[246] lexmax=0 -> no larger finite value
+d-search t=207 drop=[245, 246] lexmax=0 -> no larger finite value
+d-search t=207 drop=[245, 246] lexmax=0 -> no larger finite value
+d-search t=207 drop=[241, 242, 245, 246] lexmax=0 -> no larger finite value
+d-search t=207 drop=[238, 239, 241, 242, 245, 246] lexmax=None -> no larger finite value
+d-search t=223 drop=[233] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[240] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[254] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[255] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[233, 240, 254, 255] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[233, 240, 254, 255] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[233, 238, 240, 247, 248, 254, 255] lexmax=-1/2 -> no larger finite value
+d-search t=223 drop=[180, 192, 203, 213, 225, 233, 235, 238, 240, 243, 247, 248, 252, 254, 255, 264, 265] lexmax=None -> no larger finite value
+d-search t=188 drop=[180] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[192] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[203] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[213] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[225] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[235] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[243] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[253] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[255] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[180, 192, 203, 213, 225, 235, 243, 253, 255] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[180, 192, 203, 213, 225, 235, 243, 253, 255] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[180, 192, 203, 213, 225, 230, 235, 237, 243, 253, 255, 256, 257] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[180, 192, 203, 213, 225, 230, 235, 237, 241, 243, 250, 251, 253, 255, 256, 257] lexmax=-1 -> no larger finite value
+d-search t=188 drop=[180, 192, 203, 213, 225, 230, 235, 237, 238, 241, 243, 249, 250, 251, 253, 255, 256, 257, 261, 263] lexmax=None -> no larger finite value
+d-search t=219 drop=[230] lexmax=-1/2 -> no larger finite value
+d-search t=219 drop=[237] lexmax=-1/2 -> no larger finite value
+d-search t=219 drop=[269] lexmax=-1/2 -> no larger finite value
+d-search t=219 drop=[270] lexmax=-1/2 -> no larger finite value
+d-search t=219 drop=[230, 237, 269, 270] lexmax=-1/2 -> no larger finite value
+d-search t=219 drop=[230, 237, 269, 270] lexmax=-1/2 -> no larger finite value
+d-search t=219 drop=[230, 233, 237, 240, 269, 270, 276, 277] lexmax=None -> no larger finite value
+d-search t=184 drop=[180] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[192] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[203] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[213] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[225] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[235] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[243] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[275] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[277] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[180, 192, 203, 213, 225, 235, 243, 275, 277] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[180, 192, 203, 213, 225, 235, 243, 275, 277] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[180, 192, 203, 213, 225, 230, 235, 237, 243, 275, 277, 278, 279] lexmax=-1 -> no larger finite value
+d-search t=184 drop=[180, 192, 203, 213, 225, 230, 235, 237, 241, 243, 272, 273, 275, 277, 278, 279] lexmax=None -> no larger finite value
+d-search t=227 drop=[230] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[237] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[280] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[281] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[230, 237, 280, 281] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[230, 237, 280, 281] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[230, 233, 237, 240, 280, 281, 287, 288] lexmax=-1/2 -> no larger finite value
+d-search t=227 drop=[180, 192, 203, 213, 225, 230, 233, 235, 237, 240, 243, 280, 281, 285, 287, 288, 297, 298] lexmax=None -> no larger finite value
+d-search t=192 drop=[180] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[192] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[203] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[213] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[225] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[235] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[243] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[286] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[288] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[180, 192, 203, 213, 225, 235, 243, 286, 288] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[180, 192, 203, 213, 225, 235, 243, 286, 288] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[180, 192, 203, 213, 225, 230, 235, 237, 243, 286, 288, 289, 290] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[180, 192, 203, 213, 225, 230, 235, 237, 241, 243, 283, 284, 286, 288, 289, 290] lexmax=-1 -> no larger finite value
+d-search t=192 drop=[180, 192, 203, 213, 225, 230, 235, 237, 238, 241, 243, 282, 283, 284, 286, 288, 289, 290, 294, 296] lexmax=None -> no larger finite value
+d-search t=198 drop=[267] lexmax=0 -> no larger finite value
+d-search t=198 drop=[268] lexmax=0 -> no larger finite value
+d-search t=198 drop=[267, 268] lexmax=0 -> no larger finite value
+d-search t=198 drop=[267, 268] lexmax=0 -> no larger finite value
+d-search t=198 drop=[262, 263, 267, 268] lexmax=0 -> no larger finite value
+d-search t=198 drop=[259, 260, 262, 263, 267, 268] lexmax=None -> no larger finite value
+d-search t=202 drop=[300] lexmax=0 -> no larger finite value
+d-search t=202 drop=[301] lexmax=0 -> no larger finite value
+d-search t=202 drop=[300, 301] lexmax=0 -> no larger finite value
+d-search t=202 drop=[300, 301] lexmax=0 -> no larger finite value
+d-search t=202 drop=[295, 296, 300, 301] lexmax=0 -> no larger finite value
+d-search t=202 drop=[292, 293, 295, 296, 300, 301] lexmax=None -> no larger finite value
+d-search t=180 drop=[238] lexmax=0 -> no larger finite value
+d-search t=180 drop=[267] lexmax=0 -> no larger finite value
+d-search t=180 drop=[278] lexmax=0 -> no larger finite value
+d-search t=180 drop=[314] lexmax=0 -> no larger finite value
+d-search t=180 drop=[315] lexmax=0 -> no larger finite value
+d-search t=180 drop=[238, 267, 278, 314, 315] lexmax=0 -> no larger finite value
+d-search t=180 drop=[238, 267, 278, 314, 315] lexmax=0 -> no larger finite value
+d-search t=180 drop=[230, 237, 238, 259, 267, 269, 278, 302, 303, 314, 315] lexmax=0 -> no larger finite value
+d-search t=180 drop=[230, 233, 237, 238, 240, 254, 259, 264, 267, 269, 276, 278, 302, 303, 310, 311, 314, 315] lexmax=0 -> no larger finite value
+d-search t=180 drop=[230, 233, 237, 238, 240, 241, 254, 259, 262, 264, 267, 269, 272, 276, 278, 302, 303, 306, 307, 310, 311, 314, 315] lexmax=None -> no larger finite value
+d-search t=221 drop=[241] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[283] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[294] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[317] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[328] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[337] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[348] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[349] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[241, 283, 294, 317, 328, 337, 348, 349] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[241, 283, 294, 317, 328, 337, 348, 349] lexmax=-1/2 -> no larger finite value
+d-search t=221 drop=[230, 233, 237, 240, 241, 247, 258, 276, 283, 287, 294, 297, 309, 317, 323, 328, 333, 337, 339, 346, 348, 349, 358, 359] lexmax=None -> no larger finite value
+d-search t=186 drop=[233] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[240] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[287] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[297] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[317] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[332] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[339] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[347] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[349] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[233, 240, 287, 297, 317, 332, 339, 347, 349] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[233, 240, 287, 297, 317, 332, 339, 347, 349] lexmax=-1 -> no larger finite value
+d-search t=186 drop=[233, 240, 241, 262, 272, 287, 295, 297, 306, 317, 321, 329, 332, 337, 339, 344, 345, 347, 349] lexmax=None -> no larger finite value
+d-search t=196 drop=[361] lexmax=0 -> no larger finite value
+d-search t=196 drop=[362] lexmax=0 -> no larger finite value
+d-search t=196 drop=[361, 362] lexmax=0 -> no larger finite value
+d-search t=196 drop=[361, 362] lexmax=0 -> no larger finite value
+d-search t=196 drop=[356, 357, 361, 362] lexmax=0 -> no larger finite value
+d-search t=196 drop=[353, 354, 356, 357, 361, 362] lexmax=None -> no larger finite value
+d-search t=232 drop=[375] lexmax=0 -> no larger finite value
+d-search t=232 drop=[376] lexmax=0 -> no larger finite value
+d-search t=232 drop=[375, 376] lexmax=0 -> no larger finite value
+d-search t=232 drop=[375, 376] lexmax=0 -> no larger finite value
+d-search t=232 drop=[295, 317, 328, 337, 348, 358, 370, 375, 376, 380, 381] lexmax=0 -> no larger finite value
+d-search t=232 drop=[295, 317, 328, 337, 348, 356, 358, 367, 370, 375, 376, 377, 379, 380, 381] lexmax=None -> no larger finite value
+d-search t=209 drop=[378] lexmax=None -> no larger finite value
+d-search t=209 drop=[379] lexmax=0 -> no larger finite value
+d-search t=209 drop=[378, 379] lexmax=None -> no larger finite value
+d-search t=209 drop=[378, 379] lexmax=None -> no larger finite value
+d-search t=211 drop=[390] lexmax=0 -> no larger finite value
+d-search t=211 drop=[391] lexmax=0 -> no larger finite value
+d-search t=211 drop=[390, 391] lexmax=0 -> no larger finite value
+d-search t=211 drop=[390, 391] lexmax=0 -> no larger finite value
+d-search t=211 drop=[386, 387, 390, 391] lexmax=0 -> no larger finite value
+d-search t=211 drop=[383, 384, 386, 387, 390, 391] lexmax=None -> no larger finite value
+d-search t=225 drop=[383] lexmax=-1/2 -> no larger finite value
+d-search t=225 drop=[392] lexmax=-1/2 -> no larger finite value
+d-search t=225 drop=[393] lexmax=-1/2 -> no larger finite value
+d-search t=225 drop=[383, 392, 393] lexmax=-1/2 -> no larger finite value
+d-search t=225 drop=[383, 392, 393] lexmax=-1/2 -> no larger finite value
+d-search t=225 drop=[378, 383, 385, 392, 393, 399, 400] lexmax=-1/2 -> no larger finite value
+d-search t=225 drop=[295, 317, 328, 337, 348, 358, 370, 378, 380, 383, 385, 388, 392, 393, 397, 399, 400, 409, 410] lexmax=None -> no larger finite value
+d-search t=190 drop=[295] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[317] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[328] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[337] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[348] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[358] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[370] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[380] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[388] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[398] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[400] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[295, 317, 328, 337, 348, 358, 370, 380, 388, 398, 400] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[295, 317, 328, 337, 348, 358, 370, 380, 388, 398, 400] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[295, 317, 328, 337, 348, 358, 370, 375, 380, 382, 388, 398, 400, 401, 402] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[295, 317, 328, 337, 348, 358, 370, 375, 380, 382, 386, 388, 395, 396, 398, 400, 401, 402] lexmax=-1 -> no larger finite value
+d-search t=190 drop=[295, 317, 328, 337, 348, 358, 370, 375, 380, 382, 383, 386, 388, 394, 395, 396, 398, 400, 401, 402, 406, 408] lexmax=None -> no larger finite value
+d-search t=200 drop=[412] lexmax=0 -> no larger finite value
+d-search t=200 drop=[413] lexmax=0 -> no larger finite value
+d-search t=200 drop=[412, 413] lexmax=0 -> no larger finite value
+d-search t=200 drop=[412, 413] lexmax=0 -> no larger finite value
+d-search t=200 drop=[407, 408, 412, 413] lexmax=0 -> no larger finite value
+d-search t=200 drop=[404, 405, 407, 408, 412, 413] lexmax=None -> no larger finite value
+d-search t=217 drop=[407] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[419] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[430] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[431] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[407, 419, 430, 431] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[407, 419, 430, 431] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[404, 407, 415, 419, 423, 424, 430, 431] lexmax=-1/2 -> no larger finite value
+d-search t=217 drop=[378, 385, 399, 404, 407, 409, 415, 419, 421, 423, 424, 428, 430, 431, 440, 441] lexmax=None -> no larger finite value
+d-search t=182 drop=[386] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[399] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[409] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[421] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[429] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[431] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[386, 399, 409, 421, 429, 431] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[386, 399, 409, 421, 429, 431] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[386, 399, 404, 409, 415, 421, 429, 431, 432, 433] lexmax=-1 -> no larger finite value
+d-search t=182 drop=[386, 399, 404, 407, 409, 415, 419, 421, 426, 429, 431, 432, 433, 437, 439] lexmax=None -> no larger finite value
+d-search t=194 drop=[443] lexmax=0 -> no larger finite value
+d-search t=194 drop=[444] lexmax=0 -> no larger finite value
+d-search t=194 drop=[443, 444] lexmax=0 -> no larger finite value
+d-search t=194 drop=[443, 444] lexmax=0 -> no larger finite value
+d-search t=194 drop=[438, 439, 443, 444] lexmax=0 -> no larger finite value
+d-search t=194 drop=[435, 436, 438, 439, 443, 444] lexmax=None -> no larger finite value
+d-search t=233 drop=[407] lexmax=0 -> no larger finite value
+d-search t=233 drop=[419] lexmax=0 -> no larger finite value
+d-search t=233 drop=[430] lexmax=0 -> no larger finite value
+d-search t=233 drop=[440] lexmax=0 -> no larger finite value
+d-search t=233 drop=[452] lexmax=0 -> no larger finite value
+d-search t=233 drop=[462] lexmax=0 -> no larger finite value
+d-search t=233 drop=[463] lexmax=0 -> no larger finite value
+d-search t=233 drop=[407, 419, 430, 440, 452, 462, 463] lexmax=0 -> no larger finite value
+d-search t=233 drop=[407, 419, 430, 440, 452, 462, 463] lexmax=0 -> no larger finite value
+d-search t=233 drop=[407, 419, 430, 440, 452, 457, 458, 462, 463] lexmax=0 -> no larger finite value
+d-search t=233 drop=[407, 419, 430, 438, 440, 449, 452, 457, 458, 459, 461, 462, 463] lexmax=None -> no larger finite value
+d-search t=212 drop=[460] lexmax=None -> no larger finite value
+d-search t=212 drop=[461] lexmax=0 -> no larger finite value
+d-search t=212 drop=[460, 461] lexmax=None -> no larger finite value
+d-search t=212 drop=[460, 461] lexmax=None -> no larger finite value
+d-search t=213 drop=[472] lexmax=0 -> no larger finite value
+d-search t=213 drop=[473] lexmax=0 -> no larger finite value
+d-search t=213 drop=[472, 473] lexmax=0 -> no larger finite value
+d-search t=213 drop=[472, 473] lexmax=0 -> no larger finite value
+d-search t=213 drop=[468, 469, 472, 473] lexmax=0 -> no larger finite value
+d-search t=213 drop=[465, 466, 468, 469, 472, 473] lexmax=None -> no larger finite value
+d-search t=228 drop=[468] lexmax=-1 -> no larger finite value
+d-search t=228 drop=[481] lexmax=-1 -> no larger finite value
+d-search t=228 drop=[482] claim=-1/2 -> rejected: x* violates a row the recipe imposes (the bound of variable 60)
+d-search t=228 drop=[468, 481, 482] claim=-1/2 -> rejected: x* violates a row the recipe imposes (the bound of variable 60)
+d-search t=228 drop=[468, 481, 482] claim=-1/2 -> rejected: x* violates a row the recipe imposes (the bound of variable 60)
+d-search t=203 drop=[468] lexmax=-1 -> no larger finite value
+d-search t=203 drop=[477] lexmax=-1 -> no larger finite value
+d-search t=203 drop=[478] lexmax=-1 -> no larger finite value
+d-search t=203 drop=[468, 477, 478] lexmax=-1 -> no larger finite value
+d-search t=203 drop=[468, 477, 478] lexmax=-1 -> no larger finite value
+d-search t=203 drop=[465, 468, 477, 478, 483, 484] lexmax=-1 -> no larger finite value
+d-search t=203 drop=[407, 419, 430, 440, 452, 462, 465, 468, 470, 477, 478, 480, 482, 483, 484] lexmax=None -> no larger finite value
+
+SUMMARY (strategy, accepted?) -> count
+  ('a', False): 20
+  ('b', False): 10
+  ('c', False): 110
+  ('d', 'pre-decided infeasible'): 51
+  ('d', False): 120
+  ('d-search', 'n/a'): 434
+  ('d-search', False): 3
+  ('e-disj', False): 20
+  ('e-pin', False): 1
+  ('e-pin', True): 3
+REJECTIONS (strategy, first rejection) -> count
+   110  ('c', 'the LP certificate does not check')
+    70  ('d', 'the LP certificate does not check')
+    49  ('d', 'x* violates row #')
+    10  ('e-disj', 'x* violates row #')
+    10  ('e-disj', 'the LP certificate does not check')
+    10  ('a', 'x* violates row #')
+    10  ('a', 'the LP certificate does not check')
+    10  ('b', 'the LP certificate does not check')
+     3  ('e-pin', 'certified #')
+     3  ('d-search', 'x* violates a row the recipe imposes (the bound of variable #)')
+     1  ('d', 'x* violates a row the recipe imposes (the bound of variable #)')
+     1  ('e-pin', 'pinned: not given and not a joint ray')
+ACCEPTED: [('e-pin', 235, Fraction(1, 2), 'eca735a52c9dd4238283fc31a52e0161eef0571c8ce96c27ba489f1656e45cee'), ('e-pin', 229, Fraction(1, 2), 'f069222c1aa930ba91d6b7bd93f6593f47b7b6ac14572e2c54308ca7ad0062f2'), ('e-pin', 222, Fraction(1, 2), 'a7560219484cac6b2986746a112cd2917b6f1a0aa2e9a3b8d239c368d0498337')]
+COLLATERAL: 0

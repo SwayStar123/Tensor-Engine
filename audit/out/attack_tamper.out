@@ -1,0 +1,7 @@
+[gpt] as emitted: certified 57/57
+[gpt] passes stripped: certified 0/57
+    54 x uncertified: the recipe's rows are not rebuilt: ln2_0's non-lazy row: the non-lazy desideratum covers ln2_0 through call k without exact divisor inputs; needs n
+    3 x uncertified: row 99: call k: the forward rule of attend reads across overlap (Assumptions.across_overlaps, Assumptions.mean_collisions), decided by the engine: 
+[double_bias] as emitted: certified 6/6
+[double_bias] passes stripped: certified 0/6
+    6 x uncertified: the recipe's rows are not rebuilt: call k: divisor rests on attained divisors at b1, not stated

@@ -1,0 +1,128 @@
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln <- ['wte'] param=None
+  op2 linear w <- ['ln'] param=w
+  op3 bias b <- ['w'] param=b
+  op4 add res <- ['wte', 'b'] param=None
+  op5 norm ln_res <- ['res'] param=None
+  op6 linear head <- ['ln_res'] param=head
+[base_zero_bias] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[base_zero_bias] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  sigma[w] = -1/2: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[w] = -1: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[b] = 0: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: variable 23 is of kind M, whose rows the checker does not rebuild
+[base_zero_bias] certified 0/7; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  w: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  b: {'passes': '0', 'addends': '1', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  res: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln_res: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+  WI mu[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+  WI sigma[w] = -1/2: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+  WI mu[w] = -1: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+  WI mu[b] = 0: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+  WI sigma[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+  WI mu[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln', 'floored divisor eps-free branch at ln_res']
+[base_zero_bias] what-if accepting ['kind M']: certified 7/7
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln0 <- ['wte'] param=None
+  op2 linear W <- ['ln0'] param=W
+  op3 scale negh <- ['W'] param=None
+  op4 add diff <- ['W', 'negh'] param=None
+  op5 add res <- ['diff', 'wte'] param=None
+  op6 norm ln <- ['res'] param=None
+  op7 linear head <- ['ln'] param=head
+[neg_cancel] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[neg_cancel] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+[neg_cancel] certified 0/6; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln0: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  negh: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  diff: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  res: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI mu[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI sigma[W] = -1/2: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI mu[W] = -1: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI sigma[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+  WI mu[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+[neg_cancel] what-if accepting ['decided premise', 'kind M']: certified 6/6
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln0 <- ['wte'] param=None
+  op2 linear W <- ['ln0'] param=W
+  op3 scale negh <- ['W'] param=None
+  op4 add diff <- ['W', 'negh'] param=None
+  op5 norm ln <- ['diff'] param=None
+  op6 linear head <- ['ln'] param=head
+[neg_cancel_pure] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[neg_cancel_pure] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[W] = -1/2: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[W] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[head] = -1: uncertified: row 47: no replayed term of calls [34, 35, 36, 37, 38, 39, 40, 41] in the variable's channels justifies the row
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 18: gain_forward rests on multiplier scale bounds, decided by the engine (negh: a fixed nonzero finite multiplier per entry): no core fact checker
+[neg_cancel_pure] certified 0/6; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln0: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  negh: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  diff: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI mu[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI sigma[W] = -1/2: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI mu[W] = -1: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI sigma[head] = -1: uncertified: row 47: no replayed term of calls [34, 35, 36, 37, 38, 39, 40, 41] in the variable's channels justifies the row
+  WI mu[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+[neg_cancel_pure] what-if accepting ['decided premise', 'kind M']: certified 5/6
+  op0 linear wte <- ['tokens'] param=wte
+  op1 norm ln0 <- ['wte'] param=None
+  op2 linear W1 <- ['ln0'] param=W1
+  op3 linear W2 <- ['ln0'] param=W1
+  op4 scale neg <- ['W2'] param=None
+  op5 add diff <- ['W1', 'neg'] param=None
+  op6 add res <- ['diff', 'wte'] param=None
+  op7 norm ln <- ['res'] param=None
+  op8 linear head <- ['ln'] param=head
+[shared_weight_cancel] derived+emitted in 1s; engine states 'attained divisors' at: nowhere
+[shared_weight_cancel] attained_forward != forward: {}
+  sigma[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 25: gain_forward rests on multiplier scale bounds, decided by the engine (neg: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[wte] = 0: uncertified: the recipe's rows are not rebuilt: call 25: gain_forward rests on multiplier scale bounds, decided by the engine (neg: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[W1] = -1/2: uncertified: the recipe's rows are not rebuilt: call 25: gain_forward rests on multiplier scale bounds, decided by the engine (neg: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[W1] = -1: uncertified: the recipe's rows are not rebuilt: call 25: gain_forward rests on multiplier scale bounds, decided by the engine (neg: a fixed nonzero finite multiplier per entry): no core fact checker
+  sigma[head] = -1: uncertified: the recipe's rows are not rebuilt: call 25: gain_forward rests on multiplier scale bounds, decided by the engine (neg: a fixed nonzero finite multiplier per entry): no core fact checker
+  mu[head] = -1: uncertified: the recipe's rows are not rebuilt: call 25: gain_forward rests on multiplier scale bounds, decided by the engine (neg: a fixed nonzero finite multiplier per entry): no core fact checker
+[shared_weight_cancel] certified 0/6; text mentions premise token: False
+  wte: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '-', 'split': '0'}
+  ln0: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  W1: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  W2: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  neg: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0', 'carry': '0.0.0', 'sums': '-', 'split': '0'}
+  diff: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  res: {'passes': '-', 'addends': '1', 'zero': '0', 'odd': '-', 'carry': '-', 'sums': '-', 'split': '0'}
+  ln: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.0.0', 'sums': '0.0', 'split': '0'}
+  head: {'passes': '-', 'addends': '0', 'zero': '0', 'odd': '0;p', 'carry': '0.p', 'sums': '0.0', 'split': '0'}
+  WI sigma[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI mu[wte] = 0: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI sigma[W1] = -1/2: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI mu[W1] = -1: CERT | div premises ['floored divisor eps-free branch at ln0']
+  WI sigma[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+  WI mu[head] = -1: CERT | div premises ['floored divisor eps-free branch at ln0', 'floored divisor eps-free branch at ln']
+[shared_weight_cancel] what-if accepting ['decided premise', 'kind M']: certified 6/6

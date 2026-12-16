@@ -1,0 +1,2 @@
+[shrink_map] BUILD FAILED ValueError: next: z is not the stream stream mapped in its own coordinates by one normaliser at a uniform positive gain above its eps floor (`roles.maps_stream`)
+[keep_map] BUILD FAILED ValueError: next: W is not the stream stream mapped in its own coordinates by one normaliser at a uniform positive gain above its eps floor (`roles.maps_stream`)
