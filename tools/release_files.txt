@@ -511,6 +511,7 @@ formal/TensorEngine/Core/ScalarTerm.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/ScaleCodec.lean
+formal/TensorEngine/Core/Selection.lean
 formal/TensorEngine/Core/Separable.lean
 formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Series.lean
@@ -1595,6 +1596,7 @@ formal/TensorEngine/Proofs/Core/ScalarSignals.lean
 formal/TensorEngine/Proofs/Core/ScalarSweep.lean
 formal/TensorEngine/Proofs/Core/ScalarTerm.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
+formal/TensorEngine/Proofs/Core/Selection.lean
 formal/TensorEngine/Proofs/Core/Separable.lean
 formal/TensorEngine/Proofs/Core/Series.lean
 formal/TensorEngine/Proofs/Core/Share.lean
@@ -1757,6 +1759,7 @@ formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
 formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
+formal/TensorEngine/Proofs/DyckTracking/GramFloor.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
 formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
 formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
@@ -1798,6 +1801,10 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Sched.lean
@@ -4778,6 +4785,7 @@ tests/plants/moments.py
 tests/plants/objectives.py
 tests/plants/observed.py
 tests/plants/premise_violations.py
+tests/plants/premises.py
 tests/plants/ray_restriction.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
@@ -4808,6 +4816,7 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
+tests/premise_audit.py
 tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
@@ -5174,6 +5183,7 @@ tests/test_precision_range.py
 tests/test_precision_rounding.py
 tests/test_precision_stagnation.py
 tests/test_preconditioner_rank.py
+tests/test_premise_lint.py
 tests/test_prenorm_scaffolding.py
 tests/test_pretrained_pins.py
 tests/test_primcheck_coverage.py

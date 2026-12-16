@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
 
@@ -53,8 +54,18 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 #print axioms DyckTracking.chk_rate
 #print axioms DyckTracking.rms_fb_chains
 
+#print axioms DyckTracking.reuse_all_profiles
+#print axioms DyckTracking.reuse_region
+#print axioms DyckTracking.li_witness
+#print axioms DyckTracking.li_fails_witness
+
 /-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
 #print axioms DyckTracking.DeadNull.of_inactive
+
+theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
+  fun h => ⟨fun n₀ => ⟨fun hp => DyckTracking.gateIndep_of_pivot h hp,
+    fun hli => DyckTracking.pivot_pos_all_of_gateIndep h hli n₀⟩, fun ⟨n₀, hn₀⟩ =>
+    ⟨DyckTracking.reuse_all_profiles h hn₀, fun R => DyckTracking.reuse_region h ⟨n₀, hn₀⟩ R⟩⟩
 
 /-! The dichotomy of each gate on the Dyck region gives the uniform size and the inactivity radius. -/
 #print axioms DyckTracking.pivot_zero_of_inactive
@@ -67,5 +78,9 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness
+
+theorem dyck_reuse_witness_identity_holds : dyck_reuse_witness_identity :=
+  ⟨DyckTracking.li_witness.1, DyckTracking.li_witness.2, DyckTracking.li_fails_witness.1,
+    fun n => (DyckTracking.li_fails_witness.2 n).2⟩
 
 end TensorEngine

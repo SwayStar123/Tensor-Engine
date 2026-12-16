@@ -1421,22 +1421,46 @@ def _zero_bias_residual() -> Graph:
     return g
 
 
+@cache
+def _zero_bias_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
+
+
+def _zero_bias_cert(passes: bool, drop: tuple[str, ...] = ()) -> certificate.Emitted:
+    """The zero-bias residual's certificate without lines starting with ``drop``; without `passes`, the bias is no x + 0."""
+    e = _zero_bias_emitted()
+    lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
+    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
+    if not passes:
+        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+
+
 @needs_core
 @pytest.mark.parametrize("passes", [True, False])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact inputs; with the bias's
     `passes` field removed the sum has no exact scale (its parameter has no `sigma` variable). The norms' non-lazy
     members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    e = certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
-    if not passes:
-        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked([_zero_bias_cert(passes, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     assert verdicts and (not refused if passes else refused == verdicts), verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("passes", [True, False])
+def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(passes):
+    """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
+    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
+    premise. With `passes` removed it has no exact scale and the divisor rests on the premise, which the engine does not
+    state (it shows the divisor attained)."""
+    premise = attained_divisors("b").name
+    emitted = _zero_bias_cert(passes)
+    assert certificate.token(premise) not in emitted.text
+    verdicts = list(certificate.check([emitted])[0].verdicts.values())
+    unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
+    assert verdicts and unstated == ([] if passes else verdicts), verdicts
 
 
 @needs_core

@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms dyck_projected_floor_identity_holds
 #print axioms dyck_population_identity_holds
 #print axioms dyck_reuse_population_identity_holds
+#print axioms dyck_reuse_region_identity_holds
 #print axioms dyck_source_obstruction_identity_holds
 #print axioms dyck_rate_uniform_identity_holds
 #print axioms dyck_rate_subpoly_identity_holds
@@ -20,5 +21,6 @@ namespace TensorEngine
 #print axioms dyck_schedule_as_identity_holds
 #print axioms dyck_region_unbounded_witness_identity_holds
 #print axioms dyck_feedback_witness_identity_holds
+#print axioms dyck_reuse_witness_identity_holds
 
 end TensorEngine

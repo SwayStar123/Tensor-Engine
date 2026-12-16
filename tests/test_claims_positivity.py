@@ -747,7 +747,7 @@ def test_the_core_reads_every_premise_of_an_attained_entry(monkeypatch):
     head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, '
     lines = attainment.readings_lean().split("\n")
     rows = [line.strip()[len(head):] for line in lines if line.strip().startswith(head)]
-    assert rows == [f'["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']
+    assert rows == [f'[], ["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']   # no structural gate, then premises
 
 
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
