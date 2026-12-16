@@ -1,4 +1,8 @@
 # Done
+- **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
+  reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
+  every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
+  training-reading regime.
 - **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
   with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
   out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
@@ -2920,3 +2924,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `parameter_jacobian`, the Jacobian reading the parameter only); the certificate's `zero` decided in the core from the
   op's term program (`decideZeros_spec`), `passes` from the term's copy where the op has one (`atInit_passes`); allowlist
   1,264 -> 1,249.
+- Engine speed (2026-12-16, O37): byte-identical goldens, certificates and `claims_read`. `rule_memo.once` restarts
+  at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
+  `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
+  Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.

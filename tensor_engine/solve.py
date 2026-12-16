@@ -7865,7 +7865,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     Refused where it did not settle (`_settled`) unless ``unsettled``."""
     factors = dict(factors or {})
     held = rule_memo.token(assumptions)
-    key = ("evaluated", graph, id(held), tuple((name, rule_memo.param_key(s)) for name, s in scales.items()),
+    key = ("evaluated", graph, id(held), rule_memo.scales_key(scales),
            tuple((name, exact_key(m)) for name, m in factors.items()))
     return _settled(_own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions,
                                                                                        factors))), unsettled)

@@ -368,7 +368,7 @@ def test_a_first_pass_gradient_reads_its_attainment_at_init():
     vanishes, the identity path (n^-1) is the whole gradient, attained in the same limit, so h's and W_in's rows are
     two-sided and a gradient measured half an order below fails."""
     d = derive_for(_normalised_zero_branch("l2"), ADAM, Assumptions(gradient_scale="init"))
-    e, _ = gradient_reading(d, "init", first_pass=True)
+    e = gradient_reading(d, "init", first_pass=True)[0]
     assert e.grad["h"] == Mono.of(width=-1) and d.grad["h"] == Mono.of(width=Fraction(-1, 2))
     one_sided = bounds(e, e, "width", None)
     assert not {("grad", "h"), ("grad", "W_in"), ("param", "W_in")} & set(one_sided)
