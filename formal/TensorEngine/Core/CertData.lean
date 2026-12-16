@@ -332,6 +332,15 @@ def Cert.overlapPremised (c : Cert) (j : Nat) (g : GOp) (op : OpInfo) (a : Assum
     Generated.readingsAt.any fun (key, family) => key == acrossOverlapReading &&
       c.statedFor g.out s!"{family} at {g.out}" && (c.decided.lookup s!"{family} at {g.out}").isNone
 
+/-- The form reads an exact minimum `M` (a kind no replay term, listed row or call field may read: `free`). -/
+def readsMinimum (c : Cert) (f : Form) : Bool := (clean f).any fun e => (c.vars[e.1]?).any (·.1 == "M")
+
+/-- The `$i` indices a call field's text names. -/
+def fieldVars (v : String) : List Nat :=
+  (v.splitOn "$").tail.filterMap fun s =>
+    let ds := s.toList.takeWhile Char.isDigit
+    if ds.isEmpty then Option.none else parseNatChars ds
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
@@ -341,6 +350,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
     throw (Rejection.other s!"call {k} sets {key}, a field of its op")
   if let some (key, _) := call.fields.find? fun (key, v) => !dollar.contains key && hasDollar v then
     throw (Rejection.other s!"call {k}: an unknown in {key}, which the linearity guard reads as known")
+  if let some (key, _) := call.fields.find? fun (_, v) => (fieldVars v).any fun i => readsMinimum c [(i, 1)] then
+    throw (Rejection.other s!"call {k}: {key} reads an exact minimum, which no replay term may")
   let some channel := call.fields.lookup "channel" | throw (Rejection.other s!"call {k} names no channel")
   if noiseChannels.contains channel then
     throw (Rejection.mk "noise channel"

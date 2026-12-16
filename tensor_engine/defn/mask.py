@@ -13,8 +13,15 @@ class Inverted:
     rate: Callable | float = 0.
     attention_layout: bool = False
 
+    def dropped(self, ctx):
+        return (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0
+
+    def moments(self, ctx):
+        """Mean and second moment of one draw."""
+        return 1.0, 1 / (1 - self.dropped(ctx))
+
     def __call__(self, ctx, like):
-        p = (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0
+        p = self.dropped(ctx)
         if not p:
             return like.fill_(1)
         if self.attention_layout and like.ndim >= 4:

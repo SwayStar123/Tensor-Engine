@@ -53,6 +53,35 @@ def test_clean_certifies_the_derivations_exponents():
 
 
 @needs_core
+def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
+    """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
+    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`)."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    strict, = certificate.check([e])
+    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+
+
+@needs_core
+def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
+    """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
+    reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    lines = e.text.split("\n")
+    minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
+    call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
+    lines[call] = re.sub(r" sigma=\$\d+", f" sigma=${minimum}", lines[call], count=1)
+    forged, = certificate.check([replace(e, text="\n".join(lines))])
+    assert "certified" not in forged.verdicts.values()
+    assert any("reads an exact minimum" in v for v in forged.verdicts.values()), forged.verdicts
+    lines = e.text.split("\n")
+    var = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2].startswith("Dshared"))
+    lines[var] = lines[var].replace(" Dshared ", " M ", 1)
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    relabelled, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    assert "certified" not in relabelled.verdicts.values(), relabelled.verdicts
+
+
+@needs_core
 def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
     """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
     every point of the feasible set, certified at the derivation's own exponents with no non-laziness premise (the
@@ -283,7 +312,7 @@ def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness
     graph.loss(graph.linear(t, d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM, Assumptions(desiderata=("nondegenerate",))))
     member = assumptions.nondegenerate_read("a", "n", 0, "input").name
-    accept = frozenset({"kind M", "init coherence"})
+    accept = frozenset({"init coherence"})
     known = _members(e, accept, drop=(member,))
     assert known.reads and all(member not in ps for _, ps in known.reads.values())
     # Neither a divisor premise nor another role witnesses this read.
@@ -305,7 +334,7 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
     g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
     member = assumptions.nondegenerate_read("z", "n", 0, "input").name
-    accept = certificate.DECIDED | {"kind M"}
+    accept = certificate.DECIDED
     missing = _members(e, accept, drop=(member, INDEPENDENT_POSITIONS.name))
     assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
     report = _members(e, accept, add=(member,))
@@ -321,7 +350,7 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
 def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
-    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    accept = certificate.DECIDED | {"decided premise"}
     # The residual claims' premises, stated so that only the member varies.
     residual = tuple(sorted({p for c, p in rests.pairs() if c in ("residual_forward", "residual_depth_bound")}))
     assert member not in residual
@@ -367,7 +396,7 @@ def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     else:
         assert r.gain != s.gain and r.what != s.what
     # Hold both forward witnesses unavailable and vary the bound premises one at a time.
-    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    accept = certificate.DECIDED | {"decided premise"}
     add = (*names, attained_divisors("a").name)
     report = _members(e, accept, zero=True, add=add)
     assert report.reads and all(names <= set(ps) for _, ps in report.reads.values())
@@ -395,7 +424,7 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
     member = assumptions.non_lazy_tensor("probs").name
     line = f"decided {token(member)} failed"
     assert d.delta["probs"] is None and line in e.text.splitlines()
-    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    accept = certificate.DECIDED | {"decided premise"}
     report, = certificate.check([e], accept)
     assert not report.reads and any(f"{member} failed" in w for w in report.verdicts.values())
 
@@ -509,7 +538,7 @@ def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind
     z = g.position_reduce(g.linear(g.input("x", d, encoding="dense"), w, "a"), "z", keepdim=True)
     g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
-    accept = certificate.DECIDED | {"kind M"}
+    accept = certificate.DECIDED
     refused = f"equicorrelated_sum rests on {INDEPENDENT_POSITIONS.name}, not stated"
     member = assumptions.nondegenerate_read("z", "n", 0, "input").name
 
@@ -1385,7 +1414,7 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
             assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
     add = (product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
-    accept = certificate.DECIDED | {"kind M"}
+    accept = certificate.DECIDED
     unattained = r"call \d+: mul_delta's reading is not shown attained"
     report = _members(e, accept, drop=drop, add=add)
     assert noncancelling in report.stated and set(drop).isdisjoint(report.stated)
