@@ -16,8 +16,8 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import (first_order, KEPT, MASKED, RELEASED, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
-                   suffix_axes)
+from .base import (first_order, KEPT, MASKED, RELEASED, ZERO, ALL, KEYS, POSITION, SHIFTS, Dependence, mix, passes,
+                   weight_std, param_axes, same_axes, suffix_axes)
 from .bias import AddedParameter, Bias
 
 
@@ -40,6 +40,10 @@ class ScoreBias(AddedParameter):
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
     layout_preserving = True
+
+    def dependence(self, op):
+        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
+        return Dependence()
 
     def elementwise(self, op):
         return True

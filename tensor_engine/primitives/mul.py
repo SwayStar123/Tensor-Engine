@@ -11,7 +11,7 @@ from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+from .base import (first_order, CARRIES, NARROWED, ZERO, OwnGains, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -98,9 +98,6 @@ class Mul(Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")

@@ -53,8 +53,13 @@ def _unplaced(defn):
     return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
-@dependent
 def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
+    return encoding(op, defn, query, tiles=tiles)[0]
+
+
+@dependent
+def encoding(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> tuple[str, tuple[term.Label, ...]]:
+    """The core's request for ``query`` on the term, and its labels by the indices it names them."""
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -249,8 +254,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
+    text = " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
+    return text, tuple(labels)
 
 
 def _weighted_sum(out: term.Term) -> bool:

@@ -5,7 +5,7 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, OwnGains,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
@@ -128,9 +128,6 @@ class Gain(BaseValue, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input times a parameter independent of it at init
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.param(op),))

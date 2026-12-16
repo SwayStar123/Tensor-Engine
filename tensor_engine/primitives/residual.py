@@ -22,7 +22,7 @@ from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
-                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
+                   BaseValue, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
@@ -409,10 +409,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
-        return Dependence(((0, 1),), sum=True)
 
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier

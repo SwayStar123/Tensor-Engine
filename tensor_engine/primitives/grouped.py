@@ -31,7 +31,7 @@ from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
-from .base import ForwardSum, first_order, declared_positions, param_axes
+from .base import Dependence, ForwardSum, first_order, declared_positions, param_axes
 from .linear import MatrixUse, selects_rows, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -59,6 +59,10 @@ class Grouped(MatrixUse):
     unit_constant = False
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
+
+    def dependence(self, op):
+        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
+        return Dependence()
 
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;

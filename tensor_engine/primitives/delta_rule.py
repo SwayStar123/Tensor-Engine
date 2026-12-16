@@ -28,7 +28,6 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
-from itertools import combinations
 
 from .. import coordinates, provenance, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
@@ -42,7 +41,7 @@ from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
 from ..defn import term
 from .base import term_for
-from .base import (Accumulation, Dependence, Primitive, backward_cuts,
+from .base import (Accumulation, Primitive, backward_cuts,
                    forward_accumulation, kept_inputs, read_through, rescaled,
                    Sums, upstream_fact)
 from ..errors import DerivationError
@@ -386,7 +385,7 @@ def _scan(op, xs, ctx):
 
 
 def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
-                memory=None, position=term.P):
+                memory=None, position=term.P, effective=None):
     shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
     if "decay" in slots:      # per channel or per head
         shapes["decay"] = lead + (dk,) * channel
@@ -404,7 +403,7 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
         s = term.co("add", s, term.co("mul", write, a["v"]))
         return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
 
-    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
+    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory", effective)
 
 
 from ..defn import scan as scan_rules  # noqa: E402  (after the statements it reads: it imports them from this module)
@@ -448,7 +447,8 @@ class DeltaRule(Primitive):
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]),
+                          op.attrs["memory"])
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
     sums = Sums.DECLARED
@@ -611,16 +611,6 @@ class DeltaRule(Primitive):
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
-
-    def dependence(self, op):
-        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
-        # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
-        # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
-        # values' (claims.DELTA_RULE_SHARED_PROJECTION); a self-query's scores are its keys' Gram
-        memory = op.attrs["memory"]
-        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):

@@ -13,8 +13,8 @@ from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, InitRows,
+                   OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -163,9 +163,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input times a fixed factor
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.factor(op),),

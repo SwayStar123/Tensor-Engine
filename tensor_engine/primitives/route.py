@@ -62,7 +62,7 @@ from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import term_for
-from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
+from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Primitive,
                    Sums, entry_floor, passes, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -580,11 +580,6 @@ class Route(Primitive):
 
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates
-
-    def dependence(self, op):
-        # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
-        # attend's), averaged over the top k
-        return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores

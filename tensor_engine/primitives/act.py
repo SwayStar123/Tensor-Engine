@@ -21,7 +21,7 @@ from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
-                   ConditionalMean, Dependence, centred_write,
+                   ConditionalMean, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
@@ -313,10 +313,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
-        return Dependence()
 
     def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype

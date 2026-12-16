@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, CARRIES, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
                    per_entry_support, use_positions)
 
 
@@ -117,10 +117,6 @@ class Lerp(Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
-        return Dependence(((0, 1),), sum=True)
 
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
