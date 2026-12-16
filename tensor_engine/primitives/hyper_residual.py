@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 
-from .. import lineage, provenance, rulelang, rules
+from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK,
-                           STREAM_GRADIENT_INDEPENDENCE, Coherence, Stated)
+                           STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -14,7 +14,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
@@ -91,9 +91,9 @@ DEPTH_BOUND = If(Flag("depth_tied"),
 
 
 def coefficient_gradient(operand, factor):
-    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
+    return init_under((UNCORRELATED_SUMMED_COORDINATES,), Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
         "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
-        factor=factor)), FEATURES)
+        factor=factor)), FEATURES), FEATURES)
 
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
@@ -270,6 +270,12 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+
+    def certificates(self, op):
+        stream, branch = op.inputs[0], op.inputs[3]       # the mixing's and the write's gradients sum their features
+        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES: lambda facts, op: (
+            measurable.uncorrelated_over(facts, stream, tuple(range(1, len(stream.dims))))
+            and measurable.uncorrelated_over(facts, branch, tuple(range(len(branch.dims)))))}
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's

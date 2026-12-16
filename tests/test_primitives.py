@@ -1019,6 +1019,28 @@ def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_t
     assert_carriers(_carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE), expected, ("mix coefficient", cut))
 
 
+@pytest.mark.parametrize("values,expected", [("shared", {"V", "Ww"}), ("centred", {"V", "Ww"}), ("projection", set())])
+def test_mix_init_weight_gradient_states_uncorrelated_values_unless_decided(values, expected):
+    """The mix weights' init gradient sum_r g_r x_ir reads count/2 only for values uncorrelated across r: decided for
+    a projection's output (`measurable.uncorrelated_over`); stated on the parameters upstream of the weights for one
+    random scalar per stream broadcast across r or a LayerNorm-centred row (measured: count, and exactly 0 under a
+    gradient constant across r, `experiments/premises/coefficient_gradient_noise`)."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    g = Graph()
+    d_in, n, streams = g.dim("in"), g.dim("hidden", width=1), g.dim("streams")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    w = g.act(g.linear(h, (streams,), "Ww"), "sigmoid", "w")
+    if values == "shared":
+        x = g.expand(g.linear(h, (streams,), "Ws"), (streams, n), "values", new=(1,))
+    else:
+        x = g.linear(h, (streams, n), "Wx")
+        if values == "centred":
+            x = g.norm(x, "values", gain=False, over=(n,), kind="layer")
+    g.loss(g.mix(w, x, streams, "read"), Objective("value", "sum", "mean", "mean"))
+    assert_carriers(_carriers(g, UNCORRELATED_SUMMED_COORDINATES), expected, ("mix weights", values))
+
+
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "Ww"}), (False, set())])
 def test_coefficient_gradient_independence_is_stated_only_for_a_growing_sum(grown, expected):
     """The mix weights' gradient is a sum over the values' other coordinates: a statement about a growing sum, so a
