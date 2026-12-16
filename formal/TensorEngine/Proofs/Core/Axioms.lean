@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.NetsorRowTie
+import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -290,6 +291,13 @@ namespace TensorEngine.Core.Netsor
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
 #print axioms Prog.bwd_pivot
+#print axioms Prog.step1_gram_pos
+#print axioms Prog.gateOpen_of
+#print axioms Prog.step1_sq_pos
+#print axioms Prog.fwd1_pivot
+#print axioms Prog.train_pivots
+#print axioms Prog.rateNondeg_of_sign
+#print axioms Prog.rateNondeg_of_single
 #print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -340,6 +348,14 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
+
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+#print axioms zG_repeat
+#print axioms zG_repeat_sq_pos
+#print axioms pivot_ne_of_indep
+
+end TensorEngine.Programs.GenX.NonSmooth
 
 namespace TensorEngine.Core.Coherence
 
@@ -632,7 +648,8 @@ namespace TensorEngine.Core.Witness
 #print axioms targets_sound
 #print axioms live_sound
 #print axioms plain_sound
-#print axioms compiles_sound
+#print axioms bwdAll_sound
+#print axioms fwdAll_sound
 #print axioms all_sound
 
 end TensorEngine.Core.Witness

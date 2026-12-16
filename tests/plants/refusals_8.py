@@ -601,14 +601,14 @@ def _executed_k(fault, ratios=None, k=4):
 
 
 def _selections(fault=None):
-    """Routes over one group: of values mixed across positions (`mix` leaves locality undetermined), or two routes
-    reading the same values."""
+    """Routes over one group: of values a `sinkhorn` mixes across the members (its locality is undetermined), or two
+    routes reading the same values."""
     g = Graph()
-    over, d, j = g.dim("experts", base_size=4), g.dim("d", base_size=2), g.dim("j", base_size=2)
+    over, d, cols = g.dim("experts", base_size=4), g.dim("d", base_size=2), g.dim("cols", base_size=4)
     scores, top = g.input("s", over, encoding="dense"), g.dim("k", base_size=2)
     if fault == "mixed":
-        weights = g.act(g.input("w_in", (j, over), encoding="dense"), "tanh", "w")
-        return g.route(scores, g.mix(weights, g.input("v_in", (j, d), encoding="dense"), j, "mixed"), over, top, "r")
+        projected = g.sinkhorn(g.act(g.input("v_in", (over, cols), encoding="dense"), "tanh", "v"), over, cols, "mixed")
+        return g.route(scores, projected, over, top, "r")
     values = g.act(g.input("v_in", (over, d), encoding="dense"), "tanh", "v")
     g.route(scores, values, over, top, "r")
     return g.route(scores, values, over, top, "again") if fault == "twice" else g

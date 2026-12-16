@@ -32,8 +32,8 @@ from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
-from .base import ForwardSum, first_order, declared_positions, param_axes, weight_std
-from .linear import MatrixUse, selects_rows, covers, read_fans, spatial, summed_side
+from .base import declared_positions, weight_std
+from .linear import MatrixUse, selects_rows, covers, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -58,7 +58,6 @@ class Grouped(MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     def predict(self, op, xs, ctx):
@@ -81,25 +80,7 @@ class Grouped(MatrixUse):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
-    def forward_sums(self, op):
-        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
-        if selects_rows(op):
-            return ()
-        side = "out_dims" if self.param_transposed(op) else "in_dims"
-        return (ForwardSum("forward", read_fans(op)[0], False, tuple(param_axes(op, side))),)
-
     builders = ("grouped", "grouped_conv")
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # output (group, *out); weight (group | out | in); a conv's kernel window is no axis of x
-        out = [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
-        x = op.inputs[0].dims
-        lead = 1 if op.attrs["batched"] else 0           # batched: x (group, *in); else x (*in)
-        links = [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if lead else ())]]
-        return links + [[("in", 0, lead + j), ("param", "in_dims", j)] for j in range(len(x) - lead)] + out
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
@@ -169,17 +150,6 @@ class Grouped(MatrixUse):
         else:
             reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
         return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        if "kernel" in op.attrs:
-            from .. import torch_ops
-            attrs = spatial(op, ctx)
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
-        from .. import torch_ops
-        p = op.param
-        return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),
-                                 op.attrs["batched"], ctx.factor(op))
 
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):

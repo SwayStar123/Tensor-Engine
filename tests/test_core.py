@@ -212,7 +212,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "lineage", "lineage_energy", "lineage_opposed", "exclusion", "lag_ends", "clock_reading",
-        "filter_report", "step_bound", "reads", "box_corner", "overlaps", "product_laws", "mehler_enclose",
+        "filter_report", "step_bound", "reads", "box_corner", "overlaps", "product_laws", "passes", "mehler_enclose",
         "normalizers", "scalar", "covers_members",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -303,7 +303,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
 def test_one_diagonal_cannot_waive_the_joint_ray_midpoint_check(monkeypatch, fan):
     from tensor_engine import DerivationError, trace
     from tests.frontend_cases_heads import Scores, example
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
     joint_router(fan, graph=graph, axis="heads")
@@ -323,7 +323,7 @@ def test_only_covering_every_joint_direction_waives_the_midpoint_check():
     from tensor_engine import DerivationError, parameterize, trace
     from tensor_engine.parameterization import require_branch
     from tests.frontend_cases_heads import Scores, example
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     graph = trace(Scores, example, None, {"x": "BTF"}, axes={"width": (32, 64), "heads": (2, 4)}).graph
     joint_router(graph=graph, axis="heads")

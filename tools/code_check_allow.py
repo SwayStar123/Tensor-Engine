@@ -255,8 +255,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
          "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
-    Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',
-         "step.constants[0] != float('-inf')", 1, INF),
 )
 
 
@@ -356,12 +354,7 @@ DEFECTS: tuple[Site, ...] = (
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'Llama.forward', 'def forward', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/primitives/act.py', 'Act.constants', 'def constants', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/contract.py', 'Contract.changes', 'def changes', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/mix.py', 'Mix.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/offset.py', 'Offset.constants', 'def constants', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/shortconv.py', 'ShortConv.axis_links', 'def axis_links', 1,
-         DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/sink_softmax.py', 'SinkSoftmax.axis_links', 'def axis_links',
-         1, DUP),
     Site('duplicate-function', 'tensor_engine/solve.py', '_same_scales', 'def _same_scales', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/torch_model.py', 'GraphModel._base_residuals', 'def _base_residuals', 1,
          DUP),

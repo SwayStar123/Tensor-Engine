@@ -20,6 +20,7 @@ def call (request : String) : String :=
     | "nest-shift" :: lines => NestApi.answer true lines
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | "overlap" :: lines => Cert.overlapAnswer ("\n".intercalate lines)
+    | "passes" :: lines => Cert.passesAnswer ("\n".intercalate lines)
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
     | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)

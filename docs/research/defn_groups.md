@@ -70,3 +70,39 @@ it on a hand rule set breaks every op of that kind. Run every generator (`claims
 witness rows. What an instruction needs beyond its rules (`stated`, `decided`) goes on its `defn.rules.Transfer`, not on
 the kind (G0 moved delta_rule's `decided` there). Run heavy jobs one at a time on a 15 GB box: two pytest runs, or a lake
 build beside one, OOM-kill workers.
+
+## Retiring the rule model: one soundness proof about terms
+
+**Rule:** no new per-op RuleCheck proofs (`Proofs/RuleCheck/`) or rule-model arms for a kind with a term; a landing
+that needs one derives it from the term.
+
+Today a rule exists three times: the Python hooks and `RuleSet`s, the Lean rule model the checker replays
+(`Core/Cert.replay` looks up `Gen.forwardRules op.kind` and runs `Rules/Lang.eval`; 21.2k lines of per-kind
+`Proofs/RuleCheck/` prove each arm sound against abstract quantities, with 10.6 ks of differential tests keeping Python's
+`rulelang/semantics.py` equal to `Lang.eval`), and the Defn term. Python already compiles terms to rule sets for 16
+kinds (`defn/rules.read`: a summary `Transfer` per term shape); ~28 still hand-write a `RuleSet`. Lean has no
+tensor-valued denotation of terms and no proof that the term encoders match `Core/Term` (plants only).
+
+Steps (estimates; each lands alone):
+1. **Narrow the differential test** to what the checker does not replay (the sweep `solve.evaluate` comparison,
+   envelope rays): every certified row is already replayed. Deletes ~8 ks of corpus shards, ~2 ks of model/branch tests,
+   ~3k lines of `rulecheck_differential_shared.py`. Needs: every golden derivation emits a checked certificate.
+2. **Term-to-rule selector in Lean** (port `defn/rules.read`, ~300 lines): the checker reads the rule from the op line's
+   term, not the kind table. Deletes the kind tables of the 16 summary kinds (~200 `Gen` lines). Needs the term on the op
+   line (existing encoder).
+3. **One soundness proof per summary** against a term denotation (Co, Fac, Param first), replacing per-kind `hid`
+   theorems; `LangReads.reads_sound` already covers the language. Deletes ~2.0–2.5k Lean lines (elementwise forward,
+   delta, backward arms and their bridges) and ~0.4 ks of tests. Needs the denotation, AbsInt `Kinds` rekeyed by summary,
+   attainment rows (`Readings.lean`) keyed by summary. **First: the elementwise kinds** (G1, all summary-declared).
+4. **Matrix family:** declare linear, grouped, contract from `matrix.contraction` (the summary exists, unused), then one
+   summary proof. Deletes ~1.5–1.8k Lean lines and the grouped differential.
+5. **One evaluator:** Python calls `Lang.eval` through `core.py`; delete `rulelang/semantics.py` and the rest of the
+   differential (10.6 ks total with step 1). Needs envelope scales per ray piece and FFI throughput.
+6. **Structure facts from the Lean term:** the certificate's trusted bound-line fields (`zero`, `sends`, `live`, `sums`,
+   `passes`, `odd`, `carry`, `blocks`, `joint`, `regroup`) are computed in the core from `Core/Term`, not sent by Python.
+
+**Effect on the hook work:** the hooks that only feed those certificate fields (`forward_zero`, `backward_zero`,
+`changes`, `forward_sums`, `axis_links`, `index_map`, `local_along`, `equivariant`, `own_gains`) move to step 6 on the
+Lean side; H1 should not build Python derivations for them beyond the existing term defaults. The Python-only hooks
+(`limit`, `lipschitz`, `predict`, `capture_law`, `dependence`, `carried`, `constants`, `first_step*`, `rescaling`,
+`affine`, `entry_tail`, `base_value`, `trace`) never reach the checker and keep their order.

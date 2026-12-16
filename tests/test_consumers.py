@@ -265,7 +265,7 @@ def _fixtures():
     from tests.test_decay_reading import RUNS, _derived
     from tests.test_frontend import _trace_head
     from tests.test_norm_eps_dominance import _scaled_mlp
-    from tests.softmax_change_audit import EMPIRICAL_RAY, joint_router
+    from tests.joint_router import EMPIRICAL_RAY, joint_router
     from tests.test_refused_rules import _routed
     coupled = Chain(Elementwise(), gradient_coupled_l2=True)
     free = derived_case("free", ADAM)
