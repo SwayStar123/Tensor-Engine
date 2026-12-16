@@ -104,8 +104,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ignoring the change alternative and the premise fallback: a premised open read (scores into softmax, head_dim ∝
     width) refuses certification (Core lead).
     Cancellation beside a third operand, add(add(h, x), scale(h, -1)), is still read under "correlated operands do
-    not cancel" though `affine_lineage.terms` shows only x survives: compare the surviving terms' bound with the read
-    scale (`identically_zero` is the case none survive); tied-weight copies W a - W' a are undetected.
+    not cancel" though only x survives the collected lineage: compare the surviving terms' bound with the read
+    scale (`affine_lineage.identically_zero` is the case none survive); tied-weight copies W a - W' a are undetected.
     The scalar-map premise's gate (`provenance._correlated_operands`, `GAUSSIAN_SOURCE`) now skips cancelled records
     (`Correlated.premised`): untested.
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
@@ -1699,6 +1699,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 
 ## Later
 
+- **`identically_zero` into the core.** A second Python walker beside `affine_lineage._walk` (refusal-only): a
+  core `lineage.zero` query with parameter ops as leaves replaces it.
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`

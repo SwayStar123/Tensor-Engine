@@ -4788,6 +4788,7 @@ tests/plants/core.py
 tests/plants/coverage.py
 tests/plants/damped.py
 tests/plants/defn.py
+tests/plants/desiderata.py
 tests/plants/engine.py
 tests/plants/engine_rest.py
 tests/plants/first_step.py
