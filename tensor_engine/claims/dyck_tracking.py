@@ -94,7 +94,8 @@ DYCK_POPULATION = Claim(
         "in the scalars, scalar moments that are polynomial jets, scalar maps with polynomial growth and polynomially"
         " bounded difference quotients, and declared reads (the "
         "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
-        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
+        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta "
+        "with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
         "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
         "whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with "
         "moments at most a "
@@ -122,20 +123,27 @@ DYCK_REUSE_POPULATION = Claim(
     name="dyck_reuse_population",
     used_by="No rule reads it: P479 Corollary 2*(1), the population bounds of Lemma 2* for arbitrary matrix reuse",
     statement=(
-        "On a reusable executed prefix (moment-free polynomially bounded Borel gates respecting the declared reads, any "
-        "reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot positive; the "
+        "On a reusable executed prefix (moment-free polynomially bounded Borel gates respecting the declared "
+        "reads, any "
+        "reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot "
+        "positive; the "
         "zero-pivot terms of P479's W-circle are not covered; positive pivots exclude a reused matrix seeing an input "
         "already in the span of its earlier same-orientation inputs, e.g. a literally repeated input, that zero-pivot "
         "case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of positive "
         "profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row "
         "law; the absolute Yang link from each earlier position t to each step j < k is at most B rho^c times the "
         "refocusing sum of the pair (t, j), for one B >= 0 and c; at every level j < k the pivots, the regression "
-        "coefficient sums and the absolute Yang link sums are at most a polynomial in rho, and at every level j <= k so "
-        "is every polynomial moment of the hats and of the row (constants depending on j and the moment order); and for every degree q there are B >= 0 and c such "
-        "that, for every position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q (||u|| = max_i |u_i|, "
-        "A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over "
+        "coefficient sums and the absolute Yang link sums are at most a polynomial in rho, and at every "
+        "level j <= k so "
+        "is every polynomial moment of the hats and of the row (constants depending on j and the moment "
+        "order); and for every degree q there are B >= 0 and c such "
+        "that, for every position t < k, every profile and every Borel row test R with |R(u)| <= "
+        "A(1+||u||)^q (||u|| = max_i |u_i|, "
+        "A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the "
+        "expectation over "
         "the Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the "
-        "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; "
+        "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants "
+        "are polynomial in the size; "
         "the uniform form on the Dyck region needs Corollary 2*(2)'s pivot floor, not given here."),
     terms=(),
     lean_identity="""
@@ -173,13 +181,16 @@ DYCK_RATE_UNIFORM = Claim(
     statement=(
         "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
         "and a family of positive profiles N i with an inactivity radius r i (positive, at most one) around the "
-        "population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q "
-        "(2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it "
+        "population scalars of each profile within which a zero-pivot gate vanishes almost everywhere. Fix a "
+        "class a, an envelope A (1 + ||u||)^q (2 + ||c||)^e, and the observables whose scalar dependence has "
+        "a polynomial theta-jet under it "
         "(PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the "
-        "program, a, r and the envelope) such that for every order s there is a K' (also depending on s, and not "
+        "program, a, the family with its radius r and the envelope) such that for every order s there is a "
+        "K' (also depending on s, and not "
         "on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables "
-        "(one per index) and every index whose profile has minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class "
-        "average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars "
+        "(one per index) and every index whose profile has minimum width nu >= 2 "
+        "and (size/r)^c0 <= sqrt(nu)/C0, either the class average deviates from its population centre by "
+        "nu^(-kappa) (size/r)^cc or more, or the final scalars "
         "deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is "
         "informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
     terms=(),
@@ -189,7 +200,7 @@ DYCK_RATE_UNIFORM = Claim(
   Admissible U K → InactiveRadius U K N r →
   (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e : ℕ),
   ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
-    ∀ F : ι → Observable K L, (∀ i, PolyJetBy A q e fun u θ => F i (u, θ)) → ∀ i : ι,
+    ∀ F : ι → Observable K L, (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) → ∀ i : ι,
     2 ≤ (minDim (N i).val : ℝ) → (size U K (N i) / r i) ^ c₀ ≤ Real.sqrt (minDim (N i).val : ℝ) / C₀ →
     matsLaw M (Width (N i)) {W | (minDim (N i).val : ℝ) ^ (-κ) * (size U K (N i) / r i) ^ cc ≤
         |U.skeleton.average .input (N i) a (F i) W - U.skeleton.realLimit (moving U (N i)) a (F i)| ∨
@@ -221,7 +232,7 @@ DYCK_RATE_SUBPOLY = Claim(
   Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
   (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) / r i ≤ (minDim (N i).val : ℝ) ^ δ) l) →
   ∀ {ε : ℝ}, 0 < ε → Filter.Eventually (fun i => ∀ F : ι → Observable K L,
-    (∀ i, PolyJetBy A q e fun u θ => F i (u, θ)) →
+    (∀ j, PolyJetBy A q e fun u θ => F j (u, θ)) →
     matsLaw M (Width (N i))
       {W | ε ≤ |U.skeleton.average .input (N i) a (F i) W - U.skeleton.realLimit (moving U (N i)) a (F i)| ∨
         ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
@@ -231,12 +242,14 @@ DYCK_RATE_SUBPOLY = Claim(
 
 DYCK_FEEDBACK_RATE = Claim(
     name="dyck_feedback_rate",
-    used_by="No rule reads it: P484 Theorem 3 on the Dyck region, the rate with feedback scalars (P479 Theorem 1 at L = 0)",
+    used_by=("No rule reads it: P484 Theorem 3 on the Dyck region, the rate with feedback scalars "
+             "(P479 Theorem 1 at L = 0)"),
     statement=(
         "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
-        "in which each gate of the prefix is inactive (vanishing almost everywhere at every scalar vector of an "
-        "open set around the population scalars of the region, against the active Lebesgue measure) or active "
-        "(nonnull there at every population scalar vector). After choosing the tolerance, one may select a "
+        "in which each gate of the prefix is inactive (vanishing almost everywhere, against the active Lebesgue "
+        "measure, at every scalar vector of an open set containing the centres, the closure of the population "
+        "scalars over the region) or active (nonnull against it at every point of the centres). After "
+        "choosing the tolerance, one may select a "
         "different observable for each profile in the Dyck region, subject to a common polynomial theta-jet "
         "envelope. At each inverse minimum-width order a single constant bounds, uniformly over the region, "
         "the probability that the class average or the final scalars deviate from their population values by "
@@ -309,19 +322,20 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 
 DYCK_FEEDBACK_WITNESS = Claim(
     name="dyck_feedback_witness",
-    used_by=("No rule reads it: shows the scalar-feedback hypotheses of dyck_population and dyck_rate_uniform "
-             "are satisfiable at L = 1"),
+    used_by=("No rule reads it: shows the scalar-feedback hypotheses of dyck_population, dyck_rate_uniform and "
+             "dyck_feedback_rate are satisfiable at L = 1"),
     statement=(
         "One matrix used forward then transposed, with a single moment scalar (the mean square of the first row "
         "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
         "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
         "every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar "
-        "(inactivity radius one), and the scalar is available by step K = 2, so the structural hypotheses of "
-        "dyck_population and dyck_rate_uniform are not vacuous at L = 1."),
+        "(inactivity radius one, so every gate is inactive or active on every Dyck region), and the scalar is "
+        "available by step K = 2, so the structural hypotheses of dyck_population, dyck_rate_uniform and "
+        "dyck_feedback_rate are not vacuous at L = 1."),
     terms=(),
     lean_identity="""
 Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
-  (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
+  (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧ (∀ R : ℝ, Dich rmsUsage 2 R) ∧
   (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
   ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
 """,

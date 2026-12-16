@@ -1,4 +1,5 @@
-/- P479 Theorem 1 and its schedule corollary, from P483 Theorem 1' and the bounded size on the Dyck region. -/
+/- P484 Theorem 3 on the Dyck region from P485 Theorem 3′ and the bounded size, and its L = 0 case P479 Theorem 1
+with the schedule corollary. -/
 import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.Prime
 
@@ -23,6 +24,8 @@ lemma polyJetBy_zero {A : ℝ} {q : ℕ} {f : Row K → Row 0 → ℝ} (hm : Mea
     exact hm.comp measurable_fst
   · rw [h0 θ]
     simpa using hg u
+
+section Feedback
 
 variable {L : ℕ} {U : Usage C M L}
 
@@ -50,6 +53,8 @@ theorem dyck_feedback_rate (h : Admissible U K) (hd : Dich U K R) (htime : ∀ �
   have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (minDim_pos n.2)
   exact rate_of_large hpos (zero_le_one.trans (le_max_right ν₀ 1)) fun hl =>
     hν₀ _ ((le_max_left _ _).trans hl) ⟨n, hn⟩ rfl (fun i => F i.val) fun i => hF i.val i.2
+
+end Feedback
 
 section NoScalars
 

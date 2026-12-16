@@ -44,7 +44,7 @@ theorem dyck_schedule_as_identity_holds : dyck_schedule_as_identity :=
 theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_witness_identity :=
   DyckTracking.example_y_witness
 
-/-! The forward induction of Theorem 3 (not yet a claim). -/
+/-! The forward induction of Theorem 3. -/
 #print axioms DyckTracking.theta_step
 #print axioms DyckTracking.fb_record
 #print axioms DyckTracking.fb_good_error
