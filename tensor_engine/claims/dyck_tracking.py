@@ -111,7 +111,7 @@ DYCK_POPULATION = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
+  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
