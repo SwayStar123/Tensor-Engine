@@ -341,6 +341,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     | Traces, frontend, test-infra corpus builds | ~3.9 | – | – | disk_cache corpus tests on one graph 0.85; `check=True` only 0.25 |
     | Tail (444 files under 330 s each) | 25.7 | unaudited | sample: 14 of 773 derive keys cross files (repeats 0.17 of 5.5 ks) | – |
     | **Expected** | 95.3 | ~8 | ~5 (+1.4) | ~4 |
+    No module-level conformance run of a GDN/KDA user module remains (the deleted KDA mutant's clean half was the only one).
 
     Duplicate derivation is small: on a 46-file tail sample (5.5 ks of tests) derivations are 2.3 ks (42 %), the run
     cache already serves 250 repeats, and 1.6 ks of calls bypass it (unpicklable args 0.8, args mutated 0.5, engine

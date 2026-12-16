@@ -1024,10 +1024,10 @@ def _node_map_setup(aggregate, options):
     return build, example, traced, derivation, parameterize(derivation, ADAM)
 
 
-def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
+def _node_map_checks(aggregate, seeds=GRAPH_SEEDS, **options):
     """``options``: the module's (`MessagePassing`)."""
     build, example, traced, derivation, rules = _node_map_setup(aggregate, tuple(sorted(options.items())))
-    checks = validate.module_conformance(build, example, traced, derivation, edit(rules.copy()), ADAM, ratios=(1, 2, 4),
+    checks = validate.module_conformance(build, example, traced, derivation, rules, ADAM, ratios=(1, 2, 4),
                                          seeds=seeds, device="cpu")
     return traced, checks["width"]
 
@@ -1039,11 +1039,6 @@ def test_frontend_fixed_node_map_conformance(aggregate):
     traced, checks = _node_map_checks(aggregate)
     assert expected_quantities(traced.graph) <= measured(checks)
     assert off(checks, GRAPH_SIZES) == []
-
-
-# a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
-BIASED = {"bias": True, "outputs": 2}
-BIASED_SEEDS = powered_seeds(200)   # 191 needed at 63 seeds (forward head.bias: an RMS over two bias entries)
 
 
 # a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
@@ -1071,11 +1066,11 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
-def _measured_module(build, example, traced, derivation, rules, seeds, ratios, first_seed=0):
+def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
     """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
     the derivation predicts but no FX node observes."""
     checks = validate.module_conformance(build, example, traced, derivation, rules,
-                                         ADAM, ratios=ratios, seeds=seeds, first_seed=first_seed, device="cpu",
+                                         ADAM, ratios=ratios, seeds=seeds, device="cpu",
                                          gradient_scale="init", allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
@@ -1093,13 +1088,13 @@ class _TokenGate(nn.Module):
         return self.head(h * torch.sigmoid(self.gate(h)))
 
 
-def _token_gate_checks(edit=lambda rules: rules):
+def _token_gate_checks():
     def example(model):
         return (torch.randn(4, 6, 16),)
 
     traced = trace(_TokenGate, example, (32, 64), {"x": "BTF"})
     derivation = derive_for(traced.graph, ADAM)
-    return _measured_module(_TokenGate, example, traced, derivation, edit(parameterize(derivation, ADAM)), GATE_SEEDS,
+    return _measured_module(_TokenGate, example, traced, derivation, parameterize(derivation, ADAM), GATE_SEEDS,
                             (1, 4, 16))
 
 
@@ -1110,27 +1105,18 @@ def test_frontend_token_gate_mul_conformance():
 
 
 @cache
-def _attention_trace():
+def _attention_checks():
     from tests.test_frontend_gather import EXAMPLES, Attending
-    return trace(Attending, EXAMPLES["TF"], (32, 64), {"x": "TF"})
-
-
-@cache
-def _attention_setup():
-    traced = _attention_trace()
+    traced = trace(Attending, EXAMPLES["TF"], (32, 64), {"x": "TF"})
     derivation = derive_for(traced.graph, ADAM)
-    return traced, derivation, parameterize(derivation, ADAM)
-
-
-def _attention_checks(traced, derivation, rules, seeds=GRAPH_ATTENTION_SEEDS, first_seed=0):
-    from tests.test_frontend_gather import EXAMPLES, Attending
-    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, seeds, (1, 2, 4), first_seed)
+    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, parameterize(derivation, ADAM),
+                            GRAPH_ATTENTION_SEEDS, (1, 2, 4))
 
 
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
-    checks = _attention_checks(*_attention_setup())
+    checks = _attention_checks()
     damped = one_sided_damped(checks)
     assert off([c for c in checks if (c.quantity, c.name) not in damped], GRAPH_SIZES) == []
 
