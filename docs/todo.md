@@ -396,7 +396,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
     Landed: scheduler order (high-increase units first, leftover-leaving last: projected 8,876 → 7,031 s), experiment
     audits (−1.45 ks rows), the witness-row audit merged into one derivation per configuration (rows moved; the cut
-    shows at the next `--record-times`). Tail by category (60-file stratified sample): 38 % unique rule behaviour, 28 %
+    shows at the next `--record-times`), per-case mutants and `softmax_change_audit` (−4.8 ks rows: serial 93.7 → 88.9 ks,
+    projected 7,031 → 6,454 s; a case's allowance must stay below the 1/2 shift, planted). Tail by category (60-file stratified sample): 38 % unique rule behaviour, 28 %
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
     remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead). Open: granularity conformance
