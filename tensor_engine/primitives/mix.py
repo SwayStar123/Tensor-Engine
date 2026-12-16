@@ -22,6 +22,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
@@ -41,7 +42,7 @@ from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extent
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, conditional_mean, weights_logits)
-from .base import ForwardSum, coherent_sum
+from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -222,19 +223,6 @@ class Mix(BaseValue, Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)
-        over, targets = len(op.attrs["over"]), len(op.attrs["targets"])
-        rest = len(op.inputs[1].dims) - over
-        copy = [("attr", "copy_axis", 0)] if "copy_axis" in op.attrs else []       # over[0], when over is one dim
-        return ([[("in", 0, 0), ("in", 1, 0), ("attr", "over", 0), *copy]]
-                + [[("in", 0, j), ("in", 1, j), ("attr", "over", j)] for j in range(1, over)]
-                + [[("out", k), ("in", 0, over + k), ("attr", "targets", k)] for k in range(targets)]
-                + [[("out", targets + k), ("in", 1, over + k)] for k in range(rest)])
-
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init along some summed dims (weights and values share a random source or correlate along them,
@@ -269,10 +257,6 @@ class Mix(BaseValue, Primitive):
 
     sums = Sums.DECLARED
 
-    def key_inputs(self, op):
-        # with `keys`: per-query weights summed against per-pair values, the output keeps the values' keys
-        return super().key_inputs(op) if op.attrs.get("keys") is None else (1,)
-
     def index_map(self, op):
         if op.attrs.get("keys") is None:
             from .base import POSITIVE, entry_floor
@@ -292,10 +276,6 @@ class Mix(BaseValue, Primitive):
             return super().pair_pullback_inputs(op)
         values = self.index_map(op).inputs[1]
         return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
-
-    def forward_sums(self, op):
-        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
-        return (ForwardSum("forward", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
@@ -441,16 +421,6 @@ class Mix(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (None, a.mul(xs[0], a.size(op.attrs["over"]), a.factor(op))),
                         "its weights' sum is not derived")
 
-    # ----- structural zeros: s sum_i w_i x_i -----------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # dw x1 + w0 dx
-
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
@@ -519,12 +489,31 @@ class Mix(BaseValue, Primitive):
         return OpBound(("rms", "rms"), (r * w.numel ** 0.5 * x.l2(), r * w.l2() * x.numel ** 0.5),
                        r * w.l2() * x.l2(), keys=x.keys, also={"max": c * column * x.size_in("max")})
 
-    def run(self, op, xs, w, ctx):
-        values = xs[1]
-        if "values_order" in op.attrs:
-            values = values.permute(op.attrs["values_order"])
-        return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
-                          n_targets=len(op.attrs["targets"]))
+    def defn(self, op):
+        """Per query, contract weights and values over their shared features, keeping targets or pairs."""
+        keys, order = op.attrs.get("keys"), op.attrs.get("values_order")
+        copy = (("copy_axis", 0),) if "copy_axis" in op.attrs else ()
+        over = tuple(term.feature(d, f"/over{j}", attr=copy + (("over", j),))
+                     for j, d in enumerate(op.attrs["over"]))
+        targets = tuple(term.feature(d, f"/target{j}", attr=("targets", j))
+                        for j, d in enumerate(op.attrs["targets"]))
+        rest = term.features(op.inputs[1].dims[len(over):])
+        key = () if keys is None else (term.Label("key", term.KEY, count=keys),)
+        lead = term.leading(op.inputs[0])
+        if order is not None:
+            positions = len(order) - 1 - len(over) - len(rest) - len(key)
+            lead = (term.B, *(term.Label(f"p{k}", term.POSITION) for k in range(positions)))
+        labels = lead + key + over + rest
+        if order is not None:
+            labels = tuple(labels[order.index(i)] for i in range(len(order)))
+        weights = term.Input(lead + over + targets, 0)
+        values = term.Input(labels, 1)
+        y = term.ein(lead + key + targets + rest, weights, values, name="forward")
+
+        def execute(xs, w, ctx):
+            x = xs[1] if order is None else xs[1].permute(order)
+            return mix_values(xs[0], x, len(over), ctx.factor(op), pairs=bool(key), n_targets=len(targets))
+        return term.Defn(term.co("mul", y, term.Fac()), execute)
 
     def predict(self, op, xs, ctx):
         """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source

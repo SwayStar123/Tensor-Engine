@@ -9,7 +9,8 @@ from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import SUMMED, Dim, Graph, Tensor, total_size
+from ..graph import Graph, Tensor, total_size
+from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
@@ -20,8 +21,8 @@ from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
-                   passes, rescaled, stream_depth_sums, same_axes)
-from .base import ForwardSum, forward_accumulation
+                   passes, rescaled, stream_depth_sums)
+from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -109,16 +110,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # stream (n, *d), mixing (n, n), write (n,), branch (*d)
-        rank = len(op.output.dims)
-        links = same_axes(op, [0])
-        links[0] += [("in", 1, 0), ("in", 1, 1), ("in", 2, 0), ("attr", "copy_axis", 0)]
-        return links + [[("out", k), ("in", 3, k - 1)] for k in range(1, rank)]
 
     rule_set = rulelang.RuleSet(
         "hyper_residual",
@@ -393,14 +384,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         # X'_k = sum_j M_jk X_j: every stream reads every other's entries
         return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
 
-    def count_dims(self, op):
-        return (Dim(SUMMED, op.attrs["depth"]),)
-
-    def forward_sums(self, op):
-        # the mixing over the streams, and one write per block over the depth
-        streams = semantics.quantity(STREAMS, op)
-        return ForwardSum("streams", streams, False, (("in", 1, 0),)), ForwardSum("depth", op.attrs["depth"], False, None)
-
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
         # the writes across blocks, not a branch reading this block's stream through no fresh weight)
@@ -415,14 +398,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         # the branch written into the stream times its learned write weights
         return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
-
-    # ----- structural zeros: M^T X + f c b -------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return (z[0] or z[1]) and (z[2] or z[3])
-
-    def backward_zero(self, op, z, pz):
-        # d X = M g, d M = X g, d c = g . b, d b = c . g
-        return [z[1], z[0], z[3], z[2]], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return ((d[1] and not z1[0]) or (not z0[1] and d[0])            # dM X1 + M0 dX
@@ -453,9 +428,26 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                        r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
                        also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
 
-    def run(self, op, xs, w, ctx):
-        from ..torch_ops import hyper_update
-        return hyper_update(*xs, factor=ctx.factor(op))
+    def defn(self, op):
+        """One stream step: transport the old streams and add the scaled branch write."""
+        n, *dims = op.output.dims
+        source = term.feature(n, "/source", attr=("copy_axis", 0))
+        target = term.feature(n, "/target", extent=source)
+        features = term.features(dims)
+        lead = term.leading(op.inputs[0])
+        stream = term.Input((*lead, source, *features), 0)
+        mixing = term.Input((*lead, source, target), 1)
+        write = term.Input((*lead, target), 2)
+        branch = term.Input(lead + features, 3)
+        mixed = term.ein((*lead, target, *features), stream, mixing, name="streams")
+        update = term.co("mul", write, branch)
+        step = term.co("add", mixed, term.co("mul", term.Fac(), update))
+        out = term.Fold(step.labels, step, stream, op.attrs["depth"], "depth")
+
+        def execute(xs, w, ctx):
+            from ..torch_ops import hyper_update
+            return hyper_update(*xs, factor=ctx.factor(op))
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         """Combine the mixed stream's moments with the independent write."""
