@@ -3211,10 +3211,11 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
-    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
-    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
-    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be")
+    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source, or a "
+    "multi-stream residual's branch gradient sum_k c_k g_k) takes its terms w_i x_i pairwise orthogonal "
+    "(E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), as a contraction takes its coordinates; the "
+    "parity analysis shows only E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others "
+    "need not be: correlated stream gradients under a positive write add coherently")
 
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",
