@@ -329,8 +329,8 @@ DYCK_FEEDBACK_WITNESS = Claim(
         "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
         "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
         "every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar "
-        "(inactivity radius one, so every gate is inactive or active on every Dyck region), and the scalar is "
-        "available by step K = 2, so the structural hypotheses of dyck_population, dyck_rate_uniform and "
+        "(inactivity radius one, so every gate is inactive or active on every Dyck region of finite radius), and "
+        "the scalar is available by step K = 2, so the structural hypotheses of dyck_population, dyck_rate_uniform and "
         "dyck_feedback_rate are not vacuous at L = 1."),
     terms=(),
     lean_identity="""
