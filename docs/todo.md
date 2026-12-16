@@ -137,11 +137,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
 - **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
   claim a certified row reads Lean-credited (O33).
-  Structure fields: each is a decider on `GOp` (`GOp.passes`, `Core/CertData.lean`) from the op's kind's rule
-  (`Rules.Gen.forwardRules`, to move to the `Core/Term` read) and the graph's declared init (`law`, `mapped`),
-  returning the field's old value (`passes`: `Option Nat`) with a `*_spec` lemma tying it to that rule; consumers keep
-  reading `g.passes` (a def, not a parsed field). Delete the field from `node_fields`, the `gop` parser and the filter
-  list in the same change; where `overlap_lines` needs it, emit the inputs (`kind`, `law`, `mapped`) instead.
+  Structure fields: a decider on `GOp` (`GOp.passes`, `Core/CertData.lean`) from the op's kind rule
+  (`Rules.Gen`, later `Core/Term`) and the declared init (`law`, `mapped`), with a `*_spec` lemma; consumers read
+  `g.passes`. Trust sits on the emitted `kind`. Each decided field's Python decider and emitted field go in the same change.
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `T` variables, unit tensors, copy deviations, inherited-only and carried

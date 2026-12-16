@@ -211,7 +211,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "mehler_enclose",
+        "product_laws", "passes", "mehler_enclose",
         "normalizers", "scalar", "covers_members",
     }
     pairs = list(product(_scales()[4:], repeat=2))
