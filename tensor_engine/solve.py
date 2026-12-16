@@ -11198,8 +11198,8 @@ def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:
 def position_reads(graph: Graph) -> tuple[dict, dict]:
     """(per tensor, what the loss reads of it through no stream's branch read, `_branch_reads`; per edge, what it
     reads: `index_maps.reads`). At a tensor's unread positions its gradient is what the branches send, summed over the
-    blocks (`_backward_sweep`)."""
-    return index_maps.reads(graph, _branched(graph))
+    blocks (`_backward_sweep`). Once per graph within a `rule_memo` scope (callers only read it)."""
+    return rule_memo.once(("position reads", graph), graph, lambda: index_maps.reads(graph, _branched(graph)))
 
 
 def _branched(graph: Graph) -> frozenset:
