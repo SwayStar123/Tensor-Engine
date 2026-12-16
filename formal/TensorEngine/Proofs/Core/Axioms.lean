@@ -322,7 +322,7 @@ end TensorEngine.Core.Netsor
 namespace TensorEngine.Programs.GenX.NonSmooth
 
 #print axioms zG_repeat
-#print axioms integral_sq_zG_repeat_pos
+#print axioms zG_repeat_sq_pos
 
 end TensorEngine.Programs.GenX.NonSmooth
 

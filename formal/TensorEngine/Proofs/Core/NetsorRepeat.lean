@@ -169,7 +169,7 @@ theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (h
 
 /-- **A repeated use's G-var has a positive mean square whenever its input does**, at every later stage: a nonzero
     pivot leads in its own coordinate, a zero one repeats the earlier use with a nonzero factor. -/
-theorem integral_sq_zG_repeat_pos (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (hkm : k < m)
+theorem zG_repeat_sq_pos (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (hkm : k < m)
     (hmK : m ≤ K) (hcls : cls mat tr s = cls mat tr k) (hone : ∀ t < k, cls mat tr t = cls mat tr k → t = s)
     (hs : cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s ≠ 0)
     (hx : 0 < gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k k) {c : ℝ} (hc : c ≠ 0) :
