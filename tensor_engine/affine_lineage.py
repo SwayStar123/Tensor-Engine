@@ -1,4 +1,5 @@
-"""Exact init affine lineage. These witnesses can only add refusals, never admit a coefficient."""
+"""Exact init affine lineage (every step: `identically_zero`). These witnesses can only add refusals, never admit a
+coefficient."""
 from __future__ import annotations
 
 import math
@@ -8,6 +9,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from . import coordinates, provenance
+from .checks import Fired
 from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
 from .jets import Jet
 
@@ -28,9 +30,15 @@ def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction
     return _Lineage(zero, stop).read(t)
 
 
+def identically_zero(t: Tensor) -> Fired:
+    """Whether ``t`` is a sum of fixed multiples of tensors whose coefficients cancel exactly (equal monomials,
+    constants summing to 0): zero at every step and size, read through ops without a parameter only."""
+    return not _Lineage(lambda u: False, None, fixed=True).read(t)
+
+
 class _Lineage:
-    def __init__(self, zero, stop):
-        self.zero, self.stop = zero, stop
+    def __init__(self, zero, stop, *, fixed=False):
+        self.zero, self.stop, self.fixed = zero, stop, fixed     # fixed: a parameter's op is a leaf (it trains)
         self.memo = {}
 
     def read(self, t):
@@ -45,7 +53,7 @@ class _Lineage:
         leaf = {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
         if self.zero(t):
             return {}
-        if t is self.stop or op is None:
+        if t is self.stop or op is None or self.fixed and op.param is not None:
             return leaf
         p = of(op)
         if p.stream_role is not None:
@@ -57,7 +65,7 @@ class _Lineage:
             if not coef:
                 return {}
             return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
-        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
+        if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):

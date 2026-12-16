@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING,
+                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION,
                            HEAD_AVERAGED_SCORES, UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
@@ -20,13 +20,14 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, claim, common_part, init_under, semantics, trained_common)
+                        Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
 from ..defn import term
 from ..defn.key_sum import grows_apart
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, weights_logits)
+from ..defn.laws import row_note
+from .base import (MAPS, RELEASED, ZERO, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, pairwise_contractions,
+                   rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -46,16 +47,12 @@ def _expression(key, query, heads, tail):
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     # keys averaged at init; the change (claims.MUL_DELTA); the values' decomposition (claims.ATTEND_MEAN_PLUS_NOISE)
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
     unit_constant = True
-
-    def keeps_entries(self, op):
-        return False
 
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
@@ -198,21 +195,6 @@ class Attend(Primitive):
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
-    def sum_rule(self, op, d):
-        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
-        queries that see it and the weights' gradient over the value dims."""
-        probs, v = op.inputs
-        out, trained = op.output.name, (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "values", d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(v.name) is not None:
-            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
-                                     d.grad[v.name] - d.trained(probs.name) - g, trained, forward=False))
-        if g is not None and d.grad.get(probs.name) is not None:
-            sums.append(Accumulation("probability gradient", v.size - probs.size,
-                                     d.grad[probs.name] - g - d.trained(v.name), trained, forward=False))
-        return tuple(sums)
-
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
 
@@ -224,16 +206,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
@@ -259,15 +231,11 @@ class Attend(Primitive):
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
 
-    def predict(self, op, xs, ctx):
-        score_rms, mask = ctx.notes[op.inputs[0]]
-        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
-        score_rms, mask = sc.ctx.notes[op.inputs[0]]
+        score_rms, mask = row_note(op, 0, sc.ctx)
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)

@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
+from .base import (CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -45,7 +45,6 @@ class Dropout(Primitive):
     kind = "dropout"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
 
     def entry_floor(self, op, floors):
@@ -120,16 +119,6 @@ class Dropout(Primitive):
     def logits(self, op):
         return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
 
-    def own_gains(self, op):
-        return own_first()                  # the mask's mean is 1, independent of the rows
-
-    # ----- structural zeros: m x / q -------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source
 
@@ -144,20 +133,6 @@ class Dropout(Primitive):
         # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
         p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
         return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
-
-    def predict(self, op, xs, ctx):
-        if op.inputs[0] in ctx.notes:
-            if ctx.training:
-                raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
-                                       "are not supported by the attention moment rules")
-            ctx.notes[op.output] = ctx.notes[op.inputs[0]]
-        x, rho = xs[0]
-        if not ctx.training:
-            return x, rho
-        q = 1 - rate(op, ctx)
-        # E[y^2] = E[x^2] / q; across positions a per-coordinate mask keeps the covariance (independent masks), a
-        # per-example mask scales it by 1 / q as well
-        return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule

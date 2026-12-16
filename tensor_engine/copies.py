@@ -376,7 +376,7 @@ def linear_in(op: Op, axis: str) -> frozenset:
     affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has a `deviation_rule`."""
     if deviation_rule(op, axis):
         return frozenset()
-    single = (of(op).affine and op.param is None and len(rules.operands(op)) == 1
+    single = (of(op).affine(op) and op.param is None and len(rules.operands(op)) == 1
               and 0 in of(op).rescaling(op).homogeneous)
     return frozenset(of(op).linear_inputs(op)) | ({0} if single else set())
 
@@ -645,14 +645,15 @@ def jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=False):
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
     """A relative deviation of the coefficient on a carried axis."""
-    if (primitive.affine and op.param is not None and op.param.zero_init and op.param.is_matrix
+    if (primitive.parameter_jacobian(op) and op.param is not None and op.param.zero_init and op.param.is_matrix
             and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
         raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
                               f"{op.param.name} is undetermined before that weight has grown")
 
     def variation(i, axis):
         dev = sym.out_dev.get(axis)
-        rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
+        plain = primitive.parameter_jacobian(op)
+        rho = sym.param_relative.get(axis) if plain else (None if dev is None else dev - sym.out_scale)
         if rho is not None:
             yield grads[i] + rho
     return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
