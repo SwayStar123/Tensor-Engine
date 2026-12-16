@@ -23,8 +23,8 @@ def at(axis):
     return (*slots, term.UNPLACED) if axis >= 0 else (term.UNPLACED, *slots)
 
 
-
 def physical_labels(x):
-    labels = term.laid_out(x, term.features(x.dims))
-    return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort == term.POSITION else lab
-                 for lab, size in zip(labels, x.physical_layout, strict=True))
+    """``x``'s storage axes, each position labelled with its stored size."""
+    first = next((s for s in x.physical_layout if s != "batch" and not isinstance(s, Dim)), None)
+    count = first if is_mono(first) else ONE
+    return term.bind_axes(x.physical_layout, x.dims, term.features(x.dims), p=replace(term.P, count=count))

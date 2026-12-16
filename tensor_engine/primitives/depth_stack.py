@@ -24,6 +24,7 @@ from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
+from ..errors import DerivationError
 from ..rulelang import DX, G, X
 from ..defn import term
 from ..index_maps import position_wise
@@ -46,10 +47,17 @@ def _entry(x):
     return term.move((term.B, term.P, first, *x.labels[2:]), term.Bc(first, 1), x)
 
 
+def _lead(source):
+    """The axes between the positions and the features: the stack's entries go after the batch and positions axes."""
+    lead = term.leading(source)
+    if lead[:2] != (term.B, term.P):
+        raise DerivationError(f"{source.name}: a depth stack needs batch and position axes first, got {lead}")
+    return lead[2:]
+
+
 def appended(op):
     """The stack and the sources after an optional write."""
-    source = stack_start(op.inputs[0]).inputs[0]
-    dims = term.leading(source)[2:] + term.features(op.output.dims)
+    dims = _lead(stack_start(op.inputs[0]).inputs[0]) + term.features(op.output.dims)
     entries = term.Label("entries", term.ENTRIES, count=stack_depth(op.inputs[0]))
     stack = term.Input((term.B, term.P, entries, *dims), 0)
     if len(op.inputs) == 1:
@@ -126,10 +134,8 @@ class DepthStack(Gather, Primitive):
         return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
 
     def defn(self, op):
-        x = term.Input((*term.leading(op.inputs[0]), *term.features(op.output.dims)), 0)
-        first = _entry(x)
-        start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
-        return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
+        first = _entry(term.Input((term.B, term.P, *_lead(op.inputs[0]), *term.features(op.output.dims)), 0))
+        return term.Defn(term.Fold(first.labels, first, first, op.attrs["depth"]), lambda xs, w, ctx: depth_stack(xs[0]))
 
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
