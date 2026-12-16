@@ -11,9 +11,9 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k p : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
-  {ρ : PosProfile C → ℝ} {bw : PosProfile C → ℕ → ℕ → ℝ} {Λ : ∀ k : ℕ, PosProfile C → Param p → Measure (Row k)}
-  {Mn : ∀ k : ℕ, PosProfile C → Row k → Jet p} {Sd : ℕ → PosProfile C → Jet p}
+variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k p : ℕ} {R : WithTop ℝ} {U : Usage C M L}
+  {ρ : ι → ℝ} {bw : ι → ℕ → ℕ → ℝ} {Λ : ∀ k : ℕ, ι → Param p → Measure (Row k)}
+  {Mn : ∀ k : ℕ, ι → Row k → Jet p} {Sd : ℕ → ι → Jet p}
 
 /-- The weights of a tagged test: the weights of the test plus two on the coordinate of the tag. -/
 def tagWeights (t : ℕ) (w : ℕ → ℝ) : Mask p → ℕ → ℝ := fun _ j => w j + if j = t then 2 else 0
@@ -95,14 +95,14 @@ theorem test_cross (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt
     (hp : ∀ j ≤ k, ∀ i x, inside x → IsProbabilityMeasure (Λ j i x))
     (hΛ0 : ∀ i x, Λ 0 i x = Measure.dirac Fin.elim0)
     (hcls : ∀ i k' j, 0 < bw i k' j → U.skeleton.outputClass j = U.skeleton.outputClass k') (q : ℕ) (a : C) :
-    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (i : PosProfile C) (t : ℕ), t < k → U.partners t = ∅ →
+    ∃ (B B₁ : ℝ) (c c₁ : ℕ) (r : ℕ → ℕ), 0 ≤ B ∧ 0 ≤ B₁ ∧ ∀ (i : ι) (t : ℕ), t < k → U.partners t = ∅ →
       U.skeleton.outputClass t = a → ∀ (A : ℝ) (w : ℕ → ℝ) (F : Row k → Jet p), POsc A q (fun _ => w) F →
       (∀ j < k, U.skeleton.outputClass j ≠ a → w j = 0) →
       ∃ (G : ∀ j, Row j → Jet p) (v : ℕ → Mask p → ℕ → ℝ),
         (∀ j ≤ k, POsc (A * B₁ * ρ i ^ c₁) (r j) (v j) (G j)) ∧
         (∀ j ≤ k, ∀ a' y, inside y → Reads U a fun u => G j u a' y) ∧
-        ∀ (x : Sample U K R k), x.i.val = i → ∀ (thr ε : ℕ → ℝ) (z z' : Param p) (d : ℝ),
-          inside z → inside z' → Matches tt Mn Sd z x → (∀ j, |z j - z' j| ≤ d) → LocalGood a tt G thr ε x →
+        ∀ (x : Sample U K R k) (thr ε : ℕ → ℝ) (z z' : Param p) (d : ℝ),
+          inside z → inside z' → Matches i tt Mn Sd z x → (∀ j, |z j - z' j| ≤ d) → LocalGood a tt G thr ε x →
           (∀ j, 0 ≤ thr j + ε j) →
           |emp x a (tag t fun u => F u (base p) z) - ∫ u, eg u t * F u (base p) z' ∂Λ k i z'| ≤
             ∑ j ∈ range k, (thr j + ε j) + p * (B * ρ i ^ c * A * wbudget (bw i) k t w) * d := by
@@ -113,8 +113,8 @@ theorem test_cross (ha : Admissible U K) (hkK : k ≤ K) {tt : ℕ → ℕ} (htt
     (fun _ j hj hc => by
       have hjt : j ≠ t := fun e => hc (e ▸ hta)
       simp [tagWeights, hw j hj hc, hjt])
-  refine ⟨G, v, hG, hR, fun x hxi thr ε z z' d hz hz' hm hd hgood hη => ?_⟩
+  refine ⟨G, v, hG, hR, fun x thr ε z z' d hz hz' hm hd hgood hη => ?_⟩
   exact (abs_sub_le _ _ _).trans
-    (add_le_add (hX x hxi thr ε z hz hm hgood hη) (hst i t htk hu A w F hF z z' d hz hz' hd))
+    (add_le_add (hX x thr ε z hz hm hgood hη) (hst i t htk hu A w F hF z z' d hz hz' hd))
 
 end TensorEngine.DyckTracking

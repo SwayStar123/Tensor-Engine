@@ -1,5 +1,5 @@
 """The routed product's member count (`Proofs/RoutedCount/`, P78, P117): k selected members' terms add with count
-1 + (k - 1) rho, at most k (`route.PRODUCT`'s aligned reading), and a reflection that flips one member's term while
+1 + (k - 1) rho, at most k (`defn.selection.PRODUCT`'s bound), and a reflection that flips one member's term while
 keeping another's zeroes their cross term (the frozen-stream mechanism behind rho)."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ROUTED_COUNT_BOUNDS = Claim(
     name="routed_count_bounds",
-    used_by=("route.PRODUCT (the changes' product over the k selected members read as adding aligned, gain k: "
+    used_by=("defn.selection.PRODUCT (the changes' product over the k selected members read as adding aligned, gain k: "
              "`primitives.route.ALIGNED_ROUTED_PRODUCT`'s upper bound; P78 (96)-(97), P117 Theorem 1)"),
     statement=("(1) For vectors a_1..a_k: k sum_e |a_e|^2 - |sum_e a_e|^2 = sum_(e < f) |a_e - a_f|^2. (2) For "
                "square-integrable member terms X_1..X_k in R^D (k >= 1, any joint law) with Q = E sum_e |X_e|^2 > 0 "

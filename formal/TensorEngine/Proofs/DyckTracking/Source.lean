@@ -34,7 +34,7 @@ private lemma one_usage_admissible : Admissible oneUsage 1 := by
     obtain rfl : k = 0 := by omega
     change 1 * rowGate oneTranspose 1 0 _ = 1
     simp [rowGate, Spec.rowInput, transposeSpec, stepGate]
-  refine ⟨⟨⟨fun k hk => ?_,fun k hk => ?_⟩,fun k hk u v _ => (he k hk u).trans (he k hk v).symm⟩, ?_⟩
+  refine ⟨.of_moment_free ⟨fun k hk => ?_,fun k hk => ?_⟩ fun k hk u v _ => (he k hk u).trans (he k hk v).symm, ?_⟩
   · simp_rw [he k hk]
     exact measurable_const
   · simp_rw [he k hk]

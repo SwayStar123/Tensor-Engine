@@ -2888,3 +2888,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
   which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
   update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.
+- **Softmax rows over score classes (O35, 2026-12-15).** nest-shift's inner kernels carry a rational translation
+  ratio (`Nest.translated_sound`, standard axioms; r = 1 replies byte-identical), so a row's keys may sit at several
+  score scales (keys independent) or share a Gaussian part against a zero key (equicorrelated keys): softmax's
+  unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
+  refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
+  (Fraction of 1E-10^18).

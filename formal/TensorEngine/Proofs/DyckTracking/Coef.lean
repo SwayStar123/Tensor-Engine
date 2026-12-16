@@ -91,18 +91,18 @@ lemma pivot_le_popGram (h : Reusable U K) (hk : k < K) :
 
 /-- The diagonal Gram entries of the first `k` inputs are bounded by the moments of the hats and the row. -/
 lemma popGram_le_hatMoment (h : Reusable U K) (hk : k < K) (hp : ∀ j < k, 0 < pivot U n j) {A : ℝ} {d : ℕ}
-    (hg : ∀ r < K, Osc A d (touched U r) (gate U r)) {t : ℕ} (ht : t ≤ k) :
+    (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) {t : ℕ} (ht : t ≤ k) :
     popGram (moving U n).σ (frz U n) (lawAt U n k) t t ≤ A ^ 2 * hatMoment U n k (2 * d) := by
   have htK : t < K := ht.trans_lt hk
   have hm : Measurable fun z : Row k => inp (moving U n).σ (frz U n) k t z := by
-    have e : (fun z : Row k => inp (moving U n).σ (frz U n) k t z) = fun z => gate U t (GenX.restrRow ht z) :=
+    have e : (fun z : Row k => inp (moving U n).σ (frz U n) k t z) = fun z => gate₀ U t (GenX.restrRow ht z) :=
       funext (inpAt_eq ht)
     rw [e]
     exact (hg t htK).meas.comp (GenX.measurable_restrRow _)
   have hpt : ∀ z : Row k, inp (moving U n).σ (frz U n) k t z * inp (moving U n).σ (frz U n) k t z ≤
       A ^ 2 * (1 + ‖z‖) ^ (2 * d) := fun z => by
     have h1 : |inp (moving U n).σ (frz U n) k t z| ≤ A * (1 + ‖z‖) ^ d := by
-      rw [show inp (moving U n).σ (frz U n) k t z = gate U t (GenX.restrRow ht z) from inpAt_eq ht z]
+      rw [show inp (moving U n).σ (frz U n) k t z = gate₀ U t (GenX.restrRow ht z) from inpAt_eq ht z]
       exact ((hg t htK).growth _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
         (add_le_add le_rfl (norm_restrRow_le ht z)) d) (hg t htK).nonneg)
     calc _ = |inp (moving U n).σ (frz U n) k t z| * |inp (moving U n).σ (frz U n) k t z| := (abs_mul_abs_self _).symm

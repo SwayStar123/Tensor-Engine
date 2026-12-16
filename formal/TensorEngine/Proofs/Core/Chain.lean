@@ -4,20 +4,20 @@ import TensorEngine.Proofs.Core.Pins
 
 namespace TensorEngine.Core.Cert
 
-private theorem chain_length (cs : List Cert) : (chain cs).length = cs.length := by
+private theorem chain_length (cs : List (Cert × Lift)) : (chain cs).length = cs.length := by
   induction cs using List.reverseRec with
   | nil => rfl
   | append_singleton cs c ih =>
-    have step : chain (cs ++ [c]) = chain cs ++ [settle (chain cs) c] := by simp [chain]
+    have step : chain (cs ++ [c]) = chain cs ++ [settle (chain cs) c.1 c.2] := by simp [chain]
     simp [step, ih]
 
 /-- Each solve sees just its strict prefix, never its own or a later verdict. -/
-private theorem chain_at {cs : List Cert} {k : Nat} {s : Solved} (hs : (chain cs)[k]? = some s) :
-    ∃ c, cs[k]? = some c ∧ s = settle ((chain cs).take k) c := by
+private theorem chain_at {cs : List (Cert × Lift)} {k : Nat} {s : Solved} (hs : (chain cs)[k]? = some s) :
+    ∃ c l, cs[k]? = some (c, l) ∧ s = settle ((chain cs).take k) c l := by
   induction cs using List.reverseRec with
   | nil => simp [chain] at hs
   | append_singleton cs c ih =>
-    have step : chain (cs ++ [c]) = chain cs ++ [settle (chain cs) c] := by simp [chain]
+    have step : chain (cs ++ [c]) = chain cs ++ [settle (chain cs) c.1 c.2] := by simp [chain]
     rw [step] at hs ⊢
     by_cases hk : k < (chain cs).length
     · rw [List.take_append_of_le_length hk.le]
@@ -28,21 +28,21 @@ private theorem chain_at {cs : List Cert} {k : Nat} {s : Solved} (hs : (chain cs
       have he : k = (chain cs).length := by omega
       rw [he, List.getElem?_append_right le_rfl, Nat.sub_self] at hs
       rw [he, List.take_append_length]
-      refine ⟨c, ?_, (Option.some.inj hs).symm⟩
+      refine ⟨c.1, c.2, ?_, (Option.some.inj hs).symm⟩
       simp [chain_length]
 
 /-- Every settled coefficient has a justification in the derivation up to this solve. For a step, both
     lexicographic maxima include the target, with precisely the pins read by the closure fixed.
     In a what-if, settled means conditional on the accepted families, not a strict verdict. -/
-theorem chain_sound {cs : List Cert} {k i : Nat} {s : Solved}
+theorem chain_sound {cs : List (Cert × Lift)} {k i : Nat} {s : Solved}
     (hs : (chain cs)[k]? = some s) (hi : i ∈ s.settled) :
-    cs[k]? = some s.cert ∧ (Given s.cert i ∨ Product ((chain cs).take k) s.cert i ∨
+    ∃ l, cs[k]? = some (s.cert, l) ∧ (Given s.cert i ∨ Product ((chain cs).take k) s.cert i ∨
       ∃ n pins, (∃ t, s.cert.lp.steps[n]? = some t ∧ t.target = i ∧
         i ∈ (sub s.cert (splitsOf s.cert (replays s.cert)) (masked s.cert.lp.rows (errors s.cert)) n).order) ∧
         pins = pinReads s.cert (splitsOf s.cert (replays s.cert)) n ∧ pins ⊆ s.cert.lp.pins ∧
         (∀ p ∈ pins, Given s.cert p ∨ Product ((chain cs).take k) s.cert p) ∧ Certified s.cert n pins) := by
-  obtain ⟨c, hc, rfl⟩ := chain_at hs
-  refine ⟨hc, ?_⟩
+  obtain ⟨c, l, hc, rfl⟩ := chain_at hs
+  refine ⟨l, hc, ?_⟩
   rcases List.mem_append.mp hi with step | pin
   · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp step
     obtain ⟨hm, hok⟩ := List.mem_filter.mp hm

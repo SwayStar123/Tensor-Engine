@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
@@ -16,7 +17,7 @@ theorem dyck_projected_floor_identity_holds : dyck_projected_floor_identity :=
   fun hs hP hd hn hm h hD s hi hM hη => DyckTracking.projected_floor hs hP hd hn hm h hD s hi hM hη
 
 theorem dyck_population_identity_holds : dyck_population_identity :=
-  fun h _ _ _ _ hk hρ => ⟨DyckTracking.dyck_population h hk hρ, fun _ ht => DyckTracking.dyck_backward h hk ht hρ⟩
+  fun h _ _ _ _ hk hρ hbr => ⟨DyckTracking.dyck_population h hbr hk hρ, fun _ ht => DyckTracking.dyck_backward h hbr hk ht hρ⟩
 
 theorem dyck_reuse_population_identity_holds : dyck_reuse_population_identity :=
   fun h _ _ _ _ hk hz hρ => ⟨DyckTracking.reuse_population h hk hz hρ,
@@ -26,10 +27,10 @@ theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identit
   DyckTracking.source_obstruction
 
 theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
-  fun h a _ hA q => DyckTracking.dyck_rate_uniform h a hA q
+  fun h _ hI ht a A q e => DyckTracking.dyck_rate_uniform h hI ht a A q e
 
 theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
-  fun h a _ hA q s => DyckTracking.dyck_rate_subpoly h a hA q s
+  fun h _ hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hI ht a A q e s
 
 theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
   fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s
@@ -42,5 +43,20 @@ theorem dyck_schedule_as_identity_holds : dyck_schedule_as_identity :=
 
 theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_witness_identity :=
   DyckTracking.example_y_witness
+
+/-! The forward induction of Theorem 3 (not yet a claim). -/
+#print axioms DyckTracking.theta_step
+#print axioms DyckTracking.fb_record
+#print axioms DyckTracking.fb_good_error
+#print axioms DyckTracking.FitData.exists_fb_chains
+#print axioms DyckTracking.fb_rate_core
+#print axioms DyckTracking.chk_rate
+#print axioms DyckTracking.rms_fb_chains
+
+/-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
+#print axioms DyckTracking.DeadNull.of_inactive
+
+theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
+  DyckTracking.rms_usage_witness
 
 end TensorEngine

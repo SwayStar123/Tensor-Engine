@@ -60,6 +60,7 @@ def lowerConditions : List (String × String) :=
 def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
   read.1.findSome? fun name =>
     if readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
-    else (creditFault c (rowSide c w) w read.2.1 name).map fun why => ⟨s!"credit {name}", s!"{name}: {why}"⟩
+    else (creditFault c (rowSide c w) w (read.2.1.map (·.premise)) name).map fun why =>
+      ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 end TensorEngine.Core.Cert

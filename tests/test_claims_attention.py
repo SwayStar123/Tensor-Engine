@@ -130,7 +130,7 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
     verdict = next(c for c in provenance.init_coherence(graph) if c.op == score.name)
     assert verdict.coherent == verdict.over == (width,)
     for tensor in (z, total, copied, b):
-        assert tensor.physical_layout == ("batch", graph.seq, *tensor.dims)
+        assert tensor.physical_layout == ("batch", graph.counts.seq, *tensor.dims)
     reading_ctx = _Ctx(rules.Assumptions(init_coherent=()))
     reading_ctx.factor = lambda op: Mono()
     with claims_used() as used:

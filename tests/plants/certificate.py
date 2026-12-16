@@ -9,7 +9,8 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, GradientScale
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
+                                       RANDOM_BACKWARD_INDEPENDENCE, GradientScale)
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
@@ -23,10 +24,10 @@ ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound 
 CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
-def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
-    """`check` of a one-step certificate of bound digest `g` (the engine's exponent 0, and ``solution``'s) against a
-    stand-in core answering ``reply``."""
-    emitted = certificate.Emitted("step 0 0:1", ["x", "y"], "g", solution or {0: Fraction(0)})
+def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None, text: str = "step 0 0:1"):
+    """`check` of a one-step certificate ``text`` of bound digest `g` (the engine's exponent 0, and ``solution``'s)
+    against a stand-in core answering ``reply``."""
+    emitted = certificate.Emitted(text, ["x", "y"], "g", solution or {0: Fraction(0)})
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
         return certificate.check([emitted], accept)[0]
 
@@ -438,12 +439,32 @@ def _lower_replay_refused(report) -> bool:
                for why in (*report.verdicts.values(), *report.rejected.values()))
 
 
-def _input_below_its_change():
-    """Mlp's certificate with the first hidden input's forward scale at -2: the own update's term falls below the
-    dropped grown part's at x*."""
+def _input_below_its_change(below: bool = True):
+    """Mlp's certificate with the grown action unstated; ``below``: the first hidden input's forward scale at -2, so
+    the own update's term falls below the grown part's at x*."""
     lines, k = _lines(), _index("F[h0]")
-    return _checked([" ".join("-2" if i == 1 + k else w for i, w in enumerate(line.split()))
-                     if line.startswith("point ") else line for line in lines])
+    grown = "stated " + rulecheck_fields.token(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name)
+    assert grown in lines
+    return _checked([" ".join("-2" if below and i == 1 + k else w for i, w in enumerate(line.split()))
+                     if line.startswith("point ") else line for line in lines if line != grown], rebound=True)
+
+
+BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
+BOUND_OK = OK + "\nub 0 certified 3 syntactic - - -"
+
+
+def _routed(reply: str) -> str:
+    """``reply`` with a backward route marking ``x`` on bound 0."""
+    return reply.replace("limit backward - planted", "limit backward x 0")
+
+
+def _bound_report(forged: bool):
+    """mlp's upper bound on the loss input's init scale, with the premise it rests on stated, its multipliers forged
+    empty or not."""
+    lines = _lines() + ["stated " + quote("non-lazy tensor at W_in", safe="")]
+    if forged:
+        lines = [re.sub(r"^(ub \S+ L )\S+", r"\1-", line) for line in lines]
+    return _checked(lines, accept=certificate.DECIDED | {"credit propagation_split"}, rebound=True)
 
 
 def _premises(drop: str = "", add: str = ""):
@@ -518,19 +539,37 @@ def _gain_emitted():
     return certificate.emit(lambda: derive_for(g, ADAM, a))[1][0]
 
 
-def _gain_row(old="", new="", stated=True):
+def _gain_row(old="", new=""):
     lines = _gain_emitted().text.splitlines()
     if old:
         lines = [line.replace(old, new) if line.startswith(("op 0 ", "assume ")) else line for line in lines]
-    if stated:
-        lines.append("stated non-lazy%20tensor%20at%20w")
     return _checked(lines, rebound=True, of=_gain_emitted)
 
 
-def _missing_gain_premise(report) -> bool:
-    """The listed gain row lacks its own premise even though another member is stated."""
-    why = report.rejected.get(_desideratum_row(), "")
-    return "rests on non-lazy tensor at w, not stated" in why
+RESIDUAL_PREMISES = ("per-layer buffers differ", "writes mean zero over depth")
+
+
+@cache
+def _stack_emitted():
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][2]
+
+
+def _residual_depth_bound(drop: str = ""):
+    """The pre-norm stack's third solve with the other forward premises and the residual claims' premises stated, but
+    ``drop``: its require rows (`residual_depth_bound`'s `.require` arm) rest on both."""
+    gone = rulecheck_fields.token(drop)
+    lines = [line for line in _stack_emitted().text.splitlines()
+             if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] == gone)]
+    for name in (*RESIDUAL_PREMISES, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
+        if name != drop and f"stated {rulecheck_fields.token(name)}" not in lines:
+            lines.append(f"stated {rulecheck_fields.token(name)}")
+    return _checked(lines, certificate.DECIDED | {"kind M", "decided premise"}, rebound=True, of=_stack_emitted)
+
+
+def _require_unstated(report) -> bool:
+    """A listed row (not the rebuild of the recipe's rows) is refused for it."""
+    return any(f"residual_depth_bound rests on {p}, not stated" in t
+               for t in report.rejected.values() for p in RESIDUAL_PREMISES)
 
 
 def _new_row() -> int:
@@ -602,9 +641,10 @@ def _divisor(zero=False, crop=False, omit=False):
     lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")
              and not (omit and line == "stated attained%20divisors%20at%20z")]
-    # A zero or crop has no exact witness for the norm's independent non-lazy obligation.
+    # A zero or crop has no exact witness for the norm's non-lazy obligation; equicorrelated_sum rests on the last.
     lines.extend("stated " + quote(p) for p in ("random forward independence", "unbuilt change independence",
-                                               "vanishing Z-dot", "attained divisors at b", "non-lazy tensor at n"))
+                                               "vanishing Z-dot", "attained divisors at b", "non-lazy tensor at n",
+                                               ATTAINED_TRAINING_GRADIENT_SUM.name))
     return _checked(lines, frozenset({"kind M", "init coherence"}), rebound=True, of=lambda: emitted)
 
 
@@ -738,6 +778,17 @@ PLANTS = {
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
               _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
         Plant(lambda: _stand_in(OK + "\nforged line"), lambda: _stand_in(OK), raises=core.CoreError),
+        Plant(lambda: _bound_report(True), lambda: _bound_report(False),
+              fired=lambda r: r.bounds[0].verdict.startswith("uncertified"),
+              silent=lambda r: r.bounds[0].verdict == "certified", core=True),
+        Plant(lambda: _stand_in(BOUND_OK.replace("certified 3", "certified 4"), text=BOUNDED),
+              lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
+        Plant(lambda: _stand_in(OK, text=BOUNDED), lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
+        # the backward route names a certified bound
+        Plant(lambda: _stand_in(_routed(BOUND_OK.replace("certified 3 syntactic - - -", "uncertified: planted")),
+                                text=BOUNDED),
+              lambda: _stand_in(_routed(BOUND_OK), text=BOUNDED), raises=core.CoreError,
+              silent=lambda r: r.limit["backward"] == (("x",), 0, "")),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
               lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
               raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
@@ -858,7 +909,7 @@ PLANTS = {
               silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
               core=True),
         # a lower change replay keeps its attained roles only where the kept terms carry the scale at x*
-        Plant(_input_below_its_change, _clean, fired=_lower_replay_refused,
+        Plant(_input_below_its_change, lambda: _input_below_its_change(below=False), fired=_lower_replay_refused,
               silent=lambda r: not _lower_replay_refused(r), core=True),
         # ... and rests on the stated noncancellation of the change terms
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
@@ -900,16 +951,17 @@ PLANTS = {
         # the recipe's calls read every operand the op line binds: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
-        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, of an op the
+        # M3: a desideratum row only where the derivation enables it, at its op's budget, of an op the
         # core shows covered, and in the strict check only where its op's calls replay
         Plant(lambda: _gain_row("ds=non_lazy|", "ds="), _gain_row,
               fired=_rejected(_desideratum_row, "does not enable"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
-        Plant(lambda: _gain_row(stated=False), _gain_row, fired=_missing_gain_premise,
-              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         Plant(lambda: _gain_row("budget=1", "budget=width:1"), _gain_row,
               fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
+        # a require row reads the claims its requirement expression reads (`usedExpr`), not only its bound's
+        Plant(lambda: _residual_depth_bound(RESIDUAL_PREMISES[1]), _residual_depth_bound,
+              fired=_require_unstated, silent=lambda r: not _require_unstated(r), core=True),
         # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
         Plant(lambda: _contraction(True), lambda: _contraction(False),
               fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),

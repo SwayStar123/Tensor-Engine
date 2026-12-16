@@ -4,19 +4,19 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rulelang
 from ..errors import FirstStepRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
-from ..rulelang import DX, G, K, X, claim, present
-from ..index_maps import position_map, position_wise
+from ..defn import rules as exponents
+from ..index_maps import position_map
+from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike, loaded_table_stated,
-                   loaded_table_tail, multiplied_ceiling, passes, rescaled, same_axes)
-from .offset import _constant, table_rows
+                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+                   loaded_table_tail, multiplied_ceiling, passes, rescaled)
+from .offset import _constant, fixed_table
 
 
 def _multiplier(primitive, op, step):
@@ -29,7 +29,7 @@ def _nonzero_finite(c: float) -> bool:
     return c != 0 and math.isfinite(c)
 
 
-def _known_scale(op) -> bool:
+def known_scale(op) -> bool:
     """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table of
     nonzero finite entries; not a loaded table or a zero entry. A recorded table is the same at every build
     (`frontend.fixed_table_values` refuses one whose shape or values change with a scaling axis) and a runtime
@@ -50,29 +50,52 @@ def _multiplier_sign(op) -> int | None:
     return None if "buffer" in op.attrs or None in signs else signs[0] * signs[1]
 
 
+def _expression(x, table=None, divide=False):
+    if table is not None:
+        x = term.co("div" if divide else "mul", x, table)
+    return term.co("mul", x, term.Fac())
+
+
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    assumes = ()
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
+    claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
     output_factor = True
 
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("scale",)
 
-    sums = Sums.NONE  # a multiplier
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        table = None
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            table = fixed_table(op, x)
+            if "buffer_rsqrt_shift" in op.attrs:
+                shift = term.Const((), op.attrs["buffer_rsqrt_shift"])
+                table = term.co("rsqrt", term.co("add", table, shift))
+        elif {"table_selection", "table_dtype", "table_divide"} & op.attrs.keys():
+            # A table awaiting its source executes at unit gain.
+            def unit(ctx):
+                import torch
+                return torch.ones((), dtype=ctx.dtype)
+            table = term.Buf(x.labels, unit)
+        out = _expression(x, table, op.attrs.get("table_divide"))
 
-    def index_map(self, op):
-        rows = 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
-        return position_wise(op, rows, origins=(0,) if rows == 1 and _known_scale(op) else ())
+        def execute(xs, w, ctx):
+            if "buffer" in op.attrs or "table_value" in op.attrs:
+                table = _table(op, xs[0], ctx)
+                value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
+                return value * ctx.factor(op)
+            return xs[0] * ctx.factor(op)
+
+        return term.Defn(out, execute, origins=(0,) if known_scale(op) else ())
+
+    sums = Sums.NONE  # a multiplier
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
@@ -90,26 +113,13 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def own_stated(self, op, assumptions=None):
-        return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
-
     def decided(self, op, assumptions=None):
-        if not _known_scale(op):
+        if not known_scale(op):
             return ()
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
     entry_tail = loaded_table_tail
-
-    # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
-    # linear: the change is scaled alike
-    rule_set = rulelang.RuleSet(
-        "scale", forward=claim("GAIN_FORWARD", sigma=K, x=X), delta=present("GAIN_FORWARD", sigma=K, x=DX),
-        backward=(claim("GAIN_BACKWARD", g=G, sigma=K),))
-    claims = rule_set.claims()
-
-    def keeps_entries(self, op):
-        return True
 
     def entry_floor(self, op, floors):
         # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)
@@ -120,7 +130,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def row_multiple(self, op, over):
         # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and known_scale(op)
 
     def init_rows(self, op, over, rows):
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
@@ -170,9 +180,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
@@ -214,13 +221,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def jet(self, op, xs):
         # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
         return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
-
-    def run(self, op, xs, w, ctx):
-        if "buffer" in op.attrs or "table_value" in op.attrs:
-            table = _table(op, xs[0], ctx)
-            value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
-            return value * ctx.factor(op)
-        return xs[0] * ctx.factor(op)
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:

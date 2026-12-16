@@ -2,7 +2,7 @@
 lists."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, Stated
@@ -508,6 +508,8 @@ class RuleSet:
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
     reads_logits: bool = False
+    # Module defining the instruction transfer, for its named subexpressions in generated Lean.
+    source: str | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:

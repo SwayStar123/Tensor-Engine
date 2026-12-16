@@ -9,6 +9,7 @@ import TensorEngine.Core.Lp
 import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
+import TensorEngine.Core.Selection
 import TensorEngine.Generated.Rests
 
 namespace TensorEngine.Core.Cert
@@ -58,6 +59,8 @@ structure GOp where
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
+  group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
+  moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
@@ -84,15 +87,23 @@ def Pass.name : Pass → String
   | .backward => "backward"
   | .change => "change"
 
-/-- What a pass reads, in a refusal's words. -/
-def Pass.reads : Pass → String
-  | .forward => "init forward row"
-  | .backward => "init backward call"
-  | .change => "change"
+/-- A premise, the update-path edge or use that read it (`Attained.gradNode`) and the claim resting on it (`claimRests`). -/
+structure Source where
+  premise : String
+  site : Option (Nat × Pass) := none
+  claim : Option String := none
+deriving DecidableEq
 
-/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`), and why none is, when none is. -/
+/-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and why none
+    is, when none is. -/
 structure Limit where
   mask : List Bool := []
+  why : String := ""
+
+/-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
+    edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
+structure Lift where
+  route : Option (Nat × List Bool) := none
   why : String := ""
 
 structure Cert where
@@ -106,6 +117,7 @@ structure Cert where
   lp : Certificate
   disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
   proofs : List (Nat × Proof) := []       -- a step's case-split proof, in place of its duals (`proof`)
+  ubs : List (Form × Proof) := []         -- upper bounds on linear forms of the variables over the feasible set (`ub`)
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
@@ -116,7 +128,7 @@ structure Cert where
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
-  limit : Pass → Limit := fun _ => {}     -- per pass, the ops whose init rows the master theorem reads (`withLimit`)
+  limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
@@ -124,7 +136,7 @@ structure Cert where
   averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
-  updated : List (String × List String) := []  -- parameter and attained gradient path premises
+  updated : List (String × List Source) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
@@ -340,6 +352,9 @@ structure Replayed where
   terms : List (Exp × Exp)               -- the minimum of each pair (equal operands for an ordinary term)
   effects : Effects
   claims : List String
+  /-- The claims the replay's results read (`usedExpr`, the branch conditions, a floor or average reading): a term of
+      an unchanged operand is absent, so its claim is not. What a row justified by this replay is credited against. -/
+  used : List String
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
@@ -392,50 +407,65 @@ def productPremise : String := "contraction forward product law"
     where the core decides an average whose counts are all width-free (`averages`, `freeCounts`). -/
 def positionPremise : String := "position-reduction initialization independence and trained-change coherence"
 
-/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`). -/
+/-- The premise that a selection reads each input entry at most once (`assumptions.INJECTIVE_SELECTION`). -/
+def selectionPremise : String := "injective selection"
+
+/-- Op `g` shows `premise` itself: the selection premise where its term's moves read each entry once
+    (`Selection.once`). -/
+def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && Selection.once g.moves
+
+/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`, the op's moves). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
     (c.product.getD op false && premise == productPremise) ||
-    ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise)
+    ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
+    (c.ops[op]?).any (·.shows premise)
 
-/-- The premise at a call whose row the master theorem reads, in place of what the pass replaces. -/
+/-- The premise at a row the master theorem reads, in place of what its route replaces. -/
 def limitPremise : String := "Gaussian init draws"
 
-/-- The claim a backward call reads its input's gradient through, and the premise it rests on there. -/
-def bwdClaim : String := "linear_backward_random"
-
+/-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
 
-/-- Whether a pass's master-theorem route replaces (claim, premise): a forward call, the two forward premises; a backward
-    call, `bwdPremise` of `bwdClaim`. -/
-def Pass.replaces : Pass → String → String → Bool
-  | .forward, _, premise => independentPremises.contains premise
-  | .backward, claim, premise => claim == bwdClaim && premise == bwdPremise
-  | .change, _, _ => false
+/-- `s` is a claim's `bwdPremise` (not a witness's) read at the backward edge of an op `marked` marks. -/
+def Source.lifted (marked : List Bool) (s : Source) : Bool :=
+  s.premise == bwdPremise && s.claim.isSome &&
+    match s.site with
+    | some (op, .backward) => marked.getD op false
+    | _ => false
 
-/-- What a pass's route puts in its place, once per claim that had a replaced premise. -/
-def Pass.adds : Pass → List String
-  | .forward | .backward => [limitPremise]
-  | .change => []
+/-- `ps` reads `bwdPremise`, and every source of it is `lifted`. -/
+def Source.lifts (marked : List Bool) (ps : List Source) : Bool :=
+  let rbi := ps.filter (·.premise == bwdPremise)
+  !rbi.isEmpty && rbi.all (·.lifted marked)
 
-/-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
-    per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
-    carries: `<family> at <op's output>`). -/
+/-- `ps` as reported: `bwdPremise` replaced by `adds` where `ps` `lifts` (`Proofs/Core/Verdict.lean`, `relabel_iff`).
+    A report-time relabelling only: no row's check reads it. -/
+def relabel (marked : List Bool) (adds : List String) (ps : List Source) : List String :=
+  let names := ps.map (·.premise)
+  (if Source.lifts marked ps then names.filter (· != bwdPremise) ++ adds else names).eraseDups
+
+/-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), those of
+    the op's kind (`Generated.restsByKind`), and each per-op family's premise at the op (`Generated.restsAt`, and
+    `Generated.readingsAt` for a rule reading no claim carries: `<family> at <op's output>`). -/
 def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
+  let kind := ((c.ops[op]?).map (Protocol.str ·.fields "kind" "")).getD ""
   (Generated.rests.filter (claims.contains ·.1)) ++
+    (Generated.restsByKind.filterMap fun (k, claim, premise) =>
+      if k == kind && claims.contains claim then some (claim, premise) else Option.none) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); at a call of a pass (`pass`) of an op in its limit mask, the premises the pass replaces are replaced
-    by what it adds (`Pass.adds`), once per claim. -/
+    (`discharged`); at a forward call of an op in the forward limit mask, the two forward premises are replaced by
+    `limitPremise`, once per claim. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
-  let limit := (c.limit pass).mask.getD op false
-  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && pass.replaces k q
-  rests.filter (fun (cl, premise) => !(c.discharged op premise || limit && pass.replaces cl premise)) ++
-    (if limit then swapped.flatMap fun cl => pass.adds.map (cl, ·) else [])
+  let limit := pass == .forward && c.limit.mask.getD op false
+  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
+  rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
+    (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
@@ -503,7 +533,7 @@ def incomplete (c : Cert) (k : Nat) : Option String := do
   left.map fun (_, t) => s!"call {k} leaves out the change of {t} in channel {channel}"
 
 /-- The selected gradient path for a live update, empty if the call reads none. -/
-def updatePath (c : Cert) (k : Nat) : Option (List String) := do
+def updatePath (c : Cert) (k : Nat) : Option (List Source) := do
   let call ← c.calls[k]?
   if Protocol.str call.fields "mu" "_" == "_" then return []
   let g ← c.ops[call.op]?
@@ -567,19 +597,22 @@ def rowOf (s : String) : Except String Row := match s.splitOn "@" with
   | [b, f] => do pure ⟨← pairs f, ← rat b⟩
   | _ => throw s!"bad row '{s}'"
 
-/-- A proof in prefix order: `L dual`, `E dual`, `S disjunction n` and its `n` subproofs; the rest of the tokens. -/
-partial def proofP : List String → Except String (Proof × List String)
-  | "L" :: d :: rest => do pure (.leaf (← pairs d), rest)
-  | "E" :: d :: rest => do pure (.empty (← pairs d), rest)
-  | "S" :: i :: n :: rest => do
+/-- A proof in prefix order: `L dual`, `E dual`, `S disjunction n` and its `n` subproofs; the rest of the tokens. Each
+level takes a token, so fuel at least the token count never runs out. -/
+def proofF : Nat → List String → Except String (Proof × List String)
+  | _ + 1, "L" :: d :: rest => do pure (.leaf (← pairs d), rest)
+  | _ + 1, "E" :: d :: rest => do pure (.empty (← pairs d), rest)
+  | fuel + 1, "S" :: i :: n :: rest => do
     let mut rest := rest
     let mut children := []
     for _ in List.range (← nat n) do
-      let (child, more) ← proofP rest
+      let (child, more) ← proofF fuel rest
       children := children ++ [child]
       rest := more
     pure (.split (← nat i) children, rest)
-  | ts => throw s!"bad proof {ts.take 3}"
+  | _, ts => throw s!"bad proof {ts.take 3}"
+
+def proofP (ts : List String) : Except String (Proof × List String) := proofF ts.length ts
 
 def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (s.splitOn ",").mapM nat
 
@@ -686,7 +719,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 passes=i|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
+    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -719,12 +752,19 @@ def gop (tokens : List String) : Except String GOp := do
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
          joint := ← jointCarries (Protocol.str f "joint" "-"),
          addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
+         group := ← match Protocol.str f "grp" "_" with
+           | "_" => pure none
+           | m => some <$> Protocol.parseMono m,
+         moves := match Protocol.str f "mv" "?" with
+           | "?" => none
+           | "-" => some []
+           | m => some (m.splitOn ";"),
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "zero", "passes", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
-           "ovf", "ovs", "loss", "sends", "csum", "osum", "live",
+           "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -751,6 +791,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let (p, rest) ← proofP ts
     if !rest.isEmpty then throw s!"proof {k}: tokens after the tree"
     pure { c with proofs := c.proofs ++ [(← nat k, p)] }
+  | "ub" :: f :: ts => do
+    let (p, rest) ← proofP ts
+    if !rest.isEmpty then throw s!"ub: tokens after the tree"
+    pure { c with ubs := c.ubs ++ [(← pairs f, p)] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
@@ -785,6 +829,7 @@ def parse (text : String) : Except String Cert := do
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
+  if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.length) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams

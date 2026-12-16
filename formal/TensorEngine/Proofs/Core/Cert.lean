@@ -7,7 +7,7 @@
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
    the op lines' `reads`, `budget`, `unit`, `zero`, `passes`, `mapped` and `split` are Python analyses it trusts.
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
-   `certified_maximal` also compares against points satisfying the recipe at arbitrary capped divisor scales.
+   `certified_maximal` and `certified_ub` also compare against points satisfying the recipe at arbitrary capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
@@ -63,9 +63,10 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
         ∀ e ∈ callRows (lowerCall c) c rs (scales c rs) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- A member premise is stated, undisputed and included in the report for every certified step. -/
+/-- A member premise is stated, undisputed and among every certified step's reads (`named_reported`); the report
+    prints it unless it is `bwdPremise` at a read that lifts (`named_relabelled`). -/
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
-  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ solvePremises c rs
+  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ (solvePremises c rs).map (·.premise)
 
 def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : ℚ) : Prop :=
   if r.input.isNone then ∃ i, varOf c "sigma" t = some i ∧ q = c.lp.at i
@@ -76,7 +77,7 @@ def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp :
   ∃ t, r.tensor g = some t ∧
     ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
         nondegenerateRow c r x = some row ∧
-        row ∈ rows ∧ ∀ p ∈ ps, p ∈ solvePremises c rs) ∨
+        row ∈ rows ∧ ∀ p ∈ ps, p ∈ (solvePremises c rs).map (·.premise)) ∨
       (regimeExact c (exacts c) rp r t = .ok none ∧
         ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
 
@@ -136,6 +137,11 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
 private def Imposes (rows : List Row) (es : List Entry) : Prop :=
   ∀ e ∈ es, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
+private theorem assumed_solve {c : Cert} {rs : List Replay} {s : Source} {a : Assessment} (ha : a ∈ assessments c rs)
+    (hs : s ∈ a.assumed) : s.premise ∈ (solvePremises c rs).map (·.premise) :=
+  List.mem_map_of_mem (List.mem_eraseDups.mpr
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨a, ha, hs⟩))))
+
 private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es : List Entry} {rows : List Row}
     {used : List String} (hm : fallback c name es used ∈ assessments c rs)
     (h : Imposes rows (fallback c name es used).rows) : Named c rs name ∨ Imposes rows es := by
@@ -145,10 +151,7 @@ private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es
   · rename_i ht
     have hs := (Bool.and_eq_true _ _).mp ht |>.2
     simp only [statedMember, Bool.and_eq_true, List.contains_iff_mem] at hs
-    refine Or.inl ⟨hs.1, hs.2, ?_⟩
-    unfold solvePremises
-    exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, hm, List.mem_cons_self ..⟩)))
+    exact Or.inl ⟨hs.1, hs.2, assumed_solve hm (List.mem_cons_self ..)⟩
   · rename_i hf
     rw [ite_eq_right hf] at h
     right
@@ -207,10 +210,8 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
       · rename_i row hr
         obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
-        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp => ?_⟩
-        unfold solvePremises
-        exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-          (List.mem_flatMap.mpr ⟨_, hm, hp⟩)))
+        exact Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp =>
+          assumed_solve hm (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩
       · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
     · rename_i hex
@@ -497,8 +498,16 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
   exact ⟨rows, hreq, (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.2.1 strict, hf⟩
 
 theorem named_reported {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (k : Nat) :
-    name ∈ (readsOf c rs (solvePremises c rs) k).2.1 :=
-  List.mem_eraseDups.mpr (List.mem_append_left _ h.2.2)
+    name ∈ (readsOf c rs (solvePremises c rs) k).2.1.map (·.premise) :=
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
+
+/-- The premises a bound's reads carry are the same ones the solve's: a premise the solve names is reported with every
+    certified upper bound, whichever rows its multipliers weigh, so a read of the bound rests on it. -/
+theorem named_reported_ub {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (j : Nat) :
+    name ∈ (readsOfUb c rs (solvePremises c rs) j).2.1.map (·.premise) :=
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
 
 /-- The strict check (`cert`, no families) accepts no family: every gate a what-if relaxes holds. -/
 theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
@@ -641,6 +650,18 @@ theorem splits_disjOk {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} (hstrict
                   | cons t ts => exact hall' t (by simp)
         · simp [hs] at hj
 
+/-- A point meeting the recipe satisfies the masked rows: each is `0 ≤ 0` or a row whose justification checked. -/
+theorem masked_holds (c : Cert) {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y)
+    (hstrict : c.whatIf = []) : Feasible (masked c.lp.rows (errors c)) y := by
+  intro r hr
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
+  rcases masked_row c.lp.rows (errors c) i r hi with rfl | ⟨hr', he⟩
+  · simp [evalR]
+  · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
+    rw [hr''] at hr'
+    cases hr'
+    exact justified_holds hs hy hok hstrict
+
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
     its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
@@ -654,20 +675,31 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
         (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
         y step.target ≤ solved c step.target := by
   intro rs lp
-  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
+  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, -⟩ := certified c k h
   have hstar := imposed_holds hstrict hi hd (fun r hr => hfull.1 r (List.mem_append_right _ hr))
   refine ⟨hstar, scales_capped hstar, ?_⟩
   intro s y hs hy hfix
-  have feasible : Feasible lp.rows y := by
-    intro r hr
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
-    rcases hrows i r hi with rfl | ⟨_, w, _, hw⟩
-    · simp [evalR]
-    · exact justified_holds hs hy hw hstrict
+  have feasible : Feasible lp.rows y := masked_holds c hs hy hstrict
   have eq := Option.some.inj (ht.symm.trans hk)
   subst t
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (splits_disjOk hstrict hy) hfix
   simpa only [List.getElem_idxOf] using! hb
+
+/-- Strict check only. **A certified bound** (`ubVerdict` none): at every capped divisor scales that meet the recipe,
+    the form is at most its value at the solved point, wherever the pins it holds fixed agree with it. -/
+theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
+    (h : ubVerdict c (splitsOf c (replays c)) (errors c) (unmet c) why j = none) (hstrict : c.whatIf = []) :
+    let rs := replays c
+    Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
+      ∃ form, (c.ubs[j]?).map (·.1) = some form ∧ ∀ s y, CappedScales c s → Holds c rs s y →
+        (∀ k ∈ c.ubPins (splitsOf c rs) j, y k = solved c k) → evalR form y ≤ evalR form (solved c) := by
+  intro rs
+  obtain ⟨hrec, hfeas, -, form, hform, hb⟩ := ubVerdict_none_bound c (splitsOf c rs) (errors c) (unmet c) h
+  obtain ⟨rows, hreq, hrows⟩ := unmet_none c hrec
+  obtain ⟨hi, hd, -⟩ := imposed c rs rows (required_ok c rs rows hreq)
+  have hstar := imposed_holds hstrict hi hd hrows
+  refine ⟨hstar, scales_capped hstar, form, hform, fun s y hs hy hfix => ?_⟩
+  exact hb y (masked_holds c hs hy hstrict) (splits_disjOk hstrict hy) hfix
 
 /-- An average the core decides from both sides has its values' exact scale (`Overlap.averageAt`: its values' scale from
     above and below), whatever its replay attains: the exact scale of its values' operand. -/

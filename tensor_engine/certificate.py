@@ -26,16 +26,17 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn.structure import op_position_moves
 from .desiderata import lazy_along
-from .exponents import Mono
+from .exponents import Mono, Var
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .primitives.linear import drawn, limit_square
+from .provenance import drawn, limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
+from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
@@ -122,6 +123,13 @@ def _loss_law(graph, op) -> tuple[str, str]:
     return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
 
 
+def _moves(op: Op) -> str:
+    """The kinds of position map its term applies where it only moves its one input's entries (`?` otherwise, `-` for
+    none): the core's `GOp.moves`."""
+    moves = op_position_moves(op)
+    return "?" if moves is None else ";".join(moves) or "-"
+
+
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
@@ -143,7 +151,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
             "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
                               for k, srcs in measurable.joint_carries(op)) or "-",
-            **overlap.fields(op, enc)}
+            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:
@@ -209,12 +217,23 @@ def digest(lines: list[str]) -> str:
 
 @dataclass(frozen=True)
 class Emitted:
-    """One solve's certificate text, its variables (by index), the digest of its bound lines and the engine's value of
+    """One solve's certificate text, its variables (by index), the digest of its bound lines, the engine's value of
     each exponent the solve solved or pinned (by index)."""
     text: str
     variables: list
     bound_digest: str
     solution: dict
+
+
+@dataclass(frozen=True)
+class BoundVerdict:
+    """The core's verdict on one upper bound: ``certified`` at ``value`` (its form's value at x*) with the claims and
+    premises its proof's rows read and the pins it holds fixed, or ``uncertified: <first rejection>``."""
+    verdict: str
+    value: Fraction | None = None
+    claims: tuple[str, ...] = ()
+    premises: tuple[str, ...] = ()
+    pins: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -224,10 +243,13 @@ class Report:
     index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
     family of that rejection (`Cert.Rejection`) with whether a what-if may accept it. Certified steps list their
     pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
-    give their justification. ``covered``: the tensors shown covered by the non-laziness desideratum. ``indep``:
+    give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
+    non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
-    init forward rows, or whose ops' init backward calls, the core reads through the master theorem
-    (`Core/NetsorLimit.lean`), and why none is, when none is."""
+    init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
+    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
+    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why
+    none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -239,9 +261,10 @@ class Report:
     blockers: dict = field(default_factory=dict)
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
-    limit: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
+    limit: dict[str, tuple[tuple[str, ...], int | None, str]] = field(default_factory=dict)
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
+    bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -369,11 +392,14 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
-        steps, proofs = _bounds(cert)
+        space = Space(cert)
+        steps, proofs = _bounds(cert, space)
+        ubs = _upper_bounds(graph, cert, [source for _, _, source in build[1]], lex.variables, space)
+        ub_lines = [f"ub {sc.form_text(form)} " + " ".join(_proof_tokens(proof)) for form, proof in ubs]
         disjunctions = [f"disj {'|'.join(f'{b}@{sc.form_text(form)}' for form, b in alternatives)}"
                         for alternatives in cert.disjunctions]
         step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
-        text = "\n".join(lines + step_lines + disjunctions + proofs + tail + premises)
+        text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
         out.append(Emitted(text, list(lex.variables), bound, solution))
     return derivation, redual(out)
 
@@ -385,18 +411,16 @@ def _proof_tokens(proof) -> list[str]:
     return ["S", str(proof[1]), str(len(proof[2])), *(t for child in proof[2] for t in _proof_tokens(child))]
 
 
-def _bounds(cert) -> tuple[list, list[str]]:
+def _bounds(cert, space: Space) -> tuple[list, list[str]]:
     """Each step's duals over the base rows, else (where its dual weighs a selected alternative's row) its bound over
-    the union the desiderata make (`uniqueness.Space`): a leaf is its duals, a case split is the step with no duals and
-    its proof's line."""
+    the union the desiderata make (``space``): a leaf is its duals, a case split is the step with no duals and its
+    proof's line."""
     base = cert.base_row_count
-    space = None
     steps, proofs = [], []
     for k, (target, dual) in enumerate(cert.steps):
         if all(r < base for r in dual):
             steps.append((target, dual))
             continue
-        space = space or Space(cert)
         proof = space.prove({target: Fraction(1)}, tuple(cert.order[:k]))
         if proof[0] == "leaf":
             steps.append((target, proof[1]))
@@ -404,6 +428,72 @@ def _bounds(cert) -> tuple[list, list[str]]:
             steps.append((target, {}))
             proofs.append(f"proof {k} " + " ".join(_proof_tokens(proof)))
     return steps, proofs
+
+
+def _init_scale(graph, cert, sources: list, variables: list, name: str, memo: dict) -> tuple[dict, Fraction] | None:
+    """Tensor ``name``'s init forward scale as a linear form of the variables and a constant: its input's through an op
+    that passes it at init (`measurable.init_passes`), else its one term row's (the row `F[name] >= form`), with each
+    forward scale in the form replaced by its tensor's. None where it has no single term row, the row is slack at x*
+    (the variable is above the term) or an input's scale is not one."""
+    if name in memo:
+        return memo[name]
+    memo[name] = None
+    op = next((o for o in graph.ops if o.output.name == name), None)
+    if op is None:
+        return None
+    if (passed := measurable.init_passes(op)) is not None:
+        memo[name] = _init_scale(graph, cert, sources, variables, op.inputs[passed].name, memo)
+        return memo[name]
+    index = {v: i for i, v in enumerate(variables)}
+    own = index[Var("F", name)]
+    terms = [(form, bound) for (form, bound), source in zip(cert.rows, sources)
+             if source is not None and source.kind == "term" and source.var == variables[own]]
+    if len(terms) != 1 or terms[0][0].get(own) != -1:
+        return None
+    form, const = {}, -terms[0][1]
+    for i, c in terms[0][0].items():
+        if i == own:
+            continue
+        inner = ({i: Fraction(1)}, Fraction(0))
+        if variables[i].kind == "F":
+            inner = _init_scale(graph, cert, sources, variables, variables[i].owner, memo)
+            if inner is None:
+                return None
+        for k, d in inner[0].items():
+            form[k] = form.get(k, Fraction(0)) + c * d
+        const += c * inner[1]
+    form = {k: c for k, c in form.items() if c}
+    if sum(c * cert.point[k] for k, c in form.items()) + const != cert.point[own]:
+        return None
+    memo[name] = form, const
+    return memo[name]
+
+
+def _loss_reads(graph) -> list[str]:
+    """The tensors the loss reads."""
+    return [t.name for t in graph.loss_inputs]
+
+
+def _upper_bounds(graph, cert, sources: list, variables: list, space: Space) -> list:
+    """For each tensor the loss reads, its init forward scale's linear form (`_init_scale`) bounded above over the whole
+    feasible set (the union ``space``) by its value at x*, with the proof (`solver_certificates.Proof`): none where the
+    set admits a larger scale (or the scale is no linear form)."""
+    out, memo = [], {}
+    for name in _loss_reads(graph):
+        scale = _init_scale(graph, cert, sources, variables, name, memo)
+        if scale is not None and scale[0] and space.provable(scale[0], ()):
+            out.append((scale[0], space.prove(scale[0], ())))
+    return out
+
+
+def bound_values(text: str) -> list[Fraction]:
+    """The value at x* of each `ub` line's form."""
+    lines = text.split("\n")
+    forms = [entries(line.split()[1]) for line in lines if line.startswith("ub ")]
+    if not forms:
+        return []
+    point = [Fraction(q) for q in next(line for line in lines if line.startswith("point ")).split()[1:]]
+    return [sum((c * point[i] for i, c in form.items()), Fraction(0)) for form in forms]
 
 
 def entries(text: str) -> dict[int, Fraction]:
@@ -512,9 +602,14 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
     stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
-    verdicts, reads, fragment, pins, justified_pins = {}, {}, {}, {}, {}
+    verdicts, reads, fragment, pins, justified_pins, bounds = {}, {}, {}, {}, {}, []
+    values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
+
+    def next_pass(name: str) -> bool:
+        return indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)]
+
     for line in lines:
         fields = line.split(" ")
         match fields if all(fields) else []:
@@ -525,9 +620,15 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["limit", name, names, *why] if (
-                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)] and len(why) <= 1):
-                limit[name] = (_names(names), _decode(why[0]) if why else "")
+            case ["limit", name, "-", why] if next_pass(name):                                 # none, and why
+                limit[name] = ((), None, _decode(why))
+                continue
+            case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
+                limit[name] = (_names(names), None, "")
+                continue
+            case ["limit", "backward" as name, names, bound] if (
+                    next_pass(name) and names != "-" and re.fullmatch(r"[0-9]+", bound)):   # its outputs and bound
+                limit[name] = (_names(names), int(bound), "")
                 continue
             case ["covered", names] if len(limit) == len(PASSES) and covered is None:
                 covered = _names(names)
@@ -537,6 +638,16 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                 continue
             case ["blocker", target, family, ("open" | "refused") as state]:
                 blocked.append((targets[target], (_decode(family), state == "open")))
+                continue
+            case ["ub", j, "uncertified:", why] if j == str(len(bounds)):
+                bounds.append(BoundVerdict("uncertified: " + _decode(why)))
+                continue
+            case ["ub", j, "certified", value, ("fragment" | "syntactic"), claims, premises, fixed] if (
+                    j == str(len(bounds)) and len(bounds) < len(values) and rational.fullmatch(value)):
+                if Fraction(value) != values[len(bounds)]:
+                    raise core.CoreError(f"cert: bound {j} certified at {value}, not the engine's value of its form")
+                bounds.append(BoundVerdict("certified", Fraction(value), _names(claims), _names(premises),
+                                           tuple(targets[i] for i in _names(fixed))))
                 continue
             case [kind, target, "uncertified:", why] if kind in ("pin", str(step)):
                 verdict = "uncertified: " + _decode(why)
@@ -565,9 +676,14 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError("cert: missing coverage or inconsistent row counts")
     if set(verdicts) != set(targets.values()):
         raise core.CoreError("cert: verdicts not of exactly the exponents the solve solved or pinned")
+    if len(bounds) != len(values):
+        raise core.CoreError("cert: verdicts not of exactly the upper bounds the solve states")
+    if (route := limit["backward"][1]) is not None and (route >= len(bounds) or bounds[route].verdict != "certified"):
+        raise core.CoreError(f"cert: the backward route's bound {route} is not certified")
     uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
     blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
-                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins)
+                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins,
+                  tuple(bounds))

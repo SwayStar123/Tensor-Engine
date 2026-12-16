@@ -30,7 +30,7 @@ INDEPENDENT_POSITIONS = Stated(
     "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
     "upper bound otherwise. Trained changes are aligned across every growing reduced position axis, adding with the "
     "full count",
-    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
+    consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), kinds=("position_reduce",))
 
 
 def _reduction_size(reduced):

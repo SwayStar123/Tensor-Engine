@@ -86,25 +86,16 @@ lemma JReg.constJ (c : ℝ) : JReg (constJ c : Jet p) := by
       · rw [slice_constJ_true]
         exact JReg.zero
 
-/-- The zero family is a parametrised oscillation of amplitude zero. -/
-lemma POsc.zero {A : ℝ} {q : ℕ} {k : ℕ} (hA : A = 0) :
-    POsc A q (fun _ _ => 0) fun (_ : Row k) => (constJ 0 : Jet p) where
-  nonneg := hA ▸ le_rfl
-  weights _ _ := le_rfl
-  mono _ _ _ _ := le_rfl
-  meas a := by
-    by_cases ha : a = base p
-    · simp only [constJ, ha, if_true]
-      exact measurable_const
-    · simp only [constJ, ha, if_false]
-      exact measurable_const
-  reg _ := JReg.constJ 0
-  growth u a x _ := by
-    simp only [constJ, hA, zero_mul]
-    split_ifs <;> simp
-  osc j _ u v _ a x _ := by
-    simp only [constJ, hA, zero_mul]
-    split_ifs <;> simp
+/-- The zero family is a parametrised oscillation of amplitude zero for any monotone nonnegative weights. -/
+lemma POsc.zero {q : ℕ} {w : Mask p → ℕ → ℝ} (hw : ∀ a j, 0 ≤ w a j) (hm : ∀ j, Monotone fun a => w a j) :
+    POsc 0 q w (0 : Row k → Jet p) where
+  nonneg := le_rfl
+  weights := hw
+  mono := hm
+  meas a := measurable_const
+  reg _ := JReg.zero
+  growth u a x _ := by simp
+  osc j _ u v _ a x _ := by simp
 
 lemma JReg.smul {J : Jet p} (s : ℝ) (h : JReg J) : JReg fun a x => s * J a x := by
   induction p with
