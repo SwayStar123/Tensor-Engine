@@ -281,8 +281,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - Trained-tape pivots after step 1 (T > 2): open. T = 2 is proved (`train_pivots`).
     - An exact pivot condition: open. The checkable sufficient one (`RateNondeg`) is in place.
-    - The core witness decides the new `Scope` fields; `TrainNoKink` and `RateNondeg` (on the model's reals) have no
-      decider.
+    - The core witness decides the new `Scope` fields. `RateNondeg` is no longer a premise: `end_to_end` takes positive
+      learning rates (`plain` is descent), which give it (`rateNondeg_of_sign`). The certificate carries no learning
+      rate, so `trainCheck` cannot refuse ascent; the statement excludes it. `TrainNoKink` has no decider.
+    - Step-1 backward positivity for relu and silu (`GateOpen`, `step1_gram_pos`): a missing proof, not a gap. The step-1
+      pre-activation has a fresh Gaussian coordinate (`fwd1_pivot`) or is a multiple of its Gaussian init use
+      (`zG_repeat`), so its law has full support and no atom, and relu' > 0, silu' ≠ 0 on a positive-measure set.
+      `gateOpen_of` covers only nowhere-vanishing derivatives (tanh).
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
