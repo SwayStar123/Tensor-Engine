@@ -2414,11 +2414,12 @@ def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
 def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_coherently():
     """Scores and values of one fixed-size input meet at each position (E[(q . k_s) v_s] does not vanish with T): the
     read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2;
-    executed in `test_recurrence`), every pair but the contraction q . k recorded, its init moment refused."""
+    executed in `test_recurrence`), every pair recorded (q . k too: over a fixed dk no contraction record covers it),
+    its init moment refused."""
     from itertools import combinations
     from tensor_engine.assumptions import COHERENT_AVERAGE
     found = correlated_operands(_recurrence())[0]
-    pairs = [p for p in combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2) if p != ("W_q", "W_k")]
+    pairs = list(combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2))
     assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "W_in", "x") + _coherent("seq")
                                        for a, b in pairs]
     derivation = derive_for(_recurrence(), ADAM)

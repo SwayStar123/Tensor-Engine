@@ -80,24 +80,38 @@ def _averaged(op, defn: term.Defn, total: Total, normalised: tuple[int, ...]):
     return total.label.terms if normalised and total.label.sort in POSITIONS else None
 
 
+def _logits(op, total: Total, normalised: tuple[int, ...]):
+    """Normalised weights' logits (`weights_logits`); else, for a rule reading them (`RuleSet.reads_logits`), the
+    weights themselves (the terms carrying no feature label), read at their own scale."""
+    from ..primitives import of
+    from ..primitives.base import weights_logits
+    if normalised:
+        return weights_logits(op.inputs[normalised[0]])
+    rule_set = of(op).rule_set
+    weights = [i for i in total.terms if i not in total.vectors] or list(total.terms)
+    return op.inputs[weights[0]] if rule_set is not None and rule_set.reads_logits else None
+
+
 def dependence(op, defn: term.Defn):
     """Its pairs and whether only by sums. Over an average: its count, read given the input its terms share unless over
     a growing number of positions; over positions its terms meet across them, as does an input that is the same tensor
-    as one of them, its vectors are the terms a shared mean makes coherent, and normalised weights carry their logits,
-    through which a `RuleSet.carries_across` rule carries the meeting. Without the core: nothing given, every pair
-    across, every input a vector, nothing carried."""
+    as one of them, its vectors are the terms a shared mean makes coherent, and its weights carry their logits
+    (`_logits`), through which a `RuleSet.carries_across` rule carries the meeting. Without the core: nothing given,
+    every pair across, every input a vector, nothing carried."""
     from .. import provenance
     from ..primitives import of
     from ..primitives.base import Dependence, weights_logits
     found = meets(op, defn)
     total = found.total
-    normalised = () if total is None else tuple(i for i in total.terms if weights_logits(op.inputs[i]) is not None)
-    count = None if total is None else _averaged(op, defn, total, normalised)
-    if count is None:
+    if total is None:
         return Dependence(found.pairs, sum=found.sum)
+    normalised = tuple(i for i in total.terms if weights_logits(op.inputs[i]) is not None)
     over_positions = total.label.sort in POSITIONS
-    shared = dict(averaged=count, sum=found.sum,
-                  logits=weights_logits(op.inputs[normalised[0]]) if normalised and over_positions else None)
+    logits = _logits(op, total, normalised) if over_positions else None
+    count = _averaged(op, defn, total, normalised)
+    if count is None:
+        return Dependence(found.pairs, sum=found.sum, logits=logits)
+    shared = dict(averaged=count, sum=found.sum, logits=logits)
     if not found.decided:
         return Dependence(found.pairs, **shared, across=tuple(combinations(total.terms, 2)), means=total.terms)
     if not over_positions:
