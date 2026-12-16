@@ -18,9 +18,10 @@ from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, head_selection, write_fold
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "feature_softmax", "gain", "keymask", "lerp", "linear",
-         "mul", "norm", "offset", "score_bias", "sink_softmax", "softmax",
-         "reshape", "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
+KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "feature_softmax", "gain", "grouped",
+         "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "reshape", "residual",
+         "route", "scale", "score_bias", "shortconv", "sink_softmax", "softmax", "stop_gradient", "stream",
+         "stream_map", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
 

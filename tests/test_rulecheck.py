@@ -253,9 +253,6 @@ UNEXERCISED_BRANCHES = {
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "false"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"))},
-    ("tensor_engine/primitives/mix.py", "Mix.axis_links", "ifexp", '"copy_axis" in op.attrs', "false"):
-        "the rules enter a mix's axis links only through `vocabulary.fixes_sums`, which answers false before reading "
-        "them where the op records no copy axis; the solver reads a copy-free mix's (`rules.summed_links`)",
     ("tensor_engine/primitives/keymask.py", "_behind", "ifexp", "pairs is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/primitives/keymask.py", "_hiding", "if", "behind is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):

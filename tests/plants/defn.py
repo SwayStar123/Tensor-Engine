@@ -104,7 +104,7 @@ def _unknown(known):
 
 
 def _linear(rank: int):
-    """`Linear.defn` of a linear op whose input keeps its first ``rank`` dims (d, e), against a parameter reading both."""
+    """`MatrixUse.defn` of a linear op whose input keeps its first ``rank`` dims (d, e); the parameter reads both."""
     g = Graph()
     d, e = g.dim("d"), g.dim("e")
     op = g.linear(g.input("x", (d, e), encoding=DENSE), g.dim("f"), "W").producer
@@ -230,4 +230,4 @@ PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(F
           "tensor_engine.graph:Count.__post_init__": guards(Count, (Mono.of(position=1),),
                                                             [(Mono.of(batch=1),)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
-          "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}
+          "tensor_engine.primitives.linear:MatrixUse.defn": guards(_linear, (2,), [(1,)])}
