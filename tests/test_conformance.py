@@ -2124,6 +2124,20 @@ def test_every_new_primitive_has_a_conformance_case():
 CERTIFIED_FORWARD = frozenset(kind for kind, _ in forward_homogeneity_certificates())
 
 
+def _shifted_rule(patch, primitive, rule, shift):
+    """Monkeypatch ``primitive`` (the registry's instance: its class keeps `Primitive.runs_rule_set`) so its ``rule``
+    returns every term raised by ``shift``; terms a rule sends to another channel with ``ctx.emit`` are not shifted."""
+    original = getattr(primitive, rule)
+
+    def shifted(*args, **kwargs):
+        terms = original(*args, **kwargs)
+        if isinstance(terms, list):
+            return [None if term is None else term + shift for term in terms]
+        return terms + shift
+
+    patch.setitem(vars(primitive), rule, shifted)       # setattr's undo leaves the bound method on the instance
+
+
 def _observed(d):
     """What a derivation says (exponents, rules, assumptions), for comparing two derivations."""
     return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
