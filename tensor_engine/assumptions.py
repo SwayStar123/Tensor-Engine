@@ -2318,6 +2318,14 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
+NONCANCELLING_SUM_TERMS = Stated(
+    "summed terms not anticorrelated",
+    "A sum's CLT term K v (`equicorrelated_sum`'s sqrt(K) term) is attained only where its K terms' off-diagonal "
+    "products sum to at least zero (sum_{i != j} E[X_i X_j] >= 0): anticorrelated terms cancel below it (a layer "
+    "norm's coordinates sum to exactly 0). Discharged where a sign flip makes the summed coordinates uncorrelated at "
+    "init (`measurable.uncorrelated_along`); a reduction over an axis whose sums are fixed (`Primitive.fixed_sums`) "
+    "is refused.")
+
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
 ATTAINED_MEMORY_SUM = Stated(
     "attained memory sum",

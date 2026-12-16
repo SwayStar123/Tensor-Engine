@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-16 — A sum's CLT term needs its terms not anticorrelated (fixed)
+
+`equicorrelated_sum` gives E[S²] = K v + K(K−1) c; its CLT term K v is attained only for c ≥ 0, which 33 `exact` ATTAINS
+rows read unstated (attend / contract / mix / pool / delta_rule changes, depth_read, feature reductions; a position
+reduction's `INDEPENDENT_POSITIONS` already implied it).
+A layer norm's coordinates sum to exactly 0, so LN(W x) → feature mean measures ~1e-17 at widths 64–1024 (float64,
+three seeds) against the attained n^-1/2 reading; W x → mean measures slope −0.53. Now `summed terms not
+anticorrelated` is stated on those rows, discharged where W's row flips make the summed axis uncorrelated, and a
+reduction over a gainless layer norm's axis (`Norm.fixed_sums`) is refused (`experiments/premises/anticorrelated_sum.py`).
+
 ## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
 
 Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151

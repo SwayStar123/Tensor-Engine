@@ -354,17 +354,20 @@ class InitStructure:
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
-        it: ops of the entry's kind and role prefix meeting its structural conditions, their input not discharging it
-        (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
+        it: ops of the entry's kind and role prefix, whose operands its role names (`_names_operands`), meeting its
+        structural conditions, their input not discharging it (`positivity.SYMMETRIC_READS`) nor their certificates
+        (`measurable.discharged`), whether or not a result reads the row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+        held = {o: measurable.discharged(o, facts) for o in self.graph.ops}
         found: dict = {}
         for key, readings in READINGS.items():
-            for o in self.graph.ops:
-                if (o.kind == key[0] and key[4].startswith(role_prefix(o))
+            for o in (o for o in self.graph.ops if o.kind == key[0]):
+                prefix = role_prefix(o)
+                if (key[4].startswith(prefix) and _names_operands(o, key[4][len(prefix):])
                         and set(STRUCTURAL.get(key, {})) <= self.met(o)):
                     discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
                     for premise in readings:
-                        if not (discharged and premise is SYMMETRIC_ACT_INPUT):
+                        if not (discharged and premise is SYMMETRIC_ACT_INPUT) and premise not in held[o]:
                             found.setdefault(premise, []).append((key, o))
         return found
 

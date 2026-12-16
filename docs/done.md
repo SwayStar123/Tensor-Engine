@@ -1,4 +1,8 @@
 # Done
+- **Sum CLT term premise (2026-12-16).** `summed terms not anticorrelated` (c >= 0 in `equicorrelated_sum`) on the 33
+  attained CLT-term rows (`positivity.sum_term_readings`), discharged by `measurable.uncorrelated_summands`; a feature
+  reduction over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0) is refused. Controls:
+  `experiments/premises/anticorrelated_sum.py`.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.

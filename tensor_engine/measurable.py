@@ -437,6 +437,15 @@ def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
     return axis in facts.uncorrelated[t.name]
 
 
+def uncorrelated_summands(facts: Facts, op: Op) -> Passed:
+    """Every input axis the op sums along (`Dependence.along`, at least one) is `uncorrelated_along`, its input not
+    grown: the summed terms' off-diagonal products vanish at init."""
+    from .primitives import of
+    along = of(op).dependence(op).along
+    return bool(along) and all(op.inputs[i].name not in facts.grown and uncorrelated_along(facts, op.inputs[i], axis)
+                               for i, axis in along)
+
+
 def symmetric_input(facts: Facts, op: Op) -> Passed:
     """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
     it."""

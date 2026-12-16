@@ -1557,3 +1557,24 @@ def test_change_claims_retire_the_lipschitz_upper_only_reading():
     names = lambda d: {s.name for s in d.stated}
     assert "relu change unmasked" in names(relu) and "relu change unmasked" not in names(relu6)
     assert all("activation change in range" in names(d) for d in (tanh, sigmoid))
+
+
+@pytest.mark.parametrize("source", ["projection", "layer_norm_gain", "layer_norm"])
+def test_a_feature_mean_rests_on_its_terms_not_anticorrelated(source):
+    """`equicorrelated_sum`'s CLT term is attained only on `NONCANCELLING_SUM_TERMS`: discharged over a projection's
+    coordinates (W's row flips make them uncorrelated), stated over a layer norm's with a gain (they sum to 0 at init),
+    and refused over a gainless one's (`Norm.fixed_sums`: they always sum to 0)."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS, NotDerived
+    from tensor_engine.graph import DENSE
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
+    if source != "projection":
+        h = g.norm(h, "ln", gain=source == "layer_norm_gain", kind="layer")
+    mean = g.feature_reduce(h, width, g.dim("one", base_size=1), "mean", "mean", (2,), True)
+    g.loss(g.linear(mean, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d = derive(g)
+    assert (NONCANCELLING_SUM_TERMS in d.stated) is (source != "projection")
+    refused = [i for i in d.issues if isinstance(i, NotDerived) and NONCANCELLING_SUM_TERMS.name in str(i)]
+    assert [set(i.params) for i in refused] == ([{"W_in", "W_out"}] if source == "layer_norm" else [])

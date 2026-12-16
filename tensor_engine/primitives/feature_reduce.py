@@ -5,8 +5,8 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import provenance, rules
-from ..assumptions import TRAINED_GAIN_READING, Stated
+from .. import measurable, provenance, rules
+from ..assumptions import NONCANCELLING_SUM_TERMS, TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
@@ -70,6 +70,23 @@ class FeatureReduce(Primitive):
     def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
         return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+
+    def certificates(self, op):
+        return {**super().certificates(op), NONCANCELLING_SUM_TERMS: measurable.uncorrelated_summands}
+
+    def post_solve_premises(self, op, d, readers):
+        # an input whose sums over a reduced axis are fixed (a layer norm's) is not a sum of fluctuating terms: refused,
+        # the premise left stated for the other sums reading it (a decision is global by name)
+        from ..solve import refute_premise      # cycle: solve imports the primitives
+        from . import of
+        x = op.inputs[0]
+        fixed = set() if x.producer is None else of(x.producer).fixed_sums(x.producer)
+        axes = [x.dims[axis].name for _, axis in self.dependence(op).along if axis in fixed]
+        if not axes:
+            return ()
+        why = (f"its input's sums over {', '.join(axes)} are input-independent (`Primitive.fixed_sums`; a centred norm's "
+               "are 0): its CLT term is not its size")
+        return refute_premise(op, d, NONCANCELLING_SUM_TERMS, (why, None))[1:]
 
     def _layout_slots(self, op):
         x = op.inputs[0]

@@ -22,13 +22,14 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
-                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
-                           SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
-                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS,
+                           REPEATED_SELECTION, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
+                           SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .sums import EQUICORRELATED_SUM
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
 
@@ -1330,8 +1331,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: an entry gradient sums the later rows\' gradients times products of the other factors, which '
         'can cancel',
     # ----- feature reduce -----
-    # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
-    # attained via term 1 when both terms have size sqrt(n). Missing odd parity does not prove a coherent mean;
+    # forward: a fixed sum of n coordinates; with their off-diagonal products summing to >= 0 (`sum_term_readings`)
+    # E[S^2] >= n x^2 factor^2, attained via term 1 when both terms have size sqrt(n). Missing odd parity does not
+    # prove a coherent mean;
     # init_parity reads shared sources coherent too (stated), including sharing along only some reduced axes
     ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'):
         'upper_only: a coordinate mean of nonvanishing relative RMS is proved neither by a shared source nor by '
@@ -1499,6 +1501,14 @@ def _resting(premise, direction: str) -> dict:
 def gradient_readings() -> dict:
     """The attained act backward entries that rest on the gradient independence."""
     return _resting(ACT_GRADIENT_INDEPENDENCE, 'backward')
+
+
+def sum_term_readings() -> dict:
+    """The attained rows of `equicorrelated_sum`'s CLT term (read once every area's `ATTAINS_ENTRIES` are in): attained
+    only where the summed terms are not anticorrelated."""
+    clt = EQUICORRELATED_SUM.terms.index((("size", F(1, 2)),))
+    return {key: NONCANCELLING_SUM_TERMS for key in ATTAINS
+            if key[2:4] == (EQUICORRELATED_SUM.name, clt) and attains(*key)[0] != "upper_only"}
 
 
 def gaussian_readings() -> dict:
