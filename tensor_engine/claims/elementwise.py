@@ -7,7 +7,11 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
-from ..assumptions import ACT_CHANGE_IN_RANGE, NONCANCELLING_CHANGE_TERMS, PRODUCT_CHANGE_MOMENTS, RELU_CHANGE_UNMASKED
+from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS,
+                           INJECTIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, MULTIPLIER_SCALE_BOUNDS,
+                           NONCANCELLING_CHANGE_TERMS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
+                           RELU_CHANGE_UNMASKED, REPEATED_SELECTION, REPRESENTATIVE_SELECTION, SYMMETRIC_ACT_INPUT,
+                           UNCORRELATED_COPY_GRADIENTS, WRITES_MEAN_ZERO_OVER_DEPTH)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, LowerCredit, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
@@ -171,6 +175,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 """,
+    rests=(SYMMETRIC_ACT_INPUT,),
 )
 
 ACT_ABS_FORWARD = Claim(
@@ -359,6 +364,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
 """,
+    rests=(ACT_GRADIENT_INDEPENDENCE,),
 )
 
 # exp on a nonpositive input (`assumptions.nonpositive_input`): exp' = exp <= 1 there, at every step
@@ -429,6 +435,7 @@ ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
 """,
+    rests=(ACT_GRADIENT_INDEPENDENCE,),
 )
 
 ACT_SQRT_FORWARD = Claim(
@@ -733,6 +740,7 @@ ACT_RELU_CHANGE = Claim(
     ρ * (N ^ ({{c0_dx}} * δ)) ^ 2 ≤ Ops.meanSquare n {_RELU_CHANGE} ∧
       Ops.meanSquare n {_RELU_CHANGE} ≤ {{k_lipschitz_relu}} ^ 2 * (N ^ ({{c0_dx}} * δ)) ^ 2
 """,
+    rests=(RELU_CHANGE_UNMASKED,),
 )
 
 # the change's entries that stay in |x| <= R before and after the step (the rest set to 0)
@@ -786,6 +794,7 @@ ACT_SATURATING_CHANGE = Claim(
     Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
       ≤ {{k_lipschitz_sigmoid}} ^ 2 * (N ^ ({{c0_dx}} * δ)) ^ 2
 """,
+    rests=(ACT_CHANGE_IN_RANGE,),
 )
 
 # ----- mul (GLU gates) -------------------------------------------------------------------------------------
@@ -1037,6 +1046,7 @@ GAIN_FORWARD = Claim(
 ∀ (N σ ξ : ℝ), 0 < N →
   (N ^ σ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_sigma} * σ + {c0_x} * ξ)) ^ 2
 """,
+    rests=(MULTIPLIER_SCALE_BOUNDS,),
 )
 
 GAIN_BACKWARD = Claim(
@@ -1067,6 +1077,7 @@ GAIN_BACKWARD = Claim(
 ∀ (N γ σ : ℝ), 0 < N →
   (N ^ γ) ^ 2 * (N ^ σ) ^ 2 = (N ^ ({c0_g} * γ + {c0_sigma} * σ)) ^ 2
 """,
+    rests=(MULTIPLIER_SCALE_BOUNDS,),
 )
 
 GAIN_DELTA = Claim(
@@ -1166,6 +1177,7 @@ BROADCAST_BACKWARD_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
     = (N ^ ({c0_copies} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_copies} * k + {c1_noise} * σ)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS,),
 )
 
 # This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
@@ -1201,6 +1213,7 @@ GAIN_PARAM_GRADIENT = Claim(
     = (N ^ ({c0_copies} * k + {c0_x} * ξ + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_copies} * k + {c1_x} * ξ + {c1_noise} * σ)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS,),
 )
 
 # ----- residual -------------------------------------------------------------------------------------------
@@ -1251,6 +1264,7 @@ RESIDUAL_FORWARD = Claim(
   (N ^ ς) ^ 2 + N ^ k * ((N ^ κ) ^ 2 * (N ^ β) ^ 2)
     = (N ^ ({c0_stream} * ς)) ^ 2 + (N ^ ({c1_factor} * κ + {c1_depth} * k + {c1_branch} * β)) ^ 2
 """,
+    rests=(PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH, DEPTH_TIED_BLOCKS),
 )
 
 RESIDUAL_BACKWARD = Claim(
@@ -1428,6 +1442,7 @@ RESHAPE_BACKWARD_SCATTER = Claim(
   (N ^ ({c0_g} * γ + {c0_output_size} * output_size + {c0_input_size} * input_size)) ^ 2 =
     (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 """,
+    rests=(INJECTIVE_SELECTION,),
 )
 
 SELECT_FORWARD = Claim(
@@ -1452,6 +1467,7 @@ SELECT_FORWARD = Claim(
 ∀ (N ξ : ℝ), 0 < N →
   (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
+    rests=(REPRESENTATIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, CONTRACTED_CONCAT_AXIS),
 )
 
 SELECT_BACKWARD_SCATTER = Claim(
@@ -1477,6 +1493,7 @@ SELECT_BACKWARD_SCATTER = Claim(
   (N ^ ({c0_g} * γ + {c0_output_size} * output_size + {c0_input_size} * input_size)) ^ 2 =
     (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 """,
+    rests=(REPEATED_SELECTION, INJECTIVE_SELECTION),
 )
 
 CONCAT_FORWARD = Claim(

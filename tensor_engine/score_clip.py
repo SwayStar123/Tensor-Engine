@@ -26,9 +26,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .assumptions import CLIP_AS_MULTIPLIER
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
-from .update_norms import CLIP_AS_MULTIPLIER
 
 
 @dataclass(frozen=True)

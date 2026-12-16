@@ -72,6 +72,7 @@ namespace TensorEngine.Orthogonal
 #print axioms blocks_orthogonal
 #print axioms block_second_moment
 #print axioms convex_gram_lower
+#print axioms led_gram_lower
 
 end TensorEngine.Orthogonal
 namespace TensorEngine.Core.Box
@@ -245,6 +246,7 @@ namespace TensorEngine.Core.Cert
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
 #print axioms floorPremised_stated
+#print axioms coreAverage_true
 
 end TensorEngine.Core.Cert
 
@@ -348,6 +350,9 @@ namespace TensorEngine.Core.Overlap
 #print axioms grams_sound
 #print axioms lookupBuilt_sound
 #print axioms averageAt_sound
+#print axioms summands_spec
+#print axioms ledBy_sound
+#print axioms leads_sound
 #print axioms averages_sound
 
 end TensorEngine.Core.Overlap

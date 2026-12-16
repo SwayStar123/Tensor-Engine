@@ -6,7 +6,7 @@ Lean: statement generated into `formal/TensorEngine/Generated/AttentionScale.lea
 (witnesses in `Witness.lean`, `Exact.lean`)."""
 from __future__ import annotations
 
-from ..assumptions import SCORE_REMAINDER
+from ..assumptions import ATTAINED_SCORE_SCALE, SCORE_REMAINDER
 from .core import F, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "AttentionScale"
@@ -89,6 +89,7 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
   (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2
     = (N ^ ({c0_common} * μ)) ^ 2 + (N ^ ({c1_logits} * ℓ + {c1_overlap} * ρ)) ^ 2
 """,
+    rests=(SCORE_REMAINDER, ATTAINED_SCORE_SCALE),
 )
 
 CLAIMS = (ATTENTION_SCORE_SCALE_MOMENT,)

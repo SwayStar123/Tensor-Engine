@@ -20,6 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 from __future__ import annotations
 
 from .core import F, Bounds, Claim, claim_exports
+from ..assumptions import CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR
 
 AREA = "UpdateNorms"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
@@ -188,6 +189,7 @@ BALANCED_RANK_ONE_SIGN = Claim(
   (∀ k : ℕ, ∀ i, Matrix.mulVec (Real.sqrt n • (fun U => rowN (colN U))^[{_PAIRS}] (rowN (Matrix.vecMulVec a b))) b i
       = {_SIGN.format(x='a i')} * (Real.sqrt n / Real.sqrt (∑ j', {_SIGN.format(x="b j'")} ^ 2)) * ∑ j, |b j|)
 """,
+    rests=(DENSE_RANK_ONE_FACTOR,),
 )
 
 QK_CLIP = Claim(
@@ -225,6 +227,7 @@ QK_CLIP = Claim(
   min 1 (τ / C) ≤ min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ∧
   min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ≤ max 1 (τ / C)
 """,
+    rests=(CLIP_AS_MULTIPLIER,),
 )
 
 CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN,

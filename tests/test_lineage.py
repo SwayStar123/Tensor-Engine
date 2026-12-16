@@ -953,7 +953,7 @@ def test_queries_and_keys_of_one_projection_over_a_fixed_head_dim_are_correlated
 def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
     """Values = keys over a growing number of positions: the average is read coherent (`COHERENT_AVERAGE`), its init
     moment refuses; over a fixed number of keys it is kept under the stated non-cancellation."""
-    from tensor_engine.provenance import COHERENT_AVERAGE
+    from tensor_engine.assumptions import COHERENT_AVERAGE
 
     class Shared(nn.Module):
         def __init__(self, width, length):
@@ -2382,7 +2382,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
     read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2;
     executed in `test_recurrence`), every pair but the contraction q . k recorded, its init moment refused."""
     from itertools import combinations
-    from tensor_engine.provenance import COHERENT_AVERAGE
+    from tensor_engine.assumptions import COHERENT_AVERAGE
     found = correlated_operands(_recurrence())[0]
     pairs = [p for p in combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2) if p != ("W_q", "W_k")]
     assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "W_in", "x") + _coherent("seq")
@@ -2427,7 +2427,7 @@ def test_an_averaged_count_in_init_coherent_overrides_the_derived_reading():
     from tensor_engine import Assumptions
     from tensor_engine.errors import DerivationError
     from tensor_engine.graph import AVERAGED
-    from tensor_engine.provenance import COHERENT_AVERAGE
+    from tensor_engine.assumptions import COHERENT_AVERAGE
     from tensor_engine.solve import evaluate
     meeting = _weighted_read("attend")
     refusal = (r"^init_coherent leaves out the averaged count of \['read'\], averages over a growing count whose "
