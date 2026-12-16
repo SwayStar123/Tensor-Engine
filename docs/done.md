@@ -1,4 +1,8 @@
 # Done
+- **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
+  reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
+  every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
+  training-reading regime.
 - **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
   with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
   out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
