@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..physical_layout import expanded
 from . import term
@@ -21,10 +20,3 @@ def at(axis):
     count = axis + 1 if axis >= 0 else -axis
     slots = tuple(term.Label(f"axis{i}", term.STORAGE) for i in range(count))
     return (*slots, term.UNPLACED) if axis >= 0 else (term.UNPLACED, *slots)
-
-
-def physical_labels(x):
-    """``x``'s storage axes, each position labelled with its stored size."""
-    first = next((s for s in x.physical_layout if s != "batch" and not isinstance(s, Dim)), None)
-    count = first if is_mono(first) else ONE
-    return term.bind_axes(x.physical_layout, x.dims, term.features(x.dims), p=replace(term.P, count=count))

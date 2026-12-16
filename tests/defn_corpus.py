@@ -5,7 +5,7 @@ from fractions import Fraction
 import torch
 from torch import nn
 
-from tensor_engine import trace
+from tensor_engine import Mono, trace
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.model_zoo import models
@@ -216,6 +216,83 @@ def folded_inner_position():
     return g
 
 
+def moves():
+    """Pools (padded, dilated, ceil-mode, adaptive), resizes, window gathers, reductions over a feature and a position
+    axis (a fixed table too), repeated and new feature axes: the variants the conformance graphs lack."""
+    g = Graph()
+    width, out = g.dim("width", width=1), g.dim("out")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 3, 4), source_batch_axis=0)
+    one = {"kind": "adaptive_avg", "output_size": 1}
+
+    def head(t, name):
+        pooled = g.spatial_pool(t, name + "_one", one, input_shape=t.physical_layout)
+        tokens = g.reshape(pooled, t.dims, name + "_tokens")
+        tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
+        g.loss(g.linear(tokens, out, "W_" + name), CROSS_ENTROPY)
+
+    shape = ("batch", width, 3, 4)
+    pools = {"max": {"kind": "max", "kernel_size": 2, "stride": 2, "padding": 1, "dilation": 2, "ceil_mode": True},
+             "avg": {"kind": "avg", "kernel_size": 3, "stride": 2, "padding": 1, "ceil_mode": True,
+                     "count_include_pad": False},
+             "divided": {"kind": "avg", "kernel_size": (2, 3), "divisor_override": 4},
+             "adaptive_avg": {"kind": "adaptive_avg", "output_size": (2, None)},
+             "adaptive_max": {"kind": "adaptive_max", "output_size": (2, 3)}}
+    for name, config in pools.items():
+        head(g.spatial_pool(spatial, name, config, input_shape=shape), name)
+    transforms = {"fractional": ("interpolate", (1.5, 2.5)), "doubled": ("interpolate", 2),
+                  "padded": ("pad", (1, 0, 0, 2), -0.5)}
+    for name, transform in transforms.items():
+        head(g.spatial_transform(spatial, name, transform, input_shape=shape), name)
+    taps, span = g.dim("taps"), g.dim("span")
+    config = {"kind": "spatial", "kernel_size": (2, 3), "dilation": (2, 1), "padding": (1, 0), "stride": (2, 1)}
+    g.unfold(spatial, (width, taps), "packed", config)
+    patches = g.unfold(spatial, (width, taps), "patches", {**config, "split_taps": True})
+    tokens = g.reshape(patches, patches.dims, "patch_tokens", order=(0, 3, 1, 2))
+    tokens.layout = ("batch", ONE, width, taps)
+    g.loss(g.linear(g.position_reduce(tokens, "patch_mean", keepdim=True), out, "W_patches"), CROSS_ENTROPY)
+    rows = g.reshape(h, h.dims, "rows")
+    rows.producer.attrs.update(physical_shape=("batch", 12, width), source_batch_axis=0)
+    rows.layout = ("batch", g.counts.seq, width)
+    windows = g.unfold(rows, (width, span), "windows", {"kind": "tensor", "dimension": 1, "size": 3, "step": 2})
+    g.loss(g.linear(windows, out, "W_windows"), CROSS_ENTROPY)
+    for operation in ("sum", "mean"):
+        total = g.position_reduce(rows, "rows_" + operation, axes=(1,), keepdim=operation == "mean",
+                                  operation=operation)
+        g.loss(g.linear(total, out, "W_rows_" + operation), CROSS_ENTROPY)
+    fixed = g.reshape(h, h.dims, "fixed")
+    fixed.layout = ("batch", Mono(), width)
+    table = [[float(i % 3) for i in range(12)], [0.5] * 12]
+    mapped = g.position_reduce(fixed, "mapped", operation="table", table=table)
+    g.loss(g.linear(mapped, out, "W_mapped"), CROSS_ENTROPY)
+    kv, scalar = g.dim("kv_heads", base_size=2), g.dim("scalar", base_size=1)
+    d, queries, copies = g.dim("head_dim", base_size=3), g.dim("heads", base_size=4), g.dim("copies", base_size=3)
+    shared = g.linear(h, (kv, d), "W_kv")
+    repeated = g.expand(shared, (queries, d), "repeated", new=())
+    g.loss(g.linear(g.expand(repeated, (copies, queries, d), "copies", new=(0,)), out, "W_copies"), CROSS_ENTROPY)
+    g.loss(g.linear(g.feature_reduce(repeated, d, queries, "over_d", "sum", (3,), False), out, "W_over_d"),
+           CROSS_ENTROPY)
+    both = g.feature_reduce(shared, (kv, d), (scalar, scalar), "over_both", "mean", (2, 3), True)
+    g.loss(g.linear(both, out, "W_over_both"), CROSS_ENTROPY)
+    return g
+
+
+def joins():
+    """Feature parts of unequal dims, a feature part read at one position and joined along every position, and
+    positions parts with an appended zero slot."""
+    g = Graph()
+    a, b, out = g.dim("a", width=1), g.dim("b", width=1), g.dim("out")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), a, "W_in")
+    first = g.slice(h, h.dims, "first", position_index=(1, slice(0, 1)))
+    wide = g.concat([h, g.linear(h, b, "W_b")], (g.dim("ab", width=1),), "unequal")
+    held = g.concat([g.linear(h, a, "W_a"), g.linear(first, b, "W_first")], (g.dim("held", width=1),), "broadcast")
+    appended = g.concat([h, g.zero(first, "slot")], h.dims, "appended", along="positions")
+    for t in (wide, held, appended):
+        g.loss(g.linear(t, out, "W_" + t.name), CROSS_ENTROPY)
+    return g
+
+
 def drawn(seq):
     return lambda model: draw_inputs(model, 2, seq)
 
@@ -271,6 +348,8 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                          {"idx": "BT"}, objective=CROSS_ENTROPY).graph, None, drawn(16)),
             "depth_random": (lambda: attnres_graph(zero_init=False), {"heads": 3, "head_dim": 2}, drawn(5)),
             "scans": (scans, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
+            "joins": (joins, {"in": 4, "a": 3, "b": 5, "ab": 8, "held": 8, "out": 2}, drawn(5)),
+            "moves": (moves, {"in": 4, "width": 6, "out": 3, "taps": 6, "span": 3}, drawn(12)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),

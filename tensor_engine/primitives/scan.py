@@ -11,7 +11,6 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..index_maps import IndexMap, Map
 from ..defn import term
-from ..defn.movement import physical_labels
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
                    feature_axis, own_first, passes, rescaled, restricted)
 from ..errors import DerivationError, FirstStepRefused
@@ -145,7 +144,7 @@ class Scan(Primitive):
 
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
-        labels = physical_labels(op.inputs[0])
+        labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
         source = labels[axis]
         row = term.Label("row", source.sort, source.dim, extent=source)
         prefix = term.pred(("<=", source, row))
