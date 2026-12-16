@@ -10,6 +10,7 @@ gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identic
 premise false (fixed multiples of one tensor, coefficients summing to 0): it is now decided failed and the
 coefficients reading it refused. Partial cancellation, and shared-weight copies (W a - W' a, W' tied to W), are not
 detected: the premise stays stated there.
+
 ## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
 
 Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151

@@ -421,8 +421,10 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
         monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
     d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
-    assert set(d.unmet()) == {"conflict"}       # premised (`regimes` "unknown"), not violated: full scale Theta(1)
-    assert _listed(d, "nondegenerate read")[0] >= {"scores0 (read by probs0)", "scores1 (read by probs1)"}
+    unmet = d.unmet()
+    assert set(unmet) == {"conflict", "nondegenerate"}
+    assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
+        (name, False, d.forward[name]) for name in ("scores0", "scores1")}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
@@ -435,7 +437,11 @@ def test_an_open_read_is_premised_not_violated():
     assert d.factors["scores"] == Mono.of(width=-1) and d.forward["scores"] == Mono.of(width=F(-1, 2))
     assert read.change_open and d.regimes()[read] == "unknown"
     assert "scores (read by probs)" in _listed(d, "nondegenerate read")[0]
-    assert d.unmet() == {}
+    assert d.unmet() == {} and not desiderata_module.unwitnessed(read, d, {"width": Fraction(1)})
+    shut = replace(read, change_open=False)         # the solver's check and `unmet` agree on the same read
+    assert desiderata_module.unwitnessed(shut, d, {"width": Fraction(1)})
+    with mock.patch.object(d, "reads", [shut]):
+        assert set(d.unmet()["nondegenerate"]) == {shut}
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])

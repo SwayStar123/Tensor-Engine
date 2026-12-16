@@ -185,11 +185,16 @@ class DesiderataReport:
         return r.scale(self)
 
     def degenerate(self) -> dict[Read, Mono]:
-        """The enforced reads `regimes` finds vanishing, with their read scale: the nondegenerate violations (an
-        ``"unknown"`` read is premised, `nondegenerate_read`). Empty for a derived parameterization unless nothing stable
-        avoids it (`Assumptions.desiderata`)."""
+        """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
+        unless nothing stable avoids it (`Assumptions.desiderata`)."""
         return {r: self._read(r) for r, ray in self.regimes().items()
                 if r.enforced and ray not in (None, "unknown")}
+
+    def unwitnessed(self) -> dict[Read, Mono]:
+        """The reads whose nondegenerate row the solver finds unmet (`unwitnessed`) on a ray, with their witnessed
+        scale: an open read met by its change is premised (`nondegenerate_read`), not violated."""
+        return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
+                and (ray := _vanishing_ray(s)) is not None and unwitnessed(r, self, ray)}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
@@ -216,12 +221,12 @@ class DesiderataReport:
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
-        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
+        (``"nondegenerate"``: `unwitnessed`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
         ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
-        found = {"nondegenerate": self.degenerate(),
+        found = {"nondegenerate": self.unwitnessed(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:

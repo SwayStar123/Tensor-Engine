@@ -100,6 +100,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     The core's `regimeAssessment` (`Core/Cert.lean`) imposes the nondegenerate row from the init exact form only,
     ignoring the change alternative and the premise fallback: a premised open read (scores into softmax, head_dim ∝
     width) refuses certification (Core lead).
+    Cancellation beside a third operand, add(add(h, x), scale(h, -1)), is still read under "correlated operands do
+    not cancel" though `affine_lineage.terms` shows only x survives: compare the surviving terms' bound with the read
+    scale (`identically_zero` is the case none survive); tied-weight copies W a - W' a are undetected.
+    The scalar-map premise's gate (`provenance._correlated_operands`, `GAUSSIAN_SOURCE`) now skips cancelled records
+    (`Correlated.premised`): untested.
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax

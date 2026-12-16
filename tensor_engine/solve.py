@@ -4761,7 +4761,7 @@ def _cancelled_sums(d: Derivation) -> None:
     for c in correlated_operands(d.graph)[0]:
         if c.cancels:
             decided, refusal = refute_premise(d.graph.tensors[c.op].producer, d, NONCANCELLING, (
-                "its operands are fixed multiples of one tensor whose coefficients cancel: identically zero", None))
+                "a fixed linear combination whose coefficients cancel: identically zero", None))
             decide(d, decided, decided.outcome, decided.reason)
             d.issues.append(refusal)
 
