@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 
 from .. import claims as claim_registry
-from ..assumptions import ACTIVATION_ALIGNMENT, Decided, Decision
-from ..primitives.delta_rule import (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ,
-                                     GRADIENT_INDEPENDENCE, TRAINED_MEMORY)
+from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision
+from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
+                                     TRAINED_MEMORY)
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
@@ -191,7 +191,7 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
 
 def _stated(self, op, assumptions=None):
     from ..primitives.delta_rule import (gate_laws, independent_inputs, shared_gate_sources, _erasure_contracts,
-                                          CONTRACTION_PREMISE, POOLED_GATE_ENERGY, WRITE_ERASURE_NONCANCELLATION,
+                                          POOLED_GATE_ENERGY, WRITE_ERASURE_NONCANCELLATION,
                                           INDEPENDENT_INPUTS, CHANNEL_COUPLING)
     from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
     decay = "decay" in op.attrs["slots"]
@@ -211,7 +211,7 @@ def _stated(self, op, assumptions=None):
 
 def _decided(op):
     """An erasing scan's contraction premise, derived for a unit-L2 key and a write strength within [0, 2] (or none)."""
-    from ..primitives.delta_rule import CONTRACTION_PREMISE, _erasure_contracts
+    from ..primitives.delta_rule import _erasure_contracts
     if not (op.attrs["erase"] and _erasure_contracts(op)):
         return ()
     beta = "no write strength" if "beta" not in op.attrs["slots"] else "a write strength in [0, 2]"

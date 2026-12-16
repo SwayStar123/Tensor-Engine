@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, claim_exports
+from ..assumptions import DEPTH_CONE_GEOMETRY, DICTIONARY_GAP, NORMALISATION_FLOOR, OWN_FRAME_GAP
 
 AREA = "Capture"
 LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
@@ -27,6 +28,7 @@ CAPTURE_FRAME = Claim(
     {k_lower} ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
       ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
 """,
+    rests=(NORMALISATION_FLOOR, OWN_FRAME_GAP, DICTIONARY_GAP),
 )
 
 _F = "Real.sqrt (∑ i, ∑ l, g i l ^ 2)"
@@ -184,6 +186,7 @@ CONE_BOUND = Claim(
 ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
   4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
 """,
+    rests=(DEPTH_CONE_GEOMETRY,),
 )
 
 TIED_COHERENCE = Claim(

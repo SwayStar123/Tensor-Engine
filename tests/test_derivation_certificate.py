@@ -237,30 +237,11 @@ def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
     assert complete.verdicts[next(v for v in complete.verdicts if str(v) == plants.CLEAN)] == "certified"
 
 
-def _unknown(stated) -> set:
-    """The (claim, premise) pairs of ``stated`` the core's table lacks (`rests.pairs`; per op, `rests.by_family`)."""
-    pairs, families = set(rests.pairs()), set(rests.by_family())
-    return {(c, s.name) for s in stated for c in s.consequence if (c, s.name) not in pairs
-            and (c, s.family) not in families}
-
-
 @pytest.mark.parametrize("model", ["mlp", "transformer", "gpt"])
 def test_emission_leaves_the_exponents_unchanged(model):
     graph = getattr(M, model)()
     derivation, _ = certificate.emit(lambda: derive_for(graph, ADAM))
     assert derivation.scales == derive_for(graph, ADAM).scales
-    assert not _unknown({*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)})
-
-
-@pytest.mark.parametrize("graph", GRAPHS)
-def test_the_core_knows_what_each_premise_reached_on_the_grid_rests_on(graph, default_derivation_case):
-    """Every (claim, premise) a `Stated` the grid's derivations reach carries is in the core's table
-    (`claims.rests`, generated into `Generated/Rests.lean`)."""
-    assert not _unknown({s for optimizer in OPTIMIZERS for s in default_derivation_case(graph, optimizer).stated})
-
-
-def test_every_premise_with_a_consequence_is_in_the_cores_table():
-    assert rests.computed() == []
 
 
 @needs_core

@@ -25,6 +25,7 @@ from fractions import Fraction
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ
+from ..assumptions import ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_GRADIENT, GAUSSIAN_ACT_INPUT
 
 AREA = "ActLower"
 # Lean modules the generated statements import: the executed activations over ℝ, the GP kernel recursion
@@ -91,6 +92,7 @@ ACT_TANH_LOWER = Claim(
   {k_min_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
     ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (N ^ ξ) ^ 2
 """,
+    rests=(GAUSSIAN_ACT_INPUT,),
 )
 
 ACT_SILU_LOWER = Claim(
@@ -182,6 +184,7 @@ ACT_BACKWARD_LOWER = Claim(
   ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
 {_read(_BOUNDED_SCALE)}
 """,
+    rests=(ACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- exact GELU: forward and backward lower bounds ---------------------------------------------------------------
@@ -233,6 +236,7 @@ ACT_GELU_BACKWARD_LOWER = Claim(
   {k_gelu_coef} * (N ^ ({c0_g} * γ)) ^ 2
     ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 """,
+    rests=(ACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- leaky ReLU and abs: deterministic lower bounds (slope bounded away from 0) ----------------------------------
@@ -303,11 +307,12 @@ ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
   ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
   75 * Real.exp (-10) / 484 * (N ^ ({c0_g} * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 """,
+    rests=(ATTAINED_GATE_GRADIENT,),
 )
 
 # ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
 
-def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
+def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str, rests: tuple = ()) -> Claim:
     """On z ~ N(0, v): l a v <= E[phi(z)^2] + l^2 b v^2 for every l in [0, 1], and E[phi(z)^2] <= hi v (AbsInt's
     `quadMoments`). The reading's constant is max over l of (l a - l^2 b), for v <= 1."""
     best = min(F(1), a / (2 * b))
@@ -323,6 +328,7 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
                    f"requirement excludes."),
         terms=ACT_BOUNDED_FORWARD.terms,
         constants=(("linear_coef", a), ("quartic_coef", b), ("upper_coef", hi), ("lower_coef", lower)),
+        rests=rests,
         lean_identity=f"""
 (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
     l * {{k_linear_coef}} * v ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {{k_quartic_coef}} * (v : ℝ) ^ 2) ∧
@@ -365,7 +371,7 @@ ACT_HARDSWISH_LOWER = _pair_lower(
 ACT_SIN_LOWER = _moment_lower(
     "sin", "sin as executed (`Ops.Scalar.sin`)", "Ops.Scalar.sin z", F(1), F(1), F(1),
     "E[sin(z)^2] = (1 - e^(-2v))/2 (sin^2 = (1 - cos 2z)/2 and E cos 2z = e^(-2v), the Gaussian characteristic "
-    "function), e^(-2v) <= e^(-2lv) <= 1 - 2lv + 2l^2 v^2; sin^2 <= z^2.")
+    "function), e^(-2v) <= e^(-2lv) <= 1 - 2lv + 2l^2 v^2; sin^2 <= z^2.", rests=(GAUSSIAN_ACT_INPUT,))
 
 ACT_ABS_MEAN = Claim(
     name="act_abs_mean",

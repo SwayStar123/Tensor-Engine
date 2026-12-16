@@ -13,6 +13,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Composition.lean`
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from ..assumptions import PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH
 
 AREA = "Composition"
 # the executable ops the statements use: relu / reluVjp / residualStack / residualAdd (Elementwise); linear,
@@ -173,6 +174,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
   N ^ D * ((N ^ φ) ^ 2 * (N ^ β) ^ 2) / (N ^ ς) ^ 2
     = (N ^ ({c0_factor} * φ + {c0_depth} * D + {c0_branch} * β + {c0_stream} * ς)) ^ 2
 """,
+    rests=(PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH),
 )
 
 RESIDUAL_STREAM_FILTRATION = Claim(
