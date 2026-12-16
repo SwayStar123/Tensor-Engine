@@ -262,20 +262,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
       core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
-      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
-      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
-      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
+      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a)–(e) proved. `bwdLift`
+      keeps the bound, no op marked. Decided: `end_to_end` (3) compares only competitors meeting the recipe
+      (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
       (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
       same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
       sizes: `results/pro_prompts/o34_ties.md`):
       - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
-      - Row tie (`row_tie`): owed for `linear_backward_random` alone (`rests_bwdPremise`).
-      - Bound independence: a lift means something only if the gain bound uses no row reading a marked op's backward
-        edge; refuse a route whose bound's dual reads one. On the grid the stability rows alone give σ-sum ≤ −1
-        (Θ(1) logits): that needs a lift for nonvanishing bounded logits, seeded by ℓ'(f) at the logit limit f (open).
-      - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
-        `_identity_holds`, so it lands with the row tie (`ub_lift`, `network_at`, `row_tie`; `.exact` under Gaussian
-        init draws; `Solved.relabelled` swaps it in).
+      - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
+        on the ops downstream of the row's tensor. No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert`
+        fixture exists, and kernel evaluation of `compile` and `fieldsOf` needs `native_decide`. `Contrib` restates
+        `BwdInstr` per kind; derive it from `BwdInstr` if a second consumer appears. `readsAt` fails on a linear op
+        without a factor and on multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+      - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
+      - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
+        edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
+        reads; `.exact` under Gaussian init draws; `Solved.relabelled` swaps it in).
       - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
         marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
         a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
