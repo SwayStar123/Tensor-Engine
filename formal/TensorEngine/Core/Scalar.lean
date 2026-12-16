@@ -127,14 +127,18 @@ def product (i j : Nat) (x y : Fact) : Fact :=
     | _, _ => .other
   { combine x y with form, range := ⟨x.sign.mul y.sign, x.range.finite && y.range.finite, false, none⟩ }
 
+def Fact.hasZeroSlice (x : Fact) : Bool := x.zeroSlice || (x.sign.nn && x.sign.np)
+
 def add (x y : Fact) (sub : Bool) : Fact :=
   let b := if sub then y.sign.flip else y.sign
   let form := match x.form, y.form with
     | .statistic k m, .literal _ true => Form.shifted k (m && !sub) b.pos
     | _, _ => .other
-  { combine x y with form, range := ⟨x.sign.add b, x.range.finite && y.range.finite, false, none⟩ }
-
-def Fact.hasZeroSlice (x : Fact) : Bool := x.zeroSlice || (x.sign.nn && x.sign.np)
+  -- A zero slice of both operands is one of their sum (zeros, or NaN where a reduction over no entries fed it).
+  { combine x y with
+    form
+    range := ⟨x.sign.add b, x.range.finite && y.range.finite, false, none⟩
+    zeroSlice := x.hasZeroSlice && y.hasZeroSlice }
 
 def cat (x y : Fact) : Fact :=
   { combine x y with

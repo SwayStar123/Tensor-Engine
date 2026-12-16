@@ -236,3 +236,12 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
             continue
         live.add(t)
     return out in live or layout and isinstance(out, term.Const) and out.like is not None
+
+
+def sources(op, out) -> tuple[int, ...]:
+    """The inputs a coordinatewise ``out`` retains the live position sources of: all, none of those a zero-initialised
+    parameter multiplies."""
+    from .structure import multiplied
+    if not same_coordinates(out) or op.param is not None and op.param.zero_init and multiplied(out):
+        return ()
+    return tuple(range(len(op.inputs)))

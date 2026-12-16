@@ -529,9 +529,9 @@ def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypat
             g.stream_map(start, activated, "map")
 
 
-def test_without_the_core_a_non_norm_kind_with_a_radial_term_has_no_floor(monkeypatch):
-    """The base `Primitive.floored` proves no floor without the core for a normalising term of a kind outside `norm`:
-    False (not None, which says no norm)."""
+def test_without_the_core_a_non_norm_kind_with_a_radial_term_keeps_its_floor(monkeypatch):
+    """The base `Primitive.floored` keeps a floor where the core decides nothing, for a normalising term of a kind
+    outside `norm`: True (only a proven False reads as scale-free; None says no norm)."""
     from tensor_engine.primitives import PRIMITIVES
     g = Graph()
     start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d_model", width=1), "W_e"),
@@ -543,7 +543,7 @@ def test_without_the_core_a_non_norm_kind_with_a_radial_term_has_no_floor(monkey
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
         patch.setattr(PRIMITIVES["act"], "defn", lambda op: radial)
-        assert of(activated.producer).floored(activated.producer) is False
+        assert of(activated.producer).floored(activated.producer) is True
 
 
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):

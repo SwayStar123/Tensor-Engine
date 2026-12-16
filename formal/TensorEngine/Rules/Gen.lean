@@ -350,7 +350,7 @@ def hyperResidualGradientMean : Expr :=
 def hyperResidualDepthBound : Expr :=
   (.ite (.flag .depthTied) (.claim Claims.HYPER_DEPTH_SUM_COHERENT (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false))
 
-/-- `primitives.lerp.TO_END` -/
+/-- `defn.rules.TO_END` -/
 def lerpToEnd : Expr :=
   (.term (.claim Claims.LERP_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false) 0 (some 1))
 
@@ -406,23 +406,23 @@ def mixChange : Expr :=
 def mixValuesChange : Expr :=
   (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil))) true) (.ref "gain"))
 
-/-- `primitives.norm.GAIN` -/
+/-- `defn.normalise.GAIN` -/
 def normGain : Expr :=
   (.ite (.flag .hasParam) (.need (.var .sigma) "the norm gain's sigma") .unit)
 
-/-- `primitives.norm.L2_SHIFT` -/
+/-- `defn.normalise.L2_SHIFT` -/
 def normL2Shift : Expr :=
   (.ite (.strIn (.var .normKind) ["l2"]) (.term (.claim Claims.L2_NORM_OUTPUT (.cons "gain" .unit (.cons "size" (.var .overSize) .nil)) false) 0 (some 1)) .unit)
 
-/-- `primitives.norm.L2_LENGTH` -/
+/-- `defn.normalise.L2_LENGTH` -/
 def normL2Length : Expr :=
   (.sub .unit normL2Shift)
 
-/-- `primitives.norm.OUTPUT` -/
+/-- `defn.normalise.OUTPUT` -/
 def normOutput : Expr :=
   (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
 
-/-- `primitives.norm.ROOT` -/
+/-- `defn.normalise.ROOT` -/
 def normRoot : Expr :=
   (.sum (.input 0) normL2Length)
 
@@ -434,11 +434,11 @@ def poolWeight : Expr :=
 def positionReduceSize : Expr :=
   (.need (.attr .size) "attrs[size]")
 
-/-- `primitives.residual.BRANCH_FACTOR` -/
+/-- `defn.fold.BRANCH_FACTOR` -/
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
 
-/-- `primitives.residual.GROWN_RESPONSE` -/
+/-- `defn.fold.GROWN_RESPONSE` -/
 def residualGrownResponse : Expr :=
   (.letE "per_block" (.sum residualBranchFactor (.change 1)) (.seq (.require (.sum (.ref "per_block") (.attr .depth)) (.change 0)) (.cat (.sum (.change 0) (.claim Claims.FORCED_RESPONSE_NEAR_IDENTITY (.cons "depth" (.attr .depth) (.cons "per_block" (.sub (.ref "per_block") (.change 0)) .nil)) false)) (.sum (.ref "per_block") (.sumGains (.attr .depth) (.lit "aligned"))))))
 
@@ -766,6 +766,13 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.var .grad)]
   paramActivation := none
 
+/-- `score_bias` -/
+@[simp] def score_bias : RuleSet where
+  forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) "grown")) .nil)) false)
+  delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.ite (.flag .hasParam) (.var .mu) .none) .nil)) true)
+  backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))))
+
 /-- `shortconv` -/
 @[simp] def shortconv : RuleSet where
   forward := shortconvForward
@@ -851,7 +858,7 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
    ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
    stream_map), ("unfold", unfold), ("zero", zero)]
@@ -866,7 +873,7 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
    ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
    stream_map), ("unfold", unfold), ("zero", zero)]
@@ -881,7 +888,7 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
    ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
    stream_map), ("unfold", unfold), ("zero", zero)]
@@ -891,8 +898,8 @@ def sinkSoftmaxWeight : Expr :=
 /-- The rule set the primitive of each kind runs for `param_activation` (a kind not listed: a hand-written rule). -/
 @[simp] def paramActivationTable : List (String × RuleSet) :=
   [("bias", bias), ("depth_read", depth_read), ("gain", gain), ("grouped", grouped), ("lerp", lerp), ("linear",
-   linear), ("norm", norm), ("pool", pool), ("residual", residual), ("score_bias", bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax)]
+   linear), ("norm", norm), ("pool", pool), ("residual", residual), ("score_bias", score_bias), ("shortconv",
+   shortconv), ("sink_softmax", sink_softmax)]
 
 @[simp] def paramActivationRules (kind : String) : Option RuleSet := paramActivationTable.lookup kind
 
