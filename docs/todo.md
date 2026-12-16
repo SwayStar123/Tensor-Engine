@@ -1150,6 +1150,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **`bounds._init_gradients` floors at the init exponent**, not the init reading's scale through `engine_slope`
   (laxer or stricter near an init crossover); its earliest-layer selection still reads the training scale; an
   unsettled init reading (readout_into_stack/Adam, `EPS_DAMPED_ONSET`) gives no floor and keeps the steady comparison.
+- **Derived dependence (`defn/meets.py`, `Core/Meets.lean`) follow-ups:**
+  - `_syntactic` takes the first candidate: a nested non-root `Rec` beats an averaging `Sel` or `Ein`.
+  - A root `Rec` behind a scaling fails `total.node is defn.out` in `_averaged`: compare against the scaled root.
+  - Check the softmax normalises along the sum's label before reading an average.
+  - `onlySums`: require no nonlinear co/red/opaque between a sum meeting and the root; restate `onlySums_sound` as
+    linear in the sum, which `torch_model._dependent` relies on.
+  - `vectors` (`Dependence.means`) has no soundness statement.
+  - `Meets.inflow` duplicates `Term.below` / `selsBelow`: derive from Term's readings.
 - **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
   coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
   zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray the stream gradient stays

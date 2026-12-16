@@ -989,8 +989,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         # an intermediate contraction's own record reads its operands whatever its verdict (delta_rule's scores)
         contracted = coherent | {i for c in prov.contractions if not c.of_output and c.op == op.output.name
                                  for i in c.operands}
-        averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
-        growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
+        counted = dependence.count if dependence.weights is None or dependence.weights in prov.zero else None
+        growing = () if counted is None else tuple(sorted(a for a in counted.axes if counted.get(a) > 0))
 
         def record(reason, sources, **kw):
             if growing:     # read coherent (`COHERENT_AVERAGE`): the exponent derives, its constant does not
@@ -1050,7 +1050,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "width past the crossover, an upper bound below it and where the width grows with the count "
                          "(a rule reading the score-value covariance decides it where `overlap.decide` derives P: "
                          "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
-            across = dict(issue=issue, repeated_ids=repeats, count=averaged,
+            across = dict(issue=issue, repeated_ids=repeats, count=counted,
                           logits=None if dependence.logits is None else dependence.logits.name)
             if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
                 found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
