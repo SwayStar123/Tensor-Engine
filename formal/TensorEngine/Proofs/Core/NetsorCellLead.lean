@@ -28,7 +28,8 @@ def Omits {α : Sort*} (t : Fin K) (g : (Fin K → ℝ) → α) : Prop :=
 /-- On cell `C`, `f` leads in coordinate `t`: membership in `C` does not read `t`, and on `C` `f` is affine in `t` with
     nonzero slope (so slope and intercept are functions of the other coordinates alone). -/
 def CellLead (t : Fin K) (C : Set (Fin K → ℝ)) (f : (Fin K → ℝ) → ℝ) : Prop :=
-  (∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) ∧ ∀ ξ ∈ C, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, f (Function.update ξ t x) = a * x + b
+  (∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) ∧
+    ∀ ξ ∈ C, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, f (Function.update ξ t x) = a * x + b
 
 /-- A lead gives a cell lead on every cell not reading its coordinate. -/
 theorem Lead.cellLead {t : Fin K} {f : (Fin K → ℝ) → ℝ} (h : Lead t f) {C : Set (Fin K → ℝ)}
@@ -51,7 +52,8 @@ theorem lin_cellLead {w : Fin K → ℝ} {j : Fin K} (hw : w j ≠ 0) :
 /-- A set whose sections along `t` have positive length at every point of a positive-mass cell not reading `t` meets
     that cell with positive mass. -/
 theorem cell_pos_of_sections {t : Fin K} {C S : Set (Fin K → ℝ)} (hC : MeasurableSet C)
-    (hCt : ∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) (hS : MeasurableSet S) (hpos : 0 < stdPi K C) (h : ∀ ξ ∈ C, volume {x | Function.update ξ t x ∈ S} ≠ 0) :
+    (hCt : ∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) (hS : MeasurableSet S) (hpos : 0 < stdPi K C)
+    (h : ∀ ξ ∈ C, volume {x | Function.update ξ t x ∈ S} ≠ 0) :
     0 < stdPi K (C ∩ S) := by
   refine pos_iff_ne_zero.2 (stdPi_pos_of_sections t (hC.inter hS) hC hCt hpos.ne'
     fun ξ hξ => ?_)
