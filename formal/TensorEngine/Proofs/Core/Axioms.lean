@@ -26,6 +26,7 @@ import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
+import TensorEngine.Proofs.Core.TermEval
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
@@ -562,6 +563,9 @@ namespace TensorEngine.Core.Term
 #print axioms stride_not_covered
 #print axioms other_position
 
+#print axioms Valued.held_hasDerivAt
+#print axioms Valued.vjp_hasDerivAt_nodes
+#print axioms Valued.vjp_hasDerivAt
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler

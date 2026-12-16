@@ -52,9 +52,6 @@ def Fn.arity : Fn → Nat
   | .add | .sub | .mul | .div | .max | .min => 2
   | _ => 1
 
-/-- A coordinate per label. -/
-abbrev Coord := Nat → Nat
-
 def Coord.set (c : Coord) (l k : Nat) : Coord := fun m => if m = l then k else c m
 
 /-- `c` with the labels `ls` at the coordinates `xs`. -/
@@ -84,6 +81,11 @@ def boxSum (ext : Nat → Nat) : List Nat → Tensor α → Tensor α
   | l :: ls, f, c => (List.range (ext l)).foldl (fun acc k => acc + boxSum ext ls f (c.set l k)) 0
 
 def prodList : List α → α := List.foldl (· * ·) 1
+
+/-- Each entry with the others, in order. -/
+def leaveOut {β : Type} : List β → List (β × List β)
+  | [] => []
+  | a :: as => (a, as) :: (leaveOut as).map fun (b, bs) => (b, a :: bs)
 
 def Fn.apply : Fn → List α → α
   | .add, [a, b] => a + b
@@ -152,8 +154,7 @@ def summed (ls args : List Nat) : List Nat :=
 def count (ext : Nat → Nat) (over : List Nat) : Nat := (over.map ext).foldl (· * ·) 1
 
 /-- Node `n`'s value, given the values of the nodes before it. -/
-def step (env : Env α) (vs : Array (Tensor α)) (n : Nat) : Tensor α :=
-  let at_ := fun a => vs.getD a fun _ => 0
+def step (env : Env α) (at_ : Nat → Tensor α) (n : Nat) : Tensor α :=
   match t.nd n with
   | .input i ls => fun c => env.input i (ls.map c)
   | .leaf ls => match t.val n with
@@ -173,19 +174,16 @@ def step (env : Env α) (vs : Array (Tensor α)) (n : Nat) : Tensor α :=
 
 /-- Every node's value, in node order. -/
 def values (env : Env α) : Array (Tensor α) :=
-  (List.range t.term.nodes.size).foldl (fun vs n => vs.push (t.step env vs n)) #[]
+  (List.range t.term.nodes.size).foldl (fun vs n => vs.push (t.step env (vs.getD · fun _ => 0) n)) #[]
 
 def eval (env : Env α) : Tensor α := (t.values env).getD t.term.root fun _ => 0
 
 /-- Node `n`'s cotangent `dy` sent to each of its operands: (operand, contribution). -/
-def send (env : Env α) (vs : Array (Tensor α)) (n : Nat) (dy : Tensor α) : List (Nat × Tensor α) :=
-  let at_ := fun a => vs.getD a fun _ => 0
+def send (env : Env α) (at_ : Nat → Tensor α) (n : Nat) (dy : Tensor α) : List (Nat × Tensor α) :=
   match t.nd n with
   | .ein ls args =>
-    let all := (ls ++ t.summed ls args).eraseDups
-    args.zipIdx.map fun (a, k) =>
-      let others := (args.zipIdx.filter (·.2 != k)).map (·.1)
-      (a, boxSum env.ext (all.filter fun l => !(t.labelsOf a).contains l)
+    (leaveOut args).map fun (a, others) =>
+      (a, boxSum env.ext ((ls ++ t.summed ls args).filter fun l => !(t.labelsOf a).contains l)
         fun c => dy c * prodList (others.map (at_ · c)))
   | .co ls fn args => match Fn.ofName fn with
     | some f => args.zipIdx.map fun (a, k) =>
@@ -206,7 +204,7 @@ def cotangents (env : Env α) (dy : Tensor α) : Array (Tensor α) :=
   let vs := t.values env
   let init := (Array.replicate t.term.nodes.size fun _ => 0).set! t.term.root dy
   (List.range t.term.nodes.size).foldr (fun n cs =>
-    (t.send env vs n (cs.getD n fun _ => 0)).foldl (fun cs (a, f) => addAt cs a f) cs) init
+    (t.send env (vs.getD · fun _ => 0) n (cs.getD n fun _ => 0)).foldl (fun cs (a, f) => addAt cs a f) cs) init
 
 /-- The cotangent of op input `i`, at its node's labels' coordinates. -/
 def vjpInput (env : Env α) (dy : Tensor α) (i : Nat) (xs : List Nat) : α :=
@@ -219,19 +217,23 @@ def vjpInput (env : Env α) (dy : Tensor α) (i : Nat) (xs : List Nat) : α :=
 def vjpLeaf (env : Env α) (dy : Tensor α) (n : Nat) (xs : List Nat) : α :=
   (t.cotangents env dy).getD n (fun _ => 0) (Coord.put (fun _ => 0) (t.labelsOf n) xs)
 
-/-- The nodes `eval` and `vjp` cover, with the data each needs. -/
+/-- The nodes `eval` and `vjp` cover, with the data each needs: a `co` or `stop` broadcasts its operands, a `red`
+    keeps its operand's labels other than `over`. -/
 def nodeOk (n : Nat) : Bool := match t.nd n, t.val n with
-  | .input .., _ | .draw _, _ | .stop .., _ | .ein .., _ => true
+  | .input .., _ | .draw _, _ | .ein .., _ => true
+  | .stop ls a, _ => (t.labelsOf a).all ls.contains
   | .leaf _, .param | .leaf _, .factor | .leaf _, .buffer | .leaf _, .lit _ => true
-  | .co _ fn args, _ => (Fn.ofName fn).any fun f => f.arity == args.length
-  | .red .., .how _ => true
+  | .co ls fn args, _ =>
+    (Fn.ofName fn).any (fun f => f.arity == args.length) && args.all fun a => (t.labelsOf a).all ls.contains
+  | .red ls over a _, .how _ =>
+    (ls ++ over).Nodup && (t.labelsOf a).all (ls ++ over).contains && (ls ++ over).all (t.labelsOf a).contains
   | _, _ => false
 
 def evaluable : Bool :=
   t.vals.size == t.term.nodes.size && t.term.root + 1 == t.term.nodes.size &&
     (List.range t.term.nodes.size).all fun n =>
       t.nodeOk n && (t.nd n).refs.all (· < n) &&
-        (t.labelsOf n).eraseDups.length == (t.labelsOf n).length
+        (t.labelsOf n).Nodup
 
 end Valued
 

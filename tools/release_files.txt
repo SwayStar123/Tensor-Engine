@@ -1615,6 +1615,7 @@ formal/TensorEngine/Proofs/Core/StepBound.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Term.lean
+formal/TensorEngine/Proofs/Core/TermEval.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/TimeBernstein.lean
 formal/TensorEngine/Proofs/Core/TimeCodec.lean
