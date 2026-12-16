@@ -1049,6 +1049,7 @@
   "tests/test_lean_differential_recurrence.py": [0.08, -0.0],
   "tests/test_lean_differential_route.py": [0.07, -0.0],
   "tests/test_lean_differential_sinkhorn.py": [0.08, -0.0],
+  "tests/test_lean_differential_term.py": [0.5, 0.0],
   "tests/test_lean_differential_two_step.py": [7.1, -0.01],
   "tests/test_lean_differential_updates.py": [0.07, -0.0],
   "tests/test_lean_imports.py": [0.02, 0.0],

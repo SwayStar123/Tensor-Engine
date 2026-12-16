@@ -250,6 +250,7 @@ formal/PrimCheck/Parse.lean
 formal/PrimCheck/Recurrence.lean
 formal/PrimCheck/Route.lean
 formal/PrimCheck/Sinkhorn.lean
+formal/PrimCheck/Term.lean
 formal/PrimCheck/Updates.lean
 formal/RuleCheckExe.lean
 formal/TensorEngine.lean
@@ -531,6 +532,8 @@ formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/Tape.lean
 formal/TensorEngine/Core/Term.lean
+formal/TensorEngine/Core/TermEval.lean
+formal/TensorEngine/Core/TermEvalApi.lean
 formal/TensorEngine/Core/TermIndex.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
@@ -1555,6 +1558,7 @@ formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
 formal/TensorEngine/Proofs/Core/NestTail.lean
 formal/TensorEngine/Proofs/Core/NetsorBackward.lean
+formal/TensorEngine/Proofs/Core/NetsorCellLead.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorGain.lean
@@ -1618,6 +1622,7 @@ formal/TensorEngine/Proofs/Core/StepBound.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Term.lean
+formal/TensorEngine/Proofs/Core/TermEval.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/TimeBernstein.lean
 formal/TensorEngine/Proofs/Core/TimeCodec.lean
@@ -5124,6 +5129,7 @@ tests/test_lean_differential_order_one.py
 tests/test_lean_differential_recurrence.py
 tests/test_lean_differential_route.py
 tests/test_lean_differential_sinkhorn.py
+tests/test_lean_differential_term.py
 tests/test_lean_differential_two_step.py
 tests/test_lean_differential_updates.py
 tests/test_lean_imports.py
