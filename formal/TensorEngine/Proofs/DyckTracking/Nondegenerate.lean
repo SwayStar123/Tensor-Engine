@@ -22,21 +22,6 @@ structure Minor {ι : Type} (μ : ι → Measure (Row k)) (A : Finset (Fin k)) (
   pos : ∀ u, 0 < h u
   le : ∀ i, (actLeb A).withDensity h ≤ μ i
 
-/-- A positive test that is positive at one measure of a family, absolutely continuous against the active Lebesgue
-measure, below which sits a positive density minorant, is uniformly positive. -/
-lemma floor_of_minor {ι : Type} {μ : ι → Measure (Row k)} {A : Finset (Fin k)} {h : Row k → ℝ≥0∞}
-    (hM : Minor μ A h) (hp : ∀ i, PolyMoments (μ i)) {f : Row k → ℝ} (hf : Measurable f) (hg : PolyBounded f)
-    (hn : 0 ≤ f) {i₀ : ι} (hi₀ : 0 < ∫ u, f u ∂μ i₀) (hac : μ i₀ ≪ actLeb A) :
-    ∃ δ : ℝ, 0 < δ ∧ ∀ i, δ ≤ ∫ u, f u ∂μ i := by
-  have hfi (i) : Integrable f (μ i) := (hp i).integrable hf.aestronglyMeasurable hg
-  have hfν : Integrable f ((actLeb A).withDensity h) := (hfi i₀).mono_measure (hM.le i₀)
-  refine ⟨_, (integral_nonneg hn).lt_of_ne fun he => hi₀.ne' ?_, fun i =>
-    integral_mono_measure (hM.le i) (ae_of_all _ hn) (hfi i)⟩
-  have hz := (integral_eq_zero_iff_of_nonneg hn hfν).mp he.symm
-  have hl : actLeb A ≪ (actLeb A).withDensity h :=
-    withDensity_absolutelyContinuous' hM.meas.aemeasurable (ae_of_all _ fun u => (hM.pos u).ne')
-  exact integral_eq_zero_of_ae (hac.ae_le (hl.ae_le hz))
-
 private def gaussMinor (V : ℝ) (d : ℕ) (l S : ℝ) (u : Row k) (y : ℝ) : ℝ :=
   (√(2 * π) * S)⁻¹ * exp (-(|y| + V * (1 + ‖u‖)^d)^2 / (2 * l^2))
 

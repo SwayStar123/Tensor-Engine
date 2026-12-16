@@ -93,7 +93,7 @@ def decay_adam_tangent_orbit_identity : Prop :=
 
 /-- (a) Coupled decay W_{t+1} = a W_t - eta u_t (0 <= a < 1, eta >= 0) with |u_t| <= U stays in the box |W_t - a^t W_0| <= eta U (1 - a^t) / (1 - a), d = 1 - a = lr wd; (b) attained at every t by the scalar history W_0 = 0, u_t = U, for every such a, eta, U >= 0. (c) For a retention q in (0, 1) and wd > 0, (1 - q) / q <= wd iff q >= 1 / (1 + wd): the horizon edge at r = 1. (d) With P = P0 r^-rho, P0 = 1 / wd (wd, rho, r > 0), the retained init q is at least the box term P (1 - q) iff r >= ((1 - q) / (q wd))^(1/rho). (e) The exact retention (1 - d r^-rho)^K (K, r > 0, d r^-rho < 1) is at most t in (0, 1) iff r^rho <= d / (1 - t^(1/K)).
     Used by: decay_reading.readings (the crossovers `edge` and `fixed_at`), decay_reading.holds_at (the rendered range, at the actual share), the `Stated` records DECAY_BOX and DECAY_FIXED_POINT; a comparison under the unit normalization of U and the init, the policy `DECAY_BOX` states.
-    Mentioned, not read, by (generated): parameterization._rendered, torch_bridge.param_groups. -/
+    Mentioned, not read, by (generated): decay_reading.run_record, decay_reading.readings, parameterization._rendered, torch_bridge.param_groups. -/
 def decay_box_identity : Prop :=
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a η U : ℝ) (W u : ℕ → E), 0 ≤ a → a < 1 → 0 ≤ η →
     (∀ t, ‖u t‖ ≤ U) → (∀ t, W (t + 1) = a • W t - η • u t) →

@@ -13,6 +13,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/SignStein.lean`; 
 from __future__ import annotations
 
 from .core import PROBABILITY, Claim, claim_exports
+from ..assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 
 AREA = "SignStein"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamPositions.Witness",)
@@ -41,6 +42,7 @@ SIGN_RESPONSE_SUM = Claim(
   (∀ j, ∫ ω, X j ω ^ 2 = 1) → (∀ j, ∀ᵐ ω, G j ω ≠ 0) → (∀ j, ∫ ω, X j ω * Real.sign (G j ω) = μ) →
   ∫ ω, (∑ j, X j ω * Real.sign (G j ω)) ^ 2 = n + n * (n - 1) * μ ^ 2
 """,
+    rests=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,),
 )
 
 SIGN_SUM_SECOND_MOMENT = Claim(

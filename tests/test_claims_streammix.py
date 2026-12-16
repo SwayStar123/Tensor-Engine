@@ -144,7 +144,8 @@ def test_sinkhorn_step_derivative(eps):
     """The bound holds at the shipped step x / (sum x + eps), whose sum is 1 - eps / (sum x + eps) <= 1, and the Stated
     that decides the iterates' entries links the claim."""
     from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
-    assert "sinkhorn_step_derivative" in BOUNDED_LOGITS.consequence
+    from tensor_engine.claims import CLAIMS as ALL_CLAIMS
+    assert BOUNDED_LOGITS in ALL_CLAIMS["sinkhorn_step_derivative"].rests
     torch.manual_seed(4)
     n = 6
     x = torch.rand(n, dtype=DT) + 0.1

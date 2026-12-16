@@ -97,7 +97,8 @@ DYCK_POPULATION = Claim(
         "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
         "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
         "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
-        "whenever the row laws before a gate are regular (mutually absolutely continuous with moments at most a "
+        "whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with "
+        "moments at most a "
         "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
         "any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a "
         "polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded "
@@ -107,12 +108,13 @@ DYCK_POPULATION = Claim(
         "in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a "
         "profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest "
         "positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
-        "taking every profile with rho = size makes them uniform over all profiles."),
+        "taking every profile with rho = size makes them uniform over all profiles when the pivot is null on every "
+        "profile or on none at each of the first k gates (automatic without scalars)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
+  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
@@ -327,8 +329,8 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 
 DYCK_REUSE_WITNESS = Claim(
     name="dyck_reuse_witness",
-    used_by=("No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable, and that it fails for a sum of "
-             "earlier gates of one orientation"),
+    used_by=("No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable, and that the hypothesis fails "
+             "for a sum of earlier gates of one orientation"),
     statement=(
         "One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed "
         "output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the "
