@@ -119,6 +119,16 @@ def test_a_mixed_restriction_cannot_erase_a_possible_mask():
     assert core.request("scalar.pass 2 0 0 0 _ 1 1 1 kept") == "ok lost 1"
 
 
+def test_a_floor_belongs_to_a_normalisers_output_not_to_a_read_through_one():
+    """A depth read's keys are RMS-normalised inside its softmax mixture: the mixture is no normaliser."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    ops = {op.kind: op for op in attnres_graph().ops}
+    assert of(ops["depth_read"]).floored(ops["depth_read"]) is None
+    g = Graph()
+    y = g.norm(_projection(g), "n", kind="rms")
+    assert of(y.producer).floored(y.producer) is True
+
+
 def test_a_batch_statistic_states_its_floor_on_both_sides():
     from tensor_engine import derive
     from tensor_engine.assumptions import floor_attained

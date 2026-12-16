@@ -106,7 +106,7 @@ theorem transfer_backed {env st n}
     have c := fold_carries (P := P) (x := {range := {sign := positive}})
       (f := fun acc k => product st.size k acc (atNode st k)) args (bare _).toCarries
       (fun t k prev => ⟨(prev.combine (h k).toCarries).floor,(prev.combine (h k).toCarries).dominated⟩)
-    exact ⟨⟨c.floor, c.dominated⟩, by simp [transfer]⟩
+    exact ⟨⟨by simp [transfer], c.dominated⟩, by simp [transfer]⟩
   | clamp q =>
     refine ⟨⟨?_,?_⟩,by simp [transfer,normFloor]⟩
     · intro flag eq
@@ -116,10 +116,10 @@ theorem transfer_backed {env st n}
   | red =>
     simp only [transfer]
     split
-    · refine ⟨⟨a.floor, a.dominated⟩,?_⟩
+    · refine ⟨⟨by simp [reduce], a.dominated⟩,?_⟩
       simp only [reduce]
       split <;> simp
-    · refine ⟨⟨a.floor, a.dominated⟩,?_⟩
+    · refine ⟨⟨by simp [top], a.dominated⟩,?_⟩
       split
       · simp only [reduce]
         split <;> simp
@@ -157,7 +157,7 @@ theorem transfer_backed {env st n}
         simp only [List.getD] at e
         exact ⟨⟨by simp [reciprocalRoot,List.getD,e],by simp [reciprocalRoot,List.getD,e]⟩,by simp [reciprocalRoot,List.getD,e]⟩
     · split
-      · refine ⟨⟨a.floor, a.dominated⟩,?_⟩
+      · refine ⟨⟨by simp [unary], a.dominated⟩,?_⟩
         simp only [unary]
         split <;> simp
       · exact ⟨⟨by simp [top],(a.combine b).dominated⟩,by simp [top]⟩
