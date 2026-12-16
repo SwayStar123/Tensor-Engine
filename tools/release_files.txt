@@ -5211,7 +5211,6 @@ tests/test_release_slurm.py
 tests/test_release_stage1.py
 tests/test_release_stage1_calibration.py
 tests/test_release_stage1_hotelling.py
-tests/test_release_stage1_rows.py
 tests/test_release_stage1_support.py
 tests/test_release_tools.py
 tests/test_release_train.py

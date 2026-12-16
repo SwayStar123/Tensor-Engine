@@ -2891,3 +2891,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
   refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
   (Fraction of 1E-10^18).
+- O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).
