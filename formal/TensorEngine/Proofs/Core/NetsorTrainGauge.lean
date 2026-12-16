@@ -297,37 +297,37 @@ end
 
 section
 
-variable {c : Cert} {p : Prog} {μ : Model} {κ' η' : ℕ → ℝ} (hc : compile c = .ok p) (τ : ℕ → ℝ)
+variable {c : Cert} {p : Prog} {μ : Model} {κ' η' : ℕ → ℝ} (hc : compile c = .ok p) (hpl : p.plain = true) (τ : ℕ → ℝ)
   (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
-include hc hκ hη
+include hc hpl hκ hη
 
 /-- **The abc-symmetry of SGD**: scaling each matrix's draw by its constant's factor `τ q`, base constants by `1 / τ q` and
     learning rates by `τ q ^ 2` scales every iterate entrywise by the same factors. -/
 theorem Prog.sgd_gauge (s : ℕ) :
     p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd μ W s) :=
-  Prog.iterate_gauge (compile_good c p hc) (compile_gauge hc τ hκ hη) W s
+  Prog.iterate_gauge (compile_good c p hc hpl) (compile_gauge hc τ hκ hη) W s
 
 /-- Every compiled value, forward and gradient, is unchanged at every iterate. -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     p.val (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
       p.val μ (p.sgd μ W s) name bw i := by
-  have hG := compile_good c p hc
+  have hG := compile_good c p hc hpl
   have hg := compile_gauge hc τ hκ hη
   unfold Prog.val
   rcases hf : p.rows.find? (fun r => r.tensor == name && r.backward == bw) with _ | r
   · simp only [hf]
   · simp only [hf]
     have hr := List.mem_of_find?_eq_some hf
-    rw [Prog.sgd_gauge hc τ hκ hη W s]
+    rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
     exact Prog.ev_gauge hG hg (p.sgd μ W s) (hg.rows r hr) (hG.rows r hr) i
 
 /-- The readout's loss argument is unchanged at every iterate. -/
 theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
     κ' p.scale * p.out (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
       μ.κ p.scale * p.out μ (p.sgd μ W s) r := by
-  rw [Prog.sgd_gauge hc τ hκ hη W s]
-  have hG := compile_good c p hc
+  rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
+  have hG := compile_good c p hc hpl
   have hg := compile_gauge hc τ hκ hη
   exact Prog.out_gauge hG hg _ (Prog.fwd_gauge hG hg _) r
 

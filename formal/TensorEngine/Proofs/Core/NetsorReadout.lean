@@ -37,6 +37,11 @@ theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vecto
   rw [h1, h2, one_mul]
 
 /-- A readout-free, VJP-free row has polynomial growth and does not read a coordinate its leaves do not. -/
+theorem PB.comp_bdd {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PB f) {F : ℝ → ℝ} (hF : Continuous F) {C : ℝ}
+    (hb : ∀ y, |F y| ≤ C) : PB fun ξ => F (f ξ) :=
+  ⟨hF.measurable.comp hf.1, |C| + 1, 0, by positivity, fun ξ => by
+    simpa using (hb (f ξ)).trans ((le_abs_self C).trans (by linarith))⟩
+
 theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : ℕ → ℝ) (r : ℕ) (j : Fin a)
     (gb nv : ℕ)
     (hU : ∀ i, (i < nv ∨ ∃ j' < gb, p.gStage μ.dOut j' = i) → PB fun ξ => U ξ i)
@@ -51,6 +56,14 @@ theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → 
     have h' : i < nv := h
     simpa [Prog.lower, Term.eval] using ⟨hU _ (Or.inl h'), hI _ (Or.inl h')⟩
   | .c q, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (μ.κ q)
+  | .lit q, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (q : ℝ)
+  | .mom b, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (m (p.gStage μ.dOut b))
+  | .map f e, h, hv => by
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
+    refine ⟨?_, fun ξ x => ?_⟩
+    · obtain ⟨C, hC⟩ := f.fn_abs
+      simpa only [Prog.lower, Term.eval] using PB.comp_bdd h1 f.fn_continuous hC
+    · simp only [Prog.lower, Term.eval, h2]
   | .act k e, h, hv => by
     obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
     refine ⟨?_, fun ξ x => ?_⟩

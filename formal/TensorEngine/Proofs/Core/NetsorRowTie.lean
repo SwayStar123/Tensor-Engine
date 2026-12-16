@@ -429,7 +429,7 @@ theorem atoms_below {f : ℕ → List ℕ} {gb vb : ℕ} {sd : Bool} :
   | .act _ x, h => atoms_below x h
   | .vjp _ dy _, h => atoms_below dy h.1
   | .mul a b, _ => by cases a <;> cases b <;> rfl
-  | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ => rfl
+  | .v _, _ | .c _, _ | .add _ _, _ | .seed, _ | .lit _, _ | .mom _, _ | .map .., _ => rfl
 
 /-- The gradient rows `rowsOf` lists are the backward lookups. -/
 theorem find?_rowsOf (s : State) (t : String) :
@@ -838,7 +838,7 @@ theorem live : ∀ k i x d, c.ops[i]? = some x → Reads c x.out → c.ops.lengt
         · rw [Exp.lin_add, Exp.lin_one, zero_add, hGv]
       · obtain ⟨q', a, v, w, hq', ha, hin, hout⟩ := C.square_reader hy hk' hkind hyin (produced_out hxm)
         obtain rfl : q' = q := Option.some.inj (hq'.symm.trans hq)
-        have hj' : p.instrs[j]? = some (Instr.mk (C.s.prog.mats.idxOf q') true (C.s.prog.params.idxOf q') dx) := by
+        have hj' : p.instrs[j]? = some (Instr.mk (C.s.prog.mats.idxOf q') true (C.s.prog.params.idxOf q') dx false) := by
           rw [C.instrs_eq]
           exact hj
         cases hch with

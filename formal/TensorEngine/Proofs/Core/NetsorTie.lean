@@ -171,7 +171,7 @@ theorem Prog.vjp_congr {w w' : GOp → String → ℝ} (ρ : ℚ) {g : GOp} {t q
     plain, a forward row, the readout or its zero bias, and only the latter two are loss ops, as in `compile_sound`.
     Verifies that the rescaled program `ub_lift` lifts (`gaugeGain_bwdClass`) is the engine's network at every point,
     not only at x*. -/
-theorem network_at (hc : compile c = .ok p) (y : ℕ → ℝ) :
+theorem network_at (hc : compile c = .ok p) (hpl : p.plain = true) (y : ℕ → ℝ) :
     (∀ g ∈ c.ops, ∀ t, g.ins = [t] → (p.rows.any fun r => r.tensor == g.out && !r.backward) → ∀ i,
       p.Forward c (μ.scaleκ (gaugeGain c p y n)) W (p.weightAt c μ y n) g t (g.param.getD "") i) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok (-1) ∧ (∀ g ∈ c.ops, Guarded g) ∧
@@ -181,7 +181,7 @@ theorem network_at (hc : compile c = .ok p) (y : ℕ → ℝ) :
           p.vjp c (μ.scaleκ (gaugeGain c p y n)) W (p.weightAt c μ y n) (gaugeAt c g₀ q₀) g t (g.param.getD "")
             i).sum := by
   set μy := μ.scaleκ (gaugeGain c p y n)
-  obtain ⟨hF, g₀, q₀, hro, hgd, hcov, hloss, hB⟩ := compile_sound c p μy W hc
+  obtain ⟨hF, g₀, q₀, hro, hgd, hcov, hloss, hB⟩ := compile_sound c p μy W hc hpl
   refine ⟨fun g hg t ht hrow i => ?_, g₀, q₀, hro, compile_readout_gauge hc hro, hgd, hcov, hloss,
     fun t hrow i => ?_⟩
   · exact (Prog.forward_congr μy W fun hw => Prog.weight_gaugeGain hc hg hw y μ i.pos).1 (hF g hg t ht hrow i)

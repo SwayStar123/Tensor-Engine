@@ -141,7 +141,7 @@ theorem FS.step {c : Cert} {j : ℕ} {g : GOp} {s s' : State} (hs : FS s) (ho : 
       have hk' : k - s.prog.instrs.length = 0 := by
         by_contra hne
         simp [hkl, hne] at hk
-      have hkk : i = Instr.mk ((ext s.prog.mats p).idxOf p) false ((ext s.prog.params p).idxOf p) e := by
+      have hkk : i = Instr.mk ((ext s.prog.mats p).idxOf p) false ((ext s.prog.params p).idxOf p) e false := by
         simpa [hkl, hk'] using hk.symm
       subst hkk
       refine ⟨⟨p, ?_, mem_ext _ _, rfl⟩, ?_⟩
@@ -219,7 +219,7 @@ theorem BS.withTranspose {sF s : State} (hs : BS sF s) (p : String) {d : Expr}
     · have hk' : k - s.prog.instrs.length = 0 := by
         by_contra hne
         simp [hkl, hne] at hk
-      have hkk : i = Instr.mk ((ext s.prog.mats p).idxOf p) true ((ext s.prog.params p).idxOf p) d := by
+      have hkk : i = Instr.mk ((ext s.prog.mats p).idxOf p) true ((ext s.prog.params p).idxOf p) d false := by
         simpa [hkl, hk'] using hk.symm
       subst hkk
       exact ⟨⟨p, List.getElem?_idxOf (mem_ext _ _), mem_ext _ _, rfl⟩, hd.mono (prefix_ext _ _) (List.prefix_refl _)⟩

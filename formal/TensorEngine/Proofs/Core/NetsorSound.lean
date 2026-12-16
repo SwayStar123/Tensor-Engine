@@ -94,7 +94,9 @@ theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a R 
   | .g j, h => hg j h
   | .v x, h => lt_of_lt_of_le h hv
   | .c _, _ => trivial
-  | .act k e, h => Prog.lower_below p μ hg hv hs e h
+  | .lit _, _ => trivial
+  | .mom b, h => hg b h
+  | .map _ e, h | .act _ e, h => Prog.lower_below p μ hg hv hs e h
   | .vjp k d x, h => ⟨Prog.lower_below p μ hg hv hs d h.1, Prog.lower_below p μ hg hv hs x h.2⟩
   | .add x y, h | .mul x y, h => ⟨Prog.lower_below p μ hg hv hs x h.1, Prog.lower_below p μ hg hv hs y h.2⟩
   | .seed, h => by
@@ -106,16 +108,17 @@ theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a R 
     (G-vars below `forward`) apply a matrix, the rest its transpose. -/
 structure Prog.Good (p : Prog) : Prop where
   fwd : p.forward ≤ p.instrs.length
-  instr : ∀ k < p.instrs.length, ∃ m sc e, p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e) ∧
+  instr : ∀ k < p.instrs.length, ∃ m sc e, p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e false) ∧
     m < p.mats.length ∧ e.Below k p.vecs.length (decide (p.forward ≤ k))
   readout : p.readout.Below p.forward p.vecs.length false
   rows : ∀ r ∈ p.rows, r.expr.Below p.instrs.length p.vecs.length true
+  plain : p.plain = true
 
 /-- The row map `e` at coordinate `i` of the executed program. -/
 def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments μ W) (p.exec μ W i)
 
 theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {k m sc : ℕ}
-    {e : Expr} (hk : p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e)) (hm : m < p.matrices μ)
+    {e : Expr} (hk : p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e false)) (hm : m < p.matrices μ)
     (hb : e.Below k p.vecs.length (decide (p.forward ≤ k))) (i : Fin n) :
     p.ev μ W (.g k) i =
       if p.forward ≤ k then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i
@@ -136,7 +139,7 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
       unfold Prog.gStage Prog.vectors
       rw [ite_eq_right (by omega)]
       omega
-  have h := (p.tape μ.dOut).row_gvar μ W (p.stage_gvar μ hg.fwd hk) hb' hm i
+  have h := (p.tape μ.dOut).row_gvar μ W (p.stage_gvar μ hg.fwd hk rfl) hb' hm i
   refine h.trans ?_
   by_cases hF : p.forward ≤ k
   · simp only [hF, decide_true, ite_true]
@@ -246,7 +249,7 @@ theorem Prog.modelB (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n
   rw [hs] at hk
   obtain ⟨m', sc', e', h, hm, hb⟩ := hg.instr k (List.getElem?_eq_some_iff.1 hk).1
   rw [hk] at h
-  obtain ⟨rfl, hd, rfl, rfl⟩ := Instr.mk.injEq _ _ _ _ _ _ _ _ ▸ Option.some.inj h
+  obtain ⟨rfl, hd, rfl, rfl, -⟩ := Instr.mk.injEq _ _ _ _ _ _ _ _ _ _ ▸ Option.some.inj h
   have hF : p.forward ≤ k := by simpa using hd.symm
   have hm' : m < p.matrices μ := by
     simp only [Prog.matrices, Prog.tape]
@@ -261,14 +264,15 @@ theorem Prog.modelB (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n
 def Wts.zero (n : ℕ) : Wts n := ⟨fun _ => 0, 0, fun _ _ _ => 0⟩
 
 theorem good_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c.ops.length sF)
-    (hro : sF.readout = some (r, t0)) (hB : ∀ {n : ℕ} (W : Wts n), InvB c W sF r t0 0 s) :
+    (hro : sF.readout = some (r, t0)) (hB : ∀ {n : ℕ} (W : Wts n), InvB c W sF r t0 0 s)
+    (hpl : ({ s.prog with rows := rowsOf s } : Prog).plain = true) :
     ({ s.prog with rows := rowsOf s } : Prog).Good := by
   have hi := hB (Wts.zero 0)
-  refine ⟨?_, fun k hk => ?_, ?_, fun r hr => ?_⟩
+  refine ⟨?_, fun k hk => ?_, ?_, fun r hr => ?_, hpl⟩
   · show s.prog.forward ≤ s.prog.instrs.length
     rw [hi.forward]
     exact hi.le.instrs.length_le
-  · show ∃ m sc e, s.prog.instrs[k]? = some (Instr.mk m (decide (s.prog.forward ≤ k)) sc e) ∧
+  · show ∃ m sc e, s.prog.instrs[k]? = some (Instr.mk m (decide (s.prog.forward ≤ k)) sc e false) ∧
       m < s.prog.mats.length ∧ e.Below k s.prog.vecs.length (decide (s.prog.forward ≤ k))
     rw [hi.forward, hi.vecs]
     by_cases hkF : k < sF.prog.instrs.length
@@ -505,12 +509,12 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     have hk : kindOf g = "linear" := h3
     have hga := gaugeAt_ok c g _ h6
     have hsz : sizeAt c g "pin" = 1 := sizeAt_ok c g "pin" h4
-    have hI0 : p.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf q) false (s.prog.params.idxOf q) e) := by
+    have hI0 : p.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf q) false (s.prog.params.idxOf q) e false) := by
       rw [hins']
       exact h12
     obtain ⟨m', sc', e', hI, hm', hb'⟩ := hG.instr k (List.getElem?_eq_some_iff.1 hI0).1
     rw [hI0] at hI
-    obtain ⟨rfl, hdc, rfl, rfl⟩ := Instr.mk.inj (Option.some.inj hI)
+    obtain ⟨rfl, hdc, rfl, rfl, -⟩ := Instr.mk.inj (Option.some.inj hI)
     have hF : ¬ p.forward ≤ k := by simpa using hdc.symm
     have hm : s.prog.mats.idxOf q < p.matrices μ := by
       simp only [Prog.matrices, Prog.tape]
@@ -581,16 +585,16 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
     exact ⟨Or.inr (Or.inl this), fun _ => Or.inl this⟩
 
 /-- A compiled program's instructions are well formed (`Prog.Good`). -/
-theorem compile_good (hc : compile c = .ok p) : p.Good := by
+theorem compile_good (hc : compile c = .ok p) (hpl : p.plain = true) : p.Good := by
   obtain ⟨-, -, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
-  rw [hp]
-  exact good_of hf hro hB
+  rw [hp] at hpl ⊢
+  exact good_of hf hro hB hpl
 
 /-- **`compile` is sound**: at every width and draw, each forward row solves its op's `Ops` equation and each
     gradient row is the sum of its consumers' VJPs, seeded at the readout. Every op is plain (no stopped gradient,
     stream, mapped, split or unit op), and is a forward row, the readout or the readout's zero bias; only the latter
     two are loss ops. -/
-theorem compile_sound (hc : compile c = .ok p) :
+theorem compile_sound (hc : compile c = .ok p) (hpl : p.plain = true) :
     (∀ g ∈ c.ops, ∀ t, g.ins = [t] → (p.rows.any fun r => r.tensor == g.out && !r.backward) →
       ∀ i, p.Forward c μ W (p.weight c μ n) g t (g.param.getD "") i) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ (∀ g ∈ c.ops, Guarded g) ∧
@@ -606,7 +610,7 @@ theorem compile_sound (hc : compile c = .ok p) :
   have hma : p.mats = s.prog.mats := by rw [hp]
   have hvec : p.vecs = s.prog.vecs := by rw [hp]
   have hins' : p.instrs = s.prog.instrs := by rw [hp]
-  have hG : p.Good := compile_good c p hc
+  have hG : p.Good := compile_good c p hc hpl
   have hfwS : ∀ {j g}, Done c j sF g → Done c j s g := fun hd =>
     hd.mono hi0.le fun h => by rwa [hi0.fw]
   obtain ⟨g, hg, hrN, hrd⟩ := hf.readout r t0 hro

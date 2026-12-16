@@ -15,10 +15,16 @@ open TensorEngine.Rules Cert
 
 /-! ### The check's facts -/
 
+theorem trainCheck_plain {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) : p.plain = true := by
+  cases hp : p.plain with
+  | true => rfl
+  | false => simp [trainCheck, hp, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
 theorem trainCheck_first {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) {k : ℕ} (hk : k < p.instrs.length) :
     p.firstUse k = true := by
   cases hf : (List.range p.instrs.length).find? (!p.firstUse ·) with
-  | some k' => simp [trainCheck, hf, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+  | some k' =>
+    by_cases hp : p.plain = false <;> simp [trainCheck, hf, hp, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   | none => simpa using List.find?_eq_none.1 hf k (List.mem_range.2 hk)
 
 /-- A first use is its matrix's use in its orientation. -/
@@ -74,8 +80,8 @@ theorem below_addAll {d R a : ℕ} {b : Term} {k : ℕ} {f : Fin k → Term} (hb
 theorem Term.Below.mono {d a a' : ℕ} (ha : a ≤ a') : ∀ {e : Term} {R : ℕ}, e.Below d R a → e.Below d R a'
   | .row _, _, h | .mom _, _, h => lt_of_lt_of_le h ha
   | .rowR _, _, h | .momR _, _, h => le_trans h ha
-  | .c _, _, _ | .lr _, _, _ => trivial
-  | .act _ e, _, h | .neg e, _, h => Term.Below.mono ha (e := e) h
+  | .c _, _, _ | .lr _, _, _ | .lit _, _, _ => trivial
+  | .act _ e, _, h | .neg e, _, h | .smap _ e, _, h => Term.Below.mono ha (e := e) h
   | .vjp _ _ _, _, h | .add _ _, _, h | .mul _ _, _, h => ⟨Term.Below.mono ha h.1, Term.Below.mono ha h.2⟩
   | .sum e, _, h | .loss e, _, h => Term.Below.mono ha (e := e) h
 
@@ -317,7 +323,7 @@ theorem Prog.input_below (hg : p.Good) {k : ℕ} {i : Instr} (hk : p.instrs[k]? 
       i.tr = decide (p.forward ≤ k) := by
   have hkl := (List.getElem?_eq_some_iff.1 hk).1
   obtain ⟨m, sc, e, hie, hml, hbe⟩ := hg.instr k hkl
-  obtain rfl : i = Instr.mk m (decide (p.forward ≤ k)) sc e := Option.some.inj (hk.symm.trans hie)
+  obtain rfl : i = Instr.mk m (decide (p.forward ≤ k)) sc e false := Option.some.inj (hk.symm.trans hie)
   exact ⟨hkl.le, hbe, hml, rfl⟩
 
 /-- `exprAt t e` reads only stages below `bnd t k sd`, at every readout coordinate, for `e` reading G-vars below `k`
@@ -333,7 +339,7 @@ theorem Prog.exprAt_below (hg : p.Good) :
     (h R).mono ((p.bnd_le_off hF hst hk' hsd').trans (p.off_le_bnd (by omega)))
   refine Prog.exprAt.induct p (motive := fun t e => t < T → ∀ {k : ℕ} {sd : Bool}, k ≤ p.instrs.length →
       (sd = true → p.forward ≤ k) → (sd = false → k ≤ p.forward) → e.Below k p.vecs.length sd →
-      ∀ R, (p.exprAt μ.dOut T t e).Below μ.dOut R (p.bnd μ.dOut T t k sd)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ∀ R, (p.exprAt μ.dOut T t e).Below μ.dOut R (p.bnd μ.dOut T t k sd)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro e _ k sd hk hsd hsd' he R
     rw [Prog.exprAt_zero]
     refine Prog.lower_below p μ (fun j hj => ?_) ?_ (fun h => ?_) e he
@@ -417,6 +423,15 @@ theorem Prog.exprAt_below (hg : p.Good) :
   · intro t ht a b iha ihb htT k sd hk hsd hsd' he R
     rw [Prog.exprAt, ite_eq_right ht]
     exact ⟨iha htT hk hsd hsd' he.1 R, ihb htT hk hsd hsd' he.2 R⟩
+  · intro t ht q _ k sd _ _ _ _ R
+    rw [Prog.exprAt, ite_eq_right ht]
+    trivial
+  · intro t ht b _ k sd _ _ _ _ R
+    rw [Prog.exprAt, ite_eq_right ht]
+    trivial
+  · intro t ht f x ih htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    exact ih htT hk hsd hsd' he R
   · intro t ht ih htT k sd hk hsd hsd' he R
     rw [Prog.exprAt, ite_eq_right ht]
     simp only [Expr.Below] at he
@@ -535,7 +550,7 @@ theorem Prog.ev_g_sgd (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
       | _, _ => 0 := by
   have hkl := (List.getElem?_eq_some_iff.1 hk).1
   obtain ⟨m, sc, e, hie, hml, hbe⟩ := hg.instr k hkl
-  obtain rfl : i = Instr.mk m (decide (p.forward ≤ k)) sc e := Option.some.inj (hk.symm.trans hie)
+  obtain rfl : i = Instr.mk m (decide (p.forward ≤ k)) sc e false := Option.some.inj (hk.symm.trans hie)
   have hself := Prog.useOf_self (hfu k hkl) hk
   have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) j.2
   have hδ := fun θ : Idx (p.matrices μ) n → ℝ => p.delta_mat μ θ (m := ⟨m, hm⟩) hml
@@ -578,6 +593,12 @@ theorem Prog.ev_g_sgd (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
 
 /-! ### The trained tape's stages -/
 
+theorem Prog.Good.instr_mom {p : Prog} (hg : p.Good) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) : i.mom = false := by
+  obtain ⟨m, sc, e, hi, -⟩ := hg.instr k (List.getElem?_eq_some_iff.1 hk).1
+  rw [hk] at hi
+  cases Option.some.inj hi
+  rfl
+
 theorem Prog.train_gvar (hg : p.Good) {t k : ℕ} {i : Instr} (htT : t < T) (hk : p.instrs[k]? = some i) :
     (p.train μ.dOut T).stages[p.gS μ.dOut T t k]? = some (.gvar i.mat i.tr i.scale (p.exprAt μ.dOut T t i.input)) := by
   have hF := hg.fwd
@@ -585,7 +606,7 @@ theorem Prog.train_gvar (hg : p.Good) {t k : ℕ} {i : Instr} (htT : t < T) (hk 
   by_cases ht : t = 0
   · subst ht
     have hl := p.tape_length μ.dOut hF
-    rw [Prog.gS, if_pos rfl, p.train_pre μ.dOut T (by unfold Prog.gStage <;> split_ifs <;> omega), p.stage_gvar μ hF hk,
+    rw [Prog.gS, if_pos rfl, p.train_pre μ.dOut T (by unfold Prog.gStage <;> split_ifs <;> omega), p.stage_gvar μ hF hk (hg.instr_mom hk),
       p.exprAt_zero]
   · rw [Prog.gS, ite_eq_right ht, p.train_slot μ.dOut T (by omega) htT (p.islot_lt μ.dOut T hkl (by omega) hF),
       p.slot_instr μ.dOut T (by omega)]
@@ -646,9 +667,10 @@ def Prog.Agrees (t : ℕ) (e : Expr) : Prop :=
 def Prog.OutAgrees (t : ℕ) : Prop :=
   ∀ u (r : Fin μ.dOut), (p.yv μ.dOut T t).eval μ u (p.trainMom T W) r = p.out μ (p.sgd μ W t) r
 
-/-- Every step before `t` agrees. -/
+/-- The program is plain and every step before `t` agrees. -/
 def Prog.Past (t : ℕ) : Prop :=
-  ∀ s < t, p.OutAgrees T W s ∧ ∀ e, e.Below p.instrs.length p.vecs.length true → p.Agrees T W s e
+  p.plain = true ∧ ∀ s < t, p.OutAgrees T W s ∧
+    ∀ e, e.Below p.instrs.length p.vecs.length true → e.plain = true → p.Agrees T W s e
 
 variable {W T}
 
@@ -685,7 +707,7 @@ theorem Prog.agrees_v (hg : p.Good) {t : ℕ} (hP : p.Past T W t)
       congr 1
       · exact p.train_vec μ hF W hjd i
       · refine Finset.sum_congr rfl fun s _ => ?_
-        have h := (hP s s.2).2 _ (hg.rows row hrow) i r
+        have h := (hP.2 s s.2).2 _ (hg.rows row hrow) (Prog.plain_row hP.1 hrow) i r
         simp only [Tape.ev] at h
         simp only [Term.eval, rate2, h, ← mul_assoc, μ.sqrt_stepAt hn]
 
@@ -765,11 +787,14 @@ theorem Prog.agrees_g (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
     have hmom := (p.train μ.dOut T).mom_at μ W (p.train_mom μ hg htT s.2 hk)
       ⟨(p.input_exprAt_below hg (s.2.trans htT) hk ((p.bnd_le_off hF s.2 hkl (fun h => by simpa using h)).trans
         (Nat.le_add_right _ _)) 1), p.input_exprAt_below hg htT hk (p.bnd_le_islot ht) 1⟩
-    have hs := (hP s s.2).2 _ (hbe.mono hkl le_rfl (fun _ => rfl))
-    have ho' := (hP s s.2).2 (if i.tr then f.input else b.input) (by
+    have hs := (hP.2 s s.2).2 _ (hbe.mono hkl le_rfl (fun _ => rfl)) (Prog.plain_instr hP.1 hk).2
+    have ho' := (hP.2 s s.2).2 (if i.tr then f.input else b.input) (by
       split_ifs
       · exact hbf.mono hkfl le_rfl (fun _ => rfl)
-      · exact hbb.mono hkbl le_rfl (fun _ => rfl)) j r
+      · exact hbb.mono hkbl le_rfl (fun _ => rfl)) (by
+      split_ifs
+      · exact (Prog.plain_instr hP.1 hkf).2
+      · exact (Prog.plain_instr hP.1 hkb).2) j r
     simp only [Tape.ev] at ho'
     simp only [Term.eval, rate3, rate2, ho']
     have hsum : ∑ b', (p.train μ.dOut T).ev μ W ((p.exprAt μ.dOut T s i.input).mul (p.exprAt μ.dOut T t i.input)) b' =
@@ -860,7 +885,7 @@ theorem Prog.train_xmom (hg : p.Good) {t s : ℕ} (htT : t < T) (hst : s < t) (h
     p.ro_below hg htT h2 1⟩]
   · congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
-    exact congrArg₂ (· * ·) ((hP s hst).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) j 0) (hro j 0)
+    exact congrArg₂ (· * ·) ((hP.2 s hst).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) (Prog.plain_readout hP.1) j 0) (hro j 0)
   · rw [← p.bnd_ro]
     unfold Prog.xS
     omega
@@ -875,7 +900,7 @@ theorem Prog.out_agrees (hg : p.Good) {t : ℕ} (htT : t < T)
   refine Finset.sum_congr rfl fun s _ => ?_
   rw [dite_eq_left_of_eq_true (eq_true r.2), p.train_xmom hg htT s.2 hP hro]
   have hl : (fun r' : Fin μ.dOut => μ.κ p.scale * (p.yv μ.dOut T s).eval μ (fun _ => 0) (p.trainMom T W) r') =
-      fun r' => μ.κ p.scale * p.out μ (p.sgd μ W s) r' := funext fun r' => by rw [(hP s s.2).1]
+      fun r' => μ.κ p.scale * p.out μ (p.sgd μ W s) r' := funext fun r' => by rw [(hP.2 s s.2).1]
   simp only [Fin.eta, hl, rate2, Term.eval]
   ring
 
@@ -911,9 +936,9 @@ theorem Prog.agrees_seed (hg : p.Good) {t : ℕ} (htT : t < T)
     congr 2
     · exact p.train_vec μ hF W (show p.vecs.length + r'.val < p.vecs.length + μ.dOut by omega) i
     · refine Finset.sum_congr rfl fun s _ => ?_
-      have hs := (hP s s.2).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) i r'
+      have hs := (hP.2 s s.2).2 _ (hg.readout.mono hF le_rfl (fun h => by cases h)) (Prog.plain_readout hP.1) i r'
       simp only [Tape.ev, Prog.trainMom_def] at hs
-      rw [dite_eq_left_of_eq_true (eq_true r'.2), Fin.eta, hl s (hP s s.2).1, hs]
+      rw [dite_eq_left_of_eq_true (eq_true r'.2), Fin.eta, hl s (hP.2 s s.2).1, hs]
       simp only [rate2, Term.eval]
       ring
 
@@ -942,35 +967,38 @@ end Shape
 /-- A row map agrees at step `t` if the G-vars and the seed it reads do. -/
 theorem Prog.agrees_expr (hg : p.Good) {t : ℕ} (hP : p.Past T W t)
     {k : ℕ} {sd : Bool} (hG : ∀ k' < k, p.Agrees T W t (.g k')) (hS : sd = true → p.Agrees T W t .seed) :
-    ∀ e : Expr, e.Below k p.vecs.length sd → p.Agrees T W t e
-  | .g _, h => hG _ h
-  | .v _, h => p.agrees_v hg hP h
-  | .c q, _ => fun i r => by
+    ∀ e : Expr, e.Below k p.vecs.length sd → e.plain = true → p.Agrees T W t e
+  | .g _, h, _ => hG _ h
+  | .v _, h, _ => p.agrees_v hg hP h
+  | .c q, _, _ => fun i r => by
     rw [p.exprAt_c]
     rfl
-  | .act f x, h => fun i r => by
+  | .act f x, h, hp => fun i r => by
     rw [p.exprAt_act]
-    exact congrArg f.fn (Prog.agrees_expr hg hP hG hS x h i r)
-  | .vjp f dy x, h => fun i r => by
+    exact congrArg f.fn (Prog.agrees_expr hg hP hG hS x h hp i r)
+  | .vjp f dy x, h, hp => fun i r => by
+    simp only [Expr.plain, Bool.and_eq_true] at hp
     rw [p.exprAt_vjp]
-    exact congrArg₂ f.vjp (Prog.agrees_expr hg hP hG hS dy h.1 i r) (Prog.agrees_expr hg hP hG hS x h.2 i r)
-  | .add a b, h => fun i r => by
+    exact congrArg₂ f.vjp (Prog.agrees_expr hg hP hG hS dy h.1 hp.1 i r) (Prog.agrees_expr hg hP hG hS x h.2 hp.2 i r)
+  | .add a b, h, hp => fun i r => by
+    simp only [Expr.plain, Bool.and_eq_true] at hp
     rw [p.exprAt_add]
-    exact congrArg₂ (· + ·) (Prog.agrees_expr hg hP hG hS a h.1 i r) (Prog.agrees_expr hg hP hG hS b h.2 i r)
-  | .mul a b, h => fun i r => by
+    exact congrArg₂ (· + ·) (Prog.agrees_expr hg hP hG hS a h.1 hp.1 i r) (Prog.agrees_expr hg hP hG hS b h.2 hp.2 i r)
+  | .mul a b, h, hp => fun i r => by
+    simp only [Expr.plain, Bool.and_eq_true] at hp
     rw [p.exprAt_mul]
-    exact congrArg₂ (· * ·) (Prog.agrees_expr hg hP hG hS a h.1 i r) (Prog.agrees_expr hg hP hG hS b h.2 i r)
-  | .seed, h => hS h
+    exact congrArg₂ (· * ·) (Prog.agrees_expr hg hP hG hS a h.1 hp.1 i r) (Prog.agrees_expr hg hP hG hS b h.2 hp.2 i r)
+  | .seed, h, _ => hS h
 
 /-- Every step before `T` agrees: the induction over steps, and within a step over instructions. -/
 theorem Prog.train_agrees (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true)
     : ∀ t < T, p.OutAgrees T W t ∧
-      ∀ e, e.Below p.instrs.length p.vecs.length true → p.Agrees T W t e := by
+      ∀ e, e.Below p.instrs.length p.vecs.length true → e.plain = true → p.Agrees T W t e := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
     intro htT
-    have hP : p.Past T W t := fun s hs => ih s hs (by omega)
+    have hP : p.Past T W t := ⟨hg.plain, fun s hs => ih s hs (by omega)⟩
     have hupto : ∀ K ≤ p.instrs.length, (∀ k < K, p.forward ≤ k → p.Agrees T W t .seed) →
         ∀ k < K, p.Agrees T W t (.g k) := by
       intro K
@@ -983,9 +1011,9 @@ theorem Prog.train_agrees (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstU
         · obtain ⟨i, hi⟩ : ∃ i, p.instrs[k]? = some i := ⟨_, List.getElem?_eq_getElem (by omega)⟩
           obtain ⟨-, hbe, -, -⟩ := p.input_below hg hi
           exact p.agrees_g hg hfu htT hP hi (p.agrees_expr hg hP (ihK (by omega) fun k hk => hS k (by omega))
-            (fun h => hS k (by omega) (by simpa using h)) _ hbe)
+            (fun h => hS k (by omega) (by simpa using h)) _ hbe (Prog.plain_instr hg.plain hi).2)
     have hro := p.agrees_expr hg hP (hupto _ hg.fwd fun k hk h => absurd h (by omega)) (fun h => by cases h) _
-      hg.readout
+      hg.readout (Prog.plain_readout hg.plain)
     have hout := p.out_agrees hg htT hP hro
     have hseed := p.agrees_seed hg htT hP hro hout
     exact ⟨hout, p.agrees_expr hg hP (hupto _ le_rfl fun _ _ _ => hseed) fun _ => hseed⟩
@@ -1002,13 +1030,14 @@ variable {c}
 theorem train_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) {row : Row} (hrow : row ∈ p.rows) (i : Fin n) :
     (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t row.expr) i = p.ev μ (p.sgd μ W t) row.expr i := by
-  have hg := compile_good c p hc
-  exact ((p.train_agrees hg (fun k hk' => trainCheck_first hk hk') t htT).2 _ (hg.rows row hrow)) i 0
+  have hg := compile_good c p hc (trainCheck_plain hk)
+  exact ((p.train_agrees hg (fun k hk' => trainCheck_first hk hk') t htT).2 _ (hg.rows row hrow)
+    (Prog.plain_row hg.plain hrow)) i 0
 
 /-- The trained tape's readout moments at step `t < T` are the network's outputs at the t-th SGD iterate. -/
 theorem train_out_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) : p.OutAgrees T W t :=
-  (p.train_agrees (compile_good c p hc) (fun k hk' => trainCheck_first hk hk') t htT).1
+  (p.train_agrees (compile_good c p hc (trainCheck_plain hk)) (fun k hk' => trainCheck_first hk hk') t htT).1
 
 /-- No map the trained tape reads hits a relu VJP's kink under the limit law: its terms and each row at each step. -/
 def Prog.TrainNoKink (p : Prog) (μ : Model) (T : ℕ) : Prop :=
@@ -1100,10 +1129,10 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
       rename_i q' t' e k
       obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
       obtain rfl : t' = t := (List.cons.inj (h2.symm.trans hins)).1
-      have hfl : p.instrs[k]? = some (Instr.mk (p.mats.idxOf q') false (p.params.idxOf q') e) := by
+      have hfl : p.instrs[k]? = some (Instr.mk (p.mats.idxOf q') false (p.params.idxOf q') e false) := by
         rw [hins', hma, hpar]
         exact h12
-      have hbl : p.instrs[k']? = some (Instr.mk (p.mats.idxOf q') true (p.params.idxOf q') d) := by
+      have hbl : p.instrs[k']? = some (Instr.mk (p.mats.idxOf q') true (p.params.idxOf q') d false) := by
         rw [hins', hma, hpar]
         exact hk'
       have hu1 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hfl).1) hfl

@@ -39,25 +39,31 @@ theorem Prog.ev_c (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
 theorem Prog.ev_unit_expr (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) {gb vb : ℕ}
     (hg : ∀ j < gb, ∀ i, p.ev (μ.unit s) W (.g j) i = p.ev μ W (.g j) i)
     (hv : ∀ x < vb, ∀ i, coord (p.exec (μ.unit s) W i) x = coord (p.exec μ W i) x) :
-    ∀ {e : Expr}, e.Below gb vb false → ∀ i, p.ev (μ.unit s) W e i = p.ev μ W e i := by
+    ∀ {e : Expr}, e.Below gb vb false → e.plain = true → ∀ i, p.ev (μ.unit s) W e i = p.ev μ W e i := by
   intro e
   induction e with
-  | g j => exact fun h i => hg j h i
-  | v j => exact fun h i => (Prog.ev_v p (μ.unit s) W j i).trans ((hv j h i).trans (Prog.ev_v p μ W j i).symm)
-  | c q => exact fun _ i => (Prog.ev_c p (μ.unit s) W q i).trans (Prog.ev_c p μ W q i).symm
-  | act k e ih => exact fun h i =>
+  | g j => exact fun h _ i => hg j h i
+  | v j => exact fun h _ i => (Prog.ev_v p (μ.unit s) W j i).trans ((hv j h i).trans (Prog.ev_v p μ W j i).symm)
+  | c q => exact fun _ _ i => (Prog.ev_c p (μ.unit s) W q i).trans (Prog.ev_c p μ W q i).symm
+  | act k e ih => exact fun h hp i =>
     (Prog.ev_act p (μ.unit s) W k e i).trans <|
-      ((congrArg k.fn (ih h i)).trans (Prog.ev_act p μ W k e i).symm)
-  | vjp k d x ihd ihx => exact fun h i =>
+      ((congrArg k.fn (ih h hp i)).trans (Prog.ev_act p μ W k e i).symm)
+  | vjp k d x ihd ihx => exact fun h hp i =>
+    have hp := Bool.and_eq_true_iff.1 hp
     (Prog.ev_vjp p (μ.unit s) W k d x i).trans <|
-      ((congrArg₂ k.vjp (ihd h.1 i) (ihx h.2 i)).trans (Prog.ev_vjp p μ W k d x i).symm)
-  | add a b iha ihb => exact fun h i =>
+      ((congrArg₂ k.vjp (ihd h.1 hp.1 i) (ihx h.2 hp.2 i)).trans (Prog.ev_vjp p μ W k d x i).symm)
+  | add a b iha ihb => exact fun h hp i =>
+    have hp := Bool.and_eq_true_iff.1 hp
     (Prog.ev_add p (μ.unit s) W a b i).trans <|
-      ((congrArg₂ (· + ·) (iha h.1 i) (ihb h.2 i)).trans (Prog.ev_add p μ W a b i).symm)
-  | mul a b iha ihb => exact fun h i =>
+      ((congrArg₂ (· + ·) (iha h.1 hp.1 i) (ihb h.2 hp.2 i)).trans (Prog.ev_add p μ W a b i).symm)
+  | mul a b iha ihb => exact fun h hp i =>
+    have hp := Bool.and_eq_true_iff.1 hp
     (Prog.ev_mul p (μ.unit s) W a b i).trans <|
-      ((congrArg₂ (· * ·) (iha h.1 i) (ihb h.2 i)).trans (Prog.ev_mul p μ W a b i).symm)
+      ((congrArg₂ (· * ·) (iha h.1 hp.1 i) (ihb h.2 hp.2 i)).trans (Prog.ev_mul p μ W a b i).symm)
   | seed => exact fun h => absurd h Bool.false_ne_true
+  | lit q => exact fun _ hp => absurd hp (by simp [Expr.plain])
+  | mom b => exact fun _ hp => absurd hp (by simp [Expr.plain])
+  | map f e _ => exact fun _ hp => absurd hp (by simp [Expr.plain])
 
 /-- The forward G-vars do not read the loss. -/
 theorem Prog.fwd_unit (hG : p.Good) (s : Fin μ.dOut → ℝ) (W : Idx (p.matrices μ) n → ℝ) :
@@ -72,7 +78,7 @@ theorem Prog.fwd_unit (hG : p.Good) (s : Fin μ.dOut → ℝ) (W : Idx (p.matric
     have hnf : ¬ p.forward ≤ j := not_le.2 hj
     have hev : ∀ x, p.ev (μ.unit s) W e x = p.ev μ W e x := fun x =>
       Prog.ev_unit_expr s W (fun j' hj' i' => ih j' hj' (lt_trans hj' hj) i')
-        (fun x' hx' i' => Prog.exec_v_unit s W (Prog.vecs_lt_vectors hx') i') (by simpa [hnf] using hb) x
+        (fun x' hx' i' => Prog.exec_v_unit s W (Prog.vecs_lt_vectors hx') i') (by simpa [hnf] using hb) (Prog.plain_instr hG.plain hk).2 x
     have e1 := Prog.ev_g p (μ.unit s) W hG hk hmM hb i
     have e2 := Prog.ev_g p μ W hG hk hmM hb i
     rw [ite_eq_right hnf] at e1 e2
@@ -133,6 +139,18 @@ theorem Expr.leaves_below {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leav
     exact ⟨ihx hx, ihy hy⟩
   | _ => simp [Expr.leaves] at h
 
+theorem Expr.leaves_plain {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leaves np nv b = some l) :
+    e.plain = true := by
+  induction e generalizing l with
+  | g j => rfl
+  | mul a c ihc ihv =>
+    cases a <;> cases c <;> simp_all [Expr.leaves, Expr.plain]
+  | add x y ihx ihy =>
+    simp only [Expr.leaves] at h
+    cases hx : x.leaves np nv b <;> cases hy : y.leaves np nv b <;> simp [hx, hy] at h
+    simp [Expr.plain, ihx hx, ihy hy]
+  | _ => simp [Expr.leaves] at h
+
 /-- A backward instruction's input is linear in the seed, given the earlier backward G-vars it reads are. -/
 theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : ℕ → Bool}
     (hok : ∀ j, ok j = true → ∀ i, p.ev μ W (.g j) i =
@@ -161,7 +179,11 @@ theorem Prog.cot_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) {ok : 
         (by
           cases hl : x.leaves p.params.length p.vecs.length p.forward with
           | none => simp [Expr.gauss, hl] at he
-          | some l => exact Expr.leaves_below hl) i
+          | some l => exact Expr.leaves_below hl)
+        (by
+          cases hl : x.leaves p.params.length p.vecs.length p.forward with
+          | none => simp [Expr.gauss, hl] at he
+          | some l => exact Expr.leaves_plain hl) i
     rw [Prog.ev_vjp p μ W k dy x i, base he.1, Kernel.vjp_comb]
     refine Finset.sum_congr rfl fun r _ => ?_
     rw [Prog.ev_vjp p (μ.unit (Pi.single r 1)) W k dy x i, hx]
@@ -250,8 +272,8 @@ theorem bwdLimitOps_gram {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ
       (∀ k l, CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit (Pi.single k 1)) W t true x *
         p.val (μ.unit (Pi.single l 1)) W t true x) / n) (K k l)) ∧
       ∀ v : Fin μ.dOut → ℝ, v ≠ 0 → 0 < ∑ k, ∑ l, v k * v l * K k l := by
-  obtain ⟨-, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
-  have hG := compile_good c p hc
+  obtain ⟨hU, -, -, -, g, t, r, hg, hins, hfind, hrow⟩ := bwdLimitOps_row hc hi
+  have hG := compile_good c p hc (Prog.unshared_plain hU)
   have lim : ∀ w : Fin μ.dOut → ℝ, ∃ L : ℝ, w ≠ 0 → 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val (μ.unit w) W t true x ^ 2) / n) L := by
     intro w

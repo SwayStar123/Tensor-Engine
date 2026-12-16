@@ -135,7 +135,7 @@ theorem wp_vec (p out : String) (Q : Nat → State → Prop) (s : State) : Wp (v
 
 theorem wp_instr (m : Nat) (tr : Bool) (sc : Nat) (e : Expr) (Q : Expr → State → Prop) (s : State) :
     Wp (instr m tr sc e) Q s ↔
-      Q (.g s.prog.instrs.length) { s with prog.instrs := s.prog.instrs ++ [Instr.mk m tr sc e] } := by
+      Q (.g s.prog.instrs.length) { s with prog.instrs := s.prog.instrs ++ [Instr.mk m tr sc e false] } := by
   unfold instr
   rw [wp_bind, wp_get]
   simp [wp_map, wp_set]
@@ -215,7 +215,7 @@ def State.withVec (s : State) (p out : String) : State :=
 def State.withSquare (s : State) (p : String) (e : Expr) : State :=
   { s with prog.mats := ext s.prog.mats p, prog.params := ext s.prog.params p,
            prog.instrs := s.prog.instrs ++ [Instr.mk ((ext s.prog.mats p).idxOf p) false
-             ((ext s.prog.params p).idxOf p) e] }
+             ((ext s.prog.params p).idxOf p) e false] }
 
 /-- `s` after the readout (op `j`, parameter `p`, input `t` with row `e`) is compiled. -/
 def State.withReadout (s : State) (p : String) (j : Nat) (t : String) (e : Expr) : State :=
@@ -351,7 +351,7 @@ theorem forward_out (c : Cert) (j : ℕ) (g : GOp) (s : State) :
 def State.withTranspose (s : State) (p : String) (d : Expr) : State :=
   { s with prog.mats := ext s.prog.mats p, prog.params := ext s.prog.params p,
            prog.instrs := s.prog.instrs ++ [Instr.mk ((ext s.prog.mats p).idxOf p) true
-             ((ext s.prog.params p).idxOf p) d] }
+             ((ext s.prog.params p).idxOf p) d false] }
 
 theorem backwardAct_wp (g : GOp) (d : Expr) (s : State) : Wp (backwardAct g d) (fun _ s' =>
     ∃ t k e, g.ins = [t] ∧ Kernel.ofName (Protocol.str g.fields "fn" "") = some k ∧ s.fw.lookup t = some e ∧
@@ -533,7 +533,7 @@ inductive Done (c : Cert) (j : ℕ) (s : State) (g : GOp) : Prop
   | square {p t e k} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "linear" →
       size c g "pin" = .ok 1 → size c g "pout" = .ok 1 → gauge c g p = .ok (-1/2) → Made c j t →
       s.fw.lookup t = some e → s.fw.lookup g.out = some (.g k) → p ∈ s.prog.mats → p ∈ s.prog.params →
-      s.prog.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf p) false (s.prog.params.idxOf p) e) → Done c j s g
+      s.prog.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf p) false (s.prog.params.idxOf p) e false) → Done c j s g
   | readout : RdDone c j s g → Done c j s g
 
 theorem Done.mono {c : Cert} {j : ℕ} {s s' : State} {g : GOp} (h : Done c j s g) (hl : Le s s')
@@ -574,6 +574,9 @@ def Expr.Below (gb vb : ℕ) (sd : Bool) : Expr → Prop
   | .add a b => a.Below gb vb sd ∧ b.Below gb vb sd
   | .mul a b => a.Below gb vb sd ∧ b.Below gb vb sd
   | .seed => sd = true
+  | .lit _ => True
+  | .mom b => b < gb
+  | .map _ e => e.Below gb vb sd
 
 theorem Expr.Below.mono {gb gb' vb vb' : ℕ} {sd sd' : Bool} (hg : gb ≤ gb') (hv : vb ≤ vb')
     (hs : sd = true → sd' = true) {e : Expr} (h : e.Below gb vb sd) : e.Below gb' vb' sd' := by
@@ -586,6 +589,9 @@ theorem Expr.Below.mono {gb gb' vb vb' : ℕ} {sd sd' : Bool} (hg : gb ≤ gb') 
   | add a b iha ihb => exact ⟨iha h.1, ihb h.2⟩
   | mul a b iha ihb => exact ⟨iha h.1, ihb h.2⟩
   | seed => exact hs h
+  | lit _ => trivial
+  | mom b => exact lt_of_lt_of_le h hg
+  | map _ e ih => exact ih h
 
 /-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
 def Guarded (g : GOp) : Prop :=
@@ -606,7 +612,7 @@ theorem forward_wp (c : Cert) (j : ℕ) (g : GOp) (s : State) :
 structure InvF (c : Cert) (n : ℕ) (s : State) : Prop where
   names : ∀ u e, (u, e) ∈ s.fw → ∃ j < n, (c.ops[j]?).map (·.out) = some u
   done : ∀ j g, j < n → c.ops[j]? = some g → Done c j s g
-  instrs : ∀ k < s.prog.instrs.length, ∃ m sc e, s.prog.instrs[k]? = some (Instr.mk m false sc e) ∧
+  instrs : ∀ k < s.prog.instrs.length, ∃ m sc e, s.prog.instrs[k]? = some (Instr.mk m false sc e false) ∧
     e.Below k s.prog.vecs.length false ∧ m < s.prog.mats.length
   below : ∀ u e, (u, e) ∈ s.fw → e.Below s.prog.instrs.length s.prog.vecs.length false
   readout : ∀ r t, s.readout = some (r, t) → ∃ g, c.ops[r]? = some g ∧ r < n ∧ RdDone c r s g
@@ -643,7 +649,7 @@ theorem InvF.step_gen {c : Cert} {n : ℕ} {s s' : State} {g : GOp} (hnd : (c.op
     (hfw : s'.fw = s.fw ++ A)
     (hA : ∀ u e, (u, e) ∈ A → u = g.out ∧ e.Below s'.prog.instrs.length s'.prog.vecs.length false)
     (hbw : s'.bw = []) (hd : Done c n s' g)
-    (hins : ∀ k < s'.prog.instrs.length, ∃ m sc e, s'.prog.instrs[k]? = some (Instr.mk m false sc e) ∧
+    (hins : ∀ k < s'.prog.instrs.length, ∃ m sc e, s'.prog.instrs[k]? = some (Instr.mk m false sc e false) ∧
       e.Below k s'.prog.vecs.length false ∧ m < s'.prog.mats.length)
     (hrd : s'.readout = s.readout ∨ (s.readout = none ∧ ∃ t, s'.readout = some (n, t) ∧ RdDone c n s' g))
     (hvo : ∀ q o, (q, o) ∈ s'.prog.vecOut → q ∈ s'.prog.vecs)
@@ -969,7 +975,7 @@ def valB (s : State) (Ev : Fin n → Expr → ℝ) (t : String) (i : Fin n) : �
 /-- `Ev` evaluates sums and VJPs entrywise and the backward instructions of `s` as `Ops` applies them. -/
 def ModelB (W : Wts n) (s : State) (Ev : Fin n → Expr → ℝ) : Prop :=
   (∀ i a b, Ev i (.add a b) = Ev i a + Ev i b) ∧ (∀ i k d x, Ev i (.vjp k d x) = k.vjp (Ev i d) (Ev i x)) ∧
-  ∀ k m sc e, s.prog.instrs[k]? = some (Instr.mk m true sc e) → ∀ i,
+  ∀ k m sc e, s.prog.instrs[k]? = some (Instr.mk m true sc e false) → ∀ i,
     Ev i (.g k) = Ops.linearT (W.κ sc * W.Cn) (W.A m) (fun j => Ev j e) i
 
 theorem ModelB.mono {W : Wts n} {s s' : State} {Ev : Fin n → Expr → ℝ} (h : ModelB W s' Ev) (hl : Le s s') :
@@ -1143,7 +1149,7 @@ theorem InvF.produced {c : Cert} {n : ℕ} {s : State} (hi : InvF c n s) {t : St
 def BwdInstr (c : Cert) (s : State) (x : GOp) : Prop :=
   ∀ (p : String) (d : Expr), x.param = some p → Protocol.str x.fields "kind" "" = "linear" → size c x "pin" = .ok 1 →
     s.bw.lookup x.out = some d → p ∈ s.prog.mats ∧ p ∈ s.prog.params ∧
-      ∃ k : ℕ, s.prog.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf p) true (s.prog.params.idxOf p) d)
+      ∃ k : ℕ, s.prog.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf p) true (s.prog.params.idxOf p) d false)
 
 theorem BwdInstr.mono {c : Cert} {s s' : State} {x : GOp} (h : BwdInstr c s x) (hl : Le s s')
     (hb : s'.bw.lookup x.out = s.bw.lookup x.out) : BwdInstr c s' x := by
@@ -1160,7 +1166,7 @@ def Contrib (s : State) (x : GOp) (dx e : Expr) : Prop :=
     e = .vjp k dx f) ∨
   (Protocol.str x.fields "kind" "" = "bias" ∧ e = dx) ∨
   (Protocol.str x.fields "kind" "" = "linear" ∧ ∃ q j, x.param = some q ∧ q ∈ s.prog.mats ∧ q ∈ s.prog.params ∧
-    e = .g j ∧ s.prog.instrs[j]? = some (Instr.mk (s.prog.mats.idxOf q) true (s.prog.params.idxOf q) dx))
+    e = .g j ∧ s.prog.instrs[j]? = some (Instr.mk (s.prog.mats.idxOf q) true (s.prog.params.idxOf q) dx false))
 
 theorem Contrib.mono {s s' : State} {x : GOp} {dx e : Expr} (h : Contrib s x dx e) (hl : Le s s') :
     Contrib s' x dx e := by
@@ -1222,7 +1228,7 @@ structure InvB (c : Cert) (W : Wts n) (sF : State) (r : ℕ) (t0 : String) (m : 
   keys2 : ∀ u e, (u, e) ∈ s.bw → ∃ j < r, (c.ops[j]?).map (·.out) = some u
   bwBelow : ∀ u e, (u, e) ∈ s.bw → e.Below s.prog.instrs.length sF.prog.vecs.length true
   binstrs : ∀ k, sF.prog.instrs.length ≤ k → k < s.prog.instrs.length → ∃ m sc e,
-    s.prog.instrs[k]? = some (Instr.mk m true sc e) ∧ e.Below k sF.prog.vecs.length true ∧ m < s.prog.mats.length
+    s.prog.instrs[k]? = some (Instr.mk m true sc e false) ∧ e.Below k sF.prog.vecs.length true ∧ m < s.prog.mats.length
   trs : ∀ x ∈ (c.ops.take r).drop m, BwdInstr c s x
   -- read by `NetsorRowTie`'s `Compiled.live`
   syn : ∀ t d, s.bw.lookup t = some d → (∀ a b, d ≠ .add a b) → Syn c sF r t0 m s t d
@@ -1247,7 +1253,7 @@ theorem InvB.step_add {c : Cert} {W : Wts n} {sF s s₁ s' : State} {r : ℕ} {t
     (hs' : s' = s₁.addBw t e') (hval : ∀ Ev, ModelB W s' Ev → ∀ i, Ev i e' = vjpAt W s' Ev x t i)
     (hv : s₁.prog.vecs = s.prog.vecs) (hfo : s₁.prog.forward = s.prog.forward)
     (hins : ∀ k, sF.prog.instrs.length ≤ k → k < s₁.prog.instrs.length → ∃ m sc e,
-      s₁.prog.instrs[k]? = some (Instr.mk m true sc e) ∧ e.Below k sF.prog.vecs.length true ∧ m < s₁.prog.mats.length)
+      s₁.prog.instrs[k]? = some (Instr.mk m true sc e false) ∧ e.Below k sF.prog.vecs.length true ∧ m < s₁.prog.mats.length)
     (he' : e'.Below s₁.prog.instrs.length sF.prog.vecs.length true) (hxb : BwdInstr c s' x)
     (hsyn : Contrib s' x d e') : InvB c W sF r t0 m s' := by
   have hle' : Le s s' := hle.trans (hs' ▸ le_addBw _ _ _)

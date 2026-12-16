@@ -48,6 +48,9 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
     simp only [Prog.lower, Term.eval, Expr.fac, hu j hj]
   | v i => simp [Expr.homog] at h
   | c p => simp [Expr.homog] at h
+  | lit q => simp [Expr.homog] at h
+  | mom b => simp [Expr.homog] at h
+  | map f e _ => simp [Expr.homog] at h
   | seed => simp [Expr.homog] at h
   | vjp k dy x _ _ => simp [Expr.homog] at h
   | add x y _ _ => simp [Expr.homog] at h
@@ -87,7 +90,7 @@ theorem Prog.homog_le {p : Prog} {j j' : ℕ} (h : j' ≤ j) (hh : p.homog j = t
   exact fun i hi => hh i (by omega)
 
 theorem Prog.homog_instr {p : Prog} {j : ℕ} (hj : j < p.forward) (hh : p.homog j = true) {m sc : ℕ} {tr : Bool}
-    {e : Expr} (hk : p.instrs[j]? = some (Instr.mk m tr sc e)) : e.homog j = true := by
+    {e : Expr} (hk : p.instrs[j]? = some (Instr.mk m tr sc e false)) : e.homog j = true := by
   have := (List.all_eq_true.1 hh) j (List.mem_range.2 (Nat.lt_succ_self j))
   simpa [hj, hk] using this
 
@@ -348,11 +351,11 @@ theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
     ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
       p.val μ (scaleDraw t W) g.out false x = p.gain t j * p.val μ W g.out false x := by
-  obtain ⟨-, -, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
+  obtain ⟨hU, -, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
   refine ⟨g, j, hg, hj, fun n W x => ?_⟩
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val μ W' g.out false x = p.ev μ W' (.g j) x := fun W' => by
     rw [Prog.val_forward W' _ x hfind, hrx]
   rw [hv, hv]
-  exact Prog.ev_gain ht (compile_good c p hc) hj hh W x
+  exact Prog.ev_gain ht (compile_good c p hc (Prog.unshared_plain hU)) hj hh W x
 
 end TensorEngine.Core.Netsor

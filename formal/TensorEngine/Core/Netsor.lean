@@ -362,7 +362,7 @@ where
 /-- `e` reads no VJP. -/
 def Expr.vjpFree : Expr → Bool
   | .vjp .. => false
-  | .act _ e => e.vjpFree
+  | .act _ e | .map _ e => e.vjpFree
   | .add a b | .mul a b => a.vjpFree && b.vjpFree
   | _ => true
 
@@ -398,12 +398,25 @@ def Expr.kinkFree (np nv b : Nat) : Expr → Bool
   | .vjp k dy x =>
     dy.kinkFree np nv b && x.kinkFree np nv b && (match k with | .relu => x.gauss np nv b | _ => true)
   | .add x y | .mul x y => x.kinkFree np nv b && y.kinkFree np nv b
+  | .map _ e => e.kinkFree np nv b
   | _ => true
 
+/-- `e` uses none of the norm-only forms (`lit`, `mom`, `map`). -/
+def Expr.plain : Expr → Bool
+  | .act _ e => e.plain
+  | .vjp _ d x | .add d x | .mul d x => d.plain && x.plain
+  | .lit _ | .mom _ | .map .. => false
+  | _ => true
+
+/-- The program has no moment instruction and no norm-only form in any instruction, row or the readout. -/
+def Prog.plain (p : Prog) : Bool :=
+  p.readout.plain && p.instrs.all (fun i => !i.mom && i.input.plain) && p.rows.all fun r => r.expr.plain
+
 /-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of
-`mats`, and `forward ≤ instrs.length`. -/
+`mats`, `forward ≤ instrs.length`, and the program is `plain`. -/
 def Prog.unshared (p : Prog) : Bool :=
   decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
+  p.plain &&
   (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
     decide (i.val < j.val → p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
 

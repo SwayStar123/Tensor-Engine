@@ -408,4 +408,17 @@ theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : R
         ((p.denote μ).row (p.denote μ).K ξ) ∂(stdPi (p.denote μ).K)) :=
   Tape.converge hI hℓ hk.1 hP _ _ (hk.2 r₁ h₁) (hk.2 r₂ h₂)
 
+theorem Prog.plain_instr {p : Prog} (h : p.plain = true) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    i.mom = false ∧ i.input.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+  exact h.1.2 i (List.mem_of_getElem? hk)
+
+theorem Prog.plain_readout {p : Prog} (h : p.plain = true) : p.readout.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true] at h
+  exact h.1.1
+
+theorem Prog.plain_row {p : Prog} (h : p.plain = true) {r : Row} (hr : r ∈ p.rows) : r.expr.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true] at h
+  exact h.2 r hr
+
 end TensorEngine.Core.Netsor
