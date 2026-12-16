@@ -243,20 +243,26 @@ def summands (ops : List Op) (cs : List Carry) : Nat → String → List String
     | some (o, rs) => if !rs.isEmpty && rs.all (· == Role.sum) then o.node.ins.flatMap (summands ops cs n) else [t]
     | none => [t]
 
+/-- The accepted lookups among `leaves`: each one's table and the lookup op's output. -/
+def lookupsOf (a : Analysis) (ops : List Op) (cs : List Carry) (leaves : List String) : List (String × String) :=
+  leaves.filterMap fun t => (lookupAt a ops cs t).bind fun (_, p) => (behind ops cs t).map fun (o, _) => (p, o.node.out)
+
 /-- `h` is a norm, over the coordinates `m` contracts, of a sum of lookups of distinct fresh tables and maps of fresh
     draws (no table, not the norm's gain): its Gram across positions is the lookups' share times a lookup Gram plus a
     Gram (positive semidefinite), the cross terms vanishing (each map's draw is apart from the lookups and its input).
-    The normed sum and the tables, whose share the checker finds Theta(1) at x* (`Cert.ledTied`). -/
+    The normed sum and the lookups' outputs, whose share the checker finds Theta(1) at x* (`Cert.ledTied`). -/
 def ledBy (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) :
     Option (String × List String) := do
   let n ← normBehind ops cs h
   let x ← n.op.node.ins[0]?
   let leaves := summands ops cs ops.length x
-  let tables : List String := (leaves.filterMap (lookupAt a ops cs)).map (·.2)
+  let tables : List String := (lookupsOf a ops cs leaves).map (·.1)
   let mapped := fun t => (mapBehind ops cs t).any fun mt => mt.op.node.param.any fun q =>
     !tables.contains q && n.op.node.param != some q && a.fresh mt.op.node q
   if sameAxes n.axes m.axes && !tables.isEmpty && Decidable.decide tables.Nodup &&
-      leaves.all (fun t => (lookupAt a ops cs t).isSome || mapped t) then some (x, tables) else none
+      leaves.all (fun t => (lookupAt a ops cs t).isSome || mapped t) then
+    some (x, (lookupsOf a ops cs leaves).map (·.2))
+  else none
 
 /-- An attention average over m = Theta(1) keys per query (the first of its three counts) of softmax rows whose values
     are a map of a fresh draw that neither the weights nor the map's input read: it has its values' scale from above
@@ -278,8 +284,8 @@ def averages (ops : List Op) (cs : List Carry) : List (Option Bool) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map (averageAt a ops cs)
 
-/-- Per op: the normed sum and tables of an average decided from below by `ledBy` alone, whose share the checker
-    verifies at x* (`Cert.coreAverage`). -/
+/-- Per op: the normed sum and lookup outputs of an average decided from below by `ledBy` alone, whose share the
+    checker verifies at x* (`Cert.coreAverage`). -/
 def leads (ops : List Op) (cs : List Carry) : List (Option (String × List String)) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map fun o => do

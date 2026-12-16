@@ -134,7 +134,7 @@ structure Cert where
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
   averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
-  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum and tables (`Overlap.leads`)
+  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.leads`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
@@ -279,11 +279,20 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
-/-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some table's init scale
-    reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. -/
+/-- A lookup's output scale at x*: its table's init scale times its factor (none: a variable missing). -/
+def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
+  let s ← varOf c "sigma" (← g.param)
+  let f ← match g.factor with
+    | Option.none => some 0
+    | some (some e) => some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0)
+    | some Option.none => (varOf c "alpha" g.out).map c.lp.at
+  pure (c.lp.at s + f)
+
+/-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
+    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. -/
 def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
-  (c.leads.getD j none).all fun (x, tables) => (varOf c "F" x).any fun f =>
-    tables.any fun p => (varOf c "sigma" p).any fun s => c.lp.at f ≤ c.lp.at s
+  (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
+    outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
 
 /-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
     from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/

@@ -296,14 +296,15 @@ theorem summands_spec {n : Nat} {y : String} (hy : y ∈ summands ops cs (n + 1)
   · exact .inl (List.mem_singleton.mp hy)
 
 /-- A lookup-led input is a norm over the map's coordinates of a sum (`summands`) whose leaves are accepted lookups
-    (at least one, of distinct tables) or maps of draws `Independent` of their input, none a table or the norm's gain:
-    the lookups are apart from those draws, so the cross terms vanish. -/
-theorem ledBy_sound {a : Analysis} {m : MapAt} {h x : String} {tables : List String}
-    (ha : a = analyse (ops.map (·.node)) cs) (hl : ledBy a ops cs m h = some (x, tables)) :
+    (at least one, of distinct tables; the lookups' outputs returned) or maps of draws `Independent` of their input,
+    none a table or the norm's gain: the lookups are apart from those draws, so the cross terms vanish. -/
+theorem ledBy_sound {a : Analysis} {m : MapAt} {h x : String} {outs : List String}
+    (ha : a = analyse (ops.map (·.node)) cs) (hl : ledBy a ops cs m h = some (x, outs)) :
     ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some x ∧
-      tables = ((summands ops cs ops.length x).filterMap (lookupAt a ops cs)).map (·.2) ∧ tables ≠ [] ∧
-      tables.Nodup ∧ ∀ t ∈ summands ops cs ops.length x, (∃ l, lookupAt a ops cs t = some l) ∨
-        ∃ mt q, mapBehind ops cs t = some mt ∧ mt.op.node.param = some q ∧ q ∉ tables ∧
+      let looks := lookupsOf a ops cs (summands ops cs ops.length x)
+      outs = looks.map (·.2) ∧ looks.map (·.1) ≠ [] ∧ (looks.map (·.1)).Nodup ∧
+      ∀ t ∈ summands ops cs ops.length x, (∃ l, lookupAt a ops cs t = some l) ∨
+        ∃ mt q, mapBehind ops cs t = some mt ∧ mt.op.node.param = some q ∧ q ∉ looks.map (·.1) ∧
           n.op.node.param ≠ some q ∧ Independent.{u, v} (ops.map (·.node)) cs mt.op.node q := by
   subst ha
   simp only [ledBy, bind, Option.bind_eq_some_iff] at hl
@@ -357,12 +358,12 @@ theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs)[j]? = some (s
   exact ⟨o, ho, h⟩
 
 /-- A lead is that of an average decided from both sides, through `ledBy` and not `lookupBuilt`. -/
-theorem leads_sound {j : Nat} {x : String} {tables : List String}
-    (h : (leads ops cs)[j]? = some (some (x, tables))) :
+theorem leads_sound {j : Nat} {x : String} {outs : List String}
+    (h : (leads ops cs)[j]? = some (some (x, outs))) :
     ∃ o v m h0, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some true ∧
       o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧ m.op.node.ins[0]? = some h0 ∧
       lookupBuilt (analyse (ops.map (·.node)) cs) ops cs m h0 = false ∧
-      ledBy (analyse (ops.map (·.node)) cs) ops cs m h0 = some (x, tables) := by
+      ledBy (analyse (ops.map (·.node)) cs) ops cs m h0 = some (x, outs) := by
   simp only [leads, List.getElem?_map] at h
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   simp only [bind, Option.bind_eq_some_iff, guard] at h
