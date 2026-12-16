@@ -1,5 +1,4 @@
 import TensorEngine.Generated.DyckTracking
-import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
 

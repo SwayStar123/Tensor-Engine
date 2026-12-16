@@ -1,7 +1,6 @@
 /- P479 Theorem 1 and its schedule corollary, from P483 Theorem 1' and the bounded size on the Dyck region. -/
 import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.Prime
-import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
