@@ -556,13 +556,24 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
+/-- A justified row reads no exact minimum, and its check is the recipe's. -/
+theorem checkRow_ok {c : Cert} {rs : List Replay} {r : Row} {w : Why} {read : Read}
+    (h : checkRow c rs r w = .ok read) :
+    readsMinimum c r.form = false ∧
+      rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w = .ok read := by
+  unfold checkRow at h
+  split at h
+  · cases h
+  · rename_i hn
+    exact ⟨by simpa using hn, h⟩
+
 theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : Row} {w : Why}
     (hcap : CappedScales c s) (hy : Holds c rs s y) (h : rowError c rs r w = none)
     (hstrict : c.whatIf = []) : evalR r.form y ≤ r.bound := by
   unfold rowError at h
   split at h
   · rename_i read he
-    exact rowCheck_implied hcap hy he
+    exact rowCheck_implied hcap hy (checkRow_ok he).2
   · rename_i e _
     simp [(accepts_strict hstrict e.family).1] at h
 

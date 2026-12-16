@@ -62,6 +62,26 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
 
 
 @needs_core
+def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
+    """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
+    reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    lines = e.text.split("\n")
+    minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
+    call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
+    lines[call] = re.sub(r" sigma=\$\d+", f" sigma=${minimum}", lines[call], count=1)
+    forged, = certificate.check([replace(e, text="\n".join(lines))])
+    assert "certified" not in forged.verdicts.values()
+    assert any("reads an exact minimum" in v for v in forged.verdicts.values()), forged.verdicts
+    lines = e.text.split("\n")
+    var = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2].startswith("Dshared"))
+    lines[var] = lines[var].replace(" Dshared ", " M ", 1)
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    relabelled, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    assert "certified" not in relabelled.verdicts.values(), relabelled.verdicts
+
+
+@needs_core
 def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
     """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
     every point of the feasible set, certified at the derivation's own exponents with no non-laziness premise (the
