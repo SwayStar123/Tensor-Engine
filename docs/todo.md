@@ -97,6 +97,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hyper_residual's rule drops `FIXED_MIXING` when depth-tied while its hook keeps it (review: still needed).
     A premise in `d.stated` that some op's own hooks also state is emitted for those ops only, even when it came
     from a graph-wide source (conservative: other ops' rows refused).
+    The core's `regimeAssessment` (`Core/Cert.lean`) imposes the nondegenerate row from the init exact form only,
+    ignoring the change alternative and the premise fallback: a premised open read (scores into softmax, head_dim ∝
+    width) refuses certification (Core lead).
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax

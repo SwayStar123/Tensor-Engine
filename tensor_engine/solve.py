@@ -130,7 +130,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
-from .provenance import (DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
+from .provenance import (DILUTED_READS, NONCANCELLING, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, core_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
@@ -3038,7 +3038,7 @@ def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
         own, closure = _row_premises(d, _init_structure(d.graph, zero, d.assumptions), d.gradient_sized)
     rows = [row for op in cone for row in (("forward", op.output.name), *(("grad", t.name) for t in op.inputs))]
     met = [c for c in correlated_operands(d.graph)[0]
-           if c.op in {op.output.name for op in cone} and (not c.derived or c.growing)]
+           if c.op in {op.output.name for op in cone} and c.premised]
     found = _union(closure.get(("forward", name), ()), *(own.get(row, ()) for row in rows))
     found = {s for s in found if s is not BROAD_PREMISE_EXPORT} | ({noncancelling(met)} if met else set())
     return tuple(sorted(found, key=lambda s: s.name))
@@ -4755,6 +4755,17 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
 
+def _cancelled_sums(d: Derivation) -> None:
+    """Decide NONCANCELLING failed at each op its graph makes identically zero (`Correlated.cancels`), withholding the
+    coefficients that read it."""
+    for c in correlated_operands(d.graph)[0]:
+        if c.cancels:
+            decided, refusal = refute_premise(d.graph.tensors[c.op].producer, d, NONCANCELLING, (
+                "its operands are fixed multiples of one tensor whose coefficients cancel: identically zero", None))
+            decide(d, decided, decided.outcome, decided.reason)
+            d.issues.append(refusal)
+
+
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
@@ -5313,6 +5324,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
+        _cancelled_sums(derivation)
         _tied_updates(derivation)
         certificates = derivation.certificates
         derivation.certification = (
@@ -7807,6 +7819,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
+    _cancelled_sums(derivation)
     _tied_updates(derivation)
     return derivation
 

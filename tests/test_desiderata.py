@@ -421,11 +421,21 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
         monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
     d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
-    unmet = d.unmet()
-    assert set(unmet) == {"conflict", "nondegenerate"}
-    assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
-        (name, False, d.forward[name]) for name in ("scores0", "scores1")}
+    assert set(d.unmet()) == {"conflict"}       # premised (`regimes` "unknown"), not violated: full scale Theta(1)
+    assert _listed(d, "nondegenerate read")[0] >= {"scores0 (read by probs0)", "scores1 (read by probs1)"}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+def test_an_open_read_is_premised_not_violated():
+    """A read the softmax may partly absorb (`Read.change_open`) at muP's 1/d: its init n^-1/2, its change Theta(1).
+    It is stated (`nondegenerate_read`), and neither `unmet` nor the solver's check reports it."""
+    from tests.plants.desiderata import open_scores
+    d = derive_for(open_scores(), ADAM)
+    read = next(r for r in d.reads if r.tensor == "scores")
+    assert d.factors["scores"] == Mono.of(width=-1) and d.forward["scores"] == Mono.of(width=F(-1, 2))
+    assert read.change_open and d.regimes()[read] == "unknown"
+    assert "scores (read by probs)" in _listed(d, "nondegenerate read")[0]
+    assert d.unmet() == {}
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
