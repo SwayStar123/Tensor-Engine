@@ -118,7 +118,7 @@
     "output_factor": ["contract", "feature_reduce", "grouped", "linear", "mix", "position_reduce", "route", "scale"],
     "output_layout": ["concat", "expand", "feature_reduce", "grouped", "linear", "pool", "position_reduce", "reshape", "rope", "spatial_pool", "spatial_transform", "unfold"],
     "overlap_carry": ["act", "attend", "contract", "linear", "norm", "reshape", "softmax", "stop_gradient"],
-    "own_gains": ["concat", "depth_push", "depth_stack", "expand", "feature_softmax", "hyper_residual", "keymask", "mix", "position_reduce", "rope", "scan", "score_bias", "shortconv", "spatial_transform", "unfold"],
+    "own_gains": ["concat", "depth_push", "depth_stack", "expand", "feature_softmax", "hyper_residual", "keymask", "mix", "position_reduce", "rope", "scan", "shortconv", "spatial_transform", "unfold"],
     "own_position": ["keymask"],
     "own_stated": ["act", "attend", "concat", "contract", "delta_rule", "depth_push", "depth_read", "feature_reduce", "feature_softmax", "grouped", "hyper_residual", "keymask", "linear", "mix", "norm", "pool", "residual", "route", "scale", "scan", "sinkhorn"],
     "pair_inputs": ["concat", "mix"],
