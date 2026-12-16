@@ -100,21 +100,21 @@ theorem Prog.train_prefix (T : ℕ) : (p.denote μ).Prefix ((p.train μ.dOut T).
   rfl
 
 theorem Prog.instrStage_cases {d T t k s : ℕ} :
-    (p.instrStage d T t k s).mat = p.momMat d ∨
+    (∃ e, p.instrStage d T t k s = .mom (p.momMat d) e) ∨
       ∃ i, p.instrs[k]? = some i ∧ s = T - 1 ∧ p.instrStage d T t k s = .gvar i.mat i.tr i.scale (p.exprAt d T t i.input) := by
   unfold Prog.instrStage
   rcases p.instrs[k]? with _ | i
-  · exact Or.inl rfl
+  · exact Or.inl ⟨_, rfl⟩
   · by_cases hs : s = T - 1
     · exact Or.inr ⟨i, rfl, hs, by simp [hs]⟩
     · refine Or.inl ?_
       simp only [hs, ite_false]
-      split_ifs <;> rfl
+      split_ifs <;> exact ⟨_, rfl⟩
 
 /-- A stage of a later step is a moment or an instruction's G-var at that step. -/
 theorem Prog.train_stage {d T a : ℕ} {st : Stage}
     (ha : (p.tape d).stages.length ≤ a) (h : (p.train d T).stages[a]? = some st) :
-    st.mat = p.momMat d ∨ ∃ t k i, 0 < t ∧ t < T ∧ p.instrs[k]? = some i ∧ a = p.gS d T t k ∧
+    (∃ e, st = .mom (p.momMat d) e) ∨ ∃ t k i, 0 < t ∧ t < T ∧ p.instrs[k]? = some i ∧ a = p.gS d T t k ∧
       st = .gvar i.mat i.tr i.scale (p.exprAt d T t i.input) := by
   have hlen := (List.getElem?_eq_some_iff.1 h).1
   simp only [Prog.train, List.length_append, List.length_map, List.length_range] at hlen
@@ -156,11 +156,11 @@ theorem Prog.train_stage {d T a : ℕ} {st : Stage}
   simp only [h1, ite_false]
   by_cases h2 : j < p.forward * T + d
   · simp only [h2, ite_true]
-    exact Or.inl rfl
+    exact Or.inl ⟨_, rfl⟩
   simp only [h2, ite_false]
   by_cases h3 : j < p.forward * T + d + T
   · simp only [h3, ite_true]
-    split_ifs <;> exact Or.inl rfl
+    split_ifs <;> exact Or.inl ⟨_, rfl⟩
   simp only [h3, ite_false]
   set j' := j - p.forward * T - d - T with hj'd
   have hdm := Nat.div_add_mod' j' T
@@ -228,6 +228,31 @@ theorem Prog.init_use (hU : p.unshared = true) (hg : p.Good) {k a : ℕ} {i : In
     omega
   exact huse _ hl hga hst
 
+theorem Prog.trainMat_gvar {T a m sc : ℕ} {tr : Bool} {e : Term}
+    (h : (p.train μ.dOut T).stages[a]? = some (.gvar m tr sc e)) (hm : m < p.mats.length) :
+    (((p.train μ.dOut T).denote μ).mat a : ℕ) = m := by
+  rw [(Tape.denote_gvar h).2.2]
+  exact Nat.mod_eq_of_lt (hm.trans Prog.matrices_gt)
+
+theorem Prog.trainMat_mom {T a : ℕ} {e : Term} (h : (p.train μ.dOut T).stages[a]? = some (.mom (p.momMat μ.dOut) e)) :
+    (((p.train μ.dOut T).denote μ).mat a : ℕ) = p.momMat μ.dOut := by
+  simp only [Tape.denote, h, Option.map_some, Option.getD_some, Stage.mat]
+  exact Nat.mod_eq_of_lt (by
+    simp [Prog.momMat, Prog.train, Prog.tape]
+    omega)
+
+/-- A later step's stage on a program matrix is an instruction's G-var at that step. -/
+theorem Prog.train_use (hg : p.Good) {T a : ℕ} (hK : (p.denote μ).K ≤ a) (ha : a < ((p.train μ.dOut T).denote μ).K)
+    (hm : (((p.train μ.dOut T).denote μ).mat a : ℕ) < p.mats.length) :
+    ∃ t k i, 0 < t ∧ t < T ∧ p.instrs[k]? = some i ∧ a = p.gS μ.dOut T t k ∧
+      (((p.train μ.dOut T).denote μ).mat a : ℕ) = i.mat ∧ ((p.train μ.dOut T).denote μ).tr a = i.tr := by
+  obtain ⟨st, hst⟩ : ∃ st, (p.train μ.dOut T).stages[a]? = some st := ⟨_, List.getElem?_eq_getElem ha⟩
+  rcases Prog.train_stage hK hst with ⟨e, rfl⟩ | ⟨t, k, i, ht0, htT, hi, rfl, rfl⟩
+  · rw [p.trainMat_mom hst] at hm
+    simp only [Prog.momMat] at hm
+    omega
+  · exact ⟨t, k, i, ht0, htT, hi, rfl, p.trainMat_gvar hst (Prog.input_below hg hi).2.2.1, by simp only [Tape.denote, hst]⟩
+
 /-- An instruction's class on the trained tape is its own use at each step and nothing else. -/
 theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i : Instr} (hT : 0 < T)
     (hi : p.instrs[k]? = some i) (ha : a < ((p.train μ.dOut T).denote μ).K)
@@ -238,9 +263,7 @@ theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i :
   obtain ⟨-, -, him, -⟩ := Prog.input_below hg hi
   have hst := p.train_gvar μ hg (T := T) (t := 0) hT hi
   rw [Prog.gS, ite_eq_left rfl] at hst
-  have hmk : (((p.train μ.dOut T).denote μ).mat (p.gStage μ.dOut k) : ℕ) = i.mat := by
-    rw [(Tape.denote_gvar hst).2.2]
-    exact Nat.mod_eq_of_lt (him.trans Prog.matrices_gt)
+  have hmk : (((p.train μ.dOut T).denote μ).mat (p.gStage μ.dOut k) : ℕ) = i.mat := p.trainMat_gvar hst him
   have htk : ((p.train μ.dOut T).denote μ).tr (p.gStage μ.dOut k) = i.tr := by
     simp only [Tape.denote, hst]
   obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
@@ -251,25 +274,10 @@ theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i :
   · refine ⟨0, hT, ?_⟩
     rw [Prog.gS, ite_eq_left rfl]
     exact p.init_use hU hg hi haK ((congrArg Fin.val (hP.2 a haK).1).trans hmv) ((hP.2 a haK).2.1.trans htr)
-  obtain ⟨st, hst'⟩ : ∃ st, (p.train μ.dOut T).stages[a]? = some st := ⟨_, List.getElem?_eq_getElem ha⟩
-  rcases Prog.train_stage (not_lt.1 haK) hst' with hmom | ⟨t, k', i', -, htT, hi', rfl, rfl⟩
-  · have : (((p.train μ.dOut T).denote μ).mat a : ℕ) = p.momMat μ.dOut := by
-      simp only [Tape.denote, hst', Option.map_some, Option.getD_some, hmom]
-      exact Nat.mod_eq_of_lt (by
-        simp [Prog.momMat, Prog.train, Prog.tape]
-        omega)
-    rw [this] at hmv
-    simp only [Prog.momMat] at hmv
-    omega
-  · obtain ⟨-, -, him', -⟩ := Prog.input_below hg hi'
-    have hm' : (((p.train μ.dOut T).denote μ).mat (p.gS μ.dOut T t k') : ℕ) = i'.mat := by
-      rw [(Tape.denote_gvar hst').2.2]
-      exact Nat.mod_eq_of_lt (him'.trans Prog.matrices_gt)
-    have htr' : ((p.train μ.dOut T).denote μ).tr (p.gS μ.dOut T t k') = i'.tr := by
-      simp only [Tape.denote, hst']
-    rw [hm'] at hmv
-    rw [htr'] at htr
-    exact ⟨t, htT, by rw [p.instr_unique hU hg hi' hi hmv htr]⟩
+  obtain ⟨t, k', i', -, htT, hi', rfl, hm', htr'⟩ := p.train_use hg (not_lt.1 haK) ha (hmv ▸ him)
+  rw [hm'] at hmv
+  rw [htr'] at htr
+  exact ⟨t, htT, by rw [p.instr_unique hU hg hi' hi hmv htr]⟩
 
 /-! ### Leads of the step-1 backward inputs (T = 2) -/
 

@@ -117,6 +117,7 @@ end TensorEngine.Programs.GenX.NonSmooth
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX.ParamControlled TensorEngine.Programs.GenX.NonSmooth
+  TensorEngine.Rate
 
 variable {p : Prog} {μ : Model}
 
@@ -582,5 +583,74 @@ theorem Prog.fwd1_pivot (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hf
   have hcont := i.input.preMap_cont
   exact comp_ne_ae t hcont.1 hcont.2 (p.evT_meas h hnk haK.le _)
     (measurable_const.mul (hcont.1.measurable.comp (p.evT_meas h hnk haK.le _))) haff hg hA hae'
+
+/-- **The trained tape's pivots premise** (T = 2; P487 Theorem 1, under (8)): every stage with a later stage on the
+    same matrix has a nonzero limit pivot or an empirical pivot that vanishes with overwhelming probability. The init
+    tape's vector, forward and backward stages (`Prog.pivot_pos`, `Prog.bwd_pivot`) and a trained matrix's step-1
+    forward use (`Prog.fwd1_pivot`) have nonzero limit pivots; the moment and pad stages' empirical pivots are zero. -/
+theorem Prog.train_pivots (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ)
+    (hB : ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+    (h8 : p.RateNondeg μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
+    (p.trained μ).pivots I (p.trained μ).K := by
+  intro u j huj hjK huK hmat
+  have hF := h.good.fwd
+  have hP := p.train_prefix (μ := μ) 2
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
+  have hmom : ∀ e, (p.train μ.dOut 2).stages[u]? = some (.mom (p.momMat μ.dOut) e) →
+      I fun n => matsLaw (p.matrices μ) n {Ws | (p.trained μ).pivot n u Ws ≠ 0} := fun e hst => by
+    have : (fun n => matsLaw (p.matrices μ) n {Ws | (p.trained μ).pivot n u Ws ≠ 0}) = fun _ => 0 := by
+      funext n
+      have h0 : ∀ Ws, (p.trained μ).pivot n u Ws = 0 := Tape.empPivot_mom (μ := μ) hst n
+      simp [h0]
+    rw [this]
+    exact hI.zero
+  by_cases huK0 : u < (p.denote μ).K
+  · by_cases huf : u < p.vectors μ + p.forward
+    · left
+      show (p.trained μ).pivotStar u ≠ 0
+      rw [hP.pivotStar huK0]
+      exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa u huf).ne'
+    by_cases hum : u < p.vectors μ + p.forward + μ.dOut
+    · have hst := Prog.mom_stage_eq (μ := μ) hF (by omega) hum
+      rw [← p.train_pre μ.dOut 2 huK0,
+        show p.mats.length + p.vectors μ = p.momMat μ.dOut by simp only [Prog.momMat, Prog.vectors]; omega] at hst
+      exact Or.inr (hmom _ hst)
+    obtain ⟨hl, -, -⟩ := Prog.bwd_stage (μ := μ) h.unshared (by omega) huK0
+    have hu : u = p.gStage μ.dOut (u - p.vectors μ - μ.dOut) := by
+      have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
+      rw [Prog.gStage, ite_eq_right_iff.2 fun h' => absurd h' (show ¬ u - p.vectors μ - μ.dOut < p.forward by omega)]
+      omega
+    obtain ⟨-, -, hpos⟩ := Prog.bwd_pivot h _ (hB _ hl (by omega))
+    left
+    show (p.trained μ).pivotStar u ≠ 0
+    rw [hP.pivotStar huK0, hu]
+    exact hpos.ne'
+  obtain ⟨st, hst⟩ : ∃ st, (p.train μ.dOut 2).stages[u]? = some st := ⟨_, List.getElem?_eq_getElem huK⟩
+  rcases Prog.train_stage (not_lt.1 huK0) hst with ⟨e, he⟩ | ⟨t, k, i, ht0, htT, hi, rfl, rfl⟩
+  · exact Or.inr (hmom e (he ▸ hst))
+  obtain rfl : t = 1 := by omega
+  obtain ⟨-, -, him, htr⟩ := Prog.input_below h.good hi
+  have hmj : ((p.trained μ).mat j : ℕ) = i.mat := by
+    rw [← hmat]
+    exact p.trainMat_gvar hst him
+  obtain ⟨t', k', i', ht0', ht', hi', rfl, hm', htr'⟩ := p.train_use h.good (by omega) hjK (hmj ▸ him)
+  obtain rfl : t' = 1 := by omega
+  obtain ⟨-, -, -, htr''⟩ := Prog.input_below h.good hi'
+  have hne : i'.tr ≠ i.tr := fun e => by
+    have := p.instr_unique h.unshared h.good hi' hi (hm'.symm.trans hmj) e
+    subst this
+    exact lt_irrefl _ huj
+  by_cases hk : k < p.forward
+  · have hit : i.tr = false := by simp [htr, hk]
+    have hit' : i'.tr = true := by simpa [hit] using hne
+    left
+    exact p.fwd1_pivot h hnk hfr h8 k hk i hi
+      (List.find?_isSome.2 ⟨i', List.mem_of_getElem? hi', by simp [hm'.symm.trans hmj, hit']⟩)
+  · have hit : i.tr = true := by simp [htr, not_lt.1 hk]
+    have hk' : k' < p.forward := by
+      have hit' : i'.tr = false := by simpa [hit] using hne
+      simpa [hit'] using htr''
+    simp only [Prog.gS_one, Prog.islot, hk', hk, ite_true, ite_false] at huj
+    omega
 
 end TensorEngine.Core.Netsor
