@@ -1938,7 +1938,9 @@ def test_physical_index_of_positions_keeps_lineage():
     torch.testing.assert_close(result, values[:, 1])
 
 
-def test_unrecorded_order_keeps_its_canonical_feature_permutation():
+def test_unrecorded_order_spreads_its_lineage():
+    """An axis order of an input with no recorded layout or placement: its term does not place the input, so no
+    feature permutation is derived and every output coordinate may read every input one."""
     from types import SimpleNamespace
     from tensor_engine.primitives import of
 
@@ -1948,8 +1950,7 @@ def test_unrecorded_order_keeps_its_canonical_feature_permutation():
     x.layout = None
     y = g.reshape(x, (b, a), "transposed", order=(0, 1, 3, 2))
     read = init_provenance(g)
-    assert read.lineage[y.name] == lineage.copied(read.lineage[x.name], (1, 0))
-    assert all(p.own for p in read.lineage[y.name][x.name])
+    assert read.lineage[y.name] == lineage.spread(read.lineage[x.name], y.dims)
     values = torch.arange(6).reshape(1, 1, 3, 2)
     result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
     torch.testing.assert_close(result, values.transpose(-1, -2))
