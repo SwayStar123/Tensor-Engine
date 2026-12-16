@@ -4778,6 +4778,7 @@ tests/plants/moments.py
 tests/plants/objectives.py
 tests/plants/observed.py
 tests/plants/premise_violations.py
+tests/plants/premises.py
 tests/plants/ray_restriction.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
@@ -4808,6 +4809,7 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
+tests/premise_audit.py
 tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
@@ -5174,6 +5176,7 @@ tests/test_precision_range.py
 tests/test_precision_rounding.py
 tests/test_precision_stagnation.py
 tests/test_preconditioner_rank.py
+tests/test_premise_lint.py
 tests/test_prenorm_scaffolding.py
 tests/test_pretrained_pins.py
 tests/test_primcheck_coverage.py

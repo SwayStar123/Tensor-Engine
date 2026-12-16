@@ -320,12 +320,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (e) By inspection, not yet reached: the CSA attention's top-k key mask (`keymask` refuses top-k: the selected keys'
         law given the indexer's scores).
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
-  - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
-    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint. Landed:
-    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants). Derived: route
-    margin (the `route_flips` claims' read of `ROUTE_FLIP`; `tests/premise_audit.py`). Still hand-written: every other
-    premise, among them `SELECTION_BIAS`, `Route.decided`'s `ROUTE_CROSSING` / `EXPERT_CONTRAST` (they key on `_flips`, not
-    on the read) and `Premise`s (`selected-mean centering`, `orthogonal saturated Newton-Schulz branch`).
+  - **O36 Premises derived (assumption calculus stage 1).** Landed (6e24dc3e08): `Claim.rests`, the switch
+    `rests.DERIVED` (a premise in it is stated only where a row's read logs it), premise lint (`tests/premise_audit.py`).
+    Derived: route margin. The operation calculus (H2) deletes the per-op hooks (`own_stated`, `assumes`) holding most
+    hand sites; a family derived through claims takes its premises from the claims it reads (add it to `DERIVED`, delete
+    the override; the lint fails a leftover site). Record: `cl-premise-p2b` (eight hook families; parity unchecked).
+    Next: each claim's own premise list checked against its Lean hypotheses.
+    1. Each premise standing for a hypothesis gets a named Lean `Prop` (or binder tag). Each credited theorem's
+       hypotheses (`formalization_map`'s dump) map to a declared premise, a core-decided fact or a listed
+       definition-level side condition; an unmapped one fails the build, an unused premise is reported.
+    2. Generate `rests` and the conditions (`conditional_on`, `regime`, `identity_under`, `lower.conditions`) from that
+       where the mapping is total.
+    3. The first comparison found four unstated hypotheses (findings_log, 2026-12-16): fix those first, soundness
+       before coverage; then the 636 regularity-looking and the unshipped hypotheses.
   - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
