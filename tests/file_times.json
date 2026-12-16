@@ -773,7 +773,7 @@
   "tests/test_exact_arithmetic.py": [591.4, 164],
   "tests/test_exchange.py": [325.9, 119],
   "tests/test_executor.py": [57.8, 73],
-  "tests/test_feature_softmax.py": [2474.1, 64],
+  "tests/test_feature_softmax.py": [1546.3, 42],
   "tests/test_file_times.py": [0.1, 21],
   "tests/test_filter_transforms.py": [63.5, 51],
   "tests/test_finite_width.py": [40.8, 53],

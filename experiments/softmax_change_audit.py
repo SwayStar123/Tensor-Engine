@@ -28,12 +28,11 @@ from tensor_engine.effective_positions import _lookup
 from tensor_engine.exponents import Mono, is_envelope
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.primitives import of
-from tensor_engine.provenance import init_provenance, zero_params
+from tensor_engine.provenance import zero_params
 from tensor_engine.step_constants import _executed_first
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import (BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss,
-                                    param_uses)
+from tensor_engine.validate import (BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss)
 from tests.joint_router import EMPIRICAL_RAY, JOINT_BASE, SETTINGS, joint_router
 from tests.slope_null import Mean, log_slope
 
@@ -41,7 +40,6 @@ RATIOS = (1, 2, 4)
 SEEDS = 24
 BASE_LR = 1e-3          # `validate.measure`'s
 CHANGE_DRAWS = 400      # fixed-seed quadrature draws per size
-CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refused
 
 
 def _rates(axis: str, ratio) -> dict:
@@ -109,57 +107,13 @@ def _built(graph, optimizer, axis: str, *, base: dict, ratios, batch: int, seq: 
     return d, models
 
 
-def _refusal(d, optimizer, op, models, axis: str) -> str | None:
-    """Why the model does not apply to feature softmax ``op``'s logits, None where it does."""
-    logits, over = op.inputs[0], op.attrs["over"]
-    producer = logits.producer
-    param = producer.param
-    others = [o.kind + " " + o.output.name for o in d.graph.ops if logits in o.inputs and o is not op]
-    others += ["the loss"] * (logits in d.graph.loss_inputs)
-    routes = [o.kind + " " + o.output.name for o in d.graph.ops
-              if op.output in o.inputs and not (of(o).applies_matrix(o) and len(o.inputs) == 1)]
-    routes += ["the loss"] * (op.output in d.graph.loss_inputs)
-    uses = len(param_uses(d.graph, param.name)) if param is not None else 0
-    if param is None or len(producer.inputs) != 1 or not of(producer).applies_matrix(producer):
-        return f"{producer.kind} {logits.name} is not one matrix use W x"
-    if others:
-        return (f"its logits {logits.name} are also read by {', '.join(others)}: their gradient is not the softmax's "
-                "backward alone")
-    if uses != 1:
-        return f"its weight {param.name} is read by {uses} uses, whose gradients add"
-    if routes:
-        return (f"its weights are read by {', '.join(routes)}: only a matrix use W p reads them in the model (whose "
-                "cotangent's independence of p is assumed)")
-    if param.group_dims or param.out_dims != (over,) or len(param.in_dims) != 1 or producer.attrs.get("transpose"):
-        return f"its weight {param.name} is not stored ({over.name}, one fan-in dim)"
-    if min(members := [model.ctx.size(over) for model in models]) == 1:
-        return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
-    if (why := _scope(d.graph, producer)[1]) is not None:
-        return why
-    if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
-        return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
-    positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
-    group = _own_group(models[0], optimizer, param)
-    if positions.size.at(_rates(axis, 1)):
-        return f"its uses per step ({positions.size}) grow along {axis}"
-    if group["step"] != "raw" or group["sphere"]:
-        return f"its step is {group['step']}{', on a sphere' if group['sphere'] else ''}, not its transform's raw step"
-    return None
-
-
 def _scope(graph, producer) -> tuple:
-    """((ids, uses per step), None) of the read ``producer`` whose input is a coordinate-carrying odd map of a fresh
-    one-hot lookup over a fixed id count (`effective_positions._lookup`), or (None, why not)."""
+    """(ids, uses per step) of the read ``producer`` of a fresh one-hot lookup over a fixed id count."""
     lookup, why = _lookup(producer, zero_params(graph, {}))
     if why is not None:
-        return None, why
-    dims = lookup.inputs[0].dims
-    if grows := [d.name for d in dims if d.size.axes]:
-        return None, f"its ids' count ({', '.join(grows)}) grows along an axis"
-    uses = next((c.base for c in of(producer).base_counts(producer, graph) if c.input == "positions"), None)
-    if uses is None or any(d.base_size is None for d in dims):
-        return None, f"its {'uses per step' if uses is None else 'ids'} at the base build are unknown"
-    return (math.prod(d.base_size for d in dims), uses), None
+        raise DerivationError(why)
+    uses = next(c.base for c in of(producer).base_counts(producer, graph) if c.input == "positions")
+    return math.prod(d.base_size for d in lookup.inputs[0].dims), uses
 
 
 def _own_group(model, optimizer, param) -> dict:
@@ -168,33 +122,20 @@ def _own_group(model, optimizer, param) -> dict:
                 if g["name"].rsplit("__", 1)[0] == param.name)
 
 
-def change_factor(graph, optimizer, softmax: str, axis: str, **settings) -> tuple[float, float] | None:
+def change_factor(graph, optimizer, softmax: str, axis: str, **settings) -> tuple[float, float]:
     """The model's least-squares slope along ``axis`` of feature softmax ``softmax``'s change factor under its logits'
-    weight's own first step, and its quadrature SE (`change_factor_slope`), for a `validate.measure` run with these
-    ``settings`` (base, ratios, batch, seq). None where nothing steps the logits; refused where `_refusal` finds the
-    model inapplicable or the SE exceeds `CHANGE_SE_BOUND`."""
+    weight's own first step, and its quadrature SE, for a `validate.measure` run with these ``settings`` (base, ratios,
+    batch, seq). Applies to the audit's router shape only (one matrix use of a Gaussian lookup input)."""
     d, models = _built(graph, optimizer, axis, **settings)
-    op = d.graph.tensors[softmax].producer
-    producer = op.inputs[0].producer
-    param = None if producer is None else producer.param
-    rule = None if param is None else models[0].rules.get(param.name)
-    if producer is None or param is not None and (rule is None or rule.lr is None or param.name in d.unstepped):
-        return None
-    why = _refusal(d, optimizer, op, models, axis)
-    if why is None:
-        members = tuple(model.ctx.size(op.attrs["over"]) for model in models)
-        rms = tuple(math.sqrt(np.mean(np.square(model.predicted_rms(settings["seq"], batch=settings["batch"])[
-            producer.output.name]))) for model in models)
-        fan_in = tuple(math.prod(model.ctx.size(dim) for dim in param.in_dims) for model in models)
-        group, (ids, uses) = _own_group(models[0], optimizer, param), _scope(d.graph, producer)[0]
-        found = change_factor_slope(members, rms, fan_in, uses, ids, group["transform"], group["betas"],
-                                    tuple(settings["ratios"]))
-        if found[1] > CHANGE_SE_BOUND:
-            why = f"its slope's quadrature SE {found[1]:.3f} exceeds {CHANGE_SE_BOUND}"
-    if why is not None:
-        raise DerivationError(f"change_factor: the change of {op.output.name} under its logits' own step is not "
-                              f"modelled: {why}")
-    return found
+    producer = d.graph.tensors[softmax].producer.inputs[0].producer
+    param = producer.param
+    members = tuple(model.ctx.size(d.graph.tensors[softmax].producer.attrs["over"]) for model in models)
+    rms = tuple(math.sqrt(np.mean(np.square(model.predicted_rms(settings["seq"], batch=settings["batch"])[
+        producer.output.name]))) for model in models)
+    fan_in = tuple(math.prod(model.ctx.size(dim) for dim in param.in_dims) for model in models)
+    group, (ids, uses) = _own_group(models[0], optimizer, param), _scope(d.graph, producer)
+    return change_factor_slope(members, rms, fan_in, uses, ids, group["transform"], group["betas"],
+                               tuple(settings["ratios"]))
 
 
 def _jacobian(p: np.ndarray, v: np.ndarray) -> np.ndarray:

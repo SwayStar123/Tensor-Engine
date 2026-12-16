@@ -23,7 +23,7 @@ from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import _growth_limits, check_ray_domain
-from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate)
+from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate, param_uses)
 from tests.joint_router import EMPIRICAL_RAY, SETTINGS, frozen_input_router, joint_router, with_independent_linear
 
 
@@ -563,6 +563,19 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
     zero.loss(zero.linear(zero.feature_softmax(logits, m, "p"), zero.dim("vocab"), "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="uncorrelated at init"):
         sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
+
+
+@pytest.mark.parametrize(("detached", "uses"), [(False, 2), (True, 1)])
+def test_a_detached_read_of_a_weight_is_not_one_of_its_gradient_uses(detached, uses):
+    """`validate.param_uses` counts the reads of W its gradient flows through: a tied read marked detached (as the
+    frontend marks a stopped tie) is not one."""
+    g = Graph()
+    n, k = g.dim("n", width=1), g.dim("classes", base_size=8)
+    h = g.linear(g.input("x", (n,), encoding="dense"), (n,), "W")
+    second = g.linear(h, (n,), "W_tied", shared="W")
+    second.producer.attrs["parameter_detached"] = detached
+    g.loss(g.linear(g.add(h, second, "sum"), (k,), "W_out"), CROSS_ENTROPY)
+    assert len(param_uses(g, "W")) == uses
 
 
 def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_step():

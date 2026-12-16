@@ -1026,7 +1026,7 @@ other 6 lost rows are the routed `w_out`s' own and step changes, straddling the 
 ## 2026-12-01 — A sharp softmax's own-step change factor agrees with a conditional model along the width
 
 An empirical comparison, not a derivation of the 2026-11-28 miss (`joint_router`'s `delta p` along the width, Adam
--0.49, Muon -0.47 against 0). Model (`experiments/softmax_change_audit.py`): one step of the logits' weight
+-0.49, Muon -0.47 against 0). Model (`tests/softmax_change_audit.py`, test code only): one step of the logits' weight
 alone, logits Gaussian at their predicted RMS, the logits' gradient the softmax's backward of a weights' cotangent
 independent of p, the transform executed on the drawn gradient; F = N rms(dp) / rms(ds) by fixed-seed quadrature (400
 draws). The router's readout R p under cross-entropy makes that cotangent depend on p, so the premise does not hold
