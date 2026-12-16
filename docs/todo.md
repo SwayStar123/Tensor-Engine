@@ -262,12 +262,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
         `_identity_holds`, so it lands with the row tie (`ub_lift`, `network_at`, `row_tie`; `.exact` under Gaussian
         init draws; `Solved.relabelled` swaps it in).
-      - Witnesses: mlp2_relu under adam, hyperp and ngpt (route found, bound certified). No model with a norm op can get
+      - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
+        marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
         a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
       Cleanups:
       - A per-kernel homogeneity flag in place of hard-coded relu.
       - `scaledAct` into `forwardAct`: its refusal has no proved justification (no theorem reads it).
+      - Python's route check (`_report`) does not require strict mode (Lean does); `liftMask` and the `limit backward`
+        line disagree in form when a certified route marks no op; `o34_ties.md` credits `gaugeForm`'s uniqueness to
+        `InvF.fresh` (it is `sharedParam`'s nodup).
       - A shared `compile_ok_pre` lemma for the four guards `compile_spec` and `compile_shaped` each unfold.
       - `Solved.route`'s "not in the solve" branch is unreachable (`bwdRoute` indexes `c.ubs`); prove it or drop it.
       - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
