@@ -2782,8 +2782,6 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.scan_gaps:check_constant_plateau]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.scan_gaps:check_lift_two]": [0.5, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.scan_gaps:check_the_bump]": [5.1, 1],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.softmax_change_audit:_refusal]": [70.2, 1],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.softmax_change_audit:own_change_misses]": [20.2, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.tp_checks:Family.check]": [7.5, 1],
   "tests/test_pool_base_value.py": [13.3, 67],
   "tests/test_pool_shared_gram.py": [184.3, 29],

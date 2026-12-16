@@ -2891,3 +2891,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
   refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
   (Fraction of 1E-10^18).
+- **O37 softmax change audit (2026-12-16).** `tests/softmax_change_audit.py` moved to `experiments/softmax_change_audit.py` (finding: findings_log 2026-12-01); its tests and plants deleted, test graphs in `tests/joint_router.py`.

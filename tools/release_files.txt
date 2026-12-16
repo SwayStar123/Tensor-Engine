@@ -207,6 +207,7 @@ experiments/sgd_onset_check.py
 experiments/sign_update_theory.py
 experiments/soap_spectrum.py
 experiments/soap_spread_theory.py
+experiments/softmax_change_audit.py
 experiments/spectral_view.py
 experiments/sphere_step_rank.py
 experiments/step_conformance.py
@@ -4742,6 +4743,7 @@ tests/golden/execution.txt
 tests/golden/execution_rules.json
 tests/golden/propagation_preregistered.json
 tests/inserted_ops.py
+tests/joint_router.py
 tests/known_misses.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
@@ -4799,7 +4801,6 @@ tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/scan_gaps.py
 tests/plants/setup.py
-tests/plants/softmax_change.py
 tests/plants/softmax_moments.py
 tests/plants/streams.py
 tests/plants/tp_bands.py
@@ -4829,7 +4830,6 @@ tests/schedule.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
-tests/softmax_change_audit.py
 tests/solver_corpus.py
 tests/step_constants_cases.py
 tests/step_order.py
