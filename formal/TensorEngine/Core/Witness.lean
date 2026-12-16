@@ -1,8 +1,12 @@
 /- The non-vacuity witness of `EndToEnd.end_to_end`: a decider per conjunct of `Accepted ∧ Scope` on a certificate's
    `ready` form, evaluated by the compiled core (`witness` request). Soundness: `Proofs/Core/Witness.lean`,
    `EndToEnd.witness_sound`. -/
+import TensorEngine.Core.CertData
 import TensorEngine.Core.Chain
+import TensorEngine.Core.Netsor
 import TensorEngine.Core.NetsorTrain
+import TensorEngine.Core.Pins
+import TensorEngine.Core.Verdict
 
 namespace TensorEngine.Core.Witness
 
@@ -46,29 +50,22 @@ def compiles (c : Cert) : Except Refusal Unit := do
   let p ← compile (atPoint c c.lp.point)
   trainCheck (atPoint c c.lp.point) p
 
-def isOk : Except Refusal Unit → Bool
-  | .ok () => true
-  | .error _ => false
+/-- Each conjunct as `(name, holds, why not)`; one list, so what `answer` prints is what `all` conjoins. -/
+def conjuncts (c : Cert) : List (String × Bool × String) :=
+  let built := compiles c
+  [("accepted", accepted c, "a coefficient is not strictly certified"), ("ray", ray c, "not one axis at rate one"),
+   ("depth", depth c, "a repeated block"), ("given", given c, "an exponent is given"),
+   ("targets", targets c, "a certified coefficient is neither sigma nor mu"),
+   ("live", live c, "a parameter gets no gradient"), ("plain", plain c, "a parameter is not plain SGD"),
+   match built with
+   | .ok () => ("compiles", true, "")
+   | .error e => ("compiles", false, e)]
 
-def all (c : Cert) : Bool :=
-  accepted c && ray c && depth c && given c && targets c && live c && plain c && isOk (compiles c)
+def all (c : Cert) : Bool := (conjuncts c).all (·.2.1)
 
 /-- One line per conjunct on the parsed certificate's `ready` form: `<name> true|false[: reason]`. -/
 def answer (text : String) : Except String String := do
   let c := ready (← parse text)
-  let line (name : String) (ok : Bool) (why : String := "") :=
-    s!"{name} {ok}" ++ if ok then "" else s!": {why}"
-  let compiled := match compiles c with
-    | .ok () => line "compiles" true
-    | .error e => line "compiles" false e
-  pure ("\n".intercalate [
-    line "accepted" (accepted c) "a coefficient is not strictly certified",
-    line "ray" (ray c) "not one axis at rate one",
-    line "depth" (depth c) "a repeated block",
-    line "given" (given c) "an exponent is given",
-    line "targets" (targets c) "a certified coefficient is neither sigma nor mu",
-    line "live" (live c) "a parameter gets no gradient",
-    line "plain" (plain c) "a parameter is not plain SGD",
-    compiled])
+  pure ("\n".intercalate ((conjuncts c).map fun (name, ok, why) => s!"{name} {ok}" ++ if ok then "" else s!": {why}"))
 
 end TensorEngine.Core.Witness

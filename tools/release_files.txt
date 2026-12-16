@@ -543,6 +543,7 @@ formal/TensorEngine/Core/TimeUnits.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
+formal/TensorEngine/Core/Witness.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
@@ -1631,6 +1632,7 @@ formal/TensorEngine/Proofs/Core/TimeUnits.lean
 formal/TensorEngine/Proofs/Core/Undecided.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/Core/Verdict.lean
+formal/TensorEngine/Proofs/Core/Witness.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean

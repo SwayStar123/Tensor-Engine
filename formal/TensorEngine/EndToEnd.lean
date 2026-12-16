@@ -7,6 +7,8 @@
 
    Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
    (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
+import TensorEngine.Core.Chain
+import TensorEngine.Core.Witness
 import TensorEngine.Proofs.Core.NetsorLift
 import TensorEngine.Proofs.Core.Witness
 
@@ -163,8 +165,7 @@ structure Scope (c : Cert) : Prop where
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
     hypotheses: `Accepted ∧ Scope` hold on any certificate they accept. -/
 theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Scope c := by
-  simp only [Witness.all, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨ha, hr⟩, hd⟩, hg⟩, ht⟩, hl⟩, hp⟩, hc⟩ := h
+  obtain ⟨ha, hr, hd, hg, ht, hl, hp, hc⟩ := Witness.all_sound h
   exact ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
     Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, Witness.compiles_sound hc⟩
 
