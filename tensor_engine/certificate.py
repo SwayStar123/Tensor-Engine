@@ -26,6 +26,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn.netsor_row import row_term
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
@@ -164,7 +165,8 @@ def stream_lines(graph) -> list[str]:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
-    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set), then each repeated
+    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `dt` is the op's
+    term as the row `Core/NetsorTerm.lean` compiles, trusted like `law`), then each repeated
     block and each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
@@ -190,6 +192,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "osum": "1" if op.output.name in own else "0",
                 "live": "1" if op.output.name in live_uses else "0",
                 "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0",
+                "dt": row_term(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
