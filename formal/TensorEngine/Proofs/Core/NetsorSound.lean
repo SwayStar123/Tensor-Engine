@@ -53,6 +53,12 @@ def sizeAt (g : GOp) (key : String) : ℚ := (size c g key).toOption.getD (-1)
 /-- The readout at weight scale `w` reading `t`: its outputs y = `Ops.linear` of its rows. -/
 def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w (p.readRows μ W) (p.val μ W t false)
 
+/-- Norm op `g`'s gain row at coordinate `i`: its gaussian vector or constant scaled by its weight, `0` with no gain. -/
+def Prog.gain (w : GOp → String → ℝ) (g : GOp) (q : String) (i : Fin n) : ℝ :=
+  if g.param = none then 0
+  else if Protocol.str g.fields "law" "-" = "gaussian" then w g q * p.vector μ W q i
+  else if Protocol.str g.fields "law" "-" = "undrawn" then w g q else 0
+
 /-- Op `g`'s forward equation at coordinate `i`, its one input `t` and parameter `q`, at weight scales `w` (the
     compiled program's own are `Prog.weight`). -/
 def Prog.Forward (w : GOp → String → ℝ) (g : GOp) (t q : String) (i : Fin n) : Prop :=
@@ -64,6 +70,8 @@ def Prog.Forward (w : GOp → String → ℝ) (g : GOp) (t q : String) (i : Fin 
   | "linear" =>
     if sizeAt c g "pin" = 0 then p.val μ W g.out false i = w g q * p.vector μ W q i
     else p.val μ W g.out false i = Ops.linear (w g q) (p.square μ W q) (p.val μ W t false) i
+  | "norm" => ∃ D, DTerm.parse (Protocol.str g.fields "dt" "-") = some D ∧ (∀ x y : Fin n → ℝ, D.Pos x y) ∧
+    p.val μ W g.out false i = D.eval (p.val μ W t false) (p.gain μ W w g q) i
   | _ => False
 
 /-- Op `g`'s VJP at weight scales `w` into its input `t`'s gradient row at coordinate `i` (that row times n^-ρ, ρ the
@@ -78,6 +86,9 @@ def Prog.vjp (w : GOp → String → ℝ) (rho : ℚ) (g : GOp) (t q : String) (
     if sizeAt c g "pout" = 0 then
       (n : ℝ) ^ (-(rho : ℝ)) * Ops.linearT (w g q) (p.readRows μ W) (μ.loss (p.readoutAt μ W (w g q) t)) i
     else Ops.linearT (w g q) (p.square μ W q) (p.val μ W g.out true) i
+  | "norm" => match DTerm.parse (Protocol.str g.fields "dt" "-") with
+    | some D => D.vjp (p.val μ W t false) (p.gain μ W w g q) (p.val μ W g.out true) i
+    | none => 0
   | _ => 0
 
 /-- The readout of a compiled program: its op and parameter. -/
@@ -114,31 +125,66 @@ structure Prog.Good (p : Prog) : Prop where
   rows : ∀ r ∈ p.rows, r.expr.Below p.instrs.length p.vecs.length true
   plain : p.plain = true
 
+/-- The compiled program's instructions and readout without the plain-class premise: each instruction reads earlier
+    stages and is a matrix instruction (forward below `forward`, its transpose after) or a moment. -/
+structure Prog.Wf (p : Prog) : Prop where
+  fwd : p.forward ≤ p.instrs.length
+  instr : ∀ k < p.instrs.length, ∃ i, p.instrs[k]? = some i ∧ i.input.Below k p.vecs.length (decide (p.forward ≤ k)) ∧
+    (i.mom = false → i.tr = decide (p.forward ≤ k) ∧ i.mat < p.mats.length)
+  readout : p.readout.Below p.forward p.vecs.length false
+  rows : ∀ r ∈ p.rows, r.expr.Below p.instrs.length p.vecs.length true
+
+theorem Prog.Good.wf {p : Prog} (hg : p.Good) : p.Wf where
+  fwd := hg.fwd
+  instr k hk := by
+    obtain ⟨m, sc, e, h, hm, hb⟩ := hg.instr k hk
+    exact ⟨_, h, hb, fun _ => ⟨rfl, hm⟩⟩
+  readout := hg.readout
+  rows := hg.rows
+
+theorem Prog.Wf.good {p : Prog} (hw : p.Wf) (hpl : p.plain = true) : p.Good where
+  fwd := hw.fwd
+  instr k hk := by
+    obtain ⟨i, h, hb, hm⟩ := hw.instr k hk
+    obtain ⟨hmom, -⟩ := Prog.plain_instr hpl h
+    obtain ⟨htr, hlt⟩ := hm hmom
+    refine ⟨i.mat, i.scale, i.input, ?_, hlt, hb⟩
+    rw [← htr, ← hmom]
+    exact h
+  readout := hw.readout
+  rows := hw.rows
+  plain := hpl
+
 /-- The row map `e` at coordinate `i` of the executed program. -/
 def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments μ W) (p.exec μ W i)
 
-theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {k m sc : ℕ}
+/-- A row below instruction `k` lowers to a term below its stage. -/
+theorem Prog.lower_below_gStage (p : Prog) (μ : Model) {k : ℕ} {e : Expr}
+    (hb : e.Below k p.vecs.length (decide (p.forward ≤ k))) :
+    (p.lower μ.dOut e).Below μ.dOut 1 (p.gStage μ.dOut k) := by
+  refine Prog.lower_below p μ ?_ ?_ ?_ e hb
+  · intro j' hj'
+    unfold Prog.gStage
+    by_cases hkF : k < p.forward
+    · rw [ite_eq_left hkF, ite_eq_left (by omega)]
+      omega
+    · rw [ite_eq_right hkF]
+      split_ifs <;> omega
+  · unfold Prog.gStage
+    split_ifs <;> omega
+  · intro hs
+    have : p.forward ≤ k := by simpa using hs
+    unfold Prog.gStage Prog.vectors
+    rw [ite_eq_right (by omega)]
+    omega
+
+theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {k m sc : ℕ}
     {e : Expr} (hk : p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e false)) (hm : m < p.matrices μ)
     (hb : e.Below k p.vecs.length (decide (p.forward ≤ k))) (i : Fin n) :
     p.ev μ W (.g k) i =
       if p.forward ≤ k then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i
       else Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i := by
-  have hb' : (p.lower μ.dOut e).Below μ.dOut 1 (p.gStage μ.dOut k) := by
-    refine Prog.lower_below p μ ?_ ?_ ?_ e hb
-    · intro j' hj'
-      unfold Prog.gStage
-      by_cases hkF : k < p.forward
-      · rw [ite_eq_left hkF, ite_eq_left (by omega)]
-        omega
-      · rw [ite_eq_right hkF]
-        split_ifs <;> omega
-    · unfold Prog.gStage
-      split_ifs <;> omega
-    · intro hs
-      have : p.forward ≤ k := by simpa using hs
-      unfold Prog.gStage Prog.vectors
-      rw [ite_eq_right (by omega)]
-      omega
+  have hb' := Prog.lower_below_gStage p μ (k := k) hb
   have h := (p.tape μ.dOut).row_gvar μ W (p.stage_gvar μ hg.fwd hk rfl) hb' hm i
   refine h.trans ?_
   by_cases hF : p.forward ≤ k
@@ -146,6 +192,25 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
     rfl
   · simp only [hF, decide_false, ite_false, Bool.false_eq_true]
     rfl
+
+/-- A moment instruction's value: the mean over the width of its input row. -/
+theorem Prog.ev_mom (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {b : ℕ} {e : Expr}
+    (hb : p.instrs[b]? = some (Instr.moment e)) (hbe : e.Below b p.vecs.length (decide (p.forward ≤ b))) (i : Fin n) :
+    p.ev μ W (.mom b) i = (∑ j, p.ev μ W e j) / n :=
+  (p.tape μ.dOut).mom_at μ W (p.stage_mom μ hg.fwd hb rfl) (Prog.lower_below_gStage p μ hbe)
+
+/-- The program's evaluator reads sums, products, constants, maps and its moment instructions as `NormEv` states. -/
+theorem Prog.normEv (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) :
+    NormEv n p.instrs fun i e => p.ev μ W e i where
+  add _ _ _ := rfl
+  mul _ _ _ := rfl
+  lit _ _ := rfl
+  map _ _ _ := rfl
+  mom b e hb i := by
+    obtain ⟨i', h, hbe, -⟩ := hg.instr b (List.getElem?_eq_some_iff.1 hb).1
+    rw [hb] at h
+    obtain rfl := Option.some.inj h
+    exact Prog.ev_mom p μ W hg hb hbe i
 
 theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
     (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b) =
@@ -242,17 +307,19 @@ def Prog.wts (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → �
   Cn := 1 / Real.sqrt n
   A m a b := if h : m < p.matrices μ then W (⟨m, h⟩, a, b) else 0
 
-theorem Prog.modelB (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) (s : State)
+theorem Prog.modelB (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) (s : State)
     (hs : s.prog.instrs = p.instrs) :
     ModelB (p.wts μ W) s fun i e => p.ev μ W e i := by
-  refine ⟨fun i a b => rfl, fun i k d x => rfl, fun k m sc e hk i => ?_⟩
+  refine ⟨fun i a b => rfl, fun i k d x => rfl, fun k m sc e hk i => ?_, hs ▸ Prog.normEv p μ W hg⟩
   rw [hs] at hk
-  obtain ⟨m', sc', e', h, hm, hb⟩ := hg.instr k (List.getElem?_eq_some_iff.1 hk).1
+  obtain ⟨i', h, hb, hmat⟩ := hg.instr k (List.getElem?_eq_some_iff.1 hk).1
   rw [hk] at h
-  obtain ⟨rfl, hd, rfl, rfl, -⟩ := Instr.mk.injEq _ _ _ _ _ _ _ _ _ _ ▸ Option.some.inj h
+  obtain rfl := Option.some.inj h
+  obtain ⟨hd, hm⟩ := hmat rfl
   have hF : p.forward ≤ k := by simpa using hd.symm
   have hm' : m < p.matrices μ := by
     simp only [Prog.matrices, Prog.tape]
+    simp only at hm
     omega
   show p.ev μ W (.g k) i = _
   rw [Prog.ev_g p μ W hg (by simpa [hF] using hk) hm' (by simpa [hF] using hb), ite_eq_left hF]
@@ -263,27 +330,26 @@ theorem Prog.modelB (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n
 /-- Some weights, to read facts that do not depend on them. -/
 def Wts.zero (n : ℕ) : Wts n := ⟨fun _ => 0, 0, fun _ _ _ => 0⟩
 
-theorem good_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c.ops.length sF)
-    (hro : sF.readout = some (r, t0)) (hB : ∀ {n : ℕ} (W : Wts n), InvB c W sF r t0 0 s)
-    (hpl : ({ s.prog with rows := rowsOf s } : Prog).plain = true) :
-    ({ s.prog with rows := rowsOf s } : Prog).Good := by
+theorem wf_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c.ops.length sF)
+    (hro : sF.readout = some (r, t0)) (hB : ∀ {n : ℕ} (W : Wts n), InvB c W sF r t0 0 s) :
+    ({ s.prog with rows := rowsOf s } : Prog).Wf := by
   have hi := hB (Wts.zero 0)
-  refine ⟨?_, fun k hk => ?_, ?_, fun r hr => ?_, hpl⟩
+  refine ⟨?_, fun k hk => ?_, ?_, fun r hr => ?_⟩
   · show s.prog.forward ≤ s.prog.instrs.length
     rw [hi.forward]
     exact hi.le.instrs.length_le
-  · show ∃ m sc e, s.prog.instrs[k]? = some (Instr.mk m (decide (s.prog.forward ≤ k)) sc e false) ∧
-      m < s.prog.mats.length ∧ e.Below k s.prog.vecs.length (decide (s.prog.forward ≤ k))
+  · show ∃ i, s.prog.instrs[k]? = some i ∧ i.input.Below k s.prog.vecs.length (decide (s.prog.forward ≤ k)) ∧
+      (i.mom = false → i.tr = decide (s.prog.forward ≤ k) ∧ i.mat < s.prog.mats.length)
     rw [hi.forward, hi.vecs]
     by_cases hkF : k < sF.prog.instrs.length
-    · obtain ⟨m, sc, e, h, hb, hm⟩ := hf.instrs k hkF
+    · obtain ⟨i, h, hb, hm⟩ := hf.instrs k hkF
       have hn : ¬ sF.prog.instrs.length ≤ k := by omega
       simp only [hn, decide_false]
-      exact ⟨m, sc, e, getElem?_prefix hi.le.instrs h, hi.le.mats.length_le.trans' hm, hb⟩
+      exact ⟨i, getElem?_prefix hi.le.instrs h, hb, fun hmo => ⟨(hm hmo).1, hi.le.mats.length_le.trans' (hm hmo).2⟩⟩
     · have hy : sF.prog.instrs.length ≤ k := by omega
       simp only [hy, decide_true]
-      obtain ⟨m, sc, e, h, hb, hm⟩ := hi.binstrs k hy hk
-      exact ⟨m, sc, e, h, hm, hb⟩
+      obtain ⟨i, h, hb, hm⟩ := hi.binstrs k hy hk
+      exact ⟨i, h, hb, hm⟩
   · obtain ⟨g, hg, hr, p, t, e, -, -, -, -, -, -, -, h8, -, h10, h11, -⟩ := hf.readout r t0 hro
     rw [hro] at h10
     obtain ⟨-, rfl⟩ := Prod.mk.inj (Option.some.inj h10)
@@ -299,7 +365,7 @@ theorem good_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c
       exact (hf.below u e hm).mono hi.le.instrs.length_le le_rfl fun _ => rfl
     · exact hi.bwBelow u e hm
 
-theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {r' : ℕ}
+theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf) {r' : ℕ}
     (hr' : r' < μ.dOut) :
     coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) (p.yStage μ.dOut r') =
       (∑ j, p.readRows μ W ⟨r', hr'⟩ j * p.ev μ W p.readout j) / n := by
@@ -327,7 +393,7 @@ theorem gaugeAt_ok (c : Cert) (g : GOp) (q : String) {a : Rat} (h : gauge c g q 
   rfl
 
 /-- The readout's VJP is its seed: ℓ' at the readout's outputs, n^-ρ with ρ = -1 undoing the 1/n of the moments. -/
-theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good)
+theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Wf)
     (s : State) (hr : p.rows = rowsOf s) {g : GOp} {q t : String} (hpar : g.param = some q)
     (hk : kindOf g = "linear") (hpout : size c g "pout" = .ok 0) (hgauge : gauge c g q = .ok (-1))
     (hfw : s.fw.lookup t = some p.readout) (hsc : p.scale = p.params.idxOf q) (i : Fin n) :
@@ -380,10 +446,24 @@ theorem rpow_neg_half (n : ℕ) : (n : ℝ) ^ (((-1 / 2 : ℚ)) : ℝ) = 1 / Rea
     ← Real.sqrt_eq_rpow]
   simp
 
+/-- A norm's gain row (`GainIn`) evaluates to `Prog.gain`. -/
+theorem Prog.gain_ev (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (s : State)
+    (hpar : p.params = s.prog.params) (hvec : p.vecs = s.prog.vecs) {g : GOp} {pe : Expr} (hg : GainIn c g s pe)
+    (i : Fin n) : p.ev μ W pe i = p.gain μ W (p.weight c μ n) g (g.param.getD "") i := by
+  cases hg with
+  | none h1 => simp [Prog.gain, h1, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+  | zero h1 h2 => simp [Prog.gain, h1, h2, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+  | undrawn h1 h2 h3 h4 =>
+    have hga := gaugeAt_ok c g _ h3
+    simp [Prog.gain, h1, h2, Prog.weight, hga, hpar, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+  | gaussian h1 h2 h3 h4 h5 h6 =>
+    have hga := gaugeAt_ok c g _ h3
+    simp [Prog.gain, h1, h2, Prog.weight, hga, hpar, hvec, Prog.vector, h5, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+
 /-- A non-readout, non-input op's VJP, as the statement writes it, is `vjpAt`. -/
 theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (s : State)
-    (hr : p.rows = rowsOf s) (hpar : p.params = s.prog.params) (hma : p.mats = s.prog.mats) {j : ℕ} {g : GOp}
-    {t : String} (hd : Done c j s g) (hins : g.ins = [t]) (hnr : ¬ RdDone c j s g) (hprod : produced c t = true)
+    (hr : p.rows = rowsOf s) (hpar : p.params = s.prog.params) (hma : p.mats = s.prog.mats)
+    (hvec : p.vecs = s.prog.vecs) {j : ℕ} {g : GOp} {t : String} (hd : Done c j s g) (hins : g.ins = [t]) (hnr : ¬ RdDone c j s g) (hprod : produced c t = true)
     (ρ : ℚ) (i : Fin n) :
     p.vjp c μ W (p.weight c μ n) ρ g t (g.param.getD "") i = vjpAt (p.wts μ W) s (fun i e => p.ev μ W e i) g t i := by
   have hv : ∀ t' i', p.val μ W t' true i' = valB s (fun i e => p.ev μ W e i) t' i' :=
@@ -427,6 +507,15 @@ theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.mat
       h1, Option.getD_some, Prog.weight, hga, rpow_neg_half, hpar, hsq _ h10, hvf]
     rfl
   | readout h => exact absurd h hnr
+  | norm h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
+    obtain rfl : t = _ := (List.cons.inj (hins.symm.trans h3)).1
+    have hk : kindOf g = "norm" := h1
+    have hgf : p.gain μ W (p.weight c μ n) g (g.param.getD "") = fun l => p.ev μ W _ l :=
+      funext fun l => (Prog.gain_ev c p μ W s hpar hvec h11 l).symm
+    have hvf : p.val μ W g.out true = fun j => valB s (fun i e => p.ev μ W e i) g.out j := funext (hv _)
+    have hff : p.val μ W t false = fun j => valF s (fun i e => p.ev μ W e i) t j := funext (hf _)
+    simp only [Prog.vjp, hk, vjpAt, h1, h2, h7, hgf, hvf, hff, show ("norm" = "act") = False by decide,
+      show ("norm" = "bias") = False by decide, show ("norm" = "linear") = False by decide, ite_false, ite_true]
 
 theorem Done.ins {c : Cert} {j : ℕ} {s : State} {g : GOp} (h : Done c j s g) : ∃ t, g.ins = [t] := by
   cases h with
@@ -439,10 +528,11 @@ theorem Done.ins {c : Cert} {j : ℕ} {s : State} {g : GOp} (h : Done c j s g) :
   | readout h =>
     obtain ⟨p, t, e, h1, h2⟩ := h
     exact ⟨_, h2.1⟩
+  | norm h1 h2 h3 => exact ⟨_, h3⟩
 
 theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (s : State)
     (hr : p.rows = rowsOf s) (hpar : p.params = s.prog.params) (hma : p.mats = s.prog.mats)
-    (hvec : p.vecs = s.prog.vecs) (hins' : p.instrs = s.prog.instrs) (hG : p.Good) {j : ℕ} {g : GOp} {t q : String}
+    (hvec : p.vecs = s.prog.vecs) (hins' : p.instrs = s.prog.instrs) (hG : p.Wf) {j : ℕ} {g : GOp} {t q : String}
     (hd : Done c j s g) (hins : g.ins = [t]) (hq : g.param = some q ∨ g.param = none)
     (hrow : (s.fw.lookup g.out).isSome = true) (i : Fin n) : p.Forward c μ W (p.weight c μ n) g t q i := by
   have hf : ∀ t' i', p.val μ W t' false i' = valF s (fun i e => p.ev μ W e i) t' i' :=
@@ -512,12 +602,14 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     have hI0 : p.instrs[k]? = some (Instr.mk (s.prog.mats.idxOf q) false (s.prog.params.idxOf q) e false) := by
       rw [hins']
       exact h12
-    obtain ⟨m', sc', e', hI, hm', hb'⟩ := hG.instr k (List.getElem?_eq_some_iff.1 hI0).1
+    obtain ⟨i', hI, hb', hmat⟩ := hG.instr k (List.getElem?_eq_some_iff.1 hI0).1
     rw [hI0] at hI
-    obtain ⟨rfl, hdc, rfl, rfl, -⟩ := Instr.mk.inj (Option.some.inj hI)
+    obtain rfl := Option.some.inj hI
+    obtain ⟨hdc, hm'⟩ := hmat rfl
     have hF : ¬ p.forward ≤ k := by simpa using hdc.symm
     have hm : s.prog.mats.idxOf q < p.matrices μ := by
       simp only [Prog.matrices, Prog.tape]
+      simp only at hm'
       rw [hma] at hm' ⊢
       omega
     have hw : p.weight c μ n g q = μ.κ (s.prog.params.idxOf q) * (1 / Real.sqrt n) := by
@@ -538,6 +630,28 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     obtain ⟨p', t', e, -, -, -, -, -, -, -, -, h9, -⟩ := h
     rw [h9] at hrow
     cases hrow
+  | norm h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
+    rename_i D t' xe pe E i0 ms
+    obtain rfl : t = t' := (List.cons.inj (hins.symm.trans h3)).1
+    have hk : kindOf g = "norm" := h1
+    have hN : NormEv n s.prog.instrs fun i e => p.ev μ W e i := hins' ▸ Prog.normEv p μ W hG
+    have hE := DTerm.tr_eval hN xe pe D i0 E ms h8 h10 i
+    have hgf : p.gain μ W (p.weight c μ n) g q = fun l => p.ev μ W pe l := by
+      funext l
+      have := Prog.gain_ev c p μ W s hpar hvec h11 l
+      rcases hq with hq | hq
+      · rw [hq, Option.getD_some] at this
+        exact this.symm
+      · simp only [Prog.gain, hq] at this ⊢
+        exact this.symm
+    have hff : p.val μ W t false = fun j => p.ev μ W xe j := funext fun j => by
+      rw [hf]
+      simp [valF, h5]
+    simp only [Prog.Forward, hk]
+    refine ⟨D, h2, fun x y => DTerm.tr_pos x y D i0 _ h8, ?_⟩
+    rw [hgf, hff, hf]
+    simp only [valF, h6]
+    exact hE
 
 theorem mem_drop_idx {α : Type} {l : List α} {k : ℕ} {x : α} (h : x ∈ l.drop k) : ∃ i, k ≤ i ∧ l[i]? = some x := by
   obtain ⟨m, hm⟩ := List.mem_iff_getElem?.1 h
@@ -583,18 +697,24 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
     obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h10)
     have : g = g₀ := Option.some.inj (hj.symm.trans hg₀)
     exact ⟨Or.inr (Or.inl this), fun _ => Or.inl this⟩
+  | norm h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
+    exact ⟨Or.inl (by rw [h6] <;> rfl), fun h => by rw [hin h3 h, hfw0] at h5 <;> cases h5⟩
 
-/-- A compiled program's instructions are well formed (`Prog.Good`). -/
-theorem compile_good (hc : compile c = .ok p) (hpl : p.plain = true) : p.Good := by
+/-- A compiled program's instructions are well formed (`Prog.Wf`). -/
+theorem compile_wf (hc : compile c = .ok p) : p.Wf := by
   obtain ⟨-, -, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
-  rw [hp] at hpl ⊢
-  exact good_of hf hro hB hpl
+  rw [hp]
+  exact wf_of hf hro hB
+
+/-- A plain compiled program's instructions are well formed (`Prog.Good`). -/
+theorem compile_good (hc : compile c = .ok p) (hpl : p.plain = true) : p.Good :=
+  (compile_wf c p hc).good hpl
 
 /-- **`compile` is sound**: at every width and draw, each forward row solves its op's `Ops` equation and each
     gradient row is the sum of its consumers' VJPs, seeded at the readout. Every op is plain (no stopped gradient,
     stream, mapped, split or unit op), and is a forward row, the readout or the readout's zero bias; only the latter
     two are loss ops. -/
-theorem compile_sound (hc : compile c = .ok p) (hpl : p.plain = true) :
+theorem compile_sound (hc : compile c = .ok p) :
     (∀ g ∈ c.ops, ∀ t, g.ins = [t] → (p.rows.any fun r => r.tensor == g.out && !r.backward) →
       ∀ i, p.Forward c μ W (p.weight c μ n) g t (g.param.getD "") i) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ (∀ g ∈ c.ops, Guarded g) ∧
@@ -610,7 +730,7 @@ theorem compile_sound (hc : compile c = .ok p) (hpl : p.plain = true) :
   have hma : p.mats = s.prog.mats := by rw [hp]
   have hvec : p.vecs = s.prog.vecs := by rw [hp]
   have hins' : p.instrs = s.prog.instrs := by rw [hp]
-  have hG : p.Good := compile_good c p hc hpl
+  have hG : p.Wf := compile_wf c p hc
   have hfwS : ∀ {j g}, Done c j sF g → Done c j s g := fun hd =>
     hd.mono hi0.le fun h => by rwa [hi0.fw]
   obtain ⟨g, hg, hrN, hrd⟩ := hf.readout r t0 hro
@@ -673,7 +793,7 @@ theorem compile_sound (hc : compile c = .ok p) (hpl : p.plain = true) :
       have hd' := hfwS (hf.done j x (List.getElem?_eq_some_iff.1 hx).1 hx)
       obtain ⟨t', hxi⟩ := hd'.ins
       obtain rfl : t' = t := (by simpa [hxi] using hct : t = t').symm
-      refine Prog.vjp_eq c p μ W s hr hpar hma hd' hxi (fun h => hjr ?_) hprod _ i
+      refine Prog.vjp_eq c p μ W s hr hpar hma hvec hd' hxi (fun h => hjr ?_) hprod _ i
       obtain ⟨p1, t1, e1, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11⟩ := h
       rw [(hi0.le.readout _ hro).1] at k10
       exact (Prod.mk.inj (Option.some.inj k10)).1.symm
