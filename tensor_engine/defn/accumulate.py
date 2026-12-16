@@ -7,7 +7,8 @@ from ..assumptions import Coherence
 from ..exponents import ONE, Mono
 from . import counts, diff
 from .contractions import summed
-from .term import BATCH, POSITION, Bc, Co, Const, Defn, Label, Move, Rec, Red, Sel, Term
+from .term import (BATCH, POSITION, Aff, Bc, Co, Const, Defn, Drop, Fac, Input, Label, Mod, Move, Param, Radix, Rec,
+                   Red, Sel, Slot, Stop, Term, walk)
 
 
 def _positive(t):
@@ -125,6 +126,45 @@ def sites(primitive, op, d, defn, formed):
     # Peer expansions are charged once in Primitive.accumulations, including on otherwise sum-free terms.
     local = (g for g in backward if not g.peer)
     return forward, sorted(local, key=lambda g: (g.port is None, order.get(g.statistic, -1)))
+
+
+# Dense products, statistics and their expansions: every use's term is read at each parameter entry. `Slot` is the
+# output cotangent the adjoint is seeded with.
+_DENSE = (Slot, diff.Differential, Input, Const, Fac, Param, Co, Red, Stop, diff.Transpose)
+
+
+def _tie(c):
+    """A measure-zero tie test the pullback inserts (`diff._partial`: sqrt0, prod), not a mask."""
+    return isinstance(c, Co) and c.fn == "equal" and any(isinstance(a, Const) and not a.labels for a in c.args)
+
+
+def _partial_read(t):
+    """Why ``t`` reads some uses' terms only, or None."""
+    if isinstance(t, Input) and t.one_hot:
+        return "a one-hot lookup"
+    if isinstance(t, Const) and t.labels:
+        return "a mask table"
+    if isinstance(t, Co) and t.fn == "where" and not _tie(t.args[0]):
+        if any(isinstance(c, Input) or isinstance(c, Const) and c.labels for c in walk(t.args[0])):
+            return "a data-dependent mask"
+    if isinstance(t, Move):
+        ix = t.ix
+        if isinstance(ix, Aff) and (ix.tap is not None or ix.kernel != 1):
+            return "a tap window (one entry read from many windows)"
+        if isinstance(ix, Mod) and ix.extent not in (None, ix.axis, ix.axis.dim):
+            return "a tiling (an extent other than the axis's)"
+        if not isinstance(ix, (Aff, Radix, Bc, Drop, Mod)):
+            return f"a {type(ix).__name__} index map (a gather or join)"
+        return None
+    if not isinstance(t, _DENSE):
+        return f"a {type(t).__name__}"
+    return None
+
+
+def unmodeled(adjoint):
+    """Why a parameter's adjoint reads only some uses' terms, which `weight_gradient`'s share ONE does not count;
+    None: it reads them all."""
+    return next(filter(None, map(_partial_read, walk(adjoint))), None)
 
 
 def slot_count(stat):

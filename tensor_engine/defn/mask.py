@@ -12,6 +12,7 @@ from ..rulelang import K, NOTHING, And, Cat, Do, Flag, If, Or, Require, Str, Str
 class Inverted:
     rate: Callable | float = 0.
     attention_layout: bool = False
+    mean = 1.0      # the samples' expectation (`term.Draw`): a kept entry is divided by the keep probability
 
     def dropped(self, ctx):
         return (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0

@@ -11,7 +11,7 @@ from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, NARROWED, ZERO, OwnGains, Primitive, Sums, heavier,
+from .base import (CARRIES, NARROWED, ZERO, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -25,7 +25,6 @@ class Mul(Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     equivariant = True
 
@@ -99,8 +98,6 @@ class Mul(Primitive):
     def carried(self, op):
         return op.inputs
 
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])

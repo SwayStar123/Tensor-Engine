@@ -3,8 +3,8 @@
    never read from the engine. An average whose weights are a row-normalised pairwise contraction of two maps of one
    normed shared input H, its values a third map, reads P^1/2 of H's Gram across positions where the three maps are
    distinct draws that cannot affect H (`Dependence.Analysis.fresh`, across layers too), H is normed exactly over the
-   contracted coordinates, and every op between is declared to carry its input's values and positions exactly (or adds an exactly zero
-   parameter). A
+   contracted coordinates, and every op between is declared to carry its input's values and positions exactly (or equals its input at init,
+   `GOp.passes`). A
    stream's start describes its first layer only, so nothing is read past it. H's Gram: a lookup's rows (P ~ max(pi,
    1 / |contracted|), pi the ids' collision chance), or a dense input of fixed size through maps (Theta(1)); a lookup
    or map that is zero at init decides nothing. A sum of fresh lookups of distinct tables has Gram sum_k s_k 1[id_k
@@ -14,7 +14,8 @@
    coordinates it contracts, the same read.
    What the decision's soundness is: structural. The shape it decided is present in the bound graph
    (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law (P36 for the average,
-   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries and zero-parameter passes, the ids'
+   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries, zero init law and
+   emitted `kind` (the link from `add_forward`'s shape to `x + b`, `GOp.passes`), the ids'
    collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes.
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`; the op's three counts are keys per query,
@@ -47,7 +48,7 @@ deriving DecidableEq
 
 /-- Per op: each input's carry (none: undeclared), a lookup's collision exponent (none: never), per input whether it is
     a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's output dims, a
-    pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value coordinates) and the input it equals at init by adding an exactly zero parameter. -/
+    pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value coordinates) and the input it equals at init (`GOp.passes`). -/
 structure Data where
   roles : List (Option Role) := []
   collision : Option Exp := none

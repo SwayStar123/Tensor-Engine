@@ -7,9 +7,8 @@
 
    Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
    (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
-import TensorEngine.Core.Chain
-import TensorEngine.Core.Witness
 import TensorEngine.Proofs.Core.NetsorLift
+import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Witness
 
 open MeasureTheory Filter Topology TensorEngine.Programs TensorEngine.Rate
@@ -157,25 +156,44 @@ structure Scope (c : Cert) : Prop where
   targets : ∀ st ∈ c.lp.steps, ∃ q, c.vars[st.target]? = some ("sigma", q) ∨ c.vars[st.target]? = some ("mu", q)
   /-- Every parameter's op passes it a gradient (a parameter off the loss's path never moves). -/
   live : ∀ g ∈ c.ops, g.param.isSome → g.live = true
-  /-- Plain SGD for every trained parameter (the optimizer calculus's semantics for the other descriptors). -/
+  /-- Plain SGD, a descent step, for every trained parameter (the optimizer calculus's semantics for the other
+      descriptors). -/
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
-  /-- The graph lies in NETSOR's class at some exponent point (the O34 compiler's reach extends it). -/
-  compiles : ∃ y p, compile (Witness.atPoint c y) = .ok p ∧ trainCheck (Witness.atPoint c y) p = .ok ()
+  /-- The graph lies in NETSOR's class at its own point (the O34 compiler's reach extends it). -/
+  compiles : ∃ p, compile c = .ok p ∧ trainCheck c p = .ok ()
+  /-- Every forward instruction reads a Gaussian pre-activation through at most one map (`Prog.gaussFwd`). -/
+  gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
+  /-- Every backward instruction has a positive init limit pivot (`Prog.bwdOk`, `Prog.bwd_pivot`). -/
+  bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
+  /-- Step 1 gives each trained forward use a nonzero pivot, given no kink (`Prog.fwd1_pivot`; `RateNondeg` follows from positive rates). -/
+  fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
 
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
     hypotheses: `Accepted ∧ Scope` hold on any certificate they accept. -/
 theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Scope c := by
-  obtain ⟨ha, hr, hd, hg, ht, hl, hp, hc⟩ := Witness.all_sound h
-  exact ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
-    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, Witness.compiles_sound hc⟩
+  obtain ⟨ha, hr, hd, hg, ht, hl, hp, p, hc, htc, hgf, hb, hf⟩ := Witness.all_sound h
+  have same : ∀ q, compile c = .ok q → q = p := fun q hq => Except.ok.inj (hq.symm.trans hc)
+  refine ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
+    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, ⟨p, hc, htc⟩, ?_, ?_, ?_⟩
+  · intro q hq
+    rwa [same q hq]
+  · intro q hq
+    rw [same q hq]
+    exact Witness.bwdAll_sound hb
+  · intro q hq
+    rw [same q hq]
+    exact Witness.fwdAll_sound hf
 
 /-! ### The statement -/
 
 /-- **End to end, width first.** A certificate the checker accepts (its text parsed, every coefficient certified,
     strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
-    step (`trainCheck`), and for every model with nonzero base constants and learning rates, a proved loss law and
-    every premise the coefficients rest on as reported (`premises`) holding (`Premise.holds`), at every rate ideal under
-    which the two-step tape meets `train_converge`'s premises:
+    step (`trainCheck`), and for every model with nonzero base constants and positive learning rates (`plain` is
+    descent: ascent is outside the statement), a proved loss law and every premise the coefficients rest on as reported
+    (`premises`) holding (`Premise.holds`), at every rate ideal, when the two-step tape hits no relu kink (positive
+    rates give `Prog.RateNondeg` by `Prog.rateNondeg_of_sign`, hence its pivots, `Prog.train_pivots`, which also reads
+    `p.Env μ`: `gaussFwd` from `Scope`, `kappa` and the loss from the constants and `Model.Proved`;
+    `unshared`, `Good`, `readout.vjpFree` and the init tape's `NoKink` are not derived yet, `end_to_end.md` B7):
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
@@ -189,11 +207,11 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
     ∃ p, compile c = .ok p ∧ trainCheck c p = .ok () ∧
       -- (4) the emitted learning rates
       (∀ g ∈ c.ops, ∀ q, g.param = some q → emittedLr c q = lrStar c g q) ∧
-      ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
+      ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ 0 < μ.η q) →
       (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
-      -- the trained tape's open premises (`train_converge`): no relu kink hit, positive pivots
-      p.TrainNoKink μ 2 → ((p.train μ.dOut 2).denote μ).pivots I ((p.train μ.dOut 2).denote μ).K →
+      -- the trained tape's open premise: no relu kink hit
+      p.TrainNoKink μ 2 →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
       ((∀ r ∈ p.rows, Theta1 I law fun n W => ms (p.ev μ W r.expr)) ∧

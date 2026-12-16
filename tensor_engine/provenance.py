@@ -908,8 +908,7 @@ UNCORRELATED_COORDINATES = Stated(
 
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
-    ops = tuple(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
-    return replace(NONCANCELLING, at=ops)
+    return replace(NONCANCELLING, at=tuple(dict.fromkeys(c.op for c in found if c.premised)))
 
 
 @dataclass(frozen=True)
@@ -941,6 +940,12 @@ class Correlated:
     law_mean: bool = False
     overlap: Mono | None = None
     along: tuple[int, str] | None = None
+    cancels: bool = False     # its output is identically zero (`affine_lineage.identically_zero`): NONCANCELLING fails
+
+    @property
+    def premised(self) -> bool:
+        """Whether its exponents rest on NONCANCELLING."""
+        return (not self.derived or self.growing) and not self.cancels
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -974,7 +979,7 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
-    from . import measurable        # cycle: measurable reads provenance
+    from . import affine_lineage, measurable        # cycle: both read provenance
     from .primitives import of
     graph = graph.executed()                # a stream start read after its block is its final stream
     prov = init_provenance(graph, init)
@@ -1022,7 +1027,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 odd = not unknown and odd_product(without_sources(prov.parity[a.name], pretrained),
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
-                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
+                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
+                       cancels=affine_lineage.identically_zero(op.output))
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
@@ -1114,7 +1120,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                         f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
                                         f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)
               for c in prov.contractions if c.coherent]
-    if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
+    if any(c.premised for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import own_rows                         # cycle: own_rows reads provenance
@@ -2478,7 +2484,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     def sources(op, slot) -> frozenset[str]:
         if slot[0] == "param":
             return frozenset() if shared(op) else frozenset((op.param.name,))
-        if slot[0] != "in" or of(op).affine:
+        if slot[0] != "in" or of(op).affine(op):
             return frozenset()
         y, j = op.inputs[slot[1]], slot[2]
         apart = read_apart(graph, y, j)
@@ -2537,9 +2543,9 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read, fresh) for m in outs]
                 if not outs:
-                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
-                    params = [s for s in group if s[0] == "param" and of(op).affine]
-                    if len(ins) + len(params) < 2 and not of(op).affine:
+                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine(op))]
+                    params = [s for s in group if s[0] == "param" and of(op).affine(op)]
+                    if len(ins) + len(params) < 2 and not of(op).affine(op):
                         paths.add((read, False))            # a nonlinear sum of one operand: not read
                         continue
                     odd = own_odd(op, ins, params, fresh)

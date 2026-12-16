@@ -1017,9 +1017,10 @@ def Prog.TrainNoKink (p : Prog) (μ : Model) (T : ℕ) : Prop :=
       (coord (((p.train μ.dOut T).denote μ).row ((p.train μ.dOut T).denote μ).K ξ))
       (coord fun b : Fin (((p.train μ.dOut T).denote μ).K + 1) => ((p.train μ.dOut T).denote μ).mstar b) 0
 
-/-- **The master theorem for T SGD steps**: under the pivot premise of the trained tape (open: a degenerate limit Gram
-    can fail it) and `Prog.TrainNoKink`, continuity of ℓ′, the cross-moment of any two compiled rows at any two steps
-    before `T` at the SGD iterates converges, at rate ideal `I`, to its limit's. -/
+/-- **The master theorem for T SGD steps**: under the pivot premise of the trained tape (a degenerate limit Gram can
+    fail it; at T = 2 `Prog.train_pivots` discharges it under `Prog.RateNondeg`) and `Prog.TrainNoKink`, continuity of
+    ℓ′, the cross-moment of any two compiled rows at any two steps before `T` at the SGD iterates converges, at rate
+    ideal `I`, to its limit's. -/
 theorem train_converge (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}
     (hI : RateIdeal I s) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hnk : p.TrainNoKink μ T)
     (hP : ((p.train μ.dOut T).denote μ).pivots I ((p.train μ.dOut T).denote μ).K) {t₁ t₂ : ℕ} (h₁ : t₁ < T)

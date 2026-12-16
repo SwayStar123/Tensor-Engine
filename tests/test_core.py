@@ -20,6 +20,7 @@ from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, S
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
+from tensor_engine.defn import scalar as defn_scalar
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.graph import DENSE, Graph
@@ -207,14 +208,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a term's
     inputs all meet by products, a zero set is undecided, a parity unknown, no use is token-separable, an update
-    structure is the largest-gain `ALIGNED`, which reads no rank, and a Mehler enclosure is Cauchy-Schwarz's
-    [-M_0, M_0]."""
+    structure is the largest-gain `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's
+    [-M_0, M_0] and no op is affine."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "mehler_enclose",
-        "normalizers", "scalar", "covers_members", "meets",
+        "product_laws", "passes", "mehler_enclose",
+        "normalizers", "scalar", "covers_members", "affine", "meets",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -279,6 +280,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
+    add = g.add(op.output, op.inputs[0], "z").producer
+    assert defn_scalar.affine(add, of(add).defn(add)) == (False, False)
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
