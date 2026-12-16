@@ -1430,10 +1430,6 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
     return corners, rests
 
 
-def _scales_key(scales: dict | None) -> tuple | None:
-    return None if scales is None else tuple((p, rule_memo.param_key(s)) for p, s in scales.items())
-
-
 def _map_key(scales: dict | None) -> tuple | None:
     return None if scales is None else tuple((t, exact_key(v)) for t, v in scales.items())
 
@@ -1466,15 +1462,19 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
-    states: dict = {}       # `solve.state` by its exact inputs, with its falls: a step can read the last one's state
+    states: dict = {}       # `solve.state` by its exact inputs, with its falls: equal steps read one state
 
-    def boxed_state(at_scales, a, forward, early_reads=None, **kwargs):
+    def boxed_state(at_scales, a, forward, at_early=None, **kwargs):
         """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
-        order (N3), the reason stated. ``early_reads``: what ``forward_at`` reads besides ``earliest``."""
+        order (N3), the reason stated. ``at_early``: the (zero, live) tensors the forward at the earliest layer is read
+        with (`_forward_at`; None: propagated)."""
+        if at_early is not None:
+            kwargs["forward_at"] = lambda b, held: _forward_at(derivation, kwargs["earliest"], b, *at_early, held,
+                                                               checked=False)
         while True:
             token = rule_memo.token(a)      # kept with the entry: its id is in the key
-            key = (_scales_key(at_scales), _scales_key(kwargs.get("earliest")), _map_key(forward), _map_key(low),
-                   id(token), kwargs.get("layers", True), early_reads)
+            key = (rule_memo.scales_key(at_scales), rule_memo.scales_key(kwargs.get("earliest")), _map_key(forward),
+                   _map_key(low), id(token), kwargs.get("layers", True), at_early)
             if key in states:
                 _, found, falls = states[key]
                 if fell is not None:
@@ -1572,11 +1572,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             raised.clear()
             raised.update(corners[1])
 
-        def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
-            return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        early_reads = None if plain and early == grown else (frozenset(still_zero | dormant), frozenset(nonzero))
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, early_reads, earliest=now_early,
-                                                    forward_at=None if early_reads is None else forward_at)
+        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
+        at_early = None if plain and early == grown else (frozenset(still_zero | dormant), frozenset(nonzero))
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
