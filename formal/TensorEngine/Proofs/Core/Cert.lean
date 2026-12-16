@@ -5,7 +5,7 @@
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `zero`, `passes`, `mapped` and `split` are Python analyses it trusts.
+   the op lines' `reads`, `budget`, `unit`, `zero`, `law`, `mapped` and `split` are Python analyses it trusts.
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
    `certified_maximal` and `certified_ub` also compare against points satisfying the recipe at arbitrary capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
@@ -718,6 +718,51 @@ theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
     exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
+
+private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
+    ∃ c grown present, e = .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma)
+      (.need (.var .grown) grown)) .nil)) present ∧ c.name = "add_forward" := by
+  unfold addsParam at h
+  split at h
+  · rename_i c j w pr
+    split at h
+    · rename_i hn
+      cases h
+      exact ⟨c, w, pr, rfl, by simpa using hn⟩
+    · cases h
+  · cases h
+
+/-- A decided `passes` is an op whose kind's forward rule (`Rules.Gen`) is `add_forward` of that input and the
+    parameter's own scale, with a parameter declared exactly zero (`law=zero`) and read through no value map. Trusted:
+    the emitted `kind` links that rule shape to the value `x + b`. -/
+theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) :
+    g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧
+      ∃ rs c grown present, Gen.forwardRules (Protocol.str g.fields "kind" "") = some rs ∧
+        rs.forward = .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) grown)) .nil))
+          present ∧ c.name = "add_forward" := by
+  unfold GOp.passes at h
+  split at h
+  · rename_i hg
+    simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg
+    obtain ⟨⟨hp, hm⟩, hl⟩ := hg
+    refine ⟨hp, hm, hl, ?_⟩
+    generalize hr : Gen.forwardRules (Protocol.str g.fields "kind" "") = r at h
+    cases r with
+    | none => simp only [Option.bind_none] at h; cases h
+    | some rs =>
+      simp only [Option.bind_some] at h
+      obtain ⟨c, w, pr, he, hn⟩ := addsParam_spec h
+      exact ⟨rs, c, w, pr, rfl, he, hn⟩
+  · cases h
+
+/-- Where the core decides an op adds its zero parameter, the sum has its input's exact scale, no replay. -/
+theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}
+    (hp : g.passes = some i) (hz : g.zero = false) (hs : g.split = false)
+    (hv : g.param.any (fun p => !c.vars.contains ("sigma", p)) = true) :
+    exactOf c known j g = (g.ins[i]?).elim (pure Option.none) (exactInput known) := by
+  have hv' := hv
+  simp at hv'
+  simp [exactOf, hp, hz, hs, hv']
 
 /-- An average decided from both sides is decided so structurally (`Overlap.averages`) and, where lookup-led, its
     lookups reach the normed sum's forward scale at x* (`Cert.ledTied`). -/

@@ -21,8 +21,8 @@ from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
-from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
-                   Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first,
+from .base import (KEPT, MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
+                   Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -449,7 +449,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
@@ -815,9 +814,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return lineage.regrouped(cut, x.dims, y.dims)
         return lineage.spread(cut, y.dims)
 
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
-
     def capture_law(self, op, laws, scales):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
@@ -834,15 +830,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         regroup = not op.attrs.get("slice") and "position_index" not in op.attrs
         kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
         return [passes(out, {POSITION} if kept else ())]
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

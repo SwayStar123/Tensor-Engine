@@ -13,9 +13,9 @@ from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
+from .base import (CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, entry_ceiling, entry_floor)
+                   passes, entry_ceiling, entry_floor)
 
 
 def _expression(x, c):
@@ -28,7 +28,6 @@ class Offset(ConditionalMean, Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     affine = True
@@ -109,14 +108,8 @@ class Offset(ConditionalMean, Primitive):
     def dependence(self, op):
         return Dependence()     # its input plus a constant
 
-    def own_gains(self, op):
-        return own_first()                  # a fixed table added
-
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
-
-    def forward_zero(self, op, z, pz):
-        return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0
 
     def forward_value(self, op, values, pz):
         x, c = values[0], op.attrs.get("value")
@@ -233,8 +226,9 @@ class Offset(ConditionalMean, Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
-def fixed_table(op, x):
-    """An input-layout table: recorded values, or a buffer read at runtime extents."""
+def fixed_table(op, x, floor=None):
+    """An input-layout table: recorded values, or a buffer or runtime selection read at runtime extents (``floor``: a
+    buffer's stated one; a selection's recorded source holds every entry it reads)."""
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         table = op.attrs["table_value"]
         return term.Const(() if isinstance(table, (int, float)) else x.labels, table)
@@ -243,7 +237,7 @@ def fixed_table(op, x):
         import torch
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx)
 
-    return term.Buf(x.labels, value)
+    return term.Buf(x.labels, value, floor, None if "buffer" in op.attrs else op.attrs.get("table_value"))
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

@@ -253,8 +253,8 @@ private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c 
     exact ⟨terms, ht, hu, hm⟩
 
 /-- The core decides a divisor attained only at its exact scale: the forward terms, read without the divisor premise,
-    peak at the largest of the op's exact forms at `x*`. That the forms are attained is `Cert.exactOf`'s trust (its
-    trusted `passes` field and average law), not proved here. -/
+    peak at the largest of the op's exact forms at `x*`. That the forms are attained is `Cert.exactOf`'s trust (its average
+    law; `passes_spec` for `passes`), not proved here. -/
 theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String} (h : exactScale c rs ex ss j g = some (q, ps)) :
     (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∧
       termsValue c rs ss j g true = .ok q := by

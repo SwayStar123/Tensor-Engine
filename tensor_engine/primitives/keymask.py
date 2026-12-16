@@ -37,6 +37,7 @@ from typing import Literal, get_args
 from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
+from ..defn import term
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
@@ -45,7 +46,7 @@ from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys, same_axes)
+                   key_position_count, own_first, visible_counts, visible_keys)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -107,6 +108,38 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     return capped
 
 
+def declared_key_extent(op):
+    """Read the local physical count declaration, without inferring an extent from a growth monomial."""
+    from . import of
+
+    extent = key_position_count(op)
+    scores = op.inputs[0]
+    layout = scores.physical_layout
+    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
+        extent = layout[2]
+    producer = scores.producer
+    if extent is None and producer is not None and of(producer).contracts_pairs:
+        extent = key_position_count(producer)
+    return extent
+
+
+def _selected(op, scores, key, count, block):
+    """A detached selection on a prefix of the scores' features, expanded over complete groups of keys."""
+    query = scores.labels[1]
+    group = key if block is None else term.Label("group", term.KEY, extent=("floordiv", key, block))
+    prefix = scores.labels[3:len(scores.labels) - len(op.inputs[0].dims) + len(op.inputs[1].dims)]
+    labels = (term.B, query, group, *prefix)
+    selector = term.Input(labels, 1)
+    chosen = term.Sel(labels, selector, group, count, finite=True)
+    if block is None:
+        return chosen
+    slot = term.Label("slot", term.KEY, extent=block)
+    complete = term.Label("complete", term.KEY)
+    repeated = term.move((term.B, query, group, slot, *prefix), term.Bc(slot, block), chosen)
+    flat = term.move((term.B, query, complete, *prefix), term.Radix((group, slot), (complete,), ("infer",)), repeated)
+    return term.move((term.B, query, key, *prefix), term.Aff(complete, key, hi=("mod", key, block)), flat)
+
+
 class Keymask(Primitive):
     kind = "keymask"
     sums_operands = False
@@ -115,11 +148,36 @@ class Keymask(Primitive):
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
-    def keeps_entries(self, op):
-        return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
+    def defn(self, op):
+        query = term.position(op.attrs["queries"])
+        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=declared_key_extent(op))
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
+        mode, count, block = (op.attrs[k] for k in ("mode", "count", "block"))
+        if mode == "window":
+            visible = term.Pred((query, key), ("and", ("<=", key, query), ("<", query, ("add", key, count))))
+        elif mode == "blocks":
+            visible = term.Pred((query, key), ("<", key, ("floordiv", query, block)))
+        else:
+            visible = _selected(op, scores, key, count, block)
+        out = term.Co(scores.labels, "where", (visible, scores, term.Const((), float("-inf"))))
 
-    def kinked(self, op):
-        return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
+        def execute(xs, w, ctx):
+            n = ctx.size(count) if isinstance(count, Dim) else count
+            r = ctx.size(block) if block is not None else None
+            x = xs[0].movedim((1, 2), (-2, -1))
+            selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
+            return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
+
+        return term.Defn(out, execute)
+
+    def visible_key_extent(self, op):
+        # the term's cap is its mask's count: a one-key row (`RowSupport.singleton`) caps at 1, which the core does not
+        if _support(op).singleton:
+            return 1
+        count, block = op.attrs["count"], op.attrs["block"]
+        if op.attrs["mode"] == "blocks":
+            return None
+        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
 
     def dead_entries(self, op):
         return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
@@ -130,13 +188,6 @@ class Keymask(Primitive):
     def index_map(self, op):
         scores = Map(unsure=True, passes=True)
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None, mask=_support(op))
-
-    def axis_links(self, op):
-        links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
-        for i, t in enumerate(op.inputs[1:], 1):
-            for k in range(len(t.dims)):
-                links[k].append(("in", i, k))
-        return links
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
@@ -284,24 +335,10 @@ class Keymask(Primitive):
             return False
         return None                     # top-k: the selector decides
 
-    def visible_keys(self, op):
-        return self.pair_restriction(op)
-
     def pair_restriction(self, op):
         own = shows_every_row(op)
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
                               MASKED, empty=not own, diagonal=own)
-
-    def visible_key_extent(self, op):
-        if _support(op).singleton:
-            return 1
-        count, block = op.attrs["count"], op.attrs["block"]
-        if op.attrs["mode"] == "blocks":
-            return None
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
-
-    def pair_inputs(self, op):
-        return (0,)                         # its scores (a selector is not read through it)
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
@@ -312,16 +349,6 @@ class Keymask(Primitive):
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False] + [True] * (len(op.inputs) - 1), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)                       # the scores, or the selector (a changed selection)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
@@ -340,15 +367,6 @@ class Keymask(Primitive):
         return c.where(shown, float("-inf"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        count = op.attrs["count"]
-        if isinstance(count, Dim):
-            count = ctx.size(count)
-        block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
-        scores = xs[0].movedim((1, 2), (-2, -1))
-        selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
-        return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
-
     def predict(self, op, xs, ctx):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
         count = op.attrs["count"]

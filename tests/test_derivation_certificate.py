@@ -133,15 +133,19 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-@needs_core
-def test_ray_step_holds_the_product_of_given_inits():
+def _given_inits():
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
     initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM, init=initial))
+    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+
+
+@needs_core
+def test_ray_step_holds_the_product_of_given_inits():
+    initial, emitted = _given_inits()
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
@@ -150,6 +154,38 @@ def test_ray_step_holds_the_product_of_given_inits():
     assert held and set(held) <= ray.justified.keys()
 
 
+def _edited(emitted, edit) -> certificate.Emitted:
+    lines = edit(emitted.text.split("\n"))
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)
+
+
+def _given_at(value: int):
+    """The `given` pin of variable 13 and the point's entry there set to ``value`` (a hole in a row, off zero)."""
+    def edit(lines):
+        point = lambda line: "point " + " ".join(str(value) if i == 13 else q for i, q in enumerate(line.split()[1:]))
+        return [f"given 13 {value}" if line == "given 13 0" else point(line) if line.startswith("point ") else line
+                for line in lines]
+    return edit
+
+
+@needs_core
+@pytest.mark.parametrize("value, justified", [(0, True), (5, False)])
+def test_a_given_pin_is_justified_only_at_a_point_meeting_the_rows(value, justified):
+    """`Cert.justify`: the given point must be feasible; moved off its rows, the pin and everything resting on it is refused."""
+    _, (_, width, _) = _given_inits()
+    report, = certificate.check([_edited(width, _given_at(value))], certificate.DECIDED)
+    assert (Var("sigma", "embed") in report.justified) == justified, report.verdicts
+    assert (all(v == "certified" for v in report.verdicts.values())) == justified, report.verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("extra, why", [("pin 13", "13 is pinned more than once"), ("pin 10", "10 is also a step's target")])
+def test_a_pin_listed_twice_or_also_a_step_target_is_refused(extra, why):
+    """`Cert.pinFault`, read from the core's own report (the report parser rejects a doubled verdict)."""
+    _, (_, width, _) = _given_inits()
+    reply = core.ask("cert\n" + _edited(width, lambda lines: lines + [extra]).text)
+    assert f"pin {why.split()[0]} uncertified: {quote('pinned: ' + why, safe='')}" in reply.split("\n"), reply
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
@@ -1475,41 +1511,50 @@ def _zero_bias_emitted() -> certificate.Emitted:
     return certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
 
 
-def _zero_bias_cert(passes: bool, drop: tuple[str, ...] = ()) -> certificate.Emitted:
-    """The zero-bias residual's certificate without lines starting with ``drop``; without `passes`, the bias is no x + 0."""
+def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
+    """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
+    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`: no `add_forward` rule), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
     lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
-    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
-    if not passes:
-        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
+    assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
+    if fault is not None:
+        key, value = fault.split("=")
+        lines = [re.sub(rf" {key}=\S+", f" {fault}", line, count=1) if line.startswith("op ") and " kind=bias " in line
+                 else line for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     return certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
 
 
 @needs_core
-@pytest.mark.parametrize("passes", [True, False])
-def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
-    """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact inputs; with the bias's
-    `passes` field removed the sum has no exact scale (its parameter has no `sigma` variable). The norms' non-lazy
-    members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    verdicts = [v for r in checked([_zero_bias_cert(passes, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
+def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
+    """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
+    inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
+    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
+    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
-    assert verdicts and (not refused if passes else refused == verdicts), verdicts
+    if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
+        assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
+    assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
 
 
 @needs_core
-@pytest.mark.parametrize("passes", [True, False])
-def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(passes):
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
+def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
     (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
-    premise. With `passes` removed it has no exact scale and the divisor rests on the premise, which the engine does not
-    state (it shows the divisor attained)."""
+    premise. With the bias declared drawn or value-mapped it has no exact scale and the divisor rests on the premise,
+    which the engine does not state (it shows the divisor attained)."""
     premise = attained_divisors("b").name
-    emitted = _zero_bias_cert(passes)
+    emitted = _zero_bias_cert(fault)
     assert certificate.token(premise) not in emitted.text
     verdicts = list(certificate.check([emitted])[0].verdicts.values())
     unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
-    assert verdicts and unstated == ([] if passes else verdicts), verdicts
+    if fault == "kind=linear":
+        assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
+    assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 
 
 @needs_core
@@ -1534,5 +1579,6 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
     without the core."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     reply = core.ask("witness\n" + emitted.text)
-    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles")
+    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
+             "fwdFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply

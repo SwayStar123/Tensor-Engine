@@ -557,15 +557,19 @@ class Primitive:
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
 
-    def gradient_order(self, op: Op, i: int | None) -> int | None:
-        """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
-        operating point, as `step_damping` reads it (`first_order` the uniform case).
+    def gradient_order(self, op: Op, i: int | None) -> float | None:
+        """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
+        only of an op with one) at the generic operating point, as `step_damping` reads it: 1 where its first-order
+        change is not zero (`defn.diff.tangent` of the value: a stop-gradient passes it), inf where the value does not
+        read the input (`reads_value`), else (only a selection or a branch's condition reads it) undetermined.
         Top: undetermined, `step_damping` reports the step undetermined."""
-        from ..defn.diff import tangent
+        from ..defn.diff import reads_value, tangent
         defn = term_for(self, op)
         if defn is None:        # transitional: a kind with no Defn keeps master's rule, until the last group
             return None
-        return 1 if tangent(defn, i) is not None else None
+        if tangent(defn, i, values=True) is not None:
+            return 1
+        return None if reads_value(defn, i) else math.inf
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -1060,14 +1064,10 @@ class Primitive:
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): the fans a linear use reads (`defn.matrix.FAN_IN`), the stream sides of weights (`roles`).
-        Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
+        Default: read off the term; an op with none or applying no matrix has no orientation (False)."""
         from ..defn.structure import transposed
         defn = term_for(self, op)
-        if defn is None:
-            if self.applies_matrix(op):
-                raise DerivationError(f"{self.kind} {op.output.name}: its matrix's orientation is not declared")
-            return False
-        return self.applies_matrix(op) and transposed(defn.out)
+        return defn is not None and self.applies_matrix(op) and transposed(defn.out)
 
     def gradient_support(self, op: Op) -> str | None:
         """Structural support of this parameter-gradient application: full, columns, or undeclared.
@@ -1679,7 +1679,8 @@ class Primitive:
 
     def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:
         """Does the output change over a step? ``d``: input changes; ``z0`` / ``z1``: input zero flags before /
-        after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
+        after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference at a
+        fixed batch and draw (a buffer updated between steps, `term.Buf.moving`, may change)."""
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
@@ -1774,9 +1775,12 @@ class Primitive:
             else:
                 undeclared(self.kind, site.what)
         for site in backward:
-            if site.port is None:
-                undeclared(self.kind, "parameter gradient")
-            if isinstance(defn.out, term.Ein) and isinstance(site.target, term.Input):
+            if site.port is None:      # a parameter's gradient: over its hard per-step uses
+                if (why := accumulate.unmodeled(site.target)) is not None:
+                    undeclared(self.kind, f"parameter gradient read through {why}")
+                spans = tuple(accumulate.slot_count(t) for t, _ in forward if isinstance(t, term.Red))
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
+            elif isinstance(defn.out, term.Ein) and isinstance(site.target, term.Input):
                 # The product without this operand is one term of its pullback.
                 others = (a for a in defn.out.args if a != site.target)
                 gain = d.grad[op.inputs[site.port].name] - d.grad[op.output.name]
@@ -2077,13 +2081,13 @@ def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, 
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
-                    spans: Mono | None = None) -> Accumulation:
+                    spans: tuple[Mono, ...] = ()) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
     k / N (``support_over``). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in
     training (over all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``,
-    where the primitive's rule gives it: the hard uses the parameter multiplies at once (a gain's statistic slots),
-    which the hard count, not the nonzero share, must cover."""
+    per statistic: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard count, not
+    the nonzero share, must cover."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
@@ -2094,9 +2098,10 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = d.graph.batch
-    if spans is not None and not spans.le(batch + sequence_uses(op)):
-        raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, fewer "
-                         f"than the {spans} batch / position slots its statistic spans; declare the uses")
+    for span in spans:
+        if not span.le(batch + sequence_uses(op)):
+            raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, "
+                             f"fewer than the {span} batch / position slots its statistic spans; declare the uses")
     count, pooled = batch + sequence_uses(op) + share, batch + effective
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
@@ -2568,13 +2573,20 @@ def derived_factor(op: Op, d: Derivation) -> Mono:
 class OwnGains:
     """An own component's coefficient through an op: ``gains(xs, y, a)`` gives each input's gain (None: dropped) from
     the inputs' and output's init scales in the caller's algebra ``a`` (`solve.OwnExponents`: exponents, c_out =
-    max_i (c_i + g_i); `own_rows.OwnNumbers`: coefficients, c_out = sum_i g_i c_i), from ``a.one``, ``a.factor(op)``,
-    ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul``, ``a.div``, ``a.blocks(op)`` (how many of a
-    stream's blocks add the op's write into the value read: their writes of the same rows add aligned) and, in an
-    ``inexact`` rule only, ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent
-    reading only (no numeric coefficient); None: exact at leading order in the width limit."""
+    max_i (c_i + g_i); `own_rows.OwnNumbers`: coefficients, c_out = sum_i g_i c_i), from ``a.one``, ``a.number(v)``
+    (a constant; None at 0), ``a.factor(op)``, ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul``,
+    ``a.div``, ``a.blocks(op)`` (how many of a stream's blocks add the op's write into the value read: their writes of
+    the same rows add aligned) and, in an ``inexact`` rule only, ``a.size(dims)`` (their count, exponents only) and a
+    tuple of gains for one input (paths whose terms add, `gain_paths`). ``inexact``: why the gains are an exponent
+    reading only (no numeric coefficient); None: exact at leading order in the width limit (a draw's or an added
+    noise's while it stays o(sqrt n) of the own component)."""
     gains: Any
     inexact: str | None = None
+
+
+def gain_paths(gain) -> tuple:
+    """An `OwnGains` gain's paths: none where dropped, several where a tuple."""
+    return () if gain is None else gain if isinstance(gain, tuple) else (gain,)
 
 
 class Passes:
@@ -2582,6 +2594,9 @@ class Passes:
     the op's parameter value (``read``)."""
     one = ONE
     read = False
+
+    def number(self, v):
+        return ONE if v else None
 
     def factor(self, op):
         return ONE
@@ -3472,15 +3487,6 @@ def grown_attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, .
 def same_axes(op: Op, inputs) -> list[list]:
     """Output axis k with axis k of each of ``inputs``."""
     return [[("out", k), *(("in", i, k) for i in inputs)] for k in range(len(op.output.dims))]
-
-
-def suffix_axes(rank: int, slots: list) -> list[list]:
-    """``slots`` (one per axis of a suffix) with the last ``len(slots)`` axes of input 0 (``rank`` axes)."""
-    return [[slot, ("in", 0, rank - len(slots) + j)] for j, slot in enumerate(slots)]
-
-
-def param_axes(op: Op, side: str) -> list:
-    return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
 
 def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
