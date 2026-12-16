@@ -962,10 +962,8 @@ _DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "d
 NONVANISHING = {
     "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
     "feature_reduce": "a mean's entry count",
-    "keymask": "integer position arithmetic only",
     "position_reduce": "a mean's position count",
     "rope": "constant frequencies",
-    "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "spatial_pool": "an average's window count",
 }
 

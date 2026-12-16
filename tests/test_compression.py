@@ -5,6 +5,7 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
 from tensor_engine.errors import DerivationError
+from tensor_engine.graph import Reduction
 from tensor_engine.objectives import CROSS_ENTROPY, seed_attained
 from tensor_engine.primitives.attend import attend_moments
 from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, SPREAD_POOLING, Decision
@@ -959,7 +960,8 @@ def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
 
 @pytest.mark.parametrize("weights,op", [
     (lambda s: s.g.act(s.window, "hardsigmoid"), "act hardsigmoid(window)"),         # phi(0) = 1/2: the zeros move
-    (lambda s: s.g.norm(s.window, "normed"), "norm normed"),                         # no rule says it keeps zeros
+    (lambda s: s.g.norm(s.window, "normed", over=Reduction((s.heads,), None, 1, 4)),  # no rule says it keeps zeros
+     "norm normed"),
 ])
 def test_zero_weights_through_an_op_not_known_to_keep_or_move_them_are_underived(weights, op):
     with pytest.raises(DerivationError, match=f"the keys of .* are needed: {re.escape(op)} does not keep zero weights at 0"):

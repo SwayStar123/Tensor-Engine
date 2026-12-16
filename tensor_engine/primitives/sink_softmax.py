@@ -31,17 +31,17 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono, mono_max
+from ..defn import term
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
-from ..rulelang import semantics
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
-                   visible_keys, weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
+from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
+                   weight_gradient, use_positions)
+from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
 
@@ -52,25 +52,23 @@ class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice
-    layout_preserving = True
 
-    def keeps_entries(self, op):
-        return False
+    def defn(self, op):
+        dims = term.features(op.param.out_dims)
+        sink = term.Param(dims, tuple(("out_dims", k) for k in range(len(dims))))
 
-    def key_inputs(self, op):
-        return (0,)                         # each query's row of keys normalised: the probabilities keep them
+        def execute(xs, w, ctx):
+            scores = xs[0].movedim((1, 2), (-2, -1))
+            return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
+
+        return term.Defn(softmax.row_weights(op, sink), execute)
 
     def index_map(self, op):
         # over the keys of each query, those at or before it under a causal mask
         scores = Map(keys="prefix", passes=True) if op.attrs["mask"] == "causal" else Map(
             keys="all", passes=True, row_use="sink")
         return IndexMap((scores,), None)
-
-    def axis_links(self, op):
-        rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
-        return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
 
     assumes = (SPREAD_ATTENTION,)
     normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
@@ -93,10 +91,6 @@ class SinkSoftmax(Primitive):
         shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
-
-    # ----- theory ----------------------------------------------------------------------------------------------------
-    def local_along(self, op, dim, index):
-        return True       # normalises a query's scores over its keys: the query position is kept
 
     rule_set = rulelang.RuleSet(
         "sink_softmax",
@@ -133,12 +127,6 @@ class SinkSoftmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(softmax.VISIBLE, op))
-
-    def count_dims(self, op):
-        return softmax.softmax_counts(op)
-
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
         uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
@@ -151,16 +139,6 @@ class SinkSoftmax(Primitive):
     def visible_keys(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
-    def convex_read(self, op, t, weights):
-        if weights:
-            return None
-        shown = visible_keys(t)
-        keys = shown.keys if shown is not None and shown.hidden == MASKED else None
-        return ConvexRead(weights=True, key_counts=(keys, op.attrs["keys"]))
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
-
     def gradient_support(self, op):
         return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
@@ -172,19 +150,6 @@ class SinkSoftmax(Primitive):
 
     def logits(self, op):
         return op.inputs[0]
-
-    # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[0] or dp
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -200,10 +165,6 @@ class SinkSoftmax(Primitive):
         return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        scores = xs[0].movedim((1, 2), (-2, -1))
-        return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
-
     def predict(self, op, xs, ctx):
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
         ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
