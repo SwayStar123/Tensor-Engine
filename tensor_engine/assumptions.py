@@ -1968,8 +1968,7 @@ VALUE_INDEPENDENCE = Stated(
     "Attention's values over the keys are a common part plus pairwise-uncorrelated mean-zero noise (claims."
     "ATTEND_MEAN_PLUS_NOISE), the common part's relative size T^-beta/2 for `Assumptions.value_independence` beta. "
     "Coherent noise exceeds the identity's second moment, so even the upper reading rests on it.",
-    consequence=("attend_mean_plus_noise",),
-    kinds=("attend",))
+    consequence=("attend_mean_plus_noise",))
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",

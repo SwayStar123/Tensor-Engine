@@ -26,6 +26,7 @@ def rests : List (String × String) := [
   ("aligned_update_action", "update-input alignment"),
   ("attend_backward_probs", "coefficient-gradient independence"),
   ("attend_backward_values", "values-gradient independence"),
+  ("attend_mean_plus_noise", "value independence"),
   ("attention_score_scale_moment", "attained score scale"),
   ("attention_score_scale_moment", "score remainder"),
   ("balanced_rank_one_sign", "dense rank-one factor"),
@@ -152,7 +153,6 @@ def rests : List (String × String) := [
 ]
 
 def restsByKind : List (String × String × String) := [
-  ("attend", "attend_mean_plus_noise", "value independence"),
   ("position_reduce", "equicorrelated_sum", "position-reduction initialization independence and trained-change coherence"),
   ("position_reduce", "obl_position_reduce_orthogonal", "position-reduction initialization independence and trained-change coherence")
 ]
