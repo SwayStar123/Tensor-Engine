@@ -1129,6 +1129,5 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
     "tensor_engine.primitives.base:multiplied_ceiling": "the entry ceiling label of a one-signed multiple",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
-    "tensor_engine.primitives.base:weaker": "the weakest of entry floor labels",
     "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
 }

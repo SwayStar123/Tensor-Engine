@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -31,6 +31,7 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
+import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
@@ -302,6 +303,13 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.weight_gaugeGain
 #print axioms gaugeGain_bwdClass
 #print axioms network_at
+#print axioms ruleGrad_linear
+#print axioms bwdOk_chain
+#print axioms Compiled.live
+#print axioms bwdForm_eval
+#print axioms row_tie
+#print axioms row_tie_gain
+#print axioms row_tie_marked
 #print axioms bwdRoute_spec
 #print axioms bwdRoute_sound
 #print axioms bwdLift_sound
@@ -589,3 +597,17 @@ namespace TensorEngine.Core.SolverData
 #print axioms answer_sound
 
 end TensorEngine.Core.SolverData
+
+namespace TensorEngine.Core.Witness
+
+#print axioms accepted_sound
+#print axioms ray_sound
+#print axioms depth_sound
+#print axioms given_sound
+#print axioms targets_sound
+#print axioms live_sound
+#print axioms plain_sound
+#print axioms compiles_sound
+#print axioms all_sound
+
+end TensorEngine.Core.Witness

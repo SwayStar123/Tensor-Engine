@@ -20,12 +20,11 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
-from tensor_engine.primitives import of
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
-from tests.derivation_grid import GRAPHS, OPTIMIZERS
+from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
@@ -1465,9 +1464,9 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(passe
 
 @needs_core
 def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
-    """The end-to-end theorem's `Accepted` (`formal/TensorEngine/EndToEnd.lean`): every coefficient strictly certified,
-    `mu[W_in]` included, whose tested input has a width-free fan-in (the stated `UPDATE_INPUT_ALIGNMENT`, not decided:
-    the certificate carries no sample configuration). Without it stated at one op, that op's coefficient is not."""
+    """Every coefficient is strictly certified, `mu[W_in]` included, whose tested input has a width-free fan-in (the
+    stated `UPDATE_INPUT_ALIGNMENT`, not decided: the certificate carries no sample configuration). Without it stated
+    at one op, that op's coefficient is not."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     report, = certificate.check([emitted])
     assert not report.accepted and all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
@@ -1477,3 +1476,13 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
         stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
+
+
+def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
+    """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
+    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. Fails, not skips,
+    without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    reply = core.ask("witness\n" + emitted.text)
+    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles")
+    assert reply.split("\n") == [f"{name} true" for name in names], reply

@@ -190,13 +190,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   and Theorem 3 through S8 (θ-general core, scalar errors in program order, the probability of `Chk`, Theorem 3′ of
   size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`) and S10
   (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`, general-L `region_size`,
-  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`). Next: S11 (`dyck_feedback_rate`
-  consuming `inactive_radius_of_dich`, L = 0 corollaries); Corollary 2*(2) (P486 refereed, in progress); a Dich
-  witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims for the S10 results;
-  P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`), and Corollary 2*(2) (P486:
+  positive pivots at one profile ⇔ at every profile ⇔ `GateIndep`; `reuse_region`, one pivot and Gram floor on
+  D_R; `li_witness`, `li_fails_witness`). Next: S11 (`dyck_feedback_rate` consuming `inactive_radius_of_dich`, L = 0
+  corollaries); a Dich witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims
+  for the S10 results; Netsor norms as feedback slots (`research/netsor_norm_feedback.md`); the order in R of the
+  reuse floor and Cor 2*(3) (zero pivots under reuse); P479's converses, Theorem 4 and the refocusing combinatorics
+  are in progress.
   Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
   `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
-  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; lines over 120.
+  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; merge
+  `FamilyFloor.succ` with `region_size`; `GramFloor` to a shared module; lines over 120.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -258,20 +262,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
       core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
-      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
-      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
-      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
+      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a)–(e) proved. `bwdLift`
+      keeps the bound, no op marked. Decided: `end_to_end` (3) compares only competitors meeting the recipe
+      (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
       (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
       same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
       sizes: `results/pro_prompts/o34_ties.md`):
       - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
-      - Row tie (`row_tie`): owed for `linear_backward_random` alone (`rests_bwdPremise`).
-      - Bound independence: a lift means something only if the gain bound uses no row reading a marked op's backward
-        edge; refuse a route whose bound's dual reads one. On the grid the stability rows alone give σ-sum ≤ −1
-        (Θ(1) logits): that needs a lift for nonvanishing bounded logits, seeded by ℓ'(f) at the logit limit f (open).
-      - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
-        `_identity_holds`, so it lands with the row tie (`ub_lift`, `network_at`, `row_tie`; `.exact` under Gaussian
-        init draws; `Solved.relabelled` swaps it in).
+      - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
+        on the ops downstream of the row's tensor. No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert`
+        fixture exists, and kernel evaluation of `compile` and `fieldsOf` needs `native_decide`. `Contrib` restates
+        `BwdInstr` per kind; derive it from `BwdInstr` if a second consumer appears. `readsAt` fails on a linear op
+        without a factor and on multi-input readers (a loss's labels): check which grid graphs meet `Reads`.
+      - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
+      - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
+        edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
+        reads; `.exact` under Gaussian init draws; `Solved.relabelled` swaps it in).
       - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
         marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
         a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
@@ -287,8 +293,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
         reported exactly (as `adds`).
       - The release replicas cannot get a route while `compile` refuses `norm`.
-    - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
-      the training swap swaps ≤ rows only.
+    - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows (a ≤-only
+      swap removes no use). T = 2 under P487's (8) in progress (`claude/o34-train-pivot-pos`); M2 is false; T > 2 open.
+    - Uses of random backward independence (master c3b57366ad, 114 of 125 grid cases; hdit and five slow cases not
+      run): 726 knocked-out LP rows, all ≥ attainment rows. By `compile`'s refusal: repeated block 464 (168 at fixed
+      depth, 296 with depth growing), norm 134 (all at fixed depth; rms with a gain), input not square 68, merge 20,
+      drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
+      has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
+      a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
