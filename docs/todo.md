@@ -158,6 +158,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
   Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
+  Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
+  `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
+  and check the untied plant flips only ln_f, give the ledTied downgrade a refusal reason, fold `leads` into `averageAt`.
   `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
@@ -316,12 +319,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         law given the indexer's scores).
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
-    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
-  - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
-    files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
-    recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects
-    every test); `Generated/` stays committed (the verified core compiles three of its files; every commit since
-    12-01 that rewrote one also changed the engine).
+    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint. Landed:
+    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants). Derived: route
+    margin (the `route_flips` claims' read of `ROUTE_FLIP`; `tests/premise_audit.py`). Still hand-written: every other
+    premise, among them `SELECTION_BIAS`, `Route.decided`'s `ROUTE_CROSSING` / `EXPERT_CONTRAST` (they key on `_flips`, not
+    on the read) and `Premise`s (`selected-mean centering`, `orthogonal saturated Newton-Schulz branch`).
+  - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
+    files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
+    a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
+    three of its files; every commit since 12-01 that rewrote one also changed the engine).
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
   - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the

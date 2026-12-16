@@ -36,7 +36,7 @@ import math
 from dataclasses import dataclass
 
 from . import core
-from .assumptions import NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
+from .assumptions import DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
@@ -60,23 +60,6 @@ BALANCED_POSITION_SUM = Stated(
     "other positions' incoherent overlaps. A diagonal rescaling, not an orthogonalisation: it moves each singular "
     "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it. "
     "Read at step one from a zero state, as the sign step's.")
-
-DENSE_RANK_ONE_FACTOR = Stated(
-    "dense rank-one factor",
-    "A rank-one gradient a b^T's factor along the last-normalised side (b for side=\"in\", a for \"out\") has no zero "
-    "entries, and no entry of the other factor is at most tau x its mean magnitude (zeroed rows): the balanced step is "
-    "then exactly sign(a) sign(b)^T at unit RMS (claims.BALANCED_RANK_ONE_SIGN). n_b < n nonzero entries dilute its "
-    "action by sqrt(n_b / n) and the kept rows by sqrt(kept / m): a smaller step than the sign rule reads when the "
-    "input is sparse.",
-    consequence=("balanced_rank_one_sign",), gradient_rank=True)
-
-CLIP_AS_MULTIPLIER = Stated(
-    "clip_as_multiplier",
-    "QK-Clip's repeated rescaling of a score's two factors acts on training like a fixed score multiplier of the "
-    "clip's factor (claims.QK_CLIP, (3)): exact for the forward at the step it fires, approximate for the dynamics "
-    "after it (a normalising optimizer's steps keep their size while the clipped weights shrink, so the clipped "
-    "factors move relatively faster than under a multiplier).",
-    consequence=("qk_clip",))
 
 
 @dataclass(frozen=True)

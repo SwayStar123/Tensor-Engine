@@ -237,30 +237,11 @@ def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
     assert complete.verdicts[next(v for v in complete.verdicts if str(v) == plants.CLEAN)] == "certified"
 
 
-def _unknown(stated) -> set:
-    """The (claim, premise) pairs of ``stated`` the core's table lacks (`rests.pairs`; per op, `rests.by_family`)."""
-    pairs, families = set(rests.pairs()), set(rests.by_family())
-    return {(c, s.name) for s in stated for c in s.consequence if (c, s.name) not in pairs
-            and (c, s.family) not in families}
-
-
 @pytest.mark.parametrize("model", ["mlp", "transformer", "gpt"])
 def test_emission_leaves_the_exponents_unchanged(model):
     graph = getattr(M, model)()
     derivation, _ = certificate.emit(lambda: derive_for(graph, ADAM))
     assert derivation.scales == derive_for(graph, ADAM).scales
-    assert not _unknown({*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)})
-
-
-@pytest.mark.parametrize("graph", GRAPHS)
-def test_the_core_knows_what_each_premise_reached_on_the_grid_rests_on(graph, default_derivation_case):
-    """Every (claim, premise) a `Stated` the grid's derivations reach carries is in the core's table
-    (`claims.rests`, generated into `Generated/Rests.lean`)."""
-    assert not _unknown({s for optimizer in OPTIMIZERS for s in default_derivation_case(graph, optimizer).stated})
-
-
-def test_every_premise_with_a_consequence_is_in_the_cores_table():
-    assert rests.computed() == []
 
 
 @needs_core
@@ -1234,16 +1215,19 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
-def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False) -> Graph:
+def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
+                      residual: bool = False) -> Graph:
     """One pre-norm attention block over the normed sum of a token and a position lookup; ``growing``: over a growing
     number of positions; ``growing_head_dim``: its head size growing; ``dense_values``: its values a map of a normed dense
-    input of their own."""
+    input of their own; ``residual``: the sum first joined by a map of its norm."""
     g = Graph(seq=Mono.of(seq=1)) if growing else Graph()
     vocab, ctx, d = g.dim("vocab"), g.dim("ctx", **({"seq": 1} if growing else {})), g.dim("d_model", width=1)
     heads, head_dim = (g.dim("heads", **({} if growing_head_dim else {"width": 1})),
                        g.dim("head_dim", **({"width": 1} if growing_head_dim else {})))
     h = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
               g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
+    if residual:
+        h = g.add(h, g.linear(g.norm(h, "ln0"), d, "W_m"), "res0")
     a = g.norm(h, "ln")
     own = g.norm(g.linear(g.input("feat", vocab, encoding="dense"), d, "W_f"), "ln_v") if dense_values else a
     q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
@@ -1332,6 +1316,30 @@ def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_val
     verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
     assert bool(refused) == dense_values, verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("fault", [None, "undeclared", "untied"])
+def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_exact_scale(fault):
+    """`Overlap.ledBy`, `Cert.ledTied`: values a map of the norm of the lookups' sum joined by a map of a fresh draw
+    have the lookups' share of a lookup Gram, so the average passes its values' exact scale on and `ln_f` is shown
+    non-lazy. Not where that addend's carry is undeclared (no map: its cross terms with the lookups may not vanish), nor
+    where x* puts both tables' init scales below the stream's (the lookups' share is not Theta(1)). The engine's
+    stated non-lazy members are left out."""
+    e = certificate.emit(lambda: derive_for(_summed_attention(residual=True), ADAM))[1][0]
+    lines = [line.replace(" ov=M:0:_ ", " ov=_ ") if fault == "undeclared" and " out=W_m " in line else line
+             for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
+    if fault == "untied":
+        var = {tuple(line.split()[2:]): int(line.split()[1]) for line in lines if line.startswith("var ")}
+        k = next(i for i, line in enumerate(lines) if line.startswith("point "))
+        point = [Fraction(x) for x in lines[k].split()[1:]]
+        for t in ("wte", "wpe"):
+            point[var["sigma", t]] -= Fraction(1, 2)
+        lines[k] = " ".join(["point", *map(str, point)])
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], ACCEPTED_CREDIT)
+    refused = [v for v in report.verdicts.values() if "covers ln_f through" in v and "without exact divisor" in v]
+    assert report.verdicts and bool(refused) == (fault is not None), report.verdicts
 
 
 @needs_core

@@ -10,25 +10,11 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .assumptions import Choice, Decided, Decision, Stated
+from .assumptions import Choice, DECAY_BOX, DECAY_FIXED_POINT, Decided, Decision, Stated
 from .crossover import Crossover
 from .exponents import ONE, Envelope, Mono, mono_max
 from . import rules
 from .rules import Channel, ParamScales
-
-DECAY_BOX = Stated(
-    "decay box",
-    "One copy's step is a share X^-rho < 1 of what it stores (`Rule.step_share`). Three things are kept apart: (1) the "
-    "steady-state cap: a step bound U gives |W_t - a^t W_0| <= lr U (1 - a^t) / (lr wd) (claim `decay_box`), a box "
-    "falling as X^-rho against the init under the horizon reading; (2) remnant dominance: which of the init's remnant "
-    "a^t W_0 and the learned part is larger, which the box decides only as a bound (an admissible history can have no "
-    "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's reading choice is a "
-    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is (1 - q) / q <= wd "
-    "||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is not one). Past the "
-    "remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's X^-rho only for a "
-    "stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
-    consequence=("decay_box",),
-)
 
 DECAY_EDGE = Stated(
     "decay edge at unit sizes",
@@ -41,21 +27,6 @@ DECAY_HORIZON = Stated(
     "The horizon reading (lr wd ~ X^0) holds one horizon c = lr wd steps: the init's retention and the learned part's "
     "memory are the same functions of the step at every size. It is the default objective of a group whose step "
     "share is below 1 when no run is declared (`DecayRun`); it holds no radius there (`decay box`).",
-)
-
-DECAY_FIXED_POINT = Stated(
-    "decay fixed point",
-    "The fixed-point reading (lr wd ~ step share) holds the box lr U / (lr wd) at every size because the learned part "
-    "is mean-dominated at every transferred size (Rr = |E L|^2 / E|L - E L|^2 >> 1 for the learned part "
-    "L = W_T - a^T W_0), with the mean step's share s = |E u|^2 / E|u|^2 the same at every size; it then holds "
-    "lr |E u| / (lr wd) = s^1/2 times the box, within a factor (1 + 1 / Rr)^-1/2: the user's assertion "
-    "(`DecayRun.coherent`), which must hold for every affected group at every transferred size; the engine neither "
-    "derives nor checks it. A constant step has K_a = (1 + a) / (1 - a), so this reading replaces `decay equilibrium` "
-    "(K_a = Theta(1)) for its groups. An incoherent learned part's level lr U / sqrt(lr wd) falls as "
-    "step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point and never takes this reading. "
-    "The step share it scales by is the derivation's one-step reading: measured on the shipped path it holds for "
-    "residual blocks along depth, not for routed MoE members along granularity (a listed known miss).",
-    consequence=("decay_box",),
 )
 
 

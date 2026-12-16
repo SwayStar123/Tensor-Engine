@@ -22,6 +22,7 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 from __future__ import annotations
 
 from .core import ADAM_BETAS, ADAM_BOUND_BETAS, BetaPowerStep, Bounds, PROBABILITY, Claim, claim_exports
+from ..assumptions import FLAT_SPECTRUM
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -115,6 +116,7 @@ MUON_OPERATOR_NORM = Claim(
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
   ∑ i, (∑ j, Ops.orthogonalise steps eps g i j * u j) ^ 2 ≤ (121 / 100) ^ 2 * ∑ j, u j ^ 2
 """,
+    rests=(FLAT_SPECTRUM,),
 )
 
 POWER_DIRECTION_BOUND = Claim(
