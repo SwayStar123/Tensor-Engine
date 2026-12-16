@@ -1466,8 +1466,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
     def boxed_state(at_scales, a, forward, at_early=None, **kwargs):
         """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
-        order (N3), the reason stated. ``at_early``: the (zero, live) tensors the forward at the earliest layer is read
-        with (`_forward_at`; None: propagated)."""
+        order (N3), the reason stated. ``at_early``: the (zero, live) tensors of `_forward_at` at the earliest layer."""
         if at_early is not None:
             kwargs["forward_at"] = lambda b, held: _forward_at(derivation, kwargs["earliest"], b, *at_early, held,
                                                                checked=False)
