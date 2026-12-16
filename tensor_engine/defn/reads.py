@@ -10,7 +10,7 @@ from fractions import Fraction
 
 from .. import core
 from ..assumptions import DROPOUT_EVAL_SUPPORT
-from ..errors import DerivationError
+from ..errors import DerivationError, UnlinkedAxes
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
@@ -417,10 +417,15 @@ def _read(op, defn, tiles):
     return Reads(mapped, tuple(local), tuple(consumed))
 
 
+def _stored(defn: term.Defn) -> bool:
+    """An input read through executed axes of unknown role: which slots its labels name is not known."""
+    return any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels)
+
+
 @dependent
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
-    if any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels):
+    if _stored(defn):
         return {}
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
@@ -449,5 +454,8 @@ def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
 
 @dependent
 def axis_links(op: Op, defn: term.Defn) -> list[list]:
-    """The slots one label names, where it names more than one."""
+    """The slots one label names, where it names more than one; refused (`UnlinkedAxes`) where an input's executed axes
+    are unplaced."""
+    if _stored(defn):
+        raise UnlinkedAxes(f"{op.output.name}: its term reads an input through executed axes of unknown role")
     return [g for g in slots(op, defn).values() if len(g) > 1]

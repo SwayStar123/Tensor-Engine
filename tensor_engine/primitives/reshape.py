@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
@@ -336,7 +335,8 @@ def _physical(op, before):
 
 
 def _view(op):
-    """An unchanged physical channel with a different factorization."""
+    """An unchanged physical channel with a different factorization. One that only inserts or removes factors keeps
+    every other factor's coordinate: the entry count is kept, so those factors have one entry."""
     x, y = op.inputs[0], op.output
     if (layout := term.placement(x)) is not None:
         labels = movement.axes(layout)
@@ -350,7 +350,19 @@ def _view(op):
     features = term.features(y.dims)
     channel = features[0] if len(features) == 1 else term.Label("channels", term.FEATURE, packed=features)
     out = tuple(channel if l == channels[0] else l for l in labels if l not in channels[1:])
-    return term.move(out, term.Radix(channels, (channel,), ("infer",)), value)
+    parts = tuple(u for l in channels for u in l.packed or (l,))
+    removed, added = ([l for l in a if l not in b] for a, b in ((parts, features), (features, parts)))
+    if removed and added or [l for l in parts if l in features] != [l for l in features if l in parts]:
+        return term.move(out, term.Radix(channels, (channel,), ("infer",)), value)
+    lead = tuple(l for l in labels if l not in channels[1:])
+    at = lead.index(channels[0])
+    if parts != channels:
+        value = term.move(lead[:at] + parts + lead[at + 1:], term.Radix(channels, parts), value)
+    for l in removed:
+        value = term.move(tuple(u for u in value.labels if u != l), term.Drop(l), value)
+    for l in added:
+        value = term.move((*value.labels, l), term.Bc(l, 1), value)
+    return term.move(out, term.Radix(features, (channel,), ("infer",)), value)
 
 
 def _reshape(op):
@@ -469,38 +481,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
                      "slice"} & set(op.attrs)
         return orders.of(op.inputs[0], n) if plain else None
-
-    def axis_links(self, op):
-        """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
-        keeping its end axes of identical extent) reads the recorded layout. A permutation needs only placement.
-        With neither, try canonical (batch, position, *dims) only where that keeps every distinct feature.
-        The feature reshape regroups the trailing len(dims) axes (refused if a recorded layout does not end in them);
-        a ``physical_identity`` view relates two row-major views of one storage."""
-        x, y = op.inputs[0], op.output
-        if op.attrs.get("physical_identity"):
-            return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(x.dims, y.dims)]
-        if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
-            # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
-            layout = x.physical_layout
-            if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
-                raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
-            selected = set(op.attrs.get("select") or ())
-            features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
-            return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
-        if x.physical_layout is not None:
-            return self._executed_links(op, tuple(x.physical_layout))
-        if "order" in op.attrs and x.placement is not None:
-            return self._executed_links(op, x.placement)
-        why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
-        if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
-            raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
-        try:
-            links = self._executed_links(op, ("batch", "position", *x.dims))
-        except UnlinkedAxes as error:
-            raise UnlinkedAxes(f"{why}contradicts it ({error})") from error
-        if {s[2] for group in links for s in group if s[0] == "in"} != set(range(len(x.dims))):
-            raise UnlinkedAxes(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
-        return links
 
     def _executed_links(self, op, before: tuple) -> list[list]:
         """`axis_links` of a permutation, a select or a traced regroup, on the executed input layout ``before``."""
@@ -648,48 +628,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
         return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
 
-    def local_along(self, op, dim, index):
-        x = op.inputs[0]
-        if op.attrs.get("physical_identity") or "order" in op.attrs:
-            return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
-        if op.attrs.get("slice") and op.attrs.get("select") and "position_index" not in op.attrs:
-            return self.slice_local_along(op, dim)
-        if op.attrs.get("slice") or "physical_index" in op.attrs:
-            return None
-        before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
-                         else (x.dims, op.output.dims))
-        if before is None or dim not in before or dim not in after:
-            return None if before is None else False
-        # a row-major regroup keeps dim's coordinate iff the extents following it have the same product
-        tails = [Counter(layout[layout.index(dim) + 1:]) for layout in (before, after)]
-        tails = [tails[0] - tails[1], tails[1] - tails[0]]              # shared dims cancel
-        if not all(isinstance(e, (Dim, int)) for t in tails for e in t):
-            return None
-        if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in tails}) > 1:
-            return False                                                # different growth
-        if any(isinstance(e, Dim) and e.base_size is None for t in tails for e in t):
-            return None
-        return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
-
-    @staticmethod
-    def slice_local_along(op, dim) -> bool | None:
-        """A feature slice (``select``: kept fractions of feature dims, by index) keeps an unselected dim's coordinate
-        iff the extents following it, after the selection and after the regroup, have the same product."""
-        x, select = op.inputs[0], op.attrs["select"]
-        if dim not in x.dims or dim not in op.output.dims:
-            return False
-        k = x.dims.index(dim)
-        if k in select:
-            return None
-        before = [(d, Fraction(select[j][1] - select[j][0]) if j in select else 1)
-                  for j, d in enumerate(x.dims) if j > k]
-        after = [(d, 1) for d in op.output.dims[op.output.dims.index(dim) + 1:]]
-        if any(d.base_size is None for d, _ in before + after):
-            return None
-        growth = {sum((d.size for d, _ in tail), ONE) for tail in (before, after)}
-        return len(growth) == 1 and math.prod(d.base_size * kept for d, kept in before) == \
-            math.prod(d.base_size for d, _ in after)
-
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
@@ -730,7 +668,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return tuple(held[p] for p in order) if order is not None else None
         try:
             if "physical_shape" in op.attrs:
-                self.axis_links(op)         # an unrecorded layout reads as canonical where `axis_links` allows it
+                self.axis_links(op)         # refused where the term does not place the input
         except UnlinkedAxes:
             return None                     # an executed layout the links cannot read: no exact map
         pairs = row_major_kept(x.dims, y.dims)

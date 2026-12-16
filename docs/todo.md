@@ -63,8 +63,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         normaliser" (findings 2026-11-26).
       - A kind with no term claims `pair_restriction` None (restricts no (query, key) pair): true where relied on
         (keymask overrides), unprobed.
-      - Norm / linear `local_along` went False -> None (a batch statistic, a traced conv): a route that needs a
-        proven False can now refuse.
+      - Norm / linear / reshape `local_along` went False -> None (a batch statistic, a traced conv, a traced regroup
+        moving a feature across positions): a route that needs a proven False can now refuse.
       - `group_norm`'s index_map `unsure` went False -> True: the term's read is not yet as sharp as the hand map.
       - A 2-D traced conv's positions read window -> top: needs a radix case in `Core/Term.lean` `transfer` and a
         reproof of `transfer_up`.
