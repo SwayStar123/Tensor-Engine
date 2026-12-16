@@ -347,6 +347,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms cells_null
 #print axioms cells_noAtom
 #print axioms cells_pos
+#print axioms cells_ne_pos
 #print axioms cells_equiv
 #print axioms cellLead_ne
 end TensorEngine.Core.Netsor

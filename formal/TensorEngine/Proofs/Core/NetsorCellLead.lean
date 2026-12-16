@@ -1,12 +1,12 @@
-/- Cell leads (P488, Lemmas 1–3 and Corollary 1): the no-atom and open-gate facts a step-1 relu pre-activation needs,
-   for the premises `Prog.GateOpen` (`NetsorTrainBackward`) and `Prog.TrainNoKink` (`NetsorTrain`).
-
-   Under `stdPi K`, take a finite measurable cover where on each cell `f` either leads in a coordinate the cell does not
-   read (`CellLead`; a global `Lead` gives one on any such cell) or is a nonzero linear form of the row. Then `f` maps
-   Lebesgue-null sets to null sets (`cells_null`; no atom at the kink, `cells_noAtom`), is positive with positive
-   probability given a lead cell of positive mass (`cells_pos`), and has a law equivalent to Lebesgue measure when the
-   linear form is one fixed form on every non-lead cell (`cells_equiv`). A continuous nonconstant function of a lead
-   differs from any map not reading its coordinate with positive probability (`cellLead_ne`). -/
+/- Cell leads (P488, Lemmas 1–3 and Corollary 1), for `Prog.GateOpen` (`NetsorTrainBackward`) and `Prog.TrainNoKink`
+   (`NetsorTrain`): under `stdPi K`, on an a.e. cover by cells where `f` leads in a coordinate the cell does not read or
+   is a nonzero linear form of the row,
+   * `cellLead_null`, `cellLead_pos`: a cell lead maps null sets to null sets, and charges sets of positive length;
+   * `lin_null_iff`: a nonzero linear form's law is equivalent to Lebesgue measure;
+   * `cells_null`, `cells_noAtom`: `f` maps null sets to null sets, so it has no atom at the kink;
+   * `cells_equiv`, `cells_pos`, `cells_ne_pos`: with one fixed form on every non-lead cell, `f`'s law is equivalent to
+     Lebesgue measure, so `f > 0` and `f ≠ 0` have positive mass;
+   * `cellLead_ne`: a continuous nonconstant function of a lead differs from a map not reading its coordinate. -/
 import TensorEngine.Proofs.Core.NetsorRowGrowth
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
@@ -28,17 +28,17 @@ def Omits {α : Sort*} (t : Fin K) (g : (Fin K → ℝ) → α) : Prop :=
 /-- On cell `C`, `f` leads in coordinate `t`: membership in `C` does not read `t`, and on `C` `f` is affine in `t` with
     nonzero slope (so slope and intercept are functions of the other coordinates alone). -/
 def CellLead (t : Fin K) (C : Set (Fin K → ℝ)) (f : (Fin K → ℝ) → ℝ) : Prop :=
-  Omits t (· ∈ C) ∧ ∀ ξ ∈ C, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, f (Function.update ξ t x) = a * x + b
+  (∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) ∧ ∀ ξ ∈ C, ∃ a b : ℝ, a ≠ 0 ∧ ∀ x, f (Function.update ξ t x) = a * x + b
 
 /-- A lead gives a cell lead on every cell not reading its coordinate. -/
 theorem Lead.cellLead {t : Fin K} {f : (Fin K → ℝ) → ℝ} (h : Lead t f) {C : Set (Fin K → ℝ)}
-    (hC : Omits t (· ∈ C)) : CellLead t C f :=
+    (hC : ∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) : CellLead t C f :=
   ⟨hC, fun ξ _ => h.2 ξ⟩
 
 /-- A nonzero linear form leads, on the whole space, in a coordinate it reads. -/
 theorem lin_cellLead {w : Fin K → ℝ} {j : Fin K} (hw : w j ≠ 0) :
     CellLead j Set.univ fun ξ => ∑ i, w i * ξ i := by
-  refine ⟨fun _ _ => rfl, fun ξ _ => ⟨w j, ∑ i ∈ Finset.univ \ {j}, w i * ξ i, hw, fun x => ?_⟩⟩
+  refine ⟨fun _ _ => Iff.rfl, fun ξ _ => ⟨w j, ∑ i ∈ Finset.univ \ {j}, w i * ξ i, hw, fun x => ?_⟩⟩
   have e : (fun i => w i * Function.update ξ j x i) = Function.update (fun i => w i * ξ i) j (w j * x) := by
     funext i
     by_cases hi : i = j
@@ -50,14 +50,14 @@ theorem lin_cellLead {w : Fin K → ℝ} {j : Fin K} (hw : w j ≠ 0) :
 
 /-- A set whose sections along `t` have positive length at every point of a positive-mass cell not reading `t` meets
     that cell with positive mass. -/
-theorem cell_pos_of_sections {t : Fin K} {C S : Set (Fin K → ℝ)} (hC : MeasurableSet C) (hCt : Omits t (· ∈ C))
-    (hS : MeasurableSet S) (hpos : 0 < stdPi K C) (h : ∀ ξ ∈ C, volume {x | Function.update ξ t x ∈ S} ≠ 0) :
+theorem cell_pos_of_sections {t : Fin K} {C S : Set (Fin K → ℝ)} (hC : MeasurableSet C)
+    (hCt : ∀ ξ x, Function.update ξ t x ∈ C ↔ ξ ∈ C) (hS : MeasurableSet S) (hpos : 0 < stdPi K C) (h : ∀ ξ ∈ C, volume {x | Function.update ξ t x ∈ S} ≠ 0) :
     0 < stdPi K (C ∩ S) := by
-  refine pos_iff_ne_zero.2 (stdPi_pos_of_sections t (hC.inter hS) hC (fun ξ x => Iff.of_eq (hCt ξ x)) hpos.ne'
+  refine pos_iff_ne_zero.2 (stdPi_pos_of_sections t (hC.inter hS) hC hCt hpos.ne'
     fun ξ hξ => ?_)
   have e : {x | Function.update ξ t x ∈ C ∩ S} = {x | Function.update ξ t x ∈ S} := by
     ext x
-    exact ⟨And.right, fun hx => ⟨cast (hCt ξ x).symm hξ, hx⟩⟩
+    exact ⟨And.right, fun hx => ⟨(hCt ξ x).2 hξ, hx⟩⟩
   rw [e]
   exact h ξ hξ
 
@@ -65,15 +65,15 @@ theorem cell_pos_of_sections {t : Fin K} {C S : Set (Fin K → ℝ)} (hC : Measu
 theorem cellLead_null {t : Fin K} {C : Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
     (hC : MeasurableSet C) (h : CellLead t C f) {N : Set ℝ} (hN : MeasurableSet N) (hN0 : volume N = 0) :
     stdPi K (C ∩ f ⁻¹' N) = 0 := by
-  refine stdPi_null_of_sections t (hC.inter (hf hN)) fun ξ => ?_
+  classical
+  have hg : Measurable fun ξ => if ξ ∈ C then f ξ else ξ t := Measurable.ite hC hf (measurable_pi_apply t)
+  refine measure_mono_null (fun ξ hξ => ?_) (stdPi_preimage_null_of_affine t hg (fun ξ => ?_) hN hN0)
+  · show (if ξ ∈ C then f ξ else ξ t) ∈ N
+    simpa [hξ.1] using hξ.2
   by_cases hξ : ξ ∈ C
   · obtain ⟨a, b, ha, hab⟩ := h.2 ξ hξ
-    refine measure_mono_null (t := (fun x => a * x) ⁻¹' ((· + b) ⁻¹' N)) (fun x hx => ?_) ?_
-    · have := hx.2
-      simp only [Set.mem_preimage, hab] at this ⊢
-      exact this
-    · rw [Real.volume_preimage_mul_left ha, measure_preimage_add_right, hN0, mul_zero]
-  · exact measure_mono_null (t := ∅) (fun x hx => hξ (cast (h.1 ξ x) hx.1)) measure_empty
+    exact ⟨a, b, ha, fun x => by simp [(h.1 ξ x).2 hξ, hab]⟩
+  · exact ⟨1, 0, one_ne_zero, fun x => by simp [(h.1 ξ x).not.2 hξ]⟩
 
 /-- **Lemma 1, positive part.** On a cell of positive mass, a cell lead charges every set of positive length. -/
 theorem cellLead_pos {t : Fin K} {C : Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
@@ -104,14 +104,17 @@ theorem lin_null_iff {w : Fin K → ℝ} (hw : ∃ j, w j ≠ 0) {N : Set ℝ} (
 def CellsLead {ι : Type*} (C : ι → Set (Fin K → ℝ)) (f : (Fin K → ℝ) → ℝ) : Prop :=
   ∀ k, (∃ t, CellLead t (C k) f) ∨ ∃ w : Fin K → ℝ, (∃ j, w j ≠ 0) ∧ ∀ ξ ∈ C k, f ξ = ∑ i, w i * ξ i
 
-/-- **Theorem 1, null part.** On a finite measurable cover by cells where `f` leads or is a nonzero linear form, `f`
+/-- **Theorem 1, null part.** On an a.e. cover by countably many measurable cells where `f` leads or is a nonzero linear form, `f`
     maps Lebesgue-null sets to null sets. -/
-theorem cells_null {ι : Type*} [Finite ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
-    (hC : ∀ k, MeasurableSet (C k)) (hcov : ⋃ k, C k = Set.univ) (h : CellsLead C f) {N : Set ℝ}
+theorem cells_null {ι : Type*} [Countable ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
+    (hC : ∀ k, MeasurableSet (C k)) (hcov : stdPi K (⋃ k, C k)ᶜ = 0) (h : CellsLead C f) {N : Set ℝ}
     (hN : MeasurableSet N) (hN0 : volume N = 0) : stdPi K (f ⁻¹' N) = 0 := by
-  refine measure_mono_null (t := ⋃ k, C k ∩ f ⁻¹' N) (fun ξ hξ => ?_) (measure_iUnion_null fun k => ?_)
-  · obtain ⟨k, hk⟩ := Set.mem_iUnion.1 (hcov.symm ▸ Set.mem_univ ξ : ξ ∈ ⋃ k, C k)
-    exact Set.mem_iUnion.2 ⟨k, hk, hξ⟩
+  refine measure_mono_null (t := (⋃ k, C k ∩ f ⁻¹' N) ∪ (⋃ k, C k)ᶜ) (fun ξ hξ => ?_)
+    (measure_union_null (measure_iUnion_null fun k => ?_) hcov)
+  · by_cases hc : ξ ∈ ⋃ k, C k
+    · obtain ⟨k, hk⟩ := Set.mem_iUnion.1 hc
+      exact Or.inl (Set.mem_iUnion.2 ⟨k, hk, hξ⟩)
+    · exact Or.inr hc
   rcases h k with ⟨t, ht⟩ | ⟨w, hw, hwf⟩
   · exact cellLead_null hf (hC k) ht hN hN0
   · refine measure_mono_null (fun ξ hξ => ?_) ((lin_null_iff hw hN).2 hN0)
@@ -120,30 +123,15 @@ theorem cells_null {ι : Type*} [Finite ι] {C : ι → Set (Fin K → ℝ)} {f 
     exact hξ.2
 
 /-- **Theorem 1, no atom.** Such an `f` is zero with probability 0: no atom at a relu kink. -/
-theorem cells_noAtom {ι : Type*} [Finite ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
-    (hC : ∀ k, MeasurableSet (C k)) (hcov : ⋃ k, C k = Set.univ) (h : CellsLead C f) :
+theorem cells_noAtom {ι : Type*} [Countable ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
+    (hC : ∀ k, MeasurableSet (C k)) (hcov : stdPi K (⋃ k, C k)ᶜ = 0) (h : CellsLead C f) :
     stdPi K {ξ | f ξ = 0} = 0 :=
   cells_null hf hC hcov h (measurableSet_singleton 0) Real.volume_singleton
 
-/-- **Theorem 1, positive part.** `f` is positive with positive probability when it leads on a cell of positive mass,
-    or is on some cell a linear form positive there with positive probability. -/
-theorem cells_pos {ι : Type*} {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
-    (hC : ∀ k, MeasurableSet (C k))
-    (h : (∃ k t, CellLead t (C k) f ∧ 0 < stdPi K (C k)) ∨ ∃ k, ∃ w : Fin K → ℝ, (∀ ξ ∈ C k, f ξ = ∑ i, w i * ξ i) ∧
-      0 < stdPi K (C k ∩ {ξ | 0 < ∑ i, w i * ξ i})) :
-    0 < stdPi K {ξ | 0 < f ξ} := by
-  rcases h with ⟨k, t, ht, hpos⟩ | ⟨k, w, hwf, hpos⟩
-  · refine (cellLead_pos hf (hC k) ht hpos (N := Set.Ioi 0) measurableSet_Ioi (by simp)).trans_le (measure_mono fun ξ hξ => ?_)
-    exact hξ.2
-  · refine hpos.trans_le (measure_mono fun ξ hξ => ?_)
-    show 0 < f ξ
-    rw [hwf ξ hξ.1]
-    exact hξ.2
-
 /-- **Corollary 1.** If on every cell `f` leads or equals one fixed nonzero linear form, `f`'s law is equivalent to
     Lebesgue measure. -/
-theorem cells_equiv {ι : Type*} [Finite ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
-    (hC : ∀ k, MeasurableSet (C k)) (hcov : ⋃ k, C k = Set.univ) {w : Fin K → ℝ} (hw : ∃ j, w j ≠ 0)
+theorem cells_equiv {ι : Type*} [Countable ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
+    (hC : ∀ k, MeasurableSet (C k)) (hcov : stdPi K (⋃ k, C k)ᶜ = 0) {w : Fin K → ℝ} (hw : ∃ j, w j ≠ 0)
     (h : ∀ k, (∃ t, CellLead t (C k) f) ∨ ∀ ξ ∈ C k, f ξ = ∑ i, w i * ξ i) {N : Set ℝ} (hN : MeasurableSet N) :
     stdPi K (f ⁻¹' N) = 0 ↔ volume N = 0 := by
   refine ⟨fun h0 => by_contra fun hN0 => ?_, cells_null hf hC hcov (fun k => (h k).imp_right fun hk => ⟨w, hw, hk⟩) hN⟩
@@ -156,16 +144,30 @@ theorem cells_equiv {ι : Type*} [Finite ι] {C : ι → Set (Fin K → ℝ)} {f
   set B := ⋃ (k) (_ : ∃ t, CellLead t (C k) f), C k
   have hB : stdPi K B = 0 := measure_iUnion_null fun k => measure_iUnion_null fun ⟨t, ht⟩ =>
     nonpos_iff_eq_zero.1 (hL k t ht)
-  have hH : 0 < stdPi K ((fun ξ => ∑ i, w i * ξ i) ⁻¹' N \ B) := by
-    rw [measure_sdiff_null hB, pos_iff_ne_zero]
+  have hH : 0 < stdPi K (((fun ξ => ∑ i, w i * ξ i) ⁻¹' N \ B) \ (⋃ k, C k)ᶜ) := by
+    rw [measure_sdiff_null hcov, measure_sdiff_null hB, pos_iff_ne_zero]
     exact fun h' => hN0 ((lin_null_iff hw hN).1 h')
-  refine hH.trans_le (measure_mono fun ξ ⟨hξN, hξB⟩ => ?_)
-  obtain ⟨k, hk⟩ := Set.mem_iUnion.1 (hcov.symm ▸ Set.mem_univ ξ : ξ ∈ ⋃ k, C k)
+  refine hH.trans_le (measure_mono fun ξ ⟨⟨hξN, hξB⟩, hc⟩ => ?_)
+  obtain ⟨k, hk⟩ := Set.mem_iUnion.1 (not_not.1 hc)
   rcases h k with hl | hf'
   · exact (hξB (Set.mem_biUnion hl hk)).elim
   · show f ξ ∈ N
     rw [hf' ξ hk]
     exact hξN
+
+/-- **Theorem 1, positive part.** Under Corollary 1's hypotheses `f` is positive with positive probability. -/
+theorem cells_pos {ι : Type*} [Countable ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
+    (hC : ∀ k, MeasurableSet (C k)) (hcov : stdPi K (⋃ k, C k)ᶜ = 0) {w : Fin K → ℝ} (hw : ∃ j, w j ≠ 0)
+    (h : ∀ k, (∃ t, CellLead t (C k) f) ∨ ∀ ξ ∈ C k, f ξ = ∑ i, w i * ξ i) :
+    0 < stdPi K {ξ | 0 < f ξ} :=
+  pos_iff_ne_zero.2 fun h0 => by simpa using (cells_equiv hf hC hcov hw h measurableSet_Ioi).1 h0
+
+/-- Under Corollary 1's hypotheses `f` is nonzero with positive probability. -/
+theorem cells_ne_pos {ι : Type*} [Countable ι] {C : ι → Set (Fin K → ℝ)} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f)
+    (hC : ∀ k, MeasurableSet (C k)) (hcov : stdPi K (⋃ k, C k)ᶜ = 0) {w : Fin K → ℝ} (hw : ∃ j, w j ≠ 0)
+    (h : ∀ k, (∃ t, CellLead t (C k) f) ∨ ∀ ξ ∈ C k, f ξ = ∑ i, w i * ξ i) :
+    0 < stdPi K {ξ | f ξ ≠ 0} :=
+  (cells_pos hf hC hcov hw h).trans_le (measure_mono fun _ hξ => ne_of_gt hξ)
 
 /-- **Lemma 3.** On a positive-mass cell, a continuous nonconstant function of a cell lead differs with positive
     probability from any measurable map not reading the lead's coordinate. -/
