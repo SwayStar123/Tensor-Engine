@@ -1724,6 +1724,7 @@ formal/TensorEngine/Proofs/DyckTracking/Affine.lean
 formal/TensorEngine/Proofs/DyckTracking/Avoid.lean
 formal/TensorEngine/Proofs/DyckTracking/BackwardChain.lean
 formal/TensorEngine/Proofs/DyckTracking/Bounds.lean
+formal/TensorEngine/Proofs/DyckTracking/Centres.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainLaw.lean
 formal/TensorEngine/Proofs/DyckTracking/ChainReads.lean
 formal/TensorEngine/Proofs/DyckTracking/ChkCaps.lean
@@ -1734,6 +1735,8 @@ formal/TensorEngine/Proofs/DyckTracking/Coef.lean
 formal/TensorEngine/Proofs/DyckTracking/Control.lean
 formal/TensorEngine/Proofs/DyckTracking/Cube.lean
 formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
+formal/TensorEngine/Proofs/DyckTracking/DichRadius.lean
+formal/TensorEngine/Proofs/DyckTracking/Dichotomy.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
