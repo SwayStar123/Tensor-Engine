@@ -21,12 +21,13 @@
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term`, `reads.norms`, `reads.member`, `reads.carried`: label dictionary, upstream pair masks, topological nodes, root, input and
-   output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
+   `reads.term`, `reads.norms`, `reads.member`, `reads.carried`: label dictionary, upstream pair masks, topological
+   nodes, root, input and output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
    through, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
    inputs, if any. `reads.member` takes an input and a feature slot and returns its structural coverage bit.
-   `reads.carried` returns per input whether the output carries its feature coordinates (`Core/Carried.lean`). -/
+   `reads.carried` returns per input whether the output carries its feature coordinates, `_` undecided
+   (`Core/Carried.lean`). -/
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Member
@@ -446,7 +447,7 @@ def op : Parser String := do
         let some (_, l) := xs[i]?.bind (·[k]?) | return "0"
         return showBit (Member.covers t i l)
       if tag == "reads.carried" then
-        return showList showBit ((List.range xs.length).map (Carried.carried t y))
+        return showList showVerdict ((List.range xs.length).map (Carried.carried t y))
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

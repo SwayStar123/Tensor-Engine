@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from .core import UNAVAILABLE
+from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
@@ -31,8 +33,12 @@ class ParamRole:
 
 
 def carried(op: Op) -> tuple:
-    """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`)."""
-    return of(op).carried(op)
+    """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`); refused where undecided."""
+    found = of(op).carried(op)
+    if found is None:
+        raise DerivationError(f"{UNAVAILABLE.name}: which inputs' coordinates {op.output.name} carries is "
+                              "undecided (`Primitive.carried`)")
+    return found
 
 
 @dataclass
@@ -577,7 +583,7 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
     found, t = IDENTITY, value
     while t is not stream:
         op = t.producer
-        if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
+        if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not carried(op):
             return None
         if not identity_at_init(op):
             normaliser = of(op).floored(op) is not None and _normalises_vectors(op, value) and _above_floor(graph, op)

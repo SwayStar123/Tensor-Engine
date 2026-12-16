@@ -521,6 +521,7 @@ namespace TensorEngine.Core.Term
 #print axioms localAlong_true
 #print axioms TensorEngine.Core.Term.Member.covers_all
 #print axioms TensorEngine.Core.Term.Carried.carried_sound
+#print axioms TensorEngine.Core.Term.Carried.keeps_reads_own
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms readings_sound

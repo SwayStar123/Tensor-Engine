@@ -1,18 +1,18 @@
-/- Which inputs' feature coordinates a primitive's output carries (`Primitive.carried`): each output feature label is,
-   on some value path from the root, one of the input's feature labels. A path keeps a label through a coordinatewise
-   function, a contraction or reduction over other labels, a selection, a stop, a fold's step and a recurrence's output,
-   state and operands; a move keeps the labels it leaves and maps the ones it writes to the axes it reads. A shape
-   read keeps none. Soundness: `Proofs/Core/Carried.lean`. -/
+/- `Primitive.carried`: each output feature label is, along arcs of the read model (`Term.arcs`) and recurrence
+   bindings, read from one of the input's feature labels at its own coordinate. Proofs: `Proofs/Core/Carried.lean`. -/
 import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Term.Carried
 
-/-- The labels a move instruction writes, each read from its source axes. -/
-def written : Action → List Nat
-  | .affine w tap _ => w :: tap.toList
-  | .roll out .. | .slice out .. | .gather out .. | .part out .. => [out]
-  | .radix _ outs => outs
-  | _ => []
+/-- An arc's action on operand label `m` reads it from the node's coordinate `l`: a copy of `l`, or a move whose index
+    map reads `l` (`Action.source`; a regroup's or window's written labels). -/
+def keeps (act : Action) (l m : Nat) : Bool :=
+  match act with
+  | .copy => m == l
+  | .radix _ outs => outs.contains l
+  | .affine w tap _ => w == l || tap == some l
+  | .roll .. | .slice .. | .gather .. | .part .. => act.source m == l
+  | _ => false
 
 /-- A recurrence's slot stands for its next state or for the operand read at the step. -/
 def slotEdges (t : Term) (n l : Nat) : List (Nat × Nat) :=
@@ -21,18 +21,15 @@ def slotEdges (t : Term) (n l : Nat) : List (Nat × Nat) :=
       (if s == n then [(nx, l)] else []) ++ ((args.zip at_).filter (·.2 == n)).map fun (a, _) => (a, l)
     | _ => []
 
-/-- The (operand, label) pairs on which node `n`'s label `l` is kept. -/
+/-- The (operand, label) pairs node `n`'s label `l` is read from: its arcs' kept labels, a recurrence's output, a
+    slot's binding. A shape read reads no value. -/
 def next (t : Term) (n l : Nat) : List (Nat × Nat) :=
   match node t n with
-  | .ein _ args | .co _ _ args => (args.filter fun a => (node t a).labels.contains l).map (·, l)
-  | .red _ over a _ => if over.contains l then [] else [(a, l)]
-  | .sel _ _ a | .stop _ a | .fold _ a _ => [(a, l)]
+  | .shape .. => []
   | .recur _ _ _ _ _ out => [(out, l)]
   | .slot _ => slotEdges t n l
-  | .move _ es => es.flatMap fun (a, axes, ix) =>
-      if (node t a).labels.contains l && !axes.contains l then [(a, l)]
-      else if (written ix).contains l then axes.map (a, ·) else []
-  | _ => []
+  | nd => (arcs t nd).flatMap fun e =>
+      ((node t e.arg).labels.filter fun m => keeps (e.action m) l m).map (e.arg, ·)
 
 /-- Node `n`'s label `l` is a feature label of input `i`. -/
 def hit (t : Term) (i n l : Nat) : Bool :=
@@ -40,16 +37,26 @@ def hit (t : Term) (i n l : Nat) : Bool :=
   | .input j ls => i == j && ls.contains l && (labelOf t l).sort == .feature
   | _ => false
 
-/-- A search of the (node, label) pairs kept from `todo`, `seen` already searched; `fuel` bounds it. -/
-def search (t : Term) (i : Nat) : Nat → List (Nat × Nat) → List (Nat × Nat) → Bool
-  | 0, _, _ | _ + 1, [], _ => false
+/-- A search of the (node, label) pairs read from `todo`, `seen` already searched; none where `fuel` runs out. -/
+def search (t : Term) (i : Nat) : Nat → List (Nat × Nat) → List (Nat × Nat) → Option Bool
+  | _, [], _ => some false
+  | 0, _ :: _, _ => none
   | fuel + 1, (n, l) :: todo, seen =>
     if seen.contains (n, l) then search t i fuel todo seen
-    else hit t i n l || search t i fuel (next t n l ++ todo) ((n, l) :: seen)
+    else if hit t i n l then some true
+    else search t i fuel (next t n l ++ todo) ((n, l) :: seen)
 
-/-- The output has a feature label, and each is one of input `i`'s on some value path. -/
-def carried (t : Term) (y : Dims) (i : Nat) : Bool :=
-  let pairs := (t.nodes.size + 1) * (t.labels.size + 1)
-  !y.isEmpty && y.all fun (_, l) => search t i (pairs * (pairs + t.nodes.size * t.labels.size + 1)) [(t.root, l)] []
+/-- Each of the at most `p` (node, label) pairs is expanded once, pushing one entry per kept operand label of an arc
+    (or a binding): the pops are bounded where operands repeat at most `nodes` times; past it the answer is none. -/
+def fuel (t : Term) : Nat :=
+  let p := t.nodes.size * (t.labels.size + 1)
+  1 + p + p * (t.nodes.size * (t.labels.size + 1) + t.nodes.size)
+
+/-- Input `i` is carried (none: undecided within the search's fuel). An output without feature labels carries none. -/
+def carried (t : Term) (y : Dims) (i : Nat) : Option Bool :=
+  y.foldl (fun acc (_, l) => do
+    let ok ← acc
+    if !ok then return false
+    search t i (fuel t) [(t.root, l)] []) (some !y.isEmpty)
 
 end TensorEngine.Core.Term.Carried

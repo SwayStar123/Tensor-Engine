@@ -1291,14 +1291,16 @@ class Primitive:
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
         return None
 
-    def carried(self, op: Op) -> tuple:
+    def carried(self, op: Op) -> tuple | None:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space): from its term
-        (`defn.reads.carried`). Read by `roles`."""
+        sums, attention's mixing of values; a linear map or a contraction starts a new space), from its term
+        (`defn.reads.carried`; an output without feature axes carries none); None: undecided (no core). Read by
+        `roles` (`roles.carried` refuses None), `lineage` (spread), `effective_positions` (refuses)."""
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"{self.kind}: carried")
-        return tuple(op.inputs[i] for i in derived_carried(op, defn))
+        found = derived_carried(op, defn)
+        return None if found is None else tuple(op.inputs[i] for i in found)
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
@@ -1370,8 +1372,8 @@ class Primitive:
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (as `provenance.summed_reads` hands them; ``sweep``:
         `provenance.init_provenance`'s state): a carried input of the output's dims hands its pieces on, any other input
-        is spread over the output."""
-        carried = self.carried(op)
+        is spread over the output (every input where that is undecided)."""
+        carried = self.carried(op) or ()
         return lineage.merged(lineage.onto(l, t.dims, op.output.dims) if t in carried
                               else lineage.spread(l, op.output.dims) for t, l in zip(op.inputs, ins))
 

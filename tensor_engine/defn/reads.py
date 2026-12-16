@@ -2,7 +2,7 @@
 (`Primitive.local_along`), whether it sums its key axis away (`Primitive.key_consumed`), all composed in the verified
 core (`Core/Term.lean`, `reads.term`); which inputs' feature coordinates the output carries (`Primitive.carried`,
 `Core/Carried.lean`); and which axes index one coordinate space (`Primitive.axis_links`: the slots one label names).
-Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed, nothing carried."""
+Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed, carried undecided."""
 from __future__ import annotations
 
 import math
@@ -310,14 +310,15 @@ def _ratio(tokens):
     return Fraction(int(next(tokens)), int(next(tokens)))
 
 
-@core.verified(lambda op, defn: ())
-def carried(op, defn) -> tuple[int, ...]:
-    """The inputs whose feature coordinates the output carries: each output feature label is one of the input's on
-    some value path (`Core/Carried.lean`). Without the core, none."""
+@core.verified(lambda op, defn: None)
+def carried(op, defn) -> tuple[int, ...] | None:
+    """The inputs whose feature coordinates the output carries: each output feature label is read from one of the
+    input's (`Core/Carried.lean`); an output without feature labels carries none. None: undecided (no core, unplaced
+    storage axes, the search's bound reached)."""
     if _unplaced(defn):
-        return ()
+        return None
     bits = ask(_encode(op, defn, "reads.carried")).split()[1:]
-    return tuple(i for i, bit in enumerate(bits) if bit == "1")
+    return None if "_" in bits else tuple(i for i, bit in enumerate(bits) if bit == "1")
 
 
 @core.verified(lambda op, defn, i, dim: False)
