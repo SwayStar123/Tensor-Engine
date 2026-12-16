@@ -2455,6 +2455,28 @@ def _weighted_read(kind: str, zero_logits: bool = False, shared: bool = True):
     return g
 
 
+def test_an_unnormalised_attention_still_records_values_sharing_a_mean():
+    """Sigmoid weights do not normalise over the keys: a sum over their growing count (`Dependence.positions`), not an
+    average, whose values may share a mean across positions all the same: recorded as under a softmax."""
+    from tensor_engine.graph import Graph
+
+    def records(weights):
+        g = Graph(seq=Mono.of(seq=1))
+        d_in, d = g.dim("in"), g.dim("d")
+
+        def normed(name):
+            return g.norm(g.linear(g.input(name, d_in, encoding="dense"), d, f"W_{name}"), f"h_{name}")
+        h = normed("x")
+        v = g.act(g.linear(normed("y"), d, "W_v"), "relu", "v")
+        scores = g.contract(g.linear(h, d, "W_q"), g.linear(h, d, "W_k"), over=d, name="scores")
+        probs = g.act(scores, "sigmoid", "probs") if weights == "sigmoid" else g.softmax(scores, "probs", mask="none")
+        g.loss(g.linear(g.attend(probs, v, "read"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+        return [c.reason for c in correlated_operands(g)[0] if c.op == "read"]
+    sigmoid = records("sigmoid")
+    assert sigmoid == records("softmax") and len(sigmoid) == 1
+    assert sigmoid[0].startswith("reads its averaged terms (v) as uncorrelated across positions at init")
+
+
 def test_an_averaged_count_in_init_coherent_overrides_the_derived_reading():
     """Leaving out a meeting average's averaged count refuses, in a derivation and an evaluation alike (its independent
     reading has no rule); naming the count of one lineage sees no meeting in reads it coherent and states it; naming it

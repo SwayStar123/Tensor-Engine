@@ -2,7 +2,8 @@
 `reads.meets`): every pair a coordinatewise function, a product or an opaque node combines, whether all meet by sums,
 and the sum at its root over a label. That sum averages over a selection's k, over the label of weights a softmax
 normalised (`weights_logits`), or over the count its rules declare averaged (`Primitive.coherence_count_dims`); else it
-is a sum. Without the core (`_every_pair`) every pair meets by a product and any such sum is read with nothing given."""
+is a sum, whose count over positions provenance still reads. Without the core (`_every_pair`) every pair meets by a
+product and any such sum is read with nothing given."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -94,10 +95,11 @@ def _logits(op, total: Total, normalised: tuple[int, ...]):
 
 def dependence(op, defn: term.Defn):
     """Its pairs and whether only by sums. Over an average: its count, read given the input its terms share unless over
-    a growing number of positions; over positions its terms meet across them, as does an input that is the same tensor
-    as one of them, its vectors are the terms a shared mean makes coherent, and its weights carry their logits
-    (`_logits`), through which a `RuleSet.carries_across` rule carries the meeting. Without the core: nothing given,
-    every pair across, every input a vector, nothing carried."""
+    a growing number of positions. Over positions, averaged or not (an unnormalised sum's count is `positions`, nothing
+    given or carried): its terms meet across them, as does an input that is the same tensor as one of them, its vectors
+    are the terms a shared mean makes coherent, and its weights carry their logits (`_logits`), through which an
+    average's `RuleSet.carries_across` rule carries the meeting. Without the core: nothing given, every pair across,
+    every input a vector, nothing carried."""
     from .. import provenance
     from ..primitives import of
     from ..primitives.base import Dependence, weights_logits
@@ -109,17 +111,20 @@ def dependence(op, defn: term.Defn):
     over_positions = total.label.sort in POSITIONS
     logits = _logits(op, total, normalised) if over_positions else None
     count = _averaged(op, defn, total, normalised)
-    if count is None:
-        return Dependence(found.pairs, sum=found.sum, logits=logits)
-    shared = dict(averaged=count, sum=found.sum, logits=logits)
+    if count is None and not over_positions:
+        return Dependence(found.pairs, sum=found.sum)
+    summed = dict(averaged=count) if count is not None else dict(
+        positions=total.node.memory if isinstance(total.node, term.Rec) else total.label.terms)
+    shared = dict(**summed, sum=found.sum, logits=logits)
     if not found.decided:
         return Dependence(found.pairs, **shared, across=tuple(combinations(total.terms, 2)), means=total.terms)
     if not over_positions:
         return Dependence(found.pairs, **shared, given_input=True)
-    across = tuple(combinations(total.terms, 2)) + tuple(
+    across = tuple(dict.fromkeys(tuple(combinations(total.terms, 2)) + tuple(
         (min(i, j), max(i, j)) for j in total.terms for i in range(len(op.inputs))
-        if i not in total.terms and op.inputs[i] is op.inputs[j])
+        if i not in total.terms and op.inputs[i] is op.inputs[j])))
+    if count is None:
+        return Dependence(found.pairs, **shared, across=across, means=total.vectors)
     rule_set = of(op).rule_set
-    return Dependence(found.pairs, **shared, given_input=not provenance.count_grows(count),
-                      across=tuple(dict.fromkeys(across)), means=total.vectors,
-                      across_moment=rule_set is not None and rule_set.carries_across)
+    return Dependence(found.pairs, **shared, given_input=not provenance.count_grows(count), across=across,
+                      means=total.vectors, across_moment=rule_set is not None and rule_set.carries_across)

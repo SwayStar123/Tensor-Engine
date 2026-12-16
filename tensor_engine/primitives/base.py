@@ -238,7 +238,8 @@ class Dependence:
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting, and a mean its terms share, through
     the values' position correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so either leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
-    makes the average coherent (`provenance.position_mean`)."""
+    makes the average coherent (`provenance.position_mean`); ``positions``: how the count of a sum over positions its
+    weights do not normalise grows (its ``across`` and ``means`` read as an average's; `count`)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, int], ...] = ()
     layers: tuple[int, ...] = ()
@@ -251,6 +252,12 @@ class Dependence:
     logits: Tensor | None = None
     across_moment: bool = False
     means: tuple[int, ...] = ()
+    positions: Mono | None = None
+
+    @property
+    def count(self) -> Mono | None:
+        """The count its terms are summed over: its average's, else its sum's over positions."""
+        return self.averaged if self.averaged is not None else self.positions
 
 
 CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
