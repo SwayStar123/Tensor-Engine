@@ -275,7 +275,7 @@ from .dyck_converse import (
     VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
 from .dyck_tower import *  # noqa: F401,F403
 from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
-                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
+                            DYCK_FEEDBACK_RATE as DYCK_FEEDBACK_RATE,
                             DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
                             DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
                             DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,

@@ -28,13 +28,13 @@ theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identit
   DyckTracking.source_obstruction
 
 theorem dyck_rate_uniform_identity_holds : dyck_rate_uniform_identity :=
-  fun h _ hI ht a A q e => DyckTracking.dyck_rate_uniform h hI ht a A q e
+  fun h hI ht a A q e => DyckTracking.dyck_rate_uniform h hI ht a A q e
 
 theorem dyck_rate_subpoly_identity_holds : dyck_rate_subpoly_identity :=
-  fun h _ hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hI ht a A q e s
+  fun h hI ht a A q e s => DyckTracking.dyck_rate_subpoly h hI ht a A q e s
 
-theorem dyck_profile_rate_identity_holds : dyck_profile_rate_identity :=
-  fun h c _ hε F hm hg s => DyckTracking.dyck_profile_rate h c hε F hm hg s
+theorem dyck_feedback_rate_identity_holds : dyck_feedback_rate_identity :=
+  fun h hd ht c _ hε F hF s => DyckTracking.dyck_feedback_rate h hd ht c hε F hF s
 
 theorem vardim_dyck_moment_free_rate_identity_holds : vardim_dyck_moment_free_rate_identity :=
   fun h c f hm hg _ hε s => DyckTracking.vardim_dyck_moment_free_rate h c f hm hg hε s
