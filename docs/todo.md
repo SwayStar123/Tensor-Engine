@@ -293,8 +293,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
         reported exactly (as `adds`).
       - The release replicas cannot get a route while `compile` refuses `norm`.
-    - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
-      the training swap swaps ≤ rows only.
+    - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows (a ≤-only
+      swap removes no use). T = 2 under P487's (8) in progress (`claude/o34-train-pivot-pos`); M2 is false; T > 2 open.
+    - Uses of random backward independence (master c3b57366ad, 114 of 125 grid cases; hdit and five slow cases not
+      run): 726 knocked-out LP rows, all ≥ attainment rows. By `compile`'s refusal: repeated block 464 (168 at fixed
+      depth, 296 with depth growing), norm 134 (all at fixed depth; rms with a gain), input not square 68, merge 20,
+      drawn readout bias 19, compiles 21. Unrolling blocks or a norm rule alone compiles none: every such graph also
+      has residual add, attention or mul. A norm needs scalars in `Prog` (P485 Theorem 3′; F1–F3 open). Counter:
+      a `--knock <premise>` flag on `tools/derivation_certificate.py` (~35 lines).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
     chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
