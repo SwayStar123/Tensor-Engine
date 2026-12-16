@@ -9,6 +9,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Reuse",
+    "TensorEngine.Proofs.DyckTracking.ReuseWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.Witness",
 )
@@ -323,6 +324,22 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 """,
 )
 
+DYCK_REUSE_WITNESS = Claim(
+    name="dyck_reuse_witness",
+    used_by="No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable and that it fails without independence",
+    statement=(
+        "One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed "
+        "output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the "
+        "gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use "
+        "of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and "
+        "makes the fourth pivot zero at every profile."),
+    terms=(),
+    lean_identity="""
+Reusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ Reusable liUsage 4 ∧
+  ∀ n : PosProfile Bool, pivot liUsage n 3 = 0
+""",
+)
+
 DYCK_FEEDBACK_WITNESS = Claim(
     name="dyck_feedback_witness",
     used_by=("No rule reads it: shows the scalar-feedback hypotheses of dyck_population and dyck_rate_uniform "
@@ -346,6 +363,6 @@ Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) �
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
           VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS,
-          DYCK_FEEDBACK_WITNESS)
+          DYCK_FEEDBACK_WITNESS, DYCK_REUSE_WITNESS)
 
 __all__ = claim_exports(globals())

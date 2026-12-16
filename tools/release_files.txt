@@ -1799,6 +1799,7 @@ formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
 formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Sched.lean

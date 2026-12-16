@@ -1,6 +1,6 @@
 /- P486 Corollary 2*(2)(a), pivots under reuse: the pivot is the least squared residual of the gate on the earlier
-   inputs of its class; positivity of every pivot at one profile is independence of the gates modulo null sets of the row
-   space, and that independence gives positivity at every profile. -/
+   inputs of its class; positivity of every pivot at one profile is independence of the gates modulo null sets of
+   the row space, and that independence gives positivity at every profile. -/
 import TensorEngine.Proofs.DyckTracking.ActLeb
 import TensorEngine.Proofs.DyckTracking.GramFloor
 import TensorEngine.Proofs.DyckTracking.HatChain

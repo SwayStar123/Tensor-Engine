@@ -4,6 +4,7 @@ import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.Matrices
 import TensorEngine.Proofs.DyckTracking.Reuse
+import TensorEngine.Proofs.DyckTracking.ReuseWitness
 import TensorEngine.Proofs.DyckTracking.Source
 import TensorEngine.Proofs.DyckTracking.Witness
 open MeasureTheory
@@ -167,5 +168,11 @@ def dyck_feedback_witness_identity : Prop :=
     (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
     (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
+
+/-- One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and makes the fourth pivot zero at every profile.
+    Used by: No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable and that it fails without independence. -/
+def dyck_reuse_witness_identity : Prop :=
+  Reusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ Reusable liUsage 4 ∧
+    ∀ n : PosProfile Bool, pivot liUsage n 3 = 0
 
 end TensorEngine

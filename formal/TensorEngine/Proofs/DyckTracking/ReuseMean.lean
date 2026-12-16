@@ -115,7 +115,8 @@ lemma norm_hatOf_le {m : ℕ} (hA : 0 ≤ A) (hd : 1 ≤ d) (hg : ∀ r < K, Osc
     have hc : 0 ≤ 1 + A * (1 + Λ) := by
       have : 0 ≤ Λ := (sum_nonneg fun _ _ => abs_nonneg _).trans (hΛ k hk')
       positivity
-    have hp : (1 + ‖Fin.init u‖) ^ d ≤ (1 + ‖u‖) ^ d := pow_le_pow_left₀ (by positivity) (by linarith [norm_init_le u]) d
+    have hp : (1 + ‖Fin.init u‖) ^ d ≤ (1 + ‖u‖) ^ d :=
+      pow_le_pow_left₀ (by positivity) (by linarith [norm_init_le u]) d
     calc ‖hatOf U n (k + 1) u‖ ≤ ‖hatOf U n k (Fin.init u)‖ + |u (Fin.last k) - yangShift U n k (Fin.init u)| :=
           Limits.norm_snoc_le _ _
       _ ≤ k * (1 + A * (1 + Λ)) * (1 + ‖u‖) ^ d + (1 + A * (1 + Λ)) * (1 + ‖u‖) ^ d :=

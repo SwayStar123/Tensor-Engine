@@ -21,5 +21,6 @@ namespace TensorEngine
 #print axioms dyck_schedule_as_identity_holds
 #print axioms dyck_region_unbounded_witness_identity_holds
 #print axioms dyck_feedback_witness_identity_holds
+#print axioms dyck_reuse_witness_identity_holds
 
 end TensorEngine

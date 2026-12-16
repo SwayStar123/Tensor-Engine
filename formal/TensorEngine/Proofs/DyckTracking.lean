@@ -56,6 +56,8 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 
 #print axioms DyckTracking.reuse_all_profiles
 #print axioms DyckTracking.reuse_region
+#print axioms DyckTracking.li_witness
+#print axioms DyckTracking.li_fails_witness
 
 /-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
 #print axioms DyckTracking.DeadNull.of_inactive
@@ -67,5 +69,9 @@ theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness
+
+theorem dyck_reuse_witness_identity_holds : dyck_reuse_witness_identity :=
+  ⟨DyckTracking.li_witness.1, DyckTracking.li_witness.2, DyckTracking.li_fails_witness.1,
+    fun n => (DyckTracking.li_fails_witness.2 n).2⟩
 
 end TensorEngine
