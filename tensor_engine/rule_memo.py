@@ -23,10 +23,9 @@ from .rules import CHANGE_CHANNELS, operands
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[OnceMemo | None] = ContextVar("rule_memo_once", default=None)
-# Keys before `_call` empties the memo (real derivations stay below 12k; an unsettled sweep adds ~30 a pass)
+# Keys before `_call` or `once` empties its memo (real derivations stay below 12k; an unsettled sweep adds ~30 a pass).
+# A memory bound only: one pass keys ~4 `once` entries per op, so a bound below a pass's keys empties it every pass
 MAX_KEYS = 1 << 16
-# Entries before `once` empties its memo (performance only; `docs/research/engine_speed.md` P0.12 has the measured sizes)
-MAX_ONCE = 256
 # `_TOKENS` stays unbounded per scope (it holds the ids the keys rely on): 8 to 170 entries (deep, HDiT, MoE)
 _TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)
 
@@ -282,7 +281,7 @@ class OnceMemo:
         self.calls += 1
         if must_run():
             return compute()
-        _restart_at(MAX_ONCE, self.entries)
+        _restart_at(MAX_KEYS, self.entries)
         entry = self.entries.get(key)
         if entry is not None:
             value, logs, _ = entry

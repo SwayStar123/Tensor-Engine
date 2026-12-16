@@ -175,15 +175,10 @@ def _bounded_run_equals_unbounded(monkeypatch, bound_name):
     return [(before, after) for bound, before, after in restarts if bound == 8]
 
 
-def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
+def test_memos_restarted_at_their_key_bound_change_no_result(monkeypatch):
     restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_KEYS")
-    assert any(before[0] >= 8 and before[1][0] > 0 and after == (0, [0]) for before, after in restarts)
-    assert all(after[0] < 8 for _, after in restarts)
-
-
-def test_a_once_memo_restarted_at_its_bound_changes_no_result(monkeypatch):
-    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_ONCE")
-    assert any(before[0] >= 8 and after[0] == 0 for before, after in restarts)
+    assert any(before[0] >= 8 and before[1][0] > 0 and after == (0, [0]) for before, after in restarts)   # `_call`'s
+    assert any(before[0] >= 8 and not before[1] and after == (0, []) for before, after in restarts)     # `once`'s
     assert all(after[0] < 8 for _, after in restarts)
 
 
