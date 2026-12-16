@@ -15,6 +15,7 @@ namespace TensorEngine.Core.Cert
 #print axioms relax_implied
 #print axioms justified_holds
 #print axioms scales_sound
+#print axioms exactScale_attained
 #print axioms scales_capped
 #print axioms entry_scales
 #print axioms entry_spec

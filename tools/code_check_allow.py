@@ -35,8 +35,6 @@ FIT_TOL = 'todo: calibrated tolerance bands; a band on a slope fitted to planted
 FLOAT_DECISION = '#451: a float comparison choosing an exact branch; decide it exactly'
 FRAMEWORK = "torch calls `add_param_group` (it overrides torch.optim.Optimizer's); the rest are its helpers"
 GRID_TOL = 'todo: calibrated tolerance bands; a band set by a scan grid spacing, not a statistic'
-GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs default, a dtype probe in a rule, a '
-            'constant default): classify')
 PLUMBING = 'todo: an execution or dispatch default on the analysis class: stage 2 moves plumbing off `Primitive`'
 UNSTATED = "todo: claims the op's rules rest on no such premise; one left undeclared is dropped silently (no probe)"
 STREAM_UPDATE = 'todo: a stream update claim (identity stream, objective order), true where relied on today, unprobed'
@@ -79,10 +77,6 @@ BENIGN: tuple[Site, ...] = (
          1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.invariance',
          "op.attrs.get('bias_dims', op.param.out_dims)", 1, OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.run', "op.attrs.get('channel_axis', -1)", 1,
-         OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.floored', "op.attrs.get('eps', 1e-12)", 1,
-         OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',
          "op.attrs.get('table_value', math.nan)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',
@@ -101,8 +95,6 @@ BENIGN: tuple[Site, ...] = (
          "op.attrs.get('table', 'frequencies')", 1, OPTIONAL_ATTR),
     Site('count-only-test', 'tests/test_frontend.py', 'test_generated_embedding_position_inputs_execute',
          'def test_generated_embedding_position_inputs_execute', 1, COUNT_PROPERTY),
-    Site('count-only-test', 'tests/test_nondegeneracy.py', 'test_preferred_supports_are_short',
-         'def test_preferred_supports_are_short', 1, COUNT_PROPERTY),
     Site('count-only-test', 'tests/test_tp_parity.py', 'test_a_noisy_tie_above_the_deciding_order_is_refused',
          'def test_a_noisy_tie_above_the_deciding_order_is_refused', 1, COUNT_PROPERTY),
     Site('count-only-test', 'tests/test_tp_parity.py', 'test_parities_of_many_slices_hash_apart',
@@ -166,7 +158,7 @@ BENIGN: tuple[Site, ...] = (
          EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', '_compose', 'g.rms == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', '_compose.sweep', 'g.rms == 0.0', 1, EXACT_GUARD),
-    Site('float-equality', 'tensor_engine/step_constants.py', '_rule', 'factor != 1.0', 2, EXACT_GUARD),
+    Site('float-equality', 'tensor_engine/step_constants.py', '_rule', 'factor != 1.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/step_constants.py', 'spectral_divergence', 'norm == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/structural.py', '_softmax', "x == float('-inf')", 1, INF),
     Site('float-equality', 'tensor_engine/tp/compare.py', '_nondegeneracy', "floor == float('inf')", 1, INF),
@@ -227,8 +219,6 @@ BENIGN: tuple[Site, ...] = (
          '`.core.Claim` imported but unused; consider removing, adding to `__all__`, or us', 1, NOQA_REEXPORT),
     Site('ruff-F401', 'tensor_engine/torch_optim.py', '<module>', '`.newton_schulz.orthogonalise` imported but unused',
          1, NOQA_REEXPORT),
-    Site('ruff-F401', 'tests/test_disk_cache.py', '_load_a_tool', '`tools.lean_cache` imported but unused', 1,
-         NOQA_REEXPORT),
     Site('swallow-except', 'tensor_engine/assumptions.py', '_parse', 'except ValueError: pass', 2, PROBE),
     Site('swallow-except', 'tensor_engine/claim_readers.py', '_Flow._next', 'except (ValueError, TypeError): return []',
          1, PROBE),
@@ -321,9 +311,6 @@ DEFECTS: tuple[Site, ...] = (
          'pytest.approx(-0.5, abs=0.02)', 1, FIT_TOL),
     Site('bare-tolerance', 'tests/test_release_stage1.py', 'test_coord_criteria_fail_a_slope_off_the_derived_exponent',
          'pytest.approx(1.0, abs=0.02)', 1, FIT_TOL),
-    Site('bare-tolerance', 'tests/test_release_stage1_rows.py',
-         'test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined',
-         'pytest.approx(1.0, abs=0.02)', 1, FIT_TOL),
     Site('bare-tolerance', 'tests/test_seeded.py',
          'test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed',
          'pytest.approx(steps[1] - steps[0], abs=1.5)', 1, NEW_TOL),
@@ -352,7 +339,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('bare-tolerance', 'tests/test_update_norms.py', 'test_rank_one_gradient_rms_by_shape_and_by_actual',
          'pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=0.001)', 1, ITER_TOL),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.base_gain', 'return 1.0', 1, PLUMBING),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.decided', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
@@ -371,7 +357,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('duplicate-function', 'tensor_engine/primitives/act.py', 'Act.constants', 'def constants', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/contract.py', 'Contract.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/mix.py', 'Mix.changes', 'def changes', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/mul.py', 'Mul.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/offset.py', 'Offset.constants', 'def constants', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/shortconv.py', 'ShortConv.axis_links', 'def axis_links', 1,
          DUP),
@@ -728,10 +713,4 @@ DEFECTS: tuple[Site, ...] = (
          1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/linear.py', 'MatrixUse.invariance', "op.attrs.get('spatial')", 1,
          NEW_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', "op.attrs.get('eps', 1e-12)", 1,
-         GUARD462),
-    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero',
-         "op.attrs.get('norm_kind', 'rms')", 1, GUARD462),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', 'import torch', 1,
-         GUARD462),
 )

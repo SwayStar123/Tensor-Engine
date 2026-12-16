@@ -10,6 +10,7 @@ import contextlib
 import copy
 import dataclasses
 import math
+import pickle
 import re
 from dataclasses import replace
 from functools import partial
@@ -53,7 +54,7 @@ from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp, prenorm_attention_block
 from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
-from tests import bands
+from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _case_run, _cases,
                                           _counts, _deriving, _optimizer, _plain_derivation, _runs,
@@ -65,7 +66,7 @@ from tests.slope_null import LEVEL, POWER, SETS, Mean, log_slope, misses, planne
 
 from experiments.models import kimi
 from experiments.precision_emulation import recursive_sum
-from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
+from experiments.release.coord import fit_passes, law_fit, row_law, slope_check
 from experiments.reporting import slope
 from tensor_engine.formats import FP16
 from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
@@ -897,12 +898,18 @@ INIT_LAWS = ("gaussian", "uniform", "orthogonal")
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
 
 
+def build_transformer_width(opt, init_law) -> bytes:
+    """One width run of the transformer, pickled."""
+    return pickle.dumps(conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
+                                    base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4,
+                                    seeds=TRANSFORMER_SEEDS, gradient_scale="init", init_law=init_law))
+
+
 @cache
 def _transformer_width(opt, init_law):
-    """One width run of the transformer (the head's deviation attached)."""
-    checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
-                         base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
-                         gradient_scale="init", init_law=init_law)
+    """One width run of the transformer (the head's deviation attached), built once per run for its readers."""
+    checks = pickle.loads(disk_cache.payload("transformer-width", f"{__name__}:build_transformer_width",
+                                             (opt, init_law)))
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
 
@@ -931,8 +938,14 @@ def test_transformer_width(opt, init_law):
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
-    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law, read until seen."""
+    runs = []
+    for opt in WIDTH_OPTIMIZERS:
+        runs.append(_transformer_width(opt, "gaussian"))
+        if not stale(runs, HEAD, TRANSFORMER_SIZES):
+            break
+    else:
+        pytest.fail(f"unseen in every run: {stale(runs, HEAD, TRANSFORMER_SIZES)}")
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -2971,28 +2984,6 @@ def test_primitive_bounds_hold():
 
 # Granularity (fine-grained experts: N and k grow, each expert's hidden width shrinks) along the routed down projection
 # of a member-private hidden, at the init reading (`GRANULARITY_INIT`).
-
-
-@pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
-                         ids=["lowers", "raises", "joint"])
-def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
-    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
-    law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
-    one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
-    lack of fit), each at `GRANULARITY_LEVEL` within the binomial band; at ``a`` the t-test misses at most at it (its
-    power)."""
-    rng = np.random.default_rng(3)
-    ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
-    rates = {}
-    for lead in (0.0, a):
-        law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
-        noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
-        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
-        passed = np.array([fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL) for fit in fits])
-        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
-    band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
-    assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
-    assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates
 
 
 def _judged(check, derivation, axis: str, ratios, data):

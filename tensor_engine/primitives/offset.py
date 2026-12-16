@@ -145,12 +145,6 @@ class Offset(ConditionalMean, Primitive):
         return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
                        also={"max": x.size_in("max") + c})
 
-    def predict(self, op, xs, ctx):
-        """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
-        (rms, rho), c = xs[0], _constant(op)
-        power = rms * rms + c * c
-        return math.sqrt(power), (rho * rms * rms + c * c) / power
-
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
         from ..step_constants import Stat, StepRule, affine_gaussian_moments, enclosed_midpoint, folded_mean, mix_uses

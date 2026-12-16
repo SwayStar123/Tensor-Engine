@@ -1,4 +1,8 @@
 # Done
+- **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
+  with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
+  out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
+  rule moves.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
@@ -2883,9 +2887,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
   which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
   update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.
+- O36 piece 0 (premise derivation, infrastructure): `Stated.consequence` is `Claim.rests` (`Premise` for one stated where it is used); `rests.DERIVED` (empty) names the premises a read logs in place of a hand site, kept per op in `Derivation.op_stated` / `stated_at`. Rests.lean, Credit.lean and every derivation golden unchanged; Generated/Decay.lean moved one "Mentioned, not read, by" comment line (`decay_reading.run_record`, `decay_reading.readings`). `Claim.premises` now includes `rests`, so `irreducible` and `discharges` are checked against them.
+- O36 piece 1 (route margin, the first derived family): `route.own_stated` no longer lists `ROUTE_MARGIN`; `rests.DERIVED = {route margin}`, so a route op states it where its rows' reads of the `route_flips` claims logged it (`Derivation.op_stated`). `tests/premise_audit.py` (premise lint, `tests/test_premise_lint.py`): built by one `Stated(`, no hand site (module names, attributes and local imports), none stated that no row logged. Derivation goldens and `_premise_lines` / `stated` / `param_stated` unchanged over the moe grid cases and the nine release replicas.
 - **Softmax rows over score classes (O35, 2026-12-15).** nest-shift's inner kernels carry a rational translation
   ratio (`Nest.translated_sound`, standard axioms; r = 1 replies byte-identical), so a row's keys may sit at several
   score scales (keys independent) or share a Gaussian part against a zero key (equicorrelated keys): softmax's
   unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
   refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
   (Fraction of 1E-10^18).
+- **predict from the term for 16 kinds (H3, 2026-12-16).** `laws.evaluate` gains one law for elementwise arithmetic
+  over independent atoms (inputs, parameter entries, draws, constants; broadcast copies read cosine 1), a radial law
+  for a computed source, and reads of folds, stops and position picks; add, attend, bias, dropout, gain, lerp, linear,
+  mul, offset, reshape, residual, scale, stop_gradient, stream, stream_map and zero lose their `predict` (allowlist
+  1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
+  normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
+- O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).

@@ -134,6 +134,7 @@ structure Cert where
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
   averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
+  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.leads`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
@@ -189,6 +190,9 @@ def isVar (c : Cert) (i : Nat) (kind : String → Bool) (owner : String) : Bool 
   match c.vars[i]? with
   | some (k, o) => kind k && o == owner
   | Option.none => false
+
+/-- The variable of `kind` that `t` owns. -/
+def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
 
 /-- A stream's change variable of `channel`: `Sprop` (init map) or `S` (grown map). -/
 def streamChange (channel k : String) : Bool :=
@@ -275,9 +279,24 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
+/-- A lookup's output scale at x*: its table's init scale times its factor (none: a variable missing). -/
+def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
+  let s ← varOf c "sigma" (← g.param)
+  let f ← match g.factor with
+    | Option.none => some 0
+    | some (some e) => some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0)
+    | some Option.none => (varOf c "alpha" g.out).map c.lp.at
+  pure (c.lp.at s + f)
+
+/-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
+    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. -/
+def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
+  (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
+    outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
+
 /-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
-    from above only. -/
-def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := c.averages.getD j none
+    from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/
+def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := (c.averages.getD j none).map (· && c.ledTied j)
 
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. So does a fixed-count
     average whose values are not a lookup's map. -/
@@ -305,6 +324,15 @@ def Cert.averagePremised (c : Cert) (g : GOp) (a : Assumptions) : Bool :=
   averagedPremised a g.out !g.sums.isEmpty && Generated.rests.any fun (key, premise) =>
     key == averagedReading && c.stated.contains premise && (c.decided.lookup premise).isNone
 
+/-- The form reads an exact minimum `M` (a kind no replay term, listed row or call field may read: `free`). -/
+def readsMinimum (c : Cert) (f : Form) : Bool := (clean f).any fun e => (c.vars[e.1]?).any (·.1 == "M")
+
+/-- The `$i` indices a call field's text names. -/
+def fieldVars (v : String) : List Nat :=
+  (v.splitOn "$").tail.filterMap fun s =>
+    let ds := s.toList.takeWhile Char.isDigit
+    if ds.isEmpty then Option.none else parseNatChars ds
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
@@ -314,6 +342,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
     throw (Rejection.other s!"call {k} sets {key}, a field of its op")
   if let some (key, _) := call.fields.find? fun (key, v) => !dollar.contains key && hasDollar v then
     throw (Rejection.other s!"call {k}: an unknown in {key}, which the linearity guard reads as known")
+  if let some (key, _) := call.fields.find? fun (_, v) => (fieldVars v).any fun i => readsMinimum c [(i, 1)] then
+    throw (Rejection.other s!"call {k}: {key} reads an exact minimum, which no replay term may")
   let some channel := call.fields.lookup "channel" | throw (Rejection.other s!"call {k} names no channel")
   if noiseChannels.contains channel then
     throw (Rejection.mk "noise channel"
@@ -513,9 +543,6 @@ def changeVars (c : Cert) (k : Nat) : List (Option Nat) :=
     | .ok ds => ds.map (·.bind single)
     | .error _ => []
   | Option.none => []
-
-/-- The variable of `kind` that `t` owns. -/
-def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
 
 /-- Call `k` reads an attained change (`A<c>`): its terms are `solve._attained_change`'s, not a change bound's. -/
 def readsAttained (c : Cert) (k : Nat) : Bool :=
@@ -834,8 +861,10 @@ def parse (text : String) : Except String Cert := do
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
   let averages := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
+  let leads := Overlap.leads (c.ops.map (·.overlapOp c)) c.streams
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, freeCounts, product }
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
+                product }
 
 end TensorEngine.Core.Cert

@@ -6,7 +6,7 @@ from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
@@ -151,9 +151,6 @@ class Gain(BaseValue, Primitive):
         norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
         return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
                        also={"max": weight * x.size_in("max")})
-
-    def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

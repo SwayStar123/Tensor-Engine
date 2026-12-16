@@ -6,6 +6,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 from __future__ import annotations
 
 from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
+from ..assumptions import (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
+                           UPDATE_INPUT_ALIGNMENT)
 
 AREA = "Updates"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Updates.lean`) and the shared
@@ -32,6 +34,7 @@ ALIGNED_UPDATE_ACTION = Claim(
 ∀ (N f α ξ : ℝ), 0 < N →
   N ^ α * (N ^ f * (N ^ ξ) ^ 2) = N ^ ({c0_update} * (α + ξ) + {c0_fan_in} * f + {c0_x} * ξ)
 """,
+    rests=(UPDATE_INPUT_ALIGNMENT,),
 )
 
 INDEPENDENT_UPDATE_ACTION = Claim(
@@ -130,6 +133,7 @@ SIGN_UPDATE_COHERENCE = Claim(
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
       ≤ (N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2
 """,
+    rests=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,),
 )
 
 FLAT_UPDATE_ACTION = Claim(
@@ -200,6 +204,7 @@ NEWTON_SCHULZ_SPECTRAL = Claim(
     = U * Matrix.diagonal (fun k => (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
         (s k / (Real.sqrt (∑ k', s k' ^ 2) + eps))) * V.transpose
 """,
+    rests=(FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE),
 )
 
 _BAND_STEPS = 5                     # Newton-Schulz steps from which the band holds
@@ -233,6 +238,7 @@ NEWTON_SCHULZ_BAND = Claim(
   min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi})
 """,
+    rests=(FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE),
 )
 
 CLAIMS = (ALIGNED_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION, SIGN_UPDATE_COHERENCE, FLAT_UPDATE_ACTION,

@@ -1153,6 +1153,58 @@ theorem BwdInstr.mono {c : Cert} {s s' : State} {x : GOp} (h : BwdInstr c s x) (
   rw [idxOf_prefix hl.mats hm, idxOf_prefix hl.params hpp]
   exact getElem?_prefix hl.instrs hk'
 
+/-- `e` is op `x`'s VJP into its input as `backward` adds it, from its output's gradient row `dx`: a catalogue VJP, `dx`
+    itself through a bias, or the transposed instruction of its matrix on `dx`. -/
+def Contrib (s : State) (x : GOp) (dx e : Expr) : Prop :=
+  (Protocol.str x.fields "kind" "" = "act" ∧ ∃ k f, Kernel.ofName (Protocol.str x.fields "fn" "") = some k ∧
+    e = .vjp k dx f) ∨
+  (Protocol.str x.fields "kind" "" = "bias" ∧ e = dx) ∨
+  (Protocol.str x.fields "kind" "" = "linear" ∧ ∃ q j, x.param = some q ∧ q ∈ s.prog.mats ∧ q ∈ s.prog.params ∧
+    e = .g j ∧ s.prog.instrs[j]? = some (Instr.mk (s.prog.mats.idxOf q) true (s.prog.params.idxOf q) dx))
+
+theorem Contrib.mono {s s' : State} {x : GOp} {dx e : Expr} (h : Contrib s x dx e) (hl : Le s s') :
+    Contrib s' x dx e := by
+  rcases h with h | h | ⟨hk, q, j, hq, hm, hp, he, hj⟩
+  · exact Or.inl h
+  · exact Or.inr (Or.inl h)
+  · refine Or.inr (Or.inr ⟨hk, q, j, hq, hl.mats.subset hm, hl.params.subset hp, he, ?_⟩)
+    rw [idxOf_prefix hl.mats hm, idxOf_prefix hl.params hp]
+    exact getElem?_prefix hl.instrs hj
+
+/-- An index in `[m, r)` is a processed op. -/
+theorem proc_mem {α : Type} {l : List α} {r m i : ℕ} {x : α} (h1 : m ≤ i) (h2 : i < r) (h : l[i]? = some x) :
+    x ∈ (l.take r).drop m := by
+  refine List.mem_iff_getElem?.2 ⟨i - m, ?_⟩
+  rw [List.getElem?_drop, show m + (i - m) = i by omega, List.getElem?_take_of_lt h2, h]
+
+/-- A gradient row `d` of `t` that is no sum, after ops `[m, r)`: the seed, no processed op sending into it, or the one
+    processed op's contribution. -/
+def Syn (c : Cert) (sF : State) (r : ℕ) (t0 : String) (m : ℕ) (s : State) (t : String) (d : Expr) : Prop :=
+  (t = t0 ∧ d = .mul (.c sF.prog.scale) .seed ∧ ∀ k x, m ≤ k → k < r → c.ops[k]? = some x → x.ins = [t] →
+    s.bw.lookup x.out = none) ∨
+  (t ≠ t0 ∧ ∃ k x dx, m ≤ k ∧ k < r ∧ c.ops[k]? = some x ∧ x.ins = [t] ∧ s.bw.lookup x.out = some dx ∧
+    Contrib s x dx d ∧ ∀ k' x', m ≤ k' → k' < r → k' ≠ k → c.ops[k']? = some x' → x'.ins = [t] →
+      s.bw.lookup x'.out = none)
+
+/-- `Syn` survives a step at op `m` that keeps the later ops' rows and gives op `m`, if it reads `t`, no row. -/
+theorem Syn.step {c : Cert} {sF s s' : State} {r m : ℕ} {t0 t : String} {d : Expr} (h : Syn c sF r t0 (m + 1) s t d)
+    (hle : Le s s') (hlater : ∀ k y, m < k → c.ops[k]? = some y → s'.bw.lookup y.out = s.bw.lookup y.out)
+    (hm : ∀ y, c.ops[m]? = some y → y.ins = [t] → s'.bw.lookup y.out = none) : Syn c sF r t0 m s' t d := by
+  rcases h with ⟨h0, hs0, hall⟩ | ⟨hne, k, x, dx, hk1, hk2, hk3, hk4, hk5, hk6, huniq⟩
+  · refine Or.inl ⟨h0, hs0, fun k' x' h1 h2 h3 h4 => ?_⟩
+    rcases Nat.eq_or_lt_of_le h1 with hkm | hkm
+    · subst hkm
+      exact hm x' h3 h4
+    · rw [hlater k' x' hkm h3]
+      exact hall k' x' hkm h2 h3 h4
+  · refine Or.inr ⟨hne, k, x, dx, by omega, hk2, hk3, hk4, by rw [hlater k x (by omega) hk3, hk5], hk6.mono hle,
+      fun k' x' h1 h2 h3 h4 h5 => ?_⟩
+    rcases Nat.eq_or_lt_of_le h1 with hkm | hkm
+    · subst hkm
+      exact hm x' h4 h5
+    · rw [hlater k' x' hkm h4]
+      exact huniq k' x' hkm h2 h3 h4 h5
+
 /-- After the backward pass has processed the ops `[m, r)` before the readout `r` (input `t0`), from the forward
     pass's final state `sF`. -/
 structure InvB (c : Cert) (W : Wts n) (sF : State) (r : ℕ) (t0 : String) (m : ℕ) (s : State) : Prop where
@@ -1172,6 +1224,8 @@ structure InvB (c : Cert) (W : Wts n) (sF : State) (r : ℕ) (t0 : String) (m : 
   binstrs : ∀ k, sF.prog.instrs.length ≤ k → k < s.prog.instrs.length → ∃ m sc e,
     s.prog.instrs[k]? = some (Instr.mk m true sc e) ∧ e.Below k sF.prog.vecs.length true ∧ m < s.prog.mats.length
   trs : ∀ x ∈ (c.ops.take r).drop m, BwdInstr c s x
+  -- read by `NetsorRowTie`'s `Compiled.live`
+  syn : ∀ t d, s.bw.lookup t = some d → (∀ a b, d ≠ .add a b) → Syn c sF r t0 m s t d
 
 theorem InvB.plain {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m : ℕ} {N : ℕ}
     (hf : InvF c N sF) (hro : sF.readout = some (r, t0)) (hi : InvB c W sF r t0 m s) {j : ℕ} {x : GOp} {t : String}
@@ -1194,8 +1248,8 @@ theorem InvB.step_add {c : Cert} {W : Wts n} {sF s s₁ s' : State} {r : ℕ} {t
     (hv : s₁.prog.vecs = s.prog.vecs) (hfo : s₁.prog.forward = s.prog.forward)
     (hins : ∀ k, sF.prog.instrs.length ≤ k → k < s₁.prog.instrs.length → ∃ m sc e,
       s₁.prog.instrs[k]? = some (Instr.mk m true sc e) ∧ e.Below k sF.prog.vecs.length true ∧ m < s₁.prog.mats.length)
-    (he' : e'.Below s₁.prog.instrs.length sF.prog.vecs.length true) (hxb : BwdInstr c s' x) :
-    InvB c W sF r t0 m s' := by
+    (he' : e'.Below s₁.prog.instrs.length sF.prog.vecs.length true) (hxb : BwdInstr c s' x)
+    (hsyn : Contrib s' x d e') : InvB c W sF r t0 m s' := by
   have hle' : Le s s' := hle.trans (hs' ▸ le_addBw _ _ _)
   have hbwx : ∀ {y : GOp} {k : ℕ}, c.ops[k]? = some y → m ≤ k → s'.bw.lookup y.out = s.bw.lookup y.out :=
     fun hk hmk => by
@@ -1210,7 +1264,8 @@ theorem InvB.step_add {c : Cert} {W : Wts n} {sF s s₁ s' : State} {r : ℕ} {t
   have hnew : ∀ u, (∃ d, s.bw.lookup u = some d) → ∃ d, s'.bw.lookup u = some d := fun _ ⟨d, h⟩ =>
     hs' ▸ addBw_some s₁ t e' (hbw ▸ h)
   have hlen : s₁.prog.instrs.length ≤ s'.prog.instrs.length := by rw [hs', addBw_prog]
-  refine ⟨hi.le.trans hle', by rw [hs', addBw_fw, hfw, hi.fw], ?_, hnew _ hi.key0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hi.le.trans hle', by rw [hs', addBw_fw, hfw, hi.fw], ?_, hnew _ hi.key0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩
   · intro u e h
     rcases addBw_mem (hs' ▸ h) with h | ⟨rfl, -⟩ | ⟨rfl, -⟩
     · exact hi.keys u e (hbw ▸ h)
@@ -1315,6 +1370,45 @@ theorem InvB.step_add {c : Cert} {W : Wts n} {sF s s₁ s' : State} {r : ℕ} {t
     · exact hxb
     · obtain ⟨k, hk1, hk2, hk⟩ := mem_proc hy
       exact (hi.trs y hy).mono hle' (hbwx hk (by omega))
+  · intro t' d' hd' hna
+    have hxt : ∀ {k' : ℕ} {x' : GOp}, c.ops[k']? = some x' → x'.ins = [t'] → k' = m → t' = t := fun hk' hx'i hkm => by
+      subst hkm
+      obtain rfl := Option.some.inj (hx.symm.trans hk')
+      exact (List.cons.inj (hx'i.symm.trans hxi)).1
+    by_cases htt : t' = t
+    · subst htt
+      cases hl : s.bw.lookup t' with
+      | some dd =>
+        have h1 : s'.bw.lookup t' = some (.add dd e') := by
+          rw [hs']
+          exact addBw_lookup_same_some e' (by rwa [hbw])
+        rw [h1] at hd'
+        obtain rfl := Option.some.inj hd'
+        exact absurd rfl (hna dd e')
+      | none =>
+        have h1 : s'.bw.lookup t' = some e' := by
+          rw [hs']
+          exact addBw_lookup_same_none e' (by rwa [hbw])
+        rw [h1] at hd'
+        obtain rfl := Option.some.inj hd'
+        have hne : t' ≠ t0 := by
+          rintro rfl
+          obtain ⟨d0, h0⟩ := hi.key0
+          rw [hl] at h0
+          cases h0
+        refine Or.inr ⟨hne, m, x, d, le_rfl, hmr, hx, hxi, by rw [hbwx hx le_rfl, hd], hsyn, ?_⟩
+        intro k' x' hk1 hk2 hk3 hk4 hx'i
+        rw [hbwx hk4 hk1]
+        cases hb : s.bw.lookup x'.out with
+        | none => rfl
+        | some dy =>
+          obtain ⟨dd, hdd⟩ := hi.contrib x' (proc_mem (by omega) hk2 hk4) t' hx'i hprod ⟨dy, hb⟩
+          rw [hl] at hdd
+          cases hdd
+    · have h1 : s'.bw.lookup t' = s.bw.lookup t' := by rw [hs', addBw_lookup_ne _ htt, hbw]
+      rw [h1] at hd'
+      exact (hi.syn t' d' hd' hna).step hle' (fun k y hk hy => hbwx hy hk.le)
+        fun y hy hyi => absurd (hxt hy hyi rfl) htt
 
 theorem RdDone.absurd {c : Cert} {j r : ℕ} {sF : State} {x : GOp} {t0 : String} (h : RdDone c j sF x)
     (hro : sF.readout = some (r, t0)) (hj : j < r) : False := by
@@ -1330,7 +1424,7 @@ theorem InvB.step_same {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Str
     (hcon : ∀ t, x.ins = [t] → produced c t = true → (∃ d, s.bw.lookup x.out = some d) →
       ∃ d, s.bw.lookup t = some d) (hxb : BwdInstr c s x) : InvB c W sF r t0 m s := by
   have hproc : (c.ops.take r).drop m = x :: (c.ops.take r).drop (m + 1) := proc_cons hmr hx
-  refine ⟨hi.le, hi.fw, hi.keys, hi.key0, ?_, ?_, hi.forward, hi.vecs, hi.keys2, hi.bwBelow, hi.binstrs, ?_⟩
+  refine ⟨hi.le, hi.fw, hi.keys, hi.key0, ?_, ?_, hi.forward, hi.vecs, hi.keys2, hi.bwBelow, hi.binstrs, ?_, ?_⟩
   · intro y hy t' hyi hp hd
     rw [hproc, List.mem_cons] at hy
     rcases hy with rfl | hy
@@ -1349,6 +1443,13 @@ theorem InvB.step_same {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Str
     rcases hy with rfl | hy
     · exact hxb
     · exact hi.trs y hy
+  · intro t' d' hd' hna
+    have hx' : ∀ {k' : ℕ} {x' : GOp}, c.ops[k']? = some x' → x'.ins = [t'] → k' = m → s.bw.lookup x'.out = none :=
+      fun hk' hx'i hkm => by
+        subst hkm
+        obtain rfl := Option.some.inj (hx.symm.trans hk')
+        exact hskip t' ⟨d', hd'⟩ hx'i
+    exact (hi.syn t' d' hd' hna).step (Le.refl s) (fun _ _ _ _ => rfl) fun y hy hyi => hx' hy hyi rfl
 
 theorem InvB.step_act {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
     (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
@@ -1371,7 +1472,7 @@ theorem InvB.step_act {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Stri
   have hbe := hf.below t e (lookup_mem (hi.fw ▸ he))
   refine hi.step_add hnd hf hro hmr hr hx hxi hmade ⟨e, hi.fw ▸ he⟩ hd (Le.refl s) rfl rfl rfl ?_ rfl rfl
     hi.binstrs ⟨hbd, hbe.mono hi.le.instrs.length_le (hi.vecs ▸ le_rfl) fun h => by cases h⟩
-    (fun p d _ hl => absurd (hk.symm.trans hl) (by decide))
+    (fun p d _ hl => absurd (hk.symm.trans hl) (by decide)) (Or.inl ⟨hk, k, e, hfn, rfl⟩)
   intro Ev hM i
   have hb : (s.addBw t (.vjp k d e)).bw.lookup x.out = some d := by
     rw [addBw_lookup_ne _ (out_ne_of_made hnd hmade hx le_rfl), hd]
@@ -1403,6 +1504,7 @@ theorem InvB.step_bias {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Str
     | readout h => exact (h.absurd hro hmr).elim
   refine hi.step_add hnd hf hro hmr hr hx hxi hmf.1 hmf.2 hd (Le.refl s) rfl rfl rfl ?_ rfl rfl hi.binstrs
     (hi.bwBelow x.out d (lookup_mem hd)) (fun p d' _ hl => absurd (hk.symm.trans hl) (by decide))
+    (Or.inr (Or.inl ⟨hk, rfl⟩))
   intro Ev hM i
   have hb : (s.addBw t d).bw.lookup x.out = some d := by
     rw [addBw_lookup_ne _ (out_ne_of_made hnd hmf.1 hx le_rfl), hd]
@@ -1447,6 +1549,8 @@ theorem InvB.step_transpose {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 
     exact ⟨mem_ext _ _, mem_ext _ _, s.prog.instrs.length, by simp⟩
   refine hi.step_add hnd hf hro hmr hr hx hxi hmade hft hd (le_withTranspose s p d) rfl rfl rfl ?_ rfl rfl ?_
     (by simp [State.withTranspose, Expr.Below]) hxb
+    (Or.inr (Or.inr ⟨hkl, p, s.prog.instrs.length, hp, by simp [addBw_prog, State.withTranspose, mem_ext],
+      by simp [addBw_prog, State.withTranspose, mem_ext], rfl, by simp [addBw_prog, State.withTranspose]⟩))
   swap
   · intro k h1 h2
     by_cases hk : k < s.prog.instrs.length
@@ -1536,7 +1640,7 @@ theorem backwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) {r : ℕ} 
   have h0 : ∀ {n : ℕ} (W : Wts n), InvB c W sF r input r (s1.addBw input (.mul (.c sF.prog.scale) .seed)) := by
     intro n W
     refine ⟨hle1.trans (le_addBw _ _ _), by rw [addBw_fw], ?_, ?_, ?_, ?_, by rw [addBw_prog], by rw [addBw_prog],
-      ?_, ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_, ?_⟩
     · intro u e h
       rcases addBw_mem h with h | ⟨-, d, h, -⟩ | ⟨hu, -⟩
       · rw [hbw1] at h
@@ -1581,6 +1685,15 @@ theorem backwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) {r : ℕ} 
     · intro x hx
       rw [List.drop_eq_nil_of_le (by simp)] at hx
       cases hx
+    · intro t d hd _
+      obtain ⟨ht, hd'⟩ : t = input ∧ d = .mul (.c sF.prog.scale) .seed := by
+        rcases addBw_mem (lookup_mem hd) with h | ⟨-, d, h, -⟩ | ⟨ht, hd'⟩
+        · rw [hbw1] at h
+          cases h
+        · rw [hbw1] at h
+          cases h
+        · exact ⟨ht, hd'⟩
+      exact Or.inl ⟨ht, hd', fun k x hk1 hk2 => absurd hk2 (by omega)⟩
   refine Wp.mono (wp_forIn ((c.ops.take r).reverse) _
     (fun done s' => ∀ {n : ℕ} (W : Wts n), InvB c W sF r input (r - done.length) s') _
     (fun W => by simpa using h0 W) ?_) ?_

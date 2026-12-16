@@ -273,9 +273,12 @@ from .dyck_converse import (
     VARDIM_STEIN_INNER_CONVERSE as VARDIM_STEIN_INNER_CONVERSE,
     VARDIM_STEIN_INNER_VARIANCE as VARDIM_STEIN_INNER_VARIANCE,
     VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
-from .dyck_tower import *  # noqa: F401,F403
+from .dyck_tower import (
+    VARDIM_BOREL_PIVOT_FLOOR as VARDIM_BOREL_PIVOT_FLOOR, VARDIM_BOREL_SLICE as VARDIM_BOREL_SLICE,
+    VARDIM_BOREL_TOWER as VARDIM_BOREL_TOWER, VARDIM_POLYNOMIAL_PIVOT_FLOOR as VARDIM_POLYNOMIAL_PIVOT_FLOOR,
+    VARDIM_SHIFTED_VARIANCE as VARDIM_SHIFTED_VARIANCE, VARDIM_TOWER_WINDOW as VARDIM_TOWER_WINDOW)
 from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
-                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
+                            DYCK_FEEDBACK_RATE as DYCK_FEEDBACK_RATE,
                             DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
                             DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
                             DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
@@ -316,6 +319,7 @@ for _m in AREAS.values():
         positivity.add_readings(getattr(_m, "READINGS", {}))
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
 positivity.add_readings(positivity.gradient_readings())
+positivity.add_readings(positivity.gaussian_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

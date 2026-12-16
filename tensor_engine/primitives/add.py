@@ -11,7 +11,7 @@ from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -152,9 +152,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def jet(self, op, xs):
         return xs[0] + xs[1]
-
-    def predict(self, op, xs, ctx):
-        return mix(xs[0], xs[1])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

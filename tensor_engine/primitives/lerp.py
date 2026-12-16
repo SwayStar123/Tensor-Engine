@@ -136,14 +136,6 @@ class Lerp(Primitive):
         return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
                        weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
 
-    def predict(self, op, xs, ctx):
-        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
-        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
-
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal
         from ..step_constants import (GradientLaw, Stat, StepRule, affine_gaussian_moments, dense_columns,

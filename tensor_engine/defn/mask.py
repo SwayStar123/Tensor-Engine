@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .. import rules
-from ..assumptions import Stated
+from ..assumptions import MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT
 from ..rulelang import K, NOTHING, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 
 
@@ -13,8 +13,15 @@ class Inverted:
     rate: Callable | float = 0.
     attention_layout: bool = False
 
+    def dropped(self, ctx):
+        return (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0
+
+    def moments(self, ctx):
+        """Mean and second moment of one draw."""
+        return 1.0, 1 / (1 - self.dropped(ctx))
+
     def __call__(self, ctx, like):
-        p = (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0
+        p = self.dropped(ctx)
         if not p:
             return like.fill_(1)
         if self.attention_layout and like.ndim >= 4:
@@ -31,23 +38,6 @@ NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
 # the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
 OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
                                     for per, channel in NOISE_CHANNEL.items()))
-
-MASK_INDEPENDENCE = Stated(
-    "fresh masks",
-    "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
-    "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
-    "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
-    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
-
-MASK_INDEPENDENT_GRADIENT = Stated(
-    "mask-independent gradient",
-    "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
-    "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
-    "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)",
-    consequence=("dropout_forward",))
-
 
 def masked(x):
     from .rules import Transfer

@@ -17,9 +17,12 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
+from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTER_OWN_DESCENT,
+                           SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
+                           SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import TIES_CONDITIONAL
+from . import positivity
+from .positivity import ATTAINS, GROUPED_EMITTED, TIES_CONDITIONAL
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -46,6 +49,7 @@ ROUTE_NORMALIZER = Claim(
     lean_scaling="""
 ∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ({c0_top} * τ + {c0_score} * σ)
 """,
+    rests=(SPREAD_ROUTING, NORMALIZER_EPS),
 )
 
 ROUTE_FORWARD = Claim(
@@ -75,6 +79,7 @@ ROUTE_FORWARD = Claim(
   (N ^ s) ^ 2 * (N ^ t * (N ^ w) ^ 2) * (N ^ v) ^ 2
     = (N ^ ({c0_scale} * s + {c0_weight} * w + {c0_top} * t + {c0_value} * v)) ^ 2
 """,
+    rests=(UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES),
 )
 
 ROUTE_BACKWARD_VALUES = Claim(
@@ -126,6 +131,7 @@ ROUTE_WEIGHT_CHANGE = Claim(
     lean_scaling="""
 ∀ (N δ σ : ℝ), 0 < N → N ^ δ / N ^ σ = N ^ ({c0_dscore} * δ + {c0_normalizer} * σ)
 """,
+    rests=(SELECTED_MEAN_CENTERING_PREMISE,),
 )
 
 ROUTE_WEIGHTS_SPLIT = Claim(
@@ -186,6 +192,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
   (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
     = (N ^ ({c0_term} * τ + {c0_top} * t + {c0_size} * σ)) ^ 2 + (N ^ ({c1_term} * τ + {c1_top} * t)) ^ 2
 """,
+    rests=(ROUTER_OWN_DESCENT, UNCORRELATED_OWN_CHANGES),
 )
 
 SPARSE_RMS = Claim(
@@ -290,6 +297,7 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
 ∀ (N π κ ν : ℝ), 0 < N →
   max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ({c1_positions} * π + {c1_top} * κ + {c1_members} * ν))
 """,
+    rests=(BALANCED_EXPOSURE,),
 )
 
 # ----- router scores: softplus and sqrt(softplus) ------------------------------------------------------------------
@@ -385,6 +393,7 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
   Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
     ≤ (2 * (1 / 2) ^ 2 + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2
 """,
+    rests=(SOFTPLUS_RARE_STRADDLE,),
 )
 
 ACT_SOFTPLUS_BACKWARD = Claim(
@@ -516,9 +525,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 }
 
 
-def _grouped_entries() -> dict:
-    """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
-    from .positivity import ATTAINS, GROUPED_EMITTED
+def _grouped_twins() -> dict:
+    """The grouped map's per-member terms are the linear map's: each grouped key with its linear twin."""
     keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"),
             *(("param_activation", "broadcast_backward_sum", i, "factor+x0") for i in (0, 1)),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
@@ -535,18 +543,23 @@ def _grouped_entries() -> dict:
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
-    emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
+    emitted = {("grouped", "delta", c, i, role): ("linear", "delta", c, i, role.split(": ", 1)[1])
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}
     # a member table read by a one-hot input (a lookup; no gradient reaches the ids); its shared emission as a member's
     keys += [key[1:] for key in ATTAINS if key[0] == "linear" and key[2] in ("linear_lookup", "linear_lookup_rows")
              and key[1] != "backward"]
     emitted |= {("grouped", "delta", "linear_lookup", 0, f"emit shared: {role}"):
-                ATTAINS[("linear", "delta", "linear_lookup", 0, role)]
+                ("linear", "delta", "linear_lookup", 0, role)
                 for role in ("dx0+factor+gain+sigma", "dx0+factor+gain+grown")}
-    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
+    return {("grouped", *key): ("linear", *key) for key in keys} | emitted
 
 
-ATTAINS_ENTRIES.update(_grouped_entries())
+_GROUPED_TWINS = _grouped_twins()
+ATTAINS_ENTRIES.update({key: ATTAINS[twin] for key, twin in _GROUPED_TWINS.items()})
+# and rest on their twins' premises (`positivity.READINGS`; a sign update's own term: `SIGN_OWN_UPDATE_READINGS`)
+for _key, _twin in _GROUPED_TWINS.items():
+    for _reading in positivity.READINGS.get(_twin, ()):
+        positivity.add_readings({_key: _reading})
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

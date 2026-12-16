@@ -80,18 +80,30 @@ def regimes(fn: str) -> tuple[str, ...]:
             *[SUBGAUSSIAN_LAW] * (a.subgaussian_claims is not None))
 
 
+# by regime: (the premise's factory, the claims it cites, the claims the rules read under it): the one table
+# `regime_premise` and `regime_claims` read, so the premise an op states and the claims `rests.by_family` lists for it
+# cannot differ
+_UNDER = {FLOORED: (positive_input_floor, range_claims, range_claims),
+          BOUNDED_RANGE: (bounded_input_range, range_claims, range_claims),
+          NONPOSITIVE_RANGE: (nonpositive_input, nonpositive_claims, nonpositive_claims),
+          SUBGAUSSIAN_LAW: (subgaussian_input, range_claims, subgaussian_claims)}
+
+
+def regime_claims(regime: str, fn: str) -> tuple[str, ...]:
+    """The claims ``fn``'s rules read under ``regime``'s premise."""
+    return _UNDER[regime][2](fn)
+
+
 def regime_premise(regime: str, name: str, fn: str) -> Stated:
     """The premise ``fn``'s rules at op ``name`` read its input under in ``regime``."""
-    if regime == FLOORED:
-        return positive_input_floor(name, fn, range_claims(fn))
-    if regime == NONPOSITIVE_RANGE:
-        return nonpositive_input(name, fn, nonpositive_claims(fn))
-    return (bounded_input_range if regime == BOUNDED_RANGE else subgaussian_input)(name, fn, range_claims(fn))
+    factory, cited, _ = _UNDER[regime]
+    return factory(name, fn, cited(fn))
 
 
-def per_op_premises(name: str) -> tuple[Stated, ...]:
-    """Every premise an activation's rules can state at op ``name`` (`claims.rests.by_family`)."""
-    return tuple(regime_premise(regime, name, fn) for fn in ACTIVATIONS for regime in regimes(fn))
+def per_op_claims() -> tuple[tuple[str, str], ...]:
+    """(claim, family): each claim an activation's rules read under a per-op premise, sorted (`claims.rests.by_family`)."""
+    return tuple(sorted({(claim, regime_premise(regime, "op", fn).family) for fn in ACTIVATIONS
+                         for regime in regimes(fn) for claim in regime_claims(regime, fn)}))
 
 
 def range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
@@ -163,10 +175,6 @@ def ranged(fn: str) -> bool:
 def lipschitz_claim(fn: str):
     """The claim the delta rule reads for ``fn``."""
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
-
-
-def _expression(fn, x):
-    return term.co(fn, x)
 
 
 class _Registry:

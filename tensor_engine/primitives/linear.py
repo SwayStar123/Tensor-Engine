@@ -22,9 +22,11 @@ from ..overlap import Carry, Role
 from ..rulelang import Flag, semantics
 from ..defn import matrix, term
 # the linear rule set's parts, bound here so the generated Lean names them (`rulelang.lean.named_parts`)
-from ..defn.matrix import (BACKWARD, BACKWARD_POSITIONS, BUILT, CLT, COHERENT_GAINS, DELTA, DENSE_POSITIONS,  # noqa: F401
-                           FAN_IN, FAN_OUT, FORWARD, GAINS, OWN_GAINS, PARAM_ACTIVATION, POSITIONS, PREFIX, READS_M,
-                           SPLIT_DELTA, _USED_FAN_IN)
+from ..defn.matrix import (
+    BACKWARD, BACKWARD_POSITIONS as BACKWARD_POSITIONS, BUILT as BUILT, CLT as CLT, COHERENT_GAINS as COHERENT_GAINS,
+    DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
+    PARAM_ACTIVATION, POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
+    _USED_FAN_IN as _USED_FAN_IN)
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
@@ -454,12 +456,6 @@ class MatrixUse(Primitive):
                     f"*{len(attrs['kernel_size'])} spatial axes)")
         return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
                                          for key, value in attrs.items()})
-
-    # ----- init prediction ------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it

@@ -78,6 +78,10 @@ lemma refocusSum_le_mass {t : ℕ} (hk : j < k) (ht : t < j) : U.refocusSum n j 
 lemma refocusSum_le_size {t : ℕ} (hk : j < k) (ht : t < j) : U.refocusSum n j t ≤ size U k n :=
   (refocusSum_le_mass hk ht).trans refocusMass_le_size
 
+lemma refocusMass_mono {k' : ℕ} (hk : k ≤ k') : refocusMass U k n ≤ refocusMass U k' n :=
+  add_le_add le_rfl (sum_le_sum_of_subset_of_nonneg (range_mono hk)
+    fun _ _ _ => sum_nonneg fun _ _ => refocus_nonneg U _ _ _)
+
 lemma size_mono {k' : ℕ} (hk : k ≤ k') : size U k n ≤ size U k' n := by
   have hf : pivotFloor U k' n ≤ pivotFloor U k n := by
     unfold pivotFloor
@@ -88,11 +92,7 @@ lemma size_mono {k' : ℕ} (hk : k ≤ k') : size U k n ≤ size U k' n := by
       obtain ⟨hj, hp⟩ := mem_filter.mp hj
       exact mem_insert_of_mem (mem_image_of_mem _ (mem_filter.mpr ⟨mem_range.mpr
         ((mem_range.mp hj).trans_le hk), hp⟩))
-  have hm : refocusMass U k n ≤ refocusMass U k' n := by
-    unfold refocusMass
-    refine add_le_add le_rfl ((sum_le_sum_of_subset_of_nonneg (range_mono hk)
-      fun _ _ _ => sum_nonneg fun _ _ => refocus_nonneg U _ _ _))
-  exact div_le_div₀ (zero_le_one.trans one_le_refocusMass) hm pivotFloor_pos hf
+  exact div_le_div₀ (zero_le_one.trans one_le_refocusMass) (refocusMass_mono hk) pivotFloor_pos hf
 
 lemma pivotFloor_succ {δ : ℝ} (hδ : 0 < pivot U n k → δ ≤ pivot U n k) :
     min (pivotFloor U k n) δ ≤ pivotFloor U (k+1) n := by

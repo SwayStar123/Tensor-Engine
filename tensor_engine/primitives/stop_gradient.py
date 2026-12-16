@@ -104,9 +104,6 @@ class StopGradient(BaseValue, Primitive):
     def jet(self, op, xs):
         return xs[0].detached()
 
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):

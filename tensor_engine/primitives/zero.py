@@ -62,9 +62,6 @@ class Zero(Primitive):
         import torch
         return torch.zeros(step.out_shape, dtype=torch.float64)
 
-    def predict(self, op, xs, ctx):
-        return 0.0, 0.0
-
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
