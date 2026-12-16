@@ -10,6 +10,7 @@ import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarApi
+import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen

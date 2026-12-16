@@ -1753,7 +1753,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Later
 
 - **`identically_zero` into the core.** A second Python walker beside `affine_lineage._walk` (refusal-only): a
-  core `lineage.zero` query with parameter ops as leaves replaces it.
+  core `lineage.zero` query with parameter ops as leaves replaces it. Without the core no op is affine
+  (`defn.scalar.affine` falls back to False), so it never sees `x + (-x)` and NONCANCELLING goes unrefuted.
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`

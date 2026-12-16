@@ -23,7 +23,6 @@ import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.ScalarReply
-import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
