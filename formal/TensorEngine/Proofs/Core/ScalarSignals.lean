@@ -119,7 +119,7 @@ theorem transfer_backed {env st n}
     · refine ⟨⟨by simp [reduce], a.dominated⟩,?_⟩
       simp only [reduce]
       split <;> simp
-    · refine ⟨⟨by simp, a.dominated⟩,?_⟩
+    · refine ⟨⟨by simp [top], a.dominated⟩,?_⟩
       split
       · simp only [reduce]
         split <;> simp
