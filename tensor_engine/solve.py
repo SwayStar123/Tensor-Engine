@@ -1357,8 +1357,14 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 
 def _unattained(graph: Graph, zero: set[str], a: Assumptions, structure: InitStructure | None = None) -> Unattained:
-    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it."""
-    return Unattained(graph, cache(lambda: structure or _init_structure(graph, zero, a)))
+    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it: one
+    per graph, zero set and assumptions within a `rule_memo` scope, so its readings' caches (`Unattained.gaps`) persist
+    across sweeps."""
+    if structure is not None:
+        return Unattained(graph, lambda: structure)
+    held, zero = rule_memo.token(a), frozenset(zero)
+    return rule_memo.once(("unattained", graph, zero, id(held)), (graph, held),
+                          lambda: Unattained(graph, cache(lambda: _init_structure(graph, zero, a))))
 
 
 def _claimed(unattained: Unattained, op: Op, used, direction: str) -> dict[int, tuple[str, ...]]:
