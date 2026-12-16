@@ -15,7 +15,7 @@ from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, entry_ceiling, entry_floor)
+                   passes, entry_ceiling, entry_floor)
 
 
 def _expression(x, c):
@@ -108,9 +108,6 @@ class Offset(ConditionalMean, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its input plus a constant
-
-    def own_gains(self, op):
-        return own_first()                  # a fixed table added
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift

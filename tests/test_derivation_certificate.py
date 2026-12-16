@@ -53,6 +53,35 @@ def test_clean_certifies_the_derivations_exponents():
 
 
 @needs_core
+def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
+    """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
+    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`)."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    strict, = certificate.check([e])
+    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+
+
+@needs_core
+def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
+    """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
+    reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    lines = e.text.split("\n")
+    minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
+    call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
+    lines[call] = re.sub(r" sigma=\$\d+", f" sigma=${minimum}", lines[call], count=1)
+    forged, = certificate.check([replace(e, text="\n".join(lines))])
+    assert "certified" not in forged.verdicts.values()
+    assert any("reads an exact minimum" in v for v in forged.verdicts.values()), forged.verdicts
+    lines = e.text.split("\n")
+    var = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2].startswith("Dshared"))
+    lines[var] = lines[var].replace(" Dshared ", " M ", 1)
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    relabelled, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    assert "certified" not in relabelled.verdicts.values(), relabelled.verdicts
+
+
+@needs_core
 def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chain_of_draws():
     """`ub`: the loss input's init scale, a sum of the draws' exponents along its chain, is at most its value at x* at
     every point of the feasible set, certified at the derivation's own exponents with no non-laziness premise (the
@@ -104,15 +133,19 @@ def test_free_multiplier_is_given_only_off_axis():
     assert certificate._given(d, "width", index) == []
 
 
-@needs_core
-def test_ray_step_holds_the_product_of_given_inits():
+def _given_inits():
     graph = Graph()
     n = graph.dim("n", width=1, depth=1)
     x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
     initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM, init=initial))
+    return initial, certificate.emit(lambda: derive_for(graph, ADAM, init=initial))[1]
+
+
+@needs_core
+def test_ray_step_holds_the_product_of_given_inits():
+    initial, emitted = _given_inits()
     depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
@@ -121,6 +154,38 @@ def test_ray_step_holds_the_product_of_given_inits():
     assert held and set(held) <= ray.justified.keys()
 
 
+def _edited(emitted, edit) -> certificate.Emitted:
+    lines = edit(emitted.text.split("\n"))
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)
+
+
+def _given_at(value: int):
+    """The `given` pin of variable 13 and the point's entry there set to ``value`` (a hole in a row, off zero)."""
+    def edit(lines):
+        point = lambda line: "point " + " ".join(str(value) if i == 13 else q for i, q in enumerate(line.split()[1:]))
+        return [f"given 13 {value}" if line == "given 13 0" else point(line) if line.startswith("point ") else line
+                for line in lines]
+    return edit
+
+
+@needs_core
+@pytest.mark.parametrize("value, justified", [(0, True), (5, False)])
+def test_a_given_pin_is_justified_only_at_a_point_meeting_the_rows(value, justified):
+    """`Cert.justify`: the given point must be feasible; moved off its rows, the pin and everything resting on it is refused."""
+    _, (_, width, _) = _given_inits()
+    report, = certificate.check([_edited(width, _given_at(value))], certificate.DECIDED)
+    assert (Var("sigma", "embed") in report.justified) == justified, report.verdicts
+    assert (all(v == "certified" for v in report.verdicts.values())) == justified, report.verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("extra, why", [("pin 13", "13 is pinned more than once"), ("pin 10", "10 is also a step's target")])
+def test_a_pin_listed_twice_or_also_a_step_target_is_refused(extra, why):
+    """`Cert.pinFault`, read from the core's own report (the report parser rejects a doubled verdict)."""
+    _, (_, width, _) = _given_inits()
+    reply = core.ask("cert\n" + _edited(width, lambda lines: lines + [extra]).text)
+    assert f"pin {why.split()[0]} uncertified: {quote('pinned: ' + why, safe='')}" in reply.split("\n"), reply
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
@@ -283,7 +348,7 @@ def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness
     graph.loss(graph.linear(t, d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM, Assumptions(desiderata=("nondegenerate",))))
     member = assumptions.nondegenerate_read("a", "n", 0, "input").name
-    accept = frozenset({"kind M", "init coherence"})
+    accept = frozenset({"init coherence"})
     known = _members(e, accept, drop=(member,))
     assert known.reads and all(member not in ps for _, ps in known.reads.values())
     # Neither a divisor premise nor another role witnesses this read.
@@ -305,7 +370,7 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
     g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
     member = assumptions.nondegenerate_read("z", "n", 0, "input").name
-    accept = certificate.DECIDED | {"kind M"}
+    accept = certificate.DECIDED
     missing = _members(e, accept, drop=(member, INDEPENDENT_POSITIONS.name))
     assert not missing.reads and any(f"needs {member}," in w for w in missing.verdicts.values())
     report = _members(e, accept, add=(member,))
@@ -321,7 +386,7 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
 def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
-    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    accept = certificate.DECIDED | {"decided premise"}
     # The residual claims' premises, stated so that only the member varies.
     residual = tuple(sorted({p for c, p in rests.pairs() if c in ("residual_forward", "residual_depth_bound")}))
     assert member not in residual
@@ -367,7 +432,7 @@ def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     else:
         assert r.gain != s.gain and r.what != s.what
     # Hold both forward witnesses unavailable and vary the bound premises one at a time.
-    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    accept = certificate.DECIDED | {"decided premise"}
     add = (*names, attained_divisors("a").name)
     report = _members(e, accept, zero=True, add=add)
     assert report.reads and all(names <= set(ps) for _, ps in report.reads.values())
@@ -395,7 +460,7 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
     member = assumptions.non_lazy_tensor("probs").name
     line = f"decided {token(member)} failed"
     assert d.delta["probs"] is None and line in e.text.splitlines()
-    accept = certificate.DECIDED | {"kind M", "decided premise"}
+    accept = certificate.DECIDED | {"decided premise"}
     report, = certificate.check([e], accept)
     assert not report.reads and any(f"{member} failed" in w for w in report.verdicts.values())
 
@@ -509,7 +574,7 @@ def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind
     z = g.position_reduce(g.linear(g.input("x", d, encoding="dense"), w, "a"), "z", keepdim=True)
     g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
-    accept = certificate.DECIDED | {"kind M"}
+    accept = certificate.DECIDED
     refused = f"equicorrelated_sum rests on {INDEPENDENT_POSITIONS.name}, not stated"
     member = assumptions.nondegenerate_read("z", "n", 0, "input").name
 
@@ -1364,7 +1429,7 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
             assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
     add = (product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
-    accept = certificate.DECIDED | {"kind M"}
+    accept = certificate.DECIDED
     unattained = r"call \d+: mul_delta's reading is not shown attained"
     report = _members(e, accept, drop=drop, add=add)
     assert noncancelling in report.stated and set(drop).isdisjoint(report.stated)
@@ -1425,41 +1490,44 @@ def _zero_bias_emitted() -> certificate.Emitted:
     return certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
 
 
-def _zero_bias_cert(passes: bool, drop: tuple[str, ...] = ()) -> certificate.Emitted:
-    """The zero-bias residual's certificate without lines starting with ``drop``; without `passes`, the bias is no x + 0."""
+def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
+    """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
+    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
     lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
-    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
-    if not passes:
-        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
+    assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
+    if fault is not None:
+        key, value = fault.split("=")
+        lines = [re.sub(rf" {key}=\S+", f" {fault}", line, count=1) if line.startswith("op ") and " kind=bias " in line
+                 else line for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     return certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
 
 
 @needs_core
-@pytest.mark.parametrize("passes", [True, False])
-def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
-    """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact inputs; with the bias's
-    `passes` field removed the sum has no exact scale (its parameter has no `sigma` variable). The norms' non-lazy
-    members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    verdicts = [v for r in checked([_zero_bias_cert(passes, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1"])
+def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
+    """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
+    inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
+    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
+    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
-    assert verdicts and (not refused if passes else refused == verdicts), verdicts
+    assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
 
 
 @needs_core
-@pytest.mark.parametrize("passes", [True, False])
-def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(passes):
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1"])
+def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
     (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
-    premise. With `passes` removed it has no exact scale and the divisor rests on the premise, which the engine does not
-    state (it shows the divisor attained)."""
+    premise. With the bias declared drawn or value-mapped it has no exact scale and the divisor rests on the premise,
+    which the engine does not state (it shows the divisor attained)."""
     premise = attained_divisors("b").name
-    emitted = _zero_bias_cert(passes)
+    emitted = _zero_bias_cert(fault)
     assert certificate.token(premise) not in emitted.text
     verdicts = list(certificate.check([emitted])[0].verdicts.values())
     unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
-    assert verdicts and unstated == ([] if passes else verdicts), verdicts
+    assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 
 
 @needs_core

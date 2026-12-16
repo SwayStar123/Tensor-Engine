@@ -2906,3 +2906,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   is no longer also reported unmet (`unmet` reads `degenerate`; the solver checks the row's witness, `unwitnessed`);
   a sum the graph makes identically zero (`affine_lineage.identically_zero`) decides "correlated operands do not
   cancel" failed and refuses the coefficients reading it instead of stating it. No coefficient moved.
+- H1 batch 1 (2026-12-16): `sum_rule`'s parameter site and `own_gains` derived from the term (`defn.accumulate`,
+  `defn.structure`); 18 overrides deleted (allowlist 1,405 -> 1,387). Fixed: drop path and a buffer scale claimed an
+  exact own coefficient (now inexact).
