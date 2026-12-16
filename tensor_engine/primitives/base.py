@@ -551,8 +551,6 @@ class Primitive:
     layout_preserving: bool = False     # Top: `output_layout` establishes none
     # TP rule validates and converts a physical layout to its tape layout
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
-    # each output entry reads only the inputs' entries at the same place
-    elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
@@ -613,8 +611,14 @@ class Primitive:
         invariant to that change (its gradient there is the loss's derivative along it). See `defn.reads`."""
         defn = term_for(self, op)
         if defn is None:
-            return True if self.elementwise else None
+            return True if self.elementwise(op) else None
         return _reads(op, defn).local_along(op, dim, index)
+
+    def elementwise(self, op: Op) -> bool:
+        """Every output entry reads only input entries at its own coordinates.
+        Top: no entrywise read is derived (`parts`, `pair_inputs`)."""
+        defn = term_for(self, op)
+        return defn is not None and pointwise.same_coordinates(defn.out)
 
     def regroups(self, op: Op) -> tuple:
         """(output axis, input slot, input axis): output axes whose coordinate is a function of that one input axis's
@@ -766,14 +770,15 @@ class Primitive:
         return None
 
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
-        """A positive norm floor (None: no norm). Scale equations use exact constants, kernels their dtype."""
+        """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
+        so only a proven False reads as scale-free. Scale equations use exact constants, kernels their dtype."""
         defn = term_for(self, op)
         if defn is None:
             return None
         floor = scalar(op, defn, None, None, (), precision).floor
-        if floor is core.UNKNOWN:      # without the core a norm has no proven floor, any other term none
+        if floor is core.UNKNOWN:
             from ..defn import laws
-            return None if laws.radial(defn.out) is None else False
+            return None if laws.radial(defn.out) is None else True
         return floor
 
     def renormalises_output(self, op: Op) -> bool:
@@ -1092,8 +1097,7 @@ class Primitive:
 
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
-        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning.
-        Probed: `soundness.check_parameter_multiplied_inputs` refutes the default's claim wherever it is false."""
+        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
         from ..defn.structure import multiplied
         defn = term_for(self, op)
         return () if defn is None else multiplied(defn.out)
@@ -1381,7 +1385,7 @@ class Primitive:
         defn = term_for(self, op)
         if defn is not None and (inputs := derived_keys(op, defn).inputs):
             return inputs
-        passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
+        passes = self.elementwise(op) or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
     def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:

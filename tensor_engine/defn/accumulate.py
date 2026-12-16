@@ -7,7 +7,7 @@ from ..assumptions import Coherence
 from ..exponents import ONE, Mono
 from . import counts, diff
 from .contractions import summed
-from .term import Bc, Co, Const, Defn, Label, Move, Rec, Red, Sel, Term
+from .term import BATCH, POSITION, Bc, Co, Const, Defn, Label, Move, Rec, Red, Sel, Term
 
 
 def _positive(t):
@@ -126,3 +126,6 @@ def sites(primitive, op, d, defn, formed):
     local = (g for g in backward if not g.peer)
     return forward, sorted(local, key=lambda g: (g.port is None, order.get(g.statistic, -1)))
 
+
+def slot_count(stat):
+    return sum((l.terms for l in stat.over if l.sort in (POSITION, BATCH)), ONE)

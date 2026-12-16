@@ -350,10 +350,9 @@ def test_a_graph_without_a_base_build_is_unmeasured():
 
 
 @pytest.mark.parametrize("eps", [float("nan"), float("inf")], ids=["nan", "inf"])
-def test_a_non_finite_epsilon_is_unmeasured_not_confirmed(eps):
-    found = norm_eps_dominance(_shipped(_norm_mlp("rms", eps), NORM_MLP, batch=4, seq=4), seeds=1)
-    assert not found.confirmed and not found.margins
-    assert found.unmeasured == {"norm": f"a non-finite epsilon {eps}"}
+def test_a_non_finite_epsilon_is_refused_at_the_builder(eps):
+    with pytest.raises(ValueError, match="not finite"):
+        _norm_mlp("rms", eps)
 
 
 def test_a_nan_margin_is_refuted():
