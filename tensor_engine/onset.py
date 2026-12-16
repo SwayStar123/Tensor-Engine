@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
@@ -810,8 +811,9 @@ class Orders:
     # by input tensor, the premises of a box read at a raised lower corner (`_lower_corners`): they reach a parameter
     # only where the raise changes its readings (`interval_params`)
     raised: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
-    # the parameters whose readings a raised corner changes (`_raise_bears`)
-    raise_bears: set[str] = field(default_factory=set)
+    # the parameters whose readings a raised corner changes (`_raise_bears`), computed on first call: only
+    # `interval_params` reads them
+    raise_bears: Callable[[], set[str]] = set
     # by step and quantity, the names read there as an upper bound only: moved by a step read above what it attains
     # (a falling step's cap, `stepAttained`; an earlier, larger gradient, which a memoryless step does not carry),
     # so nothing is sized at them or attained there (`first`)
@@ -1244,9 +1246,12 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+
+    def unraised():     # may run after `_scoped` exits: reopen its scopes
+        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+            return _recurrence(derivation, optimizer, damping, start, peak, aligned=True, raising=False)
     if out.raised:
-        out.raise_bears = _raise_bears(out, lambda: _recurrence(derivation, optimizer, damping, start, peak,
-                                                                aligned=True, raising=False))
+        out.raise_bears = functools.cache(lambda: _raise_bears(out, unraised))
     alignment = TRAINED_ALIGNMENT
     try:
         unaligned = _recurrence(derivation, optimizer, damping, start, peak, aligned=False)
@@ -1318,7 +1323,7 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             drop = staircase and _sized_off_box(derivation, out, p)
             kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK)
-                         and not ((drop or p not in out.raise_bears) and s in raise_only))
+                         and not ((drop or p not in out.raise_bears()) and s in raise_only))
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
 
