@@ -102,11 +102,11 @@ def check_built_once(sources: dict[str, str]) -> list[str]:
 
 def logged(d) -> dict[str, set[str]]:
     """By op output, the names of the premises its rows' rules logged in derivation ``d``, at either gradient scale
-    (`solve._op_rows_logging`, under its zero set)."""
-    from tensor_engine.provenance import scoped, zero_set
+    (`solve._op_rows_logging`)."""
+    from tensor_engine.provenance import scoped
     outs = {id(op): op.output.name for op in d.graph.ops}
     found: dict[str, set[str]] = {}
-    with scoped(zero_set(d)):
+    with scoped():
         for scale in GradientScale:
             for (key, _), names in solve._op_rows_logging(d, replace(d.assumptions, gradient_scale=scale)).items():
                 found.setdefault(outs[key], set()).update(names)
