@@ -75,7 +75,7 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
             out[f"stream {stream}"] = Kinds(frozenset(), streams.get(stream, frozenset()))
         return out
     invariant = {kind: _invariant(op, kind) for kind in (None, *TRACKED)}
-    affine = of(op).affine
+    affine = of(op).affine(op)
     # a broadcast's copies, or a parameter broadcast over some output dims, change alike along those features
     # a parameter multiplying the input, broadcast over some output dims, rescales it alike along them
     spread = own and not _covers(op)

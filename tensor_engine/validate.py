@@ -200,6 +200,7 @@ ERROR_RATE = 0.05
 # The exponent departure a check must see beyond the allowance (`Check.seeds_needed`, `coverage.identified`), and the
 # power it must have against it.
 DEPARTURE = 0.25
+SHIFT = 0.5     # the exponent gap between a rule and its smallest alternative: a case's allowance must stay below it
 POWER = 0.8
 # A gradient's float64 over float32 RMS below this is rounding residue (`_gradient_signal`): the geometric midpoint of a
 # real gradient's 1 and residue's eps64 / eps32.
@@ -581,6 +582,10 @@ class ConformanceCase:
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
     misses: tuple[Miss, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.allowance < SHIFT:
+            raise ValueError(f"allowance {self.allowance} hides a {SHIFT} exponent shift of the case's own rule")
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""

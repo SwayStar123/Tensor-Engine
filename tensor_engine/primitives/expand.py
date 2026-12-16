@@ -31,7 +31,9 @@ class Expand(BaseValue, Gather, Primitive):
     gradient_order = first_order
     sums = Sums.DECLARED
     equivariant = True
-    affine = True
+
+    def affine(self, op):
+        return True
 
     def keeps_entries(self, op):
         return False
