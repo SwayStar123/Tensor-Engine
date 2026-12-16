@@ -297,7 +297,13 @@ theorem compile_shaped {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Shaped
   by_cases h2 : (!decide (c.ops.map (·.out)).Nodup) = true
   · simp [h1, h2] at hc
     cases hc
-  simp only [h1, h2] at hc
+  by_cases h3 : scaledAct c = true
+  · simp [h1, h2, h3] at hc
+    cases hc
+  by_cases h4 : sharedParam c = true
+  · simp [h1, h2, h3, h4] at hc
+    cases hc
+  simp only [h1, h2, h3, h4] at hc
   cases hl : lossLaw c with
   | error e => simp [hl, bind, Except.bind] at hc
   | ok x =>

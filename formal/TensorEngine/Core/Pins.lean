@@ -92,9 +92,20 @@ def Solved.lines (s : Solved) (covered : List String)
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
   let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
   let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
-  let limits := [(Pass.forward, c.limit), (.backward, s.lift.limit)].map fun (pass, l) =>
-    let outs := (c.ops.zip l.mask).filterMap fun (g, b) => if b then some g.out else none
-    s!"limit {pass.name} " ++ if outs.isEmpty then s!"- {Protocol.pctEncode l.why}" else encode outs
+  let outs (mask : List Bool) := (c.ops.zip mask).filterMap fun (g, b) => if b then some g.out else none
+  let refused (why : String) := s!"- {Protocol.pctEncode why}"
+  let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else encode (outs c.limit.mask)
+  -- the route's ops and bound only where the bound is certified in the strict check (`Solved.liftMask`)
+  let backward := match s.lift.route with
+    | some (j, mask) => match s.ubs[j]? with
+      | some (some why) => refused s!"the route's bound ub {j} is uncertified: {why.text}"
+      | some Option.none =>
+        if !c.whatIf.isEmpty then refused s!"the route's bound ub {j} is certified only in a what-if check"
+        else if (outs mask).isEmpty then refused s.lift.why
+        else s!"{encode (outs mask)} {j}"
+      | Option.none => refused s!"the route's bound ub {j} is not in the solve"
+    | Option.none => refused s.lift.why
+  let limits := [s!"limit forward {forward}", s!"limit backward {backward}"]
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"
   let steps := s.steps.zipIdx.flatMap fun ((target, error), k) =>

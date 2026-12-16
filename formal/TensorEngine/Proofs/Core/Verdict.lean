@@ -291,8 +291,9 @@ theorem relabel_empty (adds : List String) (ps : List Source) :
   simp [relabel, lifts_nil]
 
 /-- `bwdLift` marks no op: its route holds just the bound. -/
-theorem bwdLift_mask_nil (c : Cert) (r : Except Netsor.Refusal Netsor.Prog) : (Netsor.bwdLift c r).limit.mask = [] := by
-  unfold Netsor.bwdLift Lift.limit
-  cases (r.toOption.bind (Netsor.bwdRoute c)) <;> rfl
+theorem bwdLift_mask_nil (c : Cert) (r : Except Netsor.Refusal Netsor.Prog) {j : Nat} {mask : List Bool}
+    (h : (Netsor.bwdLift c r).route = some (j, mask)) : mask = [] := by
+  unfold Netsor.bwdLift at h
+  cases hr : r.toOption.bind (Netsor.bwdRoute c) <;> simp_all
 
 end TensorEngine.Core.Cert

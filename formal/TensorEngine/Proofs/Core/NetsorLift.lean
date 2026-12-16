@@ -225,7 +225,11 @@ theorem settle_ub {prior : List Solved} {c : Cert} {l : Lift} {j : ℕ} (h : (se
     `prepare_sound`) `lifts` at the mask `Solved.liftMask` gives it (so `relabel` drops `bwdPremise`), then every source
     of `bwdPremise` is a claim's reading at the backward edge of an op whose lift (`BwdLift`) holds at every point of the
     LP's feasible set agreeing with the read's pins (`ub_lift`: the route's bound is certified in the strict solve, its
-    pins among the read's). -/
+    pins among the read's).
+    Not circular, so it covers the route's bound's own reads too (`Solved.relabelled` relabels them under the same
+    mask): the bound is an LP consequence of the masked rows, and `ub_lift` needs only that the point is feasible, a
+    hypothesis on the point (on a competitor meeting the recipe, `masked_holds` and `splits_disjOk`), so no row's
+    claim, the bound's included, is used to derive the lift. -/
 theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l.Sound c)
     {pins : List ℕ} {ps : List Source} (h : Source.lifts ((settle prior c l).liftMask pins) ps = true) :
     ∃ p, compile c = .ok p ∧ ∀ src ∈ ps, src.premise = bwdPremise → src.claim.isSome ∧
@@ -246,16 +250,19 @@ theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l
     ub_lift hc (settle_ub hu) hf hj hs (hmask op hm') μ hμ hκ hI hy hd (fun k hk => hpy k (hpins k hk)) hB⟩
 
 /-- **What a report prints (gate a).** A read's reported premises (`Solved.relabelled`) are its own but `bwdPremise`;
-    `bwdPremise` unless the read `lifts`; `limitPremise` and the route's bound's premises where it does. Its claims are
+    `bwdPremise` unless the read `lifts`; where it does, `limitPremise` and the route's bound's premises, the bound's
+    `bwdPremise` unless the bound's reads lift under the same mask (`report_relabel_sound` covers both). Its claims are
     its own, and the bound's where it lifts. -/
 theorem relabelled_spec (s : Solved) (gain : Read) (pins : List ℕ) (r : Read) :
     (∀ q, q ∈ (s.relabelled gain pins r).2.1 ↔
       (q ∈ r.2.1.map (·.premise) ∧ (q ≠ bwdPremise ∨ Source.lifts (s.liftMask pins) r.2.1 = false)) ∨
-      ((q = limitPremise ∨ q ∈ gain.2.1.map (·.premise)) ∧ Source.lifts (s.liftMask pins) r.2.1 = true)) ∧
+      ((q = limitPremise ∨ q ∈ gain.2.1.map (·.premise) ∧
+          (q ≠ bwdPremise ∨ Source.lifts (s.liftMask pins) gain.2.1 = false)) ∧
+        Source.lifts (s.liftMask pins) r.2.1 = true)) ∧
     (∀ cl ∈ r.1, cl ∈ (s.relabelled gain pins r).1) ∧
     (Source.lifts (s.liftMask pins) r.2.1 = true → ∀ cl ∈ gain.1, cl ∈ (s.relabelled gain pins r).1) := by
   refine ⟨fun q => ?_, fun cl hcl => ?_, fun hl cl hcl => ?_⟩
-  · simp only [Solved.relabelled, relabel_iff, List.mem_cons]
+  · simp only [Solved.relabelled, relabel_iff, List.mem_cons, List.not_mem_nil, false_and, or_false]
   · simp only [Solved.relabelled]
     split <;> simp [hcl]
   · simp [Solved.relabelled, hl, hcl]
@@ -288,17 +295,26 @@ theorem credit_bwdPremise : ∀ cr ∈ Generated.credits, bwdPremise ∈ cr.cond
 theorem rests_bwdPremise : ∀ e ∈ Generated.rests, e.2 = bwdPremise → e.1 = "linear_backward_random" := by
   decide +kernel
 
-/-- **Credit conditions survive the relabelling (gate c).** Each condition of a credit row that a read rests on is
-    reported, but `bwdPremise`, of a claim the table rests on it, at a read that lifts (`report_relabel_sound`). -/
+/-- **Credit conditions survive the relabelling (gate c).** Each condition of a credit row that a read rests on, itself
+    or through the route's bound where it lifts, is reported, but `bwdPremise`, of a claim the table rests on it, at a
+    read that lifts (`report_relabel_sound`). -/
 theorem relabel_credit (s : Solved) (gain : Read) (pins : List ℕ) (r : Read) {cr : Generated.Credit}
-    (hcr : cr ∈ Generated.credits) {cond : String} (hc : cond ∈ cr.conditions) (hr : cond ∈ r.2.1.map (·.premise)) :
+    (hcr : cr ∈ Generated.credits) {cond : String} (hc : cond ∈ cr.conditions)
+    (hr : cond ∈ r.2.1.map (·.premise) ∨
+      cond ∈ gain.2.1.map (·.premise) ∧ Source.lifts (s.liftMask pins) r.2.1 = true) :
     cond ∈ (s.relabelled gain pins r).2.1 ∨ cond = bwdPremise ∧ (cr.claim, bwdPremise) ∈ Generated.rests ∧
       Source.lifts (s.liftMask pins) r.2.1 = true := by
   rw [(relabelled_spec s gain pins r).1]
   by_cases hn : cond = bwdPremise
-  · cases hl : Source.lifts (s.liftMask pins) r.2.1
-    · exact Or.inl (Or.inl ⟨hr, Or.inr rfl⟩)
-    · exact Or.inr ⟨hn, credit_bwdPremise cr hcr (hn ▸ hc), rfl⟩
-  · exact Or.inl (Or.inl ⟨hr, Or.inl hn⟩)
+  · rcases hr with hr | ⟨hg, hl⟩
+    · cases hl : Source.lifts (s.liftMask pins) r.2.1
+      · exact Or.inl (Or.inl ⟨hr, Or.inr rfl⟩)
+      · exact Or.inr ⟨hn, credit_bwdPremise cr hcr (hn ▸ hc), rfl⟩
+    · cases hlg : Source.lifts (s.liftMask pins) gain.2.1
+      · exact Or.inl (Or.inr ⟨Or.inr ⟨hg, Or.inr rfl⟩, hl⟩)
+      · exact Or.inr ⟨hn, credit_bwdPremise cr hcr (hn ▸ hc), hl⟩
+  · rcases hr with hr | ⟨hg, hl⟩
+    · exact Or.inl (Or.inl ⟨hr, Or.inl hn⟩)
+    · exact Or.inl (Or.inr ⟨Or.inr ⟨hg, Or.inl hn⟩, hl⟩)
 
 end TensorEngine.Core.Cert

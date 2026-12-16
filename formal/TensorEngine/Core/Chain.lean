@@ -39,11 +39,12 @@ def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) : Read :=
   | none => ([], [], true)
 
 /-- A read holding `pins` fixed as reported, `gain` the route's bound's reads: where it `lifts`, `bwdPremise` gives way
-    to `limitPremise` and the bound's premises, and the bound's claims join its own (`relabel`). -/
+    to `limitPremise` and the bound's premises, themselves relabelled under the same mask, and the bound's claims join
+    its own (`relabel`). -/
 def Solved.relabelled (s : Solved) (gain : Read) (pins : List Nat) (r : Read) : List String × List String × Bool :=
   let mask := s.liftMask pins
   let lifted := Source.lifts mask r.2.1
-  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
+  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: relabel mask [] gain.2.1) r.2.1,
     r.2.2 && (!lifted || gain.2.2))
 
 /-- Step `k`'s read as reported, `solve` the solve's premises and `gain` the route's bound's reads. -/

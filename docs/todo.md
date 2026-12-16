@@ -241,20 +241,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
       core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
       `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
-      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Gates before the switch (slice C):
-      - Point-to-network tie: the engine's network at feasible y is p with κ·`gaugeGain` y and τ = 1, multiplier-only
-        ops and moving bias/input constants included (a dropped `gaugeForm_gauge` tied its x* half to `gauge`).
-      - Row tie: at y − x*, the rule term of each marked tensor's whole backward row (fan-out summed) is log_n
-        `facK (gainK)`; per claim, since `Source.lifted` accepts any claim `Generated.rests` pairs with RBI.
-      - Credit kind: a lifted read keeps `linear_backward_random` with its condition dropped; decide its kind, or drop
-        the claim where all its readings are lifted.
-      - `limit backward` prints the route's mask, not the mask each read applies.
-      - Witness: the engine emits a `ub` on `gainForm` for a release replica, models with multipliers included
-        (`_upper_bounds` against `gaugeForm`); else the route is always none.
-      - `ub_lift`'s domain is the masked rows with the disjunctions; check it is what `end_to_end`'s `realises` lands in.
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
+      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
+      (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
+      same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C):
+      - Point-to-network tie: `Prog.weightAt c p μ y n g q := μ.κ (idxOf q) * n ^ (evalR (gaugeForm c q).getD [] y +
+        fixedFactor c g)`; `network_at`: under `compile c = .ok p`, `unshared`, `kinkFree`, for every y, μ and n > 0 the
+        program at `μ.scaleκ (gaugeGain c p y n)` satisfies `ForwardW` / `vjpW` with `weightAt` (`compile_sound`,
+        `gaugeForm_gauge`, `rpow_add`; ~250 lines).
+      - Row tie: `bwdForm c t` the rule form of marked tensor t's whole backward row (fan-out summed); `row_tie`:
+        ∃ f, `bwdForm c t = some f` ∧ ∀ y, evalR f y − evalR f (solved c) = Σ over `r.expr.atoms p.gainAtoms` of
+        Δ`gaugeOf`, hence n^· = `facK (gaugeGain) (gainK)` (`eval_subst`, `specialize` commuting with substitution;
+        ~600 lines). Owed for `linear_backward_random` alone (`rests_bwdPremise`).
+      - Credit kind: a lifted read still names `linear_backward_random` with RBI dropped. A replacing master-theorem
+        lift claim cannot land before the ties: a claim needs a proved `_identity_holds` (`test_claims`), so it lands
+        with them, its identity the composite (`ub_lift`, `network_at`, `row_tie`), `.exact` under Gaussian init
+        draws, and `Solved.relabelled` swaps it in.
+      - Witnesses: mlp2_relu under adam, hyperp and ngpt (route, bound certified). No model with a norm op can get a
+        route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
-      Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
-      docstring match its `any` assertion.
+      Cleanup: a per-kernel homogeneity flag in place of hard-coded relu.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137

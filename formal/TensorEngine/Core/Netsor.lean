@@ -252,10 +252,18 @@ def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
   | [] => .error "no loss"
   | _ => .error "several loss inputs"
 
+/-- An activation op carries a factor (`forwardAct` reads none). -/
+def scaledAct (c : Cert) : Bool := c.ops.any fun g => Protocol.str g.fields "kind" "" == "act" && g.factor.isSome
+
+/-- A parameter is read by two ops (`gaugeForm` reads only its first op's gauge). -/
+def sharedParam (c : Cert) : Bool := !decide (c.ops.filterMap (·.param)).Nodup
+
 /-- The program of `c`'s init forward and backward passes at its point, or why it is outside the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
   if !c.streams.isEmpty then throw "a repeated block (stream)"
   if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
+  if scaledAct c then throw "an activation with a factor"
+  if sharedParam c then throw "a parameter read by two ops"
   let _ ← lossLaw c
   let ((), s) ← (go c).run {}
   pure s.prog

@@ -239,7 +239,8 @@ class Report:
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
     init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
-    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), and why none is, when none is."""
+    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
+    route's bound, certified in the strict check; and why none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -251,7 +252,7 @@ class Report:
     blockers: dict = field(default_factory=dict)
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
-    limit: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
+    limit: dict[str, tuple[tuple[str, ...], int | None, str]] = field(default_factory=dict)
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
@@ -606,9 +607,12 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["limit", name, names, *why] if (
-                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)] and len(why) <= 1):
-                limit[name] = (_names(names), _decode(why[0]) if why else "")
+            case ["limit", name, names, *rest] if (
+                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)]
+                    and len(rest) == (names == "-" or name == "backward")
+                    and (names == "-" or not rest or rest[0].isdigit())):
+                limit[name] = ((), None, _decode(rest[0])) if names == "-" else (
+                    _names(names), int(rest[0]) if rest else None, "")
                 continue
             case ["covered", names] if len(limit) == len(PASSES) and covered is None:
                 covered = _names(names)
