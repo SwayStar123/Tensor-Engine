@@ -747,7 +747,7 @@ def test_the_core_reads_every_premise_of_an_attained_entry(monkeypatch):
     from tensor_engine.assumptions import GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT
     monkeypatch.setitem(positivity.READINGS, ("act", "forward", "act_bounded_forward", 0, "gelu: x0"),
                         (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT))
-    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, '
+    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, [], '
     lines = attainment.readings_lean().split("\n")
     rows = [line.strip()[len(head):] for line in lines if line.strip().startswith(head)]
     assert rows == [f'["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']
