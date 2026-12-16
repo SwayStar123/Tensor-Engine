@@ -3,6 +3,7 @@ fixed-rank bottleneck's SGD step is sized by its init-scale gradient (a CLT back
 transpose), below the training-scale one its lr is set for. The random-architecture fuzzer's fixed-rank bottleneck
 buckets (#464, seeds 557 and 591), shrunk."""
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 import numpy as np
@@ -13,7 +14,8 @@ from torch import nn
 import pytest
 
 from tensor_engine import ADAFACTOR, ADAM, LION, SGD, derive, derive_for, parameterize, trace, validate
-from tensor_engine.exponents import mono_max
+from tensor_engine.bounds import UPPER, bounds
+from tensor_engine.exponents import Mono, mono_max
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
                                     module_conformance, n_tests, own_change, param_uses)
@@ -123,3 +125,16 @@ def test_a_first_step_its_eps_damps_leaves_the_changes_it_moves_undetermined():
     assert derived and found == derived
     clean = derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
     assert _eps_undetermined(clean, ADAM, "width") == (set(), set())
+
+
+def test_a_gradient_measured_at_init_is_floored_at_its_init_reading_below_its_training_one():
+    """`bounds`' ``initial``: readout_into_stack/SGD's stream gradient reads inner^-1 at the training scale and
+    min(inner^-1, (inner outer)^-1/2) at init, which a step-1 measurement attains (findings_log 2026-12-16): compared
+    at the training scale along outer it is an upper bound floored at outer^-1/2. Clean: along depth the two agree and
+    it stays two-sided. Fault: without the init reading (the earlier compare) it is two-sided along outer too."""
+    d = derive_for(readout_into_stack(), SGD)
+    init = validate.gradient_reading(d, "init", True)[0]
+    found = bounds(d, d, "outer", None, initial=init)[("grad", "mid.res")]
+    assert (found.side, found.floor) == (UPPER, Mono.of(outer=Fraction(-1, 2)))
+    assert ("grad", "mid.res") not in bounds(d, d, "depth", None, initial=init)
+    assert ("grad", "mid.res") not in bounds(d, d, "outer", None)

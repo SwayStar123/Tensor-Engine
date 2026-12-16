@@ -4,7 +4,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import BACKWARD_ALIGNMENT, RANDOM_BACKWARD_INDEPENDENCE
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
+                           RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
+                           VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
@@ -46,6 +48,7 @@ LINEAR_INIT_FORWARD = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
+    rests=(RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, VANISHING_Z_DOT),
 )
 
 
@@ -103,6 +106,7 @@ LINEAR_INIT_COHERENT = Claim(
   N ^ κ * (N ^ (ξ - σ) * (N ^ f * (N ^ σ) ^ 2))
     = N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
+    rests=(OWN_ROW,),
 )
 
 LINEAR_LOOKUP = Claim(
@@ -249,7 +253,8 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
-    regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out
+    regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out,
+    rests=(RANDOM_BACKWARD_INDEPENDENCE,),
 )
 
 LINEAR_BACKWARD_ALIGNED = Claim(
@@ -278,6 +283,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 """,
     regime=BACKWARD_ALIGNMENT,
     over="fan_out",
+    rests=(BACKWARD_ALIGNMENT,),
 )
 
 LINEAR_ZERO_INIT_GROWN = Claim(
@@ -358,6 +364,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
   N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
     = N ^ ({c0_grown} * (α + ξ) + {c0_gain} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
+    rests=(ATTAINED_ACCUMULATED_UPDATE,),
 )
 
 GROUPED_MEMBER_SUM = Claim(
@@ -391,6 +398,7 @@ GROUPED_MEMBER_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
     = (N ^ ({c0_members} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_members} * k + {c1_noise} * σ)) ^ 2
 """,
+    rests=(UNCORRELATED_COPY_GRADIENTS,),
 )
 
 CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,

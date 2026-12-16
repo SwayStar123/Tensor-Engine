@@ -688,9 +688,9 @@ class Primitive:
                 + (REPRESENTATIVE_SELECTION,) * representative)
 
     def _rests_on(self, statement: Stated) -> bool:
-        """Whether a claim of the kind has ``statement`` as its hypothesis."""
+        """Whether a claim of the kind rests on ``statement`` (`Claim.rests`)."""
         from .. import claims
-        return bool({getattr(claims, attr).name for attr in self.claims} & set(statement.consequence))
+        return any(statement in getattr(claims, attr).rests for attr in self.claims)
 
     def _selects(self, op: Op) -> bool:
         from ..defn.structure import selects
@@ -3074,11 +3074,6 @@ def entry_tail(t, unassumed=None) -> Tail | None:
     for op in _upstream(t, out):
         out[op] = of(op).entry_tail(op, [given(x) for x in op.inputs])
     return given(t)
-
-
-def weaker(*floors: str | None) -> str | None:
-    """The weakest of entry floors (`entry_floor`; None, no floor derived, is the weakest)."""
-    return None if None in floors else NONNEGATIVE if NONNEGATIVE in floors else POSITIVE
 
 
 def entry_floor(t, precision="exact") -> str | None:

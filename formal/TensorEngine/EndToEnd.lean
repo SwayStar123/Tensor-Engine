@@ -30,7 +30,7 @@ def atPoint (c : Cert) (y : List ℚ) : Cert := { c with lp := { c.lp with point
 /-- The premises solve `s`'s steps' reads rest on, the solve's and each row's, before `Chain.report` relabels them. -/
 def readPremises (s : Solved) : List String :=
   let rs := replays s.cert
-  (List.range s.cert.lp.steps.length).flatMap fun k => (readsOf s.cert rs (s.solve rs) k).2.1.map (·.premise)
+  (List.range s.cert.lp.steps.length).flatMap fun k => (readsOf s.cert rs (s.solve rs) k s.splits).2.1.map (·.premise)
 
 /-- The premises solve `s`'s steps rest on as `Chain.report` prints them (`Solved.stepRead`). -/
 def premises (s : Solved) : List String :=

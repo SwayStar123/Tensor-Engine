@@ -33,13 +33,14 @@ from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
+                          Deduplicated, EIGENBASIS_DIAGONAL_GRADIENT, ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
+                          Monotonicity, NONZERO_SIGN_ARGUMENTS, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
+                          Structure)
 
 
 from . import certified, core
 from ._scalar import full_rank_rms_width
-from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
-                          Monotonicity, Stated, Structure)
 from .capture import Law
 from .checks import Passed
 from .crossover import BaseCount, Crossover
@@ -1365,12 +1366,6 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
-NONZERO_SIGN_ARGUMENTS = Stated(
-    "sign arguments nonzero",
-    "a sign step (sign descent, Lion) reads its entries as +-1 (claims.SIGN_STEP): a constant fraction of its "
-    "argument's entries (Lion's b1 m + (1 - b1) g) is nonzero at every step; a coordinate with a structurally zero "
-    "gradient steps by 0, and where most do the step's RMS falls below N^0",
-    consequence=("sign_step",))
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1713,29 +1708,6 @@ class Elementwise(Transform):
         # block, so its refusal holds there too (its bound over other gradients is stated: `SecondMoment.assumption`)
         return Filter.ema(betas[1]) if self.damped else None
 
-FLAT_SPECTRUM = Stated(
-    "orthogonal_flat_spectrum",
-    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, `muon_rank_cap` (1); the lower half under the saturated branch's "
-    "hypothesis); nothing is "
-    "proved for calculus.Rotated.",
-    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band",
-                 "spectral_entry_scale"),
-    gradient_rank=True)
-FLAT_GRADIENT_SPECTRUM = Stated(
-    "flat_gradient_spectrum",
-    "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
-    "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
-    "Muon's flat spectrum.",
-    consequence=("flat_singular_value", "spectral_entry_scale"), gradient_rank=True)
-SPECTRUM_SIZED_EPS = Stated(
-    "spectrum_sized_eps",
-    "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
-    "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
-    "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
-    "which singular values it damps (tests/test_soap_premises.py).",
-    consequence=("flat_singular_value", "spectral_entry_scale"))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
@@ -2840,17 +2812,6 @@ STABLE_EIGENBASES = Stated(
     "moment is kept in the original coordinates and the second moment per rotated slot, so a crossing of eigenvalues "
     "divides a direction's history by another direction's second moment: the step is then unbounded (`rotated_damping`'s "
     "bound holds before the first refresh, and past it only at beta1 = 0).", gradient_rank=True)
-EIGENBASIS_DIAGONAL_GRADIENT = Stated(
-    "eigenbasis_diagonal_gradient",
-    "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
-    "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
-    "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
-    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
-    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
-    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True,
-    consequence=("gram_eigenvalue", "kronecker_singular_map"))
-
 
 @dataclass(frozen=True)
 class Rotated(Transform):

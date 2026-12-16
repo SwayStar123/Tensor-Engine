@@ -14,7 +14,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated
 from .claims import LINEAR_INIT_COHERENT
 from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -24,14 +23,6 @@ from .primitives.base import Moments, Passes, init_value, unknown_value, weight_
 from .primitives.linear import Linear, summed_side
 from .provenance import OWN, InitProvenance, grows
 from .roles import blocks, per_block_copy
-
-OWN_ROW = Stated(
-    "own-row readout",
-    "a linear use whose input carries its weight's own rows from the weight's use in the other orientation (a tied "
-    "head on a stream holding its token's embedding, `own_rows`): its input read as c times that use's output plus "
-    "parts uncorrelated with the rows, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
-    "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs",
-    consequence=("linear_init_coherent",))
 
 
 @dataclass(frozen=True)

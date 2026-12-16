@@ -11,6 +11,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/GateLevel.lean`; 
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
+from ..assumptions import GAUSSIAN_DRIFT_SEEDS, GAUSSIAN_GATE_SEEDS
 
 AREA = "GateLevel"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Notation", "Mathlib.Probability.Independence.Basic")
@@ -39,6 +40,7 @@ TWO_CONE_LEVEL = Claim(
   volume {ω | ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → ∃ w : Fin d → ℝ, (∀ k ∈ K, w ⬝ᵥ k ≤ 0) ∧ 0 < w ⬝ᵥ (σ • z ω) ∧
       thr < n * (w ⬝ᵥ (σ • z ω)) ^ 2 / (w ⬝ᵥ (S ω *ᵥ w))} ≤ ENNReal.ofReal η
 """,
+    rests=(GAUSSIAN_GATE_SEEDS,),
 )
 
 POLAR_SHIFT = Claim(
@@ -101,6 +103,7 @@ DRIFT_LEVEL = Claim(
   volume J ≤ ENNReal.ofReal {k_joint} →
   volume {ω | bound ω < ∑ k, a k * mstar k} ≤ ENNReal.ofReal ({k_slope} + {k_gap} + {k_sign} + {k_joint})
 """,
+    rests=(GAUSSIAN_DRIFT_SEEDS,),
 )
 
 SEQUENTIAL_DRIFT_LEVEL = Claim(
@@ -146,6 +149,7 @@ SIGN_TAIL_DOMINATION = Claim(
   (∀ ω, (count ω : ℝ) ≤ ∑ i, (A i).indicator (fun _ => (1 : ℝ)) ω) →
   volume {ω | k ≤ count ω} ≤ ENNReal.ofReal ((∑ r ∈ Finset.Icc k n, (n.choose r : ℝ)) / 2 ^ n)
 """,
+    rests=(GAUSSIAN_DRIFT_SEEDS,),
 )
 
 PROJECTED_FORM = Claim(
@@ -195,6 +199,7 @@ CERTIFIED_REJECTION_LEVEL = Claim(
         (n ^ 2 * (∑ k, (σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 -
           (∑ k, σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 / n)))} ≤ ENNReal.ofReal η
 """,
+    rests=(GAUSSIAN_GATE_SEEDS,),
 )
 
 EXACT_LAW_LEVEL = Claim(
@@ -210,6 +215,7 @@ EXACT_LAW_LEVEL = Claim(
   q ≤ thr → volume {ω | q < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η →
   volume {ω | thr < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η
 """,
+    rests=(GAUSSIAN_GATE_SEEDS,),
 )
 
 SIGN_REACH_LEVEL = Claim(
@@ -230,6 +236,7 @@ SIGN_REACH_LEVEL = Claim(
   (∀ j, (∑ r ∈ Finset.Icc (kk j) n, (n.choose r : ℝ)) / 2 ^ n ≤ ℓ j) →
   volume {ω | ∃ j, kk j ≤ count j ω} ≤ ENNReal.ofReal (∑ j, ℓ j)
 """,
+    rests=(GAUSSIAN_DRIFT_SEEDS,),
 )
 
 SPENT_LEVEL = Claim(
@@ -326,6 +333,7 @@ DECAY_CONTRAST_NULL = Claim(
   (0 ≤ τ → τ ≤ κ → fW ≤ ρ * f1 → ρ * κ ≤ c → τ * fW - c * f1 ≤ 0) ∧
   (κ ≤ τ → ρ * f1 ≤ fW → c ≤ ρ * κ → c * f1 - τ * fW ≤ 0)
 """,
+    rests=(GAUSSIAN_GATE_SEEDS,),
 )
 
 CLAIMS = (TWO_CONE_LEVEL, POLAR_SHIFT, CERTIFIED_DISTANCE, DRIFT_LEVEL, SEQUENTIAL_DRIFT_LEVEL, SIGN_TAIL_DOMINATION, PROJECTED_FORM,

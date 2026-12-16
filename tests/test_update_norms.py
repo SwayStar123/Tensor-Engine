@@ -14,7 +14,7 @@ import torch
 from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, core, derive_for, parameterize
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
-from tensor_engine.assumptions import Assumptions, ExactRank, Structure
+from tensor_engine.assumptions import CLIP_AS_MULTIPLIER, Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
                                     Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
                                     read_rank, transform_named, transform_rule_data, with_settings)
@@ -26,7 +26,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.rules import update_gains
 from tensor_engine.sde import schedule
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
-from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
+from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MOMENTS_COMPARABLE,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
                                         NORMUON_STEP, SIGN_RANK_ONE_STEP, SIGN_TERM_COUNT,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,

@@ -22,7 +22,7 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms,
                                     transform_rule_data)
-from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
+from tensor_engine.claims import CLAIMS, JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -373,14 +373,14 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
 def test_a_schedule_reading_d_over_b_steps_states_at_least_one_full_step():
     """`sde_steps` pins ceil(D/B) to [D/B, 2D/B] only for B <= D, which no size ratio decides: the read states it."""
     assert AT_LEAST_ONE_STEP in schedule(Elementwise(), ranged()).assumes
-    assert AT_LEAST_ONE_STEP.consequence == ("sde_steps",)
+    assert AT_LEAST_ONE_STEP in CLAIMS["sde_steps"].rests
 
 
 def test_a_schedule_averaging_noise_states_independent_per_sample_noise():
     """`sde_moment_candidate`'s sigma / sqrt(n) reading rests on independent per-sample noise: the read states it."""
     from tensor_engine.claims.credit import BRIDGES
     assert PER_SAMPLE_NOISE in schedule(Elementwise(), ranged()).assumes
-    assert PER_SAMPLE_NOISE.consequence == ("sde_moment_candidate",)
+    assert PER_SAMPLE_NOISE in CLAIMS["sde_moment_candidate"].rests
     assert BRIDGES["sde_moment_candidate"] == "conditional"
 
 

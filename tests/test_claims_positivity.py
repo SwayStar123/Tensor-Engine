@@ -747,10 +747,10 @@ def test_the_core_reads_every_premise_of_an_attained_entry(monkeypatch):
     from tensor_engine.assumptions import GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT
     monkeypatch.setitem(positivity.READINGS, ("act", "forward", "act_bounded_forward", 0, "gelu: x0"),
                         (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT))
-    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, [], '
+    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, "x0", "", ["0"], true, '
     lines = attainment.readings_lean().split("\n")
     rows = [line.strip()[len(head):] for line in lines if line.strip().startswith(head)]
-    assert rows == [f'["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']
+    assert rows == [f'[], ["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']   # no structural gate, then premises
 
 
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
@@ -1152,9 +1152,10 @@ TYPED_PREMISES = sorted({premise for premise, _ in positivity.TYPED.values()}, k
 
 @pytest.mark.parametrize("premise", TYPED_PREMISES, ids=lambda p: p.name)
 def test_a_typed_premise_links_exactly_the_claims_it_conditions(premise):
-    """A typed premise makes the claims of its rows conditional (`Stated.consequence`, which
-    `tools/formalization_map.py` credits): it links exactly those."""
-    assert set(premise.consequence) == _given(premise)
+    """A typed premise makes the claims of its rows conditional (`Claim.rests`, which `tools/formalization_map.py`
+    credits): exactly those claims rest on it, at exactly its rows' op kinds (`Stated.kinds`)."""
+    assert {name for name, claim in CLAIMS.items() if premise in claim.rests} == _given(premise)
+    assert set(premise.kinds) == {key[0] for key, (typed, _) in positivity.TYPED.items() if typed == premise}
 
 
 def test_every_typed_row_is_resolved_and_charges_its_own_premise():

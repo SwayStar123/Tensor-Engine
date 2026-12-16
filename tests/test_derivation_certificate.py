@@ -20,12 +20,11 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
-from tensor_engine.primitives import of
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
-from tests.derivation_grid import GRAPHS, OPTIMIZERS
+from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
@@ -237,30 +236,11 @@ def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
     assert complete.verdicts[next(v for v in complete.verdicts if str(v) == plants.CLEAN)] == "certified"
 
 
-def _unknown(stated) -> set:
-    """The (claim, premise) pairs of ``stated`` the core's table lacks (`rests.pairs`; per op, `rests.by_family`)."""
-    pairs, families = set(rests.pairs()), set(rests.by_family())
-    return {(c, s.name) for s in stated for c in s.consequence if (c, s.name) not in pairs
-            and (c, s.family) not in families}
-
-
 @pytest.mark.parametrize("model", ["mlp", "transformer", "gpt"])
 def test_emission_leaves_the_exponents_unchanged(model):
     graph = getattr(M, model)()
     derivation, _ = certificate.emit(lambda: derive_for(graph, ADAM))
     assert derivation.scales == derive_for(graph, ADAM).scales
-    assert not _unknown({*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)})
-
-
-@pytest.mark.parametrize("graph", GRAPHS)
-def test_the_core_knows_what_each_premise_reached_on_the_grid_rests_on(graph, default_derivation_case):
-    """Every (claim, premise) a `Stated` the grid's derivations reach carries is in the core's table
-    (`claims.rests`, generated into `Generated/Rests.lean`)."""
-    assert not _unknown({s for optimizer in OPTIMIZERS for s in default_derivation_case(graph, optimizer).stated})
-
-
-def test_every_premise_with_a_consequence_is_in_the_cores_table():
-    assert rests.computed() == []
 
 
 @needs_core
@@ -838,20 +818,6 @@ def test_attends_forward_rows_rest_on_its_stated_value_independence():
 
 
 @needs_core
-def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
-    """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
-    change scale puts the dropped term above it, and the replay is refused again."""
-    _, e = _emitted()
-    names = [str(v) for v in e.variables]
-    lines = e.text.split("\n")
-    k = names.index("F[h0]")
-    low = [" ".join(w if i != 1 + k else "-2" for i, w in enumerate(line.split())) if line.startswith("point ") else line
-           for line in lines]
-    report, = certificate.check([replace(e, text="\n".join(low))], certificate.DECIDED)
-    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
-
-
-@needs_core
 def test_an_attained_change_rereads_no_role_without_an_attained_row():
     """An identity mlp's hidden changes are attained, so Adam's next layers act on attained changes: the engine's
     attained re-run drops the grown part's and the init weight's action on them (roles no attained row covers, as the
@@ -987,10 +953,9 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            # The engine accepts the exact identities. Their use for a dense sign update or a grown bias is upper
-            # only: the core covers W_in, a lookup of the declared one-hot input, and the relu outputs' attained change.
-            assert engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
-            assert core_ == {"W_in", "h0", "h1"}
+            # The core covers all: W_in, a lookup of the declared one-hot input, the relu outputs' attained change,
+            # and the biases (their grown parts and gradient sums attained given the stated premises).
+            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out", "h0", "h1"}
 
 
 @cache
@@ -1234,16 +1199,19 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
-def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False) -> Graph:
+def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
+                      residual: bool = False) -> Graph:
     """One pre-norm attention block over the normed sum of a token and a position lookup; ``growing``: over a growing
     number of positions; ``growing_head_dim``: its head size growing; ``dense_values``: its values a map of a normed dense
-    input of their own."""
+    input of their own; ``residual``: the sum first joined by a map of its norm."""
     g = Graph(seq=Mono.of(seq=1)) if growing else Graph()
     vocab, ctx, d = g.dim("vocab"), g.dim("ctx", **({"seq": 1} if growing else {})), g.dim("d_model", width=1)
     heads, head_dim = (g.dim("heads", **({} if growing_head_dim else {"width": 1})),
                        g.dim("head_dim", **({"width": 1} if growing_head_dim else {})))
     h = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
               g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
+    if residual:
+        h = g.add(h, g.linear(g.norm(h, "ln0"), d, "W_m"), "res0")
     a = g.norm(h, "ln")
     own = g.norm(g.linear(g.input("feat", vocab, encoding="dense"), d, "W_f"), "ln_v") if dense_values else a
     q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
@@ -1335,6 +1303,30 @@ def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_val
 
 
 @needs_core
+@pytest.mark.parametrize("fault", [None, "undeclared", "untied"])
+def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_exact_scale(fault):
+    """`Overlap.ledBy`, `Cert.ledTied`: values a map of the norm of the lookups' sum joined by a map of a fresh draw
+    have the lookups' share of a lookup Gram, so the average passes its values' exact scale on and `ln_f` is shown
+    non-lazy. Not where that addend's carry is undeclared (no map: its cross terms with the lookups may not vanish), nor
+    where x* puts both tables' init scales below the stream's (the lookups' share is not Theta(1)). The engine's
+    stated non-lazy members are left out."""
+    e = certificate.emit(lambda: derive_for(_summed_attention(residual=True), ADAM))[1][0]
+    lines = [line.replace(" ov=M:0:_ ", " ov=_ ") if fault == "undeclared" and " out=W_m " in line else line
+             for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
+    if fault == "untied":
+        var = {tuple(line.split()[2:]): int(line.split()[1]) for line in lines if line.startswith("var ")}
+        k = next(i for i, line in enumerate(lines) if line.startswith("point "))
+        point = [Fraction(x) for x in lines[k].split()[1:]]
+        for t in ("wte", "wpe"):
+            point[var["sigma", t]] -= Fraction(1, 2)
+        lines[k] = " ".join(["point", *map(str, point)])
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], ACCEPTED_CREDIT)
+    refused = [v for v in report.verdicts.values() if "covers ln_f through" in v and "without exact divisor" in v]
+    assert report.verdicts and bool(refused) == (fault is not None), report.verdicts
+
+
+@needs_core
 def test_attends_prune_over_unknowns_replays():
     """`pruneKept`: no replay of attend's prune over its values' unknowns, at its forward or exact scales, is refused
     for comparing an unknown."""
@@ -1413,22 +1405,46 @@ def _zero_bias_residual() -> Graph:
     return g
 
 
+@cache
+def _zero_bias_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
+
+
+def _zero_bias_cert(passes: bool, drop: tuple[str, ...] = ()) -> certificate.Emitted:
+    """The zero-bias residual's certificate without lines starting with ``drop``; without `passes`, the bias is no x + 0."""
+    e = _zero_bias_emitted()
+    lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
+    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
+    if not passes:
+        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+
+
 @needs_core
 @pytest.mark.parametrize("passes", [True, False])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact inputs; with the bias's
     `passes` field removed the sum has no exact scale (its parameter has no `sigma` variable). The norms' non-lazy
     members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    e = certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
-    if not passes:
-        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked([_zero_bias_cert(passes, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     assert verdicts and (not refused if passes else refused == verdicts), verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("passes", [True, False])
+def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(passes):
+    """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
+    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
+    premise. With `passes` removed it has no exact scale and the divisor rests on the premise, which the engine does not
+    state (it shows the divisor attained)."""
+    premise = attained_divisors("b").name
+    emitted = _zero_bias_cert(passes)
+    assert certificate.token(premise) not in emitted.text
+    verdicts = list(certificate.check([emitted])[0].verdicts.values())
+    unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
+    assert verdicts and unstated == ([] if passes else verdicts), verdicts
 
 
 @needs_core

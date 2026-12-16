@@ -17,7 +17,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
+from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTER_OWN_DESCENT,
+                           SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
+                           SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import TIES_CONDITIONAL
 
@@ -46,6 +48,7 @@ ROUTE_NORMALIZER = Claim(
     lean_scaling="""
 ∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ({c0_top} * τ + {c0_score} * σ)
 """,
+    rests=(SPREAD_ROUTING, NORMALIZER_EPS),
 )
 
 ROUTE_FORWARD = Claim(
@@ -75,6 +78,7 @@ ROUTE_FORWARD = Claim(
   (N ^ s) ^ 2 * (N ^ t * (N ^ w) ^ 2) * (N ^ v) ^ 2
     = (N ^ ({c0_scale} * s + {c0_weight} * w + {c0_top} * t + {c0_value} * v)) ^ 2
 """,
+    rests=(UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES),
 )
 
 ROUTE_BACKWARD_VALUES = Claim(
@@ -126,6 +130,7 @@ ROUTE_WEIGHT_CHANGE = Claim(
     lean_scaling="""
 ∀ (N δ σ : ℝ), 0 < N → N ^ δ / N ^ σ = N ^ ({c0_dscore} * δ + {c0_normalizer} * σ)
 """,
+    rests=(SELECTED_MEAN_CENTERING_PREMISE,),
 )
 
 ROUTE_WEIGHTS_SPLIT = Claim(
@@ -186,6 +191,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
   (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
     = (N ^ ({c0_term} * τ + {c0_top} * t + {c0_size} * σ)) ^ 2 + (N ^ ({c1_term} * τ + {c1_top} * t)) ^ 2
 """,
+    rests=(ROUTER_OWN_DESCENT, UNCORRELATED_OWN_CHANGES),
 )
 
 SPARSE_RMS = Claim(
@@ -290,6 +296,7 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
 ∀ (N π κ ν : ℝ), 0 < N →
   max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ({c1_positions} * π + {c1_top} * κ + {c1_members} * ν))
 """,
+    rests=(BALANCED_EXPOSURE,),
 )
 
 # ----- router scores: softplus and sqrt(softplus) ------------------------------------------------------------------
@@ -385,6 +392,7 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
   Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
     ≤ (2 * (1 / 2) ^ 2 + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2
 """,
+    rests=(SOFTPLUS_RARE_STRADDLE,),
 )
 
 ACT_SOFTPLUS_BACKWARD = Claim(

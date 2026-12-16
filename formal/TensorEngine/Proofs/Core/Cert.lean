@@ -60,7 +60,7 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     ⟨[(i, 1)], 0⟩ ∈ rows ∧ ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
       ∀ channel ∈ callChannels kind,
       recipeCalls c kind j channel ≠ [] ∧ ∀ k ∈ recipeCalls c kind j channel,
-        ∀ e ∈ callRows (lowerCall c) c rs (scales c rs) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
+        ∀ e ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
 /-- A member premise is stated, undisputed and among every certified step's reads (`named_reported`); the report
@@ -70,7 +70,7 @@ def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
 
 def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : ℚ) : Prop :=
   if r.input.isNone then ∃ i, varOf c "sigma" t = some i ∧ q = c.lp.at i
-  else if produced c t then ScaleAt c (witnessed c rs) t q else q = 0
+  else if produced c t then ScaleAt c (witnessed c rs) (exacts c) t q else q = 0
 
 /-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
@@ -118,7 +118,7 @@ def Rebuilt (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
 
 theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String} {e : Entry}
     (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true)
-    (he : e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind) :
+    (he : e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind) :
     e ∈ entries c rs := by
   have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
   simp only [entries, List.mem_append]
@@ -127,8 +127,8 @@ theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String
 
 theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : String} {j : Nat} {g : GOp}
     {channel : String} {e : Entry} (hg : c.ops[j]? = some g) (ho : ownedBy c g i = true)
-    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs) i kind j channel) :
-    e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind := by
+    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind j channel) :
+    e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
   simp only [hg, Option.any_some, ho, ite_true]
@@ -191,7 +191,7 @@ private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· 
     · exact h
 
 private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
-    {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs)) g rp r ∈ assessments c rs)
+    {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs) (exacts c)) g rp r ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : RegimeMember c rs rows g rp r := by
   unfold regimeAssessment at hm
   split at hm
@@ -247,7 +247,7 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
 private theorem nondegenerate_of_valid {c : Cert} {rs : List Replay} {rows : List Row}
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : Nondegenerate c rs rows := by
   intro enabled j g hg
-  have mem : ∀ a ∈ nondegenerateRows c rs (exacts c) (scales c (witnessed c rs)) j g, a ∈ assessments c rs := by
+  have mem : ∀ a ∈ nondegenerateRows c rs (exacts c) (scales c (witnessed c rs) (exacts c)) j g, a ∈ assessments c rs := by
     intro a ha
     refine List.mem_flatMap.mpr ⟨"nondegenerate", enabled, ?_⟩
     have hj := (List.getElem?_eq_some_iff.mp hg).1
@@ -431,13 +431,13 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g hg hs =>
     ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun ls hl hu l hmem alts ha hne => ?_⟩,
     ⟨fun strict => nondegenerate_of_valid (valid strict), fun m hm => ?_, fun g hg => ?_, fun i kind o hv => ?_⟩⟩
-  · have hvar : ∀ e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
+  · have hvar : ∀ e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
       fun e he => held e (mem_entries_var hv hc he)
     refine ⟨?_, fun j g hg ho channel hch => ?_⟩
     · obtain ⟨w, r, he, hr⟩ := hvar _ (List.mem_cons_self ..)
       cases he
       exact hr
-    · have hslot : ∀ e ∈ slotEntries (lowerCall c) c rs (scales c rs) i kind j channel,
+    · have hslot : ∀ e ∈ slotEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind j channel,
         ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
         fun e he => hvar e (mem_varEntries_slot hg ho hch he)
       cases hks : recipeCalls c kind j channel with
@@ -570,11 +570,11 @@ theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : R
     divisors even if just one operand supplies the row. -/
 theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict : c.whatIf = [])
     (hi : Imposed c rs rows) (hd : Desired c rs rows) (hf : Feasible rows (solved c)) :
-    Holds c rs (exactPoint c (scales c rs)) (solved c) := by
+    Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) := by
   refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm => ?_,
     fun hn j g ls hg hs hl hu l hmem alts ha hne => ?_⟩
   · simpa [evalR] using hf _ (hi.1 i k o hv hc).1
-  · have he : entry c (scales c rs) d ∈ callRows (lowerCall c) c rs (scales c rs) i kind k := by
+  · have he : entry c (scales c rs (exacts c)) d ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k := by
       apply List.mem_filter.mpr
       refine ⟨List.mem_map.mpr ⟨.ok d, hm, rfl⟩, ?_⟩
       split
@@ -670,7 +670,7 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
     (hstrict : c.whatIf = []) :
     let rs := replays c
     let lp := sub c (splitsOf c rs) (masked c.lp.rows (errors c)) k
-    Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
+    Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) ∧ CappedScales c (exactPoint c (scales c rs (exacts c))) ∧
       ∀ s y, CappedScales c s → Holds c rs s y →
         (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
         y step.target ≤ solved c step.target := by
@@ -690,7 +690,7 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
 theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
     (h : ubVerdict c (splitsOf c (replays c)) (errors c) (unmet c) why j = none) (hstrict : c.whatIf = []) :
     let rs := replays c
-    Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
+    Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) ∧ CappedScales c (exactPoint c (scales c rs (exacts c))) ∧
       ∃ form, (c.ubs[j]?).map (·.1) = some form ∧ ∀ s y, CappedScales c s → Holds c rs s y →
         (∀ k ∈ c.ubPins (splitsOf c rs) j, y k = solved c k) → evalR form y ≤ evalR form (solved c) := by
   intro rs
@@ -707,5 +707,13 @@ theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
     exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
+
+/-- An average decided from both sides is decided so structurally (`Overlap.averages`) and, where lookup-led, its
+    lookups reach the normed sum's forward scale at x* (`Cert.ledTied`). -/
+theorem coreAverage_true {c : Cert} {j : Nat} (h : c.coreAverage j = some true) :
+    c.averages.getD j none = some true ∧ c.ledTied j = true := by
+  unfold Cert.coreAverage at h
+  generalize c.averages.getD j none = a at h ⊢
+  cases a <;> simp_all
 
 end TensorEngine.Core.Cert

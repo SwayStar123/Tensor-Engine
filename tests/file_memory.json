@@ -8,7 +8,6 @@
   "tests/test_adam_sde_limit.py": [-0.0, -0.0],
   "tests/test_adam_sde_variants.py": [-0.0, -0.0],
   "tests/test_adam_uniform_constants.py": [0.0, -0.0],
-  "tests/test_affected.py": [0.0, 0.0],
   "tests/test_assumption_reach.py": [1.02, 0.02],
   "tests/test_assumptions.py": [0.09, -0.0],
   "tests/test_attained_step.py": [0.01, -0.0],

@@ -22,7 +22,6 @@ from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
-from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 

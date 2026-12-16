@@ -9,6 +9,7 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_for, parameterize
+from tensor_engine.claims import CLAIMS
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS,
                                        REPRESENTATIVE_SELECTION, Assumptions, GradientScale, NotMaximal)
 from tensor_engine import rules as R
@@ -328,6 +329,6 @@ def test_the_concat_premises_carry_the_slice_reading_they_license():
     """The concat backward reads each part's slice as `select_forward` (g's scale): the premises it states for that
     (`CONTRACTED_CONCAT_AXIS`, `INPUT_PROPORTIONAL_UPDATE`) name that claim, so its credit is conditional on them."""
     for premise in (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE):
-        assert "select_forward" in premise.consequence
+        assert premise in CLAIMS["select_forward"].rests
     d = derive_for(_row_weighted_reader(), SGD, init_independent_of=("depth",))
-    assert any("select_forward" in s.consequence for s in d.stated)
+    assert any(s in CLAIMS["select_forward"].rests for s in d.stated)
