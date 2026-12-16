@@ -157,6 +157,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  Decided divisors (`Divisor.exactScale`): attainment rests on `exactOf`'s trust, so prove `exacts` attained or list
+  that trust; compute `exacts` / `scales` once per solve (twice today) and reuse the decided `termsValue`; make
+  `readsOf`'s `ds` required; `assessments` reads `witnessed rs`, the premises plain `rs`; the clean test case asserts
+  only the premise's absence.
   Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
   Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
   `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
