@@ -733,7 +733,8 @@ private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
   · cases h
 
 /-- A decided `passes` is an op whose kind's forward rule (`Rules.Gen`) is `add_forward` of that input and the
-    parameter's own scale, with a parameter declared exactly zero (`law=zero`) and read through no value map. -/
+    parameter's own scale, with a parameter declared exactly zero (`law=zero`) and read through no value map. Trusted:
+    the emitted `kind` links that rule shape to the value `x + b`. -/
 theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) :
     g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧
       ∃ rs c grown present, Gen.forwardRules (Protocol.str g.fields "kind" "") = some rs ∧

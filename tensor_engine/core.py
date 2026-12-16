@@ -361,6 +361,23 @@ def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
 
 
 @lru_cache(maxsize=256)
+def _passes_reply(lines: str) -> str:
+    return ask("passes\n" + lines)
+
+
+def _no_passes(lines: str) -> dict:
+    """The fallback's answer: no op passes an input."""
+    return {}
+
+
+@verified(_no_passes)
+def passes(lines: str) -> dict[str, int]:
+    """The input each op of a bound graph's lines (`certificate.overlap_lines`) equals at init by adding an exactly zero
+    parameter, by output name (`GOp.passes`, `Proofs/Core/Cert.lean`: `passes_spec`)."""
+    return {_unname(name): int(i) for name, i in (row.split(" ") for row in _passes_reply(lines).splitlines())}
+
+
+@lru_cache(maxsize=256)
 def _product_reply(lines: str) -> str:
     return ask("product\n" + lines)
 
