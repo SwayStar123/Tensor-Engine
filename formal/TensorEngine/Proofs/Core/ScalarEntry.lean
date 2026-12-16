@@ -68,7 +68,7 @@ def EntryLaw (v : Functions) (i : Nat) (n : Node) : Prop :=
   let j := n.args.getD 0 i
   match n.op with
   | .input .. => v i = id
-  | .const _ | .epsilon | .mask | .leaf | .relation .. => Fixed (v i)
+  | .const _ | .epsilon | .mask | .leaf .. | .relation .. => Fixed (v i)
   | .fold | .stop | .radix => v i = v j
   | .co fn =>
     ((∀ k ∈ n.args, Fixed (v k)) → Fixed (v i)) ∧

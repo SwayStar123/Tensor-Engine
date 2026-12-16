@@ -13,12 +13,12 @@ from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
+from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import (first_order, KEPT, MASKED, RELEASED, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
-                   suffix_axes)
-from .bias import AddedParameter, Bias
+from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, use_positions, weight_gradient, weight_std
+from .bias import AddedParameter, shifted_parameter, Bias
 
 
 # finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
@@ -34,42 +34,34 @@ class ScoreBias(AddedParameter):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     builders = ("score_bias",)
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
-    layout_preserving = True
+    def defn(self, op):
+        index = op.attrs["index_table"]
+        query, key = term.P, term.Label("k", term.KEY)
+        features = term.features(op.inputs[0].dims)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
+        rows, *dims = op.param.out_dims
+        row = term.feature(rows, "#row")
+        suffix = features[len(features) - len(dims):]
+        table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
+        selected = term.pred(("=", row, ("table", index, query, key)))
+        bias = term.ein((query, key, *suffix), selected, table)
 
-    def elementwise(self, op):
-        return True
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.indexed_bias(xs[0], w, index)
 
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward adds one term
+        return term.Defn(shifted_parameter(scores, bias), execute)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] and pz
-
-    def backward_zero(self, op, z, pz):
-        return [False], False
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return d[0] or dp
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's
-        return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
+    def sum_rule(self, op, d):       # the base's term reading refuses a gradient read through the table's Pred
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def index_map(self, op):
         return IndexMap((Map(),), None, indexed=True)
-
-    def hidden_after(self, op, hidden):
-        if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):
-            return None         # released where a row is added, held at a -1 pair: underived
-        return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
@@ -127,10 +119,6 @@ class ScoreBias(AddedParameter):
         # read counts; RMS(b) is its norm (its stored axes all written: one column, `param_geometry.ParamNorm`)
         rows = extent(ctx, op.param.out_dims[:1]) ** 0.5
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + rows * weight, weight=rows)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.indexed_bias(xs[0], w, op.attrs["index_table"])
 
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 

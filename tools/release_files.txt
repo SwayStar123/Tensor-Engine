@@ -207,6 +207,7 @@ experiments/sgd_onset_check.py
 experiments/sign_update_theory.py
 experiments/soap_spectrum.py
 experiments/soap_spread_theory.py
+experiments/softmax_change_audit.py
 experiments/spectral_view.py
 experiments/sphere_step_rank.py
 experiments/step_conformance.py
@@ -503,8 +504,10 @@ formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/ReadsDemand.lean
 formal/TensorEngine/Core/Scalar.lean
+formal/TensorEngine/Core/ScalarAffine.lean
 formal/TensorEngine/Core/ScalarApi.lean
 formal/TensorEngine/Core/ScalarJet.lean
+formal/TensorEngine/Core/ScalarInit.lean
 formal/TensorEngine/Core/ScalarKeys.lean
 formal/TensorEngine/Core/ScalarKeysApi.lean
 formal/TensorEngine/Core/ScalarTerm.lean
@@ -543,6 +546,7 @@ formal/TensorEngine/Core/TimeUnits.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
+formal/TensorEngine/Core/Witness.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
@@ -1559,13 +1563,17 @@ formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
+formal/TensorEngine/Proofs/Core/NetsorRepeat.lean
 formal/TensorEngine/Proofs/Core/NetsorRowGrowth.lean
+formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
 formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainPivots.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
@@ -1586,8 +1594,10 @@ formal/TensorEngine/Proofs/Core/ReadsRegroup.lean
 formal/TensorEngine/Proofs/Core/ReadsTransfer.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scalar.lean
+formal/TensorEngine/Proofs/Core/ScalarAffine.lean
 formal/TensorEngine/Proofs/Core/ScalarEntry.lean
 formal/TensorEngine/Proofs/Core/ScalarFlat.lean
+formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
 formal/TensorEngine/Proofs/Core/ScalarProject.lean
@@ -1631,6 +1641,7 @@ formal/TensorEngine/Proofs/Core/TimeUnits.lean
 formal/TensorEngine/Proofs/Core/Undecided.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/Core/Verdict.lean
+formal/TensorEngine/Proofs/Core/Witness.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -1759,6 +1770,7 @@ formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
 formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
+formal/TensorEngine/Proofs/DyckTracking/GramFloor.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
 formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
 formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
@@ -1800,6 +1812,10 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Sched.lean
@@ -4747,6 +4763,7 @@ tests/golden/execution.txt
 tests/golden/execution_rules.json
 tests/golden/propagation_preregistered.json
 tests/inserted_ops.py
+tests/joint_router.py
 tests/known_misses.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
@@ -4805,7 +4822,6 @@ tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/scan_gaps.py
 tests/plants/setup.py
-tests/plants/softmax_change.py
 tests/plants/softmax_moments.py
 tests/plants/streams.py
 tests/plants/tp_bands.py
@@ -4827,7 +4843,6 @@ tests/read_levels_grid.py
 tests/read_stamp.py
 tests/references.py
 tests/release_coord.py
-tests/release_fixtures.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
@@ -4836,7 +4851,6 @@ tests/schedule.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
-tests/softmax_change_audit.py
 tests/solver_corpus.py
 tests/step_constants_cases.py
 tests/step_order.py
@@ -4994,7 +5008,6 @@ tests/test_delta_mixers_gate.py
 tests/test_delta_rule_gate_laws.py
 tests/test_delta_rule_memory_laws.py
 tests/test_demos_dryrun.py
-tests/test_demos_seeds.py
 tests/test_depth.py
 tests/test_depth_coherence.py
 tests/test_depth_law.py
@@ -5208,20 +5221,10 @@ tests/test_refused_rules.py
 tests/test_regen.py
 tests/test_regimes.py
 tests/test_relative.py
-tests/test_release_advance.py
 tests/test_release_design.py
-tests/test_release_dryrun.py
-tests/test_release_preflight.py
 tests/test_release_premises.py
-tests/test_release_preprocess.py
 tests/test_release_seeds.py
-tests/test_release_slurm.py
 tests/test_release_stage1.py
-tests/test_release_stage1_calibration.py
-tests/test_release_stage1_hotelling.py
-tests/test_release_stage1_rows.py
-tests/test_release_stage1_support.py
-tests/test_release_tools.py
 tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_representable_second_moment.py
@@ -5261,7 +5264,6 @@ tests/test_seeded.py
 tests/test_sequence.py
 tests/test_setup_oracle.py
 tests/test_setup_path.py
-tests/test_sgd_adapter_onset.py
 tests/test_share_bound_properties.py
 tests/test_shared_mean.py
 tests/test_sharing.py

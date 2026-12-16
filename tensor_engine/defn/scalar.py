@@ -87,6 +87,22 @@ def _encode(op, out, floors, ceilings, precision):
             x = float(torch.tensor(float(x), dtype=dtype))
         return _number(x) if math.isfinite(x) else None
 
+    def table(value, fixed=True):
+        """A table's wire: its entries' sign as executed; a non-finite one is no leaf. ``fixed``: the same in both
+        executions a change compares (else a buffer updated between steps)."""
+        sign = "0 0 0 0"
+        if not callable(value):
+            import torch
+            x = torch.as_tensor(value, dtype=torch.float64)
+            if precision != "exact":
+                x = x.to(getattr(torch, precision)).double()
+            if not x.isfinite().all():
+                return "?"
+            if x.numel():
+                lo, hi = x.min().item(), x.max().item()
+                sign = f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
+        return f"leaf {sign} {int(fixed)}"
+
     def extent(l):
         if isinstance(l.extent, int):
             return l.extent
@@ -117,7 +133,7 @@ def _encode(op, out, floors, ceilings, precision):
             if t.value is machine_epsilon:
                 return "eps"
             if not isinstance(t.value, Real):
-                return "leaf"
+                return table(t.value)
             value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
@@ -127,8 +143,17 @@ def _encode(op, out, floors, ceilings, precision):
             l, r = map(coordinate, t.pred[1:])
             if l and r:
                 return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
-        if isinstance(t, (term.Fac, term.Buf, term.Pred)):
-            return "leaf"
+        if isinstance(t, term.Buf):
+            if t.recorded is not None:
+                if t.moving:
+                    raise ValueError(f"{op!r}: a recorded buffer cannot move between steps (its values bound it)")
+                return table(t.recorded)
+            sign = {"positive": "1 0 1 0", "nonnegative": "1 0 0 0", None: "0 0 0 0"}[t.floor]
+            return f"leaf {sign} {int(not t.moving)}"
+        if isinstance(t, (term.Fac, term.Pred)):
+            return "leaf 0 0 0 0 1"
+        if isinstance(t, term.Draw):
+            return "draw"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 q = literal(t.attr)
@@ -390,15 +415,29 @@ def divisor(op, defn, z, step):
 
 
 @dependent
-def _guard(op, defn, z, precision):
+def _guarded(op, defn, precision):
+    """The program the divisor guard reads (with input floors where a selection or root reads signs) and its key
+    visibility."""
     from ..primitives.base import entry_floor
     nodes, wire, _ = program(op, defn, precision=precision)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
         _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
-    request = f"scalar {precision} {_list(map(int, z))} {wire} {_visibility(op, nodes)} "
+    return nodes, wire, _visibility(op, nodes)
+
+
+@dependent
+def _guard(op, defn, z, precision):
+    nodes, wire, visibility = _guarded(op, defn, precision)
+    request = f"scalar {precision} {_list(map(int, z))} {wire} {visibility} "
     return nodes, request, _reply(request + "0 0")
+
+
+def guarded(op, defn) -> str:
+    """The op's exact program and key visibility: a certificate op line's `prog` (`Core/ScalarApi.lean` `guarded`)."""
+    _, wire, visibility = _guarded(op, defn, "exact")
+    return f"{wire} {visibility}"
 
 
 @dataclass(frozen=True)
@@ -427,6 +466,29 @@ def _step(op, defn, z, pz, d, z1, dp):
     _, wire, _ = program(op, defn)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
     return _jet(f"scalar.jet {flags} {wire}")
+
+
+def _never(*args):
+    return False, False
+
+
+@core.verified(_never)
+def affine(op, defn):
+    """(affine in the inputs at a fixed parameter, its input Jacobian reading no labelled constant), from
+    `Core/ScalarAffine.lean`; a lookup's input is its one-hot encoding."""
+    return _affine(op, defn)
+
+
+@dependent
+def _affine(op, defn):
+    _, wire, _ = program(op, defn)
+    return _bits(f"scalar.affine {wire}")
+
+
+@lru_cache(maxsize=16384)
+def _bits(request):
+    affine, plain = core.ask(request)
+    return affine == "1", plain == "1"
 
 
 def uniform(defn, values):

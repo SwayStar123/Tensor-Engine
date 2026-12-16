@@ -46,12 +46,14 @@ class DepthStack(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     first_step_excluded = (
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
     keeps_writes = True
+
+    def affine(self, op):
+        return True
 
     def keeps_entries(self, op):
         return False
