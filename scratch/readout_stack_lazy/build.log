@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/754469149382/scratchpad/lazy/repo/tools/build_core.py", line 180, in <module>
+    print(build())
+          ~~~~~^^
+  File "/tmp/claude-0/s/754469149382/scratchpad/lazy/repo/tools/build_core.py", line 128, in build
+    raise FileNotFoundError("no `lake` on PATH: install elan to build the verified core")
+FileNotFoundError: no `lake` on PATH: install elan to build the verified core
