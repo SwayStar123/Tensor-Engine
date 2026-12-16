@@ -39,7 +39,7 @@ def run : Parser String := do
   let rows ← boundedList (Prod.mk <$> flag <*> row p.arity)
   if !(← get).isEmpty then throw "trailing input"
   return String.join (rows.map fun (own, xs, free) =>
-    let c : Ctx := ⟨xs, own, p.labels, flags.toArray⟩
+    let c : Ctx := ⟨xs, own, p.labels, flags.toArray, finite p.nodes⟩
     code (if free then choose c p.arity p.nodes else output c p.nodes))
 
 end TensorEngine.Core.FlipApi

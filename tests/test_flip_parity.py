@@ -9,6 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine import core
+from tensor_engine.graph import DENSE, Graph
 from tensor_engine.defn import parity
 from tensor_engine.provenance import Parity
 from tensor_engine.primitives import of
@@ -60,3 +61,13 @@ def test_a_flipped_slot_moves_the_kernel_as_the_core_says(name):
                                        msg=lambda m, op=op, slot=slot: f"{op.kind} {op.output.name} slot {slot}: {m}")
             claims += 1
     assert claims, "the core claimed no parity on the graph's ops"
+
+
+def test_a_broadcast_free_draw_leaves_an_own_values_key_mixed():
+    """y = x + b, b a free draw broadcast over the examples and positions: an own-values key flips x at one entry, but
+    b's flip moves every y it is broadcast to (E[y_i y_j] = Var(b) != 0), so x~ is mixed and a sum over the positions
+    is read coherent (`provenance.correlated`); x's whole flip together with b's is a symmetry (odd)."""
+    g = Graph()
+    op = g.bias(g.input("x", g.dim("d", width=1), encoding=DENSE), "b", zero_init=False).producer
+    got = parity.init_parity(op, of(op).defn(op), [Parity.of({"x": -1, "x~": -1})], parity.FREE)
+    assert got == {"x": -1, "x~": 0}

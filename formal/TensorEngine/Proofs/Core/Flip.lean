@@ -266,10 +266,10 @@ theorem any_sound {args : List ℕ} {g : ℕ → Par} {x y : ℕ → Val} (hg : 
     rw [List.map_congr_left fun a ha => (hg a ha).fixed (List.all_eq_true.mp h _ (List.mem_map_of_mem ha))]
   · trivial
 
-theorem transfer_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} {st : Array Par} {n : Node}
+theorem rule_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} {st : Array Par} {n : Node}
     (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2) (model : Models st x y)
     (exec : Obeys c.row.length inp x y st.size (law n).1 (law n).2) :
-    Holds (transfer c st n) (x st.size) (y st.size) := by
+    Holds (rule c st n) (x st.size) (y st.size) := by
   let g := fun a => if c.own && spread c.labels c.flags st.size n a then (at_ st a).blur else at_ st a
   have hg : ∀ a, Holds (g a) (x a) (y a) := fun a => by
     simp only [g]
@@ -277,7 +277,7 @@ theorem transfer_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} 
     · exact (model a).blur
     · exact model a
   have ops : operands c st n = (law n).2.map g := rfl
-  unfold transfer
+  unfold rule
   rw [ops]
   revert exec
   generalize law n = ln
@@ -481,6 +481,15 @@ theorem law_sound (K : Kernel) {s : Shape} {len : ℕ} {inp : ℕ → Val × Val
         fun us => funext fun k => by simp only [getD_neg, Pi.neg_apply], hx, hy⟩
   case whole => exact ⟨s.F, hx, hy⟩
   case other => exact ⟨s.F, hx, hy⟩
+
+theorem transfer_sound {c : Ctx} {inp : ℕ → Val × Val} {x y : ℕ → Val} {st : Array Par} {n : Node}
+    (hin : ∀ k, Holds (c.row.getD k .mixed) (inp k).1 (inp k).2) (model : Models st x y)
+    (exec : Obeys c.row.length inp x y st.size (law n).1 (law n).2) :
+    Holds (transfer c st n) (x st.size) (y st.size) := by
+  unfold transfer
+  split
+  · trivial
+  · exact rule_sound hin model exec
 
 theorem facts_size (c : Ctx) (ns : List Node) : (facts c ns).size = ns.length := by
   induction ns using List.reverseRecOn with

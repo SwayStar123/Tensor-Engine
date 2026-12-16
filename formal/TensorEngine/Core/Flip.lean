@@ -3,9 +3,10 @@
    and its parameter's. Each instruction's kernel (`form`) has a law in its operands (`law`): jointly odd (sums,
    index moves, odd functions), odd in each operand and zero with one (products), odd in both and zero with the
    numerator (quotients), even and zero at zero (squares), any function of them, a constant, any function of the
-   op's inputs (a recurrence), or unknown. A free slot (`choose`) is read fixed or flipped. An own-values key's
-   operand is also mixed where a sum over a growing feature label or a broadcast along a feature label reads it
-   (`spread`: only weakens). Soundness: `Proofs/Core/Flip.lean`. -/
+   op's inputs (a recurrence), or unknown. A zero is absorbed only beside finite factors and a nonzero divisor
+   (`wild`). A free slot (`choose`) is read fixed or flipped (fixed on an own-values key where it is broadcast). An
+   own-values key's operand is also mixed where a sum over a growing feature label or a broadcast along a feature
+   label reads it (`spread`: only weakens). Soundness: `Proofs/Core/Flip.lean`. -/
 import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Flip
@@ -157,18 +158,31 @@ def spread (labels : Array (List Nat)) (fl : Array Nat) (i : Nat) (n : Node) (a 
   | .co _ | .sharedMul => broadcast
   | _ => false
 
+/-- Whether a node's value is finite whenever its operands are (torch's arithmetic): not a quotient, a function
+    other than the odd ones, a recurrence or an unread kernel. -/
+def total (n : Node) : Bool :=
+  match form n with
+  | .div | .whole | .other | .unknown => false
+  | .act fn => oddFns.contains fn
+  | _ => true
+
+/-- Per node, whether its value is finite (`total` over every operand). -/
+def finite (ns : List Node) : Array Bool :=
+  ns.foldl (fun f n => f.push (total n && (law n).2.all fun a => f[a]?.getD false)) #[]
+
 structure Ctx where
   row : List Par              -- the inputs' parities, then the parameter's
   own : Bool
   labels : Array (List Nat)
   flags : Array Nat
+  fin : Array Bool            -- `finite` of the program's nodes
 
 def at_ (st : Array Par) (a : Nat) : Par := st[a]?.getD .mixed
 
 def operands (c : Ctx) (st : Array Par) (n : Node) : List Par :=
   (law n).2.map fun a => if c.own && spread c.labels c.flags st.size n a then (at_ st a).blur else at_ st a
 
-def transfer (c : Ctx) (st : Array Par) (n : Node) : Par :=
+def rule (c : Ctx) (st : Array Par) (n : Node) : Par :=
   let ps := operands c st n
   match (law n).1 with
   | .input k => c.row.getD k .mixed
@@ -186,16 +200,39 @@ def transfer (c : Ctx) (st : Array Par) (n : Node) : Par :=
   | .whole => any c.row
   | .unknown => .mixed
 
+/-- A product or quotient reading a zero operand beside a possibly infinite one, or a zero divisor: torch's `0 * inf`
+    and `0 / 0` are NaN, so the zero is not absorbed. -/
+def wild (c : Ctx) (st : Array Par) (n : Node) : Bool :=
+  let zero := fun a => at_ st a == .zero
+  let unbounded := fun a => !(c.fin[a]?.getD false)
+  match law n with
+  | (.product, args) => args.any zero && args.any unbounded
+  | (.quotient, args) => args.any zero && (args.any unbounded || (args.getLast?.map zero).getD false)
+  | _ => false
+
+def transfer (c : Ctx) (st : Array Par) (n : Node) : Par :=
+  if wild c st n then .mixed else rule c st n
+
 def facts (c : Ctx) (ns : List Node) : Array Par :=
   ns.foldl (fun st n => st.push (transfer c st n)) #[]
 
 /-- The output's (last node's) parity. -/
 def output (c : Ctx) (ns : List Node) : Par := at_ (facts c ns) (ns.length - 1)
 
+/-- Whether slot `k` is read at a node missing one of the output's labels: broadcast along an axis it is not stored
+    along. -/
+def broadcast (c : Ctx) (k : Nat) (ns : List Node) : Bool :=
+  let out := c.labels[ns.length - 1]?.getD []
+  let reads := fun (n : Node) => match n.op with
+    | .input j _ | .param j _ => j == k
+    | _ => false
+  (ns.zipIdx).any fun (n, i) => reads n && out.any fun l => !(c.labels[i]?.getD []).contains l
+
 /-- The output's parity with slot `k` free (a sign-symmetric draw no other op reads: flipping it with the key is also a
-    symmetry): fixed if that gives a parity, else flipped. -/
+    symmetry): fixed if that gives a parity, else flipped, but fixed on an own-values key where the draw is broadcast
+    (the key flips one entry; the draw's flip, every entry it is broadcast to). -/
 def choose (c : Ctx) (k : Nat) (ns : List Node) : Par :=
   let fixed := output { c with row := c.row.set k .even } ns
-  if fixed != .mixed then fixed else output { c with row := c.row.set k .odd } ns
+  if c.own && broadcast c k ns || fixed != .mixed then fixed else output { c with row := c.row.set k .odd } ns
 
 end TensorEngine.Core.Flip

@@ -2,7 +2,8 @@
 key's flip from its inputs' and its parameter's (`ZERO`: exactly zero at init; `FREE`: a sign-symmetric draw no other
 op reads, whose flip may join the key's), decided by the verified core (`Core/Flip.lean`) over the term's scalar
 projection (`defn.scalar`). An own-values key (`provenance.OWN`) is also mixed where a sum over a growing feature label
-or a broadcast along a feature label reads it. Without the core: generic in every input and the parameter."""
+or a broadcast along a feature label reads it. A zero absorbs only finite factors (`Flip.wild`); a divisor not known
+zero is read nonzero. Without the core: generic in every input and the parameter."""
 from __future__ import annotations
 
 from functools import lru_cache
