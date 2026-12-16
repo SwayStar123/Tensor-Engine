@@ -7,7 +7,7 @@ What is already proved: `ub_lift` (`Proofs/Core/NetsorLift.lean`). At every feas
 pins, `BwdLift` holds for the compiled program rescaled by `gaugeGain c p y`. The two ties below connect that rescaled
 program to the engine's network, and the gain to the row the report relabels.
 
-## Point-to-network tie (~250 lines)
+## Point-to-network tie (~250 lines): DONE (`network_at`, `gaugeGain_bwdClass`, `Proofs/Core/NetsorTie.lean`)
 
     Prog.weightAt c p μ y n g q := μ.κ (p.params.idxOf q) * n ^ (evalR ((gaugeForm c q).getD []) y + fixedFactor c g)
 

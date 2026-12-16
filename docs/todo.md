@@ -241,18 +241,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
       core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
       `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
-      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked; a lifted read re-adds the bound's own RBI
-      (no bound lifts itself). `end_to_end` (3) compares every stable competitor realising y; its open bridge:
-      stable ∧ realises y ⇒ y meets the recipe, the only place RBI is consumed off x*. Gates before the switch (slice C;
-      statements and sizes: `results/pro_prompts/o34_ties.md`):
-      - Point-to-network tie (`network_at`).
-      - Row tie (`row_tie`), owed for `linear_backward_random` alone (`rests_bwdPremise`).
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
+      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
+      (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
+      same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
+      sizes: `results/pro_prompts/o34_ties.md`):
+      - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
+      - Row tie (`row_tie`): owed for `linear_backward_random` alone (`rests_bwdPremise`).
       - Bound independence: a lift means something only if the gain bound uses no row reading a marked op's backward
         edge; refuse a route whose bound's dual reads one. On the grid the stability rows alone give σ-sum ≤ −1
         (Θ(1) logits): that needs a lift for nonvanishing bounded logits, seeded by ℓ'(f) at the logit limit f (open).
       - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
-        `_identity_holds`, so it lands with both ties.
-      - Witnesses: mlp2_relu under adam, hyperp and ngpt (route found, bound certified).
+        `_identity_holds`, so it lands with the row tie (`ub_lift`, `network_at`, `row_tie`; `.exact` under Gaussian
+        init draws; `Solved.relabelled` swaps it in).
+      - Witnesses: mlp2_relu under adam, hyperp and ngpt (route found, bound certified). No model with a norm op can get
+        a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
       Cleanups:
       - A per-kernel homogeneity flag in place of hard-coded relu.

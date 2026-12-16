@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorLift
+import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -295,6 +295,10 @@ namespace TensorEngine.Core.Netsor
 #print axioms prepare_sound
 #print axioms sameForm_eval
 #print axioms ub_lift
+#print axioms gaugeForm_gauge
+#print axioms Prog.weight_gaugeGain
+#print axioms gaugeGain_bwdClass
+#print axioms network_at
 #print axioms bwdRoute_spec
 #print axioms bwdRoute_sound
 #print axioms bwdLift_sound
