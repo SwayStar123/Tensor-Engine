@@ -79,8 +79,8 @@ theorem Prog.fwd_unit (hG : p.Good) (s : Fin μ.dOut → ℝ) (W : Idx (p.matric
     have hev : ∀ x, p.ev (μ.unit s) W e x = p.ev μ W e x := fun x =>
       Prog.ev_unit_expr s W (fun j' hj' i' => ih j' hj' (lt_trans hj' hj) i')
         (fun x' hx' i' => Prog.exec_v_unit s W (Prog.vecs_lt_vectors hx') i') (by simpa [hnf] using hb) (Prog.plain_instr hG.plain hk).2 x
-    have e1 := Prog.ev_g p (μ.unit s) W hG hk hmM hb i
-    have e2 := Prog.ev_g p μ W hG hk hmM hb i
+    have e1 := Prog.ev_g p (μ.unit s) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g p μ W hG.wf hk hmM hb i
     rw [ite_eq_right hnf] at e1 e2
     refine e1.trans (Eq.trans ?_ e2.symm)
     simp only [hev]
@@ -213,13 +213,13 @@ theorem Prog.bwd_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) :
         by_cases hlt' : j' < j
         · exact ih j' hlt' (by simpa [hlt'] using hj'') x'
         · simp [hlt'] at hj'') (by simpa using hcot) x
-    have e1μ := Prog.ev_g p μ W hG hk hmM hb i
+    have e1μ := Prog.ev_g p μ W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1μ
     rw [e1μ]
     simp only [hrow]
     rw [linearT_comb]
     refine Finset.sum_congr rfl fun k _ => ?_
-    have e1k := Prog.ev_g p (μ.unit (Pi.single k 1)) W hG hk hmM hb i
+    have e1k := Prog.ev_g p (μ.unit (Pi.single k 1)) W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1k
     rw [e1k]
     rfl

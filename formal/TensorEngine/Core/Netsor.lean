@@ -1,7 +1,7 @@
 /- A certificate's init forward and backward passes compiled at x* to a NETSOR⊤+ program (O34): square Gaussian
    matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses the rest. Trusted op fields (the engine's translation of the graph, not proved): `law`, `square`, and, on the
-   loss input, `lossLaw` (the objective's law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its output
+   Refuses the rest. Trusted op fields (the engine's translation of the graph, not proved): `law`, `square`, `dt` (a norm's row
+   term, whose rows `compile` derives) and, on the loss input, `lossLaw` (the objective's law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its output
    width, 2 where undeclared: the engine reads an undeclared class count as more than one class). Only one loss input,
    with a law of proved continuity and a nonzero gradient at every readout (`provedLoss`), compiles.
    Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/

@@ -141,7 +141,7 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
     have hhom : e.homog j = true := Prog.homog_instr hj hh (by rw [hdf] at hk; exact hk)
     have hge : ∀ W' : Idx (p.matrices μ) n → ℝ, p.ev μ W' (.g j) i =
         Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W' ⟨m, hmM⟩) (fun x => p.ev μ W' e x) i := fun W' => by
-      rw [Prog.ev_g p μ W' hG hk hmM hb i]
+      rw [Prog.ev_g p μ W' hG.wf hk hmM hb i]
       simp only [hnf, ↓reduceIte]
     have hev : ∀ x, p.ev μ (scaleDraw t W) e x =
         e.fac (fun i => if h : i < j then p.gain t i else 1) (fun x => t (p.mats.length + x)) * p.ev μ W e x := by

@@ -554,7 +554,7 @@ theorem Prog.ev_g_sgd (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
   have hself := Prog.useOf_self (hfu k hkl) hk
   have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) j.2
   have hδ := fun θ : Idx (p.matrices μ) n → ℝ => p.delta_mat μ θ (m := ⟨m, hm⟩) hml
-  rw [p.ev_g μ _ hg hk hm hbe j]
+  rw [p.ev_g μ _ hg.wf hk hm hbe j]
   by_cases hF : p.forward ≤ k
   · simp only [hF, decide_true, ite_true] at hself ⊢
     rw [p.linearT_sgd, hself]
@@ -841,7 +841,7 @@ theorem Prog.ev_seed (hg : p.Good) (θ : Idx (p.matrices μ) n → ℝ) (i : Fin
   refine Finset.sum_congr rfl fun r _ => ?_
   congr 2
   funext r'
-  exact congrArg (μ.κ p.scale * ·) (p.moment_y μ θ hg r'.2)
+  exact congrArg (μ.κ p.scale * ·) (p.moment_y μ θ hg.wf r'.2)
 
 theorem Prog.bnd_ro (t : ℕ) : p.bnd μ.dOut T t p.forward false = p.yS μ.dOut T t := by
   simp only [Prog.bnd, Prog.yS, Prog.yStage, Bool.false_eq_true, ite_false, Nat.add_zero]
@@ -1116,6 +1116,8 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
   have hvec : p.vecs = s.prog.vecs := by rw [hp]
   have hins' : p.instrs = s.prog.instrs := by rw [hp]
   have hvo : p.vecOut = s.prog.vecOut := by rw [hp]
+  have hpm : ∀ i ∈ s.prog.instrs, i.mom = false := fun i hi =>
+    Prog.plain_not_mom (trainCheck_plain hk) (by rw [hp]; exact hi)
   have hsc : p.scale = s.prog.scale := by rw [hp]
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hg
   have hd := hdone j g hj
@@ -1124,7 +1126,9 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
   · have hbw := (Prog.rows_any_bw p s hr g.out).symm.trans hrow
     obtain ⟨d, hdl⟩ := Option.isSome_iff_exists.1 hbw
     obtain ⟨hmq, hpq, k', hk'⟩ := hbwd g hg d hdl q d hq hkind hpin hdl
+    have hnn := hd.nonorm hpm
     cases hd with
+    | norm h1 _ _ _ _ _ _ _ _ _ _ _ _ => exact absurd h1 hnn
     | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
       rename_i q' t' e k
       obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
@@ -1149,7 +1153,9 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
       exact absurd (h5.symm.trans hpout) (by simp)
   · have hbw := (Prog.rows_any_bw p s hr g.out).symm.trans hrow
     obtain ⟨hqv, hvo'⟩ : q ∈ s.prog.vecs ∧ s.prog.vecOut.lookup q = some g.out := by
+      have hnn := hd.nonorm hpm
       cases hd with
+      | norm h1 _ _ _ _ _ _ _ _ _ _ _ _ => exact absurd h1 hnn
       | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
         rename_i q' t'
         obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
@@ -1197,7 +1203,9 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
     simp only [Nat.add_sub_cancel_left, hvg]
     simp only [Prog.val, hfe]
     rfl
-  · cases hd with
+  · have hnn := hd.nonorm hpm
+    cases hd with
+    | norm h1 _ _ _ _ _ _ _ _ _ _ _ _ => exact absurd h1 hnn
     | readout h =>
       obtain ⟨q', t', e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := h
       obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)

@@ -701,6 +701,29 @@ theorem Done.mono {c : Cert} {j : ℕ} {s s' : State} {g : GOp} (h : Done c j s 
     exact .norm h1 h2 h3 h4 (hf h5) (hf h6) (find?_prefix hl.norms h7) h8 h9 (h10.prefix hl.instrs) (h11.mono hl)
       (h12.mono le_rfl hl.vecs.length_le fun h => h) (h13.mono le_rfl hl.vecs.length_le fun h => h)
 
+theorem Prog.plain_not_mom {p : Prog} (h : p.plain = true) {i : Instr} (hi : i ∈ p.instrs) : i.mom = false := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+  exact (h.1.2 i hi).1
+
+/-- With no moment instruction in the program, no op is a norm. -/
+theorem Done.nonorm {c : Cert} {j : ℕ} {s : State} {g : GOp} (hd : Done c j s g)
+    (hp : ∀ i ∈ s.prog.instrs, i.mom = false) : Protocol.str g.fields "kind" "" ≠ "norm" := by
+  intro hk
+  cases hd with
+  | act h1 h2 => exact absurd (hk.symm.trans h2) (by decide)
+  | biasOut h1 h2 => exact absurd (hk.symm.trans h2) (by decide)
+  | biasZero h1 h2 h3 => exact absurd (hk.symm.trans h3) (by decide)
+  | biasDrawn h1 h2 h3 => exact absurd (hk.symm.trans h3) (by decide)
+  | input h1 h2 h3 => exact absurd (hk.symm.trans h3) (by decide)
+  | square h1 h2 h3 => exact absurd (hk.symm.trans h3) (by decide)
+  | readout h =>
+    obtain ⟨p, t, e, h1, h2, h3, -⟩ := h
+    exact absurd (hk.symm.trans h3) (by decide)
+  | norm h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
+    obtain ⟨m, ms', rfl⟩ := List.exists_cons_of_ne_nil h9
+    have := hp _ (List.mem_of_getElem? (h10 0 m rfl))
+    simp [Instr.moment] at this
+
 /-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
 def Guarded (g : GOp) : Prop :=
   g.stream = none ∧ g.mapped = false ∧ g.split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true

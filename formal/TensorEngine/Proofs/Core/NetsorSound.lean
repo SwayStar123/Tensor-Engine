@@ -54,7 +54,7 @@ def sizeAt (g : GOp) (key : String) : ℚ := (size c g key).toOption.getD (-1)
 def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w (p.readRows μ W) (p.val μ W t false)
 
 /-- Norm op `g`'s gain row at coordinate `i`: its gaussian vector or constant scaled by its weight, `0` with no gain. -/
-def Prog.gain (w : GOp → String → ℝ) (g : GOp) (q : String) (i : Fin n) : ℝ :=
+def Prog.normGain (w : GOp → String → ℝ) (g : GOp) (q : String) (i : Fin n) : ℝ :=
   if g.param = none then 0
   else if Protocol.str g.fields "law" "-" = "gaussian" then w g q * p.vector μ W q i
   else if Protocol.str g.fields "law" "-" = "undrawn" then w g q else 0
@@ -71,7 +71,7 @@ def Prog.Forward (w : GOp → String → ℝ) (g : GOp) (t q : String) (i : Fin 
     if sizeAt c g "pin" = 0 then p.val μ W g.out false i = w g q * p.vector μ W q i
     else p.val μ W g.out false i = Ops.linear (w g q) (p.square μ W q) (p.val μ W t false) i
   | "norm" => ∃ D, DTerm.parse (Protocol.str g.fields "dt" "-") = some D ∧ (∀ x y : Fin n → ℝ, D.Pos x y) ∧
-    p.val μ W g.out false i = D.eval (p.val μ W t false) (p.gain μ W w g q) i
+    p.val μ W g.out false i = D.eval (p.val μ W t false) (p.normGain μ W w g q) i
   | _ => False
 
 /-- Op `g`'s VJP at weight scales `w` into its input `t`'s gradient row at coordinate `i` (that row times n^-ρ, ρ the
@@ -87,7 +87,7 @@ def Prog.vjp (w : GOp → String → ℝ) (rho : ℚ) (g : GOp) (t q : String) (
       (n : ℝ) ^ (-(rho : ℝ)) * Ops.linearT (w g q) (p.readRows μ W) (μ.loss (p.readoutAt μ W (w g q) t)) i
     else Ops.linearT (w g q) (p.square μ W q) (p.val μ W g.out true) i
   | "norm" => match DTerm.parse (Protocol.str g.fields "dt" "-") with
-    | some D => D.vjp (p.val μ W t false) (p.gain μ W w g q) (p.val μ W g.out true) i
+    | some D => D.vjp (p.val μ W t false) (p.normGain μ W w g q) (p.val μ W g.out true) i
     | none => 0
   | _ => 0
 
@@ -446,19 +446,19 @@ theorem rpow_neg_half (n : ℕ) : (n : ℝ) ^ (((-1 / 2 : ℚ)) : ℝ) = 1 / Rea
     ← Real.sqrt_eq_rpow]
   simp
 
-/-- A norm's gain row (`GainIn`) evaluates to `Prog.gain`. -/
-theorem Prog.gain_ev (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (s : State)
+/-- A norm's gain row (`GainIn`) evaluates to `Prog.normGain`. -/
+theorem Prog.normGain_ev (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (s : State)
     (hpar : p.params = s.prog.params) (hvec : p.vecs = s.prog.vecs) {g : GOp} {pe : Expr} (hg : GainIn c g s pe)
-    (i : Fin n) : p.ev μ W pe i = p.gain μ W (p.weight c μ n) g (g.param.getD "") i := by
+    (i : Fin n) : p.ev μ W pe i = p.normGain μ W (p.weight c μ n) g (g.param.getD "") i := by
   cases hg with
-  | none h1 => simp [Prog.gain, h1, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
-  | zero h1 h2 => simp [Prog.gain, h1, h2, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+  | none h1 => simp [Prog.normGain, h1, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+  | zero h1 h2 => simp [Prog.normGain, h1, h2, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
   | undrawn h1 h2 h3 h4 =>
     have hga := gaugeAt_ok c g _ h3
-    simp [Prog.gain, h1, h2, Prog.weight, hga, hpar, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+    simp [Prog.normGain, h1, h2, Prog.weight, hga, hpar, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
   | gaussian h1 h2 h3 h4 h5 h6 =>
     have hga := gaugeAt_ok c g _ h3
-    simp [Prog.gain, h1, h2, Prog.weight, hga, hpar, hvec, Prog.vector, h5, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
+    simp [Prog.normGain, h1, h2, Prog.weight, hga, hpar, hvec, Prog.vector, h5, Prog.ev, Prog.rowMap, Prog.lower, Term.eval]
 
 /-- A non-readout, non-input op's VJP, as the statement writes it, is `vjpAt`. -/
 theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (s : State)
@@ -510,8 +510,8 @@ theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.mat
   | norm h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
     obtain rfl : t = _ := (List.cons.inj (hins.symm.trans h3)).1
     have hk : kindOf g = "norm" := h1
-    have hgf : p.gain μ W (p.weight c μ n) g (g.param.getD "") = fun l => p.ev μ W _ l :=
-      funext fun l => (Prog.gain_ev c p μ W s hpar hvec h11 l).symm
+    have hgf : p.normGain μ W (p.weight c μ n) g (g.param.getD "") = fun l => p.ev μ W _ l :=
+      funext fun l => (Prog.normGain_ev c p μ W s hpar hvec h11 l).symm
     have hvf : p.val μ W g.out true = fun j => valB s (fun i e => p.ev μ W e i) g.out j := funext (hv _)
     have hff : p.val μ W t false = fun j => valF s (fun i e => p.ev μ W e i) t j := funext (hf _)
     simp only [Prog.vjp, hk, vjpAt, h1, h2, h7, hgf, hvf, hff, show ("norm" = "act") = False by decide,
@@ -636,13 +636,13 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     have hk : kindOf g = "norm" := h1
     have hN : NormEv n s.prog.instrs fun i e => p.ev μ W e i := hins' ▸ Prog.normEv p μ W hG
     have hE := DTerm.tr_eval hN xe pe D i0 E ms h8 h10 i
-    have hgf : p.gain μ W (p.weight c μ n) g q = fun l => p.ev μ W pe l := by
+    have hgf : p.normGain μ W (p.weight c μ n) g q = fun l => p.ev μ W pe l := by
       funext l
-      have := Prog.gain_ev c p μ W s hpar hvec h11 l
+      have := Prog.normGain_ev c p μ W s hpar hvec h11 l
       rcases hq with hq | hq
       · rw [hq, Option.getD_some] at this
         exact this.symm
-      · simp only [Prog.gain, hq] at this ⊢
+      · simp only [Prog.normGain, hq] at this ⊢
         exact this.symm
     have hff : p.val μ W t false = fun j => p.ev μ W xe j := funext fun j => by
       rw [hf]

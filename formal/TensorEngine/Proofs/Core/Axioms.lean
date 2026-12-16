@@ -268,6 +268,8 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms compile_wf
+#print axioms Prog.normGain_ev
 #print axioms Prog.rows_converge
 #print axioms train_sound
 #print axioms train_out_sound

@@ -159,8 +159,8 @@ theorem Prog.ev_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh 
           by_cases hy : y < j
           · simpa [hy] using (Prog.gainK_pos p he y).le
           · simp [hy]) hhom hb' x
-    have e1 := Prog.ev_g p (μ.scaleκ e) W hG hk hmM hb i
-    have e2 := Prog.ev_g p μ W hG hk hmM hb i
+    have e1 := Prog.ev_g p (μ.scaleκ e) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g p μ W hG.wf hk hmM hb i
     rw [ite_eq_right hnf] at e1 e2
     have hκ : (μ.scaleκ e).κ sc * (1 / Real.sqrt n) = e sc * (μ.κ sc * (1 / Real.sqrt n)) :=
       mul_assoc _ _ _
@@ -272,8 +272,8 @@ theorem Prog.bwd_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (W 
       mul_assoc _ _ _
     have hgk : p.gainK e j = e sc * e'.facK e (fun i => if h : i < j then p.gainK e i else 1) := by
       rw [Prog.gainK, hk]
-    have e1 := Prog.ev_g p ((μ.scaleκ e).unit v) W hG hk hmM hb i
-    have e2 := Prog.ev_g p (μ.unit v) W hG hk hmM hb i
+    have e1 := Prog.ev_g p ((μ.scaleκ e).unit v) W hG.wf hk hmM hb i
+    have e2 := Prog.ev_g p (μ.unit v) W hG.wf hk hmM hb i
     rw [ite_eq_left (by simpa using hfw)] at e1 e2
     refine e1.trans ((congrArg (fun f => Ops.linearT f (blk W ⟨m, hmM⟩)
       (fun x => p.ev ((μ.scaleκ e).unit v) W e' x) i) hκ).trans
@@ -424,7 +424,7 @@ theorem Prog.out_cv (h : p.Env μ) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}
     simp only [Term.eval, coord, hy, dite_true, hm, zero_mul, integral_zero]
   refine CvI.congr (fun n W => ?_) (CvI.congr_lim conv hlim)
   have hmy : coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-      (p.yStage μ.dOut r) = p.out μ W r := Prog.moment_y p μ W h.good r.2
+      (p.yStage μ.dOut r) = p.out μ W r := Prog.moment_y p μ W h.good.wf r.2
   refine (congrArg (fun a => (∑ _i : Fin n, a * μ.κ p.scale) / n) hmy).trans ?_
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp [Prog.out]
