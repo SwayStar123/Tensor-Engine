@@ -6,9 +6,8 @@
    request its contractions' product laws (`Core/Product.lean`), a `witness` request `end_to_end`'s hypotheses on a
    certificate (`Core/Witness.lean`).
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
-import TensorEngine.Core.Chain
-import TensorEngine.Core.Queries
 import TensorEngine.Core.NestApi
+import TensorEngine.Core.Queries
 import TensorEngine.Core.SolverData
 import TensorEngine.Core.Witness
 
