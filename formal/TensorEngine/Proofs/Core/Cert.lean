@@ -63,7 +63,8 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
         ∀ e ∈ callRows (lowerCall c) c rs (scales c rs) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- A member premise is stated, undisputed and included in the report for every certified step. -/
+/-- A member premise is stated, undisputed and among every certified step's reads (`named_reported`); the report
+    prints it unless it is `bwdPremise` at a read that lifts (`named_relabelled`). -/
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
   name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ (solvePremises c rs).map (·.premise)
 

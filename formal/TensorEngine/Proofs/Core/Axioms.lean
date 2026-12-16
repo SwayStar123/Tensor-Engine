@@ -1,14 +1,13 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Box
-import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorGain
+import TensorEngine.Proofs.Core.NetsorLift
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -207,8 +206,18 @@ namespace TensorEngine.Core.Cert
 #print axioms withLimit_limit
 #print axioms restsOn_route
 #print axioms relabel_iff
+#print axioms lifts_iff
+#print axioms lifts_nil
 #print axioms relabel_empty
 #print axioms bwdLift_mask_nil
+#print axioms lifted_site
+#print axioms liftMask_spec
+#print axioms settle_ub
+#print axioms report_relabel_sound
+#print axioms relabelled_spec
+#print axioms named_relabelled
+#print axioms credit_bwdPremise
+#print axioms relabel_credit
 #print axioms verdict_none_lexMax
 #print axioms ubVerdict_none_bound
 #print axioms reach_isSome
@@ -278,6 +287,16 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.out_cv
 #print axioms Prog.out_gainK
 #print axioms bwdLimitOps_lift_bounded
+#print axioms Expr.facK_atoms
+#print axioms Prog.gainK_atoms
+#print axioms Prog.logit_atoms
+#print axioms gainForm_eval
+#print axioms prepare_sound
+#print axioms sameForm_eval
+#print axioms ub_lift
+#print axioms bwdRoute_spec
+#print axioms bwdRoute_sound
+#print axioms bwdLift_sound
 #print axioms lossLaw_proved
 #print axioms compile_lossLaw
 #print axioms Model.Proved.loss

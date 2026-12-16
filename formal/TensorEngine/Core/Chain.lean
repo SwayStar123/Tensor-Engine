@@ -18,14 +18,46 @@ def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
 def chain (cs : List (Cert × Lift)) : List Solved :=
   cs.foldl (fun prior p => prior ++ [settle prior p.1 p.2]) []
 
-/-- The report: each certified read's premises relabelled by the backward route (`relabel`). -/
+/-- The premises a solve's certified reads share (`solvePremises`), once any of its steps or bounds is certified. -/
+def Solved.solve (s : Solved) (rs : List Replay) : List Source :=
+  if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
+
+/-- The ops whose backward `bwdPremise` a read holding `pins` fixed relabels: the route's, in the strict check, where its
+    bound is certified in this solve and the read holds the bound's pins fixed (the bound covers just the points the read
+    compares). -/
+def Solved.liftMask (s : Solved) (pins : List Nat) : List Bool :=
+  match s.lift.route with
+  | some (j, mask) =>
+    if s.cert.whatIf.isEmpty && (s.ubs[j]?).any (·.isNone) && (s.cert.ubPins s.splits j).all pins.contains then mask
+    else []
+  | none => []
+
+/-- The route's bound's reads (none without a route). -/
+def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) : Read :=
+  match s.lift.route with
+  | some (j, _) => readsOfUb s.cert rs solve j
+  | none => ([], [], true)
+
+/-- A read holding `pins` fixed as reported, `gain` the route's bound's reads: where it `lifts`, `bwdPremise` gives way
+    to `limitPremise` and the bound's premises, and the bound's claims join its own (`relabel`). -/
+def Solved.relabelled (s : Solved) (gain : Read) (pins : List Nat) (r : Read) : List String × List String × Bool :=
+  let mask := s.liftMask pins
+  let lifted := Source.lifts mask r.2.1
+  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
+    r.2.2 && (!lifted || gain.2.2))
+
+/-- Step `k`'s read as reported, `solve` the solve's premises and `gain` the route's bound's reads. -/
+def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain : Read) (k : Nat) :
+    List String × List String × Bool :=
+  s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k)
+
+/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
-  let solve := if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
-  let gain := (s.lift.ub.map fun j => (readsOfUb s.cert rs solve j).2.1.map (·.premise)).getD []
-  let relabelled := fun ((claims, ps, frag) : Read) =>
-    (claims, relabel s.lift.limit.mask (limitPremise :: gain) ps, frag)
-  s.lines (covered s.cert rs) (relabelled ∘ readsOf s.cert rs solve) (relabelled ∘ readsOfUb s.cert rs solve)
+  let solve := s.solve rs
+  let gain := s.gain rs solve
+  s.lines (covered s.cert rs) (s.stepRead rs solve gain)
+    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j))
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=
