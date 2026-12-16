@@ -1,15 +1,13 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import rulelang
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from ..index_maps import position_wise
-from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue,
-                   Dependence, OwnGains, Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
-                   mapped_parameter, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+from ..defn import pointwise, term
+from ..defn import rules as exponents
+from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
@@ -33,43 +31,50 @@ def _map_sign(op) -> int | None:
     return None if parameter_map is None else parameter_map.sign
 
 
+def _expression(a, w):
+    return term.co("mul", a, w)
+
+
 class Gain(BaseValue, Primitive):
     kind = "gain"
+    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
+    claims = rule_set.claims()
     keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
-    assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
-    elementwise = True
-    layout_preserving = True
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)
-        return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(axes)]
-
     builders = ("gain",)
 
-    def index_map(self, op):
-        return position_wise(op)
+    def defn(self, op):
+        out = _expression(*pointwise.inputs(op), pointwise.weight(op))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
+                shape = [1] * xs[0].dim()
+                shape[op.attrs["channel_axis"]] = w.numel()
+                return torch_ops.gain(xs[0], w.reshape(shape))
+            return torch_ops.gain(xs[0], aligned(op, w))
+
+        return term.Defn(out, execute, origins=pointwise.sources(op, out))
 
     @staticmethod
-    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
+    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None,
+             *, channel_axis: int | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
-        are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
+        are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
+        ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
+        pointwise.parameter_labels(x, dims, channel_axis, name=param_name or name)
+        attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name))
-
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward multiplies
+                         uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -99,26 +104,12 @@ class Gain(BaseValue, Primitive):
         # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
         return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
 
-    def parameter_multiplied_inputs(self, op):
-        return (0,)
-
     def base_value(self, op, bases, graph):
         """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
         if not unit_start(op) or bases[0] is None:
             return None
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
-        # the constant init gain (term 0) and the grown gain (term 2) acting on the input's change
-        delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
-                     init=(0,), grown=(2,), decorrelates=False),
-        backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_),
-                                        (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims()
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w
@@ -148,15 +139,6 @@ class Gain(BaseValue, Primitive):
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
@@ -172,14 +154,6 @@ class Gain(BaseValue, Primitive):
         norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
         return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
                        also={"max": weight * x.size_in("max")})
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
-            shape = [1] * xs[0].dim()
-            shape[op.attrs["channel_axis"]] = w.numel()
-            return torch_ops.gain(xs[0], w.reshape(shape))
-        return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]

@@ -712,7 +712,7 @@ _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a pla
 
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
-    ("elementwise", "softmax", "elementwise", True),
+    ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
     # part maps, not gathers: a gather of the identity is a bijection, so that plant was arguably true
@@ -736,7 +736,6 @@ PLANTED = [
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
@@ -962,13 +961,10 @@ _DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "d
 # dividing ops whose divisor cannot vanish, and why: their zero, constant and change rules need no guard
 NONVANISHING = {
     "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
-    "dropout": "1 - p, p < 1",
     "feature_reduce": "a mean's entry count",
     "keymask": "integer position arithmetic only",
     "position_reduce": "a mean's position count",
-    "residual": "the normalised step's sqrt(ms + eps), eps > 0",
     "rope": "constant frequencies",
-    "scale": "a fixed factor, a table refused where it holds a zero, or rsqrt(a variance + eps), eps > 0",
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "spatial_pool": "an average's window count",
 }
@@ -1076,15 +1072,14 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
 def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
     """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
-    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
-    instead of reporting no table."""
+    table; with the stop-gradient's term taken away (its `keeps_entries` then unknown), the walk refuses instead of
+    reporting no table."""
     from tensor_engine.frontend import _Builder
-    from tensor_engine.primitives.base import Primitive
     graph = _tabled_offset()
     shifted = next(op.output for op in graph.ops if op.kind == "offset")
     detached = graph.stop_gradient(shifted, "detached")
     assert _Builder.added_table(detached) == "feature_table"
-    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "defn", lambda self, op: None)
     assert "undeclared" in _Builder.added_table(detached)
 
 
