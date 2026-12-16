@@ -427,7 +427,7 @@ def test_a_support_declared_without_a_route_states_its_spread():
         CROSS_ENTROPY)
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(g, optimizer)
-        assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
+        assert d.graph.tensors[y.name].producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
         assert SPREAD_ROUTING in d.stated
 
 
@@ -624,15 +624,16 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
     routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on; the
     coherence over a member's M positions only where they grow."""
     block = moe_block("sqrt_softplus", shared_act="softplus", positions=positions)
-    rules_by_param = parameterize(derive_for(block, ADAM), ADAM)
+    d = derive_for(block, ADAM)
+    rules_by_param = parameterize(d, ADAM)
     for name in ("W_router", "W_gate", "W_up", "W_down"):
-        assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
+        assert _op_of(d.graph, name).attrs["support_over"] is d.graph.dims["experts"], name
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     # the shared expert is not routed, yet reads rows resting on the route's premises and the routed members' change
     # (by dependency, `solve._premises_by_rule`: todo O32)
     shared = set(rules_by_param["W_shared_up"].assumes)
-    assert "support_over" not in _op_of(block, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
+    assert "support_over" not in _op_of(d.graph, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
     assert (ROUTED_SIGN_COHERENCE in shared) == (positions != Mono())
 
 
@@ -1160,9 +1161,9 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
     routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
     g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"), CROSS_ENTROPY)
     graph = g.along({"positions": 1, "experts": 1, "top": 0})
-    derive_for(graph, ADAM)
+    derived = derive_for(graph, ADAM).graph
     for name in ("router", "expert", "expert_bias"):
-        assert _op_of(graph, name).attrs["support_over"] is graph.dims["experts"], name
+        assert _op_of(derived, name).attrs["support_over"] is derived.dims["experts"], name
 
 
 def _reshaped_values(order):

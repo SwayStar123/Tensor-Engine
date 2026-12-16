@@ -1,6 +1,7 @@
 """`tests/derive_cache.py`: a derivation made after a monkeypatch, under an observer or one that warns is not shared,
 and a shared one is bound to the caller's arguments."""
 import contextlib
+import dataclasses
 import functools
 import io
 import sys
@@ -101,7 +102,9 @@ def test_a_monitoring_tool_leaves_the_engine_not_pristine():
 
 
 def exponents(derivation):
-    return derivation.params, derivation.forward, derivation.delta, derivation.own, derivation.grad
+    """Its results, each parameter by name (a derive steps its own copy of the graph, `solve.unstepped_graph`)."""
+    params = {name: dataclasses.replace(r, param=r.param.name) for name, r in derivation.params.items()}
+    return params, derivation.forward, derivation.delta, derivation.own, derivation.grad
 
 
 def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arguments(tmp_path, monkeypatch):

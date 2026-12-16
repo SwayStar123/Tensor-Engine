@@ -6011,16 +6011,15 @@ def unstepped_graph(graph: Graph, init: dict | None
     tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
     frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped; one no
     op's output depends on (`_forward_free`) is kept, frozen at zero. The graph is refreshed at ``init``
-    (`_refreshed`)."""
+    (`_refreshed`), on a copy where it would be ``graph`` itself: a derive leaves its argument as it found it."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
-    reached = graph.reaching()
-    unreached = frozenset(graph.params.keys() - reached.params.keys())
-    graph = reached
+    given, graph = graph, graph.reaching()
+    unreached = frozenset(given.params.keys() - graph.params.keys())
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     ignored = sorted(untrained(graph, zero))
     if not ignored:
-        return _refreshed(graph, init), unreached, {}
+        return _refreshed(copy.deepcopy(graph) if graph is given else graph, init), unreached, {}
     reliance = invariant_reliance(graph, zero=zero)
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
