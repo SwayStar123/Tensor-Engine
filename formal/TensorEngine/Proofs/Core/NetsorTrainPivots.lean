@@ -1,0 +1,368 @@
+/- The trained tape's pivots at T = 2 (P487 Theorem 1). A step-1 forward use of a trained matrix reads its init input
+   moved along a fresh row coordinate (an earlier trained G-var's step-1 coordinate, or the matrix's own init backward
+   G-var through its columns' common gradient, scaled by the rate sum of (8)), so its input is no multiple of its init
+   input's and its limit pivot is nonzero (`pivot_ne_of_indep`). Every other stage a later use divides by is an init
+   stage (`Prog.pivots`, `Prog.bwd_pivot`) or a moment stage, whose empirical pivot is zero. -/
+import TensorEngine.Proofs.Core.NetsorTrainBackward
+import TensorEngine.Proofs.Programs.NonSmooth.PivPW
+
+open MeasureTheory ProbabilityTheory
+open scoped ENNReal
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+/-- `f` is affine in coordinate `t`, with slope `s ξ` at `ξ`. -/
+def AffIn {a : ℕ} (t : Fin a) (f s : (Fin a → ℝ) → ℝ) : Prop :=
+  ∀ ξ x, f (Function.update ξ t x) = f ξ + s ξ * (x - ξ t)
+
+theorem AffIn.add {a : ℕ} {t : Fin a} {f g s r : (Fin a → ℝ) → ℝ} (hf : AffIn t f s) (hg : AffIn t g r) :
+    AffIn t (fun ξ => f ξ + g ξ) fun ξ => s ξ + r ξ := fun ξ x => by
+  show f _ + g _ = _
+  rw [hf, hg]
+  ring
+
+/-- A product with a function that does not read `t`. -/
+theorem AffIn.mul_free {a : ℕ} {t : Fin a} {f s c : (Fin a → ℝ) → ℝ} (hf : AffIn t f s) (hc : AffIn t c 0) :
+    AffIn t (fun ξ => c ξ * f ξ) fun ξ => c ξ * s ξ := fun ξ x => by
+  show c _ * f _ = _
+  rw [hf, hc]
+  simp only [Pi.zero_apply, zero_mul, add_zero]
+  ring
+
+theorem AffIn.list_sum {a : ℕ} {t : Fin a} {α : Type*} (l : List α) {f s : α → (Fin a → ℝ) → ℝ}
+    (h : ∀ x ∈ l, AffIn t (f x) (s x)) :
+    AffIn t (fun ξ => (l.map fun x => f x ξ).sum) fun ξ => (l.map fun x => s x ξ).sum := by
+  induction l with
+  | nil => exact fun ξ x => by simp
+  | cons y l ih =>
+    simp only [List.map_cons, List.sum_cons]
+    exact (h y (by simp)).add (ih fun x hx => h x (by simp [hx]))
+
+/-- A nonconstant continuous map of a function affine in coordinate `t`, with nonzero slope on a set of positive
+    measure, is not a.e. equal to a function that does not read `t`. -/
+theorem comp_ne_ae {a : ℕ} (t : Fin a) {F : ℝ → ℝ} (hF : Continuous F) (hnc : ∀ γ, ∃ y, F y ≠ γ)
+    {f g s : (Fin a → ℝ) → ℝ} (hf : Measurable f) (hg : Measurable g) (haf : AffIn t f s) (hgt : AffIn t g 0)
+    (hA : stdPi a {ξ | s ξ ≠ 0} ≠ 0) : ¬ (fun ξ => F (f ξ)) =ᵐ[stdPi a] g := by
+  have hu : ∀ c : ℝ, Measurable fun ξ : Fin a → ℝ => Function.update ξ t c := fun c => measurable_update_left
+  have hset : {ξ | s ξ ≠ 0} = {ξ | f (Function.update ξ t 1) ≠ f (Function.update ξ t 0)} := by
+    ext ξ
+    simp only [Set.mem_ofPred_eq, ne_eq, haf ξ]
+    constructor <;> intro h h' <;> apply h
+    · linarith
+    · simp [h']
+  rw [hset] at hA
+  rw [Filter.EventuallyEq, ae_iff]
+  have hS : MeasurableSet {ξ | ¬ F (f ξ) = g ξ} := (measurableSet_eq_fun (hF.measurable.comp hf) hg).compl
+  have hAm : MeasurableSet {ξ | f (Function.update ξ t 1) ≠ f (Function.update ξ t 0)} :=
+    (measurableSet_eq_fun (hf.comp (hu 1)) (hf.comp (hu 0))).compl
+  refine stdPi_pos_of_sections t hS hAm (fun ξ x => by simp) hA fun ξ hξ => ?_
+  have hs : s ξ ≠ 0 := fun h0 => hξ (by simp [haf ξ, h0])
+  obtain ⟨y, hy⟩ := hnc (g ξ)
+  have hsec : {x : ℝ | Function.update ξ t x ∈ {ξ | ¬ F (f ξ) = g ξ}} =
+      {x | F (f ξ + s ξ * (x - ξ t)) ≠ g ξ} := by
+    ext x
+    have := hgt ξ x
+    simp only [Pi.zero_apply, zero_mul, add_zero] at this
+    simp [haf ξ x, this]
+  rw [hsec]
+  refine (IsOpen.measure_pos volume (isOpen_ne_fun (hF.comp (continuous_const.add
+    (continuous_const.mul (continuous_id.sub continuous_const)))) continuous_const) ⟨ξ t + (y - f ξ) / s ξ, ?_⟩).ne'
+  show F (f ξ + s ξ * (ξ t + (y - f ξ) / s ξ - ξ t)) ≠ g ξ
+  rwa [add_sub_cancel_left, mul_div_cancel₀ _ hs, add_sub_cancel]
+
+/-- A function affine in `t` with a nonzero constant slope lies in an open set holding 1 with positive probability. -/
+theorem stdPi_aff_mem_pos {a : ℕ} (t : Fin a) {f : (Fin a → ℝ) → ℝ} (hf : Measurable f) {c : ℝ} (hc : c ≠ 0)
+    (haf : AffIn t f fun _ => c) {U : Set ℝ} (hU : IsOpen U) (h1 : (1 : ℝ) ∈ U) : stdPi a {ξ | f ξ ∈ U} ≠ 0 := by
+  refine stdPi_pos_of_sections t (hf hU.measurableSet) MeasurableSet.univ (fun _ _ => Iff.rfl)
+    (by simp) fun ξ _ => ?_
+  have hsec : {x : ℝ | Function.update ξ t x ∈ {ξ | f ξ ∈ U}} = (fun x => f ξ + c * (x - ξ t)) ⁻¹' U := by
+    ext x
+    simp [haf ξ x]
+  rw [hsec]
+  refine (IsOpen.measure_pos volume (hU.preimage (continuous_const.add (continuous_const.mul
+    (continuous_id.sub continuous_const)))) ⟨ξ t + (1 - f ξ) / c, ?_⟩).ne'
+  show f ξ + c * (ξ t + (1 - f ξ) / c - ξ t) ∈ U
+  rwa [add_sub_cancel_left, mul_div_cancel₀ _ hc, add_sub_cancel]
+
+theorem AffIn.of_eq {a : ℕ} {t : Fin a} {f f' s : (Fin a → ℝ) → ℝ} (h : ∀ ξ, f ξ = f' ξ) (hf : AffIn t f' s) :
+    AffIn t f s := fun ξ x => by rw [h, h, hf]
+
+theorem AffIn.add_free {a : ℕ} {t : Fin a} {f g s : (Fin a → ℝ) → ℝ} (hf : AffIn t f s) (hg : AffIn t g 0) :
+    AffIn t (fun ξ => f ξ + g ξ) s := fun ξ x => by
+  have := (hf.add hg) ξ x
+  simpa using this
+
+/-- A sum over distinct leaves, one affine in `t` with constant slope and the rest free of `t`, has that slope. -/
+theorem AffIn.unique_leaf {a : ℕ} {t : Fin a} {α : Type*} [DecidableEq α] {l : List α} (hl : l.Nodup) {x0 : α}
+    (hx0 : x0 ∈ l) {F : α → (Fin a → ℝ) → ℝ} {c : ℝ} (h0 : AffIn t (F x0) fun _ => c)
+    (hfree : ∀ x ∈ l, x ≠ x0 → AffIn t (F x) 0) : AffIn t (fun ξ => (l.map fun x => F x ξ).sum) fun _ => c := by
+  have h := AffIn.list_sum l (s := fun x _ => if x = x0 then c else 0) fun x hx => by
+    by_cases he : x = x0
+    · subst he
+      simpa using h0
+    · simp only [he, ite_false]
+      exact hfree x hx he
+  have hs : (l.map fun x => if x = x0 then c else 0).sum = c := by
+    rw [List.sum_map_eq_nsmul_single x0 _ fun x' hx' _ => by simp [hx'], List.count_eq_one_of_mem hl hx0]
+    simp
+  intro ξ x
+  have := h ξ x
+  simp only [hs] at this
+  exact this
+
+end TensorEngine.Programs.GenX.NonSmooth
+
+namespace TensorEngine.Core.Netsor
+
+open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX.ParamControlled TensorEngine.Programs.GenX.NonSmooth
+
+variable {p : Prog} {μ : Model}
+
+/-- **(8)**: each forward instruction whose matrix has a transposed use and whose pre-activation (through at most one
+    map) reads only columns has a nonzero η κ²-weighted column sum; the column's constant indexes both κ and η
+    (`forwardInput`/`forwardBias`, `vecGrad`). Sufficient, not necessary (P487 Theorem 3). -/
+def Prog.RateNondeg (p : Prog) (μ : Model) : Prop :=
+  ∀ k i l, k < p.forward → p.instrs[k]? = some i → (p.useOf i.mat true).isSome →
+    i.input.preArg.leaves p.params.length p.vecs.length k = some l → (∀ e ∈ l, e.key.1 = true) →
+    (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum ≠ 0
+
+theorem Kernel.fn_zero (k : Kernel) : k.fn 0 = 0 := by
+  cases k <;> simp [Kernel.fn, Ops.relu_real, Ops.tanhAct_real, Ops.silu_real]
+
+/-- A forward input's map: its kernel, or the identity. -/
+def Expr.preMap : Expr → ℝ → ℝ
+  | .act k _ => k.fn
+  | _ => id
+
+theorem Expr.preMap_cont (x : Expr) : Continuous x.preMap ∧ ∀ γ, ∃ y, x.preMap y ≠ γ := by
+  cases x with
+  | act k e =>
+    refine ⟨k.fn_continuous, fun γ => ?_⟩
+    by_cases h : k.fn 0 = γ
+    · exact ⟨1, fun h1 => k.fn_one_ne (h1.trans (h.symm.trans k.fn_zero))⟩
+    · exact ⟨0, h⟩
+  | _ => exact ⟨continuous_id, fun γ => ⟨γ + 1, by simp [Expr.preMap]⟩⟩
+
+theorem Prog.exprAt_pre (d T t : ℕ) (x : Expr) (u m : ℕ → ℝ) (r : ℕ) :
+    (p.exprAt d T t x).eval μ u m r = x.preMap ((p.exprAt d T t x.preArg).eval μ u m r) := by
+  cases x <;> simp [Expr.preArg, Expr.preMap, Prog.exprAt_act, Term.eval]
+
+theorem Prog.leaves_evalAt (d T t : ℕ) {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leaves np nv b = some l)
+    (u m : ℕ → ℝ) (r : ℕ) :
+    (p.exprAt d T t e).eval μ u m r = (l.map fun x => (p.exprAt d T t x).eval μ u m r).sum := by
+  fun_induction Expr.leaves np nv b e generalizing l with
+  | case1 j hj =>
+    cases h
+    simp
+  | case3 q i hq =>
+    cases h
+    simp
+  | case5 x y l1 l2 h1 h2 ih1 ih2 =>
+    cases h
+    simp [Prog.exprAt_add, Term.eval, ih1 h2, ih2 h1]
+  | _ => simp at h
+
+/-- A column-only pre-activation at step 1: its init value plus the rate sum of (8), negated, times its columns'
+    common gradient. -/
+theorem Prog.cols_step1 (d : ℕ) {np nv b : ℕ} {e g : Expr} {l : List Expr} (h : e.leaves np nv b = some l)
+    (hc : ∀ x ∈ l, ∃ q w, x = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (u m : ℕ → ℝ) (r : ℕ) :
+    (p.exprAt d 2 1 e).eval μ u m r = (p.lower d e).eval μ u m r +
+      -(l.map fun x => match x with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum * (p.lower d g).eval μ u m r := by
+  rw [p.leaves_evalAt d 2 1 h, p.leaves_eval d h]
+  clear h
+  induction l with
+  | nil => simp
+  | cons x l ih =>
+    obtain ⟨q, w, rfl, hv⟩ := hc x (by simp)
+    have hx : (p.exprAt d 2 1 (.mul (.c q) (.v w))).eval μ u m r =
+        μ.κ q * u w + -(μ.η q * μ.κ q ^ 2) * (p.lower d g).eval μ u m r := by
+      rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
+      simp [hv, addAll, Prog.exprAt_zero, rate2, Term.eval]
+      ring
+    simp only [List.map_cons, List.sum_cons, hx, ih fun y hy => hc y (by simp [hy])]
+    simp [Prog.lower, Term.eval]
+    ring
+
+/-- A limit row coordinate of the trained tape is affine in its own Gaussian coordinate, with its pivot as slope. -/
+theorem Prog.row_aff {a c : ℕ} (hc : c < a) :
+    AffIn ⟨c, hc⟩ (fun ξ => coord ((p.trained μ).row a ξ) c) fun _ => (p.trained μ).pivotStar c := fun ξ x => by
+  simp only [coord, hc, dite_true]
+  rw [Spec.row, zG_update_self, Spec.pg_diag _ hc]
+
+/-- A term reading rows below `b` does not read a row coordinate from `b` on. -/
+theorem Prog.aff_free {a b R r : ℕ} {e : Term} (he : e.Below μ.dOut R b) (m : ℕ → ℝ) {t : Fin a} (ht : b ≤ t)
+    (hr : r < R) : AffIn t (fun ξ => e.eval μ (coord ((p.trained μ).row a ξ)) m r) 0 := fun ξ x => by
+  simp [p.trained_free he m ht hr ξ x]
+
+theorem Prog.useOf_isSome {k : ℕ} {i : Instr} (hi : p.instrs[k]? = some i) : (p.useOf i.mat i.tr).isSome :=
+  List.find?_isSome.2 ⟨i, List.mem_of_getElem? hi, by simp⟩
+
+/-- A column's step-1 row reads only the init tape. -/
+theorem Prog.col1_below (hg : p.Good) {q w : ℕ} (hw : w < p.vecs.length) (R : ℕ) :
+    (p.exprAt μ.dOut 2 1 (.mul (.c q) (.v w))).Below μ.dOut R (p.off μ.dOut 2 1) := by
+  have hF := hg.fwd
+  have hoff := p.off_le hF (d := μ.dOut) (T := 2) 1
+  have hw' : w < p.off μ.dOut 2 1 := by omega
+  rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
+  simp only [one_ne_zero, ite_false]
+  rcases hv : p.vecGrad w with _ | ⟨k, g⟩
+  · exact ⟨trivial, hw'⟩
+  · obtain ⟨r, hr, rfl⟩ := Prog.vecGrad_mem hv
+    refine ⟨trivial, below_addAll hw' fun s => ⟨rate2_below _, ?_⟩⟩
+    obtain rfl : s = 0 := Subsingleton.elim _ _
+    exact (p.exprAt_below μ hg (T := 2) 0 r.expr (by norm_num) le_rfl (fun _ => hF) (fun h => by simp at h) (hg.rows r hr)
+      R).mono (p.bnd_le_off hF Nat.zero_lt_one le_rfl fun _ => hF)
+
+/-- A trained forward G-var's step-1 row: its own row coordinate plus a term below it. -/
+theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward) (hi : p.instrs[j]? = some i)
+    (hb : p.useOf i.mat true = some b) :
+    ∃ X : Term, X.Below μ.dOut 1 (p.gS μ.dOut 2 1 j) ∧ ∀ u m,
+      (p.exprAt μ.dOut 2 1 (.g j)).eval μ u m 0 = u (p.gS μ.dOut 2 1 j) + X.eval μ u m 0 := by
+  have hF := hg.fwd
+  obtain ⟨-, -, -, htr⟩ := Prog.input_below hg hi
+  have htr' : i.tr = false := by simp [htr, hj]
+  obtain ⟨f, hf⟩ := Option.isSome_iff_exists.1 (htr' ▸ p.useOf_isSome hi)
+  obtain ⟨kb, hkb⟩ := Prog.useOf_mem hb
+  obtain ⟨hkl, hbb, -, hbtr⟩ := Prog.input_below hg hkb
+  have hbt : b.tr = true := by simpa using (by simpa using List.find?_some hb : _ ∧ _).2
+  have hFk : p.forward ≤ kb := by simpa [hbt] using hbtr.symm
+  refine ⟨.mul (rate3 f.scale i.scale) (.mul (.mom (p.mS μ.dOut 2 1 j 0)) (p.exprAt μ.dOut 2 0 b.input)),
+    ⟨rate3_below _ _, ?_, ?_⟩, fun u m => ?_⟩
+  · simp only [Term.Below, Prog.mS, Prog.gS, Prog.islot, hj, ite_true, one_ne_zero, ite_false]
+    omega
+  · have hb0 := p.exprAt_below μ hg (T := 2) 0 b.input (sd := true) (by norm_num) hkl (fun _ => hFk) (fun h => absurd h (by simp))
+      (by simpa [hFk] using hbb) 1
+    refine hb0.mono ((p.bnd_le_off hF Nat.zero_lt_one hkl fun _ => hFk).trans ?_)
+    simp only [Prog.gS, one_ne_zero, ite_false]
+    omega
+  · rw [Prog.exprAt]
+    simp only [one_ne_zero, ite_false, hi, hf, hb, htr', Bool.false_eq_true]
+    rw [eval_addAll_ofFn, Fin.sum_univ_one]
+    rfl
+
+theorem Expr.Below.preArg {gb vb : ℕ} {sd : Bool} {e : Expr} (h : e.Below gb vb sd) : e.preArg.Below gb vb sd := by
+  cases e <;> simpa [Expr.preArg, Expr.Below] using h
+
+/-- A forward input's pre-activation is a sum of distinct leaves. -/
+theorem Prog.pre_leaves (hG : p.gaussFwd = true) {k : ℕ} {i : Instr} (hk : k < p.forward) (hi : p.instrs[k]? = some i) :
+    i.scale < p.params.length ∧ ∃ l, i.input.preArg.leaves p.params.length p.vecs.length k = some l ∧
+      (l.map Expr.key).Nodup := by
+  have hkl := (List.getElem?_eq_some_iff.1 hi).1
+  obtain rfl : p.instrs[k] = i := (List.getElem?_eq_some_iff.1 hi).2
+  have h := List.all_eq_true.1 hG ⟨k, hkl⟩ (List.mem_finRange _)
+  simp only [not_le.2 hk, decide_false, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
+  refine ⟨h.1, ?_⟩
+  have hg : p.instrs[k].input.preArg.gauss p.params.length p.vecs.length k = true := by
+    have h2 := h.2
+    cases hin : p.instrs[k].input <;> simpa [hin, Expr.pre, Expr.preArg] using h2
+  unfold Expr.gauss at hg
+  split at hg
+  · exact ⟨_, by assumption, by simpa using hg⟩
+  · exact absurd hg Bool.false_ne_true
+
+/-- An init-tape term read at a step-1 stage does not read a row coordinate from `b` on. -/
+theorem Prog.evT_free {a b : ℕ} {e : Term} (he : e.Below μ.dOut 1 b) {t : Fin a} (ht : b ≤ t) :
+    AffIn t (p.evT μ a e) 0 :=
+  p.aff_free he _ ht Nat.zero_lt_one
+
+/-- A forward row reading G-vars below `k` lowers to a term below forward stage `k`. -/
+theorem Prog.fwd_below {k : ℕ} (hk : k < p.forward) {e : Expr} (he : e.Below k p.vecs.length false) (R : ℕ) :
+    (p.lower μ.dOut e).Below μ.dOut R (p.gStage μ.dOut k) := by
+  refine p.lower_below μ (gb := k) (sd := false) (fun j hj => ?_) ?_ (fun h => absurd h (by simp)) e he
+  · simp only [Prog.gStage, hj.trans hk, hk, ite_true]
+    omega
+  · simp only [Prog.gStage, hk, ite_true]
+    omega
+
+/-- A forward instruction's input, as `Good` reads it. -/
+theorem Prog.fwd_input (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) (hi : p.instrs[k]? = some i) :
+    i.input.Below k p.vecs.length false := by
+  simpa [not_le.2 hk] using (Prog.input_below hg hi).2.1
+
+/-- A forward instruction's init pre-activation, read at a later stage, does not read a row from its own stage on. -/
+theorem Prog.pre0_free (hg : p.Good) {k a : ℕ} {i : Instr} (hk : k < p.forward) (hi : p.instrs[k]? = some i)
+    {t : Fin a} (ht : p.gStage μ.dOut k ≤ t) : AffIn t (p.evT μ a (p.lower μ.dOut i.input.preArg)) 0 :=
+  p.evT_free (p.fwd_below hk (p.fwd_input hg hk hi).preArg 1) ht
+
+/-- The trained input at its own step-1 stage, at the limit row. -/
+theorem Prog.inp_self (hg : p.Good) {k : ℕ} {i : Instr} (hi : p.instrs[k]? = some i) (ξ : Fin (p.gS μ.dOut 2 1 k) → ℝ) :
+    inpM (p.trained μ).σ (p.trained μ).φ ((p.trained μ).star (p.gS μ.dOut 2 1 k)) (p.gS μ.dOut 2 1 k)
+        (p.gS μ.dOut 2 1 k) ((p.trained μ).row (p.gS μ.dOut 2 1 k) ξ) =
+      μ.κ i.scale * i.input.preMap (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg) ξ) := by
+  obtain ⟨hσ, hφ, -⟩ := Tape.denote_gvar (μ := μ) (p.train_gvar μ hg (T := 2) (t := 1) (by norm_num) hi)
+  simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ]
+  exact congrArg _ (p.exprAt_pre _ _ _ _ _ _ _)
+
+/-- The init input of a forward instruction, read at its step-1 stage's limit row. -/
+theorem Prog.inp_init (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) (hi : p.instrs[k]? = some i)
+    (ξ : Fin (p.gS μ.dOut 2 1 k) → ℝ) :
+    inpM (p.trained μ).σ (p.trained μ).φ ((p.trained μ).star (p.gS μ.dOut 2 1 k)) (p.gS μ.dOut 2 1 k)
+        (p.gStage μ.dOut k) ((p.trained μ).row (p.gS μ.dOut 2 1 k) ξ) =
+      μ.κ i.scale * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := by
+  have hst := p.train_gvar μ hg (T := 2) (t := 0) (by norm_num) hi
+  rw [Prog.gS, ite_eq_left rfl, Prog.exprAt_zero] at hst
+  obtain ⟨hσ, hφ, -⟩ := Tape.denote_gvar (μ := μ) hst
+  have hF := hg.fwd
+  have hle : p.gStage μ.dOut k ≤ p.gS μ.dOut 2 1 k := by
+    simp only [Prog.gS_one, Prog.gStage, hk, ite_true, p.tape_length μ.dOut hF]
+    omega
+  simp only [inpM, hle, ↓reduceDIte, hσ, hφ]
+  have hpre : p.evT μ _ (p.lower μ.dOut i.input) ξ = i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := by
+    rw [← p.exprAt_zero (d := μ.dOut) (T := 2) i.input, ← p.exprAt_zero (d := μ.dOut) (T := 2) i.input.preArg]
+    exact p.exprAt_pre _ _ _ _ _ _ _
+  rw [← hpre]
+  refine congrArg _ (Term.eval_congr (a := p.gStage μ.dOut k) (fun j hj => ?_) _ (fun j hj => ?_)
+    (p.fwd_below hk (p.fwd_input hg hk hi) 1) 0 Nat.zero_lt_one)
+  · simp [coord, hj, hj.trans_le hle]
+  · simp [coord, hj, hj.trans_le hle]
+
+/-- Step 1 moves a forward pre-activation that reads trained G-vars along the latest one's step-1 row coordinate, with
+    that coordinate's pivot as slope. -/
+theorem Prog.pre1_gvar (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) {l : List Expr}
+    (hl : i.input.preArg.leaves p.params.length p.vecs.length k = some l) (hnd : (l.map Expr.key).Nodup)
+    (htr : ∀ j, Expr.g j ∈ l → ∃ ij b, p.instrs[j]? = some ij ∧ p.useOf ij.mat true = some b)
+    {j0 : ℕ} (hj0 : Expr.g j0 ∈ l) :
+    ∃ j < k, Expr.g j ∈ l ∧ ∃ t : Fin (p.gS μ.dOut 2 1 k), p.gStage μ.dOut k ≤ t ∧
+      AffIn t (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg)) fun _ => (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) := by
+  classical
+  have hF := hg.fwd
+  have hv := (Expr.leaves_valid hl).2
+  have hjk : ∀ j, Expr.g j ∈ l → j < k := fun j hj => by
+    rcases hv _ hj with ⟨j', hj', he⟩ | ⟨q, -, w, -, he⟩
+    · cases he
+      exact hj'
+    · cases he
+  set jm := Nat.findGreatest (fun j => Expr.g j ∈ l) k
+  have hjm : Expr.g jm ∈ l := Nat.findGreatest_spec (P := fun j => Expr.g j ∈ l) (hjk j0 hj0).le hj0
+  have hle : ∀ j, Expr.g j ∈ l → j ≤ jm := fun j hj => Nat.le_findGreatest (hjk j hj).le hj
+  have hmk := hjk jm hjm
+  have hgS : ∀ {j j'}, j < j' → j' < p.forward → p.gS μ.dOut 2 1 j < p.gS μ.dOut 2 1 j' := fun hjj hj' => by
+    simp only [Prog.gS_one, Prog.islot, hjj.trans hj', hj', ite_true]
+    omega
+  have hoff : p.off μ.dOut 2 1 ≤ p.gS μ.dOut 2 1 jm := by
+    simp only [Prog.gS, one_ne_zero, ite_false]
+    omega
+  have hK0 : p.gStage μ.dOut k < p.off μ.dOut 2 1 := by
+    have := p.off_le hF (d := μ.dOut) (T := 2) 1
+    simp only [Prog.gStage, hk, ite_true]
+    omega
+  refine ⟨jm, hmk, hjm, ⟨p.gS μ.dOut 2 1 jm, hgS hmk hk⟩, (hK0.trans_le hoff).le,
+    AffIn.of_eq (fun ξ => p.leaves_evalAt μ.dOut 2 1 hl _ _ 0) (AffIn.unique_leaf (List.Nodup.of_map _ hnd) hjm
+      (F := fun x => p.evT μ _ (p.exprAt μ.dOut 2 1 x)) ?_ fun x hx hne => ?_)⟩
+  · obtain ⟨ij, b, hij, hb⟩ := htr jm hjm
+    obtain ⟨X, hX, hXe⟩ := p.g1_split (μ := μ) hg (hmk.trans hk) hij hb
+    exact AffIn.of_eq (fun ξ => hXe _ _) ((p.row_aff _).add_free (p.evT_free hX le_rfl))
+  rcases hv x hx with ⟨j, -, rfl⟩ | ⟨q, -, w, hw, rfl⟩
+  · have hj : j < jm := lt_of_le_of_ne (hle j hx) fun e => hne (by rw [e])
+    obtain ⟨ij, b, hij, hb⟩ := htr j hx
+    obtain ⟨X, hX, hXe⟩ := p.g1_split (μ := μ) hg ((hjk j hx).trans hk) hij hb
+    have hr : AffIn ⟨p.gS μ.dOut 2 1 jm, hgS hmk hk⟩
+        (fun ξ => coord ((p.trained μ).row (p.gS μ.dOut 2 1 k) ξ) (p.gS μ.dOut 2 1 j)) 0 := fun ξ x => by
+      show coord _ _ = coord _ _ + 0 * _
+      rw [p.row_free (hgS hj (hmk.trans hk)) ξ x, zero_mul, add_zero]
+    exact AffIn.of_eq (fun ξ => hXe _ _) (hr.add_free (p.evT_free hX (hgS hj (hmk.trans hk)).le))
+  · exact p.evT_free (p.col1_below hg hw 1) hoff
+
+end TensorEngine.Core.Netsor
