@@ -381,6 +381,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
+    linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
+    `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
+    Open (own_gains, derived in `defn.structure`): move its exactness verdict into the verified core with a
+    soundness proof; `roles._op_mean` reads `OwnGains.inexact` as "no expectation", so drop-path and a buffer scale
+    (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.
+    A draw's mean or an added noise reads exact only while the noise ratio r stays o(sqrt n): not checked for a
+    growing r. `OwnExponents.blocks` reads the op's `stream`/`depth` attrs: a future Fold without them would crash.
   - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
     TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
     `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through

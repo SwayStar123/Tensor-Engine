@@ -21,8 +21,8 @@ from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
-from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
-                   Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first,
+from .base import (first_order, KEPT, MAPS, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
+                   Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -814,9 +814,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if single and y.dims == tuple(d for a, d in enumerate(x.dims) if a not in single):
             return lineage.regrouped(cut, x.dims, y.dims)
         return lineage.spread(cut, y.dims)
-
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
 
     def capture_law(self, op, laws, scales):
         return Law.UNKNOWN if "position_index" in op.attrs else laws[0]

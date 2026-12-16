@@ -12,7 +12,7 @@ from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -122,9 +122,6 @@ class Add(BaseValue, InitRows, Primitive):
     def coherence_sign(self, op, own):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
-
-    def own_gains(self, op):
-        return own_sum()
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
