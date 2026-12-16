@@ -44,13 +44,18 @@ def _literal(node: ast.Call) -> tuple[str, tuple[str, ...], tuple[str, ...]] | N
     return name.value, given["consequence"], given.get("kinds", ())
 
 
-@cache
-def _literals() -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
-    """Each `Stated` call's (name, consequence, kinds); a computed one is an error, never a missing row."""
-    found = [(path, node, _literal(node)) for path, node in _calls()]
-    if bad := [f"{path}:{node.lineno}" for path, node, literal in found if literal is None]:
+def parsed(calls: list[tuple[str, ast.Call]]) -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
+    """Each call's (name, consequence, kinds); a computed one is an error, never a missing row."""
+    found = [(path, node, _literal(node)) for path, node in calls]
+    bad = [f"{path}:{node.lineno}" for path, node, literal in found if literal is None]
+    if bad:
         raise ValueError(f"a Stated with a computed name, consequence or kinds has no rests row: {', '.join(bad)}")
     return tuple(literal for _, _, literal in found)
+
+
+@cache
+def _literals() -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
+    return parsed(_calls())
 
 
 @cache
