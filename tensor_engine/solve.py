@@ -6057,6 +6057,12 @@ def unstepped_graph(graph: Graph, init: dict | None
         if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
 
 
+def refreshed(graph: Graph, init: dict | None = None) -> Graph:
+    """A copy of ``graph`` holding the op attributes a derive reads (`_refresh`) at ``init``: a derive leaves the
+    caller's graph with its build-time ones, so a reader outside a derive reads them here."""
+    return _refreshed(copy.deepcopy(graph), init)
+
+
 def _refreshed(graph: Graph, init: dict | None) -> Graph:
     """``graph`` refreshed (`_refresh`) at ``init``, before any memo of the enclosing scope reads it
     (`provenance.refreshing`)."""

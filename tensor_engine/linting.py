@@ -170,7 +170,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
             where.setdefault(name, {})[int(layer)] = ("all of it" if dead_mask.all() else
                                                       slices or f"{int(dead_mask.sum())} of {mask.numel()} entries")
             into.setdefault(name, set()).update(c for c in live.reasons[key] if c.kind in kinds)
-    found, geometry = unused, param_geometry(graph)
+    found, geometry = unused, param_geometry(solve.refreshed(graph))
 
     def locate(name: str, per_layer: dict[int, str]) -> str:
         return (next(iter(per_layer.values())) if copies[name] == 1 else

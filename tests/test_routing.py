@@ -760,9 +760,9 @@ def _router_with(extra):
 def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra):
     """A score read by a dense readout (or an auxiliary loss), or logits normalised over the members, give the router
     a dense gradient: it is not routed (P_eff and exposure of the graph), while the experts stay routed."""
-    graph = _router_with(extra).along({"positions": 1, "experts": 1, "top": 0})
-    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
-    router, expert = _op_of(graph, "router"), _op_of(graph, "expert")
+    d = derive_for(_router_with(extra).along({"positions": 1, "experts": 1, "top": 0}), ADAM)
+    rules_by_param = parameterize(d, ADAM)
+    router, expert = _op_of(d.graph, "router"), _op_of(d.graph, "expert")
     assert "support_over" not in router.attrs and _positions(router) == Mono.of(t=1)    # the graph's P
     assert rules_by_param["router"].exposure == Exposure()
     assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
@@ -1165,6 +1165,22 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
     for name in ("router", "expert", "expert_bias"):
         assert _op_of(derived, name).attrs["support_over"] is derived.dims["experts"], name
 
+
+
+def test_param_groups_read_a_score_consumer_added_after_the_route(monkeypatch):
+    """The router's geometry `param_groups` reads on the caller's graph is the derivation's: a dense consumer of the
+    scores built after the route leaves it unrouted (`solve.refreshed`), as the derive reads it."""
+    import tensor_engine.torch_bridge as bridge
+    readout = (lambda g, logits, experts: (logits, lambda scores, d: g.linear(scores, d, "readout")))
+    graph = _router_with(readout).along({"positions": 1, "experts": 1, "top": 0})
+    d = derive_for(graph, ADAM)
+    read = []
+    monkeypatch.setattr(bridge, "param_geometry", lambda g: read.append(param_geometry(g)) or read[-1])
+    rule = parameterize(d, ADAM)["router"]
+    weight = torch.nn.Parameter(torch.zeros(8, 8))
+    param_groups({"router": weight}, {"router": rule}, dict.fromkeys(graph.scaling_axes, 1.0), 0.01, 1e-8,
+                 optimizer=ADAM, graph=graph, base_betas=(0.9, 0.99))
+    assert [found["router"] for found in read] == [param_geometry(d.graph)["router"]]
 
 def _reshaped_values(order):
     """A minimal route whose values are a (d, experts) projection regrouped to (experts, d)."""
