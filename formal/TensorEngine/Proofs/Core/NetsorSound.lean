@@ -50,25 +50,25 @@ def kindOf (g : GOp) : String := Protocol.str g.fields "kind" ""
 /-- Op `g`'s size exponent `key` (`size`), `-1` where it is undefined. -/
 def sizeAt (g : GOp) (key : String) : ℚ := (size c g key).toOption.getD (-1)
 
-/-- The readout `g` (parameter `q`) reading `t`: its outputs y = `Ops.linear` of its rows. -/
-def Prog.readoutAt (g : GOp) (q t : String) : Fin μ.dOut → ℝ :=
-  Ops.linear (p.weight c μ n g q) (p.readRows μ W) (p.val μ W t false)
+/-- The readout at weight scale `w` reading `t`: its outputs y = `Ops.linear` of its rows. -/
+def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w (p.readRows μ W) (p.val μ W t false)
 
-/-- Op `g`'s forward equation at coordinate `i`, its one input `t` and parameter `q`. -/
-def Prog.Forward (g : GOp) (t q : String) (i : Fin n) : Prop :=
+/-- Op `g`'s forward equation at coordinate `i`, its one input `t` and parameter `q`, at weight scales `w` (the
+    compiled program's own are `Prog.weight`). -/
+def Prog.Forward (w : GOp → String → ℝ) (g : GOp) (t q : String) (i : Fin n) : Prop :=
   match kindOf g with
   | "act" => ∀ k, Kernel.ofName (Protocol.str g.fields "fn" "") = some k →
     p.val μ W g.out false i = k.fn (p.val μ W t false i)
   | "bias" => p.val μ W g.out false i = Ops.biasAdd (p.val μ W t false i)
-      (if Protocol.str g.fields "law" "-" = "gaussian" then p.weight c μ n g q * p.vector μ W q i else 0)
+      (if Protocol.str g.fields "law" "-" = "gaussian" then w g q * p.vector μ W q i else 0)
   | "linear" =>
-    if sizeAt c g "pin" = 0 then p.val μ W g.out false i = p.weight c μ n g q * p.vector μ W q i
-    else p.val μ W g.out false i = Ops.linear (p.weight c μ n g q) (p.square μ W q) (p.val μ W t false) i
+    if sizeAt c g "pin" = 0 then p.val μ W g.out false i = w g q * p.vector μ W q i
+    else p.val μ W g.out false i = Ops.linear (w g q) (p.square μ W q) (p.val μ W t false) i
   | _ => False
 
-/-- Op `g`'s VJP into its input `t`'s gradient row at coordinate `i` (that row times n^-ρ, ρ the readout's gauge
-    `rho`); the readout's is its rows' transposed product with the loss gradient at its outputs. -/
-def Prog.vjp (rho : ℚ) (g : GOp) (t q : String) (i : Fin n) : ℝ :=
+/-- Op `g`'s VJP at weight scales `w` into its input `t`'s gradient row at coordinate `i` (that row times n^-ρ, ρ the
+    readout's gauge `rho`); the readout's is its rows' transposed product with the loss gradient at its outputs. -/
+def Prog.vjp (w : GOp → String → ℝ) (rho : ℚ) (g : GOp) (t q : String) (i : Fin n) : ℝ :=
   match kindOf g with
   | "act" => match Kernel.ofName (Protocol.str g.fields "fn" "") with
     | some k => k.vjp (p.val μ W g.out true i) (p.val μ W t false i)
@@ -76,8 +76,8 @@ def Prog.vjp (rho : ℚ) (g : GOp) (t q : String) (i : Fin n) : ℝ :=
   | "bias" => p.val μ W g.out true i
   | "linear" =>
     if sizeAt c g "pout" = 0 then
-      (n : ℝ) ^ (-(rho : ℝ)) * Ops.linearT (p.weight c μ n g q) (p.readRows μ W) (μ.loss (p.readoutAt c μ W g q t)) i
-    else Ops.linearT (p.weight c μ n g q) (p.square μ W q) (p.val μ W g.out true) i
+      (n : ℝ) ^ (-(rho : ℝ)) * Ops.linearT (w g q) (p.readRows μ W) (μ.loss (p.readoutAt μ W (w g q) t)) i
+    else Ops.linearT (w g q) (p.square μ W q) (p.val μ W g.out true) i
   | _ => 0
 
 /-- The readout of a compiled program: its op and parameter. -/
@@ -221,6 +221,18 @@ theorem Prog.ev_add (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n
 theorem Prog.ev_mulc (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (e : Expr)
     (i : Fin n) : p.ev μ W (.mul (.c q) e) i = μ.κ q * p.ev μ W e i := rfl
 
+theorem Prog.ev_mul (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
+    p.ev μ W (.mul a b) i = p.ev μ W a i * p.ev μ W b i := rfl
+
+theorem Prog.ev_act (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (e : Expr)
+    (i : Fin n) : p.ev μ W (.act k e) i = k.fn (p.ev μ W e i) := rfl
+
+theorem Prog.ev_vjp (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (d x : Expr)
+    (i : Fin n) : p.ev μ W (.vjp k d x) i = k.vjp (p.ev μ W d i) (p.ev μ W x i) := rfl
+
+theorem Prog.ev_v (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (j : ℕ) (i : Fin n) :
+    p.ev μ W (.v j) i = coord (p.exec μ W i) j := rfl
+
 /-- The weights `ModelB` reads at width `n` and draw `W`. -/
 def Prog.wts (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) : Wts n where
   κ := μ.κ
@@ -315,7 +327,7 @@ theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (
     (s : State) (hr : p.rows = rowsOf s) {g : GOp} {q t : String} (hpar : g.param = some q)
     (hk : kindOf g = "linear") (hpout : size c g "pout" = .ok 0) (hgauge : gauge c g q = .ok (-1))
     (hfw : s.fw.lookup t = some p.readout) (hsc : p.scale = p.params.idxOf q) (i : Fin n) :
-    p.vjp c μ W (gaugeAt c g q) g t (g.param.getD "") i = p.ev μ W (.mul (.c p.scale) .seed) i := by
+    p.vjp c μ W (p.weight c μ n) (gaugeAt c g q) g t (g.param.getD "") i = p.ev μ W (.mul (.c p.scale) .seed) i := by
   have hga := gaugeAt_ok c g q hgauge
   have hsz : sizeAt c g "pout" = 0 := sizeAt_ok c g "pout" hpout
   have hn : (0 : ℝ) < n := Nat.cast_pos.2 i.pos
@@ -323,7 +335,7 @@ theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (
     unfold Prog.weight
     rw [hga, hsc]
     norm_num [Real.rpow_neg_one]
-  have hro : p.readoutAt c μ W g q t =
+  have hro : p.readoutAt μ W (p.weight c μ n g q) t =
       fun r' : Fin μ.dOut => μ.κ p.scale * coord (p.moments μ W) (p.yStage μ.dOut r') := by
     funext r'
     have hmy : coord (p.moments μ W) (p.yStage μ.dOut r') = _ := Prog.moment_y p μ W hg r'.2
@@ -336,7 +348,8 @@ theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (
     unfold Prog.readRows
     ring
   rw [hpar, Option.getD_some]
-  simp only [Prog.vjp, hk, hsz, ite_true, hro, hw, hga]
+  simp only [Prog.vjp, hk, hsz, ite_true, hro]
+  simp only [hw, hga]
   simp only [Prog.ev_mulc]
   rw [show p.ev μ W .seed i = p.seedAt μ (p.moments μ W) (p.exec μ W i) from p.rowMap_seed μ _ _]
   unfold Prog.seedAt
@@ -368,7 +381,7 @@ theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.mat
     (hr : p.rows = rowsOf s) (hpar : p.params = s.prog.params) (hma : p.mats = s.prog.mats) {j : ℕ} {g : GOp}
     {t : String} (hd : Done c j s g) (hins : g.ins = [t]) (hnr : ¬ RdDone c j s g) (hprod : produced c t = true)
     (ρ : ℚ) (i : Fin n) :
-    p.vjp c μ W ρ g t (g.param.getD "") i = vjpAt (p.wts μ W) s (fun i e => p.ev μ W e i) g t i := by
+    p.vjp c μ W (p.weight c μ n) ρ g t (g.param.getD "") i = vjpAt (p.wts μ W) s (fun i e => p.ev μ W e i) g t i := by
   have hv : ∀ t' i', p.val μ W t' true i' = valB s (fun i e => p.ev μ W e i) t' i' :=
     fun t' i' => Prog.val_true p μ W s hr t' i'
   have hf : ∀ t' i', p.val μ W t' false i' = valF s (fun i e => p.ev μ W e i) t' i' :=
@@ -427,7 +440,7 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     (hr : p.rows = rowsOf s) (hpar : p.params = s.prog.params) (hma : p.mats = s.prog.mats)
     (hvec : p.vecs = s.prog.vecs) (hins' : p.instrs = s.prog.instrs) (hG : p.Good) {j : ℕ} {g : GOp} {t q : String}
     (hd : Done c j s g) (hins : g.ins = [t]) (hq : g.param = some q ∨ g.param = none)
-    (hrow : (s.fw.lookup g.out).isSome = true) (i : Fin n) : p.Forward c μ W g t q i := by
+    (hrow : (s.fw.lookup g.out).isSome = true) (i : Fin n) : p.Forward c μ W (p.weight c μ n) g t q i := by
   have hf : ∀ t' i', p.val μ W t' false i' = valF s (fun i e => p.ev μ W e i) t' i' :=
     fun t' i' => Prog.val_false p μ W s hr t' i'
   cases hd with
@@ -569,7 +582,7 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
 
 /-- A compiled program's instructions are well formed (`Prog.Good`). -/
 theorem compile_good (hc : compile c = .ok p) : p.Good := by
-  obtain ⟨-, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
+  obtain ⟨-, -, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
   rw [hp]
   exact good_of hf hro hB
 
@@ -579,14 +592,14 @@ theorem compile_good (hc : compile c = .ok p) : p.Good := by
     two are loss ops. -/
 theorem compile_sound (hc : compile c = .ok p) :
     (∀ g ∈ c.ops, ∀ t, g.ins = [t] → (p.rows.any fun r => r.tensor == g.out && !r.backward) →
-      ∀ i, p.Forward c μ W g t (g.param.getD "") i) ∧
+      ∀ i, p.Forward c μ W (p.weight c μ n) g t (g.param.getD "") i) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨ ZeroBias g g₀) ∧
       (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias g g₀) ∧ ∀ t, (p.rows.any fun r => r.tensor == t && r.backward) →
           ∀ i,
       p.val μ W t true i = ((c.ops.filter (·.ins.contains t)).map fun g =>
-        p.vjp c μ W (gaugeAt c g₀ q₀) g t (g.param.getD "") i).sum := by
-  obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
+        p.vjp c μ W (p.weight c μ n) (gaugeAt c g₀ q₀) g t (g.param.getD "") i).sum := by
+  obtain ⟨hnd, -, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
   have hi0 := hB (Wts.zero 0)
   have hr : p.rows = rowsOf s := by rw [hp]
   have hpar : p.params = s.prog.params := by rw [hp]
@@ -650,7 +663,7 @@ theorem compile_sound (hc : compile c = .ok p) :
       obtain ⟨e, he⟩ := hi.keys t d (lookup_mem hd)
       exact hf.produced he
     have hel : ∀ j x, c.ops[j]? = some x → j ≠ r → x.ins.contains t = true →
-        p.vjp c μ W (gaugeAt c g q₀) x t (x.param.getD "") i =
+        p.vjp c μ W (p.weight c μ n) (gaugeAt c g q₀) x t (x.param.getD "") i =
           vjpAt (p.wts μ W) s (fun i e => p.ev μ W e i) x t i := by
       intro j x hx hjr hct
       have hd' := hfwS (hf.done j x (List.getElem?_eq_some_iff.1 hx).1 hx)
@@ -661,7 +674,7 @@ theorem compile_sound (hc : compile c = .ok p) :
       rw [(hi0.le.readout _ hro).1] at k10
       exact (Prod.mk.inj (Option.some.inj k10)).1.symm
     have hzero : ∀ j x, c.ops[j]? = some x → r < j → x.ins.contains t = true →
-        p.vjp c μ W (gaugeAt c g q₀) x t (x.param.getD "") i = 0 := by
+        p.vjp c μ W (p.weight c μ n) (gaugeAt c g q₀) x t (x.param.getD "") i = 0 := by
       intro j x hx hrj hct
       rw [hel j x hx (by omega) hct]
       apply vjpAt_zero
@@ -680,7 +693,7 @@ theorem compile_sound (hc : compile c = .ok p) :
           simp [hxi]
         · simp [hxi, h, Ne.symm h]
     have hA : (((c.ops.take r).filter (·.ins.contains t)).map fun x =>
-        p.vjp c μ W (gaugeAt c g q₀) x t (x.param.getD "") i).sum =
+        p.vjp c μ W (p.weight c μ n) (gaugeAt c g q₀) x t (x.param.getD "") i).sum =
         ((((c.ops.take r).drop 0).filter (·.ins == [t])).map fun x =>
           vjpAt (p.wts μ W) s (fun i e => p.ev μ W e i) x t i).sum := by
       rw [hfc, List.drop_zero]
@@ -694,7 +707,7 @@ theorem compile_sound (hc : compile c = .ok p) :
       simp [hxi] at hx2 ⊢
       exact hx2.symm
     have hC : (((c.ops.drop (r + 1)).filter (·.ins.contains t)).map fun x =>
-        p.vjp c μ W (gaugeAt c g q₀) x t (x.param.getD "") i).sum = 0 := by
+        p.vjp c μ W (p.weight c μ n) (gaugeAt c g q₀) x t (x.param.getD "") i).sum = 0 := by
       apply List.sum_eq_zero
       intro v hv
       obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hv
@@ -702,7 +715,8 @@ theorem compile_sound (hc : compile c = .ok p) :
       obtain ⟨j, hj, hxj⟩ := mem_drop_idx hx1
       exact hzero j x hxj (by omega) hx2
     have hB' : (if t = t' then (fun i e => p.ev μ W e i) i (.mul (.c sF.prog.scale) .seed) else 0) =
-        if g.ins.contains t = true then p.vjp c μ W (gaugeAt c g q₀) g t (g.param.getD "") i else 0 := by
+        if g.ins.contains t = true then p.vjp c μ W (p.weight c μ n) (gaugeAt c g q₀) g t (g.param.getD "") i
+        else 0 := by
       by_cases htt : t = t'
       · subst htt
         have hct : g.ins.contains t = true := by simp [hgi]

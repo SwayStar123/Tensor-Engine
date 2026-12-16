@@ -8,10 +8,9 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import certified, measurable, provenance, rulelang, rules
+from .. import certified, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
-from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -22,7 +21,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation, unknown_value)
+                   forward_accumulation)
 from .base import ForwardSum, coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
@@ -32,33 +31,6 @@ from .softmax import ScoreClasses
 def _coherent(op, assumptions) -> bool:
     """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
     return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
-
-
-def _distinct_sources(facts, op) -> Passed:
-    """Whether the operands' rows share no random source beyond their common upstream (else
-    `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): every op reached from one operand only whose weight is unknown at
-    init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of
-    (`measurable.independent_of_weight`) and the other operand is independent of too (through a stream, say). An
-    operand read at a grown size (`measurable.Facts.grown`) refuses: training builds it through the other's weights."""
-    if any(t.name in facts.grown for t in op.inputs):
-        return False
-    sides = [{id(u): u for u in _producers(t)} for t in op.inputs]
-    common = sides[0].keys() & sides[1].keys()
-    return all(measurable.independent_of_weight(facts, u) and facts.independent(op.inputs[1 - i], u.param.name)
-               for i, side in enumerate(sides) for key, u in side.items()
-               if key not in common and u.param is not None and unknown_value(u) is not None)
-
-
-def _producers(tensor: Tensor):
-    """The ops ``tensor`` is computed from (its producer chain, without stream writes), each once."""
-    pending, seen = [tensor], set()
-    while pending:
-        t = pending.pop()
-        if id(t) in seen or t.producer is None:
-            continue
-        seen.add(id(t))
-        yield t.producer
-        pending.extend(t.producer.inputs)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -131,8 +103,8 @@ class Contract(Primitive):
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
+                         factor=scale, free_axes=free_axes, keys=graph.counts.seq if keys is None else keys,
+                         queries=graph.counts.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -169,7 +141,7 @@ class Contract(Primitive):
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: _distinct_sources}
+        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

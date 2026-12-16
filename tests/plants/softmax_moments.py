@@ -1,29 +1,16 @@
-"""Planted faults of the exact softmax moments' refusals (`tensor_engine.softmax_moments`)."""
-from __future__ import annotations
-
-from unittest import mock
-
-from tensor_engine import softmax_moments
+"""Refusals before a softmax moment request."""
 from tensor_engine.errors import DerivationError
-from tensor_engine.softmax_moments import KEY, expect, row_moments
-from tests.plants import Plant, guards
-
-
-def _fresh(*args):
-    """`row_moments` computed afresh, its own cache cleared."""
-    row_moments.cache_clear()
-    return row_moments(*args)
-
-
-def _unreachable_tolerance():
-    """Moments of 3 + 1 keys asked to a zero tolerance: no refinement reaches it."""
-    with mock.patch.object(softmax_moments, "TOLERANCE", 0.0):
-        return _fresh(3, 1, 1.0, 2)
-
+from tensor_engine.softmax_moments import KEY, _class_entry, class_moments, coefficients, row_moments
+from tests.plants import guards
 
 PLANTS = {
-    "tensor_engine.softmax_moments:row_moments": (
-        *guards(_fresh, (3, 1, 1.0, 2), [(3, 1, 49.0, 2), (3, 1, 1.0, 2, 31.0)], raises=DerivationError),
-        Plant(_unreachable_tolerance, lambda: _fresh(3, 1, 1.0, 2), raises=DerivationError)),
-    "tensor_engine.softmax_moments:expect": guards(expect, ((KEY ** 2).sum(), 3, 1, 1.0), [(KEY ** 2, 3, 1, 1.0)]),
+    "tensor_engine.softmax_moments:row_moments": guards(
+        row_moments.__wrapped__, (3, 1, 1.0, 2), [(3, 1, float("nan"), 2), (3, 1, 1.0, 2, float("inf"))], DerivationError),
+    "tensor_engine.softmax_moments:coefficients": guards(coefficients, ((KEY ** 2).sum(), (3,), 1), [(KEY ** 2, (3,), 1)]),
+    "tensor_engine.softmax_moments:class_moments": guards(
+        class_moments, (((2, 0.5), (2, 1.0)), 0, 2), [(((2, 1.0), (2, 1.0)), 0, 2)]),
+    "tensor_engine.softmax_moments:_class_entry": guards(
+        _class_entry.__wrapped__, (((2, 0.5), (2, 1.0)), 0, None, 0.0, ((1,), ()), 0, 0),
+        [(((2, 7.0), (2, 1.0)), 0, None, 0.0, ((1,), ()), 0, 0), (((300, 0.5), (2, 1.0)), 0, None, 0.0, ((1,), ()), 0, 0)],
+        DerivationError),
 }

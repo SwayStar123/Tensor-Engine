@@ -9,14 +9,16 @@ the pairs per row are constants at the traced length (they are not a law over a 
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
+from .base import (first_order, KEPT, MASKED, RELEASED, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
                    suffix_axes)
-from .bias import AddedParameter
+from .bias import AddedParameter, Bias
 
 
 # finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
@@ -28,12 +30,31 @@ SEQ = 5                                     # the conformance graph's (query, ke
 class ScoreBias(AddedParameter):
     kind = "score_bias"
     assumes = ()
+    rule_set = replace(Bias.rule_set, name="score_bias", source=None)   # a bias's rules as written: no term yet (todo R10)
+    claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     builders = ("score_bias",)
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
+
+    layout_preserving = True
+
+    def elementwise(self, op):
+        return True
+
+    def forward_sums(self, op):
+        return ()                           # its parameter's gradient sums; the forward adds one term
+
+    def forward_zero(self, op, z, pz):
+        return z[0] and pz
+
+    def backward_zero(self, op, z, pz):
+        return [False], False
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return d[0] or dp
 
     def keeps_entries(self, op):
         return False
@@ -48,7 +69,7 @@ class ScoreBias(AddedParameter):
     def hidden_after(self, op, hidden):
         if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):
             return None         # released where a row is added, held at a -1 pair: underived
-        return super().hidden_after(op, hidden)
+        return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
@@ -56,9 +77,9 @@ class ScoreBias(AddedParameter):
         """Add the learned table, stored (``rows``, *``dims``), ``dims`` a suffix of the pairwise ``x``'s (none: shared
         by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
         needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
-        if graph.seq.powers or graph.positions.powers:
+        if graph.counts.seq.powers or graph.positions.powers:
             raise DerivationError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
-                                  f"queries, {graph.seq} keys) needs its row-exposure law")
+                                  f"queries, {graph.counts.seq} keys) needs its row-exposure law")
         if x.physical_layout is not None:
             raise DerivationError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:

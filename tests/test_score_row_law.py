@@ -70,29 +70,29 @@ def _rounding(samples, keys):
 
 
 def _within(predicted, measured, rtol):
-    """Each entry of ``predicted`` within its own ``rtol`` of ``measured``."""
-    excess = np.abs(predicted - measured) / (rtol * np.abs(measured))
+    """Each entry of ``measured`` within its own ``rtol`` of ``predicted`` (the hypothesised mean the bands read)."""
+    excess = np.abs(predicted - measured) / (rtol * np.abs(predicted))
     assert np.all(excess <= 1), f"{np.max(excess):.3g} bands off at {np.argmax(excess)}"
 
 
-def _energy_rtol(weights, tests):
-    """Per-query rtol of the mean over the independent samples of ``weights`` (samples, queries, keys) of E Sum p^2, against
-    the row law's exact tables."""
+def _energy_rtol(weights, predicted, tests):
+    """Per-query rtol of the mean over the independent samples of ``weights`` (samples, queries, keys) of E Sum p^2, about
+    the ``predicted`` one."""
     rows = (weights ** 2).sum(-1)
-    spread = [bands.mean_rel(column, column.mean(), tests) for column in rows.T]
+    spread = [bands.mean_rel(column, m0, tests) for column, m0 in zip(rows.T, predicted)]
     return np.array(spread) + _rounding(*weights.shape[::2])
 
 
-def _overlap_rtol(weights, tests):
-    """rtol of every off-diagonal entry of ``mean @ mean.T`` (the means over the samples of ``weights``): rows t != u are
-    independent, so the entry's draw is linear in the samples to first order, Sum_k p_tk m_uk + m_tk p_uk, whose mean is
-    twice the entry."""
+def _overlap_rtol(weights, predicted, tests):
+    """rtol of every off-diagonal entry of ``mean @ mean.T`` (the means over the samples of ``weights``) about the
+    ``predicted`` overlaps: rows t != u are independent, so the entry's draw is linear in the samples to first order,
+    Sum_k p_tk m_uk + m_tk p_uk, whose mean is twice the entry."""
     mean = weights.mean(0)
     linear = np.einsum("ntk,uk->ntu", weights, mean) + np.einsum("tk,nuk->ntu", mean, weights)
     queries = weights.shape[1]
     rtol = np.zeros((queries, queries))
     for t, u in zip(*np.nonzero(~np.eye(queries, dtype=bool))):
-        rtol[t, u] = 2 * bands.mean_rel(linear[:, t, u], linear[:, t, u].mean(), tests)
+        rtol[t, u] = 2 * bands.mean_rel(linear[:, t, u], 2 * predicted[t, u], tests)
     return rtol + _rounding(*weights.shape[::2])
 
 
@@ -138,48 +138,74 @@ def test_score_rows_with_constant_keys_match_the_softmax_backward(name):
     valued = dataclasses.replace(rows, values=values)
     # the score gradient's row energy at the values' covariance, per unit readout variance
     energies = ((gradient ** 2).sum(-1).numpy() / np.diag(lam)).mean(-1)         # per sample, over the queries
-    assert valued.energy == pytest.approx(energies.mean(), rel=bands.mean_rel(energies, energies.mean()))
+    assert energies.mean() == pytest.approx(valued.energy, rel=bands.mean_rel(energies, valued.energy))
     predicted = valued.source(lam * query_cov)
     assert np.abs(predicted[np.flatnonzero(constant)]).sum() > 0
     _assert_close(predicted, _gram(dk))
 
 
-@pytest.mark.parametrize("mask", ["causal", "none"])
-def test_a_part_shared_by_every_key_cancels(mask):
-    """Keys sharing a part (k_s = sqrt(rho) c + sqrt(1 - rho) e_s, e.g. a random key bias: K = (1 - rho) I + rho 11^T) under
-    orthonormal queries of norm sigma: a row's scores are sigma (sqrt(rho) z_t + sqrt(1 - rho) w_ts), whose common z_t the
-    softmax drops, and Sum_s dS_ts k_s never sees c (dS_t sums to zero). `classified` reads the rows at sigma sqrt(1 - rho)
-    and `ScoreRows.query` the keys at their centred share: the weights' E Sum p^2 and the query gradient's covariance
-    match the executed softmax; the uncentred law (sigma, the keys' full energy) does not."""
+# name: (visibility, zero key appended, shared share rho of the keys' energy, key variances over their mean)
+QUERY_CASES = {
+    "shared_causal": ("causal", False, 0.6, None),
+    "shared_unmasked": ("none", False, 0.6, None),
+    "shared_beside_a_zero_key": ("causal", True, 0.6, None),
+    "two_scales": ("none", False, 0.0, [1.5, 1.5, 0.5, 0.5]),
+}
+
+
+@pytest.mark.parametrize("name", QUERY_CASES)
+def test_score_rows_query_reads_the_executed_gradient_of_keys_with_shared_parts_or_several_scales(name):
+    """Keys k_s = sqrt(rho) c + sqrt(1 - rho) e_s (e.g. a random key bias: K = (1 - rho) I + rho 11^T) or of variances v_s,
+    under orthonormal queries of norm sigma: a row's scores are sigma (sqrt(rho) z_t + sqrt(1 - rho) w_ts) sqrt(v_s).
+    Without constant mass the softmax drops the common z_t and Sum_s dS_ts k_s never sees c (dS_t sums to zero):
+    `classified` reads the rows at sigma sqrt(1 - rho), and the weights' E Sum p^2 matches the executed softmax. Beside
+    a zero key (a zero slot after causal rows: score and key 0) the shared part is the row law's own Gaussian
+    (`classified`'s ``common``). In every case `ScoreRows.query` reads the query gradient's covariance of the executed
+    softmax; the uncentred law (sigma, the keys' full energy) does not."""
+    mask, slot, rho, variance = QUERY_CASES[name]
     visible = Visibility(mask).mask(4, 4)
+    constant = np.zeros(4, dtype=bool)
+    if slot:
+        visible, constant = np.c_[visible, np.ones(4, dtype=bool)], np.arange(5) == 4
     queries, keys = visible.shape
-    rho, sigma, c = 0.6, 2.5, 4
+    own = np.ones(keys) if variance is None else np.array(variance)
+    live = torch.tensor(~constant * np.sqrt(own))
+    sigma, c = 2.5, 4
     gen = torch.Generator().manual_seed(3)
     shared = torch.randn(SAMPLES, queries, 1, generator=gen, dtype=torch.float64)
     scores = sigma * (rho ** 0.5 * shared + (1 - rho) ** 0.5 * torch.randn(SAMPLES, queries, keys, generator=gen,
                                                                              dtype=torch.float64))
-    scores = scores.requires_grad_()
+    scores = (scores * live).requires_grad_()
     p = softmax(scores.masked_fill(~torch.tensor(visible), float("-inf")).unsqueeze(-1), "none").squeeze(-1)
     lam = _correlated_rows(np.linspace(1.1, 0.7, queries))
     readout = _correlated(np.linalg.cholesky(lam), gen, 8)
     values = torch.randn(SAMPLES, keys, 8, generator=gen, dtype=torch.float64)
     (p * torch.einsum("ntd,nsd->nts", readout, values) / 8 ** 0.5).sum().backward()
     key_draw = (rho ** 0.5 * torch.randn(SAMPLES, 1, c, generator=gen, dtype=torch.float64)
-                + (1 - rho) ** 0.5 * torch.randn(SAMPLES, keys, c, generator=gen, dtype=torch.float64))
+                + (1 - rho) ** 0.5 * torch.randn(SAMPLES, keys, c, generator=gen, dtype=torch.float64)) * live[:, None]
     dq = _gram(torch.einsum("nts,nsc->ntc", scores.grad, key_draw))
-    classes = ScoreClasses(np.ones(queries), np.zeros(keys, dtype=bool), (1 - rho) * np.eye(keys) + rho)
-    row_rms, constant = classified(_softmax_op(), classes, sigma, visible)
-    np.testing.assert_allclose(row_rms[visible.sum(axis=1) > 1], sigma * (1 - rho) ** 0.5, rtol=1e-12)
-    centred = dataclasses.replace(build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant),
-                                  classes=classes)
-    weights = p.detach().numpy()
-    energy = (weights ** 2).sum(-1).mean(0)
-    _within(weight_moments(visible, row_rms)[0], energy, _energy_rtol(weights, queries))
-    _assert_close(centred.query(lam), dq)
-    uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-    assert not np.allclose(weight_moments(visible, sigma)[0], energy, rtol=0.05)
+    key_cov = np.where(np.outer(~constant, ~constant), (1 - rho) * np.eye(keys) + rho, 0.0) * np.sqrt(np.outer(own, own))
+    classes = ScoreClasses(np.ones(queries), constant, key_cov)
+    row_rms, row_constant, scale, common = classified(_softmax_op(), classes, sigma, visible)
+    rows = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, row_constant, None, scale, common)
+    several = (visible & ~constant).sum(axis=1) > 1
+    np.testing.assert_allclose(row_rms[several], sigma * (1 - rho) ** 0.5, rtol=1e-12)
+    np.testing.assert_allclose(common[several], sigma * rho ** 0.5 if slot else 0.0, rtol=1e-12)
+    _assert_close(dataclasses.replace(rows, classes=classes).query(lam), dq)
+    if not slot and variance is None:
+        weights = p.detach().numpy()
+        predicted = weight_moments(visible, row_rms)[0]
+        _within(predicted, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, predicted, queries))
+        assert not np.allclose(weight_moments(visible, sigma)[0], (weights ** 2).sum(-1).mean(0), rtol=0.05)
+    if slot:      # the mutant that drops the shared part (rows at the centred RMS, keys centred away)
+        wrong = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, row_constant, None, scale)
+        wrong = dataclasses.replace(wrong, classes=classes)
+    elif variance is None:
+        wrong = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+    else:
+        return
     with pytest.raises(AssertionError, match=r"^(off-)?diagonal part [0-9.]+ off"):
-        _assert_close(uncentred.query(lam), dq)
+        _assert_close(wrong.query(lam), dq)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -209,10 +235,44 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
                       between.numpy() / (2 * SAMPLES))
         energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
         weights, tests = p.numpy(), _sampled_tests(queries)
-        _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, tests))
+        _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, energy, tests))
         mean = weights.mean(0)
         off = ~np.eye(queries, dtype=bool)
-        _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, tests)[off])
+        _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, overlap, tests)[off])
+
+
+# name: (keys, key RMS, constant keys, sink, key scales over the RMS, shared-part RMS): keys of two
+# score scales; keys sharing a part of this RMS beside a zero key; the same beside a sink logit (the row law only:
+# `classified` refuses the first step there)
+CORRELATED_ROWS = {
+    "two_scales": (4, 1.0, np.zeros(4, dtype=bool), None, [1.0, 1.0, 0.5, 0.5], None),
+    "shared_part_zero_key": (4, 0.8, np.arange(4) == 3, None, None, 0.6),
+    "shared_part_sink": (3, 0.8, np.zeros(3, dtype=bool), 0.0, None, 0.6),
+}
+
+
+@pytest.mark.parametrize("name", CORRELATED_ROWS)
+def test_the_row_law_with_keys_of_several_scales_or_a_shared_part_matches_the_executed_weights(name):
+    """E[p_a p_b] of one softmax row read through `row_law`'s certified enclosures (keys of two score scales, or Gaussian
+    keys sharing a score part beside constant mass: scores a + w_i against a zero key or a sink) against the executed
+    softmax weights, every entry within the sample mean's band."""
+    keys, rms, constant, sink, scale, common = CORRELATED_ROWS[name]
+    law = row_law(np.ones((1, keys), dtype=bool), rms, 2, constant, sink, scale, None if common is None else [common])
+    predicted = np.array(law.expect((("t", "ab"),), [], "ab"), dtype=float)
+    gen = torch.Generator().manual_seed(5)
+    own = np.ones(keys) if scale is None else np.array(scale)
+    spread = rms * torch.tensor(own) * torch.randn(SAMPLES, keys, generator=gen, dtype=torch.float64)
+    if common is not None:
+        spread = spread + common * torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
+    scores = spread.masked_fill(torch.tensor(constant), 0.0)
+    if sink is None:
+        p = softmax(scores[:, None, :, None], "none").squeeze(-1).squeeze(1)
+    else:
+        p = sink_softmax(scores[:, None, :], torch.tensor(sink, dtype=torch.float64)).squeeze(1)
+    products = (p[:, :, None] * p[:, None, :]).numpy()
+    rtol = np.array([[bands.mean_rel(products[:, a, b], predicted[a, b], keys * keys) for b in range(keys)]
+                     for a in range(keys)])
+    _within(predicted, products.mean(0), rtol + _rounding(SAMPLES, keys))
 
 
 def test_a_sink_is_a_dropped_constant_slot():
@@ -224,19 +284,17 @@ def test_a_sink_is_a_dropped_constant_slot():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
     energy, overlap, _ = weight_moments(visible, score_rms, sink=0.7)
     weights, tests = p.numpy(), _sampled_tests(4)
-    _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, tests))
+    _within(energy, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, energy, tests))
     mean = weights.mean(0)
     off = ~np.eye(4, dtype=bool)
-    _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, tests)[off])
+    _within(overlap[off], (mean @ mean.T)[off], _overlap_rtol(weights, overlap, tests)[off])
 
 
 def test_contract_classifies_operand_positions_by_their_variance():
     """A zero key is a constant key, a zero query a row of score RMS 0; the predicted score RMS averages over every position
     pair, so a row's Gaussian keys sit at sqrt(query share x the nonzero keys' share) of it (here sqrt(4/3 x 5/4), the zero
     query's 0). Equal variances of independent keys note nothing, correlated ones their covariance (one law: their
-    key-centred part is `classified`'s); unequal nonzero key variances are one law for the independent rows but reject
-    where the softmax law reads them."""
-    from tensor_engine.primitives.base import UnsupportedFirstStepError
+    key-centred part is `classified`'s); unequal nonzero key variances give each position its own scale."""
     from tensor_engine.primitives.contract import _score_classes
 
     classes = _score_classes(np.array([0.0, 4 / 3, 4 / 3, 4 / 3]), np.diag([1.25, 1.25, 1.25, 1.25, 0.0]))
@@ -246,34 +304,54 @@ def test_contract_classifies_operand_positions_by_their_variance():
     correlated = 0.7 * np.eye(5) + 0.3
     shared = _score_classes(np.ones(4), correlated)
     assert shared.one_law and shared.keys is correlated
-    unequal = _score_classes(np.ones(4), np.diag([0.5, 1.5, 1.25, 1.25, 0.5]))
+    variances = np.array([0.5, 1.5, 1.25, 1.25, 0.5])
+    unequal = _score_classes(np.ones(4), np.diag(variances))
     assert unequal.one_law
-    with pytest.raises(UnsupportedFirstStepError, match=r"heterogeneous nonzero per-position variances of the keys "
-                                                        r"\(\[0\.5, 1\.5, 1\.25, 1\.25, 0\.5\] of their mean\): per-key "
-                                                        "score scales are not exchangeable"):
-        classified(_softmax_op(), unequal, 1.0, np.ones((4, 5), dtype=bool))
+    scales = classified(_softmax_op(), unequal, 1.0, np.ones((4, 5), dtype=bool))[2]
+    np.testing.assert_allclose(scales, np.sqrt(variances / variances.mean()), rtol=1e-12)
 
 
-def test_zero_keys_with_correlated_keys_reject():
-    """Against a zero key's score 0 the correlated keys' common score part does not cancel (scores relative to it:
-    i.i.d. centred parts plus a random common offset), which the two-class law has no class for: `classified` rejects a
-    row that sees zero keys and two correlated nonzero keys, but not a row with one nonzero key, a zero query's row or
-    correlated keys without zero keys; end to end, a random key bias with an appended zero slot rejects."""
-    from tensor_engine import ADAM
+def test_unequal_variances_that_are_correlated_reject():
+    """Heterogeneous nonzero key variances with correlated keys have no common shared part."""
     from tensor_engine.primitives.base import UnsupportedFirstStepError
-    from tests.step_constants_cases import ATTENTION_BASE, predict
+
+    keys = np.diag([1.0, 2.0, 1.0, 1.0])
+    keys[0, 1] = keys[1, 0] = 0.3
+    classes = ScoreClasses(np.ones(4), np.zeros(4, dtype=bool), keys)
+    with pytest.raises(UnsupportedFirstStepError, match=r"unequal per-position variances .* and correlated"):
+        classified(_softmax_op(), classes, 1.0, np.ones((4, 4), dtype=bool))
+
+
+def test_a_shared_part_against_zero_keys_is_a_gaussian_of_its_own():
+    """Against a zero key's score 0 the correlated keys' common score part does not cancel: `classified` hands it to the
+    row law as its own RMS sigma sqrt(rho) beside the keys' sigma sqrt(1 - rho), for equicorrelated keys; a row with one
+    nonzero key, a zero query's row, and correlated keys without constant mass have none; beside a sink the first step
+    is refused. Non-equicorrelated or anticorrelated nonzero keys reject with their pairwise correlations."""
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
 
     op, constant = _softmax_op(), np.arange(5) == 4
     keys = np.where(np.outer(~constant, ~constant), 0.4 + 0.6 * np.eye(5), 0.0)
     visible = np.c_[Visibility("causal").mask(4, 4), np.ones(4, dtype=bool)]
-    one_key = ScoreClasses(np.r_[1.0, np.zeros(3)], constant, keys)        # only row 0 (one nonzero key) has scores
-    assert classified(op, one_key, 2.0, visible)[0][0] == pytest.approx(2.0, rel=1e-12)
+    rms, _, _, common = classified(op, ScoreClasses(np.ones(4), constant, keys), 2.0, visible)
+    np.testing.assert_allclose(rms[1:], 2.0 * 0.6 ** 0.5, rtol=1e-12)
+    np.testing.assert_allclose(common[1:], 2.0 * 0.4 ** 0.5, rtol=1e-12)
+    assert common[0] == 0.0
     unslotted = ScoreClasses(np.ones(4), np.zeros(5, dtype=bool), 0.4 + 0.6 * np.eye(5))
-    np.testing.assert_allclose(classified(op, unslotted, 2.0, visible)[0], 2.0 * 0.6 ** 0.5, rtol=1e-12)
-    with pytest.raises(UnsupportedFirstStepError, match=r"query row 1 sees zero keys and correlated nonzero keys"):
-        classified(op, ScoreClasses(np.ones(4), constant, keys), 2.0, visible)
-    with pytest.raises(UnsupportedFirstStepError, match=r"sees zero keys and correlated nonzero keys"):
-        predict(_attention_graph(mask="none", zero_slot=True, key_bias=True), ADAM, ATTENTION_BASE, {}, 4, 4)
+    assert not classified(op, unslotted, 2.0, visible)[3].any()
+    with pytest.raises(UnsupportedFirstStepError, match=r"correlated across positions beside a sink"):
+        classified(op, ScoreClasses(np.ones(4), constant, keys), 2.0, visible, 0.0)
+    window = np.eye(4, dtype=bool) | np.roll(np.eye(4, dtype=bool), 1, axis=1)     # keys 0 and 2 share no row
+    apart = np.eye(4)
+    apart[0, 2] = apart[2, 0] = 0.5
+    with pytest.raises(UnsupportedFirstStepError, match=r"correlated across positions beside a sink"):
+        classified(op, ScoreClasses(np.ones(4), np.zeros(4, dtype=bool), apart), 2.0, window, 0.0)
+    bent = keys.copy()
+    bent[0, 1] = bent[1, 0] = 0.1
+    with pytest.raises(UnsupportedFirstStepError, match=r"query row 2 sees nonzero keys that are not equicorrelated"):
+        classified(op, ScoreClasses(np.ones(4), constant, bent), 2.0, visible)
+    with pytest.raises(UnsupportedFirstStepError, match=r"query row 1 sees anticorrelated nonzero keys"):
+        classified(op, ScoreClasses(np.ones(4), constant, np.where(np.outer(~constant, ~constant),
+                                                                   -0.3 + 1.3 * np.eye(5), 0.0)), 2.0, visible)
 
 
 def test_independent_rows_take_unequal_key_variances():

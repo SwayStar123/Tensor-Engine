@@ -12,6 +12,8 @@ import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, roles, rules
+from tensor_engine.assumptions import DEPTH_TIED_BLOCKS
+from tensor_engine.claims import CLAIMS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import evaluate
@@ -109,6 +111,15 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert not any(s.name == "depth-tied blocks" for s in off.stated)
     (use,) = [op.output.name for op in off.graph.ops if op.param is not None and op.param.name == "W_q"]
     assert ("coherent copies", (use,)) in {(s.name, s.at) for s in off.stated}
+
+
+def test_the_tied_reading_qualifies_the_residual_forward_claim_the_derivation_still_reads():
+    """A tied stack still reads claims.RESIDUAL_FORWARD (`summed_forward` keeps its term) whose independent-writes premise
+    the tie breaks: the `depth-tied blocks` premise is among its `rests`, so its credit is conditional."""
+    tied = _deep(True)
+    assert "residual_forward" in tied.claims_read
+    (stated,) = [s for s in tied.stated if s.name == "depth-tied blocks"]
+    assert DEPTH_TIED_BLOCKS in CLAIMS["residual_forward"].rests
 
 
 def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
@@ -666,6 +677,8 @@ def test_a_traced_init_law_decides_whether_a_gain_differs_across_blocks(law, dif
     g = Graph()
     if law is not None:
         g.init_laws["gate"] = law
+    if law == "const":
+        g.init_constants["gate"] = 0.5
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     assert differs_at_init(g.gain(x, "gated", dims=(), param_name="gate").producer) == differs
 
@@ -725,6 +738,8 @@ def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coheren
             w = g.offset(rest, "w", table="shift")
         else:
             g.init_laws["b"] = {"const bias": "const", "zero bias": "const", "kept bias": "rescaled"}.get(kind)
+            if kind in ("const bias", "zero bias"):
+                g.init_constants["b"] = 0.5 if kind == "const bias" else 0.0
             w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
             if kind.startswith("tied bias"):
                 g.tie_depth("b")

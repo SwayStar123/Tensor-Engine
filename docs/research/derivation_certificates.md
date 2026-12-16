@@ -43,12 +43,13 @@ replay error, a missing divisor scale, a unit tensor, split forward reads, a var
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
+`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `unk` (its parameter's value is unknown at init,
+`unknown_value`), `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
 ## Credit
 
-A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `certified_credited`).
+A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `masked_credited`).
 The credit table (`Generated/Credit.lean`, from `claims/lean_credit.py`) lists each claim whose conclusion has a side,
 the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, and `identity_under` for an
 exact claim: a one-sided claim's Lean statement proves its side without it) and its `_holds` theorems. The package
@@ -77,7 +78,9 @@ reports the member premises a solve uses with every certified step (`named_repor
   A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
   updates (`uncovered`, `Generated/Readings.lean`). At other ops, met rows are imposed; a miss or a row not
   rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
-  still need coverage, a single alternative and that tensor's premise. An empty set of alternatives
+  need coverage and a single alternative, no member premise (a covered op's rows are imposed without one), and are credited
+  against the claims their replays read (`Replayed.used`, `usedExpr`), not the call's whole rule body; that this list
+  holds every claim a row rests on is stated, not mechanised. An empty set of alternatives
   is allowed only with no change terms and no failure on this solve (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
   reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
@@ -107,6 +110,21 @@ Its value must be their weighted sum; a refusal carries the upstream blocker.
 A step is maximal with just the pins its closure reads held fixed (`Report.pins`), not jointly with them. Each must be
 given or a product (`Report.justified`).
 
+An `ub <form> <proof>` line states a linear form of the variables is at most its value at x* over the whole feasible set
+(the rows and the desiderata's alternatives, no earlier target fixed), with the pins its proof reads held fixed. The core
+reports `ub <j> certified <value> <fragment> <claims> <premises> <pins>` or `uncertified: <first rejection>` per line
+(`ubVerdict`, `certified_ub`; `Report.bounds`), as a step does: its claims and premises are those of the rows its
+multipliers weigh. `_upper_bounds` emits one for each tensor the loss reads whose init forward scale is one linear form
+(`_init_scale`: its one term row, through the ops that pass their input at init, exact at x*): the sum of the draws'
+exponents along its chain.
+
+The backward master-theorem route is decided after the solve (`Netsor.bwdLift`, `Solved.lift`), so it never changes
+which rows hold: the `ub` line on the logits' gain form (`bwdRoute`) and the ops it marks (none, `bwdRefusal`). A
+premise carries the update-path edge and claim that read it (`Source`). In the strict check, where the bound is
+certified with its pins among a read's and every source of `random backward independence` is at a marked edge, the
+report replaces it by `Gaussian init draws` and the bound's claims and premises (`Solved.relabelled`). Unproved until the
+point-to-network and row ties land (`docs/todo.md`, O34).
+
 ## Rows
 
 **Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It
@@ -128,7 +146,7 @@ unstated or decided claim premises fail where needed. Even an exact claim needs 
 role in `Generated.readings`; an unchecked structural condition cannot witness a role. Direct returns need an attained
 `passthrough` row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain
 its input's scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or
-a parameter without a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected
+a parameter without a `sigma` variable (unless it is added at zero init: `passes`) needs `attained divisors at <output>`. Divisor premises, including the selected
 attainment witnesses' premises, are reported for every certified coefficient in the solve.
 For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
@@ -193,10 +211,23 @@ Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leav
 trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
 Independence and init coherence follow feedback except across a change of copy. Ill-formed streams (including
 overlapping blocks) disable both decisions for the entire graph.
-An op read CLT sums only over parameter-paired coordinates of a fresh draw (`Proofs/Core/Coherence.lean`,
-`decide_sound`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
+An op read CLT sums only over parameter-paired coordinates of a fresh draw, or over coordinates an input is sliced
+along by a draw its other inputs do not read (`Proofs/Core/Coherence.lean`, `decide_sound`; `Proofs/Core/Slices.lean`:
+a slice fact is a parameter use's own axis or an odd input slot's carried one, `facts_sound`, `slicedSum_sound`; the second-moment step is `Proofs/Core/Orthogonal.lean`; the odd
+slots, carries and summed coordinates are trusted). A fact flips a class of coordinates of fixed size: rope's pairs
+(2) flip together, so the scores are a sum of orthogonal pairs, each at most twice its terms' second moments; such a
+sum is read CLT from above only (`slicedSum true` reads both sides: a pair may cancel inside, so no lower witness rests on it,
+`Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
+and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum of pairwise uncorrelated addends (all
+but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
+largest term (`Cert.exactOf`; an added zero-init parameter, the trusted `passes` field, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
+choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
+effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
+the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
+(`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
-`random forward independence` and `vanishing Z-dot` (`restsOn_iff`). A zero is an exactly zero output
+`random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
+contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from the other operand), and `position-reduction initialization independence...` at an average the core decides whose three counts (keys per query, queries per key, value coordinates) are all width-free. That average (`Overlap.averages_sound`: softmax rows, keys per query of size one, values a map of a fresh draw neither the weights nor the map's input read) has its values' scale from above by convexity, and from below (its call's witnesses stay; otherwise `coreUpperOnly`) where the map's input is a lookup or a (normed) sum of lookups: E|out|^2 = sigma^2 p^T G p >= sigma^2/m (`convex_gram_lower`; the Gram law is trusted). The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 

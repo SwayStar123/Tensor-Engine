@@ -11,7 +11,6 @@ import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.Proofs.ActLower
-import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt

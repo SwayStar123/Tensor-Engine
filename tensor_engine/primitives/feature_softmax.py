@@ -11,7 +11,7 @@ a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (at
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
-predicted RMS (`LOGIT_LAW`), as enclosures under `softmax_moments`' float bound.
+predicted RMS (`LOGIT_LAW`), using row moment enclosures.
 """
 from __future__ import annotations
 
@@ -33,16 +33,13 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from ..constants import correlation_midpoint
-from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
-from ..softmax_moments import KEY, expect
+from ..constants import checked, midpoint, correlation_midpoint
+from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
-ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`)
-# the series' tail near a peaked row (u = -1, sqrt's branch point) decays like degree^-1/2, so the enclosure is read at
-# `step_constants.ENCLOSURE_TOLERANCE`, not the activation moments' 1e-4 (degree 41 and beyond at n = 8)
+ROOT_DEGREES = (8, 12, 16)         # degrees of the polynomial brackets (`_root`)
 
 
 class FeatureSoftmax(Primitive):
@@ -331,10 +328,10 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' correlations "
-    "(`pair_correlation`) enclosures under `softmax_moments`' float bound on the row moments (binomial series, Mehler "
-    "series with a Parseval tail; classical facts, cited, not formalised), refused (undetermined) where their width exceeds "
-    "its tolerance at the maximum degree")
+    "Row moments by the Gamma/Laplace identity (DLMF 5.2.1) or small-variance heat expansion; "
+    "E Sum sqrt(w) by polynomial brackets, pair correlations by Mehler with a Parseval tail. "
+    "These classical identities are not formalised; integral enclosures are checked by the core. "
+    "Readings wider than their tolerance are refused.")
 
 
 @dataclass(frozen=True)
@@ -349,62 +346,158 @@ class MemberMoments:
     energy_sq: float
 
 
-def _sqrt_series_tail(degree: int) -> Fraction:
-    """c = Sum_(k > degree) |binom(1/2, k)| = 1 - Sum_(1 <= k <= degree) |binom(1/2, k)| (the coefficients past k = 0 sum
-    to 1 in magnitude: sqrt(1 - 1) = 0)."""
-    term, total = Fraction(1), Fraction(1)
-    for k in range(1, degree + 1):
-        term *= Fraction(abs(2 * k - 3), 2 * k)             # |binom(1/2, k)| from |binom(1/2, k - 1)|
-        total -= term
-    return total
+def _bernstein(intervals, degree, offsets):
+    """Integer numerators and denominators of the Bernstein coefficients of ∏(x-offset).
+
+    On [a/d,b/d], multiply each linear factor's endpoint pair as a polynomial, padding by
+    (1,1) to elevate the degree. The k-th coefficient divides by binom(degree,k).
+    """
+    columns, scales = [], []
+    for a, b, d in intervals:
+        poly = np.array([1], dtype=object)
+        for offset in offsets:
+            poly = np.convolve(poly, [a - d * offset, b - d * offset])
+        for _ in range(degree - len(offsets)):
+            poly = np.convolve(poly, [d, d])
+        columns.extend(poly)
+        scales.extend(d ** degree * math.comb(degree, i) for i in range(degree + 1))
+    return np.array(columns, dtype=object), np.array(scales, dtype=object)
 
 
-def _root_enclosure(n: int, logit_rms: float, degree: int) -> tuple[Fraction, Fraction]:
-    """An interval holding E Sum_e sqrt(w_e) = E Sum_e p_e sqrt(1 + u_e), u_e = Sum p^2 - 2 p_e in [-1, 1]. With T the
-    odd-``degree`` Taylor polynomial of sqrt(1 + u) and c = `_sqrt_series_tail`: for u >= 0 the alternating, decreasing
-    tail has the sign of its first term (negative, ``degree`` odd) and magnitude at most |binom(1/2, degree + 1)|
-    u^(degree + 1); for u <= 0 every term past the first is negative and |u|^k <= |u|^(degree + 1) (k > degree): so
-    T - c u^(degree + 1) <= sqrt(1 + u) <= T. The bounds are exact `softmax_moments.expect`s, their row-moment bounds
-    added (the unbounded part is `expect`'s float accumulation of the polynomial, not the dyadic coefficients)."""
-    p = KEY
-    u = (p ** 2).sum() - 2 * p
-    taylor, power, coefficient = 0.0 * p, 1.0 + 0.0 * p, Fraction(1)
-    for k in range(degree + 1):
-        taylor = taylor + float(coefficient) * power
-        power = power * u
-        coefficient *= Fraction(3 - 2 * (k + 1), 2 * (k + 1))
-    (upper, upper_error), (b, b_error) = (expect((p * poly).sum(), n, 0, logit_rms) for poly in (taylor, power))
-    tail = _sqrt_series_tail(degree) * (Fraction(b) + Fraction(b_error))
-    return Fraction(upper) - Fraction(upper_error) - tail, Fraction(upper) + Fraction(upper_error)
+def _root_basis(n, degree):
+    """Bernstein columns on a partition of [0,1] × [sqrt(1+1/(n-1)), sqrt(2)] rounded out."""
+    elevated = degree == ROOT_DEGREES[-1]
+    count, order = (12 if elevated else 5), 4
+    xs = [(count ** 2 - i ** 2, count ** 2 - (i - 1) ** 2, count ** 2) for i in range(count, 0, -1)]
+    unit = 1 << 16
+    left, right = math.isqrt(n * unit ** 2 // (n - 1)), math.isqrt(2 * unit ** 2) + 1
+    edges = [left * (count - i) + right * i for i in range(count + 1)]
+    zs = [(a, b, unit * count) for a, b in zip(edges, edges[1:])]
+    x, dx = _bernstein(xs, degree, (1,))
+    z, dz = _bernstein(zs, 2 * order, (0,))
+    target = -np.outer(x, z).ravel()
+    denominators = np.outer(dx, dz).ravel()
+    basis = {}
+    for j in range(order + 1):
+        z, _ = _bernstein(zs, 2 * order, (-1, 1) * j)
+        for i in range(degree + 1 - 2 * j):
+            # At high degree use the positive Bernstein basis, not cancelling powers of p.
+            k = degree - i - 2 * j if elevated else 0
+            x, _ = _bernstein(xs, degree, (0,) * i + (1,) * (2 * j + k))
+            basis[i, j, k] = np.outer(x * (-1) ** k, z).ravel()
+    return tuple(basis), np.stack(list(basis.values()), axis=1), target, denominators
+
+
+def _root_terms(n, i, j, k):
+    """E Sum p^(i+1) r^j (1-p)^k. Expand the sums over other keys, grouping distinct-key powers."""
+    terms = {(): n}
+    for size in (2,) * j + (1,) * k:
+        following = {}
+        for parts, c in terms.items():
+            for a, power in enumerate(parts):
+                key = tuple(sorted(parts[:a] + (power + size,) + parts[a + 1:], reverse=True))
+                following[key] = following.get(key, 0) + c
+            if len(parts) < n - 1:
+                key = tuple(sorted(parts + (size,), reverse=True))
+                following[key] = following.get(key, 0) + c * (n - 1 - len(parts))
+        terms = following
+    return {(tuple(sorted((i + 1,) + p, reverse=True)), 0): c for p, c in terms.items()}
+
+
+def _root_enclosure(n, logit_rms, degree, level):
+    """Lower bounds for both signs of E Sum p (1-p) z, z = sqrt(1+r/(1-p)^2).
+
+    Cauchy gives 1/(n-1) ≤ r/(1-p)^2 ≤ 1. Bracket (1-p)z on the resulting rectangle
+    by polynomials in p,r. The LP only proposes coefficients. Substituting r=(1-p)^2(z²-1)
+    gives an exact polynomial residual, bounded below by its least Bernstein coefficient
+    (the basis functions are nonnegative and sum to one). Sum p = 1 pays that shift once.
+    """
+    from scipy.optimize import linprog
+    keys, basis, target, denominators = _root_basis(n, degree)
+    moments = row_moments(n, 0, logit_rms, degree + 1)
+    terms = [_root_terms(n, *key) for key in keys]
+    means = [moments.bounds(m, level) for m in terms]
+    lower, upper = np.asarray(means, dtype=float).T
+    columns = np.asarray(basis / denominators[:, None], dtype=float)
+    units = 1 / np.maximum(columns.max(axis=0), 1e-12)
+    matrix = np.column_stack((columns * units, -columns * units))
+    rhs = np.asarray(target / denominators, dtype=float)
+
+    scale = 1 << 40
+
+    def bound(sign):
+        solution = linprog(1e4 * np.r_[-lower * units, upper * units], A_ub=matrix, b_ub=sign * rhs,
+                           options={"primal_feasibility_tolerance": 1e-9})
+        if not solution.success:
+            return {((), 0): -2}  # trivial lower bound for either sign
+        weights = [round(scale * (x - y) * u) for x, y, u in zip(*np.split(solution.x, 2), units)]
+        residual = sign * scale * target - basis @ weights
+        shift = min(Fraction(a, b) for a, b in zip(residual, denominators))
+        combined = {((), 0): shift / scale}
+        for w, monomials in zip(weights, terms):
+            for key, count in monomials.items():
+                combined[key] = combined.get(key, 0) + Fraction(w * count, scale)
+        return combined
+
+    below, above = bound(1), bound(-1)
+    lo, _ = moments.bounds(below, level)
+    neg_hi, _ = moments.bounds(above, level)
+    # Even perfect quadrature cannot remove the intrinsic polynomial gap. Cancel shared terms first.
+    gap = {key: -below.get(key, 0) - above.get(key, 0) for key in below.keys() | above.keys()}
+    return (lo, -neg_hi), moments.bounds(gap, level)[0]
 
 
 def _root(n: int, logit_rms: float) -> float:
-    """E Sum_e sqrt(w_e): the midpoint of `_root_enclosure`, its degree raised through `ROOT_DEGREES` until
-    `step_constants.enclosed_midpoint` accepts it, else refused."""
-    from ..step_constants import enclosed_midpoint
+    """Refine the polynomial degree, then its moments if those still limit the read."""
+    from ..certified import Arithmetic, START
+    from ..constants import MOMENT_TOLERANCE
+    from ..gauss_quad import refined
+    what = f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g}"
+    if n == 1:
+        return 0.0
+    if not logit_rms or n == 2:
+        arith = Arithmetic(START)
+        square = Fraction(n - 1, n) if not logit_rms else Fraction(8)
+        a, b = map(Fraction, arith.sqrt(arith.value(square)))
+        if not logit_rms:
+            return midpoint(checked(what, a, b, 0))
+        # Two keys: Sum sqrt(w) = 2 sqrt(2) p_1 p_2.
+        moments = row_moments(n, 0, logit_rms, 2)
+
+        def pair(level):
+            lo, hi = moments.bounds({((1, 1), 0): 1}, level)
+            return a * lo, b * hi
+
+        return refined(what, pair)
     for degree in ROOT_DEGREES:
-        low, high = _root_enclosure(n, logit_rms, degree)
+        bounds, gap = _root_enclosure(n, logit_rms, degree, 1)
         try:
-            return enclosed_midpoint(f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g} "
-                                     f"(degree {degree})", low, high)
-        except FirstStepRefused as error:
+            return midpoint(checked(what, *bounds, 0))
+        except DerivationError as error:
             refused = error
-    raise refused
+    # Even perfect moments cannot close an intrinsic gap between these polynomials.
+    if gap <= MOMENT_TOLERANCE * max(map(abs, bounds)):
+        bounds, _ = _root_enclosure(n, logit_rms, degree, 2)
+        try:
+            return midpoint(checked(what, *bounds, 0))
+        except DerivationError as error:
+            refused = error
+    raise FirstStepRefused(str(refused)) from refused
 
 
 @lru_cache(maxsize=None)
 def member_moments(n: int, logit_rms: float) -> MemberMoments:
-    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: exact (`softmax_moments.expect`) but E Sum sqrt(w), the
-    midpoint of a binomial-series enclosure (`_root`)."""
+    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: midpoint reads of row moments and the polynomial
+    enclosure of E Sum sqrt(w) (`_root`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
 
-    def exact(poly):
-        return expect(poly, n, 0, logit_rms)[0]
+    def average(poly):
+        return expect(poly, n, 0, logit_rms)
     p = KEY
     w = softmax_backward_energies(p)
-    return MemberMoments(exact((p ** 2).sum()), exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
-                         _root(n, logit_rms), exact((w ** 2).sum()))
+    return MemberMoments(average((p ** 2).sum()), average((p ** 4).sum()), average(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
+                         _root(n, logit_rms), average((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -444,8 +537,8 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
 
 
 @cache
-def _series(n: int, logit_rms: float, backward: bool) -> MehlerSeries:
-    return MehlerSeries(n, logit_rms, BACKWARD if backward else FORWARD)
+def _series(n: int, logit_rms: float, backward: bool, level: int) -> MehlerSeries:
+    return MehlerSeries(n, logit_rms, BACKWARD if backward else FORWARD, level)
 
 
 @lru_cache(maxsize=None)
@@ -453,16 +546,37 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
     """E <F(s), F(t)> / E |F(s)|^2 for the weights p, q of two rows of n i.i.d. N(0, logit_rms^2) logits correlated
     ``rho`` entry by entry, F = p (the forward overlap) or ``backward`` diag(p) - p p^T (E tr(J(s) J(t)) =
     E Sum p_e q_e (1 - p_e - q_e + <p, q>): the cross moment of the backward maps for weight gradients correlated alike at
-    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over exact row moments (`softmax_mehler`), its
+    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over row moment intervals (`MehlerSeries`), its
     degree raised through `PAIR_DEGREES` until `correlation_midpoint` accepts it, else refused."""
-    series = _series(n, logit_rms, backward)
     what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
-    for degree in PAIR_DEGREES[:-1]:
-        try:
-            return correlation_midpoint(what, *series.correlation(Fraction(rho), degree))
-        except DerivationError:
-            pass
-    return correlation_midpoint(what, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
+    from ..gauss_quad import refined
+    if not backward and rho == 0:
+        # Independent rows overlap by n(E p_1)^2 = 1/n. No series coefficients needed.
+        m = row_moments(n, 0, logit_rms, 2)
+
+        def independent(level):
+            low, high = m.bounds({((2,), 0): n ** 2}, level)
+            # Sum p² ≥ 1/n pointwise.
+            return 1 / max(1, high), 1 / max(1, low)
+
+        return refined(what, independent, read=lambda label, bounds: correlation_midpoint(label, *bounds))
+
+    def read(label, series):
+        if rho == 1:
+            return 1.0
+        if 0.9 < rho < 1:
+            try:
+                return correlation_midpoint(label, *series.at_one(Fraction(rho)))
+            except DerivationError:
+                pass
+        for degree in PAIR_DEGREES[:-1]:
+            try:
+                return correlation_midpoint(label, *series.correlation(Fraction(rho), degree))
+            except DerivationError:
+                pass
+        return correlation_midpoint(label, *series.correlation(Fraction(rho), PAIR_DEGREES[-1]))
+
+    return refined(what, lambda level: _series(n, logit_rms, backward, level), levels=(1, 2), read=read)
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):

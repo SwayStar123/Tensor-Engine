@@ -1,4 +1,8 @@
 # Done
+- **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
+  with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
+  out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
+  rule moves.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
@@ -2468,6 +2472,32 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **O6 batch 1 ported (#262, 2026-12-07).** `rank_one_frobenius`, read at full rank by `calculus._singular`, is
+  `entry_frobenius` at any rank. Credited: `sde_steps` (ceil(D/B) within 2x), `adam_damping`, `orthogonal_damping`,
+  `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
+  `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
+  Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
+- **O6 batch 3 ported (#278, 2026-12-08).** `spectral_entry_scale` and `bounded_decay_forward` exact (Lean pins both
+  sides; the entry scale rests on `FLAT_SPECTRUM`, so conditional), the four rate claims and
+  `sinkhorn_step_derivative` declare `terms_kind="bound"`; the latter is restated for the executed row sum
+  1 - eps/(sum x + eps) <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` stays one-sided (todo O6).
+- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
+  `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
+  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
+  `step_first_order_gain` is exact for G = 0.
+- **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact; its premise `erasure within its contraction`
+  is derived (`Decided`) only for a unit-L2 key and no write strength, else stated; a capped write strength's short
+  memory rests on it. `residual_depth_bound` two-sided;
+  the depth Stateds (`depth-tied blocks` included) link it or `residual_forward`.
+  `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
+  `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
+- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward`, `hyper_depth_sum_coherent` credited as
+  bounds; `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean `Proofs/ActLower/Backward`).
+  The backward rows' premises are stated (`activation gradient independence`, now also `act_exp_nonpositive_backward`'s;
+  `Gaussian activation input`); `positivity.READINGS` holds a tuple of premises per key.
+- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
+  (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
+  `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
@@ -2710,6 +2740,26 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **Init coherence on slices and agreeing branches (2026-12-13, R0).** The core reads a sum CLT where an input is
+  sliced along each summed coordinate by a draw no other input reads (`Core/Slices.lean`: attention scores); a decided
+  choice between branches with the same terms reads nothing (attend over a count its axis does not grow); a coherent
+  average rests on `coherent averages` stated. Init coherence first-blocks 61 rows (llama's rope scores), was 208.
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
+  `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
+  to r < T.
+- **Slices in classes and through a head split (2026-12-13, R0).** A slice flips a fixed-size class of coordinates
+  (rope's pairs: 2), so a sum over pairs reads CLT from above only (a pair may cancel inside: no lower witness); a head
+  split carries one-coordinate slices (`Primitive.regroups`). Init coherence first-blocks no row (was 70, llama's
+  scores); those rows now stop at desideratum coverage.
+- **Exact scales through uncorrelated sums (2026-12-13, R0).** An add or bias whose addends all but one flip alone has
+  its terms' largest as exact scale; non-lazy rows are imposed at every choice of the inputs' forms, a nondegenerate
+  read takes the form largest at x*. gpt's `ln1_0` is covered (its rows now stop at `ln2_0`, past attention); a
+  cancelling sum (x - x) no longer gets an exact scale.
+- **A lookup's delta replay is attained (2026-12-13, R0).** A sign update on a lookup's one-hot input is one term
+  (`sign_update_onehot`), so its `sign_update_coherence` roles are exact there (`oneHotUpdate`); a role reading the
+  change of an operand with none is absent; an acting rule's parts and emissions are classified by their route
+  (`directRoutes`). gpt's wte / wpe calls are attained; they now stop at `ownPaths` (their update's gradient path is
+  not shown attained), and the first blocker is `ln2_0`'s non-lazy row.
 - **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
   are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
   separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
@@ -2786,13 +2836,62 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
   of 9, lookup_mlp 6 of 6); no credit target left.
+- **Nested certified moments** (2026-12-13, O35): core `nest` / `nest-shift` (`Nest.integrate_sound`,
+  `Nest.translated_sound`); softmax row moments (Laplace identity on translated blocks) and `chi2_mean` read its
+  enclosures through signed interval propagation to the final read; float row machinery and scipy path deleted;
+  quad table holds the replies. Goldens unchanged.
 - **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
   read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
   recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto
   master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
   worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
   read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).
+- **Damped sign action** (2026-12-14, O35): the first damped Adam step's moments E[Z F], E[F²], E[(Z F)²],
+  F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
+  quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
+  replies unchanged (stamp only).
+- **Theorem 1' in Lean** (2026-12-14, task 136): `dyck_rate_uniform` / `dyck_rate_subpoly` (P483 Theorem 1', P484 chain
+  lemmas) with constants fixed by program, class and polynomial envelope, not by the observables; Theorem 1 derived from
+  them. Old tracking route deleted; DyckTracking files folded and split by concept.
+- **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
+  and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
+  on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
+  Parseval stay the callers' cited premises. Enclosures equal or tighter (lambda 30, rho = 1 - 1e-6: 1.5e-6 -> 1e-13).
+- **Mehler / Parseval / Stein proved for activations** (2026-12-14): `HermiteGauss.correlation_mem_enclosure`
+  (`Proofs/Core/{HermiteGauss,HermiteDensity,MehlerFormula,HermiteDeriv,MehlerFits}.lean`): Hermite orthogonality,
+  the Ornstein-Uhlenbeck diagonal action, polynomial density in L2(gamma), Parseval, Mehler's formula and
+  c_k(g^(j)) = c_(k+j)(g). For g in L2 the coefficients, M_0 and the Mehler sum are proved; the totals M_j, j >= 1, need
+  g C^j with polynomially bounded derivatives. An accepted `Mehler.answer` then brackets E g(X) g(Y) (`mehler`'s proved
+  table names it). Premises: the M_j and He_k programs denote their quantities; each activation's program meets the
+  derivative hypothesis. Uncovered: bounded_decay's M_1 (derivative kink), `softmax_mehler`'s multivariate Parseval.
+- **L2 norm first step** (2026-12-14, O35): an L2 norm derives as an RMS norm at eps/n with a 1/sqrt(n) gain
+  (`Norm._rms_form`); a clamped one (every traced `F.normalize`) reads unclamped when a closed-form chi^2 tail bound puts
+  its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
+  Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
+  certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
+- **Rules restrict to their rays** (2026-12-14): `Graph.along` pinned a multiplier free on depth alone on a ray growing
+  depth with another axis, so readout_stack/SGD's merged derivation solved another problem; it now varies along a ray
+  one of its free axes grows on. `tests/ray_restriction_audit.py` derives per axis and on each diagonal: the separate
+  point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
+  which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
+  update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.
+- O36 piece 0 (premise derivation, infrastructure): `Stated.consequence` is `Claim.rests` (`Premise` for one stated where it is used); `rests.DERIVED` (empty) names the premises a read logs in place of a hand site, kept per op in `Derivation.op_stated` / `stated_at`. Rests.lean, Credit.lean and every derivation golden unchanged; Generated/Decay.lean moved one "Mentioned, not read, by" comment line (`decay_reading.run_record`, `decay_reading.readings`). `Claim.premises` now includes `rests`, so `irreducible` and `discharges` are checked against them.
+- O36 piece 1 (route margin, the first derived family): `route.own_stated` no longer lists `ROUTE_MARGIN`; `rests.DERIVED = {route margin}`, so a route op states it where its rows' reads of the `route_flips` claims logged it (`Derivation.op_stated`). `tests/premise_audit.py` (premise lint, `tests/test_premise_lint.py`): built by one `Stated(`, no hand site (module names, attributes and local imports), none stated that no row logged. Derivation goldens and `_premise_lines` / `stated` / `param_stated` unchanged over the moe grid cases and the nine release replicas.
+- **Softmax rows over score classes (O35, 2026-12-15).** nest-shift's inner kernels carry a rational translation
+  ratio (`Nest.translated_sound`, standard axioms; r = 1 replies byte-identical), so a row's keys may sit at several
+  score scales (keys independent) or share a Gaussian part against a zero key (equicorrelated keys): softmax's
+  unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
+  refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
+  (Fraction of 1E-10^18).

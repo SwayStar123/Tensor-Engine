@@ -35,13 +35,13 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
+from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
-from ..overlap import Role, contracted, gram, positions, producer, through
+from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
@@ -63,7 +63,6 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
-
 
 HIDDEN = Var("hidden_diagonal")
 
@@ -144,8 +143,10 @@ class Keymask(Primitive):
     def own_stated(self, op, assumptions=None):
         if op.attrs["mode"] == "topk":
             return self.assumes                 # both are about the top-k selection
-        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived
-        return (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
+        # its maps' law and its input's Gram magnitude (`Assumptions.hidden_diagonals`) are stated, not derived; counts
+        # it read, typical
+        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
+        return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":
@@ -225,7 +226,7 @@ class Keymask(Primitive):
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
+            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.counts.seq, ratio=block.size)[0]
         else:
             if not isinstance(count, Dim) and (type(count) is not int or count < 1):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count (a positive integer or Dim)")
@@ -237,7 +238,8 @@ class Keymask(Primitive):
             selected = default
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
-        before = visible_counts(scores, MASKED) or contracted_pairs(scores) or PairCounts(graph.seq, graph.seq)
+        before = (visible_counts(scores, MASKED) or contracted_pairs(scores)
+                  or PairCounts(graph.counts.seq, graph.counts.seq))
         # top-k: a key is seen by 1 + Binomial(Q - 1, k / K) of the Q queries both the scores and the selector show it
         # to, under balanced exposure, k of the K selector entries a query sees selected; a window by min(w, Q),
         # block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and queries it
@@ -467,17 +469,21 @@ def _hiding(op: Op) -> Op | None:
     return pairs if a is b and masks == (op,) and Keymask.own_position(op) is False else None
 
 
-def _gram(pairs: Op) -> Mono | None:
-    """The exponent of P^1/2 of a self-contraction's operand (`overlap.gram` over the dims `overlap.contracted`)."""
-    dims = contracted(pairs)
-    return None if dims is None else gram(pairs.inputs[0], dims)
-
-
-def hidden_diagonal(op: Op) -> Mono | None:
+def hidden_diagonal(op: Op, assumptions) -> Mono | None:
     """The exponent of P^1/2 where ``op`` hides a self-contraction's coherent diagonal (`_hiding`;
-    claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the Gram is underived."""
+    claims.CONTRACT_SELF_DIAGONAL), its Gram's the core's (`Assumptions.hidden_diagonals`); None where it hides none or
+    the Gram is underived."""
     pairs = _hiding(op)
-    return None if pairs is None else _gram(pairs)
+    if pairs is None or assumptions is None:
+        return None
+    return dict(assumptions.hidden_diagonals or ()).get(pairs.output.name)
+
+
+def derived_diagonals(graph: Graph, decided: dict) -> tuple[tuple[str, Mono], ...]:
+    """`Assumptions.hidden_diagonals` from the core's overlap decisions ``decided`` (`provenance.core_overlaps`): the
+    Gram exponent of each contraction a keymask of ``graph`` hides the diagonal of."""
+    hidden = {pairs.output.name for op in graph.ops if op.kind == Keymask.kind and (pairs := _hiding(op)) is not None}
+    return tuple(sorted((name, decided[name][0]) for name in hidden if decided.get(name, (None,))[0] is not None))
 
 
 def keeps_input_scale(op: Op, assumptions) -> bool:
@@ -500,7 +506,7 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
         return True
     if windows:                         # the coherent entries on k = q
         return op.attrs["keys"] == ONE and positions(a) is positions(b)
-    return blocks and len(masks) > 1 and hidden_diagonal(masks[0]) is not None
+    return blocks and len(masks) > 1 and hidden_diagonal(masks[0], assumptions) is not None
 
 
 def conformance_graph() -> Graph:

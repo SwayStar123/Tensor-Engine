@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, TIES_CONDITIONAL
+from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
+                          STREAM_GRADIENT_INDEPENDENCE)
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -38,6 +40,7 @@ WEIGHTED_SUM_COHERENT = Claim(
   N ^ k * ((N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2)))
     = (N ^ ({c0_size} * k + {c0_weight} * a + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
+    rests=(COHERENT_AVERAGE,),
 )
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
@@ -64,6 +67,7 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
   (N ^ κ) ^ 2 * (N ^ k * ((N ^ a) ^ 2 * (N ^ ξ) ^ 2))
     = (N ^ ({c0_size} * k + {c0_weight} * a + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
+    rests=(STREAM_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS),
 )
 
 COEFFICIENT_GRADIENT = Claim(
@@ -111,6 +115,7 @@ COEFFICIENT_GRADIENT = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * m + {c0_factor} * κ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ + {c1_factor} * κ)) ^ 2
 """,
+    rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
 WEIGHTED_SUM_VJP = Claim(
@@ -143,13 +148,15 @@ WEIGHTED_SUM_VJP = Claim(
 SINKHORN_STEP_DERIVATIVE = Claim(
     name="sinkhorn_step_derivative",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by="the sinkhorn primitive's backward and change rules (derivative ~ v / n)",
     statement=("One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) "
                "along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) "
-               "(HasDerivAt); eps = 0 gives y_i (w_i - m), m = sum_k y_k w_k. "
-               "For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= "
-               "2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 "
-               "(m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n "
+               "(HasDerivAt), i.e. y_i (w_i - m) with m = sum_k y_k w_k. "
+               "For weights y_k >= 0 summing to at most 1 (the step's sum is 1 - eps / (sum_k x_k + eps)) with y_k <= "
+               "ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= "
+               "ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). "
+               "With entries ymax <= kappa^2 / n "
                "(`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
                "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
                "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
@@ -167,7 +174,7 @@ SINKHORN_STEP_DERIVATIVE = Claim(
     HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
       ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
   ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
-    (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
+    (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k ≤ 1 →
     ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
       ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2)
 """,
@@ -175,6 +182,7 @@ SINKHORN_STEP_DERIVATIVE = Claim(
 ∀ (N ν k : ℝ), 0 < N →
   (N ^ ν) ^ 2 / (N ^ k) ^ 2 = (N ^ ({c0_v} * ν + {c0_size} * k)) ^ 2
 """,
+    rests=(BOUNDED_LOGITS,),
 )
 
 SINKHORN_EXECUTED = Claim(
@@ -278,6 +286,7 @@ SINKHORN_EXECUTED = Claim(
 """,
     facts={"eps_zero_column_sums_one": """
 ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1"""},
+    rests=(BOUNDED_LOGITS,),
 )
 
 # ----- stream mixing ------------------------------------------------------------------------------------------------
@@ -388,6 +397,8 @@ HYPER_DEPTH_BOUND = Claim(
 
 HYPER_DEPTH_SUM_COHERENT = Claim(
     name="hyper_depth_sum_coherent",
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the "
              "constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading"),
     statement=("The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with "

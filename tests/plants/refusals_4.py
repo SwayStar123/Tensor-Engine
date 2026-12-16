@@ -38,7 +38,7 @@ from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param
 from tensor_engine.precision.quantity import Open, Quantity
 from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions, loss_scale
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import MASKED, ZERO
+from tensor_engine.primitives.base import MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
@@ -189,6 +189,9 @@ CALCULUS = {
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
                                                            lambda: Manifold(per="row"), raises=ValueError),
+    "tensor_engine.primitives.base:KeyRestriction.__post_init__": Plant(
+        lambda: KeyRestriction(None, MASKED), lambda: KeyRestriction(None, MASKED, "an underived restriction"),
+        raises=ValueError),
     "tensor_engine.calculus:Manifold.step_entry": Plant(
         lambda: Manifold().step_entry(replace(hidden()[2], sigma=None), ONE, lambda: ONE),
         lambda: Manifold().step_entry(hidden()[2], ONE, lambda: ONE), raises=DerivationError),
@@ -348,6 +351,11 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _lost_keys(through: str):
+    g, scores, _ = _masked()
+    return softmax_pairs(g, g.act(scores, through, "a"), "none", None, None)
+
+
 def _causal_key_count(explicit: bool):
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d")
@@ -360,7 +368,7 @@ def _mix_query_count(mask: bool, explicit: bool):
     from tests.test_soundness import keyed_mix_with_unresolved_queries
 
     g, mixed = keyed_mix_with_unresolved_queries()
-    queries = g.seq if explicit else None
+    queries = g.counts.seq if explicit else None
     if mask:
         return g.keymask(mixed, "masked", "window", count=2, queries=queries)
     return pairs_of(g, mixed, None, queries, MASKED)
@@ -396,13 +404,18 @@ def _score_classes(scales=(1, 1, 1, 1), constant=(False,) * 4, keys=np.eye(4)) -
     return ScoreClasses(np.array(scales, dtype=float), np.array(constant), np.array(keys, dtype=float))
 
 
-COUPLED = np.array([[0, 0, 0, 0], [0, 1, 0.5, 0], [0, 0.5, 1, 0], [0, 0, 0, 1]])    # keys 1, 2 correlated; key 0 zero
+def _shared(off, constant=(True, False, False, False)):
+    """Key 0 zero, keys 1-3 with pairwise correlations ``off`` (a 3 x 3 matrix)."""
+    return _score_classes(constant=constant, keys=np.block([[np.zeros((1, 4))], [np.zeros((3, 1)), np.array(off)]]))
+
+
+EQUI = np.full((3, 3), 0.5) + 0.5 * np.eye(3)
 CAUSAL4 = np.tril(np.ones((4, 4), dtype=bool))
 BLOCKS = Visibility("blocks", block=2)          # query 0 sees no key
 
 
-def _classified(classes):
-    return classified(_masked()[2].producer, classes, 1.0, CAUSAL4)
+def _classified(classes, sink=None):
+    return classified(_masked()[2].producer, classes, 1.0, CAUSAL4, sink)
 
 
 def _first_step_visibility(mask, queries=4):
@@ -443,8 +456,13 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:classified": tuple(
         Plant(lambda c=c: _classified(c), lambda: _classified(_score_classes()), raises=raises)
         for c, raises in ((_score_classes(scales=(1, 1, 1)), ValueError),
-                          (_score_classes(keys=np.diag([1, 2, 1, 1])), FirstStepRefused),
-                          (_score_classes(constant=(True, False, False, False), keys=COUPLED), FirstStepRefused))),
+                          (_score_classes(keys=[[1, 0.3, 0, 0], [0.3, 2, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]),
+                           FirstStepRefused))) + (
+        Plant(lambda: _classified(_shared(EQUI), 0.0), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused),),
+    "tensor_engine.primitives.softmax:_require_equicorrelated": tuple(
+        Plant(lambda c=c: _classified(c), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused)
+        for c in (_shared([[1, 0.5, 0], [0.5, 1, 0], [0, 0, 1]]), _shared([[1, -0.3, -0.3], [-0.3, 1, -0.3],
+                                                                         [-0.3, -0.3, 1]]))),
     "tensor_engine.primitives.softmax:first_step_visibility": guards(
         _first_step_visibility, (Visibility("causal"),),
         ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
@@ -467,6 +485,8 @@ ATTENTION = {
         Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
               lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
         Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+        Plant(lambda: _lost_keys("tanh"), lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None),
+              raises=DerivationError),
     ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),

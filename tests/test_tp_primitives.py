@@ -756,7 +756,7 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
     elif kind in ("reshape", "physical_reshape"):
         output = graph.reshape(source, source.dims, "mapped")
         if kind == "physical_reshape":
-            output.producer.attrs.update(physical_shape=("batch", graph.seq, source_dim), source_batch_axis=0)
+            output.producer.attrs.update(physical_shape=("batch", graph.counts.seq, source_dim), source_batch_axis=0)
     else:
         output = graph.rope(source, "mapped", over=source_dim)
     graph.loss(output)
@@ -1191,7 +1191,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
             (quantity, name), 1 if name not in {"settled"} else None)
 
     ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,),
-                            rests_on_alignment=lambda quantity, name: False)
+                            rests_on_alignment=lambda quantity, name: False,
+                            bounded_only=lambda quantity, name: False)
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
@@ -1785,8 +1786,9 @@ def test_default_rope_records_the_assumed_frequency_law():
     model, op = _buffer_limit_model("rope", {})
     x = Node(Series.of(torch.ones(2, 3, 6, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 6))
     of(op).limit(op, model, [x], 0, "mapped")
-    law = "assumed joint buffer law: rotary frequencies 10000.0**(-u)"
-    assert any(law in stated.statement for _, stated in model.stated)
+    law = ("A fixed buffer's entries across its declared width family follow the joint law rotary frequencies "
+           "10000.0**(-u), u uniform on [0, 1), in pair order.")
+    assert any(stated.statement == law for _, stated in model.stated)
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])

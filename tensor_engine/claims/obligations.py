@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from ..assumptions import INDEPENDENT_POSITIONS, Stated
 
 ABSINT = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "AbsInt"
 
@@ -108,7 +109,8 @@ class Obligation:
     theorem showing ``pre`` satisfiable and the certificate computed on it (axiom-checked); ``related``:
     proved claims related to its mathematics, not a proof; ``named``: its kinds, or the function deriving them from
     the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local; ``part``: the
-    part of the conclusion that needs it, when the rest is local; ``conditional_on``: its `Claim.conditional_on`."""
+    part of the conclusion that needs it, when the rest is local; ``conditional_on``: its `Claim.conditional_on`;
+    ``rests``: its `Claim.rests`."""
     id: str
     named: tuple[str, ...] | Callable[[str], tuple[str, ...]]
     stage: str
@@ -123,6 +125,7 @@ class Obligation:
     needs: str = ""
     part: str = ""
     conditional_on: tuple[str, ...] = ()
+    rests: tuple[Stated, ...] = ()
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -177,9 +180,10 @@ def identity_kinds(stage: str) -> tuple[str, ...]:
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,
        related: str = "", *, pre: str, proved_by: str, witness: str, params: tuple[str, ...] = (),
-       needs: str = "", part: str = "", conditional_on: tuple[str, ...] = ()) -> Obligation:
+       needs: str = "", part: str = "", conditional_on: tuple[str, ...] = (), rests: tuple[Stated, ...] = ()
+       ) -> Obligation:
     return Obligation(id, tuple(kinds.split()) if isinstance(kinds, str) else kinds, stage, pre, module, hyp, concl,
-                      proved_by, witness, tuple(related.split()), params, needs, part, conditional_on)
+                      proved_by, witness, tuple(related.split()), params, needs, part, conditional_on, rests)
 
 
 def _init(*args, **kwargs) -> Obligation:
@@ -247,7 +251,7 @@ INIT: tuple[Obligation, ...] = (
           "max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.",
           "sum_of_mean_plus_noise_identity_holds", pre="Pre.positionReduceOrthogonal",
           params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound",
-          witness="AbsInt.absint_reduce_witness", needs="cross_entry"),
+          witness="AbsInt.absint_reduce_witness", needs="cross_entry", rests=(INDEPENDENT_POSITIONS,)),
     _init("scale_constant", "scale", "Shape",
           "Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size.",
           "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's effective m4), "
@@ -509,8 +513,8 @@ INIT: tuple[Obligation, ...] = (
           witness="AbsInt.expand_witness"),
     _init("rope_rotation", "rope", "ShapeInit",
           "One input of the output's size, no pretrained part; its entries the P N rows of h N + h N features (a "
-          "bijection onto row × feature), row p rotated by Ops.rope (base N) at its position t N p (rotate-half, "
-          "default frequencies); any law.",
+          "bijection onto row × feature), row p rotated by Ops.ropeFreq (freq N) (scale N) (inverse N) at its position "
+          "t N p (rotate-half, any frequencies, position scale and direction); any law.",
           "Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps every row's Σ x², so "
           "ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ "
           "(a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's.",

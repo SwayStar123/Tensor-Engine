@@ -20,6 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 from __future__ import annotations
 
 from .core import F, Bounds, Claim, claim_exports
+from ..assumptions import CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR
 
 AREA = "UpdateNorms"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
@@ -41,12 +42,14 @@ _PAIRS = f"k + {_SIGN_PAIRS}"
 
 UNIT_RMS_RESCALE = Claim(
     name="unit_rms_rescale",
+    bounds=Bounds.EXACT,
     used_by=("update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured "
-             "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape', the published rule))"),
+             "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape'); this claim gives the "
+             "homogeneity only: by='shape' reads its ratio from the inner's own entry claims and their rank premises)"),
     statement=("The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = "
-               "c RMS(Q) for c >= 0 (exact). So the step gamma Q / rho has RMS gamma RMS(Q) / rho, and dividing by "
-               "the actual RMS (rho = RMS(Q), Q != 0) gives RMS exactly gamma for every Q. Exponent reading: with "
-               "gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes "
+               "|c| RMS(Q) (exact, any c and shape). So the step gamma Q / rho has RMS |gamma| RMS(Q) / rho, and dividing "
+               "by the actual RMS (rho = RMS(Q)) gives RMS exactly |gamma| for every Q != 0 (a zero Q stays zero). "
+               "Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes "
                "ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for "
                "by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for "
                "Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About "
@@ -54,10 +57,10 @@ UNIT_RMS_RESCALE = Claim(
                "tests/test_update_norms.py."),
     terms=((("gamma", F(1)), ("ratio", F(1))),),
     lean_identity="""
-∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ), 0 < m → 0 < n → 0 ≤ c →
-  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
-  (0 ≤ γ → ∑ i, ∑ j, Q i j ^ 2 ≠ 0 →
-    Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n)) = γ)
+∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
+  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+  Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
+    = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
 """,
     lean_scaling="""
 ∀ (N g r : ℝ), 0 < N → N ^ g * N ^ r = N ^ ({c0_gamma} * g + {c0_ratio} * r)
@@ -186,6 +189,7 @@ BALANCED_RANK_ONE_SIGN = Claim(
   (∀ k : ℕ, ∀ i, Matrix.mulVec (Real.sqrt n • (fun U => rowN (colN U))^[{_PAIRS}] (rowN (Matrix.vecMulVec a b))) b i
       = {_SIGN.format(x='a i')} * (Real.sqrt n / Real.sqrt (∑ j', {_SIGN.format(x="b j'")} ^ 2)) * ∑ j, |b j|)
 """,
+    rests=(DENSE_RANK_ONE_FACTOR,),
 )
 
 QK_CLIP = Claim(
@@ -223,6 +227,7 @@ QK_CLIP = Claim(
   min 1 (τ / C) ≤ min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ∧
   min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ≤ max 1 (τ / C)
 """,
+    rests=(CLIP_AS_MULTIPLIER,),
 )
 
 CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN,

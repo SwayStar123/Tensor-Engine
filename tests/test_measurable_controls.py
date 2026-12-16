@@ -2,6 +2,7 @@
 for each, a graph just outside the guard where the assumption really fails, measured through the shipped ops
 (`GraphModel`), on which the engine still states it."""
 import math
+from fractions import Fraction as F
 
 import numpy as np
 import pytest
@@ -9,7 +10,10 @@ import torch
 from scipy import integrate
 
 from tensor_engine import ADAM, measurable
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.claims import attainment
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
@@ -59,6 +63,40 @@ def test_symmetric_input_control_a_shifted_pre_activation(fn):
         u, y = rec["shift"][0], rec["act"][0]
         assert y.pow(2).mean() < u.pow(2).mean() / 4, (fn, n, y.pow(2).mean().item(), u.pow(2).mean().item())
     assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
+
+
+def test_activation_gradient_control_a_pre_activation_shifted_off_relus_range():
+    """relu(n^-1/2 h - 1), h a fresh random map's output: the pre-activation is not a centred Gaussian (mean -1, spread
+    shrinking like n^-1/2), relu' = 0 on almost every entry and the input gradient's mean square is below 1e-3 of the
+    output gradient's at widths 16 and 256, against above 1/4 unshifted (the null, 1/2: relu' = 1 on half the
+    entries); the engine states the activation gradient independence its backward lower bound rests on."""
+    def graph(shift: float, n: int):
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+        small = g.scale(h, Mono.of(width=F(-1, 2)), "small", base_factor=n ** -0.5)
+        g.loss(g.linear(g.act(g.offset(small, "shift", value=shift), "relu", "act"), g.dim("out"), "W_out"))
+        return g
+    for n in (16, 256):
+        ratios = {}
+        for shift in (0.0, -1.0):
+            model, inputs = build(graph(shift, n), {"in": 8, "d": n, "out": 8}, batch=16, seq=8)
+            out, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+            out[0].sum().backward()           # dL/dout = 1: the incoming gradient does not depend on x
+            ratios[shift] = (rec["shift"][0].grad.pow(2).mean() / rec["act"][0].grad.pow(2).mean()).item()
+        assert ratios[-1.0] < 1e-3 and ratios[0.0] > 0.25, (n, ratios)
+    assert ACT_GRADIENT_INDEPENDENCE in derive_for(graph(-1.0, 16), ADAM).stated
+
+
+@pytest.mark.parametrize("fn", ["relu", "tanh", "hardswish", "sin", "abs"])
+def test_activation_gradient_independence_is_stated_on_a_plain_mlp(fn):
+    """The act backward row is attained by a lower-bound claim, read under the gradient independence, which a plain MLP
+    states; the symmetric input stays beside it where a bound pairs phi with its reflection (relu's backward,
+    hardswish's forward)."""
+    how, claim = attainment.attains_table()[("act", "backward", "act_backward", 0, f"{fn}: in0: g")]
+    assert (how, claim) == ("lower", "act_backward_lower")
+    stated = derive_for(M.mlp(act=fn), ADAM).stated
+    assert ACT_GRADIENT_INDEPENDENCE in stated
+    assert (SYMMETRIC_ACT_INPUT in stated) == (fn in ("relu", "hardswish"))
 
 
 def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:
@@ -366,7 +404,7 @@ def _score_ratio(zero_query: bool, n: int, seeds: range):
 def test_a_grown_operand_keeps_the_contraction_product_law_stated():
     """A zero-init query is read at the size it grows to, built through the key's weights, so the scores are not the
     product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~n / 8. The premise stays stated there
-    (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
+    (`Core/Product.lean` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
     from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
     (d, *small), (_, *large) = (_score_ratio(True, n, range(PLANTED_SEEDS)) for n in (32, 256))
     assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}

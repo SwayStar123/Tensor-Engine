@@ -264,7 +264,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
     centred = tuple(dict.fromkeys(c for x in passed for c in x.centred))
     # a non-entrywise op (a norm) may centre a coordinate-constant mean, and parts meeting may cancel it
-    if centred and (not of(op).elementwise or sum(x.carries for x in passed) > 1):
+    if centred and (not of(op).elementwise(op) or sum(x.carries for x in passed) > 1):
         bounds += tuple(f"{op.kind} {op.output.name} carries {c}'s mean as unchanged, an upper bound" for c in centred)
         centred = ()
     if adds:
@@ -607,7 +607,7 @@ def _normalises_vectors(op: Op, value: Tensor) -> bool:
 
 def init_gain(graph: Graph, op: Op) -> float | None:
     """The normaliser ``op``'s effective gain at init where every entry holds exactly one value: its constant factor
-    times its parameter's init (a traced constant, `Graph.init_constants`; an untraced gain's ones) through its
+    times its parameter's init (a traced constant, `Param.init_constant`; an untraced gain's ones) through its
     parameter map; None: entries differing after the map, a drawn, kept or pretrained init (`unknown_value`), or a
     constant law without its value."""
     from .errors import DerivationError
@@ -618,7 +618,7 @@ def init_gain(graph: Graph, op: Op) -> float | None:
         return gain
     if unknown_value(op) is not None:
         return None
-    value = 0.0 if p.zero_init else graph.init_constants.get(p.name) if p.init_law == "const" else 1.0
+    value = 0.0 if p.zero_init else p.init_constant if p.init_law == "const" else 1.0
     if value is None:
         return None
     if "parameter_map" in op.attrs:

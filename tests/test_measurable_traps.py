@@ -9,7 +9,7 @@ from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
 from tensor_engine.provenance import par_mul
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
 from tensor_engine.claims import attainment
-from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS, premises
+from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 
 
@@ -166,9 +166,9 @@ def _discharged_reading_stated(g) -> bool:
     (`positivity.SYMMETRIC_READS`): derived with the others (the Gaussian-only pairings, stated wherever their
     activation is) not charged."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(attainment, "READINGS", {key: reading for key, reading in READINGS.items()
-                                               if SYMMETRIC_ACT_INPUT not in premises(reading)
-                                               or key in SYMMETRIC_READS})
+        patch.setattr(attainment, "READINGS", {key: tuple(r for r in premises if r is not SYMMETRIC_ACT_INPUT
+                                                          or key in SYMMETRIC_READS)
+                                               for key, premises in READINGS.items()})
         return SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
 
 

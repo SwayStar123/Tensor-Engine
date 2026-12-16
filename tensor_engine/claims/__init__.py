@@ -273,7 +273,10 @@ from .dyck_converse import (
     VARDIM_STEIN_INNER_CONVERSE as VARDIM_STEIN_INNER_CONVERSE,
     VARDIM_STEIN_INNER_VARIANCE as VARDIM_STEIN_INNER_VARIANCE,
     VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
-from .dyck_tower import *  # noqa: F401,F403
+from .dyck_tower import (
+    VARDIM_BOREL_PIVOT_FLOOR as VARDIM_BOREL_PIVOT_FLOOR, VARDIM_BOREL_SLICE as VARDIM_BOREL_SLICE,
+    VARDIM_BOREL_TOWER as VARDIM_BOREL_TOWER, VARDIM_POLYNOMIAL_PIVOT_FLOOR as VARDIM_POLYNOMIAL_PIVOT_FLOOR,
+    VARDIM_SHIFTED_VARIANCE as VARDIM_SHIFTED_VARIANCE, VARDIM_TOWER_WINDOW as VARDIM_TOWER_WINDOW)
 from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
                             DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
                             DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
@@ -311,10 +314,12 @@ CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
     positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
-    positivity.READINGS.update(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
-    positivity.READINGS.update(getattr(_m, "READINGS", {}))
+    positivity.add_readings(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
+    if _m is not positivity:     # its own READINGS is the table `add_readings` extends
+        positivity.add_readings(getattr(_m, "READINGS", {}))
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
-positivity.READINGS.update(positivity.gradient_independence_readings(positivity.ATTAINS, positivity.READINGS))
+positivity.add_readings(positivity.gradient_readings())
+positivity.add_readings(positivity.gaussian_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

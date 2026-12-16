@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/SignFlip.lean. -/
 import Mathlib.Probability.IdentDistrib
 import TensorEngine.Ops.Norm
+import TensorEngine.Ops.Rope
 import TensorEngine.OpsReal
 open MeasureTheory
 open ProbabilityTheory
@@ -80,13 +81,13 @@ def norm_sign_equivariant_l2_sign_equivariant : Prop :=
     IdentDistrib (fun ω => (Ops.l2norm eps (x ω), z ω)) (fun ω => (fun j => Ops.l2norm eps (x ω) (σ j), z ω)) volume volume ∧
     IdentDistrib (fun ω => (Ops.l2normGain eps (fun _ => c) (x ω), z ω)) (fun ω => (fun j => Ops.l2normGain eps (fun _ => c) (x ω) (σ j), z ω)) volume volume)
 
-/-- Raw moments, products integrable (finite second moments, as in `slice_flip_zero_cross_moment`). (1) On the executed `Ops.rope` over ℝ (rotate-half: pair i = entries i and i + h, angle t * base^(-2 i / d)), any base and position t: a pair (a, b) with E[a b] = 0 and E a^2 = E b^2 maps to (p, q) with E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) Pair i at position t and pair i' at position t' (two inputs, or one with i ≠ i'; the engine reads only one position) with every cross moment between their entries zero map to pairs with every cross moment zero. (3) The same for any rotation (a, b) -> (c a - s b, s a + c b), c^2 + s^2 = 1, and across pairs any two such rotations: an inverse rotation, a position scale or a frequency buffer only change the angle. Non-vacuous: four independent N(0, 1) (two pairs) meet the hypotheses of (3), of which (1) and (2) are instances at the rope's angles.
-    Used by: measurable (`Facts.uncorrelated`: an op rotating fixed pairs of its one input along a dim, `index_maps` "rotate", keeps the dim's entries uncorrelated given the data, Ω the parameter draws, where the input is sliced along it, zero cross moments, and alike, equal second moments: i.i.d. rows, or a norm's exchangeable groups of them. That a "rotate" feature is `Ops.rope`'s fixed disjoint pairs is the frontend's recognition, not proved; `finite init product moments` is stated).
+/-- Raw moments, products integrable (finite second moments, as in `slice_flip_zero_cross_moment`). (1) On the executed `Ops.ropeFreq` over ℝ (rotate-half: pair i = entries i and i + h, angle (t scale) freq_i, negated when inverse), any frequencies, position scale, direction and position: a pair (a, b) with E[a b] = 0 and E a^2 = E b^2 maps to (p, q) with E[p q] = 0 and E p^2 = E q^2 = E a^2. (2) Pair i and pair i' (two inputs, each with its own rope, or one with i ≠ i'; the engine reads only one position) with every cross moment between their entries zero map to pairs with every cross moment zero. (3) The same for any rotation (a, b) -> (c a - s b, s a + c b), c^2 + s^2 = 1, and across pairs any two such rotations. Non-vacuous: four independent N(0, 1) (two pairs) meet the hypotheses of (3), of which (1) and (2) are instances at the rope's angles.
+    Used by: measurable (`Facts.uncorrelated`: an op rotating fixed pairs of its one input along a dim, `index_maps` "rotate", keeps the dim's entries uncorrelated given the data, Ω the parameter draws, where the input is sliced along it, zero cross moments, and alike, equal second moments: i.i.d. rows, or a norm's exchangeable groups of them. That a "rotate" feature is `Ops.ropeFreq`'s fixed disjoint pairs is the frontend's recognition, not proved; `finite init product moments` is stated).
     Read by (generated): measurable._uncorrelated. -/
 def rope_pair_zero_cross_moment_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
-    (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h),
-    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+    (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ) (inv : Bool) (t : ℕ) (i : Fin h),
+    let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
     Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
     Integrable (fun ω => X (Fin.castAdd h i) ω ^ 2) → Integrable (fun ω => X (Fin.natAdd h i) ω ^ 2) →
     ∫ ω, X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω = 0 →
@@ -95,9 +96,10 @@ def rope_pair_zero_cross_moment_identity : Prop :=
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
-    (X X' : Fin (h + h) → Ω → ℝ) (base : ℝ) (t t' : ℕ) (i i' : Fin h),
-    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
-    let Y' := fun j ω => Ops.rope base t' h (fun k => X' k ω) j
+    (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ) (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ)
+    (i i' : Fin h),
+    let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
+    let Y' := fun j ω => Ops.ropeFreq freq' scale' inv' t' (fun k => X' k ω) j
     Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω) →
     Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω) →
     Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω) →
@@ -136,8 +138,8 @@ def rope_pair_zero_cross_moment_identity : Prop :=
 /-- Consequence `rotation_keeps_zero_cross_moments` of `rope_pair_zero_cross_moment_identity`, read by the rules. -/
 def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
-    (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h),
-    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+    (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ) (inv : Bool) (t : ℕ) (i : Fin h),
+    let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
     Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω) →
     Integrable (fun ω => X (Fin.castAdd h i) ω ^ 2) → Integrable (fun ω => X (Fin.natAdd h i) ω ^ 2) →
     ∫ ω, X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω = 0 →
@@ -146,9 +148,10 @@ def rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments : Prop :=
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {h : ℕ}
-    (X X' : Fin (h + h) → Ω → ℝ) (base : ℝ) (t t' : ℕ) (i i' : Fin h),
-    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
-    let Y' := fun j ω => Ops.rope base t' h (fun k => X' k ω) j
+    (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ) (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ)
+    (i i' : Fin h),
+    let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
+    let Y' := fun j ω => Ops.ropeFreq freq' scale' inv' t' (fun k => X' k ω) j
     Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω) →
     Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω) →
     Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω) →

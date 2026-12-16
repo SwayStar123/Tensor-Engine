@@ -23,7 +23,7 @@ def exampleY : Program (Fin 2) 2 0 where
   φ := fun k x => if k = 0 then 1 else eg x.1 (k-1)
   momentClass := Fin.elim0
 
-def exampleYUsage : Usage (Fin 2) 2 where
+def exampleYUsage : Usage (Fin 2) 2 0 where
   skeleton := exampleY
   reads k := if k ∈ Icc (1 : ℕ) 3 then {k-1} else ∅
   causal := by
@@ -76,10 +76,7 @@ private lemma gate_pos {k : ℕ} (hk1 : 1 ≤ k) (hk3 : k ≤ 3) (u : Row k) :
   simp [eg, h1, BorelFeedback.VarDim.Program.mask, hc]
 
 private lemma example_y_admissible : Admissible exampleYUsage 4 := by
-  refine ⟨?_, ⟨fun k hk => ?_, fun k hk => ?_⟩, fun k hk u v huv => ?_⟩
-  · intro a ha b hb hab
-    simp only [Set.mem_Iio] at ha hb
-    interval_cases a <;> interval_cases b <;> first | rfl | exact absurd hab (by decide)
+  refine ⟨.of_moment_free ⟨fun k hk => ?_, fun k hk => ?_⟩ fun k hk u v huv => ?_, ?_⟩
   · rcases Nat.eq_zero_or_pos k with rfl | hk1
     · simp only [gate_zero]
       exact measurable_const
@@ -90,7 +87,8 @@ private lemma example_y_admissible : Admissible exampleYUsage 4 := by
       exact PolyBounded.const _
     · simp only [gate_pos hk1 (by omega)]
       exact polyBounded_eg _
-  · rcases Nat.eq_zero_or_pos k with rfl | hk1
+  · change exampleYUsage.skeleton.gate k u 0 = exampleYUsage.skeleton.gate k v 0
+    rcases Nat.eq_zero_or_pos k with rfl | hk1
     · rw [gate_zero, gate_zero]
     · have hk3 : k ≤ 3 := by omega
       have h1 : k - 1 < k := by omega
@@ -98,6 +96,9 @@ private lemma example_y_admissible : Admissible exampleYUsage 4 := by
       have := huv ⟨k-1, h1⟩ (by rw [reads_eq hk1 hk3, mem_singleton])
       rw [gate_pos hk1 hk3, gate_pos hk1 hk3]
       simpa [eg, h1] using this
+  · intro a ha b hb hab
+    simp only [Set.mem_Iio] at ha hb
+    interval_cases a <;> interval_cases b <;> first | rfl | exact absurd hab (by decide)
 
 private lemma derivation_right {k r : ℕ} (D : Derivation exampleYUsage k r) :
     (D.right = [] ∧ r + 1 = k) ∨ (D.right = [2] ∧ k = 3 ∧ r = 0) := by
@@ -157,13 +158,13 @@ private lemma wide_mem (j : ℕ) : wideProfile j ∈ DyckRegion exampleYUsage 4 
       unfold Refocusing.monomial Refocusing.right
       rw [hD]
       simp only [List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-      exact h2
+      exact_mod_cast h2
     · exact absurd hopp.2 (by decide)
   · unfold Refocusing.monomial Refocusing.right
     rw [hD]
     simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil,
       mul_one]
-    exact (edge_two_mul_three j).le
+    exact_mod_cast (edge_two_mul_three j).le
 
 private lemma monomial_return (j : ℕ) (T : Refocusing exampleYUsage 3 0) :
     T.monomial exampleYUsage (wideProfile j) = 1 := by

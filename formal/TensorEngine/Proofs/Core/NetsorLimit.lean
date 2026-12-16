@@ -16,6 +16,12 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled TensorEngine.Rate TensorEngine.Core.Cert
 
+/-- `μ` with base constants `κ` and learning-rate constants `η`. -/
+def Model.rescale (μ : Model) (κ η : ℕ → ℝ) : Model := { μ with κ := κ, η := η }
+
+/-- The draw with matrix `m` scaled entrywise by `t m`. -/
+def scaleDraw {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) : Idx M n → ℝ := fun x => t x.1 * W x
+
 /-- The factor a homogeneous map picks up when its G-vars scale by `tg` and its columns by `tv`: its atom's. -/
 def Expr.fac (tg tv : ℕ → ℝ) : Expr → ℝ
   | .g j => tg j
@@ -88,8 +94,13 @@ theorem Prog.homog_instr {p : Prog} {j : ℕ} (hj : j < p.forward) (hh : p.homog
 variable {p : Prog} {μ : Model}
 
 theorem linear_blk_scale {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) (w : Fin M) (f : ℝ) (y : Fin n → ℝ) (i : Fin n) :
-    Ops.linear f (blk (fun x : Idx M n => t x.1.val * W x) w) y i = t w.val * Ops.linear f (blk W w) y i := by
-  simp only [Ops.linear_apply, blk, Finset.mul_sum, Finset.sum_mul]
+    Ops.linear f (blk (scaleDraw t W) w) y i = t w.val * Ops.linear f (blk W w) y i := by
+  simp only [Ops.linear_apply, blk, scaleDraw, Finset.mul_sum, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+theorem linearT_blk_scale {M n : ℕ} (t : ℕ → ℝ) (W : Idx M n → ℝ) (w : Fin M) (f : ℝ) (y : Fin n → ℝ) (i : Fin n) :
+    Ops.linearT f (blk (scaleDraw t W) w) y i = t w.val * Ops.linearT f (blk W w) y i := by
+  simp only [Ops.linearT_apply, blk, scaleDraw, Finset.mul_sum, Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
 theorem linear_mul {n : ℕ} (f a : ℝ) (w : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (i : Fin n) :
@@ -97,24 +108,24 @@ theorem linear_mul {n : ℕ} (f a : ℝ) (w : Fin n → Fin n → ℝ) (y : Fin 
   simp only [Ops.linear_apply, Finset.mul_sum, Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
-/-- An initial column scales with its matrix's factor. -/
-theorem Prog.exec_v_scale (t : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
+/-- An initial column scales with its matrix's factor, at any rescaling of the base constants and rates. -/
+theorem Prog.exec_v_scale (κ' η' t : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {x : ℕ} (hx : x < p.vectors μ)
     (i : Fin n) :
-    coord (p.exec μ (fun w => t w.1 * W w) i) x = t (p.mats.length + x) * coord (p.exec μ W i) x := by
+    coord (p.exec (μ.rescale κ' η') (scaleDraw t W) i) x = t (p.mats.length + x) * coord (p.exec μ W i) x := by
   have hs := p.stage_vec μ.dOut (a := x) hx
   have hm : p.mats.length + x < (p.tape μ.dOut).mats + 1 := by
     unfold Prog.vectors at hx
     simp only [Prog.tape]
     omega
   have h1 := (p.tape μ.dOut).row_vec μ W hs hm i
-  have h2 := (p.tape μ.dOut).row_vec μ (fun w => t w.1 * W w) hs hm i
+  have h2 := (p.tape μ.dOut).row_vec (μ.rescale κ' η') (scaleDraw t W) hs hm i
   exact h2.trans ((linear_blk_scale t W ⟨_, hm⟩ _ _ _).trans (congrArg _ h1.symm))
 
 /-- **A homogeneous forward G-var scales exactly with its chain**: with each matrix (and each column's) draw scaled
     entrywise by a positive `t`, the G-var is its gain times the unscaled one, at every width and coordinate. -/
 theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : ℕ} (hj : j < p.forward)
     (hh : p.homog j = true) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) :
-    p.ev μ (fun x => t x.1 * W x) (.g j) i = p.gain t j * p.ev μ W (.g j) i := by
+    p.ev μ (scaleDraw t W) (.g j) i = p.gain t j * p.ev μ W (.g j) i := by
   induction j using Nat.strong_induction_on generalizing i with
   | _ j ih =>
     have hlt : j < p.instrs.length := lt_of_lt_of_le hj hG.fwd
@@ -129,7 +140,7 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
         Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W' ⟨m, hmM⟩) (fun x => p.ev μ W' e x) i := fun W' => by
       rw [Prog.ev_g p μ W' hG hk hmM hb i]
       simp only [hnf, ↓reduceIte]
-    have hev : ∀ x, p.ev μ (fun y => t y.1 * W y) e x =
+    have hev : ∀ x, p.ev μ (scaleDraw t W) e x =
         e.fac (fun i => if h : i < j then p.gain t i else 1) (fun x => t (p.mats.length + x)) * p.ev μ W e x := by
       intro x
       have hb' : e.Below j p.vecs.length false := by rw [hdf] at hb; exact hb
@@ -143,7 +154,7 @@ theorem Prog.ev_gain {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) (hG : p.Good) {j : 
         (fun y hy => by
           simp only [hy, ↓reduceDIte]
           exact ih y hy (lt_trans hy hj) (Prog.homog_le hy.le hh) x)
-        (fun y hy => Prog.exec_v_scale t W (by unfold Prog.vectors; omega) x) e hhom hb'
+        (fun y hy => Prog.exec_v_scale μ.κ μ.η t W (Prog.vecs_lt_vectors hy) x) e hhom hb'
     rw [hge, hge, Prog.gain, hk]
     dsimp only
     simp only [hev, linear_mul]
@@ -188,16 +199,16 @@ theorem Prog.val_forward {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (t : Stri
   rfl
 
 /-- The compiled op `g.out`'s row, if `limitOps` marks the op: a forward G-var of a homogeneous chain. -/
-theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true) :
+theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
     p.unshared = true ∧ p.kinkFree = true ∧ ∃ g r j, c.ops[i]? = some g ∧
       p.rows.find? (fun r => r.tensor == g.out && !r.backward) = some r ∧ r.expr = .g j ∧ j < p.forward ∧
       p.homog j = true := by
-  have hrow : (limitOps c)[i]? = some true := hi
-  simp only [limitOps, limitStatus, hc] at hrow
+  have hrow : (limitOps c .forward)[i]? = some true := hi
+  simp only [limitOps, Prog.limitOps, hc] at hrow
   split_ifs at hrow with hup
   · simp only [Bool.and_eq_true] at hup
     refine ⟨hup.1, hup.2, ?_⟩
-    simp only [Except.toOption, Option.getD_some, List.getElem?_map, Option.map_eq_some_iff] at hrow
+    simp only [List.getElem?_map, Option.map_eq_some_iff, Prog.marked] at hrow
     obtain ⟨g, hg, hf⟩ := hrow
     rcases hfind : p.rows.find? (fun r => r.tensor == g.out && !r.backward) with _ | r
     · simp [hfind] at hf
@@ -206,17 +217,104 @@ theorem limitOps_row {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (h
       cases ex <;> simp at hf
       rename_i j
       exact ⟨g, ⟨tn, bw, .g j⟩, j, hg, hfind, rfl, hf.1, hf.2⟩
-  · simp [Except.toOption, List.getElem?_replicate] at hrow
+  · simp [List.getElem?_replicate] at hrow
+
+/-- Cross-entropy against class `y`: the loss gradient is `softmax q - e_y`. -/
+def Model.CrossEntropy (μ : Model) (y : Fin μ.dOut) : Prop :=
+  ∀ q r, μ.loss q r = Real.exp (q r) / ∑ s, Real.exp (q s) - if r = y then 1 else 0
+
+/-- A traced value: the loss gradient is one at every entry. -/
+def Model.TracedValue (μ : Model) : Prop := ∀ q r, μ.loss q r = 1
+
+theorem Model.CrossEntropy.continuous {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) :
+    Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
+  have : (fun q : Fin μ.dOut → ℝ => μ.loss q) =
+      fun q r => Real.exp (q r) / ∑ s, Real.exp (q s) - if r = y then 1 else 0 := by
+    funext q r
+    exact h q r
+  rw [this]
+  refine continuous_pi fun r => Continuous.sub (Continuous.div ?_ ?_ fun q => ?_) continuous_const
+  · exact Real.continuous_exp.comp (continuous_apply r)
+  · exact continuous_finsetSum _ fun s _ => Real.continuous_exp.comp (continuous_apply s)
+  · exact (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩).ne'
+
+/-- Over at least two classes the cross-entropy gradient is nowhere zero: `softmax - e_y` is positive at any class other
+    than the target. -/
+theorem Model.CrossEntropy.ne_zero {μ : Model} {y : Fin μ.dOut} (h : μ.CrossEntropy y) (hC : 2 ≤ μ.dOut)
+    (v : Fin μ.dOut → ℝ) : ∃ r, μ.loss v r ≠ 0 := by
+  obtain ⟨r, hr⟩ : ∃ r : Fin μ.dOut, r ≠ y := by
+    by_contra hne
+    push Not at hne
+    have : Fintype.card (Fin μ.dOut) ≤ 1 := Fintype.card_le_one_iff.2 fun a b => (hne a).trans (hne b).symm
+    simp at this
+    omega
+  refine ⟨r, ?_⟩
+  rw [h, if_neg hr, sub_zero]
+  exact (div_pos (Real.exp_pos _) (Finset.sum_pos (fun s _ => Real.exp_pos _) ⟨r, Finset.mem_univ r⟩)).ne'
+
+theorem Model.TracedValue.continuous {μ : Model} (h : μ.TracedValue) :
+    Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
+  have : (fun q : Fin μ.dOut → ℝ => μ.loss q) = fun _ _ => 1 := by
+    funext q r
+    exact h q r
+  rw [this]
+  exact continuous_const
+
+/-- A traced value's gradient is nowhere zero. -/
+theorem Model.TracedValue.ne_zero {μ : Model} (h : μ.TracedValue) (hd : 0 < μ.dOut) (v : Fin μ.dOut → ℝ) :
+    ∃ r, μ.loss v r ≠ 0 :=
+  ⟨⟨0, hd⟩, by rw [h]; exact one_ne_zero⟩
+
+/-- The compiled program's loss law is proved: continuous, with a nonzero gradient at every readout. -/
+theorem lossLaw_proved {c : Cert} {x : String × Nat} (h : lossLaw c = .ok x) : provedLoss x.1 x.2 = true := by
+  unfold lossLaw at h
+  split at h
+  · dsimp only at h
+    split at h
+    · rename_i hp
+      simp only [Except.ok.injEq] at h
+      subst h
+      exact hp
+    · simp at h
+  · simp at h
+  · simp at h
+
+/-- A program `compile` accepts has a proved loss law. -/
+theorem compile_lossLaw {c : Cert} {p : Prog} (hc : compile c = .ok p) : ∃ x, lossLaw c = .ok x := by
+  cases h : lossLaw c with
+  | error e =>
+    unfold compile at hc
+    split_ifs at hc <;> simp_all [bind, Except.bind, pure, throw, throwThe, MonadExceptOf.throw]
+  | ok x => exact ⟨x, rfl⟩
+
+/-- The model's loss is the certificate's declared law: its width, and a target class (cross-entropy) or all-one
+    gradients (a traced value). The only link between the compiled law and the model, trusted as `lossLaw`'s fields. -/
+def Model.Proved (μ : Model) (c : Cert) : Prop :=
+  ∀ law d, lossLaw c = .ok (law, d) → μ.dOut = d ∧
+    ((law = "cross_entropy" ∧ ∃ y, μ.CrossEntropy y) ∨ (law = "value" ∧ μ.TracedValue))
+
+/-- The model of a compiled program has the loss the theorems assume: continuous, with a nonzero gradient at every
+    readout. -/
+theorem Model.Proved.loss {c : Cert} {p : Prog} (hc : compile c = .ok p) {μ : Model} (hμ : μ.Proved c) :
+    Continuous (fun q : Fin μ.dOut → ℝ => μ.loss q) ∧ ∀ v, ∃ r, μ.loss v r ≠ 0 := by
+  obtain ⟨⟨law, d⟩, hl⟩ := compile_lossLaw hc
+  have hp := lossLaw_proved hl
+  obtain ⟨hd, hlaw⟩ := hμ law d hl
+  simp only [provedLoss] at hp
+  rcases hlaw with ⟨rfl, y, hy⟩ | ⟨rfl, hv⟩
+  · exact ⟨hy.continuous, hy.ne_zero (by simpa [hd] using hp)⟩
+  · exact ⟨hv.continuous, hv.ne_zero (by simpa [hd] using hp)⟩
 
 /-- **A forward row at a limit op**: if `limitOps` marks op `i` of a certificate that compiles to `p`, then for nonzero
     base constants and a continuous loss gradient, the compiled value of its output has a mean square converging, at
     any rate ideal, to a positive limit (the master theorem's, `Prog.rows_converge`). -/
-theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
-    (μ : Model) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
+    (μ : Model) (hμ : μ.Proved c) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
     ∃ g, c.ops[i]? = some g ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W g.out false x ^ 2) / n) L := by
   obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, -⟩ := limitOps_row hc hi
+  obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
   have hG : p.gaussFwd = true := by
     simp only [Prog.kinkFree, Bool.and_eq_true] at hK
     exact hK.1.1.1
@@ -246,10 +344,10 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     factor `t`, the compiled value of a marked op's output is its gain (the product of the factors along its chain:
     `Prog.gain`) times the unscaled one, at every width, draw and coordinate. The chain is one path: `Expr.homog`
     admits no sum, so each G-var reads one earlier G-var or one column. -/
-theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c)[i]? = some true)
+theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true)
     (μ : Model) {t : ℕ → ℝ} (ht : ∀ q, 0 < t q) :
     ∃ g j, c.ops[i]? = some g ∧ j < p.forward ∧ ∀ (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
-      p.val μ (fun w => t w.1 * W w) g.out false x = p.gain t j * p.val μ W g.out false x := by
+      p.val μ (scaleDraw t W) g.out false x = p.gain t j * p.val μ W g.out false x := by
   obtain ⟨-, -, g, r, j, hg, hfind, hrx, hj, hh⟩ := limitOps_row hc hi
   refine ⟨g, j, hg, hj, fun n W x => ?_⟩
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val μ W' g.out false x = p.ev μ W' (.g j) x := fun W' => by

@@ -38,6 +38,7 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
+from tensor_engine.primitives.norm import _labels
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.concat import _joined_axis
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -359,6 +360,21 @@ def test_eval_batch_norm_fixed_channels_across_two_position_axes():
             recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values,
                      traced.ratios({"height": height, "width": width}))
+
+
+def test_eval_batch_norm_without_affine_leaves_no_channel_axis_on_its_variance_scale():
+    """The running-variance scale carries its channel in `buffer_axis`, not as a norm's `channel_axis`."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.BatchNorm1d(width, affine=False).eval()
+
+        def forward(self, x):
+            return self.norm(x)
+
+    traced = trace(Model, lambda model: (torch.randn(2, model.norm.num_features, 5),), (8, 16), {"x": "BCT"})
+    (scale,) = [op for op in traced.graph.ops if op.output.name.endswith("_running_var")]
+    assert "buffer_axis" in scale.attrs and "channel_axis" not in scale.attrs
 
 
 def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
@@ -1537,9 +1553,9 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"},
                    objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
-    effective = torch.tensor(3.0, requires_grad=True)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
@@ -1547,7 +1563,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                          coherence=lambda op, x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
-    # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
+    # The map sees the effective value 2 * 3 (the module's constant times the multiplier), while its stored parameter
+    # still contributes through the multiplier.
     assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
 
 
@@ -1567,7 +1584,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0)
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
@@ -1602,16 +1619,16 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={},
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(36 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
-    effective = torch.tensor(3.0, requires_grad=True)
+        law = Norm().first_step(op, [Stat(1e-5)], (36 * expected, 0.0), sc).gradient(Stat(1.0))
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
 
@@ -2600,6 +2617,59 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
     trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
 
 
+@pytest.mark.parametrize("kind", ["layer", "l2"])
+def test_a_feature_norm_after_a_permute_between_position_axes_traces(kind):
+    """x: BHWC -> Linear -> (B, H, 2, W, w) by view and permute, normalised over w: the layout has two position runs, so
+    the reduction records the executed rank."""
+    class Permuted(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.p = nn.Linear(3, 2 * width, bias=False)
+            self.ln = nn.LayerNorm(width)
+
+        def forward(self, x):
+            h = self.p(x)
+            h = h.view(*h.shape[:3], 2, self.width).permute(0, 1, 3, 2, 4)
+            return self.ln(h) if kind == "layer" else F.normalize(h, dim=-1)
+
+    def example(model):
+        return (torch.randn(4, 5, 6, 3),)
+
+    traced = trace(Permuted, example, None, {"x": "BHWC"}, axes={"width": (4, 8)}, check=True,
+                   objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    assert over.rank == 5
+    order, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "p", "f", "p", "f"] and over.executed(5) == (4,)
+    assert reduced == (entries[4],) and entries[4].dim == over.extents[0]
+
+
+@pytest.mark.parametrize("make", [lambda w: nn.BatchNorm1d(w), lambda w: nn.GroupNorm(2, w)], ids=["batch", "group"])
+def test_a_norm_after_a_channel_first_conv_reduces_its_executed_axes(make):
+    """(B, C, T) with no layout: the batch norm reduces axes (0, 2), the group norm (1, 2); the channel is axis 1."""
+    class ConvNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv1d(3, width, 3, padding=1)
+            self.norm = make(width)
+
+        def forward(self, x):
+            return self.norm(self.conv(x))
+
+    def example(model):
+        return (torch.randn(4, 3, 6),)
+
+    traced = trace(ConvNorm, example, (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    _, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "f", "p"] and over.rank == 3
+    assert over.axes == ((0, 2) if over.groups == 1 else (1, 2))
+    assert reduced == ((entries[0], entries[2]) if over.groups == 1 else (entries[1], entries[2]))
+
+
 @pytest.mark.parametrize("dim", [1, 2])
 def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
     """The natural layout is unambiguous: each position axis is reduced at its own stored axis and extent."""
@@ -2790,8 +2860,9 @@ def test_step_constant_input_positions_follow_the_ratios():
 
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    graph.position_extents[("x", 1)] = (4, Mono.of(position=1))
-    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3, tracked=frozenset())) == 8
+    graph.counts.position_extents[("x", 1)] = (4, Mono.of(position=1))
+    context = _context(3, graph.counts.position_extents, {"position": 2})
+    assert _input_positions(x, StepContext(context, 2, 3, tracked=frozenset())) == 8
 
 
 def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
@@ -2806,15 +2877,15 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
 
     traced = trace(Convolution, lambda m: (torch.randn(2, 3, 2 * m.spatial + 1, 5),), None, {"x": "BCHW"},
                    axes={"spatial": (2, 4)})
-    assert traced.graph.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
-    assert _context(1, traced.graph.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
+    assert traced.graph.counts.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
+    assert _context(1, traced.graph.counts.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
     with pytest.raises(UnsupportedMeasurementError, match="'x' axis 2: its traced extents are not a power law"):
-        _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
+        _context(1, traced.graph.counts.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
 @pytest.mark.parametrize("layout", ["BTF", "TBF"])
 def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
-    """A dense input's layout names its position axis by its recorded extent (`Graph.position_extents`), in the
+    """A dense input's layout names its position axis by its recorded extent (`Graph.counts.position_extents`), in the
     executor's layout too: its position count, and a per-position loss's, grow as seq (not the graph's default seq)."""
     from tensor_engine.counts import Positions, position_counts
 
@@ -5517,6 +5588,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     n = g.dim("hidden", width=1)
     if law is not None:
         g.init_laws["W"] = law
+    if law == "const":
+        g.init_constants["W"] = 0.0 if zero_init else 0.5
     expected = None if tail is None else Tail(tail, frozenset({n}))
     assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
 
@@ -5538,6 +5611,7 @@ def test_powers_without_a_scale_rule_are_refused(fn, reason):
 
 @pytest.mark.parametrize("fn", [
     lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+    lambda x: (x.square() + 1e-8).sqrt(), lambda x: (x.pow(4) + 1).sqrt(),
     lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x))), lambda x: x * torch.sqrt((x * x).mean(-1, keepdim=True) + 1.0),
     lambda x: x * torch.sqrt((x * x).sum(-1, keepdim=True) + 1.0),
     lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])
@@ -7874,7 +7948,9 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
     traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == 0
-    assert extents(traced.graph)[concat.output].axis is None      # the batch slices' positions are not derived
+    ext = extents(traced.graph)
+    # a batch concat leaves the positions alone: the derived extent is the sliced input's
+    assert ext[concat.output].axis == ext[concat.inputs[0]].axis is not None
 
     model = Model(4)
     inputs = (torch.randn(7, 5, 3),)
@@ -9688,9 +9764,9 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
                    (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
-    assert traced.graph.position_extents == {("x", 1): (5, Mono()), ("source", 1): (3, Mono())}
+    assert traced.graph.counts.position_extents == {("x", 1): (5, Mono()), ("source", 1): (3, Mono())}
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    assert [(op.kind, _context(5, traced.graph.position_extents).position_count(op.attrs["position_count"]))
+    assert [(op.kind, _context(5, traced.graph.counts.position_extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", 3), ("softmax", 3), ("attend", 3)]
 
 
@@ -9748,7 +9824,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
     with _rejects_random_appended_keys():
         step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
-    traced.graph.position_extents.clear()
+    traced.graph.counts.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
     traced, model = model_of(False, 3, 3)
@@ -9831,7 +9907,7 @@ def test_window_attention_scores_keep_the_stored_key_count():
                    layouts={name: "BTF" for name in ("q", "k", "v")}, objective=CROSS_ENTROPY)
     ops = {op.kind: op for op in traced.graph.ops}
     for length in (1, 2):           # the key count follows the length axis (5 per unit length)
-        ctx = _context(3 * length, traced.graph.position_extents, {"width": 1, "length": length})
+        ctx = _context(3 * length, traced.graph.counts.position_extents, {"width": 1, "length": length})
         assert [ctx.position_count(ops[kind].attrs["position_count"]) for kind in ("contract", "softmax", "attend")] \
             == [5 * length] * 3
     assert ops["keymask"].attrs["count"] == 2
@@ -9867,7 +9943,7 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
                    (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert len(attention_ops) == 6
-    assert [_context(5, traced.graph.position_extents).position_count(op.attrs["position_count"])
+    assert [_context(5, traced.graph.counts.position_extents).position_count(op.attrs["position_count"])
             for op in attention_ops] == [3] * 6
 
 

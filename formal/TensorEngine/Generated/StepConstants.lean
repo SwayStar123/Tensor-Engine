@@ -17,17 +17,17 @@ def step_gaussian_atoms_identity : Prop :=
   (∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = (Real.sqrt (2 / Real.pi)) * Real.sqrt v) ∧
   (∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
 
-/-- The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so this is the first-order loss decrease per unit lr, i.e. the part of the function-space step along the loss gradient (the incoherent part of the step is not in it). One use only: a weight used at K positions has a gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is `step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 ||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. (3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value s = |k| ||delta||_2 ||x||_2, the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so <G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, `newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the normalisation removes at eps = 0.)
+/-- The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so this is the first-order loss decrease per unit lr, i.e. the part of the function-space step along the loss gradient (the incoherent part of the step is not in it). One use only: a weight used at K positions has a gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is `step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 ||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0 (0 for k = 0). (3) Muon, `steps` Newton-Schulz iterations at damping eps: G has the one singular value s = |k| ||delta||_2 ||x||_2 (G = 0 gives 0 = 0), the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so <G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, `newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the normalisation removes at eps = 0.)
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F).
     Read by (generated): step_constants.ns_iterate, step_constants.ns_derivative. -/
 def step_first_order_gain_identity : Prop :=
   (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
     (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
     (∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j)) = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧
-    (k ≠ 0 → ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
-        = (∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
-  (∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ), 0 ≤ eps → k ≠ 0 →
-    (∃ i, δ i ≠ 0) → (∃ j, x j ≠ 0) →
+    ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
+        = (if k = 0 then (0 : ℝ) else 1)
+          * ((∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
+  (∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
       (∑ i, ∑ j, (k * (δ i * x j)) * Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j
           = (|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
             * (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
@@ -83,8 +83,7 @@ def step_norm_mean_identity : Prop :=
 
 /-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
-    Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.softmax.Softmax.first_step.
-    Read into a store the reader loses, by (generated): primitives.pool._shared_input. -/
+    Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.pool._shared_input, primitives.softmax.Softmax.first_step. -/
 def softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
@@ -110,7 +109,7 @@ def sink_softmax_backward_second_moment_identity : Prop :=
     ∫ ω, (Ops.causalSinkBackSink q s b (fun k' => dP k' ω)) ^ 2
       = σ ^ 2 * (Ops.causalSinkWeight q s b) ^ 2 * ∑ j, (Ops.causalSinkRow q s b j) ^ 2
 
-/-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, which the engine averages over exactly (`softmax_moments`), is not part of it.
+/-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, averaged by the classical Gamma/Laplace identity (DLMF 5.2.1, not formalised) (`softmax_moments`), is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
     Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
 def weighted_sum_fourth_moment_identity : Prop :=

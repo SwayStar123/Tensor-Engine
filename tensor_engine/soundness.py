@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 import torch
 
-from . import kinks
+from . import kinks, rule_memo
 from .counts import position_axes
 from .errors import DerivationError
 from .exponents import ONE
@@ -81,7 +81,7 @@ def sites(model, tape) -> list[Site]:
     """A `Site` per execution recorded on a `GraphModel` ``tape``: every op at every layer it runs at (the sequence
     read off an input executed with its (batch, sequence) lead, not one executed without its positions)."""
     seq = next((x.shape[1] for op, _, xs, _ in tape for t, x in zip(op.inputs, xs) if t.producer is None
-                and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.seq)
+                and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.counts.seq)
                 and len(t.physical_layout) == x.dim()), None)
     return [Site(model, op, layer, tuple(x.detach() for x in xs),
                  None if op.param is None else model.used_parameter(op, layer).detach(), seq)
@@ -182,7 +182,7 @@ def refute(site: Site, fact: str, detail: str) -> str:
 # ----- index structure -----------------------------------------------------------------------------------------------
 def check_elementwise(site: Site):
     """`Primitive.elementwise`: moving one input entry moves only the output entries it broadcasts to."""
-    if not of(site.op).elementwise:
+    if not of(site.op).elementwise(site.op):
         return None
     out, found, g = site.run(), [], torch.Generator().manual_seed(1)
     for i in site.free:
@@ -301,6 +301,7 @@ def _cotangent(y, out_axes, k, g):
         tuple(range(1, len(out_axes) + 1)), out_axes).contiguous()
 
 
+@rule_memo.scope()
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
     row-major order over `grid_axes`; either half or one coordinate of its last feature dim there; one coordinate of the
@@ -491,11 +492,11 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
         if m.keys not in ("all", "prefix") or i not in site.free or lead(op.inputs[i], x) != 3:
             continue
         end = min(x.shape[1], out.shape[1])
-        if m.lag >= end:
+        if m.lag >= end or not out.numel():
             continue
         supported = _supported_key_rows(x, m)
         for q in sorted({m.lag, end - 1}):
-            must = not m.unsure and (supported is None or q in supported)
+            must = not m.detached and not m.unsure and (supported is None or q in supported)
             expected = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
             # Causal outputs beyond the prefix are constants, not reads.
             probes = [(q,)]
@@ -510,7 +511,8 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
                     cotangent = torch.zeros_like(y)
                     selected = cotangent[(slice(None), *at)]
                     selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
-                    grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)
+                    grad = (torch.autograd.grad(y, xs[i], cotangent, allow_unused=True,
+                                                retain_graph=j < len(probes) - 1)[0] if y.requires_grad else None)
                     reached = set() if grad is None else _hit(grad[:, q].unsqueeze(1), 2)
                     if not reached <= expected or must and reached != expected:
                         where = f"query {q}, output key {at[1]}" if pairwise else f"query {q}"
@@ -525,7 +527,7 @@ def _evaluable(expr, graph, ctx) -> bool:
     if isinstance(expr, (int, Dim)):
         return True
     if is_mono(expr):
-        return expr == graph.seq and ctx.seq_len is not None
+        return expr == graph.counts.seq and ctx.seq_len is not None
     if isinstance(expr, tuple) and expr[0] == "input":
         return expr[1:] in ctx.position_extents
     return isinstance(expr, tuple) and all(arg is None or _evaluable(arg, graph, ctx) for arg in expr[1:])

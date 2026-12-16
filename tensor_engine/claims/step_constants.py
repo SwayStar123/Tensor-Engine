@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
 
+from ..assumptions import FIRST_STEP_COHERENCE_RATIOS
 from .._scalar import exact_ratio, finite_real, integer_count
 from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
@@ -80,6 +81,7 @@ class ConstClaim(Claim):
         if name not in known:
             return super().value(name)
         _computed(self)
+        self._read_rests()
         return known[name].value
 
     def _fill(self, template: str) -> str:
@@ -94,6 +96,9 @@ _USED_BY_SIDE = "tensor_engine.step_constants (the first-step gains and function
 
 STEP_GAUSSIAN_ATOMS = ConstClaim(
     name="step_gaussian_atoms",
+    bounds=Bounds.EXACT,    # v != 0: the constant is read at v = 1
+    conditional_on=("Gaussian coordinates: the engine's tensors read as Gaussian at their predicted second moments "
+                    "(`tensor_engine.step_constants` assumption (1))",),
     used_by=_USED_BY_SIDE + ": the sign step's constant E|Z| = sqrt(2/pi)",
     statement=("The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) "
                "(the constant of a sign step: the first-order gain of sign descent on a Gaussian gradient entry of variance v), "
@@ -121,23 +126,24 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
                "gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is "
                "`step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 "
                "||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = "
-               "sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. "
-               "(3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value "
-               "s = |k| ||delta||_2 ||x||_2, the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so "
+               "sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0 (0 for k = 0). "
+               "(3) Muon, `steps` Newton-Schulz iterations at damping eps: G has the one singular value "
+               "s = |k| ||delta||_2 ||x||_2 (G = 0 gives 0 = 0), the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so "
                "<G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, "
                "`newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has "
                "Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is "
                "proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the "
                "normalisation removes at eps = 0.)"),
     terms=(),
+    bounds=Bounds.EXACT,
     lean_identity="""
 (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
   (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
   (∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j)) = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧
-  (k ≠ 0 → ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
-      = (∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
-(∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ), 0 ≤ eps → k ≠ 0 →
-  (∃ i, δ i ≠ 0) → (∃ j, x j ≠ 0) →
+  ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
+      = (if k = 0 then (0 : ℝ) else 1)
+        * ((∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
+(∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
     (∑ i, ∑ j, (k * (δ i * x j)) * Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j
         = (|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
           * (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
@@ -319,7 +325,7 @@ WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
     statement=("For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's "
                "softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = "
                "3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum "
-               "(`SignStein.sum_fourth`). The weights' law, which the engine averages over exactly "
+               "(`SignStein.sum_fourth`). The weights' law, averaged by the classical Gamma/Laplace identity (DLMF 5.2.1, not formalised) "
                "(`softmax_moments`), is not part of it."),
     terms=(),
     formula=weighted_sum_fourth_moment,
@@ -389,6 +395,7 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
     ∀ (v : Fin V) (i : Fin m),
       ∫ ω, W q v i ω * ∑ k, S q k * ∑ w, W k w i ω * l k w = σ2 * ∑ k, S q k * ρ q k * l k v)
 """,
+    rests=(FIRST_STEP_COHERENCE_RATIOS,),
 )
 
 def wishart_inv_width(w: float, fan_in: float) -> float:  # boundary: float — numeric step constant
@@ -539,6 +546,7 @@ READOUT_COHERENCE = ConstClaim(
   (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
     = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
 """,
+    rests=(FIRST_STEP_COHERENCE_RATIOS,),
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,

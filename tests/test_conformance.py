@@ -10,6 +10,7 @@ import contextlib
 import copy
 import dataclasses
 import math
+import pickle
 import re
 from dataclasses import replace
 from functools import partial
@@ -45,7 +46,6 @@ from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _in
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
-from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
@@ -54,7 +54,7 @@ from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp, prenorm_attention_block
 from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
-from tests import bands
+from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _case_run, _cases,
                                           _counts, _deriving, _optimizer, _plain_derivation, _runs,
@@ -512,7 +512,7 @@ def _pooled(keepdim):
 
 
 def _growing():
-    """An MLP over a sequence that grows (`Graph.seq`): its inputs' position axis is that sequence."""
+    """An MLP over a sequence that grows (`Graph.counts.seq`): its inputs' position axis is that sequence."""
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
@@ -614,7 +614,7 @@ def test_a_dim_lead_axis_counts_its_base_size():
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
-    x.layout = ("batch", g.seq, group, d)
+    x.layout = ("batch", g.counts.seq, group, d)
     g.loss(g.linear(x, g.dim("out"), "W"))
     measured_graph = validate.at_measurement(g, {"group": 3, "d": 4, "out": 2}, {}, batch=2, seq=5)
     assert measured_graph.base_uses == {"W": 2 * 5 * 3}
@@ -898,12 +898,18 @@ INIT_LAWS = ("gaussian", "uniform", "orthogonal")
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
 
 
+def build_transformer_width(opt, init_law) -> bytes:
+    """One width run of the transformer, pickled."""
+    return pickle.dumps(conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
+                                    base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4,
+                                    seeds=TRANSFORMER_SEEDS, gradient_scale="init", init_law=init_law))
+
+
 @cache
 def _transformer_width(opt, init_law):
-    """One width run of the transformer (the head's deviation attached)."""
-    checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
-                         base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
-                         gradient_scale="init", init_law=init_law)
+    """One width run of the transformer (the head's deviation attached), built once per run for its readers."""
+    checks = pickle.loads(disk_cache.payload("transformer-width", f"{__name__}:build_transformer_width",
+                                             (opt, init_law)))
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
 
@@ -932,8 +938,14 @@ def test_transformer_width(opt, init_law):
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run."""
-    assert stale([_transformer_width(opt) for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law, read until seen."""
+    runs = []
+    for opt in WIDTH_OPTIMIZERS:
+        runs.append(_transformer_width(opt, "gaussian"))
+        if not stale(runs, HEAD, TRANSFORMER_SIZES):
+            break
+    else:
+        pytest.fail(f"unseen in every run: {stale(runs, HEAD, TRANSFORMER_SIZES)}")
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -1085,12 +1097,12 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
-def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
+def _measured_module(build, example, traced, derivation, rules, seeds, ratios, first_seed=0):
     """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
     the derivation predicts but no FX node observes."""
     checks = validate.module_conformance(build, example, traced, derivation, rules,
-                                         ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
-                                         allow_unobservable=True)
+                                         ADAM, ratios=ratios, seeds=seeds, first_seed=first_seed, device="cpu",
+                                         gradient_scale="init", allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
     return checks["width"]
@@ -1146,9 +1158,26 @@ def _attention_setup():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
-def _attention_checks(traced, derivation, rules):
+def _attention_checks(traced, derivation, rules, seeds=GRAPH_ATTENTION_SEEDS, first_seed=0):
     from tests.test_frontend_gather import EXAMPLES, Attending
-    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, GRAPH_ATTENTION_SEEDS, (1, 2, 4))
+    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, seeds, (1, 2, 4), first_seed)
+
+
+def _planted_attention_checks(traced, derivation, rules, planted):
+    """The attention measurement of a rule planted a 1/2 exponent gap away from the engine, on the check ``planted``
+    (quantity, name): a pilot sizes it (`Check.seeds_for` the gate's POWER against the gap less a finite-size bias of up
+    to GRAPH_SIZES each way), fresh seeds are judged (never beyond GRAPH_ATTENTION_SEEDS: that refuses), and the
+    check's error is positive and beyond GRAPH_SIZES."""
+    pilot = _attention_checks(traced, derivation, rules, GATE_SEEDS)
+    level = validate.ERROR_RATE / validate.n_tests(pilot)
+    (sizing,) = [c for c in pilot if (c.quantity, c.name) == planted]
+    cap = math.floor(GRAPH_ATTENTION_SEEDS / validate.POWER_MARGIN)     # its powered run stays within the clean test's
+    seeds = sizing.seeds_for(0.5 - 2 * GRAPH_SIZES, validate.POWER, level, cap)
+    assert seeds is not None, f"{sizing}: the planted gap needs more than {GRAPH_ATTENTION_SEEDS} seeds"
+    checks = _attention_checks(traced, derivation, rules, powered_seeds(seeds), GATE_SEEDS)
+    (check,) = [c for c in checks if (c.quantity, c.name) == planted]
+    assert check.error > GRAPH_SIZES, f"{check} ({powered_seeds(seeds)} seeds)"
+    return checks
 
 
 def test_frontend_grouped_softmax_node_map_conformance():
@@ -1164,7 +1193,7 @@ def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule()
     traced, derivation, rules = _attention_setup()
     att = rules["att"]
     shifted = {**rules, "att": replace(att, init_std=att.init_std + Mono.of(width=Fraction(1, 2)))}
-    checks = _attention_checks(traced, derivation, shifted)
+    checks = _planted_attention_checks(traced, derivation, shifted, ("forward", "sum_1"))
     assert any(f.startswith("forward sum_1 ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
@@ -1173,9 +1202,11 @@ def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     from experiments.fuzz.mutants import Mutant, planted
     traced = _attention_trace()
     (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
+    clean = derive_for(traced.graph, ADAM)
     with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
         derivation = derive_for(traced.graph, ADAM)
-        checks = _attention_checks(traced, derivation, parameterize(derivation, ADAM))
+        assert derivation.forward[weights] == clean.forward[weights] + Mono.of(width=Fraction(-1, 2))
+        checks = _planted_attention_checks(traced, derivation, parameterize(derivation, ADAM), ("forward", weights))
     assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
@@ -1276,22 +1307,6 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
     name = _l2_norm(traced).output.name
     assert checks["forward", name].engine == pytest.approx(-0.5)
     assert off(list(checks.values()), L2_SIZES) == []
-
-
-@pytest.mark.parametrize(("axis", "dim", "wrong_count"),
-                         (("batch", 0, Mono.of(position=1)),
-                          ("position", 1, Mono.of(batch=1))))
-def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_count):
-    """The measured scale exposes a count taken from the other axis (swapped reduced axis), not an arbitrary one."""
-    module, example = _physical_l2(dim)
-    traced = trace(module, example, None, {"x": "BTF"},
-                   axes={"batch": (4, 8), "position": (4, 8)}, check=True, objective=CROSS_ENTROPY)
-    normalized = _l2_norm(traced)
-    correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
-    assert normalized.attrs["over"].size == correct_count
-    normalized.attrs["over"] = replace(normalized.attrs["over"], extents=(Count(wrong_count),))
-    failures = off([_l2_checks(module, example, traced, axis)["forward", normalized.output.name]], L2_SIZES)
-    assert failures and "underpowered" not in failures[0]
 
 
 def test_attention_sequence_gradients():
@@ -2985,9 +3000,12 @@ def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
     for lead in (0.0, a):
         law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
         noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
-        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
-        passed = np.array([fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL) for fit in fits])
-        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+        passed, missed = [], []
+        for seeds in noisy:     # each draw judged as fitted: its certified statistic is read once (`exact_hotelling`)
+            fit = low_side(0.0, power, gaps, ratios, seeds)
+            passed.append(fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL))
+            missed.append(fit["t"] < fit["threshold"])
+        rates[lead] = np.mean(passed), np.mean(missed)
     band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
     assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
     assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates

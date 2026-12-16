@@ -7,29 +7,33 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
-from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
+                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE, VALUE_INDEPENDENCE,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
 # shared bridge to ℝ (`OpsReal.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.Attention", "TensorEngine.Ops.Rope", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",
     bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (rope)",
-    statement=("RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base "
-               "preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx "
-               "of the input changes the output by rope(dx). Deterministic. Exponent: that of its input "
-               "(for the output and for its change)."),
+    statement=("RoPE as executed (`Ops.ropeFreq`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its "
+               "negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), "
+               "position scale, direction and position t preserves the sum of squares, sum_j rope(x)_j^2 = "
+               "sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). "
+               "Deterministic. Exponent: that of its input (for the output and for its change)."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ (base : ℝ) (t h : ℕ) (x dx : Fin (h + h) → ℝ),
-  (∑ j, (Ops.rope base t h x j) ^ 2 = ∑ j, x j ^ 2) ∧
-    ∀ j, Ops.rope base t h (fun j' => x j' + dx j') j - Ops.rope base t h x j = Ops.rope base t h dx j
+∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
+  (∑ j, (Ops.ropeFreq freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+    ∀ j, Ops.ropeFreq freq scale inverse t (fun j' => x j' + dx j') j - Ops.ropeFreq freq scale inverse t x j =
+      Ops.ropeFreq freq scale inverse t dx j
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -40,7 +44,7 @@ ROPE_ROTATION = Claim(
 ATTEND_MEAN_PLUS_NOISE = Claim(
     name="attend_mean_plus_noise",
     bounds=Bounds.EXACT,
-    conditional_on=("value independence (the engine's beta)",),
+    conditional_on=(VALUE_INDEPENDENCE.name,),
     used_by="rules.forward (attend: weights x values summed over the keys)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k pairwise uncorrelated, E[xi_k xi_k'] = 0 for k != k', mean zero, second moment s^2, in "
@@ -70,6 +74,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
     = (N ^ ({c0_size} * k + {c0_weight} * w + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_size} * k + {c1_weight} * w + {c1_noise} * σ)) ^ 2
 """,
+    rests=(VALUE_INDEPENDENCE,),
 )
 
 # ----- contract (scores S_qk = factor * a_q . b_k) ----------------------------------------------------------
@@ -107,7 +112,7 @@ CONTRACT_INIT_FORWARD = Claim(
                "projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). "
                "Instantiations: q = W_q x with iid entries has conditional second-moment matrix "
                "(factor_q^2 |x|^2) I exactly (`contract_init_forward_gaussian`); a rotation within pairs "
-               "(RoPE, `Ops.rope`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
+               "(RoPE, `Ops.ropeFreq`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
                "RMS norm with a uniform gain after the Gaussian projection keeps the query row's (the row's law "
                "given x is invariant under coordinate sign flips and permutations, and the norm commutes with "
                "them: `qknorm_row_isotropy`; the key side needs only its trace); per-coordinate gains commute "
@@ -147,6 +152,7 @@ CONTRACT_INIT_FORWARD = Claim(
   (N ^ κ) ^ 2 * (N ^ t * ((N ^ α) ^ 2 * (N ^ β) ^ 2))
     = (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2
 """,
+    rests=(CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS),
 )
 
 CONTRACT_SELF_DIAGONAL = Claim(
@@ -262,6 +268,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
+    rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
@@ -305,6 +312,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
+    rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
@@ -340,6 +348,7 @@ SOFTMAX_UNIFORM_INIT = Claim(
 ∀ (N t : ℝ), 0 < N →
   (N ^ t)⁻¹ = N ^ ({c0_keys} * t)
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 SOFTMAX_DERIVATIVE = Claim(
@@ -452,6 +461,7 @@ SOFTMAX_DERIVATIVE = Claim(
 ∀ (N t γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 / (N ^ t) ^ 2 = (N ^ ({c0_v} * γ + {c0_keys} * t)) ^ 2
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 # ----- attend (out_qc = sum_k p_qk v_kc) backward ------------------------------------------------------------------
@@ -495,6 +505,7 @@ ATTEND_BACKWARD_VALUES = Claim(
     = (N ^ ({c0_weight} * w + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_weight} * w + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    rests=(VALUES_GRADIENT_INDEPENDENCE,),
 )
 
 ATTEND_BACKWARD_PROBS = Claim(
@@ -534,6 +545,7 @@ ATTEND_BACKWARD_PROBS = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,

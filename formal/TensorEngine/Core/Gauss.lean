@@ -96,6 +96,17 @@ def lift2 (f : Ival → Ival → Ival) (b : Nat × Nat → Nat × Nat → Nat ×
   | _, _ => { bound := A.bound.bind fun u => B.bound.map (b u), aff := A.aff.bind fun u => B.aff.bind (a u),
               lo, up, low }
 
+/-- A product is monotone in both nonnegative factors. -/
+def mulLo (A B : Grow) : Option Int :=
+  A.lo.bind fun i => B.lo.bind fun j =>
+    if 0 ≤ i ∧ 0 ≤ j then some (Ival.mul ⟨i, i⟩ ⟨j, j⟩).lo else none
+
+/-- Prefer a positive constant floor (zero decay) over a decaying lower envelope. -/
+def positive (A : Grow) : Option (Nat × Nat) :=
+  match A.lo with
+  | some i => if 0 < i then some (i.toNat, 0) else A.low
+  | none => A.low
+
 /-- A growth bound of exp from an upper bound of its argument, else from an affine one. -/
 def expBound (A : Grow) : Option (Nat × Nat) :=
   match A.up with
@@ -125,20 +136,26 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
     (A.lo.bind fun i => B.lo.map (i + ·)) (A.up.bind fun i => B.up.map (i + ·))
     (A.low.bind fun a => B.low.map fun b => (a.1 + b.1, max a.2 b.2))
   sub A B := A.lift2 Ival.sub (fun a b => (a.1 + b.1, max a.2 b.2)) (fun a b => some (a.1 + b.1, a.2 + b.2)) B
-  mul A B := A.lift2 Ival.mul (fun a b => (mulUp a.1 b.1, a.2 + b.2)) affMul B
+  mul A B := A.lift2 Ival.mul (fun a b => (mulUp a.1 b.1, a.2 + b.2)) affMul B (A.mulLo B)
     (low := A.low.bind fun a => B.low.bind fun b =>
       Grow.lower (Ival.mul ⟨a.1, a.1⟩ ⟨b.1, b.1⟩) (a.2 + b.2))
   neg A := A.lift1 Ival.neg { bound := A.bound, aff := A.aff, lo := A.up.map (-·), up := A.lo.map (-·) }
   sq A := A.lift1 Ival.sq (.ofBound (A.bound.map fun a => (mulUp a.1 a.1, 2 * a.2)) (some 0))
   inv A := match A.cst with
     | some I => bif I.invOk then some (.ofIval I.inv) else none
-    | none => A.low.map fun a => .ofBound (some ((Ival.inv ⟨a.1, a.1⟩).hi.toNat, a.2))
+    | none => A.positive.map fun a => .ofBound (some ((Ival.inv ⟨a.1, a.1⟩).hi.toNat, a.2))
   -- Real.sqrt reads a negative argument as 0.
   sqrt A := some (A.lift1 Ival.sqrt (.ofBound
     (A.bound.map fun a => ((Ival.sqrt ⟨a.1, a.1⟩).hi.toNat, (a.2 + 1) / 2))
     (some 0) (A.up.map fun t => (Ival.sqrt ⟨t, t⟩).hi)
     (A.low.bind fun a => Grow.lower (Ival.sqrt ⟨a.1, a.1⟩) ((a.2 + 1) / 2))))
   exp A := A.lift1 Ival.exp (.ofBound A.expBound (some 0) none (A.expLow Ival.one))
+  log1p A := match A.cst with
+    | some I => I.log1p.map Grow.ofIval
+    | none => do
+      let l ← A.lo
+      guard (0 ≤ l)
+      return .ofBound A.bound (some 0)
   tanh A := A.lift1 Ival.tanh .unit
   erf A := A.lift1 Ival.erf .unit
   sin A := some (A.lift1 Ival.sin .unit)

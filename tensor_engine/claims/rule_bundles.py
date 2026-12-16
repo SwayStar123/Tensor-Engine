@@ -14,6 +14,7 @@ are derived from the proven claims for a REAL attention row / residual stack.
 from __future__ import annotations
 
 from .core import Bounds, Claim, GRADIENT_INDEPENDENCE, History, PROBABILITY, claim_exports
+from ..assumptions import GROWN_MAP_NEAR_IDENTITY
 
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
@@ -368,7 +369,7 @@ FORCED_RESPONSE_EXACT = Claim(
 FORCED_RESPONSE_NEAR_IDENTITY = Claim(
     name="forced_response_near_identity",
     bounds=Bounds.UPPER,
-    used_by="primitives.residual.GROWN_RESPONSE (the relative PROP_GROWN response accumulated through a stream)",
+    used_by="defn.fold.GROWN_RESPONSE (the relative PROP_GROWN response accumulated through a stream)",
     statement=("If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by "
                "sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero."),
     terms=((),),
@@ -388,6 +389,7 @@ FORCED_RESPONSE_NEAR_IDENTITY = Claim(
       (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
         ‖u m‖ ≤ C * (L : ℝ) ^ (0 : ℝ) * Real.sqrt (HDepth.forcingSq L (u 0) d)
 """,
+    rests=(GROWN_MAP_NEAR_IDENTITY,),
 )
 
 RESIDUAL_BRANCH_ORTHOGONAL = Claim(

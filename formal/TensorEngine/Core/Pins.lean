@@ -12,7 +12,9 @@ private def sameFields (a b : Protocol.Fields) : Bool :=
 
 private def sameOp (g h : GOp) : Bool :=
   let fixed := fun (o : GOp) =>
-    { o with fields := [], budget := [], factor := o.factor.map (fun (x : Option Exp) => x.map fun _ => []) }
+    { o with fields := [], budget := [], factor := o.factor.map (fun (x : Option Exp) => x.map fun _ => []),
+             overlap := { o.overlap with collision := o.overlap.collision.map (fun _ => []),
+                                         sizes := o.overlap.sizes.map (fun _ => []) } }
   fixed g == fixed h && sameFields g.fields h.fields
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
@@ -23,9 +25,12 @@ def sameGraph (c d : Cert) : Bool :=
 
 structure Solved where
   cert : Cert
+  splits : List (List Solver.Row)           -- the disjunctions its proofs may split on (`splitsOf`)
   rejected : List (Option Rejection)
   steps : List (Nat × Option Rejection)     -- target and first rejection, in step order
+  ubs : List (Option Rejection)             -- first rejection of each upper bound (`ub`)
   pins : List (Nat × Checked String)   -- index and justification or first rejection
+  lift : Lift                               -- the backward route, decided after the solve (`Netsor.bwdLift`)
 
 def Solved.settled (s : Solved) : List Nat :=
   (s.steps.filter (·.2.isNone)).map (·.1) ++ (s.pins.filter (·.2.toOption.isSome)).map (·.1)
@@ -75,9 +80,22 @@ def encode (names : List String) : String :=
 def blocker (target : Nat) (family : String) : String :=
   s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
 
-/-- A certified step lists its claims, premises and pins. A certified pin names its justification. -/
+/-- The backward route where its bound is certified in the strict check: the bound's index and the ops it marks, or why
+    there is none. A read relabels at those ops only if it holds the bound's pins fixed (`Solved.liftMask`). -/
+def Solved.route (s : Solved) : Except String (Nat × List Bool) :=
+  match s.lift.route with
+  | some (j, mask) => match s.ubs[j]? with
+    | some (some why) => .error s!"the route's bound ub {j} is uncertified: {why.text}"
+    | some Option.none =>
+      if s.cert.whatIf.isEmpty then .ok (j, mask)
+      else .error s!"the route's bound ub {j} is certified only in a what-if check"
+    | Option.none => .error s!"the route's bound ub {j} is not in the solve"
+  | Option.none => .error s.lift.why
+
+/-- A certified step lists its claims, premises and pins; a certified bound also its value at `x*`. A certified pin
+names its justification. -/
 def Solved.lines (s : Solved) (covered : List String)
-    (read : Nat → List String × List String × Bool) : List String :=
+    (read readUb : Nat → List String × List String × Bool) : List String :=
   let c := s.cert
   let errs := s.rejected
   let rows := s!"rows {(errs.filter Option.isNone).length} {errs.length}"
@@ -86,8 +104,14 @@ def Solved.lines (s : Solved) (covered : List String)
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
   let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
   let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
-  let limit := (c.ops.zip c.limit).filterMap fun (g, b) => if b then some g.out else none
-  let limitLine := if limit.isEmpty then s!"limit - {Protocol.pctEncode c.limitWhy}" else s!"limit {encode limit}"
+  let outs (mask : List Bool) := (c.ops.zip mask).filterMap fun (g, b) => if b then some g.out else none
+  let refused (why : String) := s!"- {Protocol.pctEncode why}"
+  let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else encode (outs c.limit.mask)
+  -- the route's ops and bound (`Solved.route`); a read relabels only if it holds the bound's pins fixed
+  let backward := match s.route with
+    | .ok (j, mask) => if (outs mask).isEmpty then refused s.lift.why else s!"{encode (outs mask)} {j}"
+    | .error why => refused why
+  let limits := [s!"limit forward {forward}", s!"limit backward {backward}"]
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"
   let steps := s.steps.zipIdx.flatMap fun ((target, error), k) =>
@@ -95,15 +119,24 @@ def Solved.lines (s : Solved) (covered : List String)
     | Option.none =>
       let (claims, premises, frag) := read k
       let fragment := if frag then "fragment" else "syntactic"
-      let pins := encode ((pinReads c k).map toString)
+      let pins := encode ((pinReads c s.splits k).map toString)
       [s!"{k} {target} certified {c.lp.at target} {fragment} {encode claims} {encode premises} {pins}"]
     | some why => [s!"{k} {target} uncertified: {Protocol.pctEncode why.text}", blocker target why.family]
+  let ubs := s.ubs.zipIdx.flatMap fun (error, j) =>
+    match error, c.ubs[j]? with
+    | Option.none, some (form, _) =>
+      let (claims, premises, frag) := readUb j
+      let pins := encode ((c.ubPins s.splits j).map toString)
+      [s!"ub {j} certified {Solver.eval form c.lp.at} {if frag then "fragment" else "syntactic"} {encode claims} " ++
+        s!"{encode premises} {pins}"]
+    | some why, _ => [s!"ub {j} uncertified: {Protocol.pctEncode why.text}"]
+    | Option.none, Option.none => []
   let pins := s.pins.flatMap fun (i, result) =>
     match result with
     | .ok how => [s!"pin {i} certified {c.lp.at i} {how}"]
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
     c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
-    s!"indep {encode indep}" :: limitLine :: s!"covered {encode covered}" :: rejected ++ steps ++ pins
+    s!"indep {encode indep}" :: limits ++ s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
 
 end TensorEngine.Core.Cert

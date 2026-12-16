@@ -12,15 +12,25 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
-from tensor_engine.defn import reads
+from tensor_engine.calculus import Elementwise
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.graph import DENSE, Dim, Graph
+from tensor_engine.graph import Dim
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
-from tensor_engine.primitives import of
+from tensor_engine.symbolic_betas import Gaps
 from tests.conftest import check_core_built
 from tests.plants import Plant
+
+
+def _step_bound(betas, reply=None):
+    """`core._step_bound` of Adam's pair at ``betas``, the library's reply replaced by ``reply`` when given."""
+    pair = Elementwise().step_bounds(Gaps.betas())[0]
+    core._step_bound.cache_clear()
+    if reply is None:
+        return core._step_bound(betas, *pair)
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core._step_bound(betas, *pair)
 
 
 class _Library:
@@ -53,14 +63,6 @@ def _asked(reply: str):
     """`ask` on a stand-in reply."""
     with mock.patch.object(core, "request", return_value=reply):
         return core.ask("le 1 0 1 0")
-
-
-def _term_reads(features: str):
-    """`defn.reads.reads` of an act op on a stand-in reply whose map relates ``features`` features."""
-    g = Graph()
-    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
-    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 0 1 0 0 0 0 0 identity 0 1 1 1 1"):
-        return reads.reads(op, of(op).defn(op))
 
 
 def _sign(reply: str | None):
@@ -130,7 +132,7 @@ PLANTS = {
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:request": Plant(lambda: _requested(False), lambda: _requested(True), raises=core.CoreError),
-    "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
+    "tensor_engine.core:decode_reply": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
     "tensor_engine.core:unit_shift": (
         Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
@@ -152,13 +154,17 @@ PLANTS = {
         lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
+    "tensor_engine.core:_step_bound": (
+        Plant(lambda: _step_bound((0.9, 1.0)), lambda: _step_bound((0.9, 0.99)), raises=ValueError, core=True),
+        Plant(lambda: _step_bound((0.9, 0.99), "invalid"), lambda: _step_bound((0.9, 0.99), "pole"),
+              raises=core.CoreError),
+        Plant(lambda: _step_bound((0.9, 0.99), "pole trailing"), lambda: _step_bound((0.9, 0.99), "pole"),
+              raises=core.CoreError)),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
-    "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
-                                         raises=core.CoreError),
+    "tensor_engine.core:_exp_mono": Plant(
+        lambda: core._exp_mono("width", "rank"), lambda: core._exp_mono("width:1/2", "rank"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
-    "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),
-                                            raises=core.CoreError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (

@@ -460,7 +460,7 @@ def graph_lines(graph) -> list[str]:
     import torch
 
     from tensor_engine.torch_bridge import stream_sides
-    out = [f"  axes seq={graph.seq} positions={graph.positions}"]
+    out = [f"  axes seq={graph.counts.seq} positions={graph.positions}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
@@ -642,8 +642,9 @@ def _transforms():
 def optimizer_section() -> list[str]:
     import torch
 
-    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
     from tensor_engine.calculus import Chain, Kronecker, transform_named
+    from tests.beta_domains import domain_betas
     out = []
     transforms = _transforms()
     directions = {**transforms, "shampoo_asym": Kronecker("1/2", "1/4")}
@@ -657,9 +658,9 @@ def optimizer_section() -> list[str]:
         "row_out_raw": {"sphere": True, "per": "row", "side": "out", "step": "raw"},
     }
 
-    def run(label, cfg, steps=5, betas=(0.9, 0.99), **kwargs):
+    def run(label, cfg, steps=5, betas=None, **kwargs):
         torch.manual_seed(0)
-        params, groups = _engine_groups(cfg, betas)
+        params, groups = _engine_groups(cfg, betas or domain_betas(cfg["transform"]))
         opt = EngineOptimizer(groups, **kwargs)
         for s in range(steps):
             _grads(params, s)
@@ -667,7 +668,18 @@ def optimizer_section() -> list[str]:
         out.append(f"{label}:")
         out.extend(f"  p{k} {_vals(p)}" for k, p in enumerate(params))
 
+    def refused(label, cfg, betas):
+        """Betas outside the transform's domain are pinned as their refusal; accepting them fails the dump."""
+        try:
+            EngineOptimizer(_engine_groups(cfg, betas)[1])
+        except ValueError as refusal:
+            out.append(f"{label} betas={betas}: refused: {refusal}")
+            return
+        raise AssertionError(f"{label}: betas {betas} accepted outside {cfg['transform'].name}'s beta domain")
+
     for dname, transform in directions.items():
+        if domain_betas(transform) != DEFAULT_BETAS:
+            refused(f"engine {dname} free", {"transform": transform, **spheres["free"]}, DEFAULT_BETAS)
         for sname, scfg in spheres.items():
             run(f"engine {dname} {sname}", {"transform": transform, **scfg})
     run("engine adam free betas", {"transform": transforms["adam"], **spheres["free"]}, betas=(0.8, 0.9))

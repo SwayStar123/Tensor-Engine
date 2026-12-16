@@ -108,7 +108,7 @@ def _tall(op) -> str | None:
 def _refusal(p, ops) -> str | None:
     """Why the source ``p`` is outside the query class whatever its sizes and counts (None: it is not)."""
     from .primitives import of
-    from .primitives.linear import drawn
+    from .provenance import drawn
     if p.pretrained or not drawn(p):
         return "its init is not a Gaussian draw"
     if p.ball is not None:
@@ -175,6 +175,8 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
         return "a grouped matrix: its stack's members share tokens"
     if use_axes(op)[0]:
         return "its use keeps a prefix of its input, read by several output entries"
+    if not core.available():
+        return "the verified core is unavailable, so token separability is not decided"
     if not all(own(op)):
         return "its use reads its input off its own token"
     for t in graph.loss_inputs:
@@ -193,8 +195,6 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
     if family >= 1:
         return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds nothing "
                 "there")
-    if not core.available():
-        return "the verified core is unavailable, so token separability is not decided"
     if not separable(graph, op.output.name):
         return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
     return eps, family

@@ -31,7 +31,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayL
                     gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 37
+SCHEMA_VERSION = 38
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -95,10 +95,10 @@ def _expression(value: Mono | Envelope) -> dict:
 def _stated(item: Stated) -> dict:
     irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
                                         "values": {name: value for name, value in item.irreducible.values}}
-    return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-            "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": irreducible, "at": list(item.at), "reasons": list(item.reasons),
-            "family": item.family, "convention": item.convention}
+    return {"name": item.name, "statement": item.statement, "special_cases": list(item.special_cases),
+            "references": list(item.references), "check": item.check, "irreducible": irreducible,
+            "at": list(item.at), "kinds": list(item.kinds), "reasons": list(item.reasons), "family": item.family,
+            "convention": item.convention}
 
 
 def _tuples(value):
@@ -110,16 +110,17 @@ def _load_stated(item, where: str) -> Stated:
     if (not isinstance(item, Mapping)
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases", "references", "at", "reasons"))
+                   for key in ("special_cases", "references", "at", "kinds", "reasons"))
             or "family" not in item or not isinstance(item["family"], str | None)
             or type(item.get("convention")) is not bool
             or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, the lists at and reasons, family (a string "
-                         "or null), the bool convention, and irreducible")
-    stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
+                         "lists special_cases and references, the lists at, kinds and reasons, family (a string or "
+                         "null), the bool convention, and irreducible")
+    stated = Stated(item["name"], item["statement"], special_cases=tuple(item["special_cases"]),
                     references=tuple(item["references"]), check=item["check"], at=tuple(item["at"]),
-                    reasons=tuple(item["reasons"]), family=item["family"], convention=item["convention"])
+                    kinds=tuple(item["kinds"]), reasons=tuple(item["reasons"]), family=item["family"],
+                    convention=item["convention"])
     record = item["irreducible"]
     if record is None:
         return stated
@@ -313,7 +314,8 @@ def _ablations(derivation: Derivation):
         # a first step's, `bounds`); the margin law's beta has no vocabulary; rescaled steps, weight reads and
         # descriptors are the optimizer's executed ones, the steps the run's, the earliest layer an evaluation point
         if name in ("desiderata", "held_selection", "activation_alignments", "route_margin_exponent", "fraction_steps",
-                    "weight_reads", "transforms", "steps", "earliest"):
+                    "weight_reads", "transforms", "steps", "earliest", "mean_collisions",
+                    "hidden_diagonals"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
