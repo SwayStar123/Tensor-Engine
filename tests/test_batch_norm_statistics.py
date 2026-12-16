@@ -349,7 +349,6 @@ def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whol
     heads = g.reshape(h, (g.dim("heads", base_size=2), g.dim("head_dim", width=1)), "heads")
     heads.layout = None                     # an unbind's output, e.g.: canonically (batch, position, heads, head_dim)
     head_transposed = g.reshape(heads, heads.dims, "head_transposed", order=(0, 2, 1, 3)).producer
-    assert len(of(head_transposed).axis_links(head_transposed)) == 2     # both features kept
     ops = {"plain": regroup("plain", ("batch", width)),
            "transposed": regroup("transposed", ("batch", width), order=(1, 0)),
            "head_transposed": head_transposed,

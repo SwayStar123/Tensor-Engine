@@ -420,6 +420,28 @@ def _zero_row():
     return op, xs, w
 
 
+_REGROUP_SIZES = {"a": 2, "b": 4, "c": 5, "d": 8, "h": 2, "e": 6, "e2": 3}
+
+
+def _regroup(dims, out, layout=None, select=None, **attrs):
+    """A reshape (a slice where ``select``) of ``dims`` laid out as ``layout`` (default (batch, 3, *dims)) into ``out``,
+    dims named by `_REGROUP_SIZES`, an int a position axis of that extent."""
+    def build():
+        g = Graph()
+        named = {n: g.dim(n, base_size=s) for n, s in _REGROUP_SIZES.items()}
+        x = g.input("x", tuple(named[n] for n in dims), encoding=DENSE)
+        x.layout = tuple(named.get(e, e) for e in layout or ("batch", 3, *dims))
+        out_dims = tuple(named[n] for n in out)
+        y = g.reshape(x, out_dims, "y", order=attrs.pop("order", None)) if select is None and "slice" not in attrs \
+            else g.slice(x, out_dims, "y", select=select)
+        op = y.producer
+        op.attrs.update({k: tuple(named.get(e, e) for e in v) if k == "physical_shape" else v for k, v in attrs.items()
+                         if k != "slice"})
+        shape = [2 if e == "batch" else e if isinstance(e, int) else e.base_size for e in x.layout]
+        return op, [_draw(*shape).double()], None
+    return build
+
+
 ADVERSARIAL = {"norm_between_position_axes_by_layout": _norm_between_position_axes,
                "norm_dropping_the_size_one_axes": _norm_of_a_tensor_without_its_size_one_axes,
                "norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_before_a_position_axis":
@@ -431,7 +453,20 @@ ADVERSARIAL = {"norm_between_position_axes_by_layout": _norm_between_position_ax
                "norm_repeated_dim": _norm_over_repeated_dim, "attend_repeated_dim": _attend_repeated_dim,
                "route_repeated_dim": _route_repeated_dim, "delta_rule_repeated_dim": _delta_rule_repeated_dim,
                "linear_repeated_dim": _linear_over_repeated_dim, "act_repeated_dim": _act_over_repeated_dim,
-               "embedding_options": _embedding_with_options}
+               "embedding_options": _embedding_with_options,
+               "reshape_swap": _regroup("ab", "ba", order=(0, 1, 3, 2)),
+               "reshape_swap_repeated": _regroup("bb", "bb", order=(0, 1, 3, 2)),
+               "reshape_merge": _regroup("cab", "cd"), "reshape_middle_split": _regroup("cde", "cabe"),
+               "reshape_middle_merge": _regroup("cabe", "cde"),
+               "slice_fewer_axes": _regroup("ab", "b", select={0: (Fraction(0), Fraction(1, 2))}),
+               "slice_half": _regroup("cab", "cah", select={2: (Fraction(0), Fraction(1, 2))}),
+               "slice_regrouped_past": _regroup("chbe", ("c", "h", "b", "e2"),
+                                                select={1: (Fraction(0), Fraction(1, 2))}),
+               "unbind": _regroup("bb", "b", slice=True, physical_index=(2, 0)),
+               "physical_shape_moving_a_feature": _regroup("ab", "ab", physical_shape=("batch", "a", 3, "b"),
+                                                           source_batch_axis=0),
+               "physical_shape_merging_past_positions": _regroup("ab", "d", ("batch", "a", 3, "b"),
+                                                                 physical_shape=("batch", 3, "d"), source_batch_axis=0)}
 """name -> () -> (op, its inputs, its parameter as used): ops whose term has two position axes, a repeated dim, a zero
 divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
 

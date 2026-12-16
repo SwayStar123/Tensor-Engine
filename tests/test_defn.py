@@ -111,14 +111,14 @@ def _param_axis(p, side: str, j: int) -> int:
 
 def _rolled(op, xs, w, y, group):
     """The inputs and parameter with every slot of ``group`` (one coordinate space) shifted by one, and the output axes
-    of the group."""
+    of the group (an attribute's entry names no axis)."""
     xs, out = list(xs), []
     for slot in group:
         if slot[0] == "in":
             xs[slot[1]] = xs[slot[1]].roll(1, _executed_axes(op.inputs[slot[1]], xs[slot[1]].dim())[slot[2]])
         elif slot[0] == "param":
             w = w.roll(1, _param_axis(op.param, slot[1], slot[2]))
-        else:
+        elif slot[0] == "out":
             out.append(_executed_axes(op.output, y.dim())[slot[1]])
     return xs, w, out
 
@@ -134,6 +134,8 @@ def test_term_and_axis_links_run_as_the_kernel_on_the_adversarial_cases(name):
     close = dict(rtol=0, atol=1e-12 * max(y.nan_to_num().abs().max().item(), 1.0), equal_nan=True)
     torch.testing.assert_close(interpret(defn, op, xs, w, ctx), y, **close)
     for group in p.axis_links(op):
+        if not any(slot[0] in ("in", "param") for slot in group):
+            continue                # an attribute naming an output axis: nothing to roll
         moved, w_moved, out = _rolled(op, xs, w, y, group)
         expected = y
         for axis in out:

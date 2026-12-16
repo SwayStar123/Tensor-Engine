@@ -435,13 +435,10 @@ def _limit(attrs, layout=None, mask=None, kept=True):
 
 
 RESHAPE_PLANTS = {
-    "tensor_engine.primitives.reshape:Reshape._executed_links": guards(
-        lambda order: RESHAPE._executed_links(reshape_op({"order": order}), ("batch", A, B)), ((0, 1, 2),),
-        [((0, 1),)], DerivationError),
-    "tensor_engine.primitives.reshape:Reshape.axis_links": guards(
+    "tensor_engine.defn.reads:axis_links": guards(
         lambda attrs, before, layout, after=(A, B), placement=None: RESHAPE.axis_links(
             reshape_op(attrs, before, after, layout, placement)),
-        ({"order": (0, 1, 2, 3)}, (A, B), None),
+        ({"order": (0, 1, 3, 2)}, (A, B), ("batch", 3, A, B), (B, A)),
         [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
          ({"physical_index": (2, 0)}, (A, B), None, (B,)),
          ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),

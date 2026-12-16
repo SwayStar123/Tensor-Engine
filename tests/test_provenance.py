@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine.errors import CoherentCopySum
+from tensor_engine.errors import CoherentCopySum, UnlinkedAxes
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
@@ -708,72 +708,46 @@ def _declared(op) -> set[tuple[int, int]]:
     return pairs
 
 
-def test_reshape_links_are_the_executed_index_map():
-    """Every declared reshape link (`Reshape.axis_links`, `Unfold.axis_links`) is an axis along which the executed op
-    (`run`, on an input whose entries are their flat indices) keeps each entry's coordinate: a feature swap (also of
-    two b axes, crosswise), an unbind of one of two b axes, row-major regroups keeping their end dims (a split and a
-    merge in the middle), select regroups (the selected axis kept by none; one changing the feature rank), a tensor
-    unfold, a traced (B, a, T, b) -> (B, T, a b) keeping none, and a traced ``physical_shape`` moving a past the
-    position axis, (B, T, a, b) -> (B, a, T, b), which keeps b only (a's coordinate is not kept: a link by its
-    unchanged logical dims would join two spaces). An input whose executed layout is not recorded is read as the
-    canonical (batch, position, *dims) only where that keeps every feature, each a distinct dim (a traced regroup of
-    the positions): a permutation the canonical reading contradicts (its declared output is not the permuted dims) or
-    of repeated dims, a select or a regroup that would move a feature there is refused, and so is a select whose
-    declared output is not what it leaves."""
-    from fractions import Fraction as F
-
+def test_unfold_links_are_the_executed_index_map():
+    """`Unfold.axis_links` of a tensor unfold is the axis along which the executed op (`run`, on an input whose entries
+    are their flat indices) keeps each entry's coordinate."""
     g = Graph()
-    a, b, c, d = g.dim("a", width=1), g.dim("b", width=1), g.dim("c", width=1), g.dim("d", width=2)
-    h, taps = g.dim("h", width=1), g.dim("taps", base_size=2)
-    e, e2 = g.dim("e", width=1), g.dim("e2", width=1)
+    a, taps = g.dim("a", width=1), g.dim("taps", base_size=2)
+    x = g.linear(g.input("x", g.dim("in", base_size=3)), (a,), "W")
+    x.layout = ("batch", 3, a)
+    op = g.unfold(x, (a, taps), "windows", {"kind": "tensor", "dimension": 1, "size": 2, "step": 1}).producer
+    assert _declared(op) == {(0, 0)} <= _kept_coordinates(op, x.physical_layout)
+
+
+def test_reshape_links_refuse_what_the_term_does_not_place():
+    """A reshape's links (`Primitive.axis_links`, from its term; the kept ones: `tests/defn_corpus.ADVERSARIAL`) are
+    refused where its input's executed axes are not placed: no recorded layout (an axis order, also of repeated dims,
+    an unbind, a traced regroup, with or without its batch axis) or one not ending in its dims; an unbind whose declared
+    output is not what it leaves is refused by its term."""
+    g = Graph()
+    a, b, d = g.dim("a", width=1), g.dim("b", width=1), g.dim("d", width=2)
 
     def source(dims, layout=None):
         t = g.linear(g.input(f"x{len(g.tensors)}", g.dim(f"in{len(g.tensors)}", base_size=3)), dims,
                      f"W{len(g.tensors)}")
-        t.layout = layout if layout is not None else t.layout
+        t.layout = layout
         return t
 
-    cases = [(g.reshape(source((a, b)), (b, a), "swap", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
-             (g.reshape(source((b, b)), (b, b), "same", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
-             (g.reshape(source((c, a, b)), (c, d), "merge").producer, {(0, 0)}),
-             (g.reshape(source((c, d, e)), (c, a, b, e), "middle split").producer, {(0, 0), (3, 2)}),
-             (g.reshape(source((c, a, b, e)), (c, d, e), "middle merge").producer, {(0, 0), (2, 3)}),
-             (g.slice(source((a, b)), (b,), "fewer", select={0: (F(0), F(1, 2))}).producer, {(0, 1)}),
-             (g.slice(source((c, a, b)), (c, a, h), "half", select={2: (F(0), F(1, 2))}).producer, {(0, 0), (1, 1)}),
-             (g.slice(source((c, h, b, e)), (c, h, b, e2), "past", select={1: (F(0), F(1, 2))}).producer, {(0, 0)}),
-             (g.unfold(source((a,), ("batch", 3, a)), (a, taps), "windows",
-                       {"kind": "tensor", "dimension": 1, "size": 2, "step": 1}).producer, {(0, 0)})]
-    unbind = g.slice(source((b, b)), (b,), "unbind").producer
-    unbind.attrs["physical_index"] = (2, 0)
-    moved = g.reshape(source((a, b), ("batch", 3, a, b)), (a, b), "moved").producer
-    moved.attrs.update(physical_shape=("batch", a, 3, b), source_batch_axis=0)
-    merged = g.reshape(source((a, b), ("batch", a, 3, b)), (d,), "merged").producer      # (B, a, T, b) -> (B, T, a b)
-    merged.attrs.update(physical_shape=("batch", 3, d), source_batch_axis=0)
-    cases += [(unbind, {(0, 1)}), (moved, {(1, 1)}), (merged, set())]
-    for op, links in cases:
-        kept = _kept_coordinates(op, op.inputs[0].physical_layout)
-        assert _declared(op) == links and links <= kept, (op.output.name, _declared(op), kept)
-    assert (0, 0) not in _kept_coordinates(moved, moved.inputs[0].physical_layout)
-    from tensor_engine.primitives.reshape import row_major_kept
-    assert row_major_kept(("infer", a, b), ("infer", a, d)) == []     # each side infers its own extent
-
-    positions = g.slice(source((a, b)), (a, b), "positions").producer
-    positions.inputs[0].layout = None
-    positions.attrs.update(physical_shape=("batch", 3, a, b), source_batch_axis=0)
-    assert _declared(positions) == {(0, 0), (1, 1)} <= _kept_coordinates(positions, ("batch", 3, a, b))
-    for dims, attrs in (((a, b), {"order": (0, 1, 3, 2)}), ((b, b), {"order": (0, 2, 1, 3)}),
-                        ((a, b), {"physical_index": (2, 0)}), ((a, b), {"physical_shape": ("batch", a, 3, b)})):
-        op = g.slice(source(dims, ()), dims, f"unrecorded{len(g.tensors)}").producer
-        op.inputs[0].layout = None
+    unplaced = [((a, b), {"order": (0, 1, 3, 2)}), ((b, b), {"order": (0, 2, 1, 3)}),
+                ((a, b), {"physical_index": (2, 0)}), ((a, b), {"physical_shape": ("batch", a, 3, b)}),
+                ((a, b), {"physical_shape": ("batch", 3, a, b), "source_batch_axis": 0})]
+    ops = []
+    for dims, attrs in unplaced:
+        op = g.slice(source(dims), dims, f"unrecorded{len(g.tensors)}").producer
         op.attrs.update(attrs)
-        with pytest.raises(DerivationError, match="executed layout is not recorded"):
+        ops.append(op)
+    ops.append(g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer)  # a non-feature last
+    for op in ops:
+        with pytest.raises(UnlinkedAxes, match="executed axes of unknown role"):
             _declared(op)
-    trailing = g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer     # a non-feature last
-    with pytest.raises(DerivationError, match="not its trailing axes"):
-        _declared(trailing)
-    wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
+    wrong = g.slice(source((a, b), ("batch", 3, a, b)), (a,), "wrong").producer    # axis 2 (a) goes: b is left
     wrong.attrs["physical_index"] = (2, 0)
-    with pytest.raises(DerivationError, match="does not hold its dims"):
+    with pytest.raises(ValueError, match="do not match"):
         _declared(wrong)
 
 

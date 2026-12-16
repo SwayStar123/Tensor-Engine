@@ -392,7 +392,7 @@ def _spread(tensor, labels) -> _Value:
     """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label,
     or a position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
     without one."""
-    run = [lab.sort == POSITION and lab.dim is None and lab.width is None for lab in labels]
+    run = [lab.sort == POSITION and lab.dim is None and lab.width is None or lab.extent == "unplaced" for lab in labels]
     rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
         raise ValueError(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")

@@ -57,6 +57,7 @@ def features(dims) -> tuple[Label, ...]:
 B = Label("b", BATCH)
 P = Label("p", POSITION)
 UNPLACED = Label("unplaced", POSITION, extent="unplaced")     # runtime axes of unrecorded rank
+MISPLACED = Label("misplaced", STORAGE, extent="unplaced")    # runtime axes a recorded layout places, not as the dims
 
 
 def position(count: Mono | None = None) -> Label:
@@ -97,7 +98,7 @@ def leading(t, pairwise=False) -> tuple[Label, ...]:
         return (B, P, Label("key", KEY)) if pairwise else (B, UNPLACED)
     end = len(layout) - len(t.dims)
     if layout[end:] != t.dims:
-        return (UNPLACED,)
+        return (MISPLACED,)
     return bind_axes(layout[:end], (), (), pairwise=pairwise)
 
 

@@ -42,8 +42,8 @@ class TermCount(ValueError):
 
 
 class UnlinkedAxes(DerivationError):
-    """An op whose axis links (`Primitive.axis_links`) are not derived: its executed layout is not recorded, or does
-    not relate its input's axes to its output's."""
+    """An op whose axis links (`Primitive.axis_links`) are not derived: its term reads an input through executed axes
+    of unknown role (no placement recorded, or one not ending in its dims), or the layout does not relate its axes."""
 
 
 class SearchExhausted(Exception):

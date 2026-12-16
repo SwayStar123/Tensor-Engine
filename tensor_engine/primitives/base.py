@@ -64,7 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
 from .. import core, lineage, measurable, provenance, rules
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_COUNT_SCORE_RATE,
@@ -1584,7 +1584,11 @@ class Primitive:
         none."""
         if not any(copies):
             return frozenset()
-        linked = linked_slots(op, self.axis_links(op))
+        try:
+            links = self.axis_links(op)
+        except UnlinkedAxes as error:
+            raise UnlinkedAxes(f"copies reach {op.output.name}, whose axes are not linked: {error}") from error
+        linked = linked_slots(op, links)
         keep = set()
         for k in range(len(op.output.dims)):
             if not (self.carries_copies or self.equivariant_at(op, op.output.dims[k].name)):

@@ -12,6 +12,7 @@ from .. import coordinates, lineage, rulelang
 from ..assumptions import SCALED_REGROUP_DIVISIBLE
 from ..capture import Law
 from ..defn import movement, term
+from ..defn.reads import axis_links, unlinked
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, position_pick, total_size
@@ -362,7 +363,7 @@ def _view(op):
         value = term.move(tuple(u for u in value.labels if u != l), term.Drop(l), value)
     for l in added:
         value = term.move((*value.labels, l), term.Bc(l, 1), value)
-    return term.move(out, term.Radix(features, (channel,), ("infer",)), value)
+    return value if len(features) == 1 else term.move(out, term.Radix(features, (channel,), ("infer",)), value)
 
 
 def _reshape(op):
@@ -481,23 +482,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
                      "slice"} & set(op.attrs)
         return orders.of(op.inputs[0], n) if plain else None
-
-    def _executed_links(self, op, before: tuple) -> list[list]:
-        """`axis_links` of a permutation, a select or a traced regroup, on the executed input layout ``before``."""
-        y = op.output
-        if "order" in op.attrs:
-            order = op.attrs["order"]
-            if len(order) != len(before):
-                raise UnlinkedAxes(f"{y.name}: order {order} does not permute {before}")
-            after = tuple(before[i] for i in order)
-            return _linked(op, before, after, [(order[m], m) for m in range(len(after))])
-        if "physical_shape" in op.attrs:       # the output's executed layout: its feature entries are its axes
-            after = tuple(op.attrs["physical_shape"])
-            placed = [[("out", k), ("attr", "physical_shape", q)] for q, k in _features(y, after).items()]
-            return _linked(op, before, after, row_major_kept(before, after)) + placed
-        removed = op.attrs["physical_index"][0] % len(before)        # a select
-        after = before[:removed] + before[removed + 1:]
-        return _linked(op, before, after, [(p if p < removed else p + 1, p) for p in range(len(after))])
 
     builders = ("reshape", "slice")
 
@@ -666,11 +650,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if "order" in op.attrs:
             order = self._feature_order(op)
             return tuple(held[p] for p in order) if order is not None else None
-        try:
-            if "physical_shape" in op.attrs:
-                self.axis_links(op)         # refused where the term does not place the input
-        except UnlinkedAxes:
-            return None                     # an executed layout the links cannot read: no exact map
+        if unlinked(op, self.defn(op)):
+            return None                     # the term does not place the input's features: no exact map
         pairs = row_major_kept(x.dims, y.dims)
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
         tail = len(pairs) - lead
@@ -701,13 +682,13 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 
     def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
-        """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``
-        where given), or no exact map."""
+        """A complete feature permutation declared by the executed axis links (of the term on the executed input layout
+        ``before`` where given), or no exact map."""
         moved = {}
         try:
-            links = self.axis_links(op) if before is None else self._executed_links(op, before)
-        except UnlinkedAxes:
-            return None                     # an executed layout the links cannot read (`axis_links`'s reason)
+            links = self.axis_links(op) if before is None else axis_links(op, term.Defn(_physical(op, before), None))
+        except (UnlinkedAxes, ValueError):
+            return None                     # links not derived, or a layout the term cannot place: no exact map
         for group in links:
             outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
             if len(outs) == 1 and len(ins) == 1:

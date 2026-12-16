@@ -417,15 +417,18 @@ def _read(op, defn, tiles):
     return Reads(mapped, tuple(local), tuple(consumed))
 
 
-def _stored(defn: term.Defn) -> bool:
-    """An input read through executed axes of unknown role: which slots its labels name is not known."""
-    return any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels)
+def unlinked(op: Op, defn: term.Defn) -> bool:
+    """An input read through executed axes of unknown role, or with features but no feature label: which slots its
+    labels name is not known."""
+    return any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels) or any(
+        op.inputs[i].dims and not any(l.sort == term.FEATURE for l in t.labels) for i, t in _inputs(defn).items())
 
 
 @dependent
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
-    """The slots each label names: the output's and inputs' feature axes, the parameter's."""
-    if _stored(defn):
+    """The slots each label names: the output's and inputs' feature axes, the parameter's. None where `unlinked`
+    (`counts` then names no slot; `axis_links` refuses)."""
+    if unlinked(op, defn):
         return {}
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
@@ -456,6 +459,6 @@ def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
 def axis_links(op: Op, defn: term.Defn) -> list[list]:
     """The slots one label names, where it names more than one; refused (`UnlinkedAxes`) where an input's executed axes
     are unplaced."""
-    if _stored(defn):
+    if unlinked(op, defn):
         raise UnlinkedAxes(f"{op.output.name}: its term reads an input through executed axes of unknown role")
     return [g for g in slots(op, defn).values() if len(g) > 1]

@@ -65,6 +65,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         (keymask overrides), unprobed.
       - Norm / linear / reshape `local_along` went False -> None (a batch statistic, a traced conv, a traced regroup
         moving a feature across positions): a route that needs a proven False can now refuse.
+      - Reshape links no longer read an unplaced input as canonical (batch, position, *dims): an axis order or traced
+        regroup of an input with no recorded layout or placement refuses its links (`UnlinkedAxes`), and copies reaching
+        it refuse the derivation. The soundness oracle cannot execute a packed view (`check_local_along` refuses packed
+        layouts), so the views' kept coordinates are pinned only by `tests/test_defn.py`.
       - `group_norm`'s index_map `unsure` went False -> True: the term's read is not yet as sharp as the hand map.
       - A 2-D traced conv's positions read window -> top: needs a radix case in `Core/Term.lean` `transfer` and a
         reproof of `transfer_up`.

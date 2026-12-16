@@ -672,7 +672,6 @@ def test_permutation_refuses_a_placement_of_the_wrong_rank():
     source = graph.input("source", feature)
     source.layout = None
     source.placement = ("batch", object(), object(), feature)
-    # This order would fit the canonical fallback, but contradicts the recorded placement.
     move = graph.reshape(source, (feature,), "move", order=(0, 2, 1)).producer
     assert move.output.placement is None
     with pytest.raises(UnlinkedAxes, match="executed axes of unknown role"):
