@@ -7,7 +7,8 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
 from tensor_engine.provenance import par_mul
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.assumptions import (OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT, Decision,
+                                      attained_divisors)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
@@ -482,3 +483,34 @@ def _scanned_block():
     c = g.scan(g.linear(s, d, "W"), "c", "sum", 1)
     _finish(g, g.norm(g.residual(s, g.bias(c, "bc", zero_init=False), "r"), "n"), g.dim("vocab"))
     return g
+
+
+_OFFSETS = {"cancelled": lambda g, z: g.offset(g.act(z, "sigmoid", name="s"), "y", value=-0.5),
+            "underived": lambda g, z: g.offset(g.act(g.act(z, "tanh", name="t"), "exp", name="s"), "y", value=-1.0),
+            "centred": lambda g, z: g.offset(z, "y", value=1.0),
+            "floored": lambda g, z: g.offset(g.act(z, "relu", name="s"), "y", value=1.0)}
+
+
+def _offset(kind: str, zero: bool = False):
+    """y = an offset of z = W_z relu(W_in x) (zero-init where ``zero``: grown), read through a norm."""
+    g = Graph()
+    o = g.dim("out")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "relu", name="h")
+    y = _OFFSETS[kind](g, g.linear(h, o, "W_z", zero_init=zero))
+    g.loss(g.linear(g.norm(y, "n"), o, "W_out"))
+    return g, y
+
+
+@pytest.mark.parametrize("kind, zero, decision", [("cancelled", False, False), ("underived", False, None),
+                                                  ("centred", True, None), ("centred", False, True),
+                                                  ("floored", False, True)])
+def test_offset_mean_is_decided_from_its_inputs_mean(kind, zero, decision):
+    """`offset_lower`'s attained side c E[x] >= 0: a derived mean cancelled reads unattained (the norm then states its
+    divisor), an underived or grown one is stated, a centred or floored one on c's side discharges it."""
+    g, y = _offset(kind, zero)
+    assert measurable.offset_mean(measurable.analyse(g), y.producer) is decision
+    d = derive_for(g, ADAM)
+    assert (OFFSET_MEAN_KEPT in d.stated) is (decision is None)
+    assert any(item.name == OFFSET_MEAN_KEPT.name and item.outcome is Decision.FAILED
+               for item in d.decided) is (decision is False)
+    assert (attained_divisors("y") in d.stated) is (decision is False)

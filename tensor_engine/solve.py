@@ -6792,6 +6792,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
+    failed = tuple(Decided(premise.name, Decision.FAILED, "fails from the graph at " + ", ".join(
+        op.output.name for op in ops) + ": the entries resting on it read unattained") for premise, ops in
+        structure.refuted().items())
+    derivation.decided += tuple(item for item in failed if item not in derivation.decided)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}

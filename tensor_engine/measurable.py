@@ -443,6 +443,23 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
     return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
 
 
+def offset_mean(facts: Facts, op: Op) -> bool | None:
+    """Whether an offset's constant c keeps its input's mean (c E[x] >= 0, `assumptions.OFFSET_MEAN_KEPT`): True where
+    E[x] is 0 (`symmetric_input`, `conditional_mean`) or of c's sign (derived, or an entry floor or ceiling on c's
+    side), False where a derived mean opposes c, None where undecided (a table's c, an underived mean, or a grown
+    input: its mean at init says nothing of the size the rules read it at)."""
+    from .primitives.base import conditional_mean, entry_ceiling, entry_floor     # cycle: primitives import measurable
+    x, c = op.inputs[0], op.attrs.get("value")
+    mean = None if x.name in facts.grown else 0.0 if facts.symmetric(x) else conditional_mean(x)
+    if mean == 0.0 or c == 0:
+        return True
+    if c is None:
+        return None
+    if mean is not None:
+        return c * mean > 0
+    return True if (entry_floor(x) if c > 0 else entry_ceiling(x)) else None
+
+
 def selects_once(facts: Facts, op: Op) -> Passed:
     """A selection term's fixed table names no input position twice (`defn.structure.repeats_positions`): its selection
     is injective."""
