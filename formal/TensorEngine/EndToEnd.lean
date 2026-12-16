@@ -172,11 +172,10 @@ structure Scope (c : Cert) : Prop where
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
-    (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that meets the
-        recipe (its desiderata and alternatives at capped scales: `Holds`, as `certified_maximal` compares) and agrees
-        with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it; a competitor
-        outside the recipe is not compared;
-    (4) the rule table's learning rates are the ones the run applies. -/
+    (3) the identity competitor is stable and realises `x*`, and no stable competitor realising a point that agrees
+        with `x*` on the pins and earlier targets of a certified coefficient has a larger value of it;
+    (4) the rule table's learning rates are the ones the run applies.
+    (3)'s open bridge: stable ∧ realises y ⇒ y meets the recipe, the only place RBI is consumed off `x*`. -/
 theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀) (hacc : Accepted (ready c₀))
     (hscope : Scope (ready c₀)) :
     let c := ready c₀
@@ -202,7 +201,6 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       -- (3) maximal: the derived point is a stable competitor, and no stable competitor beats a certified coefficient
       (Competitor.mk 0 0).Stable p μ ∧ (Competitor.mk 0 0).realises c p μ I c.lp.point ∧
       ∀ (k : Competitor) (y : List ℚ), k.Stable p μ → k.realises c p μ I y →
-        (∃ sc, CappedScales c sc ∧ Holds c (replays c) sc fun i => (y.getD i 0 : ℝ)) →
         ∀ j (st : Solver.Step), c.lp.steps[j]? = some st →
           let lp := sub c (splitsOf c (replays c)) (masked c.lp.rows (errors c)) j
           (∀ i ∈ lp.pins ++ lp.order.take (lp.order.idxOf st.target), y.getD i 0 = c.lp.at i) →

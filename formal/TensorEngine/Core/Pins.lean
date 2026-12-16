@@ -80,6 +80,18 @@ def encode (names : List String) : String :=
 def blocker (target : Nat) (family : String) : String :=
   s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
 
+/-- The backward route where its bound is certified in the strict check: the bound's index and the ops it marks, or why
+    there is none. A read relabels at those ops only if it holds the bound's pins fixed (`Solved.liftMask`). -/
+def Solved.route (s : Solved) : Except String (Nat × List Bool) :=
+  match s.lift.route with
+  | some (j, mask) => match s.ubs[j]? with
+    | some (some why) => .error s!"the route's bound ub {j} is uncertified: {why.text}"
+    | some Option.none =>
+      if s.cert.whatIf.isEmpty then .ok (j, mask)
+      else .error s!"the route's bound ub {j} is certified only in a what-if check"
+    | Option.none => .error s!"the route's bound ub {j} is not in the solve"
+  | Option.none => .error s.lift.why
+
 /-- A certified step lists its claims, premises and pins; a certified bound also its value at `x*`. A certified pin
 names its justification. -/
 def Solved.lines (s : Solved) (covered : List String)
@@ -95,16 +107,10 @@ def Solved.lines (s : Solved) (covered : List String)
   let outs (mask : List Bool) := (c.ops.zip mask).filterMap fun (g, b) => if b then some g.out else none
   let refused (why : String) := s!"- {Protocol.pctEncode why}"
   let forward := if (outs c.limit.mask).isEmpty then refused c.limit.why else encode (outs c.limit.mask)
-  -- the route's ops and bound only where the bound is certified in the strict check (`Solved.liftMask`)
-  let backward := match s.lift.route with
-    | some (j, mask) => match s.ubs[j]? with
-      | some (some why) => refused s!"the route's bound ub {j} is uncertified: {why.text}"
-      | some Option.none =>
-        if !c.whatIf.isEmpty then refused s!"the route's bound ub {j} is certified only in a what-if check"
-        else if (outs mask).isEmpty then refused s.lift.why
-        else s!"{encode (outs mask)} {j}"
-      | Option.none => refused s!"the route's bound ub {j} is not in the solve"
-    | Option.none => refused s.lift.why
+  -- the route's ops and bound (`Solved.route`); a read relabels only if it holds the bound's pins fixed
+  let backward := match s.route with
+    | .ok (j, mask) => if (outs mask).isEmpty then refused s.lift.why else s!"{encode (outs mask)} {j}"
+    | .error why => refused why
   let limits := [s!"limit forward {forward}", s!"limit backward {backward}"]
   let rejected := (List.range errs.length).filterMap fun i =>
     (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why.text}"

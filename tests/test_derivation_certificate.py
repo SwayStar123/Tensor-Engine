@@ -627,19 +627,25 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
 
 
 @needs_core
-@pytest.mark.parametrize("name, optimizer, why", [
-    ("mlp2_relu", ADAM, "lift across the LP's feasible set is unproved"),
-    ("mlp3_tanh_nobias", ADAM, "lift across the LP's feasible set is unproved"),
-    ("mlp2_relu", SGD, "is uncertified: ")])
-def test_the_core_refuses_every_backward_row_until_its_lift_is_proved(name, optimizer, why):
-    """No op's init backward call is read through the master theorem (`bwdRefusal`, or the route's bound's rejection):
-    some read keeps `backward`."""
+@pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
+def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name):
+    """No op's init backward call is read through the master theorem (`bwdRefusal`): some read keeps `backward`."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), optimizer))
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
     report, = certificate.check([e])
     assert report.limit["backward"][:2] == ((), None)
-    assert why in report.limit["backward"][2]
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
     assert any(backward in premises for _, premises in report.reads.values())
+
+
+@needs_core
+def test_the_backward_route_names_its_bounds_rejection():
+    """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    report, = certificate.check([e])
+    verdict = report.bounds[0].verdict
+    assert verdict.startswith("uncertified: ")
+    assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
 @needs_core

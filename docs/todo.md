@@ -241,26 +241,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
       core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
       `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
-      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
-      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
-      (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
-      same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C):
-      - Point-to-network tie: `Prog.weightAt c p μ y n g q := μ.κ (idxOf q) * n ^ (evalR (gaugeForm c q).getD [] y +
-        fixedFactor c g)`; `network_at`: under `compile c = .ok p`, `unshared`, `kinkFree`, for every y, μ and n > 0 the
-        program at `μ.scaleκ (gaugeGain c p y n)` satisfies `ForwardW` / `vjpW` with `weightAt` (`compile_sound`,
-        `gaugeForm_gauge`, `rpow_add`; ~250 lines).
-      - Row tie: `bwdForm c t` the rule form of marked tensor t's whole backward row (fan-out summed); `row_tie`:
-        ∃ f, `bwdForm c t = some f` ∧ ∀ y, evalR f y − evalR f (solved c) = Σ over `r.expr.atoms p.gainAtoms` of
-        Δ`gaugeOf`, hence n^· = `facK (gaugeGain) (gainK)` (`eval_subst`, `specialize` commuting with substitution;
-        ~600 lines). Owed for `linear_backward_random` alone (`rests_bwdPremise`).
-      - Credit kind: a lifted read still names `linear_backward_random` with RBI dropped. A replacing master-theorem
-        lift claim cannot land before the ties: a claim needs a proved `_identity_holds` (`test_claims`), so it lands
-        with them, its identity the composite (`ub_lift`, `network_at`, `row_tie`), `.exact` under Gaussian init
-        draws, and `Solved.relabelled` swaps it in.
-      - Witnesses: mlp2_relu under adam, hyperp and ngpt (route, bound certified). No model with a norm op can get a
-        route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked; a lifted read re-adds the bound's own RBI
+      (no bound lifts itself). `end_to_end` (3) compares every stable competitor realising y; its open bridge:
+      stable ∧ realises y ⇒ y meets the recipe, the only place RBI is consumed off x*. Gates before the switch (slice C;
+      statements and sizes: `results/pro_prompts/o34_ties.md`):
+      - Point-to-network tie (`network_at`).
+      - Row tie (`row_tie`), owed for `linear_backward_random` alone (`rests_bwdPremise`).
+      - Bound independence: a lift means something only if the gain bound uses no row reading a marked op's backward
+        edge; refuse a route whose bound's dual reads one. On the grid the stability rows alone give σ-sum ≤ −1
+        (Θ(1) logits): that needs a lift for nonvanishing bounded logits, seeded by ℓ'(f) at the logit limit f (open).
+      - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
+        `_identity_holds`, so it lands with both ties.
+      - Witnesses: mlp2_relu under adam, hyperp and ngpt (route found, bound certified).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
-      Cleanup: a per-kernel homogeneity flag in place of hard-coded relu.
+      Cleanups:
+      - A per-kernel homogeneity flag in place of hard-coded relu.
+      - `scaledAct` into `forwardAct`: its refusal has no proved justification (no theorem reads it).
+      - A shared `compile_ok_pre` lemma for the four guards `compile_spec` and `compile_shaped` each unfold.
+      - `Solved.route`'s "not in the solve" branch is unreachable (`bwdRoute` indexes `c.ubs`); prove it or drop it.
+      - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
+        reported exactly (as `adds`).
+      - The release replicas cannot get a route while `compile` refuses `norm`.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137

@@ -211,6 +211,7 @@ namespace TensorEngine.Core.Cert
 #print axioms relabel_empty
 #print axioms bwdLift_mask_nil
 #print axioms lifted_site
+#print axioms Solved.route_ok
 #print axioms liftMask_spec
 #print axioms settle_ub
 #print axioms report_relabel_sound

@@ -112,14 +112,14 @@ theorem FS.step {c : Cert} {j : ℕ} {g : GOp} {s s' : State} (hs : FS s) (ho : 
     intro u e' h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.1 h)
     exact hs.fw _ _ (lookup_mem h6)
-  | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 =>
+  | biasDrawn h1 h2 h3 h4 h5 h6 h8 =>
     rename_i p t e
     refine hs.gen ((le_withVec s p g.out).trans (le_withFw _ _ _)) hs.bw [(g.out, _)] rfl ?_
       (fun k i h => Or.inl h) fun x hx => Or.inl hx
     intro u e' h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.1 h)
     exact .add _ ((hs.fw _ _ (lookup_mem h8)).mono (prefix_ext _ _) (List.prefix_append _ _)) (Shape.col_new p)
-  | input h1 h2 h3 h4 h5 h6 h7 h8 =>
+  | input h1 h2 h3 h4 h5 h6 h7 =>
     rename_i p t
     refine hs.gen ((le_withVec s p g.out).trans (le_withFw _ _ _)) hs.bw [(g.out, _)] rfl ?_
       (fun k i h => Or.inl h) fun x hx => Or.inl hx

@@ -22,15 +22,12 @@ def chain (cs : List (Cert × Lift)) : List Solved :=
 def Solved.solve (s : Solved) (rs : List Replay) : List Source :=
   if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
 
-/-- The ops whose backward `bwdPremise` a read holding `pins` fixed relabels: the route's, in the strict check, where its
-    bound is certified in this solve and the read holds the bound's pins fixed (the bound covers just the points the read
-    compares). -/
+/-- The ops whose backward `bwdPremise` a read holding `pins` fixed relabels: those of `Solved.route`, where the read
+    holds the bound's pins fixed (the bound covers just the points the read compares). -/
 def Solved.liftMask (s : Solved) (pins : List Nat) : List Bool :=
-  match s.lift.route with
-  | some (j, mask) =>
-    if s.cert.whatIf.isEmpty && (s.ubs[j]?).any (·.isNone) && (s.cert.ubPins s.splits j).all pins.contains then mask
-    else []
-  | none => []
+  match s.route with
+  | .ok (j, mask) => if (s.cert.ubPins s.splits j).all pins.contains then mask else []
+  | .error _ => []
 
 /-- The route's bound's reads (none without a route). -/
 def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) : Read :=
@@ -39,12 +36,11 @@ def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) : Read :=
   | none => ([], [], true)
 
 /-- A read holding `pins` fixed as reported, `gain` the route's bound's reads: where it `lifts`, `bwdPremise` gives way
-    to `limitPremise` and the bound's premises, themselves relabelled under the same mask, and the bound's claims join
-    its own (`relabel`). -/
+    to `limitPremise` and the bound's premises, and the bound's claims join its own (`relabel`). -/
 def Solved.relabelled (s : Solved) (gain : Read) (pins : List Nat) (r : Read) : List String × List String × Bool :=
   let mask := s.liftMask pins
   let lifted := Source.lifts mask r.2.1
-  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: relabel mask [] gain.2.1) r.2.1,
+  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
     r.2.2 && (!lifted || gain.2.2))
 
 /-- Step `k`'s read as reported, `solve` the solve's premises and `gain` the route's bound's reads. -/

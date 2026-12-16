@@ -105,7 +105,6 @@ def const (p : String) : M Nat := do
 
 def vec (p out : String) : M Nat := do
   let s ← get
-  if s.prog.vecs.contains p then throw s!"{p} read twice as an initial vector"
   set { s with prog.vecs := s.prog.vecs ++ [p], prog.vecOut := s.prog.vecOut ++ [(p, out)] }
   pure s.prog.vecs.length
 
@@ -255,7 +254,8 @@ def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
 /-- An activation op carries a factor (`forwardAct` reads none). -/
 def scaledAct (c : Cert) : Bool := c.ops.any fun g => Protocol.str g.fields "kind" "" == "act" && g.factor.isSome
 
-/-- A parameter is read by two ops (`gaugeForm` reads only its first op's gauge). -/
+/-- A parameter is read by two ops (`gaugeForm` reads only its first op's gauge; refused, an initial vector is fresh:
+    `InvF.fresh`). -/
 def sharedParam (c : Cert) : Bool := !decide (c.ops.filterMap (·.param)).Nodup
 
 /-- The program of `c`'s init forward and backward passes at its point, or why it is outside the class. -/
