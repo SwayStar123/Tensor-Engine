@@ -274,12 +274,13 @@ class _Walk:
         v = self.value(carriers[0])
         weights = [self.value(a) for a in args if a is not carriers[0]]
         if v.source != DATA or any(w.source in (NOISE, ZERO) for w in weights) \
-                or not v.uses <= set(structure.linear_inputs(t)):
+                or not _inputs(carriers[0]) <= set(structure.linear_inputs(t)):
             return UNKNOWN
         data = [w for w in weights if w.source == DATA]
         if not data:
             return _data(averaged(v.law), v)
-        if v.law is Law.DIFFUSE and self._flips(v.uses, frozenset().union(*(w.uses for w in data))):
+        others = [a for a in args if a is not carriers[0]]
+        if v.law is Law.DIFFUSE and self._flips(_inputs(carriers[0]), set().union(*map(_inputs, others))):
             return v
         if not self.joint:
             return UNKNOWN
@@ -295,7 +296,7 @@ class _Walk:
             return False
         try:
             p = init_provenance(graph)
-        except DerivationError:
+        except (DerivationError, NotImplementedError):     # no parity: the joint premise decides
             return False
 
         def parity(i):
@@ -303,6 +304,10 @@ class _Walk:
         odd = [parity(i) for i in values]
         return (all(par and set(par) == {-1} and len(par) % 2 for par in odd)
                 and not any(parity(i) for i in weights))
+
+
+def _inputs(t) -> set[int]:
+    return {x.index for x in term.walk(t) if isinstance(x, term.Input)}
 
 
 def _fixed(kernel) -> bool:

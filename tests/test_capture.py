@@ -339,15 +339,16 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     assert JOINT_CAPTURE_INDEPENDENCE in conditional.stated
 
 
-def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False, mask: str = "causal") -> Graph:
-    """Build one pre-norm attention and MLP block."""
+def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False, mask: str = "causal",
+           prenorm: bool = True) -> Graph:
+    """Build one attention (pre-norm unless ``prenorm`` is False) and pre-norm MLP block."""
     g = Graph()
     d_in, d, heads, head_dim, d_ff = (g.dim("d_in", width=1), g.dim("d", width=1), g.dim("heads", width=1),
                                       g.dim("head_dim"), g.dim("d_ff", width=1))
     h = g.linear(g.input("x", d_in, encoding="dense"), d, "W_in")
     if mean:
         h = g.act(h, "gelu", name="act_in")
-    a = g.norm(h, "ln_attn")
+    a = g.norm(h, "ln_attn") if prenorm else h
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     if rope:
         q, k = g.rope(q, "rope_q", over=head_dim), g.rope(k, "rope_k", over=head_dim)
@@ -469,10 +470,11 @@ def test_grouped_mean_capture_requires_a_grouped_vjp_decomposition():
 
 @pytest.mark.parametrize("rope", [False, True])
 def test_key_null_derived_and_executed(rope):
-    """Unrotated softmax keys have the structurally predicted position null."""
+    """Unrotated softmax keys have the structurally predicted position null (no norm before them: renormalising a
+    mean leaves its law unknown)."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
-    g = _block("gelu", False, rope=rope, mean=True)
+    g = _block("gelu", False, rope=rope, mean=True, prenorm=False)
     d = derive_for(g, RANK_ONE)
     assert d.capture["W_k"].law is Law.MEAN and d.capture["W_k"].position_null is not rope
     assert not d.capture["W_q"].position_null and not d.capture["W_v"].position_null
