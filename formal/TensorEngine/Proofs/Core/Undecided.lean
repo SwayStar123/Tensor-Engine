@@ -62,6 +62,7 @@ theorem averagePremised_stated {c : Cert} {g : GOp} {a : Assumptions} (h : c.ave
   rw [hq.1.1] at hm
   exact ⟨hp, premise, hm, hq.1.2, hq.2⟩
 
+/-- Bookkeeping: what the core checked of a premised read, not that the no-overlap arm is valid (a stated premise). -/
 theorem overlapPremised_stated {c : Cert} {j : Nat} {g : GOp} {op : OpInfo} {a : Assumptions}
     (h : c.overlapPremised j g op a = true) :
     (c.coreOverlap j).isNone = true ∧ (acrossOverlapOf op a).isNone = true ∧ op.meanCollision.isNone = true ∧

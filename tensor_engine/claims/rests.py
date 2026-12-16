@@ -2,7 +2,8 @@
 `formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/CertData.lean`): every
 `Stated` or `Premise` a claim names; keyed by family, every premise stated per op (`assumptions.per_op`: `<family> at
 <op>`), from every one an activation's rules can state (`primitives.act.per_op_claims`); and, keyed by a rule reading no
-claim carries, desiderata, divisor attainment, floor branches and an unread score-value overlap (`by_reading`)."""
+claim carries, desiderata, divisor attainment, floor branches and an
+unread score-value overlap (`by_reading`)."""
 from __future__ import annotations
 
 from functools import cache

@@ -6796,10 +6796,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
+    from .findings import nearest_params
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:
-        from .findings import nearest_params
         for t in graph.tensors:
             if t not in unattained_divided:
                 continue
@@ -6808,7 +6808,6 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             for name in nearest_params(graph, t):
                 derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    from .findings import nearest_params
     for statement in _unread_overlaps(derivation):
         derivation.stated += (statement,)
         for name in nearest_params(graph, *statement.at):
@@ -9115,9 +9114,9 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
 
 
 def _unread_overlaps(d: Derivation) -> tuple[Stated, ...]:
-    """Each average whose rules read the score-value covariance and has no overlap entry, stated per op: the rules'
-    absent arm, which the checker reads wherever the coherent arm could be taken."""
-    covered = {name for name, _ in d.assumptions.across_overlaps or ()}
+    """Each average whose rules read the score-value covariance and has no overlap entry or collision floor, stated per
+    op: the rules' absent arm, read where its count is coherent and where the arms the core finds agreeing are not."""
+    covered = {name for name, _ in (*(d.assumptions.across_overlaps or ()), *(d.assumptions.mean_collisions or ()))}
     return tuple(score_overlap_unread(name) for name in score_readers(d.graph) if name not in covered)
 
 

@@ -2191,9 +2191,10 @@ def score_overlap_unread(name: str) -> Stated:
     """The average ``name`` whose score-value covariance no overlap decision covers (`Core/Overlap.lean`): the rules
     read their arm for no overlap (`Rules.acrossOverlap` absent)."""
     return per_op("score-value overlap unread", name,
-                  "At init the average's scores and values are read with no score-value overlap across positions "
-                  "beyond what the core decides (none here): where its count is read coherent, the mean term takes the "
-                  "aligned count, an upper bound (the output may fall below it). The core's decision covers neither rotated nor normalised keys "
+                  "Stated where the engine derives no overlap for the average (the rules' no-overlap arm). At init the average's scores and "
+                  "values are read with no score-value overlap across positions beyond what the core decides (none "
+                  "here): its mean term takes the aligned count, an upper bound (the output may fall below it). The "
+                  "core's decision covers neither rotated nor normalised keys "
                   "(claims.attention_score_scale_moment reads linear maps of one input), so such an average is "
                   "read here, not decided.")
 

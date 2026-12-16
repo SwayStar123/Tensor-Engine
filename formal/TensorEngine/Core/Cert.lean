@@ -227,10 +227,10 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker")
   -- a branch read above its limit on its stated premise rests on it (`Cert.floorPremised`)
   let floor := if own.floorPremised && taken.any (·.has Expr.isFloorRead) then [floorReading op.floorBound] else []
-  let body := (runs.zip taken).flatMap fun ((env, _), e) => e.claims.map (env, ·)
+  let body := (runs.zip taken).flatMap fun ((env, _), e) => (e.claims false).map (env, ·)
   let unresolved := Rejection.other s!"call {k} cannot resolve a gain helper's claims"
   let some names := replayClaims (body ++ branches) | throw unresolved
-  let unread := if own.overlapPremised then [acrossOverlapReading] else []
+  let unread := if own.overlapPremised && runs.any (·.2.has Expr.isOverlapRead) then [acrossOverlapReading] else []
   let claims := (names ++ floor ++ unread ++ if own.averaged then [averagedReading] else []).eraseDups
   let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) | throw unresolved
   -- the lower reading (share none) under-states: not an over-statement

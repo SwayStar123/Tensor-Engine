@@ -1281,23 +1281,45 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
 
 @needs_core
 def test_an_attend_the_core_decides_no_overlap_for_reads_none_only_on_its_stated_premise():
-    """`Cert.overlapPremised`: an average with no core overlap (its softmax's carry undeclared) and no engine entry reads
-    the aligned arm on `assumptions.score_overlap_unread` stated for it; unstated, or with an engine entry the core
-    cannot confirm, the read is refused as decided across overlap."""
+    """`Cert.overlapPremised`: an average with no core overlap (its softmax's carry undeclared), no engine entry and no
+    collision floor reads the no-overlap arm on `assumptions.score_overlap_unread` stated for it. Refused: unstated, stated for another op, decided by the engine, an
+    engine entry or a collision floor kept. Where the core decides the overlap its value is read and the premise unused."""
     lines = plants._attention().text.split("\n")
-    premise = certificate.token(assumptions.score_overlap_unread("attn").name)
+    name = lambda op: assumptions.score_overlap_unread(op).name  # noqa: E731
 
-    def refused(stated: bool, entry: bool = False) -> bool:
-        edited = [line.replace(" ov=R ", " ov=_ ") if line.startswith("op ") and " out=probs " in line
-                  else line.replace(" mean_collision=1", " mean_collision=_") if " kind=attend " in line
+    def report(stated: str | None, entry: bool = False, floor: bool = False, decided: bool = False, core: bool = False):
+        edited = [line if core else line.replace(" ov=R ", " ov=_ ") if line.startswith("op ") and " out=probs " in line
+                  else line.replace(" mean_collision=1", " mean_collision=_") if " kind=attend " in line and not floor
                   else line if entry else line.replace(" ao=attn>1 ", " ao=- ") for line in lines]
+        if floor:
+            edited = [line.replace(" ao=attn>1 ", " ao=- ") for line in edited]
         last = max(i for i, line in enumerate(edited) if line.startswith("stated "))
-        edited[last + 1:last + 1] = [f"stated {premise} attn"] * stated
-        report = plants._checked(edited, frozenset(), rebound=True, of=plants._attention)
-        return any("attend reads across overlap" in v for v in _rejections(report))
+        extra = [] if stated is None else [f"stated {certificate.token(name(stated))} {stated}"]
+        extra += [f"decided {certificate.token(name('attn'))} engine"] * decided
+        edited[last + 1:last + 1] = extra
+        return plants._checked(edited, frozenset(), rebound=True, of=plants._attention)
 
-    assert refused(stated=False) and not refused(stated=True)
-    assert refused(stated=True, entry=True)
+    def refused(*args, **kwargs) -> bool:
+        return any("attend reads across overlap" in v for v in _rejections(report(*args, **kwargs)))
+
+    assert refused(None) and refused("scores") and refused("attn", entry=True) and refused("attn", floor=True)
+    assert refused("attn", decided=True)
+    assert not refused("attn") and not refused("attn", core=True)
+    assert not any("unread" in v for v in _rejections(report("attn")))
+
+
+@needs_core
+def test_the_unread_overlap_premise_is_stated_for_a_score_reader_with_no_entry_and_no_floor():
+    """`solve._unread_overlaps`: attention_block's core-decided overlap states none; supplied without an entry, the
+    average's premise is stated; with a collision floor but no entry, it is not."""
+    name = assumptions.score_overlap_unread("attn").name
+
+    def stated(a: Assumptions) -> bool:
+        return name in {s.name for s in derive_for(M.attention_block(), ADAM, a).stated}
+
+    assert not stated(Assumptions())
+    assert stated(Assumptions(across_overlaps=(), mean_collisions=()))
+    assert not stated(Assumptions(across_overlaps=(), mean_collisions=(("attn", Mono()),)))
 
 
 def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,

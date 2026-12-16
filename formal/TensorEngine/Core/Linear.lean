@@ -105,40 +105,46 @@ def branchClaims (reads : List (Env × ClaimRead)) : List String :=
     | (_, .named name) => some name
     | (_, .helper _) => Option.none
 
+/-- The condition tests the score-value overlap absent: its first arm is the arm read where the overlap is unread. -/
+def Cond.noOverlap : Cond → Bool
+  | .absent (.var .acrossOverlap) => true
+  | _ => false
+
 mutual
-/-- The claims `e` reads (any branch): the readings whose stated premises a replay of it rests on. -/
-def Expr.claims : Expr → List ClaimRead
+/-- The claims `e` reads (any branch; with `unread`, the overlap-absent arm only where it tests the overlap absent):
+    the readings whose stated premises a replay of it rests on. -/
+def Expr.claims (unread : Bool) : Expr → List ClaimRead
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => []
-  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b => b.claims
-  | e@(.effectiveCount b _) | e@(.sumGains b _) => .helper e :: b.claims
-  | .scale c _ _ b => .named c.name :: b.claims
+  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b => b.claims unread
+  | e@(.effectiveCount b _) | e@(.sumGains b _) => .helper e :: b.claims unread
+  | .scale c _ _ b => .named c.name :: b.claims unread
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _ _
-  | .letE _ a b => a.claims ++ b.claims
-  | .ite c a b => c.claims ++ a.claims ++ b.claims
-  | .claim c args _ | .actingClaim c args _ _ _ => .named c.name :: args.claims
-  | .case _ cs => cs.claims
-  | .acting parts _ _ _ => parts.claims
-  | e@(.updateGains fi fo _ pos rank _) => .helper e :: (fi.claims ++ fo.claims ++ pos.claims ++ rank.claims)
-  | e@(.propagationGain fi fo share _) => .helper e :: (fi.claims ++ fo.claims ++ share.claims)
+  | .letE _ a b => a.claims unread ++ b.claims unread
+  | .ite c a b => c.claims unread ++ a.claims unread ++ (if unread && c.noOverlap then [] else b.claims unread)
+  | .claim c args _ | .actingClaim c args _ _ _ => .named c.name :: args.claims unread
+  | .case _ cs => cs.claims unread
+  | .acting parts _ _ _ => parts.claims unread
+  | e@(.updateGains fi fo _ pos rank _) => .helper e :: (fi.claims unread ++ fo.claims unread ++ pos.claims unread ++ rank.claims unread)
+  | e@(.propagationGain fi fo share _) => .helper e :: (fi.claims unread ++ fo.claims unread ++ share.claims unread)
 
-def Args.claims : Args → List ClaimRead
+def Args.claims (unread : Bool) : Args → List ClaimRead
   | .nil => []
-  | .cons _ e rest => e.claims ++ rest.claims
+  | .cons _ e rest => e.claims unread ++ rest.claims unread
 
-def Parts.claims : Parts → List ClaimRead
+def Parts.claims (unread : Bool) : Parts → List ClaimRead
   | .nil => []
-  | .cons e rest => e.claims ++ rest.claims
+  | .cons e rest => e.claims unread ++ rest.claims unread
 
-def Cases.claims : Cases → List ClaimRead
+def Cases.claims (unread : Bool) : Cases → List ClaimRead
   | .nil => []
-  | .cons _ e rest => e.claims ++ rest.claims
+  | .cons _ e rest => e.claims unread ++ rest.claims unread
 
-def Cond.claims : Cond → List ClaimRead
+def Cond.claims (unread : Bool) : Cond → List ClaimRead
   | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
-  | .absent e => e.claims
-  | .le a b => a.claims ++ b.claims
-  | .not c => c.claims
-  | .and a b | .or a b => a.claims ++ b.claims
+  | .absent e => e.claims unread
+  | .le a b => a.claims unread ++ b.claims unread
+  | .not c => c.claims unread
+  | .and a b | .or a b => a.claims unread ++ b.claims unread
 end
 
 /-- The first alternative listing `v` (`evalCase`'s choice; `fail` where none does, as `evalCase` throws). -/
@@ -513,6 +519,11 @@ def acrossOverlapReading : String := "across_overlap=absent"
 /-- The reading a floored divisor's branch premise is keyed by (`assumptions.floor_branch`'s consequence). -/
 def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else 0}"
 
+/-- A read of the score-value overlap or its effective count. -/
+def Expr.isOverlapRead : Expr → Bool
+  | .var .acrossOverlap | .var .acrossEffectiveCount => true
+  | _ => false
+
 /-- A floored divisor's branch read the replay keeps (`Expr.specialize`: one above its limit). -/
 def Expr.isFloorRead : Expr → Bool
   | .ite (.flag .floorBound) _ _ => true
@@ -547,7 +558,7 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .ite c a b => do
     if c.has Expr.effect then liftM (throw "an effect in a branch condition" : RuleM Unit)
     if !c.linear tainted then throw "a branch condition compares an unknown"
-    noteClaims env c.claims
+    noteClaims env (c.claims false)
     let takesA ← holds env c
     let other := if takesA then b else a
     -- a decided choice between branches that agree is no read; the other's own reads and claims stay (unless the
@@ -555,7 +566,7 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
       noteDecided (other.decided env own)
-      noteClaims env other.claims
+      noteClaims env (other.claims own.overlapPremised)
     else noteDecided read
     if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
@@ -566,7 +577,7 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     noteDecided (a.decided env own)
     if (← eval env a).isEmpty then
       if a.has Expr.effect then liftM (throw "an effect in an empty orElse arm" : RuleM Unit)
-      noteClaims env a.claims
+      noteClaims env (a.claims false)
       b.specialize env own tainted
     else a.specialize env own tainted
   | .letE n v b => do
