@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorRepeat
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -318,6 +319,12 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+#print axioms zG_repeat
+#print axioms integral_sq_zG_repeat_pos
+
+end TensorEngine.Programs.GenX.NonSmooth
 
 namespace TensorEngine.Core.Coherence
 
