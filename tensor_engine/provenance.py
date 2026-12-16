@@ -1399,7 +1399,7 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
     tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
     repeated block is upstream of its own stream. At init, a regime the op's certificates discharge
-    (`measurable.discharged`) is not read."""
+    (`measurable.discharged`) is not read, as its hooks' (`measurable.stated`) are not."""
     from . import backward_scale, measurable, rules
     from .claims.core import claims_used, regimes_read
     from .primitives import of

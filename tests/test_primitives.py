@@ -1081,6 +1081,65 @@ def test_attention_init_probability_gradient_states_uncorrelated_values_unless_d
     assert_carriers(_carriers(g, UNCORRELATED_SUMMED_COORDINATES), expected, ("attend probs", shared))
 
 
+def _hyper_residual_graph(branch_shared):
+    from tensor_engine import Graph
+    g = Graph()
+    vocab, n, copies = g.dim("vocab"), g.dim("n", width=1), g.dim("copies", base_size=2)
+    x = g.linear(g.input("tokens", vocab), n, "embed")
+    stream = g.stream(g.expand(x, (copies, n), "spread", new=(0,)), "stream", depth=Mono.of(depth=1))
+    mixing = g.sinkhorn(g.linear(x, (copies, copies), "W_res"), copies, copies, "mixing")
+    write = g.act(g.linear(x, (copies,), "W_post"), "sigmoid", name="write")
+    branch = g.expand(g.linear(x, (), "W_s"), (n,), "shared", new=(0,)) if branch_shared else g.linear(x, (n,), "B")
+    g.loss(g.linear(g.hyper_residual(stream, mixing, write, branch, "res"), g.dim("out", base_size=8), "head"))
+    return g
+
+
+@pytest.mark.parametrize("shared,expected", [(True, {"W"}), (False, set())])
+def test_copy_axis_mix_states_uncorrelated_values_where_broadcast_across_the_summed_coordinates(shared, expected):
+    """A mix over a copy axis reads its weights' centred gradient (`Mix.copy_backward`) at the same count/2 as its
+    backward: the premise is stated on the weights' parameters for a scalar per copy broadcast across the summed
+    coordinates, decided for a projection's output."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=16)
+    copies, out = g.dim("copies", width=1, base_size=2), g.dim("out", base_size=8)
+    if shared:
+        x = g.expand(g.linear(g.input("tok", vocab), (copies,), "S"), (copies, n), "x_c", new=(1,))
+    else:
+        x = g.expand(g.linear(g.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
+    w = g.act(g.linear(g.input("other", vocab), copies, "W"), "sigmoid", name="w")
+    g.loss(g.linear(g.mix(w, x, copies, "sum"), out, "W_out"))
+    assert_carriers(_carriers(g, UNCORRELATED_SUMMED_COORDINATES), expected, ("copy-axis mix", shared))
+
+
+@pytest.mark.parametrize("branch_shared", [False, True])
+def test_hyper_residual_states_uncorrelated_features_the_stream_never_decides(branch_shared):
+    """The mixing's and the write's init gradients sum the stream's and the branch's features. The stream's facts are
+    those of every layer's write (`measurable._sweep`: no entry flips alone), so the certificate stays undecided, a
+    projection branch included, and the premise is stated."""
+    from tensor_engine import ADAM, derive_for, measurable
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    g = _hyper_residual_graph(branch_shared)
+    op = next(o for o in g.ops if o.output.name == "res")
+    holds = primitives.of(op).certificates(op)[UNCORRELATED_SUMMED_COORDINATES]
+    assert not holds(measurable.analyse(g), op)
+    assert UNCORRELATED_SUMMED_COORDINATES in derive_for(g, ADAM).stated
+
+
+@pytest.mark.parametrize("sliced_both,decided", [(True, True), (False, False)])
+def test_uncorrelated_over_several_axes_needs_each_axis_sliced(sliced_both, decided):
+    """Entries differing along two summed axes are uncorrelated only where each axis is sliced by a certified flip: a
+    projection's output over both, not a vector broadcast along one of them."""
+    from tensor_engine import Graph, measurable
+    g = Graph()
+    d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), (a,), "V")
+    t = g.linear(h, (a, b), "W") if sliced_both else g.expand(h, (a, b), "t", new=(1,))
+    g.loss(g.linear(t, g.dim("out"), "head"))
+    assert measurable.uncorrelated_over(measurable.analyse(g), t, (0, 1)) == decided
+
+
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])
 def test_route_score_gradient_regime_rests_on_the_parameters_upstream_of_the_scores(grown, expected):
     """The route's score gradient c <g, v_e - u> / S (a coefficient's, a sum over the value coordinates): the router

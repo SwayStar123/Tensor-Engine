@@ -367,7 +367,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
         count = total_size(op.inputs[0].dims[1:])
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradients: it states the premise
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None else mono_max(

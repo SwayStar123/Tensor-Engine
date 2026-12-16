@@ -431,8 +431,7 @@ def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
 
 
 def uncorrelated_over(facts: Facts, t: Tensor, axes: tuple[int, ...]) -> Passed:
-    """``t`` is not grown and its entries differing along ``axes`` have zero raw cross moments: one axis
-    `uncorrelated_along`, several each sliced by a certified flip (a pair differing along a sliced axis flips alone)."""
+    """``t`` is not grown and its entries differing along ``axes`` are uncorrelated (several: each axis sliced)."""
     if not axes or t.name in facts.grown:
         return False
     if len(axes) == 1:

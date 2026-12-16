@@ -382,7 +382,7 @@ class Mix(BaseValue, Primitive):
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs["targets"]}
         count = semantics.quantity(SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradient: it states the premise
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(
