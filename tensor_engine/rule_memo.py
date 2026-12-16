@@ -147,6 +147,11 @@ def param_key(p):
     return None if p is None else (exact_key(p.sigma), exact_key(p.mu), exact_key(p.grown))
 
 
+def scales_key(scales: dict | None) -> tuple | None:
+    """Parameter scales by name, exactly."""
+    return None if scales is None else tuple((name, param_key(s)) for name, s in scales.items())
+
+
 class _View:
     """The context a recorded rule call sees: records the values it reads (multipliers, copy deviations, saturations,
     soundness) and the effects it has (issues, regimes; in order); using anything else of the context makes the call
