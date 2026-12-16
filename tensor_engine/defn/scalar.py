@@ -87,6 +87,22 @@ def _encode(op, out, floors, ceilings, precision):
             x = float(torch.tensor(float(x), dtype=dtype))
         return _number(x) if math.isfinite(x) else None
 
+    def table(value, fixed=True):
+        """A table's wire: its entries' sign as executed; a non-finite one is no leaf. ``fixed``: the same in both
+        executions a change compares (else a buffer updated between steps)."""
+        sign = "0 0 0 0"
+        if not callable(value):
+            import torch
+            x = torch.as_tensor(value, dtype=torch.float64)
+            if precision != "exact":
+                x = x.to(getattr(torch, precision)).double()
+            if not x.isfinite().all():
+                return "?"
+            if x.numel():
+                lo, hi = x.min().item(), x.max().item()
+                sign = f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
+        return f"leaf {sign} {int(fixed)}"
+
     def extent(l):
         if isinstance(l.extent, int):
             return l.extent
@@ -117,7 +133,7 @@ def _encode(op, out, floors, ceilings, precision):
             if t.value is machine_epsilon:
                 return "eps"
             if not isinstance(t.value, Real):
-                return "leaf"
+                return table(t.value)
             value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
@@ -127,8 +143,17 @@ def _encode(op, out, floors, ceilings, precision):
             l, r = map(coordinate, t.pred[1:])
             if l and r:
                 return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
-        if isinstance(t, (term.Fac, term.Buf, term.Pred)):
-            return "leaf"
+        if isinstance(t, term.Buf):
+            if t.recorded is not None:
+                if t.moving:
+                    raise ValueError(f"{op!r}: a recorded buffer cannot move between steps (its values bound it)")
+                return table(t.recorded)
+            sign = {"positive": "1 0 1 0", "nonnegative": "1 0 0 0", None: "0 0 0 0"}[t.floor]
+            return f"leaf {sign} {int(not t.moving)}"
+        if isinstance(t, (term.Fac, term.Pred)):
+            return "leaf 0 0 0 0 1"
+        if isinstance(t, term.Draw):
+            return "draw"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 q = literal(t.attr)

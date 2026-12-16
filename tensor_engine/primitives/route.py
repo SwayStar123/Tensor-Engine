@@ -338,7 +338,8 @@ class Route(Primitive):
         n, *d = term.features(values.dims)
         s = term.Input(term.laid_out(scores, (n,)), 0)
         v = term.Input(term.laid_out(values, (n, *d)), 1)
-        bias = term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)) if op.attrs["selection_bias"] else None
+        bias = (term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer), moving=True)     # aux-free balancing
+                if op.attrs["selection_bias"] else None)
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
                           count=selection.selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])

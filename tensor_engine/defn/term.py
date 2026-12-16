@@ -213,6 +213,9 @@ class Const(Term):
 @dataclass(frozen=True, eq=False)
 class Buf(Term):
     value: Callable = None      # ctx -> the buffer
+    floor: str | None = None    # its entries' stated floor (`POSITIVE`, `NONNEGATIVE`; None: any finite)
+    recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
+    moving: bool = False        # updated between training steps (not held fixed like the batch)
 
 
 @dataclass(frozen=True, eq=False)
@@ -418,7 +421,7 @@ class Stop(Term):
 @dataclass(frozen=True, eq=False)
 class Draw(Term):
     """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order, ``law.mean`` their
-    expectation."""
+    expectation. A change is taken at a fixed draw, as at a fixed batch (`Primitive.changes`)."""
     law: Callable
 
 

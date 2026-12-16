@@ -30,7 +30,7 @@ overrides to reconcile), **B** needs a term annotation, **C** needs new calculus
 | lipschitz | 44 (20) | C: Lipschitz calculus over the term (per-fn claims exist: `act.lipschitz_claim`) | H3 |
 | constants | 41 (19) | C (small): constant propagation through the term (`scalar.uniform` is the one-value case) | H1 |
 | predict | 41 (17) | A: `laws.predict`/`evaluate`; extend `evaluate` where kinds still override | H3 |
-| gradient_order | 38 (15) | A: `diff.tangent`; 37 entries are a `first_order` assignment | H1 |
+| gradient_order | 23 (0) | A: `diff.tangent` of the value (through a stop-gradient), inf where `reads_value` is false; derived | H1 |
 | capture_law | 34 (20) | C: capture-law calculus (none in defn) | H2 |
 | rescaling | 34 (18) | C (small): homogeneity reader (`structure._degree` + `ACTIVATIONS.scale`, degree 0 for norms) | H1 |
 | first_step | 32 (18) | C: first-step calculus | H3 |
@@ -38,9 +38,9 @@ overrides to reconcile), **B** needs a term annotation, **C** needs new calculus
 | changes | 30 (6) | A: `jet(...).changes` | H1 |
 | own_gains | 29 (14) | A: `structure.own_gains`; extend for the 14 kinds with a term | H3 |
 | backward_zero | 28 (4) | A: `jet(...).dead` | H1 |
-| keeps_entries | 28 (4) | A: `scalar(...).keeps` | H1 |
+| keeps_entries | 25 (1) | A: `scalar(...).keeps`; open: reshape (its physical term names a repeated batch axis twice: the core rejects it) | H1 |
 | axis_links | 26 (2) | A: `reads.axis_links` | H1 |
-| index_map | 26 (2) | A: `reads` index map | H1 |
+| index_map | 26 (2) | A: `reads` index map; open: mul's zero-gate unsure (graph-level), reshape's regroups, folds, origins | H1 |
 | invariance | 26 (11) | C: invariance transfer over the term (only SCALE is derived, via `rescaling`) | H1 |
 | run | 24 (0) | A: `executes_as`; falls as terms land | H1 |
 | sum_rule | 24 (9) | A: `accumulate.sites`/`coherence`; 9 termed kinds hit `undeclared` sites | H1 |

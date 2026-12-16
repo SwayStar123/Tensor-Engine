@@ -97,6 +97,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hyper_residual's rule drops `FIXED_MIXING` when depth-tied while its hook keeps it (review: still needed).
     A premise in `d.stated` that some op's own hooks also state is emitted for those ops only, even when it came
     from a graph-wide source (conservative: other ops' rows refused).
+    The core's `regimeAssessment` (`Core/Cert.lean`) imposes the nondegenerate row from the init exact form only,
+    ignoring the change alternative and the premise fallback: a premised open read (scores into softmax, head_dim ∝
+    width) refuses certification (Core lead).
+    Cancellation beside a third operand, add(add(h, x), scale(h, -1)), is still read under "correlated operands do
+    not cancel" though `affine_lineage.terms` shows only x survives: compare the surviving terms' bound with the read
+    scale (`identically_zero` is the case none survive); tied-weight copies W a - W' a are undetected.
+    The scalar-map premise's gate (`provenance._correlated_operands`, `GAUSSIAN_SOURCE`) now skips cancelled records
+    (`Correlated.premised`): untested.
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
@@ -137,11 +145,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
 - **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
   claim a certified row reads Lean-credited (O33).
-  Structure fields: each is a decider on `GOp` (`GOp.passes`, `Core/CertData.lean`) from the op's kind's rule
-  (`Rules.Gen.forwardRules`, to move to the `Core/Term` read) and the graph's declared init (`law`, `mapped`),
-  returning the field's old value (`passes`: `Option Nat`) with a `*_spec` lemma tying it to that rule; consumers keep
-  reading `g.passes` (a def, not a parsed field). Delete the field from `node_fields`, the `gop` parser and the filter
-  list in the same change; where `overlap_lines` needs it, emit the inputs (`kind`, `law`, `mapped`) instead.
+  Structure fields: a decider on `GOp` (`GOp.passes`, `Core/CertData.lean`) from the op's kind rule
+  (`Rules.Gen`, later `Core/Term`) and the declared init (`law`, `mapped`), with a `*_spec` lemma; consumers read
+  `g.passes`. Trust sits on the emitted `kind`. Each decided field's Python decider and emitted field go in the same change.
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -393,6 +399,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
+    as differentiable, so `gradient_order` reads 1 there (pre-existing).
+    `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
     `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
@@ -1624,6 +1633,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:
+  no moving buffer is recorded, so none starts at a known 0).
 - **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):
   - extend `staircase_collapse`'s closure conjunct (grown, history, update) to the upper / attained / bounded marks,
     which the engine's full-state convergence test reads.
