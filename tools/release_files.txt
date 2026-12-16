@@ -1562,6 +1562,7 @@ formal/TensorEngine/Proofs/Core/NetsorRowGrowth.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
+formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean

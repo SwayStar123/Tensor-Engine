@@ -245,10 +245,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
       (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
       same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C):
-      - Point-to-network tie: `Prog.weightAt c p μ y n g q := μ.κ (idxOf q) * n ^ (evalR (gaugeForm c q).getD [] y +
-        fixedFactor c g)`; `network_at`: under `compile c = .ok p`, `unshared`, `kinkFree`, for every y, μ and n > 0 the
-        program at `μ.scaleκ (gaugeGain c p y n)` satisfies `ForwardW` / `vjpW` with `weightAt` (`compile_sound`,
-        `gaugeForm_gauge`, `rpow_add`; ~250 lines).
+      - Point-to-network tie: proved (`network_at`, `Proofs/Core/NetsorTie.lean`): under `compile c = .ok p`, at every
+        y, μ, n and draw, `μ.scaleκ (gaugeGain c p y n)` satisfies `Forward` / `vjp` at weights `Prog.weightAt` (κ
+        n^(σ_y + α_y + fixed factor)), backward with the x* readout normalisation; no premise beyond `compile`.
       - Row tie: `bwdForm c t` the rule form of marked tensor t's whole backward row (fan-out summed); `row_tie`:
         ∃ f, `bwdForm c t = some f` ∧ ∀ y, evalR f y − evalR f (solved c) = Σ over `r.expr.atoms p.gainAtoms` of
         Δ`gaugeOf`, hence n^· = `facK (gaugeGain) (gainK)` (`eval_subst`, `specialize` commuting with substitution;

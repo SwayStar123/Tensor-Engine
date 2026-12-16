@@ -164,14 +164,14 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
   else none
 
 /-- Why no backward edge is relabelled: `ub_lift` gives the lift of the compiled program rescaled by `gaugeGain` at each
-    feasible point, but two links are unproved: that rescaled program is the engine's network there, and the rule term
-    of each marked tensor's whole backward row is its chain's gain. -/
+    feasible point, and `network_at` ties that program to the engine's network there, but the rule term of each marked
+    tensor's whole backward row is not yet tied to its chain's gain. -/
 def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (the network at a feasible point is not tied to " ++
-    "the rescaled program, nor a marked tensor's backward row term to its chain's gain)"
+  "the backward row's lift across the LP's feasible set is unproved (a marked tensor's backward row term is not tied " ++
+    "to its chain's gain)"
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
-    hold. `bwdRoute`'s bound, with no op marked until those links are proved (`bwdRefusal`). -/
+    hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
 def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
   { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD bwdRefusal }
 

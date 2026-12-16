@@ -4,8 +4,9 @@
    `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
    `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
    certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). Open (`bwdRefusal`): the
-   rescaled program as the network at a feasible point, and each marked tensor's backward row tied to its chain's gain. -/
+   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). The rescaled program is
+   the engine's network at every point (`Proofs/Core/NetsorTie.lean`, `network_at`). Open (`bwdRefusal`): each marked
+   tensor's backward row tied to its chain's gain. -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 
@@ -85,9 +86,8 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
 
 /-! ### The lift across the feasible set -/
 
-/-- A modelling choice: base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its
-    gauge form (`gaugeOf`) from `x*`. At `x*` the forms are `compile`'s gauges; elsewhere `compile` refuses, and that
-    this rescaled program is the engine's network at `y` is unproved (`bwdRefusal`). -/
+/-- Base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its gauge form
+    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`network_at`). -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 
