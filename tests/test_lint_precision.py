@@ -614,7 +614,7 @@ def test_piecewise_moe_scales_read_each_axis():
     width (-1/2) but not granularity (min(0, 1/2) = 0) nor both together (min(0, 0)): it stalls along width only, and
     no piecewise row is left unchecked."""
     derivation = _moe_derivation()
-    found = lint(derivation.graph, ADAM, derivation=derivation, precision=Precision(BF16, FP16))
+    found = lint(derivation.source, ADAM, derivation=derivation, precision=Precision(BF16, FP16))
     (gate,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored backward") and "W_gate" in f.params]
     assert gate.scaling == ("entries like min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1): toward "
                             "underflow along experts, granularity, width; along granularity and width together (power "
@@ -634,7 +634,7 @@ def test_piecewise_rounding_reads_each_axis():
     grows, granularity min(max(0, -1/2), max(0, -1)) = 0, tokens min(0, 1) = 0 and batch min(0, -1) < 0 do not. It
     is a rounding finding with no crossing size, not an unchecked piecewise row."""
     derivation = _moe_derivation()
-    found = lint(derivation.graph, ADAM, derivation=derivation, training=WEAK,
+    found = lint(derivation.source, ADAM, derivation=derivation, training=WEAK,
                  precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
     (down,) = [f for f in of_kind(found, "rounding") if f.params == ("W_down",)]
     assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), "
