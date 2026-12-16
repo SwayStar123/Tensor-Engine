@@ -134,6 +134,7 @@ structure Cert where
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
   averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
+  leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.leads`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
@@ -189,6 +190,9 @@ def isVar (c : Cert) (i : Nat) (kind : String → Bool) (owner : String) : Bool 
   match c.vars[i]? with
   | some (k, o) => kind k && o == owner
   | Option.none => false
+
+/-- The variable of `kind` that `t` owns. -/
+def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
 
 /-- A stream's change variable of `channel`: `Sprop` (init map) or `S` (grown map). -/
 def streamChange (channel k : String) : Bool :=
@@ -275,9 +279,24 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
+/-- A lookup's output scale at x*: its table's init scale times its factor (none: a variable missing). -/
+def Cert.lookupScale (c : Cert) (g : GOp) : Option Rat := do
+  let s ← varOf c "sigma" (← g.param)
+  let f ← match g.factor with
+    | Option.none => some 0
+    | some (some e) => some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0)
+    | some Option.none => (varOf c "alpha" g.out).map c.lp.at
+  pure (c.lp.at s + f)
+
+/-- A lookup-led average's lookups (`Overlap.leads`) have a Theta(1) share of the normed sum: some lookup's output
+    scale reaches the sum's forward scale (its upper bound, a recipe row x* meets) at x*. True at any other op. -/
+def Cert.ledTied (c : Cert) (j : Nat) : Bool :=
+  (c.leads.getD j none).all fun (x, outs) => (varOf c "F" x).any fun f =>
+    outs.any fun o => ((c.ops.find? (·.out == o)).bind c.lookupScale).any (c.lp.at f ≤ ·)
+
 /-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
-    from above only. -/
-def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := c.averages.getD j none
+    from above only (a lookup-led one also where its lookups' share is not shown Theta(1) at x*). -/
+def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := (c.averages.getD j none).map (· && c.ledTied j)
 
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. So does a fixed-count
     average whose values are not a lookup's map. -/
@@ -513,9 +532,6 @@ def changeVars (c : Cert) (k : Nat) : List (Option Nat) :=
     | .ok ds => ds.map (·.bind single)
     | .error _ => []
   | Option.none => []
-
-/-- The variable of `kind` that `t` owns. -/
-def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
 
 /-- Call `k` reads an attained change (`A<c>`): its terms are `solve._attained_change`'s, not a change bound's. -/
 def readsAttained (c : Cert) (k : Nat) : Bool :=
@@ -834,8 +850,10 @@ def parse (text : String) : Except String Cert := do
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
   let averages := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
+  let leads := Overlap.leads (c.ops.map (·.overlapOp c)) c.streams
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, freeCounts, product }
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
+                product }
 
 end TensorEngine.Core.Cert
