@@ -6,7 +6,8 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import NORMALISATION_FLOOR, Choice, ExactRank, Stated
+from .assumptions import (Choice, DEPTH_CONE_GEOMETRY, DICTIONARY_GAP, ExactRank, NORMALISATION_FLOOR, OWN_FRAME_GAP,
+                          Stated)
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
@@ -124,14 +125,6 @@ class Capture:
             if s not in self.deduplicated)
 
 
-OWN_FRAME_GAP = Stated(
-    "own-frame gap",
-    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
-    consequence=("capture_frame",))
-DICTIONARY_GAP = Stated(
-    "dictionary frame gap",
-    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",
-    consequence=("capture_frame",))
 COTANGENT_MEAN_SHARE = Stated(
     "cotangent mean share",
     "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
@@ -179,11 +172,6 @@ MOMENTUM_LEDGER = Stated(
 DEPTH_RESIDUAL_SHARE = Stated(
     "depth residual-support share",
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
-DEPTH_CONE_GEOMETRY = Stated(
-    "depth cone geometry",
-    "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
-    "output, and momentum preserves their common cone.",
-    consequence=("depth_cone",))
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,

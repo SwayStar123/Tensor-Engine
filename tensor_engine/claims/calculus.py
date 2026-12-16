@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from .core import ADAM_BETAS, ADAM_BOUND_BETAS, B2_RANGE, Bounds, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
+from ..assumptions import (ATTAINED_STEP_MAGNITUDE, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
+                          FLAT_SPECTRUM, NONZERO_SIGN_ARGUMENTS, SPECTRUM_SIZED_EPS)
 
 AREA = "Calculus"
 # Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
@@ -136,6 +138,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
   Real.sqrt (N ^ r * (N ^ s) ^ 2 / (N ^ fi * N ^ fo))
     = N ^ ({c0_sing} * s + {c0_rank} * r + {c0_fan_in} * fi + {c0_fan_out} * fo)
 """,
+    rests=(FLAT_SPECTRUM, FLAT_GRADIENT_SPECTRUM, SPECTRUM_SIZED_EPS),
 )
 
 DUAL_STEP = Claim(
@@ -443,6 +446,7 @@ FLAT_SINGULAR_VALUE = Claim(
 ∀ (N Fr r : ℝ), 0 < N →
   Real.sqrt ((N ^ Fr) ^ 2 / N ^ r) = N ^ ({c0_frob} * Fr + {c0_rank} * r)
 """,
+    rests=(FLAT_GRADIENT_SPECTRUM, SPECTRUM_SIZED_EPS),
 )
 
 # ------------------------------------------------------------------------------------------------ Kronecker
@@ -468,6 +472,7 @@ GRAM_EIGENVALUE = Claim(
     lean_scaling="""
 ∀ (N s : ℝ), 0 < N → (N ^ s) ^ 2 = N ^ ({c0_sing} * s)
 """,
+    rests=(EIGENBASIS_DIAGONAL_GRADIENT,),
 )
 
 KRONECKER_RANK_ONE = Claim(
@@ -528,6 +533,7 @@ KRONECKER_SINGULAR_MAP = Claim(
 ∀ (N s ℓ e : ℝ), 0 < N →
   N ^ s * (N ^ ℓ) ^ (-e) = N ^ ({c0_sing} * s + {c0_lam_power} * (e * ℓ))
 """,
+    rests=(EIGENBASIS_DIAGONAL_GRADIENT,),
 )
 
 # ------------------------------------------------------------------------------------------------ Elementwise
@@ -592,6 +598,7 @@ ADAM_STEP_BOUND = Claim(
           = N ^ ({{c0_grad}} * γ)
               * ((m (n + 1) / (1 - b1 ^ (n + 1))) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε))
 """,
+    rests=(ATTAINED_STEP_MAGNITUDE,),
 )
 
 SHAMPOO_STEP_BOUND = Claim(
@@ -648,6 +655,7 @@ SIGN_STEP = Claim(
       ((SignType.sign (b1 * m' t + (1 - b1) * (N ^ γ * g t)) : SignType) : ℝ)
         = N ^ ({c0_grad} * γ) * ((SignType.sign (b1 * m t + (1 - b1) * g t) : SignType) : ℝ)
 """,
+    rests=(NONZERO_SIGN_ARGUMENTS,),
 )
 
 # ------------------------------------------------------------------------------------------------ Identity

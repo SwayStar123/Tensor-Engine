@@ -10,8 +10,9 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import DEPTH_COHERENCE, Stated
+from ..assumptions import DEPTH_COHERENCE, Premise, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
+from . import rests as premises_table
 
 F = Fraction
 
@@ -504,7 +505,7 @@ class Claim:
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
     read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
-    training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
+    training) that no `rests` names; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``lower``: a lower bound of the claim's own, proved on top of its ``bounds`` under the stated premises it names
     (`LowerCredit`): a lower-bound row that reads the claim is credited when it states them all.
@@ -534,6 +535,7 @@ class Claim:
     power: int = 2
     term_constants: tuple[Fraction | Enclosure, ...] | None = None      # exact (a float is refused)
     identity_under: Stated | None = None
+    rests: tuple[Stated | Premise, ...] = ()
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
@@ -573,8 +575,10 @@ class Claim:
 
     @property
     def premises(self) -> frozenset[str]:
-        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they provably entail."""
-        out, todo = set(), [s for s in (self.regime, self.identity_under) if s is not None]
+        """Names of the assumptions its reading rests on: `rests`, `regime`, `identity_under` and what they provably
+        entail."""
+        out = {r.name for r in self.rests if isinstance(r, Premise)}
+        todo = [s for s in (*self.rests, self.regime, self.identity_under) if isinstance(s, Stated)]
         while todo:
             item = todo.pop()
             if item.name not in out:
@@ -592,6 +596,7 @@ class Claim:
             state[0].append(self)
         _computed(self)
         self._read_regime(inputs)
+        self._read_rests()
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
@@ -613,6 +618,7 @@ class Claim:
     def coef(self, term: int, name: str) -> Fraction:
         _computed(self)
         self._read_regime(None)
+        self._read_rests()
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
@@ -626,8 +632,20 @@ class Claim:
                              "read `exponent`")
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
+    def _read_rests(self) -> None:
+        """Log the `rests` entries whose premise a read derives (`rests.DERIVED`); every other premise keeps its hand
+        sites. Ungated by ``over`` on purpose: a lower-side fixed-count read needs its premises too."""
+        if not premises_table.DERIVED:
+            return
+        derived = [r for r in self.rests if r.name in premises_table.DERIVED]
+        if (premise := next((r for r in derived if isinstance(r, Premise) or r.kinds), None)) is not None:
+            raise NotImplementedError(f"claim {self.name}: the premise {premise.name!r} is stated where it is used or "
+                                      "per op kind, which no read derives yet")
+        read_under(*derived)
+
     def value(self, name: str) -> Fraction:
         _computed(self)
+        self._read_rests()
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.value(self, name)
         return dict(self.constants)[name]
@@ -637,6 +655,7 @@ class Claim:
             raise ValueError(f"claim {self.name} has no executable reading")
         result = self.evaluator(dict(self.constants), **inputs)
         _computed(self)
+        self._read_rests()
         return result
 
     @property

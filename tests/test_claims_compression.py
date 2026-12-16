@@ -493,4 +493,6 @@ def test_a_counting_mask_states_its_typical_counts(mode):
     from tensor_engine.primitives.keymask import TYPICAL_MASK_COUNTS
     from tests.models_coverage import self_masked_attention
     assert (TYPICAL_MASK_COUNTS in derive_for(self_masked_attention(mode), ADAM).stated) is (mode != "topk")
-    assert set(TYPICAL_MASK_COUNTS.consequence) == {KEYMASK_VISIBLE_COUNTS.name, KEYMASK_ATTENDING_COUNTS.name}
+    from tensor_engine.claims import CLAIMS as ALL_CLAIMS
+    assert {c.name for c in ALL_CLAIMS.values() if TYPICAL_MASK_COUNTS in c.rests} == {KEYMASK_VISIBLE_COUNTS.name,
+                                                                                    KEYMASK_ATTENDING_COUNTS.name}

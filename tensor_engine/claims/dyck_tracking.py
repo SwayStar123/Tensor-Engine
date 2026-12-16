@@ -9,6 +9,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Reuse",
+    "TensorEngine.Proofs.DyckTracking.ReuseWitness",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.Witness",
 )
@@ -96,7 +97,8 @@ DYCK_POPULATION = Claim(
         "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
         "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
         "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
-        "whenever the row laws before a gate are regular (mutually absolutely continuous with moments at most a "
+        "whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with "
+        "moments at most a "
         "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
         "any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a "
         "polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded "
@@ -106,12 +108,13 @@ DYCK_POPULATION = Claim(
         "in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a "
         "profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest "
         "positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
-        "taking every profile with rho = size makes them uniform over all profiles."),
+        "taking every profile with rho = size makes them uniform over all profiles when the pivot is null on every "
+        "profile or on none at each of the first k gates (automatic without scalars)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
+  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
@@ -134,7 +137,8 @@ DYCK_REUSE_POPULATION = Claim(
         "A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over "
         "the Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the "
         "hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; "
-        "the uniform form on the Dyck region needs Corollary 2*(2)'s pivot floor, not given here."),
+        "dyck_reuse_region gives the pivot and Gram floor that makes these constants uniform on the Dyck region, "
+        "and the composition is not stated."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
@@ -142,6 +146,31 @@ DYCK_REUSE_POPULATION = Claim(
   (∀ i, ∀ j < k, 0 < pivot U (N i) j) → (∀ i, size U k (N i) ≤ ρ i) →
     ReusePopulation U N ρ k ∧ (∀ i, lawAt U (N i) k = (hatLaw U (N i) k).map (rowOf U (N i) k)) ∧
       DualCancellation U N ρ k
+""",
+)
+
+DYCK_REUSE_REGION = Claim(
+    name="dyck_reuse_region",
+    used_by="No rule reads it: P486 Corollary 2*(2), the uniform nondegeneracy that dyck_reuse_population leaves open",
+    statement=(
+        "On a reusable executed prefix, positivity of every population pivot at a profile is equivalent to linear "
+        "independence of the gates of each orientation modulo Lebesgue-null sets of the row space, which does not "
+        "depend on the profile, so if some positive profile has every pivot j < K positive then every positive "
+        "profile does; and then, for every finite radius R, one l > 0 bounds below every pivot at every profile of "
+        "the Dyck region, and bounds below every retained same-orientation population Gram block (quadratic form on "
+        "the coefficients) at every step k < K. No explicit l, no dependence of l on R is claimed, zero pivots and "
+        "scalar feedback are not covered."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
+  Reusable U K → (∀ n₀ : PosProfile C, (∀ j < K, 0 < pivot U n₀ j) ↔ GateIndep U K) ∧
+    ((∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) →
+      (∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) ∧ ∀ R : ℝ, ∃ ℓ : ℝ, 0 < ℓ ∧
+        ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
+          ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
+            ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
+              ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
+                v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b)
 """,
 )
 
@@ -298,6 +327,23 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 """,
 )
 
+DYCK_REUSE_WITNESS = Claim(
+    name="dyck_reuse_witness",
+    used_by=("No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable, and that the hypothesis fails "
+             "for a sum of earlier gates of one orientation"),
+    statement=(
+        "One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed "
+        "output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the "
+        "gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use "
+        "of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and "
+        "makes the fourth pivot zero at every profile."),
+    terms=(),
+    lean_identity="""
+Reusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ Reusable liUsage 4 ∧
+  ∀ n : PosProfile Bool, pivot liUsage n 3 = 0
+""",
+)
+
 DYCK_FEEDBACK_WITNESS = Claim(
     name="dyck_feedback_witness",
     used_by=("No rule reads it: shows the scalar-feedback hypotheses of dyck_population and dyck_rate_uniform "
@@ -319,8 +365,9 @@ Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) �
 )
 
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
-          DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
+          DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_REUSE_REGION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM,
+          DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
           VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS,
-          DYCK_FEEDBACK_WITNESS)
+          DYCK_FEEDBACK_WITNESS, DYCK_REUSE_WITNESS)
 
 __all__ = claim_exports(globals())

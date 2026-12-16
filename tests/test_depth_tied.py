@@ -12,6 +12,8 @@ import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, roles, rules
+from tensor_engine.assumptions import DEPTH_TIED_BLOCKS
+from tensor_engine.claims import CLAIMS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import evaluate
@@ -113,11 +115,11 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
 
 def test_the_tied_reading_qualifies_the_residual_forward_claim_the_derivation_still_reads():
     """A tied stack still reads claims.RESIDUAL_FORWARD (`summed_forward` keeps its term) whose independent-writes premise
-    the tie breaks: the `depth-tied blocks` Stated names it as its consequence, so its credit is conditional."""
+    the tie breaks: the `depth-tied blocks` premise is among its `rests`, so its credit is conditional."""
     tied = _deep(True)
     assert "residual_forward" in tied.claims_read
     (stated,) = [s for s in tied.stated if s.name == "depth-tied blocks"]
-    assert stated.consequence == ("residual_forward",)
+    assert DEPTH_TIED_BLOCKS in CLAIMS["residual_forward"].rests
 
 
 def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
