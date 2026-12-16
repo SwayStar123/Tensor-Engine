@@ -158,12 +158,12 @@ def grouped_rows(axis):
     return g
 
 
-def head_selection():
+def head_selection(count=2):
     g = Graph()
     d, heads = g.dim("d"), g.dim("heads")
     x = g.input("x", (heads, d), encoding=DENSE)
     scores = g.contract(x, x, over=d, name="scores", key_count=g.dim("keys", base_size=5))
-    shown = g.keymask(scores, "shown", "topk", selector=scores, count=g.dim("n", base_size=2))
+    shown = g.keymask(scores, "shown", "topk", selector=scores, count=g.dim("n", base_size=count))
     g.loss(g.softmax(shown, "p", mask="none"), MSE)
     return g
 
@@ -300,6 +300,8 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "group_columns": (lambda: grouped_rows(0), {}, lambda model: draw_inputs(model, 6, 2)),
             "per_head": (per_head, {}, drawn(5)),
             "head_selection": (head_selection, {}, drawn(5)),
+            "head_selection_one": (lambda: head_selection(1), {}, drawn(5)),
+            "head_selection_over": (lambda: head_selection(8), {}, drawn(5)),
             "partial_group": (masked_keys, {"block": 2}, drawn(5)),
             "coordinatewise": (coordinatewise, {"heads": 2, "packed": 12}, drawn(5)),
             "tables": (tables, {}, drawn(3)),

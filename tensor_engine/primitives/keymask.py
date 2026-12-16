@@ -108,6 +108,21 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     return capped
 
 
+def declared_key_extent(op):
+    """Read the local physical count declaration, without inferring an extent from a growth monomial."""
+    from . import of
+
+    extent = key_position_count(op)
+    scores = op.inputs[0]
+    layout = scores.physical_layout
+    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
+        extent = layout[2]
+    producer = scores.producer
+    if extent is None and producer is not None and of(producer).contracts_pairs:
+        extent = key_position_count(producer)
+    return extent
+
+
 def _selected(op, scores, key, count, block):
     """A detached selection on a prefix of the scores' features, expanded over complete groups of keys."""
     query = scores.labels[1]
@@ -135,7 +150,7 @@ class Keymask(Primitive):
 
     def defn(self, op):
         query = term.position(op.attrs["queries"])
-        key = term.Label("k", term.KEY, count=op.attrs["keys"])
+        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=declared_key_extent(op))
         scores = term.Input(term.pair(op.inputs[0], query, key), 0)
         mode, count, block = (op.attrs[k] for k in ("mode", "count", "block"))
         if mode == "window":
@@ -154,6 +169,15 @@ class Keymask(Primitive):
             return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
 
         return term.Defn(out, execute)
+
+    def visible_key_extent(self, op):
+        # the term's cap is its mask's count: a one-key row (`RowSupport.singleton`) caps at 1, which the core does not
+        if _support(op).singleton:
+            return 1
+        count, block = op.attrs["count"], op.attrs["block"]
+        if op.attrs["mode"] == "blocks":
+            return None
+        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
 
     def dead_entries(self, op):
         return op.attrs["mode"] == "topk"       # an unselected key passes no gradient

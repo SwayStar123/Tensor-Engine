@@ -174,6 +174,7 @@
     "value_preserving_inputs": ["act", "depth_stack", "reshape", "stop_gradient", "stream", "stream_map"],
     "vanishing_order": ["delta_rule", "grouped", "linear", "reshape", "rope", "shortconv"],
     "variant": ["act", "scan"],
+    "visible_key_extent": ["keymask"],
     "visible_keys": ["add", "concat", "sink_softmax"],
     "weight_norm": ["bias"]
   },

@@ -960,7 +960,7 @@ def test_zero_weights_pass_only_through_maps_keeping_zeros(weights, keys):
 
 @pytest.mark.parametrize("weights,op", [
     (lambda s: s.g.act(s.window, "hardsigmoid"), "act hardsigmoid(window)"),         # phi(0) = 1/2: the zeros move
-    (lambda s: s.g.norm(s.window, "normed", over=Reduction((s.heads,), None, 1, 4)),  # no rule says it keeps zeros
+    (lambda s: s.g.norm(s.window, "normed", over=Reduction((s.heads,), rank=4)),  # no rule says it keeps zeros
      "norm normed"),
 ])
 def test_zero_weights_through_an_op_not_known_to_keep_or_move_them_are_underived(weights, op):

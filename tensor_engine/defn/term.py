@@ -103,7 +103,10 @@ def leading(t, pairwise=False) -> tuple[Label, ...]:
 
 def pair(t, query: Label, key: Label) -> tuple[Label, ...]:
     """The executed (batch, query, key, ...) axes of a pairwise operand."""
-    return B, query, key, *leading(t, pairwise=True)[3:], *features(t.dims)
+    lead = leading(t, pairwise=True)
+    if UNPLACED in lead:
+        raise DerivationError(f"{t.name}: its executed axes do not end in its dims, so its pairwise axes are unknown")
+    return B, query, key, *lead[3:], *features(t.dims)
 
 
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,

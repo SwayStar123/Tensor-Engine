@@ -136,7 +136,7 @@ class SinkSoftmax(Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def visible_keys(self, op):
+    def visible_keys(self, op):     # hand: the derived `empty` is True where `emptied_rows` says a row can empty
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def gradient_support(self, op):

@@ -24,10 +24,10 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..index_maps import IndexMap, Map, at_least
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
-                   finite_keys, forward_accumulation, key_position_count,
+                   finite_keys, forward_accumulation,
                    gradient_formed, passes, visible_counts, visible_keys, unmasked)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
-from .keymask import Visibility, score_axes
+from .keymask import Visibility, declared_key_extent, score_axes
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
@@ -96,7 +96,7 @@ class Softmax(Primitive):
         source = score_source(op.inputs[0])
         if source is not None and (support := of(source).index_map(source).mask) is not None and support.singleton:
             return IndexMap((Map(detached=True),), rows=None)
-        extent = _declared_key_extent(op)
+        extent = declared_key_extent(op)
         keys = exact_count(extent)
         plain = op.attrs["plain_rows"]
         if keys == 1 and op.attrs["nonempty_rows"]:
@@ -246,7 +246,7 @@ class Softmax(Primitive):
 def row_weights(op, sink=None):
     """Weights over the visible keys, optionally sharing the denominator with one more logit."""
     query = term.position(op.attrs["queries"])
-    key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=_declared_key_extent(op))
+    key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=declared_key_extent(op))
     scores = term.Input(term.pair(op.inputs[0], query, key), 0)
     if _mask(op) == "causal":
         shown = term.Pred((query, key), ("<=", key, query))
@@ -289,21 +289,6 @@ def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
-
-
-def _declared_key_extent(op):
-    """Read the local physical count declaration, without inferring an extent from a growth monomial."""
-    from . import of
-
-    extent = key_position_count(op)
-    scores = op.inputs[0]
-    layout = scores.physical_layout
-    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
-        extent = layout[2]
-    producer = scores.producer
-    if extent is None and producer is not None and of(producer).contracts_pairs:
-        extent = key_position_count(producer)
-    return extent
 
 
 def plain_rows(scores: Tensor) -> bool:
