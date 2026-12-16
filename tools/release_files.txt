@@ -5237,7 +5237,6 @@ tests/test_rulecheck_differential_branches.py
 tests/test_rulecheck_differential_corpus.py
 tests/test_rulecheck_differential_deltas.py
 tests/test_rulecheck_differential_grouped.py
-tests/test_rulecheck_differential_kinds.py
 tests/test_rulecheck_differential_model.py
 tests/test_rulelang.py
 tests/test_rules_data.py

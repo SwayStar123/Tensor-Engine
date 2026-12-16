@@ -2925,7 +2925,6 @@
   "tests/test_rulecheck_differential_corpus.py::test_lean_rule_model_equals_rules_py[9]": [572.3, 1],
   "tests/test_rulecheck_differential_deltas.py": [39.7, 31],
   "tests/test_rulecheck_differential_grouped.py": [121.0, 8],
-  "tests/test_rulecheck_differential_kinds.py": [910.1, 51],
   "tests/test_rulecheck_differential_model.py": [372.8, 8],
   "tests/test_rulelang.py": [5.4, 84],
   "tests/test_rules_data.py": [537.0, 139],

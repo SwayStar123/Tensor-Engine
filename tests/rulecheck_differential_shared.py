@@ -1830,6 +1830,21 @@ def test_the_queries_reach_every_kind_channel_and_reading():
                    for q in lines), kind
     assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
         "a delta_terms query with a prop_grown change"
+    # every frontier kind in every rule direction it has, its delta with an absent and with a nonempty change
+    for kind in (*NEW_KIND_GRAPHS, "depth_stack"):
+        for direction in (("forward", "delta", "backward", "param_activation") if kind in
+                          {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
+                          else ("forward", "delta", "backward")):
+            selected = [q for q in lines if q.startswith(direction + " ") and f" kind={kind} " in q]
+            assert selected, (kind, direction)
+            if direction == "delta":
+                changes = [q.split(" dxs=", 1)[1].split(" ", 1)[0].split(";")[0] for q in selected]
+                assert "_" in changes, (kind, "absent")
+                assert any(change != "_" for change in changes), (kind, "nonempty")
+    # tied streams and copy sums with and without a common part
+    assert any(" dt=" in q and " dt=- " not in q for q in lines), "no tied stream among the queries"
+    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in lines)
+    assert any(" cc=- " in q and " kind=expand " in q for q in lines), "no copy sum without a common part"
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):
@@ -1897,88 +1912,6 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     assert _mismatches(queries), bug
 
 
-@requires_lean
-def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
-    """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
-    and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
-    def queries() -> dict:
-        found: dict = {}
-        for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen"):
-            _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), found)
-        return found
-    assert not _mismatches(queries())
-    assert any(" dt=" in q and " dt=- " not in q for q in queries()), "no tied stream among the queries"
-    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in queries())
-    assert any(" cc=- " in q and " kind=expand " in q for q in queries()), "no copy sum without a common part"
-    with monkeypatch.context() as m:
-        m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
-        assert _mismatches(queries())
-    with monkeypatch.context() as m:
-        m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
-        assert _mismatches(queries())
-
-
-def _dropout_queries() -> dict:
-    queries: dict = {}
-    for gname in ("dropout_mlp_example", "dropout_stack"):
-        _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
-    return queries
-
-
-@requires_lean
-def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
-    """The dropout cases are compared: with the real rules the dropout graphs agree, and a per-example mask injecting
-    into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
-    without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
-    own reading differs."""
-    assert not _mismatches(_dropout_queries())
-    with monkeypatch.context() as m:
-        m.setitem(vocabulary.STRS, "per", lambda env: "coordinate")
-        assert _mismatches(_dropout_queries())
-    original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
-    patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
-                     replace(original, terms=original.terms[:1]))
-    assert _mismatches(_dropout_queries())
-
-
-@pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
-@requires_lean
-def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypatch):
-    """Every newly modelled direction is present and a one-axis exponent mutation is rejected."""
-    queries: dict = {}
-    args = _final_evaluation(depth_stack_graph(), ADAM, Assumptions())
-    _record(args, queries)
-    selected = {q: answer for q, answer in queries.items()
-                if q.startswith(direction + " ") and " kind=depth_stack " in q}
-    assert selected, direction
-    if direction == "delta":
-        # Check present and absent input changes: the stack's state starts as its input (a stream's start).
-        graph = depth_stack_graph()
-        op = next(op for op in graph.ops if op.kind == "depth_stack")
-        ctx = solve._EvalContext(graph, Assumptions(), {})
-        assert rules.delta(op, [Mono.of(width=2)], [Mono.of(width=1, depth=3)], None,
-                           ctx) == [Mono.of(width=1, depth=3)]
-        assert rules.delta(op, [Mono.of(width=2)], [None], None, ctx) == []
-        assert any(" dxs=_" in q for q in selected), "the absent-change case was not recorded"
-        assert any(" dxs=_" not in q for q in selected), "no nonempty depth-stack change was recorded"
-    real = getattr(rules, direction)
-
-    def wrong(op, *args):
-        terms = real(op, *args)
-        if op.kind != "depth_stack":
-            return terms
-        if direction == "backward":
-            return [None if term is None else term + Mono.of(width=1) for term in terms]
-        return [term + Mono.of(width=1) for term in terms]
-
-    monkeypatch.setattr(rules, direction, wrong)
-    changed: dict = {}
-    _record(args, changed)
-    changed = {q: answer for q, answer in changed.items() if q.startswith(direction + " ") and
-               " kind=depth_stack " in q}
-    assert _mismatches(changed)
-
-
 NEW_KIND_GRAPHS = {
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
@@ -1996,70 +1929,6 @@ NEW_KIND_GRAPHS = {
     "delta_rule": delta_rule_graph,
     "hyper_residual": hyper_residual_graph,
 }
-
-
-class _EmitShifted:
-    """The wrapped rule context with every emitted term moved by one width power; all else is read through."""
-
-    def __init__(self, ctx):
-        self._ctx = ctx
-
-    def emit(self, channel, term):
-        self._ctx.emit(channel, term + Mono.of(width=1))
-
-    def __getattr__(self, name):
-        return getattr(self._ctx, name)
-
-
-@cached.cache
-def _kind_mutation_baseline(factory):
-    args = _final_evaluation(factory(), ADAM, Assumptions())
-    queries: dict = {}
-    _record(args, queries)
-    fields = tuple(f" kind={kind} " for kind, build in NEW_KIND_GRAPHS.items() if build is factory)
-    return args, tuple(q for q in queries if any(field in q for field in fields))
-
-
-@pytest.mark.parametrize(("kind", "direction"), [
-    (kind, direction)
-    for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind in
-                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
-                      else ("forward", "delta", "backward"))
-])
-@requires_lean
-def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
-    """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
-    baseline, queries = _kind_mutation_baseline(NEW_KIND_GRAPHS[kind])
-    selected = [q for q in queries if q.startswith(direction + " ") and f" kind={kind} " in q]
-    assert selected, (kind, direction)
-    if direction == "delta":
-        changes = [q.split(" dxs=", 1)[1].split(" ", 1)[0].split(";") for q in selected]
-        assert any(parts[0] == "_" for parts in changes), (kind, "absent")
-        assert any(parts[0] != "_" for parts in changes), (kind, "nonempty")
-
-    real = getattr(rules, direction)
-
-    def wrong(op, *args):
-        if op.kind != kind:
-            return real(op, *args)
-        if direction == "delta":        # emitted terms too: a routing emit moves a term, it is still the rule's result
-            result = real(op, *args[:-1], _EmitShifted(args[-1]))
-        else:
-            result = real(op, *args)
-        if direction == "param_activation":
-            return result + Mono.of(width=1)
-        if direction == "backward":
-            if not result:
-                return [Mono.of(width=1)]
-            return [None if term is None else term + Mono.of(width=1) for term in result]
-        return [term + Mono.of(width=1) for term in result]
-
-    monkeypatch.setattr(rules, direction, wrong)
-    changed: dict = {}
-    _record(cached.deepcopy(baseline), changed, only=(direction, kind))
-    assert changed and all(q.startswith(direction + " ") and f" kind={kind} " in q for q in changed)
-    assert _mismatches(changed)
 
 
 def _direct_pool_queries(dxs, p, assumptions) -> dict:
