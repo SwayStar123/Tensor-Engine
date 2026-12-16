@@ -17,7 +17,7 @@ are the trained network's changes truncated to E (equivalently P(E) times the co
 from __future__ import annotations
 
 from . import linear as _linear
-from ..assumptions import Stated
+from ..assumptions import SPLIT_DRAW_LAW, Stated, UNBUILT_CHANGE_INDEPENDENCE
 from .core import Bounds, Claim, F, History, PROBABILITY  # noqa: F401
 
 AREA = "TrainedRules"
@@ -203,6 +203,7 @@ PROPAGATION_SPLIT = Claim(
           + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2)
 """,
+    rests=(SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE),
 )
 
 _RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, k < K →"
