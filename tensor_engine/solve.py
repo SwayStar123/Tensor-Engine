@@ -1357,8 +1357,13 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 
 def _unattained(graph: Graph, zero: set[str], a: Assumptions, structure: InitStructure | None = None) -> Unattained:
-    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it."""
-    return Unattained(graph, cache(lambda: structure or _init_structure(graph, zero, a)))
+    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it (one
+    per graph, zero set and assumptions within a `rule_memo` scope)."""
+    if structure is not None:
+        return Unattained(graph, lambda: structure)
+    held, frozen = rule_memo.token(a), frozenset(zero)
+    return rule_memo.once(("unattained", graph, frozen, id(held)), (graph, held),
+                          lambda: Unattained(graph, cache(lambda: _init_structure(graph, frozen, a))))
 
 
 def _claimed(unattained: Unattained, op: Op, used, direction: str) -> dict[int, tuple[str, ...]]:
@@ -11209,8 +11214,8 @@ def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:
 def position_reads(graph: Graph) -> tuple[dict, dict]:
     """(per tensor, what the loss reads of it through no stream's branch read, `_branch_reads`; per edge, what it
     reads: `index_maps.reads`). At a tensor's unread positions its gradient is what the branches send, summed over the
-    blocks (`_backward_sweep`)."""
-    return index_maps.reads(graph, _branched(graph))
+    blocks (`_backward_sweep`). Once per graph within a `rule_memo` scope."""
+    return rule_memo.once(("position reads", graph), graph, lambda: index_maps.reads(graph, _branched(graph)))
 
 
 def _branched(graph: Graph) -> frozenset:
