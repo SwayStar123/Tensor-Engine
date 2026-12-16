@@ -32,10 +32,12 @@ class Unfold(Gather, Primitive):
     first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-    affine = True                           # a gather (padding adds zeros)
     carries_copies = True                   # its linked channel axis takes identical slices to identical slices
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
+
+    def affine(self, op):
+        return True     # a gather (padding adds zeros)
 
     def carried(self, op):
         return op.inputs                    # its channel coordinates, regrouped with the taps

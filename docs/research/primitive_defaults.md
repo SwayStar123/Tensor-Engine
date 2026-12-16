@@ -31,5 +31,5 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | keeps_writes | declared (no default) | — | `solve._history_reads`, `solve._block_reads` (stream starts) | required on every stream start |
 | floored | None | `roles` (not a normaliser: refused) | `roles.map_refusal` | open: false for normalised residual, depth_read |
 | divisor_nonzero | False (not proven) | every zero, constant and change rule | — | top; dividing ops own or are listed `NONVANISHING` |
-| keeps_entries | None (unknown) | `entry_tail`, `parts` (derive none) | `frontend.added_table` (refuses) | every primitive declares |
-| gradient_order (per input) | None (undetermined) | — | `step_damping` (exact only where declared) | 41 bind `first_order`; pool's one-slot logits and bias None; zero, sinkhorn None |
+| keeps_entries | its term's `scalar(...).keeps`; None (unknown) without one | `entry_tail`, `parts` (derive none) | `frontend.added_table` (refuses) | kinds without a term, and reshape, declare |
+| gradient_order (per input) | its term's: 1, inf where the value does not read the input; None (undetermined) without one | — | `step_damping` (skips an inf edge) | kinds without a term bind `first_order`; pool's one-slot logits and bias None |

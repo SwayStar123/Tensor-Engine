@@ -1,6 +1,7 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.Protocol
-import TensorEngine.Core.ScalarKeys
+import TensorEngine.Core.ScalarAffine
+import TensorEngine.Core.ScalarInit
 
 namespace TensorEngine.Core.ScalarApi
 
@@ -32,7 +33,8 @@ def instruction : Parser Op := do
   | "const" => .const <$> rat
   | "mask" => pure .mask
   | "eps" => pure .epsilon
-  | "leaf" => pure .leaf
+  | "leaf" => (fun nn np pos neg => .leaf ⟨nn, np, pos, neg⟩) <$> flag <*> flag <*> flag <*> flag <*> flag
+  | "draw" => pure .draw
   | "sel" =>
     let axis ← nat
     if (← nat) == 0 then return .partialSel axis
@@ -109,6 +111,22 @@ def jets : Parser String := do
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: dead)
+
+def affinity : Parser String := do
+  let p ← program
+  if !(← get).isEmpty then throw "trailing input"
+  let (affine, plain) := Scalar.affinity p
+  return bit affine ++ bit plain
+
+/-- A program with its normaliser's key visibility (`masked`, `empty`), as an op line's `prog` field carries it. -/
+def guarded : Parser (Program × Bool × Bool) := do
+  let p ← program
+  let masked ← flag
+  let empty ← flag
+  if !(← get).isEmpty then throw "trailing input"
+  return (p, masked, empty)
+
+def opProgram (text : String) : Except String (Program × Bool × Bool) := guarded.run' (Protocol.tokens text)
 
 def powers : Parser String := do
   let ns ← ids

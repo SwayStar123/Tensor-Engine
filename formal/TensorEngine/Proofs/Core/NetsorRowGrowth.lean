@@ -145,29 +145,21 @@ theorem integral_sq_lead_mul_pos {a : ℕ} (t : Fin a) {dy g : (Fin a → ℝ) �
     simp only [Function.mem_support, ne_eq, mul_self_eq_zero, mul_eq_zero, not_or]
     exact ⟨hc, h2, h1⟩
 
+/-- A VJP's gate at a function of polynomial growth has polynomial growth. -/
+theorem pb_vjp_one {a : ℕ} {X : (Fin a → ℝ) → ℝ} (hX : PB X) (k : Kernel) : PB fun ξ => k.vjp 1 (X ξ) := by
+  obtain ⟨hm, C, q, hC, hb⟩ := hX
+  refine ⟨(Kernel.vjp_measurable k).comp (measurable_const.prodMk hm), 1 + C, q, by positivity, fun ξ => ?_⟩
+  have h1 : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ q := one_le_pow₀ (one_le_one_add_norm ξ)
+  have hv := Kernel.vjp_abs k 1 (X ξ)
+  rw [abs_one, one_mul] at hv
+  nlinarith [hb ξ, abs_nonneg (X ξ)]
+
 /-- A VJP of a row that is affine in a coordinate, at a nonzero linear form of the row. -/
 theorem integral_sq_lead_vjp_pos {a : ℕ} (t : Fin a) {dy : (Fin a → ℝ) → ℝ} (hdy : PB dy)
     (hlead : ∀ ξ, ∃ α β : ℝ, α ≠ 0 ∧ ∀ x, dy (Function.update ξ t x) = α * x + β) (k : Kernel) {w : Fin a → ℝ}
     (hw : ∃ j, w j ≠ 0) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * k.vjp (dy ξ) (∑ j, w j * ξ j)) * (c * k.vjp (dy ξ) (∑ j, w j * ξ j)) ∂(stdPi a) := by
-  have hX : Continuous fun ξ : Fin a → ℝ => ∑ j, w j * ξ j :=
-    continuous_finsetSum _ fun j _ => continuous_const.mul (continuous_apply j)
-  have hgm : Measurable fun ξ : Fin a → ℝ => k.vjp 1 (∑ j, w j * ξ j) :=
-    (Kernel.vjp_measurable k).comp (measurable_const.prodMk hX.measurable)
-  have hgb : PB fun ξ : Fin a → ℝ => k.vjp 1 (∑ j, w j * ξ j) := by
-    refine ⟨hgm, 1 + ∑ j, |w j|, 1, by positivity, fun ξ => ?_⟩
-    have h1 := Kernel.vjp_abs k 1 (∑ j, w j * ξ j)
-    have hξ := norm_nonneg ξ
-    have hW : 0 ≤ ∑ j, |w j| := Finset.sum_nonneg fun j _ => abs_nonneg _
-    have hXb : |∑ j, w j * ξ j| ≤ (∑ j, |w j|) * ‖ξ‖ := by
-      calc |∑ j, w j * ξ j| ≤ ∑ j, |w j * ξ j| := Finset.abs_sum_le_sum_abs _ _
-        _ ≤ ∑ j, |w j| * ‖ξ‖ := Finset.sum_le_sum fun j _ => by
-            rw [abs_mul]
-            exact mul_le_mul_of_nonneg_left (by simpa using norm_le_pi_norm ξ j) (abs_nonneg _)
-        _ = (∑ j, |w j|) * ‖ξ‖ := (Finset.sum_mul _ _ _).symm
-    rw [abs_one, one_mul] at h1
-    rw [pow_one]
-    nlinarith [mul_nonneg hW hξ]
+  have hgb := pb_vjp_one (PB.finset_sum Finset.univ fun j _ => (PB.const (w j)).mul (PB.coord j)) k
   have hpos : 0 < stdPi a {ξ | k.vjp 1 (∑ j, w j * ξ j) ≠ 0} := by
     obtain ⟨U, hU, h1, hne⟩ := Kernel.gate_open k
     exact lt_of_lt_of_le (stdPi_lin_mem_pos hw hU h1) (measure_mono fun ξ hξ => hne _ hξ)
