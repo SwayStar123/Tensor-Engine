@@ -1,4 +1,5 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.ReuseRegion
 import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
 
@@ -53,8 +54,16 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 #print axioms DyckTracking.chk_rate
 #print axioms DyckTracking.rms_fb_chains
 
+#print axioms DyckTracking.reuse_all_profiles
+#print axioms DyckTracking.reuse_region
+
 /-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
 #print axioms DyckTracking.DeadNull.of_inactive
+
+theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
+  fun h hn₀ => ⟨fun n => by
+    obtain ⟨n₀, hn₀⟩ := hn₀
+    exact DyckTracking.reuse_all_profiles h hn₀ n, fun R => DyckTracking.reuse_region h hn₀ R⟩
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness

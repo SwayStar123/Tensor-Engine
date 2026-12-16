@@ -222,25 +222,34 @@ lemma measurable_dens (h : Reusable U K) (n : PosProfile C) : ∀ k ≤ K, Measu
     · simp only [mul_one]
       exact hi
 
+variable (U) in
+/-- A step is live (positive pivot) or dead (zero pivot and zero conditional mean). -/
+def LiveOrDead (n : PosProfile C) (k : ℕ) : Prop := 0 < pivot U n k ∨ (pivot U n k = 0 ∧ meanAt U n k = 0)
+
+lemma Admissible.liveOrDead (h : Admissible U K) (hk : k < K) (n : PosProfile C) : LiveOrDead U n k := by
+  rcases (pivot_nonneg h hk n).lt_or_eq with hp | hz
+  · exact Or.inl hp
+  · exact Or.inr ⟨hz.symm, h.meanAt_zero hk n hz.symm⟩
+
 /-- Each population row law has the triangular Gaussian density against `actLeb` of its live steps. -/
-theorem lawAt_withDensity_live (h : Admissible U K) (n : PosProfile C) :
-    ∀ k ≤ K, lawAt U n k = (actLeb (live U n k)).withDensity (dens U n k)
-  | 0, _ => by
+theorem lawAt_withDensity_live (h : Reusable U K) (n : PosProfile C) :
+    ∀ k ≤ K, (∀ j < k, LiveOrDead U n j) → lawAt U n k = (actLeb (live U n k)).withDensity (dens U n k)
+  | 0, _, _ => by
     rw [actLeb_zero]
     exact withDensity_one.symm
-  | k+1, hk => by
+  | k+1, hk, hd => by
     have hk' : k < K := hk
-    have hd := measurable_dens h.toReusable n k hk'.le
+    have hd' := measurable_dens h n k hk'.le
     have hA : ∀ j : Fin k, j.castSucc ∈ live U n (k+1) ↔ j ∈ live U n k := fun j => by simp [live]
     have e : lawAt U n (k+1) = ((lawAt U n k).prod γ).map (extend (meanAt U n k) (√(pivot U n k))) :=
       population_step_law
-    rw [e, lawAt_withDensity_live h n k hk'.le]
+    rw [e, lawAt_withDensity_live h n k hk'.le fun j hj => hd j (hj.trans (Nat.lt_succ_self k))]
     by_cases hp : 0 < pivot U n k
-    · rw [map_extend_live (measurable_meanAt h.toReusable hk' n) (Real.sqrt_pos.mpr hp) hd hA (by simp [live, hp])]
+    · rw [map_extend_live (measurable_meanAt h hk' n) (Real.sqrt_pos.mpr hp) hd' hA (by simp [live, hp])]
       simp [dens, hp]
-    · have hz : pivot U n k = 0 := le_antisymm (not_lt.mp hp) (pivot_nonneg h hk' n)
-      rw [map_extend_dead (measurable_meanAt h.toReusable hk' n)
-        (fun u => congrFun (h.meanAt_zero hk' n hz) u) (by rw [hz, Real.sqrt_zero]) hd hA (by simp [live, hp])]
+    · obtain ⟨hz, hm⟩ := (hd k (Nat.lt_succ_self k)).resolve_left hp
+      rw [map_extend_dead (measurable_meanAt h hk' n) (fun u => congrFun hm u) (by rw [hz, Real.sqrt_zero]) hd' hA
+        (by simp [live, hp])]
       simp [dens, hp]
 
 omit [Fintype C] [Nonempty C] in
@@ -258,18 +267,18 @@ lemma live_eq_act (hd : LiveAgree U S k) (hn : n ∈ S) : live U n k = act U S k
   exact ⟨fun hp => ⟨n, hn, hp⟩, fun ⟨m, hm, hp⟩ => hd j m hm hp n hn⟩
 
 /-- The population row law and `actLeb` of its live steps have the same null sets. -/
-theorem lawAt_equiv_live (h : Admissible U K) (hk : k ≤ K) (n : PosProfile C) :
+theorem lawAt_equiv_live (h : Reusable U K) (hk : k ≤ K) (n : PosProfile C) (hd : ∀ j < k, LiveOrDead U n j) :
     lawAt U n k ≪ actLeb (live U n k) ∧ actLeb (live U n k) ≪ lawAt U n k := by
-  rw [lawAt_withDensity_live h n k hk]
+  rw [lawAt_withDensity_live h n k hk hd]
   exact ⟨withDensity_absolutelyContinuous _ _, withDensity_absolutelyContinuous'
-    (measurable_dens h.toReusable n k hk).aemeasurable (ae_of_all _ fun w => (dens_pos n k w).ne')⟩
+    (measurable_dens h n k hk).aemeasurable (ae_of_all _ fun w => (dens_pos n k w).ne')⟩
 
 /-- On a set of profiles whose live steps agree, the population row law and `actLeb` of the steps live on the set
 have the same null sets. -/
 theorem lawAt_equiv_actLeb (h : Admissible U K) (hk : k ≤ K) (hd : LiveAgree U S k) (hn : n ∈ S) :
     lawAt U n k ≪ actLeb (act U S k) ∧ actLeb (act U S k) ≪ lawAt U n k := by
   rw [← live_eq_act hd hn]
-  exact lawAt_equiv_live h hk n
+  exact lawAt_equiv_live h.toReusable hk n fun j hj => h.liveOrDead (hj.trans_le hk) n
 
 end Population
 

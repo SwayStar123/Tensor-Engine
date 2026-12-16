@@ -40,7 +40,7 @@ lemma floor_of_minor {ι : Type} {μ : ι → Measure (Row k)} {A : Finset (Fin 
 private def gaussMinor (V : ℝ) (d : ℕ) (l S : ℝ) (u : Row k) (y : ℝ) : ℝ :=
   (√(2 * π) * S)⁻¹ * exp (-(|y| + V * (1 + ‖u‖)^d)^2 / (2 * l^2))
 
-private lemma gaussMinor_le {m : Row k → ℝ} {s : ℝ} {b : ℕ → ℝ} (h : Osc V d b m) (hl : 0 < l) (hls : l ≤ s)
+private lemma gaussMinor_le {m : Row k → ℝ} {s : ℝ} (hg : ∀ u, |m u| ≤ V * (1 + ‖u‖)^d) (hl : 0 < l) (hls : l ≤ s)
     (hsS : s ≤ S) (u : Row k) (y : ℝ) : gaussMinor V d l S u y ≤ gaussDens (m u) s y := by
   have hs0 : 0 < s := hl.trans_le hls
   have hS := hs0.trans_le hsS
@@ -50,12 +50,34 @@ private lemma gaussMinor_le {m : Row k → ℝ} {s : ℝ} {b : ℕ → ℝ} (h :
   · exact mul_le_mul_of_nonneg_left hsS (sqrt_nonneg _)
   · rw [neg_div, neg_div, neg_le_neg_iff]
     refine div_le_div₀ (sq_nonneg _) (sq_le_sq.mpr ?_) (by positivity) ?_
-    · exact (abs_sub _ _).trans ((add_le_add le_rfl (h.growth u)).trans (le_abs_self _))
+    · exact (abs_sub _ _).trans ((add_le_add le_rfl (hg u)).trans (le_abs_self _))
     · gcongr
 
 private lemma gaussMinor_pos (V : ℝ) (d : ℕ) {l S : ℝ} (hS : 0 < S) (u : Row k) (y : ℝ) : 0 < gaussMinor V d l S u y := by
   unfold gaussMinor
   positivity
+
+/-- A positive density minorant of the inputs gives one for the outputs of Gaussian steps with a measurable mean of
+uniform polynomial growth and scales in `[l, S]`, with the new coordinate active. -/
+lemma Minor.extend_live {μ : ι → Measure (Row k)} {ν : ι → Measure (Row (k+1))} {A : Finset (Fin k)}
+    {A' : Finset (Fin (k+1))} {h : Row k → ℝ≥0∞} {m : ι → Row k → ℝ} {s : ι → ℝ} (hμ : Minor μ A h)
+    (hA : ∀ j : Fin k, j.castSucc ∈ A' ↔ j ∈ A) (hlast : Fin.last k ∈ A') (hl0 : 0 < l) (hS0 : 0 < S)
+    (hm : ∀ i, Measurable (m i)) (hg : ∀ i u, |m i u| ≤ V * (1 + ‖u‖)^d) (hs : ∀ i, l ≤ s i ∧ s i ≤ S)
+    (hν : ∀ i, ν i = ((μ i).prod γ).map (extend (m i) (s i))) : ∃ h', Minor ν A' h' := by
+  have hh : Measurable fun w : Row (k+1) => h (Fin.init w) :=
+    hμ.meas.comp (measurable_pi_iff.mpr fun j => measurable_pi_apply _)
+  refine ⟨fun w => h (Fin.init w) * ENNReal.ofReal (gaussMinor V d l S (Fin.init w) (w (Fin.last k))),
+    ⟨hh.mul (ENNReal.measurable_ofReal.comp (by unfold gaussMinor; fun_prop)), fun w => ?_, fun i => ?_⟩⟩
+  · exact ENNReal.mul_pos (hμ.pos _).ne' (ENNReal.ofReal_pos.mpr (gaussMinor_pos V d hS0 _ _)).ne'
+  · calc _ ≤ (actLeb A').withDensity fun w => h (Fin.init w) *
+          ENNReal.ofReal (gaussDens (m i (Fin.init w)) (s i) (w (Fin.last k))) :=
+        withDensity_mono (ae_of_all _ fun w => mul_le_mul' le_rfl (ENNReal.ofReal_le_ofReal
+          (gaussMinor_le (hg i) hl0 (hs i).1 (hs i).2 _ _)))
+      _ = (((actLeb A).withDensity h).prod γ).map (extend (m i) (s i)) :=
+        (map_extend_live (hm i) (hl0.trans_le (hs i).1) hμ.meas hA hlast).symm
+      _ ≤ ((μ i).prod γ).map (extend (m i) (s i)) :=
+        Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (measurable_extend (hm i) _)
+      _ = ν i := (hν i).symm
 
 section At
 
@@ -75,20 +97,10 @@ lemma PTransition.minor {A : Finset (Fin k)} {A' : Finset (Fin (k+1))} {h : Row 
   rcases H.live_at hx with ha | ha
   · have hl' : Fin.last k ∈ A' := (hlast i₀).mpr (ha i₀)
     have hS0 : 0 < S := (ha i₀).trans_le ((H.scale_bounds hx i₀).2.trans (hS i₀))
-    refine ⟨fun w => h (Fin.init w) * ENNReal.ofReal (gaussMinor V d l S (Fin.init w) (w (Fin.last k))),
-      ⟨hh.mul (ENNReal.measurable_ofReal.comp (by unfold gaussMinor; fun_prop)), fun w => ?_, fun i => ?_⟩⟩
-    · exact ENNReal.mul_pos (hμ.pos _).ne' (ENNReal.ofReal_pos.mpr (gaussMinor_pos V d hS0 _ _)).ne'
-    · calc _ ≤ (actLeb A').withDensity fun w => h (Fin.init w) *
-            ENNReal.ofReal (gaussDens (meanAtP M x i (Fin.init w)) (scaleAtP Sj x i) (w (Fin.last k))) :=
-          withDensity_mono (ae_of_all _ fun w => mul_le_mul' le_rfl (ENNReal.ofReal_le_ofReal
-            (gaussMinor_le ((H.osc_at hx i).relax (hV i)) hl0
-              (hl i |>.trans ((H.branch_at hx i).resolve_right fun he => (ha i).ne' he.1))
-              ((H.scale_bounds hx i).2.trans (hS i)) _ _)))
-        _ = (((actLeb A).withDensity h).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
-          (map_extend_live (H.osc_at hx i).meas (ha i) hμ.meas hA hl').symm
-        _ ≤ ((μ i x).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=
-          Measure.map_mono (Measure.prod_mono (hμ.le i) le_rfl) (measurable_extend (H.osc_at hx i).meas _)
-        _ = ν i x := (H.next i x hx).symm
+    exact Minor.extend_live hμ hA hl' hl0 hS0 (fun i => (H.osc_at hx i).meas)
+      (fun i u => ((H.osc_at hx i).relax (hV i)).growth u)
+      (fun i => ⟨hl i |>.trans ((H.branch_at hx i).resolve_right fun he => (ha i).ne' he.1),
+        (H.scale_bounds hx i).2.trans (hS i)⟩) fun i => H.next i x hx
   · have hl' : Fin.last k ∉ A' := fun hm => by simpa [ha i₀] using (hlast i₀).mp hm
     refine ⟨fun w => h (Fin.init w), ⟨hh, fun w => hμ.pos _, fun i => ?_⟩⟩
     calc _ = (((actLeb A).withDensity h).prod γ).map (extend (meanAtP M x i) (scaleAtP Sj x i)) :=

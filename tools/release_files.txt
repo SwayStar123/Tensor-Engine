@@ -1754,6 +1754,7 @@ formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
 formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
+formal/TensorEngine/Proofs/DyckTracking/GramFloor.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
 formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
 formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
@@ -1795,6 +1796,9 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Sched.lean
