@@ -363,7 +363,7 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
 def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction : String) (slot : Option Nat)
-    (env : Env) (e : Expr) : Option (List String) := do
+    (env : Env) (e : Expr) : Option (List Source) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
   guard (taken.linear [] && ((eval env taken).run' {}).toOption.any fun ts => !ts.isEmpty)
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
@@ -376,14 +376,14 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
   guard (unstated c j rests).isNone
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
-  pure (ps ++ rests.map (·.2)).eraseDups
+  pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
     there outside a bounded copy sum and its backward rule gives one there on attained claims (`attainedRun`); its use
     where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does, neither
     reading a sum CLT where that is an upper bound only. What does not evaluate is not attained. Each premise carries
-    this op and the pass that read it (`Source`). -/
+    this op, the pass that read it and the claim resting on it (`Source`). -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
   let base : Gradient.Node Source :=
     { ins := g.ins, out := g.out, loss := g.loss, pass := [], attains := none,
@@ -403,7 +403,7 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
       { sigma := unit "sigma", mu := unit "mu" }
     let factor := g.factor.map fun _ => Exp.one
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
-    let tag := fun (pass : Pass) (ps : List String) => ps.map fun premise => ({ premise, site := (j, pass) } : Source)
+    let tag := fun (pass : Pass) (ps : List Source) => ps.map fun s => { s with site := (j, pass) }
     let edge := fun (i : Nat) => tag .backward <$> do
       guard (i < xs.length && !g.csum && g.sends.getD i false)
       let rs ← Gen.backwardRules op.kind

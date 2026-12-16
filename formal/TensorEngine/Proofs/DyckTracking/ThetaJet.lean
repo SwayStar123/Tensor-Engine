@@ -369,23 +369,34 @@ lemma POsc.unscale {w : ℕ → ℝ} {F : Row k → Jet p} {c : ℝ} (hw : ∀ j
     refine (h.osc j hj u v huv a x hx).trans (le_of_eq ?_)
     ring
 
+/-- The cube jets of a θ-jet, pulled into a cube of more coordinates, are a parametrised oscillation whose weights are
+those of the reads `S`. -/
+lemma TJet.posc_pull {l : ℕ} {ι : Fin l → Fin p} (hι : StrictMono ι) {S : Finset ℕ} {c : Row l} {g : Row k → Row l → ℝ}
+    {Γ : Row k → Mask l → Row l → ℝ} (h : TJet A d c r g Γ) (hr0 : 0 ≤ r) (hr1 : r ≤ 1)
+    (hS : ∀ u v : Row k, (∀ i : Fin k, i.val ∈ S → u i = v i) → Γ u = Γ v) :
+    POsc (2 ^ l * A * 2) d (fun _ j => if j ∈ S then 1 else 0) fun u => pullJ ι (cubeJ c r (Γ u)) :=
+  ((h.posc hr0 hr1 hS).pull hι).unscale (fun j => by split_ifs <;> norm_num) (by norm_num)
+
 /-- A parametrised oscillation times a fixed bounded regular jet is a parametrised oscillation. -/
 lemma POsc.mulJ_right {w : Mask p → ℕ → ℝ} {F : Row k → Jet p} (h : POsc A q w F) {G : Jet p} {Ψ : ℝ}
     (hG : JReg G) (hGm : ∀ a, Measurable (G a)) (hΨ : ∀ a x, inside x → |G a x| ≤ Ψ) :
     POsc (2 ^ p * A * Ψ) q w fun u => mulJ (F u) G := by
   have hΨ0 : 0 ≤ Ψ := (abs_nonneg _).trans (hΨ (base p) 0 inside_zero)
   have hc : Monotone fun _ : Mask p => Ψ := monotone_const
-  refine ⟨by have := h.nonneg; positivity, h.weights, h.mono, h.meas.mulJ fun a => (hGm a).comp measurable_snd,
+  have hA := h.nonneg
+  refine ⟨by positivity, h.weights, h.mono, h.meas.mulJ fun a => (hGm a).comp measurable_snd,
     fun u => (h.reg u).mulJ hG, fun u a x hx => ?_, fun j hj u v huv a x hx => ?_⟩
   · have hb := mulJ_bound (φ := fun _ => A * (1 + ‖u‖) ^ q) (ψ := fun _ => Ψ) monotone_const monotone_const
-      (fun _ => by have := h.nonneg; positivity) (fun _ => hΨ0) (fun a x hx => h.growth u a x hx)
+      (fun _ => by positivity) (fun _ => hΨ0) (fun a x hx => h.growth u a x hx)
       (fun a x hx => hΨ a x hx) a x hx
     refine hb.trans_eq ?_
     ring
   · have hb := mulJ_bound (φ := fun a => A * w a j * (1 + ‖(u, v)‖) ^ q) (ψ := fun _ => Ψ)
       (fun a b hab => mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (h.mono j hab) h.nonneg)
         (by positivity))
-      monotone_const (fun a => by have := h.nonneg; have := h.weights a j; positivity) (fun _ => hΨ0)
+      monotone_const (fun a => by
+        have := h.weights a j
+        positivity) (fun _ => hΨ0)
       (f := F u - F v) (g := G) (fun a x hx => h.osc j hj u v huv a x hx) (fun a x hx => hΨ a x hx) a x hx
     rw [mulJ_sub_left] at hb
     refine hb.trans_eq ?_

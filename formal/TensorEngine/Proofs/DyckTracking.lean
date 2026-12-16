@@ -1,4 +1,6 @@
 import TensorEngine.Generated.DyckTracking
+import TensorEngine.Proofs.DyckTracking.NullSet
+import TensorEngine.Proofs.DyckTracking.RmsFit
 import TensorEngine.Proofs.DyckTracking.Theorem
 
 namespace TensorEngine
@@ -42,6 +44,17 @@ theorem dyck_schedule_as_identity_holds : dyck_schedule_as_identity :=
 
 theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_witness_identity :=
   DyckTracking.example_y_witness
+
+/-! The forward induction of Theorem 3 (not yet a claim). -/
+#print axioms DyckTracking.theta_step
+#print axioms DyckTracking.fb_record
+#print axioms DyckTracking.fb_good_error
+#print axioms DyckTracking.FitData.exists_fb_chains
+#print axioms DyckTracking.FitData.exists_fb_error
+#print axioms DyckTracking.rms_fb_chains
+
+/-! The null-set fact for dead steps (stage S6), used by the probability of the good event. -/
+#print axioms DyckTracking.DeadNull.of_inactive
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness

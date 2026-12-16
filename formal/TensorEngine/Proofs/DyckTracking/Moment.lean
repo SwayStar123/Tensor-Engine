@@ -349,7 +349,9 @@ theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
     have hGm := (measurableSet_stopped ha htt i a S k hk'.le).inter
       (measurableSet_stepSet ha hk' (htt k hk') i (a k) (S k))
     refine (mom_step (htt k hk') ha hk' i hGm (hd k) (hV k)
-      (fun e _ u => by rw [thetaHat_zero]; exact hv k hk' u) (fun e he => he.2) c h).trans ?_
+      (fun e _ u => by
+        rw [thetaHat_zero]
+        exact hv k hk' u) (fun e he => he.2) c h).trans ?_
     rw [momConst, ENNReal.ofReal_mul (by linarith [rawMoment_nonneg (ha0 k) (hV k) (hS k) h 1])]
     exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
       (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))

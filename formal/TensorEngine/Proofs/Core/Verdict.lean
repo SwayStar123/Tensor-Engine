@@ -66,48 +66,74 @@ theorem restsOn_route {c : Cert} {op : Nat} {pass : Pass} {claims : List String}
   · exact absurd h1 hn
   · exact ⟨hp, withLimit_limit hl, hcl, hq, he⟩
 
-/-- A report's premises (`relabel`): every read premise but `bwdPremise`; `bwdPremise` where some source of it is not a
-    lifted backward edge; and `adds` exactly where it was read and every source of it is lifted. -/
+/-- `lifts`: some source reads `bwdPremise`, and each that does is `lifted`. -/
+theorem lifts_iff (marked : List Bool) (ps : List Source) :
+    Source.lifts marked ps = true ↔
+      (∃ s ∈ ps, s.premise = bwdPremise) ∧ ∀ s ∈ ps, s.premise = bwdPremise → s.lifted marked = true := by
+  simp [Source.lifts, List.filter_eq_nil_iff, List.all_eq_true, or_iff_not_imp_left]
+
+/-- A report's premises (`relabel`): every read premise but `bwdPremise`; `bwdPremise` unless the read `lifts`; and
+    `adds` exactly where it does. -/
 theorem relabel_iff (marked : List Bool) (adds : List String) (ps : List Source) (p : String) :
     p ∈ relabel marked adds ps ↔
-      (p ∈ ps.map (·.premise) ∧ (p ≠ bwdPremise ∨ ∃ s ∈ ps, s.premise = bwdPremise ∧ s.lifted marked = false)) ∨
-      (p ∈ adds ∧ (∃ s ∈ ps, s.premise = bwdPremise) ∧ ∀ s ∈ ps, s.premise = bwdPremise → s.lifted marked = true) := by
-  have hall : (ps.filter (·.premise == bwdPremise)).all (·.lifted marked) = true ↔
-      ∀ s ∈ ps, s.premise = bwdPremise → s.lifted marked = true := by
-    simp [List.all_eq_true, or_iff_not_imp_left]
-  have hne : (!(ps.filter (·.premise == bwdPremise)).isEmpty) = true ↔ ∃ s ∈ ps, s.premise = bwdPremise := by
-    simp [List.filter_eq_nil_iff]
+      (p ∈ ps.map (·.premise) ∧ (p ≠ bwdPremise ∨ Source.lifts marked ps = false)) ∨
+      (p ∈ adds ∧ Source.lifts marked ps = true) := by
   unfold relabel
-  by_cases hl : (!(ps.filter (·.premise == bwdPremise)).isEmpty && (ps.filter (·.premise == bwdPremise)).all
-      (·.lifted marked)) = true
-  · obtain ⟨he, ha⟩ := Bool.and_eq_true _ _ |>.mp hl
-    have ha' := hall.mp ha
-    simp only [hl, ite_true, List.mem_eraseDups, List.mem_append, List.mem_filter, bne_iff_ne, ne_eq]
+  cases h : Source.lifts marked ps
+  · simp
+  · simp only [ite_true, List.mem_eraseDups, List.mem_append, List.mem_filter, bne_iff_ne, ne_eq]
     constructor
     · rintro (⟨hm, hp⟩ | hp)
       · exact Or.inl ⟨hm, Or.inl hp⟩
-      · exact Or.inr ⟨hp, hne.mp he, ha'⟩
-    · rintro (⟨hm, hp | ⟨s, hs, hsp, hsl⟩⟩ | ⟨hp, -⟩)
+      · exact Or.inr ⟨hp, trivial⟩
+    · rintro (⟨hm, hp | hp⟩ | ⟨hp, -⟩)
       · exact Or.inl ⟨hm, hp⟩
-      · simp [ha' s hs hsp] at hsl
+      · cases hp
       · exact Or.inr hp
-  · simp only [hl, Bool.false_eq_true, ite_false, List.mem_eraseDups]
-    have hnot : ¬((∃ s ∈ ps, s.premise = bwdPremise) ∧ ∀ s ∈ ps, s.premise = bwdPremise → s.lifted marked = true) :=
-      fun ⟨he, ha⟩ => hl (by simp only [Bool.and_eq_true]; exact ⟨hne.mpr he, hall.mpr ha⟩)
-    constructor
-    · intro hm
-      refine Or.inl ⟨hm, ?_⟩
-      by_cases hp : p = bwdPremise
-      · subst hp
-        obtain ⟨s, hs, hsp⟩ := List.mem_map.mp hm
-        by_contra hc
-        exact hnot ⟨⟨s, hs, hsp⟩, fun t ht htp => by
-          by_contra hf
-          exact hc (Or.inr ⟨t, ht, htp, by simpa using hf⟩)⟩
-      · exact Or.inl hp
-    · rintro (⟨hm, -⟩ | ⟨-, he, ha⟩)
-      · exact hm
-      · exact absurd ⟨he, ha⟩ hnot
+
+/-- `closure`'s fuel suffices: each step `reach` adds is unseen and is `k` or an index into the order. -/
+theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
+    (reach c ds (c.lp.order.length + 1) [k] []).isSome := by
+  let S : Finset Nat := insert k (Finset.range c.lp.order.length)
+  have hreads : ∀ j, ∀ x ∈ reads c ds j, x ∈ S := by
+    intro j x hx
+    simp only [reads] at hx
+    split at hx
+    · obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp hx
+      exact Finset.mem_insert_of_mem (Finset.mem_range.mpr (List.idxOf?_eq_some_iff.mp hy).1)
+    · simp at hx
+  suffices h : ∀ fuel todo seen, seen.Nodup → (∀ x ∈ todo, x ∈ S) → (∀ x ∈ seen, x ∈ S) →
+      S.card ≤ fuel + seen.length → (reach c ds fuel todo seen).isSome from
+    h _ [k] [] List.nodup_nil (by simp [S]) (by simp)
+      (by simpa using (Finset.card_insert_le k (Finset.range c.lp.order.length)))
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · exfalso
+      have hj : j ∈ todo := List.dropWhile_subset _ (hd ▸ List.mem_cons_self)
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      have hcard := Finset.card_le_card (s := (j :: seen).toFinset) (t := S) fun x hx => by
+        rcases List.mem_cons.mp (List.mem_toFinset.mp hx) with rfl | hx
+        exacts [ht _ hj, hs _ hx]
+      rw [List.toFinset_card_of_nodup (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩)] at hcard
+      simp at hcard
+      omega
+  | succ fuel ih =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · have hsub : j :: rest ⊆ todo := hd ▸ List.dropWhile_subset _
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      refine ih _ _ (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩) (fun x hx => ?_) (fun x hx => ?_) (by simp; omega)
+      · rcases List.mem_append.mp hx with hx | hx
+        exacts [hreads j x hx, ht _ (hsub (List.mem_cons_of_mem _ hx))]
+      · rcases List.mem_cons.mp hx with rfl | hx
+        exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
@@ -248,26 +274,25 @@ theorem lexMaxU_append (ds : List (List Row)) (rows more : List Row) (pins order
   · exact h.1 r hr
   · exact hm r hr
 
-/-- With no lifted source (`bwdLift`'s mask today) a report keeps every read premise. -/
+/-- No source is lifted at an empty mask. -/
+theorem lifts_nil (ps : List Source) : Source.lifts [] ps = false := by
+  have h : ∀ s : Source, s.lifted [] = false := fun s => by
+    unfold Source.lifted
+    split <;> simp
+  cases hl : Source.lifts [] ps
+  · rfl
+  · obtain ⟨⟨s, hs, hp⟩, ha⟩ := (lifts_iff _ _).1 hl
+    simp [h] at ha
+    exact absurd hp (ha s hs)
+
+/-- With no lifted source a report keeps every read premise. -/
 theorem relabel_empty (adds : List String) (ps : List Source) :
     relabel [] adds ps = (ps.map (·.premise)).eraseDups := by
-  have h : ∀ s ∈ ps, s.lifted [] = false := fun s _ => by unfold Source.lifted; split <;> simp
-  unfold relabel
-  have : (ps.filter (·.premise == bwdPremise)).all (·.lifted []) = true →
-      (ps.filter (·.premise == bwdPremise)).isEmpty = true := by
-    intro ha
-    rw [List.isEmpty_iff]
-    apply List.filter_eq_nil_iff.mpr
-    intro s hs
-    have := List.all_eq_true.mp ha
-    by_contra hb
-    have := this s (List.mem_filter.mpr ⟨hs, by simpa using hb⟩)
-    simp [h s hs] at this
-  by_cases hb : (ps.filter (·.premise == bwdPremise)).all (·.lifted []) = true
-  · simp [this hb]
-  · simp [hb]
+  simp [relabel, lifts_nil]
 
-/-- `bwdLift` marks no op today. -/
-theorem bwdLift_mask_nil (r : Except Netsor.Refusal Netsor.Prog) : (Netsor.bwdLift r).limit.mask = [] := rfl
+/-- `bwdLift` marks no op: its route holds just the bound. -/
+theorem bwdLift_mask_nil (c : Cert) (r : Except Netsor.Refusal Netsor.Prog) : (Netsor.bwdLift c r).limit.mask = [] := by
+  unfold Netsor.bwdLift Lift.limit
+  cases (r.toOption.bind (Netsor.bwdRoute c)) <;> rfl
 
 end TensorEngine.Core.Cert
