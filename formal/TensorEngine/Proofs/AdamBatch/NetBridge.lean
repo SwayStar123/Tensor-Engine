@@ -437,7 +437,8 @@ lemma limit_ab (T : ℕ) (Fs Gs : OuterFns c.B) (ξ : Fin ((net c e).K T) → �
     (net c e).uStar T (ofPair Fs Gs) ξ = uStar c T Fs Gs ξ' ∧ (net c e).mStar T (ofPair Fs Gs) = mStar c T Fs Gs := by
   have hφ : (net c e).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs := funext (idealPhi_ab he Fs Gs)
   have hψ : (net c e).idealPsi (ofPair Fs Gs) = idealPsi c Fs Gs := funext (idealPsi_ab he Fs Gs)
-  have hm : MatAgree ((net c e).pMat T) (aMat c.B d T) (K c.B d T) := fun s hs => pMat_val T hs
+  have hm : MatAgree ((net c e).pMat T) (aTr d) (fun _ => 1) (aMat c.B d T) (aTr d) (fun _ => 1) (K c.B d T) :=
+    fun s hs => ⟨pMat_val T hs, rfl, rfl⟩
   have := limit_val (tr := aTr d) (σ := fun _ => 1) (φ := idealPhi c Fs Gs) (ψ := idealPsi c Fs Gs) (K_eq (e := e) T) hm ξ ξ' hξ
   refine ⟨?_, funext fun b => ?_⟩
   · simpa only [AdamNet.Net.uStar, AdamNet.Net.thStar, uStar, thStar, hφ, hψ, pTr_eq] using this.1

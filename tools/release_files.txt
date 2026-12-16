@@ -1560,6 +1560,7 @@ formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
+formal/TensorEngine/Proofs/Core/NetsorRepeat.lean
 formal/TensorEngine/Proofs/Core/NetsorRowGrowth.lean
 formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
@@ -1567,7 +1568,9 @@ formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
 formal/TensorEngine/Proofs/Core/NetsorTie.lean
 formal/TensorEngine/Proofs/Core/NetsorTrain.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
+formal/TensorEngine/Proofs/Core/NetsorTrainPivots.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
