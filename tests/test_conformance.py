@@ -1311,21 +1311,21 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
 
 def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
-    Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
-    keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
+    Measured at init, each q, k, v gradient slope must lie between the engine's init reading, which the row compares
+    with (the keys' terms independent: CLT), and its training-scale value (coherent): at init dS correlates with k
     only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
     over T = 16..256 at d_model 64 the slope sits in between."""
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
-    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c
-            for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
-    assert set(training) == set(init) and measured(list(training.values())) == expected_quantities(attention_block())
+    checks = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
+    assert measured(list(checks.values())) == expected_quantities(attention_block())
+    trained = derive_for(attention_block(), ADAM, Assumptions()).grad
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
-    bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
-               for c, bound in ((training, coherent), (init, independent))]
+    bracket = [check for name in ("W_q", "W_k", "W_v") for check in (
+        replace(checks["grad", name], bound=independent),
+        replace(checks["grad", name], bound=coherent, engine=engine_slope(trained[name], "seq", kwargs["ratios"])))]
     assert off(bracket, BRACKET_SIZES) == []
-    assert off([training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
+    assert off([checks[("forward", "scores")], checks[("forward", "probs")]], ATTENTION_SIZES) == []
 
 
 def learned_positions() -> Graph:
