@@ -215,6 +215,49 @@ def folded_inner_position():
     return g
 
 
+def rotary():
+    """Rotations by the default, a changed base, recorded and loaded frequencies, a scaled position, inverse or not, and
+    a position scale of zero (the identity)."""
+    g = Graph()
+    heads, d = g.dim("heads", width=1), g.dim("head_dim", base_size=4)
+    x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), (heads, d), "W")
+    x = g.rope(g.rope(x, "plain", over=d), "inverse", over=d, inverse=True, base=100.0)
+    x = g.rope(x, "recorded", over=d, position_scale=0.5, frequencies=(1.0, 0.1))
+    x = g.rope(x, "loaded", over=d, buffer="freqs")
+    g.loss(g.linear(g.rope(x, "still", over=d, position_scale=0), g.dim("out"), "head"), MSE)
+    return g
+
+
+def with_frequencies(model):
+    for (name, _), storage in model._fixed_buffer_names.items():
+        setattr(model, storage, torch.tensor([0.7, 0.05], dtype=torch.float64))
+    return draw_inputs(model, 2, 5)
+
+
+def pools():
+    """Pools without a bias, with a random one, overlapped with one, and (``block`` of base size 1) of one slot each."""
+    g = Graph()
+    d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block", compression=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W_in")
+    plain = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z"), block, "unbiased", bias=False)
+    biased = g.pool(g.linear(h, d, "V_v"), g.linear(h, d, "V_z"), block, "biased", zero_init=False)
+    doubled = g.pool(g.linear(h, d2, "U_v"), g.linear(h, d2, "U_z"), block, "overlapped", overlap=True, out=(d,),
+                     zero_init=False)
+    g.loss(g.linear(g.add(g.add(plain, biased, "two"), doubled, "three"), g.dim("out"), "W_out"), MSE)
+    return g
+
+
+def contractions():
+    """Scores over two contracted dims at the default scale, and over one at an engine-derived scale."""
+    g = Graph()
+    a, b, heads = g.dim("a", width=1), g.dim("b", width=1), g.dim("heads")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), g.dim("d", width=1), "W_in")
+    q, k = (g.linear(h, (heads, a, b), name) for name in ("W_q", "W_k"))
+    g.loss(g.softmax(g.contract(q, k, (a, b), "pair"), "p"))
+    g.loss(g.softmax(g.contract(q, k, b, "single", scale=None, free_axes=("width",)), "p_single"), MSE)
+    return g
+
+
 def drawn(seq):
     return lambda model: draw_inputs(model, 2, seq)
 
@@ -257,6 +300,12 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                       None, drawn(16)),
             "traced_gpt": (lambda: trace(GPT, lambda module: (torch.randint(0, 64, (2, 16)),), (32, 64),
                                          {"idx": "BT"}, objective=CROSS_ENTROPY).graph, None, drawn(16)),
+            "rotary": (rotary, {"heads": 3}, with_frequencies),
+            "pool_blocks": (pools, {"in": 3, "d": 4, "d2": 8, "out": 2, "block": 2}, drawn(6)),
+            "pool_one_slot": (pools, {"in": 3, "d": 4, "d2": 8, "out": 2, "block": 1}, drawn(6)),
+            "contract_over_two": (contractions, {"in": 3, "d": 4, "a": 2, "b": 3, "heads": 3}, drawn(5)),
+            "parallel_block": (models.parallel_block, {"heads": 3, "kv_heads": 1, "head_dim": 2}, drawn(5)),
+            "modern": (lambda: models.deep_transformer(modern=True), {"heads": 3, "head_dim": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),

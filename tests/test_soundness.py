@@ -964,7 +964,6 @@ NONVANISHING = {
     "feature_reduce": "a mean's entry count",
     "keymask": "integer position arithmetic only",
     "position_reduce": "a mean's position count",
-    "rope": "constant frequencies",
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "spatial_pool": "an average's window count",
 }
