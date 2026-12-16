@@ -22,15 +22,12 @@ def chain (cs : List (Cert × Lift)) : List Solved :=
 def Solved.solve (s : Solved) (rs : List Replay) : List Source :=
   if s.steps.any (·.2.isNone) || s.ubs.any (·.isNone) then solvePremises s.cert rs else []
 
-/-- The ops whose backward `bwdPremise` a read holding `pins` fixed relabels: the route's, in the strict check, where its
-    bound is certified in this solve and the read holds the bound's pins fixed (the bound covers just the points the read
-    compares). -/
+/-- The ops whose backward `bwdPremise` a read holding `pins` fixed relabels: those of `Solved.route`, where the read
+    holds the bound's pins fixed (the bound covers just the points the read compares). -/
 def Solved.liftMask (s : Solved) (pins : List Nat) : List Bool :=
-  match s.lift.route with
-  | some (j, mask) =>
-    if s.cert.whatIf.isEmpty && (s.ubs[j]?).any (·.isNone) && (s.cert.ubPins s.splits j).all pins.contains then mask
-    else []
-  | none => []
+  match s.route with
+  | .ok (j, mask) => if (s.cert.ubPins s.splits j).all pins.contains then mask else []
+  | .error _ => []
 
 /-- The route's bound's reads (none without a route). -/
 def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) : Read :=

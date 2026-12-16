@@ -247,7 +247,9 @@ class Report:
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
     init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
-    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`), and why none is, when none is."""
+    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
+    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why
+    none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -259,7 +261,7 @@ class Report:
     blockers: dict = field(default_factory=dict)
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
-    limit: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
+    limit: dict[str, tuple[tuple[str, ...], int | None, str]] = field(default_factory=dict)
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
@@ -604,6 +606,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
+
+    def next_pass(name: str) -> bool:
+        return indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)]
+
     for line in lines:
         fields = line.split(" ")
         match fields if all(fields) else []:
@@ -614,9 +620,15 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["limit", name, names, *why] if (
-                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)] and len(why) <= 1):
-                limit[name] = (_names(names), _decode(why[0]) if why else "")
+            case ["limit", name, "-", why] if next_pass(name):                                 # none, and why
+                limit[name] = ((), None, _decode(why))
+                continue
+            case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
+                limit[name] = (_names(names), None, "")
+                continue
+            case ["limit", "backward" as name, names, bound] if (
+                    next_pass(name) and names != "-" and re.fullmatch(r"[0-9]+", bound)):   # its outputs and bound
+                limit[name] = (_names(names), int(bound), "")
                 continue
             case ["covered", names] if len(limit) == len(PASSES) and covered is None:
                 covered = _names(names)
@@ -666,6 +678,8 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError("cert: verdicts not of exactly the exponents the solve solved or pinned")
     if len(bounds) != len(values):
         raise core.CoreError("cert: verdicts not of exactly the upper bounds the solve states")
+    if (route := limit["backward"][1]) is not None and (route >= len(bounds) or bounds[route].verdict != "certified"):
+        raise core.CoreError(f"cert: the backward route's bound {route} is not certified")
     uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
     blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
