@@ -283,10 +283,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
     "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
     `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
-    momentum- and decay-free SGD); pivots of the trained tape; relu `NoKink` at steps >= 1; the engine call site
+    momentum- and decay-free SGD); relu `NoKink` at steps >= 1; the engine call site
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
+    - Trained-tape pivots after step 1 (T > 2): open. T = 2 is proved (`train_pivots`).
+    - An exact pivot condition: open. The checkable sufficient one (`RateNondeg`) is in place.
+    - The core witness decides the new `Scope` fields; `TrainNoKink` and `RateNondeg` (on the model's reals) have no
+      decider.
+    - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
@@ -399,7 +404,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
     Landed: scheduler order (high-increase units first, leftover-leaving last: projected 8,876 → 7,031 s), experiment
     audits (−1.45 ks rows), the witness-row audit merged into one derivation per configuration (rows moved; the cut
-    shows at the next `--record-times`). Tail by category (60-file stratified sample): 38 % unique rule behaviour, 28 %
+    shows at the next `--record-times`), per-case mutants and `softmax_change_audit` (−4.8 ks rows: serial 93.7 → 88.9 ks,
+    projected 7,031 → 6,454 s; a case's allowance must stay below the 1/2 shift, planted). Tail by category (60-file stratified sample): 38 % unique rule behaviour, 28 %
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
     remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead). Open: granularity conformance

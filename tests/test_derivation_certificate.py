@@ -1558,5 +1558,6 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
     without the core."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     reply = core.ask("witness\n" + emitted.text)
-    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles")
+    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
+             "fwdFresh")
     assert reply.split("\n") == [f"{name} true" for name in names], reply
