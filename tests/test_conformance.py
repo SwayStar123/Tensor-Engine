@@ -2550,13 +2550,12 @@ def _grown_branch_checks(gradient_scale: str) -> dict:
 
 def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
     """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
-    `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, at either gradient scale; at the init scale (the
-    archfuzz referee's) the readout's gradient reads y at init (n^-1/2). The measurement attains each."""
+    `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, and the readout's gradient reads y at init (n^-1/2),
+    at either gradient scale (a first-pass gradient is measured at init). The measurement attains each."""
     for scale in ("training", "init"):
         checks = _grown_branch_checks(scale)
-        rows = [checks["forward", "y"], checks["forward", "W_out"]] + ([checks["param", "W_out"]] if scale == "init"
-                                                                       else [])
-        assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5][:len(rows)]), scale
+        rows = [checks["forward", "y"], checks["forward", "W_out"], checks["param", "W_out"]]
+        assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5]), scale
         assert off(rows, MLP_SIZES) == [], scale
 
 
@@ -2584,13 +2583,6 @@ def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expe
                           "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
     _o22(_grown_branch_checks("training")["delta", "W_out"])
-
-
-@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
-                   reason="owner: lead of PR 489 (todo O22): at the training gradient scale the first-pass readout "
-                          "gradient reads y at its trained size (n^0); measured at init it is n^-1/2")
-def test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass():
-    _o22(_grown_branch_checks("training")["param", "W_out"])
 
 
 @pytest.mark.parametrize("ratio", [2, 32])
