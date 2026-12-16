@@ -46,11 +46,11 @@ from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
-                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NORMALIZER_EPS, NotDerived, SELECTION_BIAS, SPREAD_ROUTING, Stated, Structure,
-                           UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
+                           UNCORRELATED_MEMBERS)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
@@ -354,13 +354,11 @@ class Route(Primitive):
         split = _weights_split(op, assumptions)
         flips = _flips(op, assumptions)         # whether `selection.FLIP` is read: `SELECTION_BIAS`, `decided` key on it
         return (spreads(op) + self.assumes
-                + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
                 # keys on `_flips` (the re-selection), not the `FLIP` read: covers bias flips the graph does not model
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
-                + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))

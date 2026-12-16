@@ -68,7 +68,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, INJECTIVE_SELECTION, KEY_COUNT_SCORE_RATE,
-                           LOADED_TABLE_ENTRIES, REPRESENTATIVE_SELECTION, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+                           LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Assumptions, Coherence, Decided, Decision, GradientScale, Stated, beside, floor_attained,
                            floor_branch)
 from ..capture import Law
@@ -678,14 +678,10 @@ class Primitive:
         """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
         the kind), and `count_rate_stated`; where a claim of the kind rests on the scatter's injectivity, that
         statement: discharged by `certificates` where its term selects, left uncertified where it does not, and read
-        under `repeated selection` (`claims.positivity.SCATTER_KEY`) instead where a table names a position twice; and
-        where one rests on a representative selection, that reading on an op its rules read as selecting entries
-        (`SELECTS_ENTRIES`, the flag its rule set branches on)."""
+        under `repeated selection` (`claims.positivity.SCATTER_KEY`) instead where a table names a position twice."""
         from ..defn.structure import op_repeats_positions
         injective = self._rests_on(INJECTIVE_SELECTION) and not (self._selects(op) and op_repeats_positions(op))
-        representative = self._rests_on(REPRESENTATIVE_SELECTION) and semantics.condition(SELECTS_ENTRIES, op)
-        return (self.assumes + coupled_examples(op) + count_rate_stated(op) + (INJECTIVE_SELECTION,) * injective
-                + (REPRESENTATIVE_SELECTION,) * representative)
+        return self.assumes + coupled_examples(op) + count_rate_stated(op) + (INJECTIVE_SELECTION,) * injective
 
     def _rests_on(self, statement: Stated) -> bool:
         """Whether a claim of the kind rests on ``statement`` (`Claim.rests`)."""

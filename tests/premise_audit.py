@@ -19,6 +19,8 @@ CALLS = frozenset(name for name, item in vars(rulelang).items()
                   if getattr(item, "__module__", "").startswith(rulelang.__name__) and callable(item)) | {"Stated"}
 # keywords declaring what a claim rests on, not attaching it to a derivation
 DECLARING = frozenset({"rests", "regime", "identity_under"})
+# hooks mapping a premise to the check discharging it (`Primitive.certificates`), not attaching it
+DISCHARGING = frozenset({"certificates"})
 
 
 def engine_sources() -> dict[str, str]:
@@ -35,7 +37,7 @@ def derived_names(sources: dict[str, str]) -> dict[str, dict[str, str]]:
 
 def _attached(node, parents: dict) -> bool:
     """Whether a load of a derived premise at ``node`` attaches it: it is no claim's declaration (`DECLARING`), no
-    rule-language node's argument or other `Stated`'s structure and no `.name` read."""
+    discharge (`DISCHARGING`), no rule-language node's argument or other `Stated`'s structure and no `.name` read."""
     parent = parents.get(node)
     if isinstance(parent, ast.Attribute) and parent.attr == "name":
         return False
@@ -43,6 +45,8 @@ def _attached(node, parents: dict) -> bool:
         if isinstance(parent, ast.keyword) and parent.arg in DECLARING:
             return False
         if isinstance(parent, ast.Call) and getattr(parent.func, "id", getattr(parent.func, "attr", None)) in CALLS:
+            return False
+        if isinstance(parent, ast.FunctionDef) and parent.name in DISCHARGING:
             return False
         parent = parents.get(parent)
     return True

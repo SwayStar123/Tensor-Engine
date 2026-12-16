@@ -7,11 +7,16 @@ from __future__ import annotations
 
 from functools import cache
 
-from ..assumptions import ROUTE_MARGIN, SCORE_REMAINDER
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, RANDOM_FORWARD_INDEPENDENCE,
+                           REPRESENTATIVE_SELECTION, ROUTE_MARGIN, ROUTER_OWN_DESCENT, SCORE_REMAINDER,
+                           UNCORRELATED_OWN_CHANGES, VANISHING_Z_DOT)
 
 # the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
 # sites (O36)
-DERIVED: frozenset[str] = frozenset({ROUTE_MARGIN.name, SCORE_REMAINDER.name})
+DERIVED: frozenset[str] = frozenset({
+    CONTRACT_FORWARD_MOMENTS.name, CONTRACT_FORWARD_PRODUCT_LAW.name, RANDOM_FORWARD_INDEPENDENCE.name,
+    REPRESENTATIVE_SELECTION.name, ROUTE_MARGIN.name, ROUTER_OWN_DESCENT.name, SCORE_REMAINDER.name,
+    UNCORRELATED_OWN_CHANGES.name, VANISHING_Z_DOT.name})
 
 
 @cache

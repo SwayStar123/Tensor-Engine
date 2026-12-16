@@ -8,7 +8,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
+from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
@@ -194,8 +194,8 @@ class Concat(Gather, Primitive):
         # proportional update, which an init reading or a positions concat has not
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
-            return (REPRESENTATIVE_SELECTION,)
-        return (REPRESENTATIVE_SELECTION, *self.assumes)
+            return ()
+        return self.assumes
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only

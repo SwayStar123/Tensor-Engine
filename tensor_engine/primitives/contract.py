@@ -9,7 +9,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import certified, provenance, rulelang, rules
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
+from ..assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
@@ -22,15 +22,10 @@ from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
                    forward_accumulation)
-from .base import ForwardSum, coherent_sum
+from .base import ForwardSum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
-
-
-def _coherent(op, assumptions) -> bool:
-    """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -134,11 +129,6 @@ class Contract(Primitive):
         backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
-
-    def own_stated(self, op, assumptions=None):
-        if _coherent(op, assumptions):
-            return super().own_stated(op, assumptions)
-        return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def certificates(self, op):
         return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}

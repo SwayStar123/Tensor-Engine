@@ -65,14 +65,17 @@ def _leaked():
 
 
 PLANTS = {
-    # an op's own premises listing route margin by hand, by a module name and by a function's local import
+    # an op's own premises listing route margin by hand, by a module name and by a function's local import; a
+    # `certificates` hook naming it discharges it
     "tests.premise_audit:check_hand_sites": (
         Plant(lambda: _hand_sites("def own_stated(self, op):\n    return (ROUTE_MARGIN,)\n"), lambda: _hand_sites("")),
         Plant(lambda: _hand_sites("def own_stated(self, op):\n"
                                   "    from ..assumptions import ROUTE_MARGIN as MARGIN\n    return (MARGIN,)\n",
                                   "tensor_engine.primitives.other"),
               lambda: _hand_sites("def own_stated(self, op):\n    from ..assumptions import BALANCED_EXPOSURE\n"
-                                  "    return (BALANCED_EXPOSURE,)\n", "tensor_engine.primitives.other"))),
+                                  "    return (BALANCED_EXPOSURE,)\n", "tensor_engine.primitives.other")),
+        Plant(lambda: _hand_sites("def own_stated(self, op):\n    return {ROUTE_MARGIN: None}\n"),
+              lambda: _hand_sites("def certificates(self, op):\n    return {ROUTE_MARGIN: None}\n"))),
     # route margin built twice: two statements under one name
     "tests.premise_audit:check_built_once": Plant(
         lambda: _built('\nAGAIN = Stated("route margin", "the same premise, stated again")\n'), lambda: _built("")),

@@ -1,8 +1,8 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
 from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
-                           UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+                           POLAR_ROUTER_ROWS, SPAN_RANK_POSITIONS,
+                           UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING)
 from ..param_geometry import lookup_ids
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
@@ -209,7 +209,7 @@ def stated(self, op, assumptions=None):
         return self.assumes + update + rows
     law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if provenance.limit_square(op.param) else ()), ()) if provenance.drawn(
         op.param) else ((), (UNDRAWN_INIT_READING,))
-    forward = () if selects_rows(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
+    forward = () if selects_rows(op) else law
     return self.assumes + forward + undrawn + update + rows
 
 
