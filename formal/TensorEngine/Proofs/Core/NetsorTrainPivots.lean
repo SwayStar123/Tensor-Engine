@@ -116,8 +116,8 @@ end TensorEngine.Programs.GenX.NonSmooth
 
 namespace TensorEngine.Core.Netsor
 
-open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX.ParamControlled TensorEngine.Programs.GenX.NonSmooth
-  TensorEngine.Rate
+open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX.ParamControlled
+  TensorEngine.Programs.GenX.NonSmooth TensorEngine.Rate
 
 variable {p : Prog} {μ : Model}
 
@@ -239,7 +239,8 @@ theorem Prog.leaves_evalAt (d T t : ℕ) {np nv b : ℕ} {e : Expr} {l : List Ex
 theorem Prog.cols_step1 (d : ℕ) {np nv b : ℕ} {e g : Expr} {l : List Expr} (h : e.leaves np nv b = some l)
     (hc : ∀ x ∈ l, ∃ q w, x = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g)) (u m : ℕ → ℝ) (r : ℕ) :
     (p.exprAt d 2 1 e).eval μ u m r = (p.lower d e).eval μ u m r +
-      -(l.map fun x => match x with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum * (p.lower d g).eval μ u m r := by
+      -(l.map fun x => match x with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum *
+        (p.lower d g).eval μ u m r := by
   rw [p.leaves_evalAt d 2 1 h, p.leaves_eval d h]
   clear h
   induction l with
@@ -282,8 +283,8 @@ theorem Prog.col1_below (hg : p.Good) {q w : ℕ} (hw : w < p.vecs.length) (R : 
   · obtain ⟨r, hr, rfl⟩ := Prog.vecGrad_mem hv
     refine ⟨trivial, below_addAll hw' fun s => ⟨rate2_below _, ?_⟩⟩
     obtain rfl : s = 0 := Subsingleton.elim _ _
-    exact (p.exprAt_below μ hg (T := 2) 0 r.expr (by norm_num) le_rfl (fun _ => hF) (fun h => by simp at h) (hg.rows r hr)
-      R).mono (p.bnd_le_off hF Nat.zero_lt_one le_rfl fun _ => hF)
+    exact (p.exprAt_below μ hg (T := 2) 0 r.expr (by norm_num) le_rfl (fun _ => hF) (fun h => by simp at h)
+      (hg.rows r hr) R).mono (p.bnd_le_off hF Nat.zero_lt_one le_rfl fun _ => hF)
 
 /-- A trained forward G-var's step-1 row: its own row coordinate plus a term below it. -/
 theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward) (hi : p.instrs[j]? = some i)
@@ -302,7 +303,8 @@ theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward)
     ⟨rate3_below _ _, ?_, ?_⟩, fun u m => ?_⟩
   · simp only [Term.Below, Prog.mS, Prog.gS, Prog.islot, hj, ite_true, one_ne_zero, ite_false]
     omega
-  · have hb0 := p.exprAt_below μ hg (T := 2) 0 b.input (sd := true) (by norm_num) hkl (fun _ => hFk) (fun h => absurd h (by simp))
+  · have hb0 := p.exprAt_below μ hg (T := 2) 0 b.input (sd := true) (by norm_num) hkl (fun _ => hFk)
+      (fun h => absurd h (by simp))
       (by simpa [hFk] using hbb) 1
     refine hb0.mono ((p.bnd_le_off hF Nat.zero_lt_one hkl fun _ => hFk).trans ?_)
     simp only [Prog.gS, one_ne_zero, ite_false]
@@ -397,7 +399,8 @@ theorem Prog.pre1_gvar (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) 
     (htr : ∀ j, Expr.g j ∈ l → ∃ ij b, p.instrs[j]? = some ij ∧ p.useOf ij.mat true = some b)
     {j0 : ℕ} (hj0 : Expr.g j0 ∈ l) :
     ∃ j < k, Expr.g j ∈ l ∧ ∃ t : Fin (p.gS μ.dOut 2 1 k), p.gStage μ.dOut k ≤ t ∧
-      AffIn t (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg)) fun _ => (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) := by
+      AffIn t (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg)) fun _ =>
+        (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) := by
   classical
   have hF := hg.fwd
   have hv := (Expr.leaves_valid hl).2

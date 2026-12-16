@@ -164,9 +164,10 @@ structure Scope (c : Cert) : Prop where
   compiles : ∃ y p, compile (atPoint c y) = .ok p ∧ trainCheck (atPoint c y) p = .ok ()
   /-- Every forward instruction reads a Gaussian pre-activation through at most one map (`Prog.gaussFwd`). -/
   gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
-  /-- Every backward instruction's first use has a positive limit pivot (`Prog.bwdOk`). -/
+  /-- Every backward instruction passes `Prog.bwdOk` (a positive init limit pivot, by `Prog.bwd_pivot`). -/
   bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
-  /-- Step 1 moves every trained matrix's forward input along a fresh row coordinate (`Prog.fwdFresh`). -/
+  /-- Every forward instruction passes `Prog.fwdFresh` (step 1 moves a trained matrix's input along a fresh row
+      coordinate, read by `Prog.fwd1_pivot`). -/
   fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
 
 /-! ### The statement -/
@@ -175,7 +176,7 @@ structure Scope (c : Cert) : Prop where
     strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
     step (`trainCheck`), and for every model with nonzero base constants and learning rates, a proved loss law and
     every premise the coefficients rest on as reported (`premises`) holding (`Premise.holds`), at every rate ideal, when
-    the two-step tape hits no relu kink and the rates meet P487's (8) (`Prog.RateNondeg`; `Prog.train_pivots`):
+    the two-step tape hits no relu kink and the rates meet `Prog.RateNondeg` (giving its pivots, `Prog.train_pivots`):
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
@@ -192,7 +193,8 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
       (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
-      -- the trained tape's open premises: no relu kink hit, and (8), which gives `train_converge`'s `pivots`
+      -- the trained tape's open premises: no relu kink hit, and `Prog.RateNondeg`, which gives `train_converge`'s
+      -- `pivots`
       p.TrainNoKink μ 2 → p.RateNondeg μ →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init

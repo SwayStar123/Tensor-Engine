@@ -101,7 +101,8 @@ theorem Prog.train_prefix (T : ℕ) : (p.denote μ).Prefix ((p.train μ.dOut T).
 
 theorem Prog.instrStage_cases {d T t k s : ℕ} :
     (∃ e, p.instrStage d T t k s = .mom (p.momMat d) e) ∨
-      ∃ i, p.instrs[k]? = some i ∧ s = T - 1 ∧ p.instrStage d T t k s = .gvar i.mat i.tr i.scale (p.exprAt d T t i.input) := by
+      ∃ i, p.instrs[k]? = some i ∧ s = T - 1 ∧
+        p.instrStage d T t k s = .gvar i.mat i.tr i.scale (p.exprAt d T t i.input) := by
   unfold Prog.instrStage
   rcases p.instrs[k]? with _ | i
   · exact Or.inl ⟨_, rfl⟩
@@ -175,7 +176,8 @@ theorem Prog.train_stage {d T a : ℕ} {st : Stage}
 
 /-- Two instructions applying one matrix in one orientation are the same one. -/
 theorem Prog.instr_unique (hU : p.unshared = true) (hg : p.Good) {k k' : ℕ} {i i' : Instr}
-    (hi : p.instrs[k]? = some i) (hi' : p.instrs[k']? = some i') (hm : i.mat = i'.mat) (ht : i.tr = i'.tr) : k = k' := by
+    (hi : p.instrs[k]? = some i) (hi' : p.instrs[k']? = some i') (hm : i.mat = i'.mat) (ht : i.tr = i'.tr) :
+    k = k' := by
   obtain ⟨-, -, -, htr⟩ := Prog.input_below hg hi
   obtain ⟨-, -, -, htr'⟩ := Prog.input_below hg hi'
   obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.1 hi
@@ -251,7 +253,8 @@ theorem Prog.train_use (hg : p.Good) {T a : ℕ} (hK : (p.denote μ).K ≤ a) (h
   · rw [p.trainMat_mom hst] at hm
     simp only [Prog.momMat] at hm
     omega
-  · exact ⟨t, k, i, ht0, htT, hi, rfl, p.trainMat_gvar hst (Prog.input_below hg hi).2.2.1, by simp only [Tape.denote, hst]⟩
+  · exact ⟨t, k, i, ht0, htT, hi, rfl, p.trainMat_gvar hst (Prog.input_below hg hi).2.2.1,
+      by simp only [Tape.denote, hst]⟩
 
 /-- An instruction's class on the trained tape is its own use at each step and nothing else. -/
 theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i : Instr} (hT : 0 < T)
@@ -391,8 +394,8 @@ theorem Prog.seed1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hn
   set L : Fin μ.dOut → ℝ := μ.loss fun r => (Term.mul (.c p.scale) (p.yv μ.dOut 2 1)).eval μ (fun _ => 0) M r with hL
   set R : Term := .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 0))) (p.lower μ.dOut p.readout))
     with hR
-  have he : p.exprAt μ.dOut 2 1 (.mul (.c q) .seed) = .mul (.c q) (.sum (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 1)))
-      (.add (.rowR p.vecs.length) R))) := by
+  have he : p.exprAt μ.dOut 2 1 (.mul (.c q) .seed) =
+      .mul (.c q) (.sum (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 1))) (.add (.rowR p.vecs.length) R))) := by
     rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
     simp [addAll, Prog.exprAt_zero, hR]
   refine ⟨⟨p.vecs.length + r0, hv r0⟩, Lead.of_free (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk)
@@ -458,8 +461,8 @@ abbrev Prog.gram1 (p : Prog) (μ : Model) (j : ℕ) : ℝ :=
 
 /-- A step-1 backward G-var, read at a later stage's row, leads in a coordinate past the forward stages: its own when
     its limit pivot is nonzero, else its init use's, which it then repeats (`zG_repeat`) with a nonzero factor. -/
-theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j : ℕ} (hsK : s ≤ (p.trained μ).K) (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s)
-    (hP : 0 < p.gram1 μ j) :
+theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j : ℕ} (hsK : s ≤ (p.trained μ).K)
+    (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s) (hP : 0 < p.gram1 μ j) :
     ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.g j))) := by
   have hφ := Tape.phiPB h.loss hnk
   obtain ⟨hF, hjl, hpos⟩ := Prog.bwd_pivot h j hj
@@ -586,9 +589,10 @@ theorem Prog.cot1_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne 
     exact Lead.sq_pos ht hc
 
 /-- **A marked backward G-var's step-1 use has a positive second moment** at its limit row of the trained tape (T = 2),
-    given every step-1 VJP gate is open (`Prog.GateOpen`): its input leads in a coordinate, by induction over the earlier
-    marked G-vars. Its pivot can still vanish (the use repeats its init use); `Prog.step1_sq_pos` is what survives.
-    `GateOpen` is discharged for tanh only (`Prog.gateOpen_of`); for relu and silu it stays a premise. -/
+    given every step-1 VJP gate is open (`Prog.GateOpen`): its input leads in a coordinate, by induction over the
+    earlier marked G-vars. Its pivot can still vanish (the use repeats its init use); `Prog.step1_sq_pos` is what
+    survives. `GateOpen` is discharged for tanh only (`Prog.gateOpen_of`); for relu and silu it stays a premise. `hne`
+    is `Model.Proved.loss`'s second half. -/
 theorem Prog.step1_gram_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) : ∀ j, p.bwdOk j = true → 0 < p.gram1 μ j := by
   intro j
@@ -626,8 +630,8 @@ theorem Prog.step1_gram_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ)
   rfl
 
 /-- **A marked backward G-var's step-1 limit coordinate has a positive second moment** in the trained tape's final
-    limit row (T = 2), whether its pivot is positive or its use repeats its init use (`zG_repeat_sq_pos`).
-    `GateOpen` is discharged for tanh only (`Prog.gateOpen_of`); for relu and silu it stays a premise. -/
+    limit row (T = 2), whether its pivot is positive or its use repeats its init use (`zG_repeat_sq_pos`); premises
+    as `Prog.step1_gram_pos`. -/
 theorem Prog.step1_sq_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) {j : ℕ} (hj : p.bwdOk j = true) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * coord ((p.trained μ).row (p.trained μ).K ξ) (p.gS μ.dOut 2 1 j)) *

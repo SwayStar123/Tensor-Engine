@@ -3,6 +3,7 @@
    cancel), and its G-var has a positive mean square whenever its input does. At T = 2 (`Prog.train`) a step-1 G-var's
    class has exactly this shape: its frozen term is positive iff its step-1 input's mean square is. -/
 import TensorEngine.Proofs.Core.NetsorRowGrowth
+import TensorEngine.Proofs.L2Basics
 
 open MeasureTheory
 
@@ -30,31 +31,31 @@ theorem pb_inp_star (hφ : PhiPB mat tr σ φ ψ K) {k : ℕ} (hk : k < K) (a : 
   · simp only [dif_neg ha]
     exact PB.const 0
 
-/-- The second moment of `f - c g` from the three moments of `f` and `g`. -/
+/-- The second moment of `f - c g` from the three moments of `f` and `g` (`L2.integral_sub_sq`). -/
 theorem integral_sub_sq {a : ℕ} {f g : (Fin a → ℝ) → ℝ} (hf : PB f) (hg : PB g) (c : ℝ) :
     ∫ ξ, (f ξ - c * g ξ) * (f ξ - c * g ξ) ∂(stdPi a) =
       ∫ ξ, f ξ * f ξ ∂(stdPi a) - 2 * c * ∫ ξ, f ξ * g ξ ∂(stdPi a) + c ^ 2 * ∫ ξ, g ξ * g ξ ∂(stdPi a) := by
-  have e : (fun ξ => (f ξ - c * g ξ) * (f ξ - c * g ξ)) =
-      fun ξ => f ξ * f ξ - (2 * c) * (f ξ * g ξ) + c ^ 2 * (g ξ * g ξ) := by
-    funext ξ
-    ring
-  rw [e, integral_add (f := fun ξ => f ξ * f ξ - 2 * c * (f ξ * g ξ)) (g := fun ξ => c ^ 2 * (g ξ * g ξ))
-    ((hf.integrable_mul hf).sub ((hf.integrable_mul hg).const_mul _)) ((hg.integrable_mul hg).const_mul _),
-    integral_sub (f := fun ξ => f ξ * f ξ) (g := fun ξ => 2 * c * (f ξ * g ξ)) (hf.integrable_mul hf)
-      ((hf.integrable_mul hg).const_mul _), integral_const_mul, integral_const_mul]
+  have hL : ∀ {h : (Fin a → ℝ) → ℝ}, PB h → MemLp h 2 (stdPi a) := fun hh =>
+    (memLp_two_iff_integrable_sq hh.1.aestronglyMeasurable).2 (by simpa [sq] using hh.integrable_mul hh)
+  have e := L2.integral_sub_sq (hL hf) (hL ((PB.const c).mul hg))
+  simp only [← sq]
+  rw [e]
+  simp only [mul_left_comm (f _) c, mul_pow, integral_const_mul]
+  ring
 
 variable {mat tr σ φ ψ}
 
 /-- **A repeated use with a zero pivot repeats the earlier use.** Instruction `k`'s class has exactly one earlier use
-    `s`, whose limit pivot is nonzero; if `k`'s limit pivot is zero, then at every later stage its limit G-var is a fixed
-    multiple of `s`'s (`c = Γ_ks / Γ_ss`): its input is a.e. that multiple of `s`'s, and the Ż coefficients cancel. -/
+    `s`, whose limit pivot is nonzero. If `k`'s limit pivot is zero, then with `c = Γ_ks / Γ_ss`: `Γ_kk ≤ c Γ_ks`,
+    `c Γ_ss = Γ_ks`, and at every later stage `k`'s limit G-var is `c` times `s`'s (the Ż coefficients cancel). -/
 theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (hkm : k < m) (hmK : m ≤ K)
     (hcls : cls mat tr s = cls mat tr k) (hone : ∀ t < k, cls mat tr t = cls mat tr k → t = s)
     (hs : cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s ≠ 0)
     (hk0 : cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0) :
     ∃ c : ℝ, gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k k ≤
         c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
-      c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
+      c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s =
+        gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
       ∀ ξ, zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩ =
         c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨s, hsk.trans hkm⟩ := by
   have hkK : k < K := hkm.trans_le hmK

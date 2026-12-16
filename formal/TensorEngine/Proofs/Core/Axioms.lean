@@ -279,9 +279,12 @@ namespace TensorEngine.Core.Netsor
 #print axioms limitOps_gauge
 #print axioms Prog.bwd_pivot
 #print axioms Prog.step1_gram_pos
+#print axioms Prog.gateOpen_of
 #print axioms Prog.step1_sq_pos
 #print axioms Prog.fwd1_pivot
 #print axioms Prog.train_pivots
+#print axioms Prog.rateNondeg_of_sign
+#print axioms Prog.rateNondeg_of_single
 #print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -332,10 +335,12 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
+
 namespace TensorEngine.Programs.GenX.NonSmooth
 
 #print axioms zG_repeat
 #print axioms zG_repeat_sq_pos
+#print axioms pivot_ne_of_indep
 
 end TensorEngine.Programs.GenX.NonSmooth
 
