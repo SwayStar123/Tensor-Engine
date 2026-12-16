@@ -220,6 +220,9 @@ structure Own where
   /-- The core decides the op's average over a width-free count has its values' scale (`Overlap.averages`): both sides
       (`some true`) or above only. Read where the engine's flag is false, the incoherent arm. -/
   fixedAverage : Option Bool := none
+  /-- The core decides no overlap for the op and its engine entry reads none, on its stated per-op premise
+      (`Cert.overlapPremised`). -/
+  overlapPremised : Bool := false
   /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
   floorPremised : Bool := false
   /-- The engine reads only the op's averaged count coherent, on its stated premise (`Cert.averagePremised`). -/
@@ -250,7 +253,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .share => some env.shareDecided
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
-    if own.overlap then none else some "across overlap (Assumptions.across_overlaps, Assumptions.mean_collisions)"
+    if own.overlap || own.overlapPremised then none else some "across overlap (Assumptions.across_overlaps, Assumptions.mean_collisions)"
   | .coherentSize => env.coherenceDecided own
   | _ => none
 
@@ -503,6 +506,9 @@ abbrev SpecM := StateT (List String × List (Env × ClaimRead)) (ExceptT String 
 def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
 def noteClaims (env : Env) (claims : List ClaimRead) : SpecM Unit :=
   modify fun (d, k) => (d, k ++ claims.map (env, ·))
+
+/-- The reading an average with no overlap read is keyed by (`assumptions.overlap_reading`). -/
+def acrossOverlapReading : String := "across_overlap=absent"
 
 /-- The reading a floored divisor's branch premise is keyed by (`assumptions.floor_branch`'s consequence). -/
 def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else 0}"

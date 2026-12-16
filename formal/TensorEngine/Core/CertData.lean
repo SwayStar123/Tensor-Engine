@@ -324,6 +324,14 @@ def Cert.averagePremised (c : Cert) (g : GOp) (a : Assumptions) : Bool :=
   averagedPremised a g.out !g.sums.isEmpty && Generated.rests.any fun (key, premise) =>
     key == averagedReading && c.stated.contains premise && (c.decided.lookup premise).isNone
 
+/-- Whether op `j` (`g`), which the core decides no overlap for, reads none (no engine entry in `a`, no collision floor), on
+    its per-op premise (`Generated.readingsAt`'s family for `acrossOverlapReading`) stated and not decided by the
+    engine. -/
+def Cert.overlapPremised (c : Cert) (j : Nat) (g : GOp) (op : OpInfo) (a : Assumptions) : Bool :=
+  (c.coreOverlap j).isNone && (acrossOverlapOf op a).isNone && op.meanCollision.isNone &&
+    Generated.readingsAt.any fun (key, family) => key == acrossOverlapReading &&
+      c.statedFor g.out s!"{family} at {g.out}" && (c.decided.lookup s!"{family} at {g.out}").isNone
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/

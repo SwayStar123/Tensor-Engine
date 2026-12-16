@@ -1214,6 +1214,27 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
+@needs_core
+def test_an_attend_the_core_decides_no_overlap_for_reads_none_only_on_its_stated_premise():
+    """`Cert.overlapPremised`: an average with no core overlap (its softmax's carry undeclared) and no engine entry reads
+    the aligned arm on `assumptions.score_overlap_unread` stated for it; unstated, or with an engine entry the core
+    cannot confirm, the read is refused as decided across overlap."""
+    lines = plants._attention().text.split("\n")
+    premise = certificate.token(assumptions.score_overlap_unread("attn").name)
+
+    def refused(stated: bool, entry: bool = False) -> bool:
+        edited = [line.replace(" ov=R ", " ov=_ ") if line.startswith("op ") and " out=probs " in line
+                  else line.replace(" mean_collision=1", " mean_collision=_") if " kind=attend " in line
+                  else line if entry else line.replace(" ao=attn>1 ", " ao=- ") for line in lines]
+        last = max(i for i, line in enumerate(edited) if line.startswith("stated "))
+        edited[last + 1:last + 1] = [f"stated {premise} attn"] * stated
+        report = plants._checked(edited, frozenset(), rebound=True, of=plants._attention)
+        return any("attend reads across overlap" in v for v in _rejections(report))
+
+    assert refused(stated=False) and not refused(stated=True)
+    assert refused(stated=True, entry=True)
+
+
 def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
                       residual: bool = False) -> Graph:
     """One pre-norm attention block over the normed sum of a token and a position lookup; ``growing``: over a growing

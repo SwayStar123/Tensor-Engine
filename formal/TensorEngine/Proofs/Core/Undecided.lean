@@ -7,7 +7,8 @@
    `get` in `Rules/Lang.lean`), so its terms do not depend on it; also by inspection, not proved.
    An averaged count the engine reads coherent on its stated premise (`Cert.averagePremised`) is named nowhere
    (`averaged_read`): its entry is that count alone (`averagedPremised_entry`), its premise stated and not decided
-   (`averagePremised_stated`). -/
+   (`averagePremised_stated`). An average the core decides no overlap for, read with none on its stated premise
+   (`Cert.overlapPremised`), has no engine overlap entry or collision floor (`overlapPremised_stated`). -/
 import TensorEngine.Core.Cert
 
 namespace TensorEngine.Rules
@@ -60,6 +61,18 @@ theorem averagePremised_stated {c : Cert} {g : GOp} {a : Assumptions} (h : c.ave
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hq
   rw [hq.1.1] at hm
   exact ⟨hp, premise, hm, hq.1.2, hq.2⟩
+
+theorem overlapPremised_stated {c : Cert} {j : Nat} {g : GOp} {op : OpInfo} {a : Assumptions}
+    (h : c.overlapPremised j g op a = true) :
+    (c.coreOverlap j).isNone = true ∧ (acrossOverlapOf op a).isNone = true ∧ op.meanCollision.isNone = true ∧
+      ∃ family, (acrossOverlapReading, family) ∈ Generated.readingsAt ∧
+        c.statedFor g.out s!"{family} at {g.out}" = true ∧ (c.decided.lookup s!"{family} at {g.out}").isNone = true := by
+  unfold Cert.overlapPremised at h
+  simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, ⟨key, family⟩, hm, hr⟩ := h
+  have hk : key = acrossOverlapReading := hr.1.1
+  subst hk
+  exact ⟨h1, h2, h3, family, hm, hr.1.2, hr.2⟩
 
 /-- The inputs' true scales are one of the choices, so imposing every choice's rows imposes the true one's. -/
 theorem choices_complete : ∀ (xss : List (List Exp)) (ys : List Exp), ys.length = xss.length →

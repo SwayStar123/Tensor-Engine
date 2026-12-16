@@ -101,7 +101,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
-                          name_fields, nested_share, non_lazy_tensor, nondegenerate_read,
+                          name_fields, nested_share, non_lazy_tensor, nondegenerate_read, score_overlap_unread,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
@@ -6791,6 +6791,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             for name in nearest_params(graph, t):
                 derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
+    from .findings import nearest_params
+    for statement in _unread_overlaps(derivation):
+        derivation.stated += (statement,)
+        for name in nearest_params(graph, *statement.at):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
@@ -9089,6 +9094,14 @@ def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, .
     divisors = [name for name in divided for op in updates if depends_on(d.graph.tensors[name], op.output)]
     rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
     return (_buffers_coincide(updates),) if updates and (divisors or rows) else ()
+
+
+def _unread_overlaps(d: Derivation) -> tuple[Stated, ...]:
+    """Each average whose rules read the score-value covariance, read coherent, with no overlap entry: it takes the
+    aligned arm, stated per op."""
+    covered = {name for name, _ in d.assumptions.across_overlaps or ()}
+    coherent = set(rules.coherent_average_names(d.assumptions))
+    return tuple(score_overlap_unread(name) for name in score_readers(d.graph) if name in coherent - covered)
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:

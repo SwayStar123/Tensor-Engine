@@ -2,7 +2,7 @@
 `formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/CertData.lean`): every
 `Stated` or `Premise` a claim names; keyed by family, every premise stated per op (`assumptions.per_op`: `<family> at
 <op>`), from every one an activation's rules can state (`primitives.act.per_op_claims`); and, keyed by a rule reading no
-claim carries, desiderata, divisor attainment and floor branches (`by_reading`)."""
+claim carries, desiderata, divisor attainment, floor branches and an unread score-value overlap (`by_reading`)."""
 from __future__ import annotations
 
 from functools import cache
@@ -47,10 +47,11 @@ def by_family() -> tuple[tuple[str, str], ...]:
 
 @cache
 def by_reading() -> tuple[tuple[str, str], ...]:
-    """Per-op readings without a claim: desiderata, divisor attainment and floor branches."""
-    from ..assumptions import attained_divisors, floor_branch, floor_reading, non_lazy_tensor, nondegenerate_read
+    """Per-op readings without a claim: desiderata, divisor attainment, floor branches and an unread score-value overlap."""
+    from ..assumptions import (attained_divisors, floor_branch, floor_reading, non_lazy_tensor, nondegenerate_read,
+                               overlap_reading, score_overlap_unread)
     floors = tuple((floor_reading(bound), floor_branch("op", bound, "").family) for bound in (False, True))
-    return (*floors, ("divisor", attained_divisors("op").family),
+    return (*floors, (overlap_reading(), score_overlap_unread("op").family), ("divisor", attained_divisors("op").family),
             ("non_lazy", non_lazy_tensor("op").family),
             ("nondegenerate", nondegenerate_read("x", "op", 0, "input").family))
 

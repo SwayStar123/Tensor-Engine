@@ -196,7 +196,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
             a.acrossOverlaps.filter (·.1 != op.outputName) ++ d.overlap.toList.map (op.outputName, ·) })
     | Option.none => (op, a)
   let ctx := { ctx with assumptions := a }
-  let own := { own with averaged := c.averagePremised g a }
+  let own := { own with averaged := c.averagePremised g a, overlapPremised := c.overlapPremised call.op g op a }
   let xs ← (Protocol.list f "xs").mapError .other
   let p ← (Protocol.params f).mapError .other
   let missing := s!"no {call.fn} rule for {op.kind}"
@@ -230,7 +230,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let body := (runs.zip taken).flatMap fun ((env, _), e) => e.claims.map (env, ·)
   let unresolved := Rejection.other s!"call {k} cannot resolve a gain helper's claims"
   let some names := replayClaims (body ++ branches) | throw unresolved
-  let claims := (names ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
+  let unread := if own.overlapPremised then [acrossOverlapReading] else []
+  let claims := (names ++ floor ++ unread ++ if own.averaged then [averagedReading] else []).eraseDups
   let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) | throw unresolved
   -- the lower reading (share none) under-states: not an over-statement
   let over := { own with lower := false }
@@ -275,7 +276,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
       if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
-    let used := (read ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
+    let used := (read ++ floor ++ unread ++ if own.averaged then [averagedReading] else []).eraseDups
     let rp : Replayed :=
       { op := call.op, channel, terms,
         effects := eff, claims, used, frag := runs.all (·.2.substFrag),

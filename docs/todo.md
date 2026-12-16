@@ -142,6 +142,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
+  Llama's attends read no score-value overlap (rope, qk-norm sit between the maps and the scores) on the stated premise
+  `score-value overlap unread`: derive it away with `results/pro_prompts/attention_overlap_rotated_normalised_keys.md`.
   Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
   attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
   several draws, the norm of an add), a contraction's share in an
