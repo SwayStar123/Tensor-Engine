@@ -553,7 +553,7 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     shape = Shape({"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}, {"width": 1, "seq": 1}, {})
-    with pytest.raises(DerivationError, match="dropout on attention probabilities"):
+    with pytest.raises(DerivationError, match="dropout on attention probabilities|not a softmax row of known law"):
         model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
         step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)
 

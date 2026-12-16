@@ -1,6 +1,7 @@
-/- P479 Theorem 1 and its schedule corollary, from P483 Theorem 1' and the bounded size on the Dyck region. -/
+/- P484 Theorem 3 on the Dyck region from P485 Theorem 3′ and the bounded size, and its L = 0 case P479 Theorem 1
+with the schedule corollary. -/
+import TensorEngine.Proofs.DyckTracking.DichRadius
 import TensorEngine.Proofs.DyckTracking.Prime
-import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -11,7 +12,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ}
 
 /-- Without scalars every Borel family with a polynomial bound in the inputs has a polynomial θ-jet. -/
 lemma polyJetBy_zero {A : ℝ} {q : ℕ} {f : Row K → Row 0 → ℝ} (hm : Measurable fun u => f u 0)
@@ -24,53 +25,42 @@ lemma polyJetBy_zero {A : ℝ} {q : ℕ} {f : Row K → Row 0 → ℝ} (hm : Mea
   · rw [h0 θ]
     simpa using hg u
 
-/-- Without scalars the gate of a zero-pivot step vanishes almost everywhere at the one scalar vector. -/
-lemma inactiveRadius_zero (h : Admissible U K) : InactiveRadius U K (fun n : PosProfile C => n) (fun _ => 1) := by
-  refine ⟨fun _ => ⟨one_pos, le_rfl⟩, fun n k hk hz θ _ => ?_⟩
-  simpa only [thetaStar_zero, Subsingleton.elim θ 0] using gate_ae_zero_of h.simple h.borel (h.growth n) hk hz
+section Feedback
 
-variable (h : Admissible U K) (c : C)
+variable {L : ℕ} {U : Usage C M L}
 
-include h
-
-/-- Uniform over profiles, with a different Borel observable allowed at each profile and tolerance. -/
-theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K 0)
-    (hm : ∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0))
-    (hg : ∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p)
-    (s : ℕ) :
+/-- P484 Theorem 3 on the Dyck region: with each gate inactive or active, every family of observables with a common
+polynomial θ-jet envelope, and the terminal scalars, track their population values at every order of the minimum
+width, uniformly over the region. -/
+theorem dyck_feedback_rate (h : Admissible U K) (hd : Dich U K R) (htime : ∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K)
+    (c : C) {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observable K L)
+    (hF : ∃ (A : ℝ) (q e : ℕ), ∀ n ∈ DyckRegion U K R, PolyJetBy A q e fun u θ => F n (u, θ)) (s : ℕ) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
-      {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)|} ≤
-        ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
-  obtain ⟨A,hA,p,hg⟩ := hg
-  obtain ⟨r, hr⟩ := (region_size (R := R) (k := K) h (fun j hj => dich_zero j hj) le_rfl).1
-  obtain ⟨G, hGF, hG0⟩ : ∃ G : PosProfile C → Observable K 0, (∀ n ∈ DyckRegion U K R, G n = F n) ∧
-      ∀ n ∉ DyckRegion U K R, G n = fun _ => 0 :=
-    ⟨fun n => if n ∈ DyckRegion U K R then F n else fun _ => 0, fun n hn => by simp [hn], fun n hn => by simp [hn]⟩
-  have hGm : ∀ n, Measurable fun u => G n (u,0) := fun n => by
-    by_cases hn : n ∈ DyckRegion U K R
-    · rw [hGF n hn]
-      exact hm n hn
-    · rw [hG0 n hn]
-      exact measurable_const
-  have hGg : ∀ n u, |G n (u,0)| ≤ A * (1 + ‖u‖)^p := fun n u => by
-    by_cases hn : n ∈ DyckRegion U K R
-    · rw [hGF n hn]
-      exact hg n hn u
-    · rw [hG0 n hn]
-      exact abs_zero.trans_le (mul_nonneg hA (by positivity))
+      {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)| ∨
+        ε ≤ ‖U.skeleton.parameters .input n K W - thetaStar U n K‖} ≤
+        ENNReal.ofReal (B / (minDim n.val : ℝ) ^ s) := by
+  obtain ⟨A, q, e, hF⟩ := hF
+  obtain ⟨r, hr⟩ := (region_size h hd le_rfl).1
+  obtain ⟨ρ, hρ, hI⟩ := inactive_radius_of_dich h hd
   have hlim : Tendsto (fun i : Region U K R => (minDim i.val.val : ℝ))
       (comap (fun i : Region U K R => (minDim i.val.val : ℝ)) atTop) atTop := tendsto_comap
-  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h (inactiveRadius_zero h) (fun ℓ => ℓ.elim0) c A p 0 s
-  have hev := hK' (fun i : Region U K R => i.val) hlim
-    (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max r 1))).mono
-      fun i hi => (div_one (size U K i.val)).trans_le ((hr i).trans ((le_max_left _ _).trans hi))) hε
+  obtain ⟨K', hK'⟩ := dyck_rate_subpoly h hI htime c A q e s
+  have hev := hK' hlim
+    (fun δ hδ => (tendsto_comap.eventually ((tendsto_rpow_atTop hδ).eventually_ge_atTop (max (r / ρ) 1))).mono
+      fun i hi => (div_le_div_of_nonneg_right (hr i) hρ.le).trans ((le_max_left _ _).trans hi)) hε
   obtain ⟨ν₀, hν₀⟩ := eventually_atTop.mp (eventually_comap.mp hev)
   refine ⟨|K'| + max ν₀ 1 ^ s, by positivity, fun n hn => ?_⟩
   have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.mpr (minDim_pos n.2)
-  rw [← hGF n hn]
   exact rate_of_large hpos (zero_le_one.trans (le_max_right ν₀ 1)) fun hl =>
-    (measure_mono fun W hW => Or.inl hW).trans
-      (hν₀ _ ((le_max_left _ _).trans hl) ⟨n, hn⟩ rfl G (fun m => polyJetBy_zero (hGm m) (hGg m)))
+    hν₀ _ ((le_max_left _ _).trans hl) ⟨n, hn⟩ rfl (fun i => F i.val) fun i => hF i.val i.2
+
+end Feedback
+
+section NoScalars
+
+variable {U : Usage C M 0} (h : Admissible U K) (c : C)
+
+include h
 
 /-- P479 Theorem 1: moment-free Borel tracking at the exact Convention II ratios, at every order. -/
 theorem vardim_dyck_moment_free_rate (f : Observable K 0)
@@ -80,7 +70,9 @@ theorem vardim_dyck_moment_free_rate (f : Observable K 0)
       {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
-  exact dyck_profile_rate h c hε (fun _ => f) (fun _ _ => hm) ⟨A,hA,p,fun _ _ => hg⟩ s
+  obtain ⟨B, hB, hbd⟩ := dyck_feedback_rate h dich_zero (fun ℓ => ℓ.elim0) c hε (fun _ => f)
+    ⟨A, p, 0, fun _ _ => polyJetBy_zero hm hg⟩ s
+  exact ⟨B, hB, fun n hn => (measure_mono fun W hW => Or.inl hW).trans (hbd n hn)⟩
 
 private lemma dyck_tails (f : Observable K 0) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     U.skeleton.Tails (𝓟 (DyckRegion U K R)) .input K c f (moving U) (allDraws M) := by
@@ -99,5 +91,7 @@ private lemma dyck_tails (f : Observable K 0) (hm : Measurable fun u => f (u,0))
 theorem dyck_schedule_as (f : Observable K 0) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
     BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M) :=
   box_as_of_tails _ _ c f (dyck_tails h c f hm hg)
+
+end NoScalars
 
 end TensorEngine.DyckTracking

@@ -21,7 +21,8 @@ from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, R
                            SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
                            SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import TIES_CONDITIONAL
+from . import positivity
+from .positivity import ATTAINS, GROUPED_EMITTED, TIES_CONDITIONAL
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -524,9 +525,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 }
 
 
-def _grouped_entries() -> dict:
-    """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
-    from .positivity import ATTAINS, GROUPED_EMITTED
+def _grouped_twins() -> dict:
+    """The grouped map's per-member terms are the linear map's: each grouped key with its linear twin."""
     keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"),
             *(("param_activation", "broadcast_backward_sum", i, "factor+x0") for i in (0, 1)),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
@@ -543,18 +543,23 @@ def _grouped_entries() -> dict:
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
-    emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
+    emitted = {("grouped", "delta", c, i, role): ("linear", "delta", c, i, role.split(": ", 1)[1])
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}
     # a member table read by a one-hot input (a lookup; no gradient reaches the ids); its shared emission as a member's
     keys += [key[1:] for key in ATTAINS if key[0] == "linear" and key[2] in ("linear_lookup", "linear_lookup_rows")
              and key[1] != "backward"]
     emitted |= {("grouped", "delta", "linear_lookup", 0, f"emit shared: {role}"):
-                ATTAINS[("linear", "delta", "linear_lookup", 0, role)]
+                ("linear", "delta", "linear_lookup", 0, role)
                 for role in ("dx0+factor+gain+sigma", "dx0+factor+gain+grown")}
-    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
+    return {("grouped", *key): ("linear", *key) for key in keys} | emitted
 
 
-ATTAINS_ENTRIES.update(_grouped_entries())
+_GROUPED_TWINS = _grouped_twins()
+ATTAINS_ENTRIES.update({key: ATTAINS[twin] for key, twin in _GROUPED_TWINS.items()})
+# and rest on their twins' premises (`positivity.READINGS`; a sign update's own term: `SIGN_OWN_UPDATE_READINGS`)
+for _key, _twin in _GROUPED_TWINS.items():
+    for _reading in positivity.READINGS.get(_twin, ()):
+        positivity.add_readings({_key: _reading})
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

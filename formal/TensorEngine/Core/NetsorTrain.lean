@@ -182,4 +182,10 @@ def Prog.fwdFresh (k : Nat) : Bool :=
         | .g j => (p.instrs[j]?).any fun ij => (p.useOf ij.mat true).isSome
         | _ => true
 
+/-- Every forward instruction passes `fwdFresh`. -/
+def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh
+
+/-- Every backward instruction passes `bwdOk`. -/
+def Prog.bwdAll : Bool := (List.range' p.forward (p.instrs.length - p.forward)).all p.bwdOk
+
 end TensorEngine.Core.Netsor

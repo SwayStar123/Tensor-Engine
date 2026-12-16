@@ -256,8 +256,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
          "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
-    Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',
-         "step.constants[0] != float('-inf')", 1, INF),
 )
 
 
@@ -311,9 +309,6 @@ DEFECTS: tuple[Site, ...] = (
          'pytest.approx(-0.5, abs=0.02)', 1, FIT_TOL),
     Site('bare-tolerance', 'tests/test_release_stage1.py', 'test_coord_criteria_fail_a_slope_off_the_derived_exponent',
          'pytest.approx(1.0, abs=0.02)', 1, FIT_TOL),
-    Site('bare-tolerance', 'tests/test_release_stage1_rows.py',
-         'test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined',
-         'pytest.approx(1.0, abs=0.02)', 1, FIT_TOL),
     Site('bare-tolerance', 'tests/test_seeded.py',
          'test_escape_scaling_steps_are_the_pair_crossing_at_its_scaled_coupling_and_seed',
          'pytest.approx(steps[1] - steps[0], abs=1.5)', 1, NEW_TOL),
@@ -360,12 +355,7 @@ DEFECTS: tuple[Site, ...] = (
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'Llama.forward', 'def forward', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/primitives/act.py', 'Act.constants', 'def constants', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/contract.py', 'Contract.changes', 'def changes', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/mix.py', 'Mix.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/offset.py', 'Offset.constants', 'def constants', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/shortconv.py', 'ShortConv.axis_links', 'def axis_links', 1,
-         DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/sink_softmax.py', 'SinkSoftmax.axis_links', 'def axis_links',
-         1, DUP),
     Site('duplicate-function', 'tensor_engine/solve.py', '_same_scales', 'def _same_scales', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/torch_model.py', 'GraphModel._base_residuals', 'def _base_residuals', 1,
          DUP),

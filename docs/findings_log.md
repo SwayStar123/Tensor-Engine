@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-16 — An exactly cancelling sum was read under a noncancellation premise
+
+gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identically zero, yet the engine stated
+"correlated operands do not cancel" for it and read y at Θ(1); measured n^-1/2 (the mean's). The graph decides the
+premise false (fixed multiples of one tensor, coefficients summing to 0): it is now decided failed and the
+coefficients reading it refused. Partial cancellation, and shared-weight copies (W a - W' a, W' tied to W), are not
+detected: the premise stays stated there.
+
 ## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
 
 Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151

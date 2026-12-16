@@ -158,23 +158,30 @@ structure Scope (c : Cert) : Prop where
   live : ∀ g ∈ c.ops, g.param.isSome → g.live = true
   /-- Plain SGD for every trained parameter (the optimizer calculus's semantics for the other descriptors). -/
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
-  /-- The graph lies in NETSOR's class at some exponent point (the O34 compiler's reach extends it). -/
-  compiles : ∃ y p, compile (Witness.atPoint c y) = .ok p ∧ trainCheck (Witness.atPoint c y) p = .ok ()
+  /-- The graph lies in NETSOR's class at its own point (the O34 compiler's reach extends it). -/
+  compiles : ∃ p, compile c = .ok p ∧ trainCheck c p = .ok ()
   /-- Every forward instruction reads a Gaussian pre-activation through at most one map (`Prog.gaussFwd`). -/
   gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
-  /-- Every backward instruction passes `Prog.bwdOk` (a positive init limit pivot, by `Prog.bwd_pivot`). -/
+  /-- Every backward instruction has a positive init limit pivot (`Prog.bwdOk`, `Prog.bwd_pivot`). -/
   bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
-  /-- Every forward instruction passes `Prog.fwdFresh` (step 1 moves a trained matrix's input along a fresh row
-      coordinate, read by `Prog.fwd1_pivot`). -/
+  /-- Step 1 gives each trained forward use a nonzero pivot, with `RateNondeg` and no kink (`Prog.fwd1_pivot`). -/
   fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
 
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
     hypotheses: `Accepted ∧ Scope` hold on any certificate they accept. -/
 theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Scope c := by
-  obtain ⟨ha, hr, hd, hg, ht, hl, hp, hc, hgf, hb, hf⟩ := Witness.all_sound h
-  exact ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
-    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, Witness.compiles_sound hc,
-    Witness.gaussFwd_sound hgf, Witness.bwdOk_sound hb, Witness.fwdFresh_sound hf⟩
+  obtain ⟨ha, hr, hd, hg, ht, hl, hp, p, hc, htc, hgf, hb, hf⟩ := Witness.all_sound h
+  have same : ∀ q, compile c = .ok q → q = p := fun q hq => Except.ok.inj (hq.symm.trans hc)
+  refine ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
+    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, ⟨p, hc, htc⟩, ?_, ?_, ?_⟩
+  · intro q hq
+    rwa [same q hq]
+  · intro q hq
+    rw [same q hq]
+    exact Witness.bwdAll_sound hb
+  · intro q hq
+    rw [same q hq]
+    exact Witness.fwdAll_sound hf
 
 /-! ### The statement -/
 
@@ -182,7 +189,9 @@ theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Sco
     strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
     step (`trainCheck`), and for every model with nonzero base constants and learning rates, a proved loss law and
     every premise the coefficients rest on as reported (`premises`) holding (`Premise.holds`), at every rate ideal, when
-    the two-step tape hits no relu kink and the rates meet `Prog.RateNondeg` (giving its pivots, `Prog.train_pivots`):
+    the two-step tape hits no relu kink and the rates meet `Prog.RateNondeg` (giving its pivots, `Prog.train_pivots`,
+    which also reads `p.Env μ`: `gaussFwd` from `Scope`, `kappa` and the loss from the constants and `Model.Proved`;
+    `unshared`, `Good`, `readout.vjpFree` and the init tape's `NoKink` are not derived yet, `end_to_end.md` B7):
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;

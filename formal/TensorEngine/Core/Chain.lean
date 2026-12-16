@@ -90,4 +90,9 @@ def productAnswer (text : String) : Except String String := do
   let c ← parse text
   pure ("\n".intercalate ((c.ops.zip c.product).filterMap fun (g, d) => if d then some (Protocol.pctEncode g.out) else none))
 
+/-- The pass-through decision (`GOp.passes`) of the same lines: `<output> <input>` for each op it decides. -/
+def passesAnswer (text : String) : Except String String := do
+  let c ← parse text
+  pure ("\n".intercalate (c.ops.filterMap fun g => g.passes.map fun i => s!"{Protocol.pctEncode g.out} {i}"))
+
 end TensorEngine.Core.Cert

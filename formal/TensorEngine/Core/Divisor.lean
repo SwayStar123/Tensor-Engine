@@ -140,8 +140,14 @@ def rowCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) 
   | .desideratum family => lazyCheck lazyRead c replays r family
   | .none reason => throw reason
 
-/-- The kinds the LP solves with no rows of their own: parameter scales and free multipliers. -/
-def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha"].contains kind
+/-- The kinds the LP solves with no rows of their own: parameter scales, free multipliers and an exact minimum `M` (the
+    engine's saturated change at its inputs' exact scales). The core never reads `M`: `fieldsOf` refuses a call field
+    naming it (so no replay term, desideratum or recipe row holds it) and `checkRow` refuses a listed row reading it,
+    so the masked LP never has it. Not imposed: the engine's own rows `M ≤ pieces` at exact scales, a tightening the
+    recipe at arbitrary divisor scales does not imply; the claim is optimality over the relaxation without them. The
+    recipe's minimum itself is imposed by its demand's pair rows (`Meets` on competitors, `entry` on x*). The core
+    trusts the certificate's `var` kinds (a relabelled capped variable is caught only by the digest). -/
+def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha", "M"].contains kind
 
 abbrev Scales := List (String × Checked Rat)
 

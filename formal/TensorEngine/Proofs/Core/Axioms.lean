@@ -630,10 +630,8 @@ namespace TensorEngine.Core.Witness
 #print axioms targets_sound
 #print axioms live_sound
 #print axioms plain_sound
-#print axioms compiles_sound
-#print axioms gaussFwd_sound
-#print axioms bwdOk_sound
-#print axioms fwdFresh_sound
+#print axioms bwdAll_sound
+#print axioms fwdAll_sound
 #print axioms all_sound
 
 end TensorEngine.Core.Witness
