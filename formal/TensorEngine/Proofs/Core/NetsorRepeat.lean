@@ -54,6 +54,7 @@ theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (h
     (hk0 : cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0) :
     ∃ c : ℝ, gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k k ≤
         c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
+      c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
       ∀ ξ, zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩ =
         c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨s, hsk.trans hkm⟩ := by
   have hkK : k < K := hkm.trans_le hmK
@@ -160,7 +161,7 @@ theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (h
       simp only [oppClass, ((cls_eq_iff mat tr).1 hcls).1, ((cls_eq_iff mat tr).1 hcls).2]
     simp only [hopp]
     field_simp
-  refine ⟨c, ?_, hrow⟩
+  refine ⟨c, ?_, by rw [hc, div_mul_cancel₀ _ (hπsq ▸ pow_ne_zero 2 hπ0)], hrow⟩
   have : c * Γ k s = L ^ 2 := by
     rw [hLeq, div_pow, hπsq, hc]
     ring
@@ -176,7 +177,7 @@ theorem zG_repeat_sq_pos (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s 
     0 < ∫ ξ, (c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩) *
       (c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩) ∂(stdPi m) := by
   by_cases hk0 : cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0
-  · obtain ⟨c', hle, hrow⟩ := zG_repeat hφ hsk hkm hmK hcls hone hs hk0
+  · obtain ⟨c', hle, -, hrow⟩ := zG_repeat hφ hsk hkm hmK hcls hone hs hk0
     have hc' : c' ≠ 0 := by
       rintro rfl
       linarith
@@ -186,5 +187,35 @@ theorem zG_repeat_sq_pos (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s 
     simpa only [hrow, mul_assoc] using this
   · exact TensorEngine.Core.Netsor.Lead.sq_pos (zG_lead mat tr σ φ ψ hφ hmK ⟨k, hkm⟩
       ((pg_star_own_chol mat tr σ ψ hkm le_rfl).trans_ne hk0)) hc
+
+
+/-- **A repeated use whose input is no multiple of its class's earlier use's has a nonzero pivot** (the contrapositive
+    of `zG_repeat` on inputs). -/
+theorem pivot_ne_of_indep (hφ : PhiPB mat tr σ φ ψ K) {s k : ℕ} (hsk : s < k) (hkK : k < K)
+    (hcls : cls mat tr s = cls mat tr k) (hone : ∀ t < k, cls mat tr t = cls mat tr k → t = s)
+    (hs : cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s ≠ 0)
+    (hx : ∀ c : ℝ, ¬ (fun ξ => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k k
+      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ)) =ᵐ[stdPi k]
+        fun ξ => c * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k s (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ)) :
+    cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k ≠ 0 := by
+  intro hk0
+  obtain ⟨c, hle, hcs, -⟩ := zG_repeat hφ hsk hkK le_rfl hcls hone hs hk0
+  refine hx c ?_
+  set x : ℕ → (Fin k → ℝ) → ℝ := fun a ξ => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a
+    (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ) with hxd
+  have hxpb : ∀ a, PB (x a) := fun a => pb_inp_star mat tr σ φ ψ hφ hkK a
+  have hint : ∫ ξ, (x k ξ - c * x s ξ) * (x k ξ - c * x s ξ) ∂(stdPi k) = 0 := by
+    refine le_antisymm ?_ (integral_nonneg fun ξ => mul_self_nonneg _)
+    rw [integral_sub_sq (hxpb k) (hxpb s)]
+    have h2 : c ^ 2 * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s =
+        c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s := by
+      rw [← hcs]
+      ring
+    change gramG mat tr σ φ k _ k k - 2 * c * gramG mat tr σ φ k _ k s + c ^ 2 * gramG mat tr σ φ k _ s s ≤ 0
+    linarith
+  have h0 := (integral_eq_zero_iff_of_nonneg (fun ξ => mul_self_nonneg (x k ξ - c * x s ξ))
+    (((hxpb k).sub ((PB.const c).mul (hxpb s))).integrable_mul ((hxpb k).sub ((PB.const c).mul (hxpb s))))).1 hint
+  filter_upwards [h0] with ξ hξ
+  exact sub_eq_zero.1 (mul_self_eq_zero.1 hξ)
 
 end TensorEngine.Programs.GenX.NonSmooth

@@ -173,83 +173,103 @@ theorem Prog.train_stage {d T a : ℕ} {st : Stage}
     simp only [Prog.islot, show ¬ p.forward + k' < p.forward by omega, ite_false, Nat.add_sub_cancel_left]
     omega
 
-/-- Two backward instructions sharing a matrix are the same one. -/
-theorem Prog.bwd_unique (hU : p.unshared = true) {k k' : ℕ} {i i' : Instr} (hk : p.forward ≤ k) (hk' : p.forward ≤ k')
-    (hi : p.instrs[k]? = some i) (hi' : p.instrs[k']? = some i') (hm : i.mat = i'.mat) : k = k' := by
+/-- Two instructions applying one matrix in one orientation are the same one. -/
+theorem Prog.instr_unique (hU : p.unshared = true) (hg : p.Good) {k k' : ℕ} {i i' : Instr}
+    (hi : p.instrs[k]? = some i) (hi' : p.instrs[k']? = some i') (hm : i.mat = i'.mat) (ht : i.tr = i'.tr) : k = k' := by
+  obtain ⟨-, -, -, htr⟩ := Prog.input_below hg hi
+  obtain ⟨-, -, -, htr'⟩ := Prog.input_below hg hi'
   obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.1 hi
   obtain ⟨hl', rfl⟩ := List.getElem?_eq_some_iff.1 hi'
+  rw [htr, htr'] at ht
   rcases lt_trichotomy k k' with h | h | h
-  · exact absurd (Prog.unshared_sep hU hl hl' h hm).1 (not_lt.2 hk)
+  · obtain ⟨h1, h2⟩ := Prog.unshared_sep hU hl hl' h hm
+    simp [not_le.2 h1, h2] at ht
   · exact h
-  · exact absurd (Prog.unshared_sep hU hl' hl h hm.symm).1 (not_lt.2 hk')
+  · obtain ⟨h1, h2⟩ := Prog.unshared_sep hU hl' hl h hm.symm
+    simp [not_le.2 h1, h2] at ht
 
-/-- A backward G-var's class on the trained tape is its own at each step and nothing else's. -/
+/-- An init stage applying an instruction's matrix in its orientation is that instruction's. -/
+theorem Prog.init_use (hU : p.unshared = true) (hg : p.Good) {k a : ℕ} {i : Instr} (hi : p.instrs[k]? = some i)
+    (ha : a < (p.denote μ).K) (hm : ((p.denote μ).mat a : ℕ) = i.mat) (htr : (p.denote μ).tr a = i.tr) :
+    a = p.gStage μ.dOut k := by
+  have hF := hg.fwd
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
+  obtain ⟨-, -, him, -⟩ := Prog.input_below hg hi
+  have huse : ∀ k' (hl : k' < p.instrs.length), a = p.gStage μ.dOut k' →
+      (p.tape μ.dOut).stages[a]? = some (.gvar p.instrs[k'].mat p.instrs[k'].tr p.instrs[k'].scale
+        (p.lower μ.dOut p.instrs[k'].input)) → a = p.gStage μ.dOut k := fun k' hl ha' hst => by
+    have hm' : ((p.denote μ).mat a : ℕ) = p.instrs[k'].mat := by
+      rw [(Prog.denote_gvar hst).2.2]
+      exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU k' hl).trans Prog.matrices_gt)
+    have ht' : (p.denote μ).tr a = p.instrs[k'].tr := by
+      simp only [Prog.denote, Tape.denote, hst]
+    rw [ha', p.instr_unique hU hg (List.getElem?_eq_getElem hl) hi (hm'.symm.trans hm) (ht'.symm.trans htr)]
+  by_cases hav : a < p.vectors μ
+  · have := (Prog.vec_stage (μ := μ) hav).2.2
+    omega
+  by_cases haf : a < p.vectors μ + p.forward
+  · obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU (show a - p.vectors μ < p.forward by omega)
+    rw [show p.vectors μ + (a - p.vectors μ) = a by omega] at hst
+    have hga : a = p.gStage μ.dOut (a - p.vectors μ) := by
+      have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
+      rw [Prog.gStage, ite_eq_left_iff.2 fun h' => absurd (show a - p.vectors μ < p.forward by omega) h']
+      omega
+    exact huse _ hl hga hst
+  by_cases ham : a < p.vectors μ + p.forward + μ.dOut
+  · have hmom := Prog.mom_stage_eq (μ := μ) hF (by omega) ham
+    have : ((p.denote μ).mat a : ℕ) = p.mats.length + p.vectors μ := by
+      simp only [Prog.denote, Tape.denote, hmom, Option.map_some, Option.getD_some, Stage.mat]
+      exact Nat.mod_eq_of_lt (by simp [Prog.tape, Prog.vectors])
+    omega
+  obtain ⟨hl, hst, -⟩ := Prog.bwd_stage (μ := μ) hU (by omega) ha
+  have hga : a = p.gStage μ.dOut (a - p.vectors μ - μ.dOut) := by
+    have hv : p.vectors μ = p.vecs.length + μ.dOut := rfl
+    rw [Prog.gStage, ite_eq_right_iff.2 fun h' => absurd h' (show ¬ a - p.vectors μ - μ.dOut < p.forward by omega)]
+    omega
+  exact huse _ hl hga hst
+
+/-- An instruction's class on the trained tape is its own use at each step and nothing else. -/
 theorem Prog.train_cls (hU : p.unshared = true) (hg : p.Good) {T k a : ℕ} {i : Instr} (hT : 0 < T)
-    (hk : p.forward ≤ k) (hi : p.instrs[k]? = some i) (ha : a < ((p.train μ.dOut T).denote μ).K)
+    (hi : p.instrs[k]? = some i) (ha : a < ((p.train μ.dOut T).denote μ).K)
     (hc : cls ((p.train μ.dOut T).denote μ).mat ((p.train μ.dOut T).denote μ).tr a =
       cls ((p.train μ.dOut T).denote μ).mat ((p.train μ.dOut T).denote μ).tr (p.gStage μ.dOut k)) :
     ∃ t < T, a = p.gS μ.dOut T t k := by
   have hP := p.train_prefix (μ := μ) T
-  have hF := hg.fwd
-  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
-  have hkl := (List.getElem?_eq_some_iff.1 hi).1
-  obtain ⟨-, -, him, hitr⟩ := Prog.input_below hg hi
-  have hgs : p.gStage μ.dOut k = p.vectors μ + μ.dOut + k := by
-    simp only [Prog.gStage, Prog.vectors, ite_eq_right (not_lt.2 hk)]
+  obtain ⟨-, -, him, -⟩ := Prog.input_below hg hi
   have hst := p.train_gvar μ hg (T := T) (t := 0) hT hi
   rw [Prog.gS, ite_eq_left rfl] at hst
   have hmk : (((p.train μ.dOut T).denote μ).mat (p.gStage μ.dOut k) : ℕ) = i.mat := by
     rw [(Tape.denote_gvar hst).2.2]
     exact Nat.mod_eq_of_lt (him.trans Prog.matrices_gt)
-  have htk : ((p.train μ.dOut T).denote μ).tr (p.gStage μ.dOut k) = true := by
-    simp only [Tape.denote, hst, hitr, decide_eq_true hk]
+  have htk : ((p.train μ.dOut T).denote μ).tr (p.gStage μ.dOut k) = i.tr := by
+    simp only [Tape.denote, hst]
   obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
+  have hmv := congrArg Fin.val hm
+  rw [hmk] at hmv
+  rw [htk] at htr
   by_cases haK : a < (p.denote μ).K
-  · have hcS : cls (p.denote μ).mat (p.denote μ).tr a = cls (p.denote μ).mat (p.denote μ).tr (p.gStage μ.dOut k) := by
-      have hgK : p.gStage μ.dOut k < (p.denote μ).K := by
-        rw [hKl, hgs]
-        simp only [Prog.vectors]
-        omega
-      rw [(cls_eq_iff _ _).2 ⟨?_, ?_⟩]
-      · rw [(hP.2 a haK).1, (hP.2 _ hgK).1, hm]
-      · rw [(hP.2 a haK).2.1, (hP.2 _ hgK).2.1, htr]
-    rcases lt_trichotomy a (p.gStage μ.dOut k) with h | h | h
-    · exact absurd hcS (Prog.bwd_first hU hg hk hkl a h)
-    · exact ⟨0, hT, by rw [h, Prog.gS, ite_eq_left rfl]⟩
-    · obtain ⟨hl', hst', hm'⟩ := Prog.bwd_stage (μ := μ) hU (a := a) (by omega) haK
-      obtain ⟨hl0, -, hmk'⟩ := Prog.bwd_stage (μ := μ) hU (a := p.gStage μ.dOut k)
-        (by omega) (by omega)
-      have hmv := congrArg Fin.val ((cls_eq_iff _ _).1 hcS).1
-      rw [hm', hmk'] at hmv
-      have hidx : p.gStage μ.dOut k - p.vectors μ - μ.dOut = k := by
-        rw [hgs]
-        omega
-      simp only [hidx] at hmv
-      have := Prog.bwd_unique hU hk (by omega) (List.getElem?_eq_getElem hkl)
-        (List.getElem?_eq_getElem hl') hmv.symm
-      omega
-  · obtain ⟨st, hst'⟩ : ∃ st, (p.train μ.dOut T).stages[a]? = some st := ⟨_, List.getElem?_eq_getElem ha⟩
-    have hmv := congrArg Fin.val hm
-    rw [hmk] at hmv
-    rcases Prog.train_stage (not_lt.1 haK) hst' with hmom | ⟨t, k', i', -, htT, hi', rfl, rfl⟩
-    · have : (((p.train μ.dOut T).denote μ).mat a : ℕ) = p.momMat μ.dOut := by
-        simp only [Tape.denote, hst', Option.map_some, Option.getD_some, hmom]
-        exact Nat.mod_eq_of_lt (by
-          simp [Prog.momMat, Prog.train, Prog.tape]
-          omega)
-      rw [this] at hmv
-      simp only [Prog.momMat] at hmv
-      omega
-    · obtain ⟨-, -, him', hitr'⟩ := Prog.input_below hg hi'
-      have hm' : (((p.train μ.dOut T).denote μ).mat (p.gS μ.dOut T t k') : ℕ) = i'.mat := by
-        rw [(Tape.denote_gvar hst').2.2]
-        exact Nat.mod_eq_of_lt (him'.trans Prog.matrices_gt)
-      have htr' : ((p.train μ.dOut T).denote μ).tr (p.gS μ.dOut T t k') = i'.tr := by
-        simp only [Tape.denote, hst']
-      rw [hm'] at hmv
-      rw [htr', htk, hitr'] at htr
-      have := Prog.bwd_unique hU (decide_eq_true_iff.1 htr) hk hi' hi hmv
-      exact ⟨t, htT, by rw [this]⟩
+  · refine ⟨0, hT, ?_⟩
+    rw [Prog.gS, ite_eq_left rfl]
+    exact p.init_use hU hg hi haK ((congrArg Fin.val (hP.2 a haK).1).trans hmv) ((hP.2 a haK).2.1.trans htr)
+  obtain ⟨st, hst'⟩ : ∃ st, (p.train μ.dOut T).stages[a]? = some st := ⟨_, List.getElem?_eq_getElem ha⟩
+  rcases Prog.train_stage (not_lt.1 haK) hst' with hmom | ⟨t, k', i', -, htT, hi', rfl, rfl⟩
+  · have : (((p.train μ.dOut T).denote μ).mat a : ℕ) = p.momMat μ.dOut := by
+      simp only [Tape.denote, hst', Option.map_some, Option.getD_some, hmom]
+      exact Nat.mod_eq_of_lt (by
+        simp [Prog.momMat, Prog.train, Prog.tape]
+        omega)
+    rw [this] at hmv
+    simp only [Prog.momMat] at hmv
+    omega
+  · obtain ⟨-, -, him', -⟩ := Prog.input_below hg hi'
+    have hm' : (((p.train μ.dOut T).denote μ).mat (p.gS μ.dOut T t k') : ℕ) = i'.mat := by
+      rw [(Tape.denote_gvar hst').2.2]
+      exact Nat.mod_eq_of_lt (him'.trans Prog.matrices_gt)
+    have htr' : ((p.train μ.dOut T).denote μ).tr (p.gS μ.dOut T t k') = i'.tr := by
+      simp only [Tape.denote, hst']
+    rw [hm'] at hmv
+    rw [htr'] at htr
+    exact ⟨t, htT, by rw [p.instr_unique hU hg hi' hi hmv htr]⟩
 
 /-! ### Leads of the step-1 backward inputs (T = 2) -/
 
@@ -285,9 +305,6 @@ def Prog.GateOpen (p : Prog) (μ : Model) : Prop :=
 /-- The gates are open when every step-1 backward VJP's derivative never vanishes. -/
 theorem Prog.gateOpen_of (h : ∀ j i f dy x, p.forward ≤ j → p.instrs[j]? = some i → i.input = .vjp f dy x →
     ∀ y, f.vjp 1 y ≠ 0) : p.GateOpen μ := fun j i f dy x hj hi he => by
-  have : IsProbabilityMeasure (stdPi (p.gS μ.dOut 2 1 j)) := by
-    unfold stdPi
-    infer_instance
   simp [h j i f dy x hj hi he]
 
 /-- A coordinate of the init tape in a later stage's limit row of the trained tape is the init tape's. -/
@@ -334,14 +351,18 @@ theorem Prog.pb_trained_coord (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink �
     (hsK : s ≤ (p.trained μ).K) (i : ℕ) : PB fun ξ => coord ((p.trained μ).row s ξ) i :=
   Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk) hsK (.row i) (fun _ : Fin 0 => (0 : ℝ)) 0
 
-/-- A term reading the initial vectors and forward G-vars only, at a later limit row of the trained tape, does not
-    read a later coordinate. -/
-theorem Prog.trained_free (hU : p.unshared = true) {s : ℕ} (hs : (p.denote μ).K ≤ s) {e : Term} {R : ℕ}
-    (he : e.Below μ.dOut R (p.vectors μ + p.forward)) (m : ℕ → ℝ) {t : Fin s} (ht : p.vectors μ + p.forward ≤ t)
-    {r : ℕ} (hr : r < R) (ξ : Fin s → ℝ) (x : ℝ) :
+/-- A coordinate of a limit row of the trained tape does not read a later row coordinate. -/
+theorem Prog.row_free {s c : ℕ} {t : Fin s} (hct : c < t) (ξ : Fin s → ℝ) (x : ℝ) :
+    coord ((p.trained μ).row s (Function.update ξ t x)) c = coord ((p.trained μ).row s ξ) c := by
+  have hc : c < s := hct.trans t.isLt
+  simp only [coord, hc, dite_true]
+  exact stG_update_lt (p.trained μ).mat (p.trained μ).tr (p.trained μ).σ (p.trained μ).φ _ ξ t x ⟨c, hc⟩ hct 0
+
+/-- A term reading rows below `b`, at a limit row of the trained tape, does not read a row coordinate from `b` on. -/
+theorem Prog.trained_free {s : ℕ} {e : Term} {R b : ℕ} (he : e.Below μ.dOut R b) (m : ℕ → ℝ) {t : Fin s}
+    (ht : b ≤ t) {r : ℕ} (hr : r < R) (ξ : Fin s → ℝ) (x : ℝ) :
     e.eval μ (coord ((p.trained μ).row s (Function.update ξ t x))) m r = e.eval μ (coord ((p.trained μ).row s ξ)) m r :=
-  Term.eval_congr (fun _ _ => rfl) e (fun i hi => by
-    rw [p.trained_own hU hs hi, p.trained_own hU hs hi, coord_update_ne ξ (by omega) x]) he r hr
+  Term.eval_congr (fun _ _ => rfl) e (fun _ hi => p.row_free (by omega) ξ x) he r hr
 
 /-- The step-1 seed leads in a readout row's coordinate: the loss gradient at the step-1 readout is nonzero, and the
     step-0 readout's change reads no readout row. -/
@@ -401,9 +422,8 @@ theorem Prog.seed1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hn
 theorem Prog.gS_one (d k : ℕ) : p.gS d 2 1 k = (p.tape d).stages.length + p.islot d 2 k 1 := by
   simp [Prog.gS, Prog.off]
 
-/-- A backward G-var's use at step 1 is its init use's class and that class's only other use. -/
-theorem Prog.step1_cls (hU : p.unshared = true) (hg : p.Good) {j : ℕ} {i : Instr} (hj : p.forward ≤ j)
-    (hi : p.instrs[j]? = some i) :
+/-- A G-var's use at step 1 is its init use's class and that class's only other use. -/
+theorem Prog.step1_cls (hU : p.unshared = true) (hg : p.Good) {j : ℕ} {i : Instr} (hi : p.instrs[j]? = some i) :
     cls (p.trained μ).mat (p.trained μ).tr (p.gStage μ.dOut j) =
         cls (p.trained μ).mat (p.trained μ).tr (p.gS μ.dOut 2 1 j) ∧
       ∀ t < p.gS μ.dOut 2 1 j, cls (p.trained μ).mat (p.trained μ).tr t =
@@ -418,7 +438,7 @@ theorem Prog.step1_cls (hU : p.unshared = true) (hg : p.Good) {j : ℕ} {i : Ins
     · simp only [Tape.denote, h0, h1]
   refine ⟨hc, fun t ht htc => ?_⟩
   have hK : p.gS μ.dOut 2 1 j < (p.trained μ).K := (List.getElem?_eq_some_iff.1 h1).1
-  obtain ⟨t', ht', rfl⟩ := p.train_cls hU hg (by norm_num) hj hi (ht.trans hK) (htc.trans hc.symm)
+  obtain ⟨t', ht', rfl⟩ := p.train_cls hU hg (by norm_num) hi (ht.trans hK) (htc.trans hc.symm)
   interval_cases t'
   · rw [Prog.gS, ite_eq_left rfl]
   · exact absurd ht (lt_irrefl _)
@@ -430,8 +450,7 @@ abbrev Prog.gram1 (p : Prog) (μ : Model) (j : ℕ) : ℝ :=
 
 /-- A step-1 backward G-var, read at a later stage's row, leads in a coordinate past the forward stages: its own when
     its limit pivot is nonzero, else its init use's, which it then repeats (`zG_repeat`) with a nonzero factor. -/
-theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j : ℕ} (hs : (p.denote μ).K ≤ s)
-    (hsK : s ≤ (p.trained μ).K) (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s)
+theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j : ℕ} (hsK : s ≤ (p.trained μ).K) (hj : p.bwdOk j = true) (hjs : p.gS μ.dOut 2 1 j < s)
     (hP : 0 < p.gram1 μ j) :
     ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.g j))) := by
   have hφ := Tape.phiPB h.loss hnk
@@ -449,7 +468,7 @@ theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j :
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _
   have hga : p.gStage μ.dOut j < p.gS μ.dOut 2 1 j := hgK.trans_le hKa
-  obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hF hi
+  obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hi
   have hlead : ∃ t : Fin s, p.vectors μ + p.forward ≤ t ∧
       Lead t fun ξ => coord ((p.trained μ).row s ξ) (p.gS μ.dOut 2 1 j) := by
     have hrow : (fun ξ => coord ((p.trained μ).row s ξ) (p.gS μ.dOut 2 1 j)) =
@@ -460,7 +479,7 @@ theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j :
     · have hs0 : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
         rw [(p.train_prefix 2).pivotStar hgK]
         exact hpos.ne'
-      obtain ⟨c, hle, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
+      obtain ⟨c, hle, -, hZ⟩ := zG_repeat hφ hga hjs hsK hcls hone hs0 hk0
       have hc : c ≠ 0 := fun h0 => by
         rw [h0, zero_mul] at hle
         exact absurd hle (not_le.2 hP)
@@ -511,7 +530,7 @@ theorem Prog.g1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s j :
   refine Lead.of_free (Term.pb_row (S := p.trained μ) h.loss hφ hsK _ _ 0) hl
     (B := fun ξ => p.evT μ s ((rate3 f.scale p.instrs[j].scale).mul ((Term.mom (p.mS μ.dOut 2 1 j 0)).mul
       (p.lower μ.dOut f.input))) ξ) (fun ξ x => ?_) fun ξ => rfl
-  simp only [Prog.evT, Term.eval, p.trained_free h.unshared hs hX _ ht Nat.zero_lt_one ξ x, rate3, rate2]
+  simp only [Prog.evT, Term.eval, p.trained_free hX _ ht Nat.zero_lt_one ξ x, rate3, rate2]
 
 /-- A step-1 backward input's base, the seed or an earlier backward G-var, leads at a later stage's row. -/
 theorem Prog.base1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
@@ -529,7 +548,7 @@ theorem Prog.base1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hn
     | _ => simp [Expr.cotBase] at he
   | g j =>
     obtain ⟨hj, hjs, hP⟩ := hok j he
-    exact p.g1_lead h hnk hs hsK hj hjs hP
+    exact p.g1_lead h hnk hsK hj hjs hP
   | _ => simp [Expr.cotBase] at he
 
 /-- A step-1 backward input, scaled by a nonzero constant, has a positive second moment at a later stage's row, given
@@ -560,7 +579,8 @@ theorem Prog.cot1_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne 
 
 /-- **A marked backward G-var's step-1 use has a positive second moment** at its limit row of the trained tape (T = 2),
     given every step-1 VJP gate is open (`Prog.GateOpen`): its input leads in a coordinate, by induction over the earlier
-    marked G-vars. Its pivot can still vanish (the use repeats its init use); `Prog.step1_sq_pos` is what survives. -/
+    marked G-vars. Its pivot can still vanish (the use repeats its init use); `Prog.step1_sq_pos` is what survives.
+    `GateOpen` is discharged for tanh only (`Prog.gateOpen_of`); for relu and silu it stays a premise. -/
 theorem Prog.step1_gram_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) : ∀ j, p.bwdOk j = true → 0 < p.gram1 μ j := by
   intro j
@@ -598,7 +618,8 @@ theorem Prog.step1_gram_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ)
   rfl
 
 /-- **A marked backward G-var's step-1 limit coordinate has a positive second moment** in the trained tape's final
-    limit row (T = 2), whether its pivot is positive or its use repeats its init use (`zG_repeat_sq_pos`). -/
+    limit row (T = 2), whether its pivot is positive or its use repeats its init use (`zG_repeat_sq_pos`).
+    `GateOpen` is discharged for tanh only (`Prog.gateOpen_of`); for relu and silu it stays a premise. -/
 theorem Prog.step1_sq_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0)
     (hgate : p.GateOpen μ) {j : ℕ} (hj : p.bwdOk j = true) {c : ℝ} (hc : c ≠ 0) :
     0 < ∫ ξ, (c * coord ((p.trained μ).row (p.trained μ).K ξ) (p.gS μ.dOut 2 1 j)) *
@@ -614,7 +635,7 @@ theorem Prog.step1_sq_pos (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (
   have hga : p.gStage μ.dOut j < p.gS μ.dOut 2 1 j := hgK.trans_le (by
     rw [Prog.gS_one]
     exact Nat.le_add_right _ _)
-  obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hF hi
+  obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hi
   have hs0 : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
     rw [(p.train_prefix 2).pivotStar hgK]
     exact hpos.ne'
