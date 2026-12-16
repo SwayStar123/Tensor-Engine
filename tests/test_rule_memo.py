@@ -156,9 +156,9 @@ def _unbounded_tied_adam():
     return graph, inputs, [derivation] + [observed(run)[1] for run in evaluations_of(inputs)]
 
 
-def _bounded_run_equals_unbounded(monkeypatch, bound_name):
-    """The restarts (bound, sizes before, sizes after) of a run with ``bound_name`` at 8, whose results equal the
-    unbounded run's."""
+def _bounded_run_equals_unbounded(monkeypatch):
+    """The restarts (sizes before, sizes after, whether `once`'s memo) of a run with `MAX_KEYS` at 8, whose results
+    equal the unbounded run's."""
     graph, inputs, unbounded = _unbounded_tied_adam()
     evaluations = _tied_depth_stack_evaluations(graph, inputs)
     restarts = []
@@ -166,20 +166,23 @@ def _bounded_run_equals_unbounded(monkeypatch, bound_name):
 
     def recording(bound, memo, *pools):
         before = len(memo), [len(pool) for pool in pools]
+        once = rule_memo._ONCE.get()
+        is_once = once is not None and memo is once.entries
         restart(bound, memo, *pools)
-        restarts.append((bound, before, (len(memo), [len(pool) for pool in pools])))
-    monkeypatch.setattr(rule_memo, bound_name, 8)
+        restarts.append((bound, before, (len(memo), [len(pool) for pool in pools]), is_once))
+    monkeypatch.setattr(rule_memo, "MAX_KEYS", 8)
     monkeypatch.setattr(rule_memo, "_restart_at", recording)
     bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
     assert bounded == unbounded
-    return [(before, after) for bound, before, after in restarts if bound == 8]
+    return [(before, after, once) for bound, before, after, once in restarts if bound == 8]
 
 
 def test_memos_restarted_at_their_key_bound_change_no_result(monkeypatch):
-    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_KEYS")
-    assert any(before[0] >= 8 and before[1][0] > 0 and after == (0, [0]) for before, after in restarts)   # `_call`'s
-    assert any(before[0] >= 8 and not before[1] and after == (0, []) for before, after in restarts)     # `once`'s
-    assert all(after[0] < 8 for _, after in restarts)
+    restarts = _bounded_run_equals_unbounded(monkeypatch)
+    assert any(before[0] >= 8 and before[1] and before[1][0] > 0 and after == (0, [0])     # `_call`'s, with its pool
+               for before, after, _ in restarts)
+    assert any(once and before[0] >= 8 and after[0] == 0 for before, after, once in restarts)
+    assert all(after[0] < 8 for _, after, _ in restarts)
 
 
 def _mutated(value) -> None:
