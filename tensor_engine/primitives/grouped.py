@@ -145,6 +145,15 @@ class Grouped(MatrixUse):
         backward=(If(Flag("batched"), matrix.BACKWARD, BROADCAST_BACKWARD),), param_activation=matrix.PARAM_ACTIVATION)
     claims = rule_set.claims()
 
+    def forward_zero(self, op, z, pz):
+        return z[0] or pz
+
+    def backward_zero(self, op, z, pz):
+        return [bool(pz)], z[0]
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
+
     def constants(self, op, step):
         if "kernel" in op.attrs:
             from .dependence import convolution_constants

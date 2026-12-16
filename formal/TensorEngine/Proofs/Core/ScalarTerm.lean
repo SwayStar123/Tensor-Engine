@@ -157,7 +157,8 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .const q => ∃ x, out = some x ∧ Rounded env.precision q x
   | .epsilon => ∃ x : ℝ, out = some x ∧ 0 < x
   | .mask => out = none
-  | .leaf | .state | .loop => ∃ x, out = some x
+  | .leaf sign _ => ∃ x, out = some x ∧ Holds sign x
+  | .draw | .state | .loop => ∃ x, out = some x
   | .partialSel _ | .sel _ | .relation .. => out = some 0 ∨ out = some 1
   | .co "where" => v j out ∨ v (n.args.getD 2 st.size) out
   | .co "add" => ∃ x y, v i (some x) ∧ v j (some y) ∧ out = some (x+y)
@@ -209,7 +210,10 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
     change out = none at exec
     subst out
     rfl
-  | leaf | state | loop =>
+  | leaf =>
+    obtain ⟨x,rfl,h⟩ := exec
+    exact plain h
+  | draw | state | loop =>
     obtain ⟨x,rfl⟩ := exec
     exact plain (any_real _)
   | partialSel | sel | relation =>

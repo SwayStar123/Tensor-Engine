@@ -13,8 +13,8 @@ from ..netsor import Combine, Outside
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+from .base import (CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, POSITIVE, BaseValue,
+                   Dependence, InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -62,7 +62,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     equivariant = True
     affine = True
@@ -74,8 +73,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         x, = pointwise.inputs(op)
         table = None
         if "buffer" in op.attrs or "table_value" in op.attrs:
-            table = fixed_table(op, x)
-            if "buffer_rsqrt_shift" in op.attrs:
+            root = "buffer_rsqrt_shift" in op.attrs     # a running variance (`LOADED_TABLE_ENTRIES`)
+            table = fixed_table(op, x, NONNEGATIVE if root else None)
+            if root:
                 shift = term.Const((), op.attrs["buffer_rsqrt_shift"])
                 table = term.co("rsqrt", term.co("add", table, shift))
         elif {"table_selection", "table_dtype", "table_divide"} & op.attrs.keys():
@@ -83,7 +83,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
             def unit(ctx):
                 import torch
                 return torch.ones((), dtype=ctx.dtype)
-            table = term.Buf(x.labels, unit)
+            table = term.Buf(x.labels, unit, POSITIVE)
         out = _expression(x, table, op.attrs.get("table_divide"))
 
         def execute(xs, w, ctx):
@@ -172,12 +172,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         kinds = {POSITION} if position_map(op).rows == 1 else set()
         kinds |= {KEYS} if self.scalar_function(op) == () else set()
         return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

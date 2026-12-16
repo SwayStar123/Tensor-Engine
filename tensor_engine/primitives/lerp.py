@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, rescaled, weight_std,
+from .base import (CARRIES, Dependence, Primitive, Sums, equal, rescaled, weight_std,
                    per_entry_support)
 
 
@@ -54,7 +54,6 @@ class Lerp(Primitive):
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
     claims = rule_set.claims()
     unit_constant = False
-    gradient_order = first_order
     sums = Sums.DECLARED
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     affine = True

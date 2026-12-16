@@ -1,8 +1,10 @@
 """Translate declared init maps to the verified core's lineage language. `energy`'s soundness takes the positive
-declared base and the orth / white flags as the Python boundary."""
+declared base and the orth / white flags as the Python boundary. `identically_zero` reads every step, in Python."""
 from __future__ import annotations
 
 import math
+from collections import defaultdict
+from fractions import Fraction
 
 from . import coordinates, core, measurable, provenance
 from .checks import Fired
@@ -40,6 +42,52 @@ UNIT = core.lineage_source(0, 0, ONE, False)
 def _positive_base(base):
     from .primitives.base import AT_LEAST, EXACT
     return base is not None and base.side in (AT_LEAST, EXACT) and base.value > 0
+
+
+def identically_zero(t) -> Fired:
+    """Whether ``t`` is a sum of fixed multiples of tensors whose coefficients cancel exactly (equal monomials,
+    constants summing to 0): zero at every step and size, read through ops without a parameter only."""
+    from .entrywise_cones import scalar_cone_op
+    from .primitives import of
+    memo = {}
+
+    def read(t) -> dict[tuple, Fraction]:       # (source, power, coordinates) -> coefficient; source None: constant
+        if t not in memo:
+            memo[t] = expand(t)
+        return memo[t]
+
+    def expand(t):
+        op = t.producer
+        leaf = {(t, ONE, coordinates.source(t.name, t.dims)): Fraction(1)}
+        if op is None or op.param is not None or (p := of(op)).stream_role is not None:
+            return leaf
+        if multiplier := p.scalar_multiplier(op):
+            coef, power = multiplier
+            return {(s, m + power, c): k * coef for (s, m, c), k in read(op.inputs[0]).items()} if coef else {}
+        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
+            affine = _affine(op, p)
+            if affine is None:
+                return leaf
+            offset, slots = affine
+            out = defaultdict(Fraction, {(None, ONE, ()): Fraction(offset)})
+            for x, slot in zip(op.inputs, slots):
+                for term, coef in read(x).items() if slot else ():
+                    out[term] += slot * coef
+            return {term: coef for term, coef in out.items() if coef}
+        if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
+            x = op.inputs[0]
+            if p.held_coordinates(op, coordinates.source(x.name, x.dims)) is None:
+                return leaf
+            out = defaultdict(Fraction)
+            for (s, m, c), coef in read(x).items():
+                mapped = () if s is None else p.held_coordinates(op, c)
+                if mapped is None:
+                    return leaf
+                out[(s, m, mapped)] += coef
+            return {term: coef for term, coef in out.items() if coef}
+        return leaf
+
+    return not read(t)
 
 
 def _walk(x, leaf, *, zero, rescales, stream=None, bends=False):

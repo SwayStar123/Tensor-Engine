@@ -1,5 +1,6 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
 from tensor_engine import ADAM, Graph, derive_for
+from tensor_engine.affine_lineage import identically_zero
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FirstStepRefused
@@ -70,8 +71,24 @@ def _failure(fault, *, written=False, constant=False):
         return _require_mean_law(op, ctx)
     return _layer_failures(op, d)
 
+def cancelled(factor=-1.0, power=ONE):
+    """norm(h + factor * power * h): identically zero where the coefficients cancel (`affine_lineage.identically_zero`)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "wte"), "ln0", gain=False), d, "W")
+    y = g.add(h, g.scale(h, power, "negh", base_factor=factor), "diff")
+    g.loss(g.linear(g.norm(y, "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _identically_zero(**kwargs):
+    return identically_zero(cancelled(**kwargs).tensors["diff"])
+
 
 PLANTS = {
+    "tensor_engine.affine_lineage:identically_zero": (Plant(_identically_zero, lambda: _identically_zero(factor=-0.5)),
+                                                      Plant(_identically_zero,
+                                                            lambda: _identically_zero(power=Mono.of(width=-1)))),
     "tensor_engine.primitives.norm:_layer_failures": (
         Plant(lambda: _copy(True), lambda: _copy(False), fired=bool),
         Plant(lambda: _failure(True), lambda: _failure(False), fired=bool, core=True)),
