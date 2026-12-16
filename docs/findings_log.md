@@ -26,7 +26,7 @@ mid.down with the executed c reproduces it at t = 1 and 16).
 
 No rule moves, but stated premises fail on rays where outer outgrows inner: under the peak-sized rules the stream
 start's change stays at its init order at every fixed step (answering 2026-12-14's open entry on the measured side),
-so "non-lazy tensor at merge / mid.down / W_a" are false there although the onset recurrence shows it. Shipped fix:
+so "non-lazy tensor at merge / mid.down / W_a" are false there, as the onset recurrence shows, yet stay stated. Shipped fix:
 `bounds._init_gradients` makes a first-pass gradient row compared at the training scale an upper bound floored at its
 init reading where that is lower along the axis (shipped conformance read this row two-sided at 0, measured -0.39).
 

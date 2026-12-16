@@ -1089,6 +1089,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Steady readings of measured later steps.** `experiments/coord_check_axes.py` and `experiments/release/coord.py`
   read delta rows at `exponent_at` after a few steps; where the onset recurrence never reaches the steady order they
   misread as the joint-ray experiment did; read them at `onset.orders`' step.
+- **`bounds._init_gradients` floors at the init exponent**, not the init reading's scale through `engine_slope`
+  (laxer or stricter near an init crossover); its earliest-layer selection still reads the training scale.
 - **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
   coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
   zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray the stream gradient stays
