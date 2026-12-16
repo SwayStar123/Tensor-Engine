@@ -480,6 +480,7 @@ formal/TensorEngine/Core/Lazy.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
+formal/TensorEngine/Core/Meets.lean
 formal/TensorEngine/Core/Mehler.lean
 formal/TensorEngine/Core/MehlerApi.lean
 formal/TensorEngine/Core/Member.lean
@@ -1541,6 +1542,7 @@ formal/TensorEngine/Proofs/Core/HermiteDeriv.lean
 formal/TensorEngine/Proofs/Core/HermiteGauss.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
+formal/TensorEngine/Proofs/Core/Meets.lean
 formal/TensorEngine/Proofs/Core/Mehler.lean
 formal/TensorEngine/Proofs/Core/MehlerFits.lean
 formal/TensorEngine/Proofs/Core/MehlerFormula.lean
