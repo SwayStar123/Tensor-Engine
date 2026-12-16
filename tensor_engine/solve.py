@@ -7703,7 +7703,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a sweep on `exponents.free` axes through the rule language only (`_pass`)
-        self.repeats = False            # a pass at its returned streams repeats it exactly (`_propagate`)
+        self.repeats = False            # the pass from no change repeats at its returned streams (`_propagate`)
         self.regimes: tuple = ()        # the regimes its readings rest on (`_pass`, `_regimes_into`)
         self.row_regimes: dict[tuple[str, str], tuple] = {}     # (quantity, output) -> those its rule's readings log
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
@@ -8350,7 +8350,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams
-        if ctx.repeats:     # the next pass would be this one again
+        if ctx.repeats:     # the pass from no change: the next would be this one again
             return ctx, fwd, change, updated
         before, streams = streams, updated
     found = solved()
@@ -10554,8 +10554,10 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         ctx.attained_change[out.name] = mono_max(values) if values else None
         own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
         ctx.attained_own[out.name] = mono_max(own) if own else None
-    # not read in a swept proof (each comparison a read) or under a search budget (it counts the passes run)
-    ctx.repeats = not sweeping() and search_steps_remaining() is None and _repeats(updated, stream_ops)
+    # read on the pass from no change only (after it, a repeat returns its input: a fixed point); not in a swept proof
+    # (each comparison a read) or under a search budget (it counts the passes run)
+    ctx.repeats = (not streams and not sweeping() and search_steps_remaining() is None
+                   and _repeats(updated, stream_ops))
     return fwd, change, updated
 
 
