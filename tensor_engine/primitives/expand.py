@@ -11,14 +11,14 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..defn import term
 from .. import lineage, rulelang
 from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from ..index_maps import position_wise
-from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
                    Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -28,18 +28,9 @@ class Expand(BaseValue, Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     sums = Sums.DECLARED
     equivariant = True
     affine = True
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)
-        return [[("out", j), ("in", 0, i)] for j, i in enumerate(op.attrs["sources"])
-                if i is not None and out[j] == x[i]]
 
     def permutes(self, op, axis):
         """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
@@ -64,15 +55,6 @@ class Expand(BaseValue, Gather, Primitive):
         kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
-    def index_map(self, op):
-        decl = position_wise(op, origins=(0,))  # copies features within a position; a dim it keeps passes by coordinate
-        x, y = op.inputs[0].dims, op.output.dims
-        kept = all(op.attrs["sources"][y.index(d)] == x.index(d) for d in x if d in y and x.count(d) == y.count(d) == 1)
-        return replace(decl, inputs=tuple(replace(m, passes=kept) for m in decl.inputs))
-
-    def forward_sums(self, op):
-        return ()                           # its gradient sums the copies; the forward copies
-
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
         g = d.grad.get(op.output.name)
@@ -83,22 +65,6 @@ class Expand(BaseValue, Gather, Primitive):
         summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
         _, stated = backward_coherence(d)
         return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
-
-    def local_along(self, op, dim, index):
-        x = op.inputs[0]
-        if dim not in x.dims or dim not in op.output.dims:
-            return False
-        return op.attrs["sources"][op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
-
-    def output_layout(self, op):
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is None or len(layout) < len(x.dims):
-            return None
-        if x.dims and layout[-len(x.dims):] != x.dims:
-            return None
-        prefix = layout[:-len(x.dims)] if x.dims else layout
-        return (*prefix, *op.output.dims)
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
@@ -152,15 +118,6 @@ class Expand(BaseValue, Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
@@ -193,8 +150,28 @@ class Expand(BaseValue, Gather, Primitive):
                 out = op.output.dims[j]
                 check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
 
-    def run(self, op, xs, w, ctx):
-        return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
+
+        features = term.features(op.inputs[0].dims)
+        lead = term.leading(op.inputs[0])
+        out = term.Input(lead + features, 0)
+        for j, (src, dim) in enumerate(zip(op.attrs["sources"], op.output.dims)):
+            if src is not None and features[src].dim == dim:
+                continue
+            axis = term.feature(dim, f":out{j}")
+            at = j + len(lead)
+            left, right = out.labels[:at], out.labels[at:]
+            if src is None:
+                out = term.move((*left, axis, *right), term.Bc(axis, dim), out)
+            else:
+                source = features[src]
+                copy = term.Label(f"copy{j}", term.FEATURE, count=dim.size - source.dim.size)
+                copies = term.Bc(copy, ("floordiv", dim, source))
+                out = term.move((*left, source, copy, *right[1:]), copies, out)
+                out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
+        return term.Defn(out, execute, origins=(0,))
 
     def predict(self, op, xs, ctx):
         return xs[0]

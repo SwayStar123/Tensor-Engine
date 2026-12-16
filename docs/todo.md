@@ -46,6 +46,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     support), fold/rec along a growing axis, opaque, masked (−∞ is not a real).
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
+    - Sinkhorn has no term: an unrolled normalisation chain makes the core's `reads` exponential in `iters` (x4 per
+      iteration, each normalise reads its input twice). It needs memoised `reads` in the core or a bounded scan term.
+    - `combine` keeps a floor through `add`/`cat` when one operand is raw: keep it only when the other is fixed.
+      The `signals_sound` floor statement is provenance only; the drop rule is guarded by a test alone.
+    - Without the core, contract's key view refuses every attention model (naming the core): narrow it to plain rows.
+    - Grouped and score_bias keep hand `predict`/`sum_rule`: the term reading refuses (no grouped law; a gradient read
+      through score_bias's Pred table).
+    - keymask's one-key window cap and sink_softmax's causal mask are not exercised by the term corpus.
     - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
       or the core, not in a wrapper override.
     - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.

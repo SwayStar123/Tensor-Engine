@@ -7,6 +7,8 @@ from typing import Literal, get_args
 
 import numpy as np
 
+from ..defn import movement, term
+from ..defn.memo import term_for
 from .. import lineage, provenance, rulelang
 from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
@@ -17,9 +19,9 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from ..index_maps import IndexMap, Map
-from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
+from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
+                   pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -67,6 +69,58 @@ def _placed(prim, op: Op) -> list[tuple] | None:
     return found
 
 
+def _exact_lead(x, n):
+    """Equal extent expressions identify the same length; equal scaling exponents do not."""
+    def recorded(value):
+        if isinstance(value, tuple):
+            return value[0] == "input" or all(map(recorded, value[1:]))
+        return value == "batch" or isinstance(value, (int, Dim))
+
+    layout = x.physical_layout
+    if layout is None or len(layout) != n + len(x.dims) or layout[n:] != x.dims:
+        return None
+    return layout[:n] if all(map(recorded, layout[:n])) else None
+
+
+def _lead_source(t):
+    """Trace a trailing-feature map to the tensor supplying its leading axes."""
+    from . import of
+    while (op := t.producer) is not None and len(op.inputs) == 1:
+        defn = term_for(of(op), op)
+        if defn is None:
+            break
+        nodes = term.walk(defn.out)
+        inputs = [n for n in nodes if isinstance(n, term.Input)]
+        if len(inputs) != 1:
+            break
+        before, after = inputs[0].labels, defn.out.labels
+        lead = before[:len(before) - len(op.inputs[0].dims)]
+        if not lead or any(l.sort == term.FEATURE for l in lead) or lead != after[:len(after) - len(t.dims)]:
+            break
+        if any(isinstance(n, term.Move) and isinstance(n.ix, term.Cat) for n in nodes):
+            break
+        t = op.inputs[0]
+    return t
+
+
+def _broadcast(inputs, lead, args):
+    """Unrelated operands can have singleton leading axes, each copied to the common length."""
+    extents = {_exact_lead(x, len(lead)) for x in inputs}
+    if None not in extents and len(extents) == 1:
+        return args
+    if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
+        return args
+    parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]
+    for i, source in enumerate(parts):
+        value = term.Input((*source, *args[i].labels[len(lead):]), i)
+        for j, lab in enumerate(lead):
+            size = ("broadcast", *(part[j] for part in parts))
+            labels = (*lead[:j + 1], *value.labels[j + 1:])
+            value = term.move(labels, term.Mod(source[j], lab, extent=size), value)
+        args[i] = value
+    return args
+
+
 def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
     """Whether every reader of the feature concat ``op`` contracts its joined axis against a weight (its axis links,
     `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
@@ -89,14 +143,10 @@ class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
     joins_operands = True
-
-    def keeps_entries(self, op):
-        return False
 
     def copy_flow(self, op, copies, shared):
         keep = super().copy_flow(op, copies, shared)
@@ -104,13 +154,6 @@ class Concat(Gather, Primitive):
             if j in copies[0] or op.inputs[0].dims[j].extent == 1:
                 return keep | {j}
         return keep
-
-    def axis_links(self, op):
-        if op.attrs["along"] == "positions":
-            return same_axes(op, list(range(len(op.inputs))))
-        dims, joined = op.output.dims, op.attrs["joined"]     # the joined axis, resolved once by the builder
-        return [[("out", joined), ("attr", "axis", 0)]] + [
-            [("out", k), *(("in", i, k) for i in range(len(op.inputs)))] for k in range(len(dims)) if k != joined]
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
@@ -289,15 +332,6 @@ class Concat(Gather, Primitive):
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         out = xs[0]
         for p in xs[1:]:
@@ -332,14 +366,44 @@ class Concat(Gather, Primitive):
         size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
         return OpBound(("rms",) * len(xs), tuple(share), size, keys=xs[0].keys, also={"max": top})
 
-    def run(self, op, xs, w, ctx):
-        import torch
-        if op.attrs.get("along") == "positions":
-            return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
-        lead = xs[0].dim() - len(op.inputs[0].dims)
-        rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
-        xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
-        return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            import torch
+            if op.attrs.get("along") == "positions":
+                return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
+            lead = xs[0].dim() - len(op.inputs[0].dims)
+            rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
+            xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
+            return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
+
+        rank = _rank(op.inputs[0])
+        features = tuple(term.Label(f"feature{k}", term.FEATURE, dim) for k, dim in enumerate(op.output.dims))
+        n = rank - len(features)
+        pairwise = n == 3 and pairwise_contractions(op.inputs[0])
+        lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
+                          for k in range(1, n)))
+        if op.attrs["along"] == "positions":
+            layout = term.placement(op.inputs[0])
+            j = _joined_axis(op, rank)
+            if layout is not None:
+                labels = (movement.axes(layout[:n], pairwise) + features if layout[n:] == op.output.dims
+                          else movement.axes(layout, pairwise))
+            else:
+                labels = lead + features
+            j %= len(labels)
+            joined = labels[j]
+            parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))
+        else:
+            k = op.attrs["joined"]
+            j = n + k
+            joined = term.feature(op.attrs["axis"], ":joined", attr=("axis", 0))
+            labels = (*lead, *features[:k], joined, *features[k + 1:])
+            parts = tuple(term.feature(x.dims[k], f":part{i}") for i, x in enumerate(op.inputs))
+        args = [term.Input((*labels[:j], part, *labels[j + 1:]), i) for i, part in enumerate(parts)]
+        if op.attrs["along"] == "features":
+            args = _broadcast(op.inputs, lead, args)
+        out = term.move(labels, term.Cat(joined, parts), *args)
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole

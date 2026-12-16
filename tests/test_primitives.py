@@ -1566,3 +1566,36 @@ def test_the_overlap_carry_is_declared_by_the_allow_list_only():
     assert [primitives.of(spread).overlap_carry(spread, i) for i in range(2)] == [None, None]    # over the positions
     res = _stream_graph(normalized=True).tensors["res"].producer
     assert [primitives.of(res).overlap_carry(res, i) for i in range(2)] == [None, None]
+
+
+def _padded_pool_op():
+    """A dilated, padded max pool over a 1x1 map: each window holds only padding."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    width = g.dim("width", width=1)
+    x = g.reshape(g.input("x", width, encoding="dense"), (width,), "spatial")
+    x.producer.attrs.update(physical_shape=("batch", width, 1, 1), source_batch_axis=0)
+    config = {"kind": "max", "kernel_size": 2, "stride": 2, "padding": 1, "dilation": 2}
+    return g.spatial_pool(x, "pooled", config, input_shape=x.physical_layout).producer
+
+
+def test_a_max_pool_whose_window_can_lie_in_padding_is_not_forward_zero():
+    """Such a window pools to -inf, not to zero of a zero input."""
+    import torch
+    import torch.nn.functional as F
+    assert F.max_pool2d(torch.zeros(1, 1, 1, 1), 2, 2, 1, 2).isinf().all()
+    op = _padded_pool_op()
+    assert not primitives.PRIMITIVES["spatial_pool"].forward_zero(op, [True], None)
+
+
+def test_a_positions_concat_on_unplaced_parts_links_every_axis_of_its_parts():
+    """The frontend's torch.cat along a recorded axis of parts without a layout: each part's dims link to the output's."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d = g.dim("d", width=1)
+    parts = [g.input(name, d, encoding="dense") for name in "ab"]
+    for part in parts:
+        part.layout = part.placement = None
+    op = g.concat(parts, (d,), "joined", along="positions", physical_axis=1).producer
+    links = primitives.PRIMITIVES["concat"].axis_links(op)
+    assert links == [[("out", 0), ("in", 0, 0), ("in", 1, 0)]]
