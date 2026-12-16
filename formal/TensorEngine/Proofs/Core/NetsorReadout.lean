@@ -16,11 +16,11 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 
 variable {p : Prog} {μ : Model}
 
-/-- The input maps of a compiled program, read at its limit moments, have polynomial growth. -/
-theorem Prog.phiPB (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ) :
-    PhiPB (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ (p.denote μ).K := by
+/-- The input maps of a tape, read at its limit moments, have polynomial growth. -/
+theorem Tape.phiPB {t : Tape} (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : t.NoKink μ) :
+    PhiPB (t.denote μ).mat (t.denote μ).tr (t.denote μ).σ (t.denote μ).φ (t.denote μ).ψ (t.denote μ).K := by
   intro a ha
-  have h := (Prog.classALoc hℓ hk).input a ha
+  have h := (Tape.classALoc hℓ hk).input a ha
   refine ⟨h.measurable.comp (measurable_const.prodMk measurable_id), ?_⟩
   obtain ⟨δ, hδ, C, q, hC, hb⟩ := h.growth
   exact ⟨C, q, hC, fun u => hb _ u (by simp [hδ.le])⟩
