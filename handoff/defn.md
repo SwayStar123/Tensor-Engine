@@ -6,6 +6,7 @@
 - Batch 1, 634be7d386: G2 (grouped, shortconv, mix, hyper_residual) and G3a (softmax, keymask, feature_softmax,
   sink_softmax, score_bias), plus the rule-model migration note in docs/research/defn_groups.md. Allowlist 1,352 -> 1,264.
 
+## Batch 2 LANDED as ca88e7f2c2 (allowlist 1,136). Old notes:
 ## Batch 2: G3b (rope, pool, contract), G4 (depth_push, depth_read, depth_stack, scan), G5 (expand, feature_reduce, position_reduce, spatial_pool, spatial_transform, unfold, concat)
 - All three are reviewed and re-reviewed, and APPROVED. Branches: pc/l-g3b 41cd3968aa, pc/l-g4 f669b47831 (which contains
   G5), pc/l-g5 ef1f506f29.
@@ -51,7 +52,7 @@ torch_optim `_validate`; test_code_check (laws, scalar, step_damping); test_defn
   `Gen.summaryRules`. Call sites: Cert.lean 207/208/214/547, Attained.lean 409/415, CertData.lean 274.
   Generate `Gen.kindSummary` (rfl per kind) so the ~227 RuleCheck/AbsInt `op.kind` hypotheses keep unfolding.
 - Order: step 6 (lead a32a0e18) first puts `prog=` (the scalar program) on the op line. Then the switch.
-- Worker branch `pc/select` (may not be pushed): token refinements, Select.lean, select_sound, and one Python-Lean
+- `pc/select` 65b7eb0ddf (pushed, unreviewed; its locked test job logs to /home/user/sel_tests.log): token refinements, Select.lean, select_sound, and one Python-Lean
   agreement test. No call-site switch until `prog=` is on the op line.
 - Step 3 must use the new lead's `Core/TermEval` (`Term.eval`/`Term.vjp`, todo R10). Never write our own denotation.
 
