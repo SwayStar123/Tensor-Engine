@@ -17,8 +17,6 @@ def thetaHat (x : Sample U K R k) : Row L := U.skeleton.scalarsWith x.i.val (fun
 
 lemma thetaHat_zero {U : Usage C M 0} (x : Sample U K R k) : thetaHat x = 0 := Subsingleton.elim _ _
 
-lemma thetaStar_zero {U : Usage C M 0} (n : PosProfile C) (k : ℕ) : thetaStar U n k = 0 := Subsingleton.elim _ _
-
 /-- The error of an empirical scalar against its population value. -/
 def θerr (x : Sample U K R k) (ℓ : Fin L) : ℝ := |thetaHat x ℓ - thetaStar U x.i.val k ℓ|
 

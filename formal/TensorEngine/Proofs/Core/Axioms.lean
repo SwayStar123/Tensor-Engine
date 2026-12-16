@@ -7,14 +7,17 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorRowTie
+import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.Selection
@@ -31,6 +34,7 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
+import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
@@ -52,6 +56,9 @@ namespace TensorEngine.Core
 #print axioms Scalar.softmax_safe
 #print axioms Scalar.facts_sound
 #print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.affinity_sound
+#print axioms Scalar.plain_sound
+#print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.multiplicities_sound
 #print axioms Scalar.uniform_sound
 #print axioms Scalar.resolve_sound
@@ -277,6 +284,13 @@ namespace TensorEngine.Core.Netsor
 #print axioms limitOps_sound
 #print axioms limitOps_gauge
 #print axioms Prog.bwd_pivot
+#print axioms Prog.step1_gram_pos
+#print axioms Prog.gateOpen_of
+#print axioms Prog.step1_sq_pos
+#print axioms Prog.fwd1_pivot
+#print axioms Prog.train_pivots
+#print axioms Prog.rateNondeg_of_sign
+#print axioms Prog.rateNondeg_of_single
 #print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear
@@ -302,6 +316,13 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.weight_gaugeGain
 #print axioms gaugeGain_bwdClass
 #print axioms network_at
+#print axioms ruleGrad_linear
+#print axioms bwdOk_chain
+#print axioms Compiled.live
+#print axioms bwdForm_eval
+#print axioms row_tie
+#print axioms row_tie_gain
+#print axioms row_tie_marked
 #print axioms bwdRoute_spec
 #print axioms bwdRoute_sound
 #print axioms bwdLift_sound
@@ -320,6 +341,14 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_out
 
 end TensorEngine.Core.Netsor
+
+namespace TensorEngine.Programs.GenX.NonSmooth
+
+#print axioms zG_repeat
+#print axioms zG_repeat_sq_pos
+#print axioms pivot_ne_of_indep
+
+end TensorEngine.Programs.GenX.NonSmooth
 
 namespace TensorEngine.Core.Coherence
 
@@ -589,3 +618,18 @@ namespace TensorEngine.Core.SolverData
 #print axioms answer_sound
 
 end TensorEngine.Core.SolverData
+
+namespace TensorEngine.Core.Witness
+
+#print axioms accepted_sound
+#print axioms ray_sound
+#print axioms depth_sound
+#print axioms given_sound
+#print axioms targets_sound
+#print axioms live_sound
+#print axioms plain_sound
+#print axioms bwdAll_sound
+#print axioms fwdAll_sound
+#print axioms all_sound
+
+end TensorEngine.Core.Witness

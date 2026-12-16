@@ -715,22 +715,22 @@ def _rows(tensors) -> torch.Tensor:
     return torch.cat([t.reshape(-1, t.shape[-1]) for t in tensors])
 
 
-def _passes(d, op, batch: int, seq: int) -> list[list[tuple]]:
-    """Per width ratio, per seed: (x, x grad, y, y grad) of ``op`` (rows over its last axis) in one float64 backward
-    pass of the shipped model at that width."""
+def _passes(d, op, batch: int, seq: int, seeds: int = SEEDS) -> list[list[tuple]]:
+    """Per width ratio, per seed (``seeds`` of them): (x, x grad, y, y grad) of ``op`` (rows over its last axis) in one
+    float64 backward pass of the shipped model at that width."""
     from tensor_engine.validate import _backward_pass
     assert [o for o in d.graph.ops if op.inputs[0] in o.inputs] == [op]    # x's gradient is the norm's VJP alone
     out = []
     for ratio in WIDTHS:
-        seeds = []
-        for seed in range(SEEDS):
+        runs = []
+        for seed in range(seeds):
             *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=batch, seq=seq,
                                        seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
                                        init_independent_of=())
             xs, ys = rec[op.inputs[0].name], rec[op.output.name]
-            seeds.append((_rows(xs).detach(), _rows([x.grad for x in xs]), _rows(ys).detach(),
-                          _rows([y.grad for y in ys])))
-        out.append(seeds)
+            runs.append((_rows(xs).detach(), _rows([x.grad for x in xs]), _rows(ys).detach(),
+                         _rows([y.grad for y in ys])))
+        out.append(runs)
     return out
 
 
@@ -754,7 +754,7 @@ def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
     x = np.log(np.array(WIDTHS, dtype=float))
     forward = [[_rms(y) for _, _, y, _ in seeds] for seeds in passes]
     gain = [[_rms(xbar) / _rms(u) for _, xbar, _, u in seeds] for seeds in passes]
-    checks = [Check(quantity, op.output.name, engine, f.slope, f.se, SEEDS)
+    checks = [Check(quantity, op.output.name, engine, f.slope, f.se, len(passes[0]))
               for quantity, engine, f in (("forward", derived[0], fit(x, forward, 1, varying=False)),
                                           ("gain", derived[1], fit(x, gain, 1, varying=False)))]
     return off(checks, SMALL_SIZES)
@@ -841,6 +841,9 @@ def test_p402_negative_control_a_double_prime_a_growing_moment_below_a_clamp_rea
 
 
 GDN_BATCH = 16      # sequences per pass: ~4% of position-0 heads below eps leaves no seed without one at the base
+# the slopes' seeds: >90% of its VJP gain is the ~4% of rows near eps (the decay bias's -4 keeps the state, so few rows
+# are small); per-seed slope sd ~0.11, so 6 seeds give k se ~0.14 < SMALL_SIZES' 0.25 (3 seeds' k 6.2: underpowered)
+GDN_SLOPE_SEEDS = 6
 
 
 def _release_gdn():
@@ -874,7 +877,7 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
                            for seed in range(SEEDS)])
         share = (heads.pow(2).mean(-1) < OUTPUT_NORM_EPS).double().mean().item()
         assert 0 < share < 0.2, (ratio, share)
-    failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8), _derived(d, op))
+    failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8, seeds=GDN_SLOPE_SEEDS), _derived(d, op))
     assert not failures, failures
 
     def read(eps):      # the statistic and the executor read the op's eps; its moment lies upstream of it

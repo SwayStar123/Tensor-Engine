@@ -122,7 +122,7 @@ def held(start, units, row):
 
 
 class Budgeted(LoadFileScheduling):
-    """Hand out the units longest first, each when its worker's last item is pending and only while every worker's
+    """Hand out the units in `_order`, each when its worker's last item is pending and only while every worker's
     projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a unit beside
     no other worker always fits). A refused worker waits on its last item (xdist runs an item once the next one or a
     shutdown arrives); when every worker waits and none is shutting down, one is shut down: one whose only unit is a
@@ -160,8 +160,14 @@ class Budgeted(LoadFileScheduling):
             self._order()
 
     def _order(self):
-        """The queue `FIRST` units first, then longest first."""
-        for scope in sorted(self.workqueue, key=lambda unit: (file_of(unit) not in FIRST, -self.weights[unit], unit)):
+        """The queue `FIRST` units first, then those whose increase is at least a worker's share of the budget (they
+        fit only while the workers hold little: largest increase first, as a smaller one would hold the room it
+        needs), then the rest, units leaving a leftover last, longest first."""
+        def key(unit):
+            increase, retained = self.row(unit)     # a unit without a row counts the largest rows, as in `rows`
+            group = 0 if increase >= self.budget / self.numnodes else 2 if retained > 0 else 1
+            return file_of(unit) not in FIRST, group, -increase if group == 0 else -self.weights[unit], unit
+        for scope in sorted(self.workqueue, key=key):
             self.workqueue.move_to_end(scope)
 
     def _split_scope(self, nodeid):
@@ -174,7 +180,7 @@ class Budgeted(LoadFileScheduling):
         return self._held(node)[0]
 
     def _assign_work_unit(self, node):
-        """Assign the longest unit that fits; refuse (False) when none does."""
+        """Assign the first unit in `_order` that fits; refuse (False) when none does."""
         if not self.workqueue:
             return False
         self._plan()
