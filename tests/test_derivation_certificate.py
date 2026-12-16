@@ -20,12 +20,11 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
-from tensor_engine.primitives import of
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
-from tests.derivation_grid import GRAPHS, OPTIMIZERS
+from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 

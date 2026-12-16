@@ -22,9 +22,11 @@ from ..overlap import Carry, Role
 from ..rulelang import Flag, semantics
 from ..defn import matrix, term
 # the linear rule set's parts, bound here so the generated Lean names them (`rulelang.lean.named_parts`)
-from ..defn.matrix import (BACKWARD, BACKWARD_POSITIONS, BUILT, CLT, COHERENT_GAINS, DELTA, DENSE_POSITIONS,  # noqa: F401
-                           FAN_IN, FAN_OUT, FORWARD, GAINS, OWN_GAINS, PARAM_ACTIVATION, POSITIONS, PREFIX, READS_M,
-                           SPLIT_DELTA, _USED_FAN_IN)
+from ..defn.matrix import (
+    BACKWARD, BACKWARD_POSITIONS as BACKWARD_POSITIONS, BUILT as BUILT, CLT as CLT, COHERENT_GAINS as COHERENT_GAINS,
+    DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
+    PARAM_ACTIVATION, POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
+    _USED_FAN_IN as _USED_FAN_IN)
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,

@@ -190,13 +190,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   and Theorem 3 through S8 (θ-general core, scalar errors in program order, the probability of `Chk`, Theorem 3′ of
   size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`) and S10
   (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`, general-L `region_size`,
-  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`). Next: S11 (`dyck_feedback_rate`
-  consuming `inactive_radius_of_dich`, L = 0 corollaries); Corollary 2*(2) (P486 refereed, in progress); a Dich
-  witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims for the S10 results;
-  P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`), and Corollary 2*(2) (P486:
+  positive pivots at one profile ⇔ at every profile ⇔ `GateIndep`; `reuse_region`, one pivot and Gram floor on
+  D_R; `li_witness`, `li_fails_witness`). Next: S11 (`dyck_feedback_rate` consuming `inactive_radius_of_dich`, L = 0
+  corollaries); a Dich witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims
+  for the S10 results; Netsor norms as feedback slots (`research/netsor_norm_feedback.md`); the order in R of the
+  reuse floor and Cor 2*(3) (zero pivots under reuse); P479's converses, Theorem 4 and the refocusing combinatorics
+  are in progress.
   Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
   `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
-  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; lines over 120.
+  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; merge
+  `FamilyFloor.succ` with `region_size`; `GramFloor` to a shared module; lines over 120.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
