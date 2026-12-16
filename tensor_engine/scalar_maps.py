@@ -106,7 +106,7 @@ def scalar_map_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> ScalarMap
     ops = tuple(o for o in graph.ops if o in found)
     affine = {source}
     for o in ops:
-        if of(o).affine and all(t in affine for t in o.inputs):
+        if of(o).affine(o) and all(t in affine for t in o.inputs):
             affine.add(o.output)
     if any(of(o).scalar_function(o) and o.inputs[0] not in affine for o in ops):
         return None

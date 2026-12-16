@@ -65,7 +65,7 @@ class _Lineage:
             if not coef:
                 return {}
             return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
-        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
+        if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
