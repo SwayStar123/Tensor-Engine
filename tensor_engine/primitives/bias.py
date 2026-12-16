@@ -15,7 +15,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_std)
@@ -156,7 +156,6 @@ class Bias(AddedParameter):
     keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
 
     def gradient_support(self, op):

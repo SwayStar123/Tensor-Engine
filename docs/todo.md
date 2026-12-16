@@ -401,6 +401,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    Open (H1 gradient_order): `diff.tangent` seeds piecewise-constant `Co` (comparisons, sign, round) and one-hot ids
+    as differentiable, so `gradient_order` reads 1 there (pre-existing).
+    `term._walk` omits `Red.first` (a masked max's eligibility mask; pre-existing).
     `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
     linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
     `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
@@ -1632,6 +1635,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:
+  no moving buffer is recorded, so none starts at a known 0).
 - **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):
   - extend `staircase_collapse`'s closure conjunct (grown, history, update) to the upper / attained / bounded marks,
     which the engine's full-state convergence test reads.

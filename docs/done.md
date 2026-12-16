@@ -2909,3 +2909,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 1 (2026-12-16): `sum_rule`'s parameter site and `own_gains` derived from the term (`defn.accumulate`,
   `defn.structure`); 18 overrides deleted (allowlist 1,405 -> 1,387). Fixed: drop path and a buffer scale claimed an
   exact own coefficient (now inexact).
+- H1 batch 2 (2026-12-16): `forward_zero`, `backward_zero` and `changes` derived from the term's jet in the core
+  (`scalar.jet`; a `draw` leaf, both bilinear splits), `gradient_order` and `keeps_entries` from the term; 35 overrides
+  deleted (allowlist 1,387 -> 1,352). Fixed: attend's output can be zero, stream_map input 0 and `zero` read no value.

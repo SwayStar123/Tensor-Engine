@@ -32,7 +32,8 @@ def instruction : Parser Op := do
   | "const" => .const <$> rat
   | "mask" => pure .mask
   | "eps" => pure .epsilon
-  | "leaf" => pure .leaf
+  | "leaf" => (fun nn np pos neg => .leaf ⟨nn, np, pos, neg⟩) <$> flag <*> flag <*> flag <*> flag <*> flag
+  | "draw" => pure .draw
   | "sel" =>
     let axis ← nat
     if (← nat) == 0 then return .partialSel axis

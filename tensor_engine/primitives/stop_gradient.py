@@ -18,7 +18,7 @@ from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums
+from .base import KEPT, BaseValue, Dependence, Primitive, Sums
 
 
 def _expression(x):
@@ -27,7 +27,6 @@ def _expression(x):
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
-    gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
     rule_set, assumes, _ = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False

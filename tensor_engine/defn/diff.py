@@ -100,13 +100,15 @@ def _weight(t):
     raise NotImplementedError(t.how)
 
 
-def _push(t, ds):
+def _push(t, ds, values):
+    if isinstance(t, Stop):
+        return ds[0]
     if isinstance(t, Rec):
         state = Slot(t.state.labels)
         active = [(s, d) for s, d in zip(t.at, ds) if d is not None]
         slots = {s: Slot(s.labels) for s, _ in active}
         env = {**slots, t.state: state}
-        body = _forward((t.next, t.out), env)
+        body = _forward((t.next, t.out), env, values)
         if body.get(t.out) is None:
             return None
         return replace(t, args=(*t.args, _states(t), *(d for _, d in active)), state=state,
@@ -140,11 +142,11 @@ def _nodes(roots):
     return walk(Ein((), tuple(roots)), bodies=False)[:-1]
 
 
-def _forward(roots, env):
+def _forward(roots, env, values):
     for t in _nodes(roots):
         ds = tuple(env.get(a) for a in t.operands)
-        if any(ds) and not isinstance(t, (Sel, Stop)):
-            env[t] = _push(t, ds)
+        if any(ds) and not isinstance(t, Sel) and (values or not isinstance(t, Stop)):
+            env[t] = _push(t, ds, values)
     return env
 
 
@@ -205,10 +207,31 @@ def _scaled(t, v):
     return v
 
 
-def tangent(defn: Defn, index: int | None, seed: Term | None = None) -> Term | None:
-    """Directional derivative for input index, or the parameter (None)."""
+def tangent(defn: Defn, index: int | None, seed: Term | None = None, *, values: bool = False) -> Term | None:
+    """Directional derivative for input index, or the parameter (None); ``values``: of the output's value, a
+    stop-gradient passing its argument's (it cuts gradients, not values)."""
     env = {t: _scaled(t, seed or Slot(t.labels)) for i, t in _leaves(defn) if i == index}
-    return _forward((defn.out,), env).get(defn.out)
+    return _forward((defn.out,), env, values).get(defn.out)
+
+
+def reads_value(defn: Defn, index: int | None) -> bool:
+    """Whether the output's value reaches input index, or the parameter (None), along operands, recurrence bodies and
+    a masked max's eligibility (not only as a shape, `Const.like`, or a fold's stream). Python by choice: it selects
+    `step_damping`'s edges, it decides no bound."""
+    seen, todo = set(), [defn.out]
+    while todo:
+        t = todo.pop()
+        if id(t) in seen:
+            continue
+        seen.add(id(t))
+        if isinstance(t, Param) and index is None or isinstance(t, Input) and t.index == index:
+            return True
+        todo.extend(t.operands)
+        if isinstance(t, Rec):
+            todo.extend((t.next, t.out))
+        if isinstance(t, Red) and t.first is not None:      # a masked max's eligibility
+            todo.append(t.first)
+    return False
 
 
 def adjoint(defn: Defn, seed: Term | None = None) -> dict[int | None, Term]:
