@@ -431,6 +431,12 @@ def pick(e: Expr, also: Cond | None = None, stated: tuple[Stated, ...] = (), ove
     return If(Or(INIT_COHERENT, trained), Term(e, 0), _independent(e, stated, over))
 
 
+def init_under(stated: tuple[Stated, ...], e: Expr, over: Expr) -> Under:
+    """``e`` resting on ``stated`` at init only, a statement about its sum over ``over``: training's aligned reading
+    (a Cauchy-Schwarz bound) needs none."""
+    return Under(stated, e, If(TRAINING, ONE_, over))
+
+
 def broadcast_pick(e: Expr, stated: tuple[Stated, ...] = (), over: Expr = COPIES) -> If:
     """Of a parameter use's broadcast sum's coherent and independent terms: the independent one when the use's mean
     vanishes (or is not yet built, at init), else the larger of it and the coherent one shifted by that mean

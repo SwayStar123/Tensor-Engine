@@ -7,10 +7,11 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING,
-                           HEAD_AVERAGED_SCORES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
+                           HEAD_AVERAGED_SCORES, UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -19,7 +20,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
+                        Scale, averaged_product_delta, claim, common_part, init_under, semantics, trained_common)
 from . import softmax
 from ..defn import term
 from ..defn.key_sum import grows_apart
@@ -80,6 +81,11 @@ class Attend(Primitive):
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
         return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
                 + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
+
+    def certificates(self, op):
+        summed = tuple(range(len(op.inputs[0].dims), len(op.inputs[1].dims)))     # the values' dims probs lack
+        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES:
+                lambda facts, op: measurable.uncorrelated_over(facts, op.inputs[1], summed)}
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
@@ -168,10 +174,11 @@ class Attend(Primitive):
         delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-            # independent terms
-            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            # independent terms (v's noise uncorrelated across them)
+            init_under((UNCORRELATED_SUMMED_COORDINATES,), Under(
+                (COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                      mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED), SUMMED),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
             # training, else a common part of relative size T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),

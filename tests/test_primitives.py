@@ -4,7 +4,7 @@ import math
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE,
                                        SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, GradientScale,
@@ -1040,6 +1040,23 @@ def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_inp
     assert_carriers(_carried(grown, VALUES_GRADIENT_INDEPENDENCE), {"embed", "ln", "W_v"}, ("block", "grown", "values"))
     assert_carriers(_carried(fixed, COEFFICIENT_GRADIENT_INDEPENDENCE), set(), ("block", "fixed", "coefficient"))
     assert_carriers(_carried(fixed, VALUES_GRADIENT_INDEPENDENCE), {"embed", "ln", "W_v"}, ("block", "fixed", "values"))
+
+
+@pytest.mark.parametrize("shared,expected", [(True, {"embed", "ln", "W_q", "W_k"}), (False, set())])
+def test_attention_init_probability_gradient_states_uncorrelated_values_unless_decided(shared, expected):
+    """The probabilities' init gradient sum_c g_c v_kc reads count/2 only for values uncorrelated across c: decided
+    for a value projection's output (`measurable.uncorrelated_over`); stated on the parameters upstream of the
+    probabilities for one random scalar broadcast across c (measured: count, `experiments/premises/attend_probs_noise`)."""
+    from tensor_engine import Graph
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    g = Graph(seq=Mono())
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    q, k = (g.linear(a, (d,), f"W_{c}") for c in "qk")
+    probs = g.softmax(g.contract(q, k, over=d, name="scores"), "probs")
+    v = g.expand(g.linear(a, (), "W_s"), (d,), "v", new=(0,)) if shared else g.linear(a, (d,), "W_v")
+    g.loss(g.attend(probs, v, "attn"), Objective("value", "sum", "mean", "mean"))
+    assert_carriers(_carriers(g, UNCORRELATED_SUMMED_COORDINATES), expected, ("attend probs", shared))
 
 
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])
