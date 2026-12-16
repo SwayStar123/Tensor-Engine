@@ -6449,7 +6449,7 @@ class _Builder:
         out = self.dim(*self.sizes(n, -1))
         name = f"{path}.weight"
         storage = self.parameter_storage_shape(name)
-        parameter_map = ParameterMap(0.0, 1.0, torch.t, (), False, storage, (1, 0))
+        parameter_map = ParameterMap(0.0, 1.0, torch.Tensor.t, (), False, storage, (1, 0))
         y = self.param_linear(ids, out, name, mod.weight, n.name, parameter_map=parameter_map)
         self.parameter_use(y, Value(None, [], kind="param", param=name, parameter_map=parameter_map))
         y.producer.attrs["execution_transpose"] = False

@@ -1166,7 +1166,6 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
         assert _op_of(derived, name).attrs["support_over"] is derived.dims["experts"], name
 
 
-
 def test_param_groups_read_a_score_consumer_added_after_the_route(monkeypatch):
     """The router's geometry `param_groups` reads on the caller's graph is the derivation's: a dense consumer of the
     scores built after the route leaves it unrouted (`solve.refreshed`), as the derive reads it."""
@@ -1181,6 +1180,7 @@ def test_param_groups_read_a_score_consumer_added_after_the_route(monkeypatch):
     param_groups({"router": weight}, {"router": rule}, dict.fromkeys(graph.scaling_axes, 1.0), 0.01, 1e-8,
                  optimizer=ADAM, graph=graph, base_betas=(0.9, 0.99))
     assert [found["router"] for found in read] == [param_geometry(d.graph)["router"]]
+
 
 def _reshaped_values(order):
     """A minimal route whose values are a (d, experts) projection regrouped to (experts, d)."""
