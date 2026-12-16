@@ -14,6 +14,7 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.Rescale
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarSweep
@@ -35,6 +36,8 @@ import TensorEngine.Proofs.Core.Vanish
 namespace TensorEngine.Core
 
 #print axioms signLog_sound
+#print axioms Rescale.rescale_erased
+#print axioms Rescale.rescale_exact
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound
 #print axioms Scalar.Sound.bilinear

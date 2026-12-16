@@ -25,10 +25,10 @@ from ..defn import matrix, term
 from ..defn.matrix import (BACKWARD, BACKWARD_POSITIONS, BUILT, CLT, COHERENT_GAINS, DELTA, DENSE_POSITIONS,  # noqa: F401
                            FAN_IN, FAN_OUT, FORWARD, GAINS, OWN_GAINS, PARAM_ACTIVATION, POSITIONS, PREFIX, READS_M,
                            SPLIT_DELTA, _USED_FAN_IN)
-from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (first_order, EXACT, MAPS, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
-                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+                   sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import REFRESHED, forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
@@ -212,9 +212,6 @@ class MatrixUse(Primitive):
 
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
 
     def linear_inputs(self, op):
         return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only

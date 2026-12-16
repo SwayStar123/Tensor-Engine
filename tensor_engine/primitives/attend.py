@@ -25,7 +25,7 @@ from ..defn import term
 from ..defn.key_sum import grows_apart
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, weights_logits)
+                   forward_accumulation, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -184,9 +184,6 @@ class Attend(Primitive):
 
     def hidden_after(self, op, hidden):
         return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
 
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values

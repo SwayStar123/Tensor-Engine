@@ -149,7 +149,7 @@
     "refreshed_positions": ["linear"],
     "renormalises_output": ["residual"],
     "repeats": ["expand"],
-    "rescaling": ["act", "add", "attend", "bias", "concat", "contract", "delta_rule", "dropout", "expand", "feature_reduce", "gain", "grouped", "hyper_residual", "lerp", "linear", "mix", "mul", "norm", "pool", "position_reduce", "reshape", "residual", "rope", "route", "scale", "scan", "score_bias", "shortconv", "spatial_pool", "spatial_transform", "stream", "stream_map", "unfold", "zero"],
+    "rescaling": ["concat", "contract", "expand", "feature_reduce", "grouped", "hyper_residual", "mix", "pool", "position_reduce", "rope", "scan", "score_bias", "shortconv", "spatial_pool", "spatial_transform", "unfold"],
     "retains_along": ["hyper_residual", "residual"],
     "row_multiple": ["norm", "scale"],
     "run": ["concat", "contract", "depth_push", "depth_read", "depth_stack", "expand", "feature_reduce", "feature_softmax", "grouped", "hyper_residual", "keymask", "mix", "pool", "position_reduce", "rope", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "unfold"],

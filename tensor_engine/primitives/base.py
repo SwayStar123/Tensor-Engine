@@ -1004,8 +1004,11 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        Default: decided from the term by the verified core (`defn.rescale`); without a term, or without the core, every
+        slot pinned, so an op can hide a gauge but never invent one."""
+        from ..defn.rescale import rescaling
+        defn = term_for(self, op)
+        return rescaled(op, {}) if defn is None else rescaling(op, defn)
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,

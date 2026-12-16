@@ -5,11 +5,10 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
-                   multiplied_ceiling)
+from .base import (first_order, init_gain, CARRIES, NARROWED, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
+                   OwnGains, Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, per_entry_support, refuse_unknown_gain, sign_symmetric_draw,
+                   unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE, multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -110,9 +109,6 @@ class Gain(BaseValue, Primitive):
             return None
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
     def linear_inputs(self, op):
         return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map

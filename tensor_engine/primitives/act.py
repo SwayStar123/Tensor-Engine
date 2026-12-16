@@ -20,10 +20,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
-                   ConditionalMean, Dependence, centred_write,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
-                   subgaussian, NONPOSITIVE, entry_ceiling)
+from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue, ConditionalMean, Dependence, centred_write, Primitive,
+                   Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, subgaussian, NONPOSITIVE,
+                   entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
@@ -294,10 +293,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
         return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
-
-    def rescaling(self, op):
-        # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
-        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
 
     def coherence_sign(self, op, own):
         """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that

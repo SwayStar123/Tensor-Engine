@@ -1,5 +1,5 @@
 """A floored normaliser (eps > 0, the dtype's machine eps, a clamp) is no scale symmetry: x . dF/dx = rho F(x) with
-rho = eps / (m + eps). `Norm.exactly_scale_free` alone decides exactness; each consumer that needs it refuses a floored
+rho = eps / (m + eps). The derived `Norm.rescaling` alone decides exactness; each consumer that needs it refuses a floored
 norm, each that reads the symmetry approximately states `NORM_EPS_NEGLIGIBLE`, whatever else the norm states."""
 from dataclasses import replace
 from types import SimpleNamespace
@@ -46,12 +46,12 @@ def test_a_floored_norm_states_no_premise_that_could_stand_in_for_exactness():
 
 
 def test_only_an_eps_free_divisor_is_exactly_scale_free():
+    """The core's floor erasure: an eps, the machine eps or a clamp is premised, no floor is exact."""
     exact = _norm_op(_normed(eps=0.0))
-    assert Norm().exactly_scale_free(exact) and not Norm().rescaling(exact).stated
+    assert not Norm().rescaling(exact).stated
     floors = {**FLOORS, "clamp": dict(kind="l2", clamp=True, gain=False)}
     for name, norm in floors.items():
         op = _norm_op(_normed(**norm))
-        assert not Norm().exactly_scale_free(op), name
         assert Norm().rescaling(op).stated == {0: (NORM_EPS_NEGLIGIBLE,)}, name
     assert Norm().unit_l2_over(_norm_op(_normed(kind="l2", gain=False, eps=0.0)))[1] == ()
     assert Norm().unit_l2_over(_norm_op(_normed(**floors["clamp"])))[1] == (NORM_EPS_NEGLIGIBLE,)

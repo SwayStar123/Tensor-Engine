@@ -63,7 +63,7 @@ from ..rulelang import semantics
 from ..sde import Exposure
 from .base import term_for
 from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
-                   Sums, entry_floor, passes, rescaled)
+                   Sums, entry_floor, passes)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -563,9 +563,6 @@ class Route(Primitive):
 
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
-
-    def rescaling(self, op):
-        return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
 
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights

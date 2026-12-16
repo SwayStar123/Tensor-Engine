@@ -11,8 +11,8 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, heavier,
+                   mix, own_sum, passes, released_zeros_stated, same_axes, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -105,9 +105,6 @@ class Add(BaseValue, InitRows, Primitive):
         signed = (all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in op.inputs)
                   or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
         return union if signed or union.pairs is None else replace(union, empty=True)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
     def carried(self, op):
         return op.inputs

@@ -2226,7 +2226,7 @@ def floor_reading(bound: bool) -> str:
     return f"floor_bound={int(bound)}"
 
 
-# What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).
+# What reading a floored normaliser as a scale symmetry rests on (the derived `Primitive.rescaling`).
 NORM_EPS_NEGLIGIBLE = Stated(
     "norm eps negligible",
     "On every row this reading uses, at init and in training, the normaliser's floor is negligible beside its "

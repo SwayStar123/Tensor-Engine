@@ -22,10 +22,10 @@ from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
-                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
-                   stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains, Primitive, Sums,
+                   backward_sum, buffers_differ, centred_write, constant_start, derived_factor, floor_read,
+                   identical_share, key_axis, mix, passes, per_entry_support, stream_depth_sums, undeclared,
+                   unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -402,10 +402,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def gradient_support(self, op):
         declared = frozenset({"factor", "imposed_scale_inputs", "free_axes", "stream", "depth", "normalized"})
         return per_entry_support(op, declared)
-
-    def rescaling(self, op):
-        # stream + factor * branch; a normalised one (nGPT) pinned
-        return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
 
     def carried(self, op):
         return op.inputs

@@ -15,9 +15,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
-                   passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
+from .base import (first_order, ALL, Sums, CARRIES, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Tail, heavier, mix, own_first, pairwise_contractions, param_along,
+                   passes, per_entry_support, released_zeros_stated, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
@@ -72,9 +72,6 @@ class AddedParameter(Primitive):
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
 
     def carried(self, op):
         return op.inputs

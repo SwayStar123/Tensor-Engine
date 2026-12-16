@@ -9,7 +9,7 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
+                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..checks import Record
@@ -26,7 +26,7 @@ from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Sums, Tail,
                    UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read,
-                   mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
+                   mapped_parameter, passes, refuse_unknown_gain, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -482,8 +482,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return frozenset(reduction.extents) if plain and proved else frozenset()
 
     def invariance(self, op, out, copies):
-        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
-        # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
+        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only with an
+        # unfloored divisor: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
         # `liveness` carry it; the sweep's ``exact`` drops it), none on the floor-bound branch; a statistic over batch
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
@@ -501,20 +501,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
-
-    def exactly_scale_free(self, op):
-        """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
-        share rho = eps / (m + eps) of a rescaling (x . dF/dx = rho F(x)), the dtype's machine eps included; a clamp is
-        degree 0 only on rows strictly above it, which no certificate bounds in training."""
-        return self.floored(op) is False
-
-    def rescaling(self, op):
-        # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
-        if floor_bound(op):
-            return rescaled(op, {PARAM: 1})
-        return rescaled(op, {0: 0, PARAM: 1},
-                        stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
 
     def carried(self, op):
         return op.inputs

@@ -1,5 +1,6 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.Protocol
+import TensorEngine.Core.Rescale
 import TensorEngine.Core.ScalarKeys
 
 namespace TensorEngine.Core.ScalarApi
@@ -109,6 +110,21 @@ def jets : Parser String := do
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: dead)
+
+/-- `<erase> <homogeneous nodes> <program>`: `0`, or `1` then the degrees, the ties and the premises' forms, each over
+    the slots (`<num> <den>` per coordinate, a count before each list of forms). -/
+def rescale : Parser String := do
+  let erase ← flag
+  let homogeneous ← ids
+  let p ← program
+  if !(← get).isEmpty then throw "trailing input"
+  match Rescale.rescale p.arity homogeneous erase p.nodes with
+  | none => return "0"
+  | some r =>
+    let form := fun (f : Rescale.Form) =>
+      " ".intercalate ((List.range (p.arity + 1)).map fun i => let q := f.get i; s!"{q.num} {q.den}")
+    let forms := fun (fs : List Rescale.Form) => " ".intercalate (toString fs.length :: fs.map form)
+    return " ".intercalate ["1", form r.degrees, forms r.ties, forms r.premises]
 
 def powers : Parser String := do
   let ns ← ids

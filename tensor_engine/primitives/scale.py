@@ -15,7 +15,7 @@ from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
-                   loaded_table_tail, multiplied_ceiling, passes, rescaled)
+                   loaded_table_tail, multiplied_ceiling, passes)
 from .offset import _constant, fixed_table
 
 
@@ -147,9 +147,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         if hidden == MASKED:
             return KEPT if every(lambda c: c > 0) else None
         return KEPT if every(lambda c: math.isfinite(c) and c != 0) else NARROWED if every(math.isfinite) else None
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # times (or over) fixed values
 
     def netsor(self, op, ctx):
         if op.factor is None:

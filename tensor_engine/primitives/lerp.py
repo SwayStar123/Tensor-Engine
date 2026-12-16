@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, CARRIES, Dependence, Primitive, Sums, own_sum, weight_gradient, weight_std,
                    per_entry_support, use_positions)
 
 
@@ -111,9 +111,6 @@ class Lerp(Primitive):
 
     def gradient_support(self, op):
         return per_entry_support(op)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
 
     def carried(self, op):
         return op.inputs

@@ -12,7 +12,7 @@ from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
 from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian)
+                   scaled_tail, subgaussian)
 
 
 def _expression(a, b):
@@ -86,9 +86,6 @@ class Mul(Primitive):
         """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
         from ..copies import bilinear_centered
         return bilinear_centered(self, op, xs, g, p, factor, a, sym)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})
 
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign

@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -101,9 +101,6 @@ class Dropout(Primitive):
 
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # m x / q
 
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN

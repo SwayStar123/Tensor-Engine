@@ -43,8 +43,7 @@ from ..defn import rules as exponents
 from ..defn import term
 from .base import term_for
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
-                   forward_accumulation, kept_inputs, read_through, rescaled,
-                   Sums, upstream_fact)
+                   forward_accumulation, kept_inputs, read_through, Sums, upstream_fact)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
@@ -599,15 +598,6 @@ class DeltaRule(Primitive):
                     f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
         return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
                 "primitive rule does not establish a contraction gap",)
-
-    def rescaling(self, op):
-        # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and
-        # beta (beta k^2 fixed), and pins k without a beta slot; the decay enters Phi's products: pinned
-        index = {slot: i for i, slot in enumerate(op.attrs["slots"])}
-        tied = op.attrs["erase"] and "beta" in index
-        free = ("q", "v") if op.attrs["erase"] and not tied else ("q", "v", "k", "beta")
-        ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
-        return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
