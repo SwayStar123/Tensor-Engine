@@ -1247,7 +1247,7 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
 
-    def unraised():     # read after `_scoped` closed: in a scope of its own, as `_scoped`'s
+    def unraised():     # may run after `_scoped` exits: reopen its scopes
         with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
             return _recurrence(derivation, optimizer, damping, start, peak, aligned=True, raising=False)
     if out.raised:
