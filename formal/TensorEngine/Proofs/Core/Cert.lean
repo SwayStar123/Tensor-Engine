@@ -75,10 +75,10 @@ def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : �
 /-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
   ∃ t, r.tensor g = some t ∧
-    ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
+    ((∃ xs ps x row, regimeExact c rs (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
         nondegenerateRow c r x = some row ∧
         row ∈ rows ∧ ∀ p ∈ ps, p ∈ (solvePremises c rs).map (·.premise)) ∨
-      (regimeExact c (exacts c) rp r t = .ok none ∧
+      (regimeExact c rs (exacts c) rp r t = .ok none ∧
         ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
 
 /-- Each op has a forward call. Every recipe call for its regime reads replays and accounts for every member. -/
@@ -191,7 +191,7 @@ private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· 
     · exact h
 
 private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
-    {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs) (exacts c)) g rp r ∈ assessments c rs)
+    {rows : List Row} (hm : regimeAssessment c rs (exacts c) (scales c (witnessed c rs) (exacts c)) g rp r ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : RegimeMember c rs rows g rp r := by
   unfold regimeAssessment at hm
   split at hm
@@ -556,13 +556,24 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
+/-- A justified row reads no exact minimum, and its check is the recipe's. -/
+theorem checkRow_ok {c : Cert} {rs : List Replay} {r : Row} {w : Why} {read : Read}
+    (h : checkRow c rs r w = .ok read) :
+    readsMinimum c r.form = false ∧
+      rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w = .ok read := by
+  unfold checkRow at h
+  split at h
+  · cases h
+  · rename_i hn
+    exact ⟨by simpa using hn, h⟩
+
 theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : Row} {w : Why}
     (hcap : CappedScales c s) (hy : Holds c rs s y) (h : rowError c rs r w = none)
     (hstrict : c.whatIf = []) : evalR r.form y ≤ r.bound := by
   unfold rowError at h
   split at h
   · rename_i read he
-    exact rowCheck_implied hcap hy he
+    exact rowCheck_implied hcap hy (checkRow_ok he).2
   · rename_i e _
     simp [(accepts_strict hstrict e.family).1] at h
 

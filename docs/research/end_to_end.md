@@ -27,6 +27,7 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | B1 | compile succeeds at x* (given S7, H2) | none: `compile` reads `c.lp.at` and refuses off-gauge points | O |
 | B2 | `trainCheck` at x* (`sgdOp`: mu + factor = −pin) | none | O |
 | B3 | accepted ⇒ x* lex-maximal over the checker's rows | `Proofs/Core/Cert.lean` `certified_maximal`; the rebuild is not proved equal to the engine's LP, op-line analyses trusted | ~ |
+| B3m | dropping the engine's exact-minimum rows (`M ≤ piece`, `Core/Divisor.lean` `free`) does not change a certified value | the core proves x* lex-maximal over a relaxation containing the engine's feasible set, and x* is the engine's point: a certified coefficient attains the relaxation's maximum, so no dropped M row bound it; one that needs an M row has no dual and stays uncertified. Cost: x* meeting the M rows is the engine's, unchecked | ~ |
 | B4 | checked replay = rule-model term at every point | `Proofs/Core/Replay.lean` `eval_subst` on `Expr.substFrag` only; link from `rowError = none` open | ~ |
 | B5 | dropped replay parts are summands | `Proofs/Core/Carries.lean` (comparison only); `dropOver`, `dropRoles` trusted | ~ |
 | B6 | compiled rows solve `Ops`; gradient rows sum consumer VJPs | `Proofs/Core/NetsorSound.lean` `compile_sound` | P |
