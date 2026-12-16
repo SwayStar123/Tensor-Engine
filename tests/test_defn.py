@@ -19,7 +19,8 @@ from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, write_fold
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
-         "reshape", "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
+         "reshape", "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero",
+         "depth_push", "depth_read", "depth_stack", "scan")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
 

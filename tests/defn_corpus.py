@@ -12,6 +12,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
 from tests.test_batch_norm_statistics import CASES as STATISTICS
@@ -227,6 +228,17 @@ def biased(model):
     return draw_inputs(model, 2, 5)
 
 
+def scans():
+    """Prefix sums along each position axis of a two-position-axis input, and a prefix product."""
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    x.layout = ("batch", g.counts.seq, g.counts.seq, *x.dims)
+    for axis in (1, 2):
+        g.loss(g.scan(x, f"prefix{axis}", "sum", axis), MSE)
+    g.loss(g.scan(x, "product", "prod", -1), MSE)
+    return g
+
+
 def traced(build_, example, widths, layout, objective):
     """A traced module's case: its graph at its own base sizes, run on its example input."""
     module = build_((widths or AXES["width"])[0])
@@ -257,6 +269,8 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                       None, drawn(16)),
             "traced_gpt": (lambda: trace(GPT, lambda module: (torch.randint(0, 64, (2, 16)),), (32, 64),
                                          {"idx": "BT"}, objective=CROSS_ENTROPY).graph, None, drawn(16)),
+            "depth_random": (lambda: attnres_graph(zero_init=False), {"heads": 3, "head_dim": 2}, drawn(5)),
+            "scans": (scans, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),
