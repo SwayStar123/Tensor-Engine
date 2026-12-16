@@ -116,7 +116,7 @@ lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skelet
     exact hreads k hk u v h
   gate_jet k hk := by
     obtain ⟨A, d, hb⟩ := hr.2 k hk
-    exact ⟨fun u _ θ => gate U k u θ, A, d, 0, fun c r _ _ =>
+    exact ⟨A, d, 0, fun u _ θ => gate U k u θ, fun c r _ _ =>
       { at_base := fun _ => rfl
         meas := fun _ => (moment_free_borel hr.1).1.1 k hk
         reg := fun _ => trivial

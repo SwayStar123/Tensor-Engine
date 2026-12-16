@@ -75,7 +75,7 @@ lemma Reusable.gate_tjet (h : Reusable U K) (hk : k < K) :
       (∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 →
         TJet (A * (2 + ‖c‖) ^ e) d c r (fun u θ => gate U k u θ) Γ) ∧
       ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) → Γ u = Γ v := by
-  obtain ⟨Γ, A, d, e, hT⟩ := h.gate_jet k hk
+  obtain ⟨A, d, e, Γ, hT⟩ := h.gate_jet k hk
   have hA : 0 ≤ A := (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp
     ((hT 0 1 one_pos le_rfl).nonneg zero_le_one)
   refine ⟨fun u => Γ (keepRow (U.reads k) u), A, max d 1, e, hA, le_max_right _ _, fun c r hr hr1 => ?_,
