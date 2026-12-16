@@ -137,11 +137,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
 - **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
   claim a certified row reads Lean-credited (O33).
+  Structure fields: each is a decider on `GOp` (`GOp.passes`, `Core/CertData.lean`) from the op's kind's rule
+  (`Rules.Gen.forwardRules`, to move to the `Core/Term` read) and the graph's declared init (`law`, `mapped`),
+  returning the field's old value (`passes`: `Option Nat`) with a `*_spec` lemma tying it to that rule; consumers keep
+  reading `g.passes` (a def, not a parsed field). Delete the field from `node_fields`, the `gop` parser and the filter
+  list in the same change; where `overlap_lines` needs it, emit the inputs (`kind`, `law`, `mapped`) instead.
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
-  logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
-  desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
-  nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
+  logits reads; split forward reads, `T` variables, unit tensors, copy deviations, inherited-only and carried
+  desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). A member premise is stated, not derived.
   Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
   attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
   several draws, the norm of an add), a contraction's share in an
@@ -161,6 +165,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   that trust; compute `exacts` / `scales` once per solve (twice today) and reuse the decided `termsValue`; make
   `readsOf`'s `ds` required; `assessments` reads `witnessed rs`, the premises plain `rs`; the clean test case asserts
   only the premise's absence.
+  Exact minimum `M` (free, read by nothing: `fieldsOf`, `checkRow_ok`): the core trusts the `var` kinds (digest only;
+  derive the required variables from the graph); prove required rows hold no M; `changeWitness`'s trained witness is
+  accounted structurally, with no semantic lower-bound theorem; plant a dropped update premise under it.
+  Pins (`justify`): fold `justify_fault` into `Given` / `Product` or call it refusal-only; name the violated row in the
+  refusal; compute `violated` once per solve; derive the pin tests' indices from the emitted variables.
   Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
   Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
   `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
@@ -182,6 +191,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
+- Structure facts from the term (H1 and the zero-init `passes` lead; `research/defn_groups.md` step 6): one mechanism.
+  The op line carries its term's scalar program (`defn.scalar.program`, the jet's wire). The core decides `zero` from the
+  jet at init (`Scalar.jet`, zero-init parameters and zero inputs as `start`), and `passes` from one new init-value pass
+  over the same program (each node zero, a copy of input i, or other; sound against the scalar denotation). The sent
+  field is read only for an op without a term, and is listed as trusted. `live`, `sums`, `odd` and `carry` follow on the same wire.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean: the
   first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is exactly
@@ -379,6 +393,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+    `sum_rule`'s base parameter site (`accumulate.unmodeled`), open: plain `Ein` adjoints are refused (decide when
+    linear ports); whether an overcount of the graph's uses is conservative for `precision.accumulation` and
+    `sde.exposure_unit_errors`; score_bias's bucketed `Gat` needs per-entry gather multiplicity in the term language.
+    Open (own_gains, derived in `defn.structure`): move its exactness verdict into the verified core with a
+    soundness proof; `roles._op_mean` reads `OwnGains.inexact` as "no expectation", so drop-path and a buffer scale
+    (now inexact as row coefficients) lost their block means: roles needs its own expectation reading.
+    A draw's mean or an added noise reads exact only while the noise ratio r stays o(sqrt n): not checked for a
+    growing r. `OwnExponents.blocks` reads the op's `stream`/`depth` attrs: a future Fold without them would crash.
   - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
     TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
     `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through

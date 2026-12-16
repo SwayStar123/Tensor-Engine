@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING,
+                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION,
                            HEAD_AVERAGED_SCORES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
@@ -19,14 +19,14 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
+                        Scale, averaged_product_delta, claim, common_part, trained_common)
 from . import softmax
 from ..defn import term
 from ..defn.key_sum import grows_apart
 from ..defn.laws import row_note
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
+from .base import (first_order, MAPS, RELEASED, ZERO, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, weights_logits)
+                   rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -191,21 +191,6 @@ class Attend(Primitive):
 
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
-
-    def sum_rule(self, op, d):
-        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
-        queries that see it and the weights' gradient over the value dims."""
-        probs, v = op.inputs
-        out, trained = op.output.name, (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "values", d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(v.name) is not None:
-            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
-                                     d.grad[v.name] - d.trained(probs.name) - g, trained, forward=False))
-        if g is not None and d.grad.get(probs.name) is not None:
-            sums.append(Accumulation("probability gradient", v.size - probs.size,
-                                     d.grad[probs.name] - g - d.trained(v.name), trained, forward=False))
-        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

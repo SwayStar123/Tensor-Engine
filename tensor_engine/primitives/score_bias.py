@@ -17,7 +17,7 @@ from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std
+from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, use_positions, weight_gradient, weight_std
 from .bias import AddedParameter, shifted_parameter, Bias
 
 
@@ -55,6 +55,10 @@ class ScoreBias(AddedParameter):
             return torch_ops.indexed_bias(xs[0], w, index)
 
         return term.Defn(shifted_parameter(scores, bias), execute)
+
+    def sum_rule(self, op, d):       # the base's term reading refuses a gradient read through the table's Pred
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def index_map(self, op):
         return IndexMap((Map(),), None, indexed=True)

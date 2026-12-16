@@ -417,7 +417,8 @@ class Stop(Term):
 
 @dataclass(frozen=True, eq=False)
 class Draw(Term):
-    """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order."""
+    """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order, ``law.mean`` their
+    expectation."""
     law: Callable
 
 

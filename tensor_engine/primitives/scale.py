@@ -14,7 +14,7 @@ from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+                   InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -166,10 +166,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its input times a fixed factor
-
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (a.factor(op),),
-                        "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar

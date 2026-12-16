@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -119,9 +119,6 @@ class Dropout(Primitive):
 
     def logits(self, op):
         return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
-
-    def own_gains(self, op):
-        return own_first()                  # the mask's mean is 1, independent of the rows
 
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

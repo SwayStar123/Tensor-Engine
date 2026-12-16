@@ -8,7 +8,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+from .base import Dependence, Primitive, Sums, rescaled
 
 
 def _expression(x):
@@ -48,9 +48,6 @@ class Zero(Primitive):
 
     def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing
-
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (None,) * len(xs))
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
