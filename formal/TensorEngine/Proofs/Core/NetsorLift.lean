@@ -283,6 +283,11 @@ theorem credit_bwdPremise : ∀ cr ∈ Generated.credits, bwdPremise ∈ cr.cond
     (cr.claim, bwdPremise) ∈ Generated.rests := by
   decide +kernel
 
+/-- The one claim the table rests on `bwdPremise`: `Source.lifted` accepts only its readings, so the row tie is owed for
+    it alone (a new pairing fails this build until its tie is proved). -/
+theorem rests_bwdPremise : ∀ e ∈ Generated.rests, e.2 = bwdPremise → e.1 = "linear_backward_random" := by
+  decide +kernel
+
 /-- **Credit conditions survive the relabelling (gate c).** Each condition of a credit row that a read rests on is
     reported, but `bwdPremise`, of a claim the table rests on it, at a read that lifts (`report_relabel_sound`). -/
 theorem relabel_credit (s : Solved) (gain : Read) (pins : List ℕ) (r : Read) {cr : Generated.Credit}
