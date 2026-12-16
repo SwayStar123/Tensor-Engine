@@ -1,5 +1,5 @@
 /- A scalar-feedback usage at L = 1: an RMS-normalised gate fed by one moment scalar, admissible and branched. -/
-import TensorEngine.Proofs.DyckTracking.Bounds
+import TensorEngine.Proofs.DyckTracking.NullSet
 
 open MeasureTheory Set Finset Real
 open scoped Classical
@@ -112,7 +112,7 @@ lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} (hα : Measurable α
     (hac : ∀ b r : ℝ, 0 < r → acPair (fun t => G (b + r * (2 * t - 1))) fun t => 2 * r * G' (b + r * (2 * t - 1))) :
     PolyJet fun (u : Row k) (θ : Row 1) => α u * G (θ 0) := by
   obtain ⟨A, hA, d, hd⟩ := hαb.exists_nonneg
-  refine ⟨fun u a θ => α u * if a 0 then G' (θ 0) else G (θ 0), A, d, 0, fun c r hr hr1 => ?_⟩
+  refine ⟨A, d, 0, fun u a θ => α u * if a 0 then G' (θ 0) else G (θ 0), fun c r hr hr1 => ?_⟩
   refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ _ => ?_⟩
   · funext θ
     simp [base]
@@ -143,7 +143,7 @@ lemma polyJet_mul {α : Row k → ℝ} {G G' : ℝ → ℝ} (hα : Measurable α
 
 lemma PolyJet.measurable {L : ℕ} {g : Row k → Row L → ℝ} (h : PolyJet g) :
     Measurable fun z : Row k × Row L => g z.1 z.2 := by
-  obtain ⟨Γ, A, d, e, hT⟩ := h
+  obtain ⟨A, d, e, Γ, hT⟩ := h
   have e : (fun z : Row k × Row L => Γ z.1 (base L) z.2) = fun z => g z.1 z.2 :=
     funext fun z => congrFun ((hT 0 1 one_pos le_rfl).at_base z.1) z.2
   simpa only [e] using (hT 0 1 one_pos le_rfl).meas (base L)
@@ -213,7 +213,7 @@ lemma moment_jet : ∀ ℓ ψ, rmsUsage.skeleton.scalar ℓ = .moment ψ → Pol
   change (BorelFeedback.Scalar.moment fun x => eg x.1 0 ^ 2) = BorelFeedback.Scalar.moment ψ at h
   obtain rfl := BorelFeedback.Scalar.moment.inj h
   obtain ⟨A, hA, d, hd⟩ := ((polyBounded_eg 0).pow 2).exists_nonneg
-  exact ⟨fun u _ _ => eg u 0 ^ 2, A, d, 0, fun c r _ _ =>
+  exact ⟨A, d, 0, fun u _ _ => eg u 0 ^ 2, fun c r _ _ =>
     ⟨fun _ => rfl, fun _ => (measurable_eg _ _).comp measurable_fst |>.pow_const 2, fun _ => trivial,
       fun u _ _ _ => by simpa using hd u⟩⟩
 
@@ -250,11 +250,20 @@ theorem rms_branched {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ) 
     Branched rmsUsage N ρ k :=
   branched_of_zero_iff rms_admissible hk fun _ _ u => gate_eq_zero_iff hk u _ _
 
-/-- The scalar-feedback hypotheses of the population theorem hold at one scalar, with a gate that depends on it. -/
-theorem rms_usage_witness : Admissible rmsUsage 2 ∧
+/-- The RMS usage has an inactivity radius: the zero set of each gate does not depend on the scalar. -/
+theorem rms_inactive : InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) := by
+  refine ⟨fun _ => ⟨one_pos, le_rfl⟩, fun n k hk hz θ _ => ?_⟩
+  have h0 := gate_ae_zero_of rms_admissible.simple rms_admissible.borel (rms_admissible.growth n) hk hz
+  filter_upwards [h0] with u hu
+  exact (gate_eq_zero_iff hk u _ _).mp hu
+
+/-- Every hypothesis of the scalar-feedback rate theorem holds at one scalar, with a gate that depends on it. -/
+theorem rms_usage_witness : Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
+    (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
     (∃ (u θ θ' : Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k := by
-  refine ⟨rms_admissible, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩, fun N ρ k hk => rms_branched N ρ hk⟩
+  refine ⟨rms_admissible, rms_inactive, fun _ => Nat.le_succ 1, ⟨fun _ => 1, 0, fun _ => 3, ?_⟩,
+    fun N ρ k hk => rms_branched N ρ hk⟩
   rw [gate_one, gate_one]
   have h3 : rmsScale 3 = 1 / 2 := by
     rw [rmsScale, show max (3 : ℝ) 0 + 1 = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]

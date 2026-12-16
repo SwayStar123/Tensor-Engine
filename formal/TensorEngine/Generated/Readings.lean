@@ -924,7 +924,7 @@ def readings : List Reading := [
   ⟨"sinkhorn", "backward", "sinkhorn_step_derivative", "", 0, "in0: g", "0", ["0"], false, [], []⟩,
   ⟨"sinkhorn", "delta", "sinkhorn_step_derivative", "", 0, "dx0", "", ["0"], false, [], []⟩,
   ⟨"sinkhorn", "forward", "sinkhorn_executed", "", 1, "1", "", [], true, [], []⟩,
-  ⟨"softmax", "backward", "softmax_derivative", "", 0, "in0: g", "0", ["0"], false, [], []⟩,
+  ⟨"softmax", "backward", "softmax_derivative", "", 0, "in0: g", "0", ["0"], true, [], ["spread attention beyond the sample"]⟩,
   ⟨"softmax", "delta", "softmax_derivative", "", 0, "dx0", "", ["0"], false, [], []⟩,
   ⟨"softmax", "forward", "softmax_uniform_init", "", 0, "1", "", [], true, [], []⟩,
   ⟨"spatial_pool", "backward", "passthrough", "", 0, "in0: g", "0", ["0"], true, [], []⟩,

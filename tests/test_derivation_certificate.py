@@ -475,6 +475,112 @@ def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_sh
     assert (blocked(report) > 0) == fixed
 
 
+def _unreached(e, report) -> set[str]:
+    """The parameters whose update the core refuses as attained for want of a gradient path."""
+    lines = e.text.splitlines()
+    calls, ops = ([line for line in lines if line.startswith(kind)] for kind in ("call ", "op "))
+    refused = (re.match(r"call (\d+) reads its update", why) for why in report.rejected.values()
+               if "no attained gradient path" in why)
+    return {re.search(r"pname=(\S+)", ops[int(calls[int(m[1])].split()[1])])[1] for m in refused}
+
+
+def _attention():
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge"), vocab, "unembed"),
+           CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+def test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated():
+    """W_q and W_k reach the loss through the softmax's backward, attained under `spread attention beyond the sample`
+    (trained attention need not stay spread, P49) and the attend / contract backward rows' own premises
+    (`ALIGNED_MEAN_READINGS`), with no position premise: `INDEPENDENT_POSITIONS` is position_reduce's
+    (`Stated.kinds`), which no op here states. Without any one of the three no path passes (planted); W_v, which
+    bypasses the softmax, keeps its path, and loses it without its own values-gradient independence."""
+    from tensor_engine.rulecheck_fields import token
+
+    _, (e,) = certificate.emit(lambda: derive_for(_attention(), ADAM, Assumptions(desiderata=())))
+    assert INDEPENDENT_POSITIONS.name not in e.text
+
+    def unreached(premise):
+        lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise.name)]]
+        return _unreached(e, plants._checked(lines, frozenset(), rebound=True, of=lambda: e))
+
+    assert _unreached(e, plants._checked(e.text.splitlines(), frozenset(), rebound=True, of=lambda: e)) == set()
+    for premise in (assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE, assumptions.CONTRACT_GRADIENT_INDEPENDENCE,
+                    assumptions.COEFFICIENT_GRADIENT_INDEPENDENCE):
+        assert unreached(premise) == {"W_q", "W_k"}
+    assert unreached(assumptions.VALUES_GRADIENT_INDEPENDENCE) == {"W_v"}
+
+
+@needs_core
+def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind():
+    """`equicorrelated_sum` is an identity: a position_reduce row reading it is refused without
+    `INDEPENDENT_POSITIONS` (`Stated.kinds`), while the attend / contract rows reading it are not
+    (`test_the_scores_updates_pass_the_softmax_only_where_its_spread_is_stated`)."""
+    g = Graph()
+    d, w = g.dim("d", base_size=4), g.dim("w", width=1)
+    z = g.position_reduce(g.linear(g.input("x", d, encoding="dense"), w, "a"), "z", keepdim=True)
+    g.loss(g.linear(g.softmax(z, "n", keys=Mono(), queries=Mono()), d, "b"))
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",))))
+    accept = certificate.DECIDED | {"kind M"}
+    refused = f"equicorrelated_sum rests on {INDEPENDENT_POSITIONS.name}, not stated"
+    member = assumptions.nondegenerate_read("z", "n", 0, "input").name
+
+    def reasons(drop):
+        return _members(e, accept, drop=drop, add=(member,)).rejected.values()
+
+    assert not any(refused in why for why in reasons(()))
+    assert any(refused in why for why in reasons((INDEPENDENT_POSITIONS.name,)))
+
+
+@needs_core
+def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
+    """The core shows `injective selection` at a regroup (the op line's `mv`: its term's position maps are digits), so the
+    update below it is attained; a term applying a pick table, or one the core does not read, is not shown it."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    merged = g.reshape(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (heads, head_dim), "W_v"), (d,), "merge")
+    g.loss(g.linear(merged, vocab, "unembed"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    lines = e.text.splitlines()
+    assert "mv=radix" in next(line for line in lines if "kind=reshape" in line).split()
+    assert _unreached(e, certificate.check([e])[0]) == set()
+    for moves in ("table", "radix;table", "?"):
+        planted = [line.replace("mv=radix", f"mv={moves}") if "kind=reshape" in line else line for line in lines]
+        assert _unreached(e, plants._checked(planted, frozenset(), rebound=True, of=lambda: e)) == {"W_v"}, moves
+
+
+@needs_core
+@pytest.mark.parametrize("index, moves", [(slice(0, 2), "range;radix"), ((0, 1, 1), "table;radix")])
+def test_a_position_selection_reports_its_position_maps(index, moves):
+    """A slice or integer pick is a `range` move, a pick list (repeating or not) a `table` move the core does not read."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
+    g.loss(g.linear(g.slice(h, (d,), "pick", position_index=(1, index)), g.dim("y"), "head"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    reshape, = (line.split() for line in e.text.splitlines() if "kind=reshape" in line)
+    assert f"mv={moves}" in reshape
+
+
+@pytest.mark.parametrize("mode, kind", [("zeros", "crop"), ("reflect", "pad"), ("replicate", "pad"),
+                                        ("circular", "pad")])
+def test_a_padding_that_rereads_entries_is_not_a_crop(mode, kind):
+    """Only a zero-filled shift reads each input entry at most once; the other padding modes read a border entry again."""
+    from tensor_engine.defn import structure, term
+
+    position = term.position()
+    assert structure._position_move(term.Aff(position, position, None, 1, 1, mode=mode)) == kind
+
+
 @needs_core
 @pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
 def test_a_direct_gradient_needs_a_passthrough_witness(route):
@@ -1181,11 +1287,11 @@ def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
 @needs_core
 def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
     """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys',
-    growing keys and values of a dense input each leave a read: across overlap, the premise, and (a lookup-free input
-    has the upper side only, `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained
-    change, planted, is replayed). Growing value coordinates still read the premise (`Overlap.freeCounts`); that the
-    decision reads the keys alone is `averageAt_sound`'s."""
+    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys'
+    leaves an across-overlap read, and values of a dense input (a lookup-free input has the upper side only,
+    `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained change, planted, is
+    replayed). Growing keys or value coordinates leave neither: the position premise is position_reduce's
+    (`Stated.kinds`), not attend's; that the decision reads the keys alone is `averageAt_sound`'s."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
@@ -1193,9 +1299,9 @@ def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core(
                                 else line)
     assert "across overlap" in shared
     keys = _attend_rejections(_summed_attention(growing=True))
-    assert premise in keys
+    assert premise not in keys
     coordinates = _attend_rejections(_summed_attention(growing_head_dim=True))
-    assert premise in coordinates and "init coherence" not in coordinates
+    assert premise not in coordinates and "init coherence" not in coordinates
     upper = _attend_rejections(_summed_attention(dense_values=True), emit=plants.over_claimed)
     assert "over blocks" in upper and "init coherence" not in upper and premise not in upper
 
@@ -1233,13 +1339,12 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
     planted (the engine drops it: softmax's change is unattained)."""
     e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
-    sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
     noncancelling = assumptions.NONCANCELLING_CHANGE_TERMS.name
     drop = (assumptions.non_lazy_tensor("attn").name,
             assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
-    add = (*sums, product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
+    add = (product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
     accept = certificate.DECIDED | {"kind M"}
     unattained = r"call \d+: mul_delta's reading is not shown attained"
     report = _members(e, accept, drop=drop, add=add)

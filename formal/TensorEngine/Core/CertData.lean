@@ -9,6 +9,7 @@ import TensorEngine.Core.Lp
 import TensorEngine.Core.Overlap
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
+import TensorEngine.Core.Selection
 import TensorEngine.Generated.Rests
 
 namespace TensorEngine.Core.Cert
@@ -59,6 +60,7 @@ structure GOp where
   joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
+  moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
@@ -405,11 +407,19 @@ def productPremise : String := "contraction forward product law"
     where the core decides an average whose counts are all width-free (`averages`, `freeCounts`). -/
 def positionPremise : String := "position-reduction initialization independence and trained-change coherence"
 
-/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`). -/
+/-- The premise that a selection reads each input entry at most once (`assumptions.INJECTIVE_SELECTION`). -/
+def selectionPremise : String := "injective selection"
+
+/-- Op `g` shows `premise` itself: the selection premise where its term's moves read each entry once
+    (`Selection.once`). -/
+def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && Selection.once g.moves
+
+/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`, the op's moves). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
     (c.product.getD op false && premise == productPremise) ||
-    ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise)
+    ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
+    (c.ops[op]?).any (·.shows premise)
 
 /-- The premise at a row the master theorem reads, in place of what its route replaces. -/
 def limitPremise : String := "Gaussian init draws"
@@ -435,12 +445,15 @@ def relabel (marked : List Bool) (adds : List String) (ps : List Source) : List 
   let names := ps.map (·.premise)
   (if Source.lifts marked ps then names.filter (· != bwdPremise) ++ adds else names).eraseDups
 
-/-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
-    per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
-    carries: `<family> at <op's output>`). -/
+/-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), those of
+    the op's kind (`Generated.restsByKind`), and each per-op family's premise at the op (`Generated.restsAt`, and
+    `Generated.readingsAt` for a rule reading no claim carries: `<family> at <op's output>`). -/
 def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
+  let kind := ((c.ops[op]?).map (Protocol.str ·.fields "kind" "")).getD ""
   (Generated.rests.filter (claims.contains ·.1)) ++
+    (Generated.restsByKind.filterMap fun (k, claim, premise) =>
+      if k == kind && claims.contains claim then some (claim, premise) else Option.none) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
@@ -706,7 +719,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 passes=i|- draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> loss=0|1
+    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> mv=?|-|k;.. loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -742,12 +755,16 @@ def gop (tokens : List String) : Except String GOp := do
          group := ← match Protocol.str f "grp" "_" with
            | "_" => pure none
            | m => some <$> Protocol.parseMono m,
+         moves := match Protocol.str f "mv" "?" with
+           | "?" => none
+           | "-" => some []
+           | m => some (m.splitOn ";"),
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "zero", "passes", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
-           "ovf", "ovs", "grp", "loss", "sends", "csum", "osum", "live",
+           "ovf", "ovs", "grp", "mv", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do

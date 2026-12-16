@@ -1737,6 +1737,7 @@ formal/TensorEngine/Proofs/DyckTracking/CubeSup.lean
 formal/TensorEngine/Proofs/DyckTracking/DualHat.lean
 formal/TensorEngine/Proofs/DyckTracking/Failure.lean
 formal/TensorEngine/Proofs/DyckTracking/Family.lean
+formal/TensorEngine/Proofs/DyckTracking/FbCore.lean
 formal/TensorEngine/Proofs/DyckTracking/FbInduction.lean
 formal/TensorEngine/Proofs/DyckTracking/FbWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/Feature.lean
@@ -1788,10 +1789,6 @@ formal/TensorEngine/Proofs/DyckTracking/POsc.lean
 formal/TensorEngine/Proofs/DyckTracking/PTransition.lean
 formal/TensorEngine/Proofs/DyckTracking/PathCompare.lean
 formal/TensorEngine/Proofs/DyckTracking/Paths.lean
-formal/TensorEngine/Proofs/DyckTracking/PopChain.lean
-formal/TensorEngine/Proofs/DyckTracking/PopRate.lean
-formal/TensorEngine/Proofs/DyckTracking/PopStep.lean
-formal/TensorEngine/Proofs/DyckTracking/PopTelescope.lean
 formal/TensorEngine/Proofs/DyckTracking/Population.lean
 formal/TensorEngine/Proofs/DyckTracking/Prime.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean

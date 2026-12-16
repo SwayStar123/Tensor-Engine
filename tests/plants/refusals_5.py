@@ -2,6 +2,7 @@
 exact LP's and the small modules' input checks."""
 from __future__ import annotations
 
+import ast
 import contextlib
 import functools
 import json
@@ -16,6 +17,7 @@ from torch import nn
 
 from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, max_norm, parameterize, probes,
                            rules_data)
+from tensor_engine.claims import rests
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
 from tensor_engine.along import Along
@@ -183,7 +185,7 @@ PROBES = {
 def _item(name="planted", irreducible=None) -> dict:
     """A serialised stated premise (`rules_data._stated`)."""
     return {"name": name, "statement": "s", "check": "", "consequence": [], "special_cases": [], "references": [],
-            "at": [], "reasons": [], "family": None, "convention": False, "irreducible": irreducible}
+            "at": [], "kinds": [], "reasons": [], "family": None, "convention": False, "irreducible": irreducible}
 
 
 def _declared_law(tokens=(0.5, 0.5)):
@@ -258,6 +260,10 @@ def _verifications(change=None):
 
 
 MONO = {"kind": "mono", "exponents": {"width": "1/2"}}
+def _stated_call(name: str, consequence: str, extra: str = "") -> ast.Call:
+    return ast.parse(f"Stated({name}, 's', consequence={consequence}{', ' + extra if extra else ''})").body[0].value
+
+
 RULES_DATA = {
     "tensor_engine.rules_data:_rational": guards(rules_data._rational, ("1/2", "f"), (("one half", "f"),)),
     "tensor_engine.rules_data:_load_infinite": guards(rules_data._load_infinite, (2.0, "f"), ((True, "f"),)),
@@ -274,6 +280,10 @@ RULES_DATA = {
     "tensor_engine.rules_data:_load_stated": guards(rules_data._load_stated, (_declared_law(), "s"), (
         ({**_item(), "check": None}, "s"), (_item(irreducible={"owner": "Nobody"}), "s"),
         (_declared_law(None), "s"), ({k: v for k, v in _item().items() if k != "family"}, "s"))),
+    "tensor_engine.claims.rests:parsed": guards(
+        rests.parsed, ([("p.py", _stated_call("'n'", "('c',)"))],),
+        (([("p.py", _stated_call("name", "('c',)"))],), ([("p.py", _stated_call("'n'", "claims"))],),
+         ([("p.py", _stated_call("'n'", "('c',)", "kinds=kinds"))],))),
     "tensor_engine.rules_data:_load_premises": guards(
         rules_data._load_premises, (json.loads(premised_json())["parameters"]["fc1.weight"], "p"),
         (({"premises": None}, "p"), ({"premises": [_item()]}, "p"))),

@@ -1,6 +1,5 @@
 /- P483 §14, P484 §13: the good event of a sample and its probability. A record with leverage at most one half at
    every prefix step lies on the stopped event of the integrated energy moments. -/
-import TensorEngine.Proofs.DyckTracking.Avoid
 import TensorEngine.Proofs.DyckTracking.FitPackage
 import TensorEngine.Proofs.DyckTracking.Leverage
 import TensorEngine.Proofs.DyckTracking.Moment
@@ -21,13 +20,6 @@ variable {ι C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ} 
 def LevOk (tt : ℕ → ℕ) : ∀ {k}, Sample U K R k → Prop
   | 0, _ => True
   | k+1, x => (∀ j, proj x.prev (tt k) j j ≤ 1/2) ∧ LevOk tt x.prev
-
-/-- A record with leverage at most one half at every prefix step is on the stopped event of its constants. -/
-lemma Record.mem_stopped {B : ℕ → ℝ} {c : ℕ → ℕ} {ε ρ : ℝ} {tt : ℕ → ℕ} :
-    ∀ {k} (x : Sample U K R k), Record B c ε ρ tt x → LevOk tt x →
-      x.e ∈ stopped x.i tt (fun j => B j * ρ ^ c j) (fun j => B j * ρ ^ c j) k
-  | 0, _, _, _ => Set.mem_univ _
-  | k+1, x, h, hl => ⟨Record.mem_stopped x.prev h.prev hl.2, hl.1, h.step.slope_ctl, h.step.scale_ctl⟩
 
 /-- An empirical Gram value of zero gives zero leverage. -/
 lemma proj_zero_of_zero {y : Sample U K R k} {t : ℕ} (hz : empiricalD y t = 0) (j) : proj y t j j = 0 := by
@@ -205,7 +197,8 @@ lemma chk_step (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : C
   have hs := (S.sums k hkK.le)
   have hstep := (ch.claims k hkK) (⟨i, e⟩ : Sample U K R k) S.site (thr k) (ε' k) ε S.eps_nonneg (S.small k hkK) hr hθ
     (Chk.deadFit _ hc)
-    (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) (a.castAdd (L + 1)) k le_rfl e hc hr (fun ℓ hℓ => hθ ℓ hℓ.le) hl)
+    (fun a => localGood_of_chk S (Nat.lt_succ_of_lt hkK) (a.castAdd (L + 1)) k le_rfl e hc hr
+      (fun ℓ hℓ => hθ ℓ hℓ.le) hl)
     (fun a j => S.nonneg k (a.castAdd (L + 1)) j)
     (fun a ha => hs.1 (a.castAdd (L + 1)) fun h' => ha (Fin.castAdd_injective _ _ h')) hs.2 hd.1 hd.2
   exact ⟨hstep, fun j => (StepRecord.proj_le (y := (⟨i, e⟩ : Sample U K R k)) h hkK (htt k hkK) S.rho.2 S.rho.1
@@ -311,24 +304,9 @@ lemma rec_bound (K : ℕ) : ∃ N : ℕ, ∀ (β : ℝ≥0∞) (q δ : ℕ → �
 def EnergyOk (Ens : ℕ → Finset (ℕ × ℝ)) (k : ℕ) (y : Sample U K R k) : Prop :=
   ∀ pr ∈ Ens k, emp y (U.skeleton.outputClass k) (energy (k := k) U (U.skeleton.outputClass k) pr.1) ≤ pr.2
 
-section ZeroScalars
-
-variable {U : Usage C M 0} {E : FitData U N p} {ix : ι}
-
-/-- A good sample at a profile satisfying the numerical facts has a record and leverage at most one half. -/
-theorem chk_record (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) {ch : Chains E K R} {i : Region U K R}
-    {ε : ℝ} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (S : ChkSetup ch i ix ε ε thr ε' En) :
-    ∀ k, k ≤ K → ∀ e : StageSeed i k, Chk ch ix thr En (⟨i, e⟩ : Sample U K R k) →
-      Record E.B E.c ε (E.ρ ix) E.tt (⟨i, e⟩ : Sample U K R k) ∧ LevOk E.tt (⟨i, e⟩ : Sample U K R k)
-  | 0, _, _, _ => ⟨trivial, trivial⟩
-  | k+1, hk, e, hc => by
-    obtain ⟨hr, hl⟩ := chk_record h htt S k (Nat.le_of_succ_le hk) (initCol e) hc.1
-    obtain ⟨hstep, hlv⟩ := chk_step h htt S hk hc.1 hc.2.1.2 hr (fun ℓ => ℓ.elim0) hl
-    exact ⟨⟨hstep, hr⟩, hlv, hl⟩
-
 section Measurable
 
-variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → TestIdx 0 → ℕ → ℝ} (i : Region U K R)
+variable (h : Admissible U K) {ch : Chains E K R} {thr : ℕ → TestIdx L → ℕ → ℝ} (i : Region U K R)
 include h
 
 /-- The dead-step checks of a prefix are a measurable set of seeds. -/
@@ -337,7 +315,9 @@ lemma measurableSet_dead (hk : k < K) (ht : Link U k (E.tt k)) :
   have hs := measurable_scaleHat h hk i
   have hsl := measurable_slopeHat h hk ht i
   have hD : Measurable fun e : StageSeed i k => empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) :=
-    emp_meas h hk.le i _ ((measurable_feature h hk ht).pow_const 2)
+    emp_meas_joint h hk i _ (F := fun e u => feature U k (E.tt k) (thetaHat (⟨i, e⟩ : Sample U K R k)) u ^ 2)
+      (((measurable_feature h hk ht).comp (measurable_snd.prodMk
+        ((measurable_thetaHat h i hk.le).comp measurable_fst))).pow_const 2)
   have h1 := (measurableSet_eq_fun hs (measurable_const (a := (0 : ℝ)))).inter
     (measurableSet_eq_fun hsl (measurable_const (a := (0 : ℝ))))
   have h2 := measurableSet_eq_fun hD (measurable_const (a := (0 : ℝ)))
@@ -356,7 +336,8 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     MeasurableSet {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R (k+1))} := by
   have hlast : Measurable (lastCol (n := Width i.val) (k := k)) :=
     measurable_pi_iff.2 fun j => (measurable_pi_apply _).comp (measurable_pi_apply j)
-  have hA (m : ℕ) (hm : m < K + 1) (a : TestIdx 0) (hkm : k < m) (hcl : testClass U E.cls m a = U.skeleton.outputClass k) :
+  have hA (m : ℕ) (hm : m < K + 1) (a : TestIdx L) (hkm : k < m) (hcl : testClass U E.cls m a =
+      U.skeleton.outputClass k) :
       MeasurableSet {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
         |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
           (fun u => (ch.pkg m hm).G a ix (k+1) u (base p) y) -
@@ -373,7 +354,8 @@ lemma measurableSet_noBad (hk : k < K) (ht : Link U k (E.tt k)) :
     simp only [Set.preimage_ofPred_eq, e1] at hJ
     exact hJ
   have e : {e : StageSeed i (k+1) | NoBad ch ix thr (⟨i, e⟩ : Sample U K R (k+1))} =
-      ⋂ m, ⋂ (hm : m < K + 1), ⋂ a : TestIdx 0, ⋂ (hkm : k < m), ⋂ (hcl : testClass U E.cls m a = U.skeleton.outputClass k),
+      ⋂ m, ⋂ (hm : m < K + 1), ⋂ a : TestIdx L, ⋂ (hkm : k < m), ⋂ (hcl : testClass U E.cls m a =
+          U.skeleton.outputClass k),
         {e : StageSeed i (k+1) | thr m a k ≤ ⨆ y : {y : Param p // inside y},
           |emp (⟨i, e⟩ : Sample U K R (k+1)) (U.skeleton.outputClass k)
             (fun u => (ch.pkg m hm).G a ix (k+1) u (base p) y) -
@@ -389,7 +371,7 @@ end Measurable
 
 section Probability
 
-variable {ch : Chains E K R} {thr : ℕ → TestIdx 0 → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
+variable {ch : Chains E K R} {thr : ℕ → TestIdx L → ℕ → ℝ} {En : ∀ k, Sample U K R k → Prop} (i : Region U K R)
 
 lemma measurableSet_chkSet (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     (hEn : ∀ k < K, MeasurableSet {e : StageSeed i k | En k (⟨i, e⟩ : Sample U K R k)}) :
@@ -416,7 +398,8 @@ theorem chk_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j))
     have hP := (hEn k hkK).inter (measurableSet_dead h i hkK (htt k hkK))
     have hstep := seedLaw_step i hG hP (measurableSet_noBad h i hkK (htt k hkK)) (hN k hkK)
       (c := cE k + cD k) (by
-        refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans (add_le_add (hE k hkK) (hD k hkK)))
+        refine le_trans (measure_mono fun e he => ?_)
+          ((measure_union_le _ _).trans (add_le_add (hE k hkK) (hD k hkK)))
         obtain ⟨hg, hp⟩ := he
         by_cases h1 : En k (⟨i, e⟩ : Sample U K R k)
         · exact Or.inr ⟨hg, fun h2 => hp ⟨h1, h2⟩⟩
@@ -430,7 +413,7 @@ end Probability
 
 section Energy
 
-variable {ch : Chains E K R} {thr ε' : ℕ → TestIdx 0 → ℕ → ℝ} {ε : ℝ} (i : Region U K R)
+variable (i : Region U K R)
 
 lemma measurableSet_energyOk (h : Admissible U K) (Ens : ℕ → Finset (ℕ × ℝ)) {k : ℕ} (hk : k ≤ K) :
     MeasurableSet {e : StageSeed i k | EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} := by
@@ -443,95 +426,6 @@ lemma measurableSet_energyOk (h : Admissible U K) (Ens : ℕ → Finset (ℕ × 
   exact Finset.measurableSet_biInter _ fun pr _ => measurableSet_le
     (emp_meas h hk i _ (measurable_energy U _ _)) measurable_const
 
-/-- The good seeds on which an energy check fails are bounded by the stopped moments over the thresholds. -/
-theorem energy_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (Ens : ℕ → Finset (ℕ × ℝ))
-    (hT : ∀ k, ∀ pr ∈ Ens k, 0 < pr.2) (S : ChkSetup ch i ix ε ε thr ε' (EnergyOk Ens)) {V : ℕ → ℝ} {d : ℕ → ℕ}
-    (hd : ∀ j, 1 ≤ d j) (hV : ∀ j, 0 ≤ V j) (hv : ∀ j < K, ∀ u, |feature U j (E.tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j))
-    (hB : ∀ j, 0 ≤ E.B j) {k : ℕ} (hk : k ≤ K) :
-    seedLaw i k (ChkSet i ch ix thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)}) ≤
-      ∑ pr ∈ Ens k, ENNReal.ofReal (momConst (E.coef ix) V (E.coef ix) d k pr.1 / pr.2) := by
-  have hρ0 : 0 ≤ E.ρ ix := zero_le_one.trans S.rho.1
-  have hs : ∀ j, 0 ≤ E.coef ix j := fun j => mul_nonneg (hB j) (pow_nonneg hρ0 _)
-  have hsub : ChkSet i ch ix thr (EnergyOk Ens) k ∩ {e | ¬ EnergyOk Ens k (⟨i, e⟩ : Sample U K R k)} ⊆
-      ⋃ pr ∈ Ens k,
-        {e | e ∈ stopped i E.tt (E.coef ix) (E.coef ix) k ∧
-        pr.2 < emp (⟨i, e⟩ : Sample U K R k) (U.skeleton.outputClass k)
-          (energy (k := k) U (U.skeleton.outputClass k) pr.1)} := by
-    rintro e ⟨hc, hn⟩
-    simp only [EnergyOk, not_forall, not_le, exists_prop] at hn
-    obtain ⟨pr, hpr, hlt⟩ := hn
-    simp only [Set.mem_iUnion]
-    obtain ⟨hr, hl⟩ := chk_record h htt S k hk e hc
-    exact ⟨pr, hpr, Record.mem_stopped (⟨i, e⟩ : Sample U K R k) hr hl, hlt⟩
-  exact (measure_mono hsub).trans ((measure_biUnion_finset_le _ _).trans (sum_le_sum fun pr hpr =>
-    stopped_markov h htt i hd hs hV hs hv hk _ pr.1 (hT k pr hpr)))
-
 end Energy
-
-section Dead
-
-/-- At a dead feature the empirical Gram is exactly zero, off the bad steps of the earlier prefixes. -/
-theorem dead_feature_prob {tt : ℕ → ℕ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
-    (hk : k < K) (hopp : U.Opp (tt k) k) (hz : pivot U i.val (tt k) = 0) (hpoly : PolyMoments (laws U K R k i)) :
-    seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (tt k) = 0} ≤
-      2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R j)} := by
-  obtain ⟨A, d, e, -, -, ho'⟩ := (htt k hk).feature_osc h hk
-  have ho := ho' 0
-  have hm := ho.meas
-  have hae : feature U k (tt k) 0 =ᵐ[laws U K R k i] 0 := by
-    have H' := (opp_gram hopp h hk i).trans hz
-    simp only [pop, sq, thetaStar_zero] at H'
-    have h' := (integral_eq_zero_iff_of_nonneg (fun _ => mul_self_nonneg _)
-      (hpoly.integrable (hm.mul hm).aestronglyMeasurable (PolyBounded.mul ⟨_, d, ho.growth⟩ ⟨_, d, ho.growth⟩))).mp H'
-    exact h'.mono fun u hu => mul_self_eq_zero.mp hu
-  have hA := avoid_prob (ε := 0) h htt i (DeadNull.zero h 0 i) k hk.le
-    (U.skeleton.outputClass k) (feature U k (tt k) 0) hm ((htt k hk).read 0) hae
-  simp only [stepFail_zero] at hA
-  refine le_trans (measure_mono fun e he => ?_) hA
-  by_contra hc
-  refine he ?_
-  unfold empiricalD emp
-  simp only [thetaHat_zero]
-  rw [winAvg_congr _ (h := fun _ => 0) fun j hj => ?_]
-  · simp [winAvg]
-  · have := by_contra fun hx => hc ⟨j, hj, hx⟩
-    simpa using this
-
-/-- The dead-step checks of a prefix fail with probability at most twice the earlier bad steps. -/
-theorem dead_prob (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (i : Region U K R) (hk : k < K)
-    (hpoly : PolyMoments (laws U K R k i)) :
-    seedLaw i k {e | ¬ Dead E.tt (⟨i, e⟩ : Sample U K R k)} ≤
-      2 * (2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)}) := by
-  set Q := 2 ^ k * ∑ j ∈ range k, seedLaw i j {e | ¬ StepOk E.tt (⟨i, e⟩ : Sample U K R j)}
-  have hG := fun hz => by
-    simpa only [stepFail_zero, thetaRecord_zero, not_true, Set.setOf_false, measure_empty, add_zero] using
-      dead_zero (ε := 0) h htt i (DeadNull.zero h 0 i) hk hz (E.tt k)
-  have hF := fun (hz : U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0) =>
-    dead_feature_prob h htt i hk hz.1 hz.2 hpoly
-  have h2 : Q ≤ 2 * Q := le_mul_of_one_le_left' (by norm_num)
-  by_cases h1 : pivot U i.val k = 0 <;> by_cases h3 : U.Opp (E.tt k) k ∧ pivot U i.val (E.tt k) = 0
-  · calc _ ≤ seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧
-          slopeHat (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0)} +
-            seedLaw i k {e | ¬ empiricalD (⟨i, e⟩ : Sample U K R k) (E.tt k) = 0} := by
-          refine le_trans (measure_mono fun e he => ?_) (measure_union_le _ _)
-          by_contra hn
-          simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_not] at hn he
-          exact he ⟨fun _ => hn.1, fun ho hz => hn.2⟩
-      _ ≤ Q + Q := add_le_add (hG h1) (hF h3)
-      _ = 2 * Q := (two_mul Q).symm
-  · refine le_trans (measure_mono fun e he => ?_) (le_trans (hG h1) h2)
-    by_contra hn
-    simp only [Set.mem_ofPred_eq, not_not] at hn he
-    exact he ⟨fun _ => hn, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
-  · refine le_trans (measure_mono fun e he => ?_) (le_trans (hF h3) h2)
-    by_contra hn
-    simp only [Set.mem_ofPred_eq, not_not] at hn he
-    exact he ⟨fun hz => (h1 hz).elim, fun ho hz => hn⟩
-  · refine le_trans (measure_mono (t := ∅) fun e he => ?_) (by simp)
-    exact he ⟨fun hz => (h1 hz).elim, fun ho hz => (h3 ⟨ho, hz⟩).elim⟩
-
-end Dead
-
-end ZeroScalars
 
 end TensorEngine.DyckTracking

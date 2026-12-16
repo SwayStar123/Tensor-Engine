@@ -54,7 +54,7 @@ theorem DeadNull.of_inactive (h : Admissible U K) (hI : InactiveRadius U K N r) 
     have := hI.dead ix k hk
     rw [← hix] at this
     exact this hz
-  obtain ⟨Γ, A, d, e, hT⟩ := h.gate_jet k hk
+  obtain ⟨A, d, e, Γ, hT⟩ := h.gate_jet k hk
   have hJ := hT (thetaStar U i.val k) (r ix) hr0 hr1
   have hm : Measurable (Function.uncurry (gate U k)) := by
     have := hJ.meas (base L)
