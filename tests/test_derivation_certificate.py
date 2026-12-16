@@ -1277,11 +1277,11 @@ def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
 @needs_core
 def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
     """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys',
-    growing keys and values of a dense input each leave a read: across overlap, the premise, and (a lookup-free input
-    has the upper side only, `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained
-    change, planted, is replayed). Growing value coordinates still read the premise (`Overlap.freeCounts`); that the
-    decision reads the keys alone is `averageAt_sound`'s."""
+    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys'
+    leaves an across-overlap read, and values of a dense input (a lookup-free input has the upper side only,
+    `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained change, planted, is
+    replayed). Growing keys or value coordinates leave neither: the position premise is position_reduce's
+    (`Stated.kinds`), not attend's; that the decision reads the keys alone is `averageAt_sound`'s."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
@@ -1289,9 +1289,9 @@ def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core(
                                 else line)
     assert "across overlap" in shared
     keys = _attend_rejections(_summed_attention(growing=True))
-    assert premise in keys
+    assert premise not in keys
     coordinates = _attend_rejections(_summed_attention(growing_head_dim=True))
-    assert premise in coordinates and "init coherence" not in coordinates
+    assert premise not in coordinates and "init coherence" not in coordinates
     upper = _attend_rejections(_summed_attention(dense_values=True), emit=plants.over_claimed)
     assert "over blocks" in upper and "init coherence" not in upper and premise not in upper
 
