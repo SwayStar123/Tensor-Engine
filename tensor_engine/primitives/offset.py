@@ -103,9 +103,6 @@ class Offset(ConditionalMean, Primitive):
         from ..jets import Jet
         return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input plus a constant
 

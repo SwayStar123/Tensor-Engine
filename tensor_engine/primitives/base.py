@@ -82,7 +82,7 @@ from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import divisor, jet, lower, scalar, uniform
-from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
+from ..defn.reads import axis_links as derived_axis_links, carried as derived_carried, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
@@ -1293,8 +1293,12 @@ class Primitive:
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        sums, attention's mixing of values; a linear map or a contraction starts a new space): from its term
+        (`defn.reads.carried`). Read by `roles`."""
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: carried")
+        return tuple(op.inputs[i] for i in derived_carried(op, defn))
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated

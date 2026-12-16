@@ -161,9 +161,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         producer = op.inputs[0].producer
         return producer is not None and of(producer).noncancelling(producer)
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input times a fixed factor
 

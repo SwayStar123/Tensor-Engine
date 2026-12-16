@@ -219,9 +219,6 @@ class MatrixUse(Primitive):
     def linear_inputs(self, op):
         return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
 
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
     def dependence(self, op):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()

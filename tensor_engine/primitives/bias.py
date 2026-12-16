@@ -76,9 +76,6 @@ class AddedParameter(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
 
-    def carried(self, op):
-        return op.inputs
-
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
 

@@ -756,9 +756,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         # index, an axis order or a physical shape may move them across pairs
         return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
 

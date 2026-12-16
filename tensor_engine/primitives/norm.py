@@ -516,9 +516,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
         # layer norm passes its input's cross-position correlation, which centring changes

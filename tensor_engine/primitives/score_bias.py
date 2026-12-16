@@ -41,6 +41,9 @@ class ScoreBias(AddedParameter):
 
     layout_preserving = True
 
+    def carried(self, op):
+        return op.inputs
+
     def elementwise(self, op):
         return True
 

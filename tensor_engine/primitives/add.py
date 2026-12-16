@@ -109,9 +109,6 @@ class Add(BaseValue, InitRows, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)

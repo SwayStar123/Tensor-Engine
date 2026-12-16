@@ -58,9 +58,6 @@ class StopGradient(BaseValue, Primitive):
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
 
-    def carried(self, op):
-        return op.inputs
-
     def value_preserving_inputs(self, op):
         return (0,)                         # its input, detached
 

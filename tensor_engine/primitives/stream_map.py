@@ -105,9 +105,6 @@ class StreamMap(Primitive):
     def rescaling(self, op):
         return rescaled(op, {1: 1})
 
-    def carried(self, op):
-        return (op.inputs[1],)
-
     def value_preserving_inputs(self, op):
         return (1,)
 

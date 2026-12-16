@@ -311,9 +311,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return f"{fn} feeds a trained matrix and is neither odd nor of one sign"
         return None
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()

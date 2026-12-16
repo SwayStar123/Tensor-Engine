@@ -609,9 +609,6 @@ class DeltaRule(Primitive):
         ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
         return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
-    def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance

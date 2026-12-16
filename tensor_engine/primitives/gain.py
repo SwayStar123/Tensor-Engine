@@ -126,9 +126,6 @@ class Gain(BaseValue, Primitive):
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
 

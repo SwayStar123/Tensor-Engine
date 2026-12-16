@@ -111,9 +111,6 @@ class Dropout(Primitive):
     def linear_inputs(self, op):
         return (0,)
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
 

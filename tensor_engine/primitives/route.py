@@ -578,9 +578,6 @@ class Route(Primitive):
             return [frozenset(), passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
 
-    def carried(self, op):
-        return op.inputs[1:]                # a weighted sum of the members' output coordinates
-
     def dependence(self, op):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k

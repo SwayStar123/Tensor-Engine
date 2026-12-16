@@ -60,6 +60,9 @@ class Grouped(MatrixUse):
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
+    def carried(self, op):
+        return ()                           # a new coordinate space
+
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
         # contracted dims are features (positions are not in `Tensor.dims`)

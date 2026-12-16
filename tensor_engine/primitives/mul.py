@@ -96,9 +96,6 @@ class Mul(Primitive):
     def linear_inputs(self, op):
         return (0, 1)
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
 
