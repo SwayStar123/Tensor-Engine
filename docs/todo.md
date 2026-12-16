@@ -168,6 +168,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Exact minimum `M` (free, read by nothing: `fieldsOf`, `checkRow_ok`): the core trusts the `var` kinds (digest only;
   derive the required variables from the graph); prove required rows hold no M; `changeWitness`'s trained witness is
   accounted structurally, with no semantic lower-bound theorem; plant a dropped update premise under it.
+  Pins (`justify`): fold `justify_fault` into `Given` / `Product` or call it refusal-only; name the violated row in the
+  refusal; compute `violated` once per solve; derive the pin tests' indices from the emitted variables.
   Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
   Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
   `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
