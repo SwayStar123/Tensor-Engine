@@ -38,6 +38,7 @@ theorem chk_prob_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) 
   have hρ0 : 0 < E.ρ ix := by linarith
   have hη : 0 < 1 / (2 * (K : ℝ) + 2) := by positivity
   have S := chkSetup_of_poly h htt h1 hB hd hV hv ch i ix hix hρ hs hν hP hm1
+    le_rfl (stepCap_of_poly h1 hB hV ch i ix hν hP)
   have hbc := boundedCost_nonneg p (2 * (16 * s₁))
   have htc := tailCost_nonneg p
   have hrc := rawCap_nonneg hα (4 * (16 * s₁) + 4) rm
@@ -216,7 +217,7 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
           (least i : ℝ) → E.ρ ix ^ c₀ ≤
         √(least i : ℝ) / C₀ →
         ∃ (thr ε' : ℕ → TestIdx 0 → ℕ → ℝ) (Ens : ℕ → Finset (ℕ × ℝ)),
-          ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) thr ε' (EnergyOk Ens) ∧
+          ChkSetup ch i ix ((least i : ℝ) ^ (-(3 / 8) : ℝ)) ((least i : ℝ) ^ (-(3 / 8) : ℝ)) thr ε' (EnergyOk Ens) ∧
           seedLaw i K (ChkSet i ch ix thr (EnergyOk Ens) K)ᶜ ≤ ENNReal.ofReal (Ks / (least i : ℝ) ^ s) ∧
           EnergyCap ch d i Ens := by
   obtain ⟨V, d, hV, hd, hv⟩ := exists_growth h htt
@@ -248,7 +249,8 @@ theorem chk_rate (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 :
       (fun _ hj => branched_of_subsingleton h hj) hk.le (fun m => (size_mono hk.le).trans (hρ m))).regular.poly ix
   refine ⟨floorThr E.cls i (1 / (2 * K + 2)) mL, gapErr ch i ix V ((least i : ℝ) ^ (1 / 16 : ℝ)),
     energyChecks ch d (16 * (s + 1)) (32 * (s + 1)) ((least i : ℝ) ^ (2 * (s + 1))),
-    chkSetup_of_poly h htt h1 hB hd hV hv ch i ix hix (hix ▸ hρ ix) (by omega) hν hP hm1, ?_,
+    chkSetup_of_poly h htt h1 hB hd hV hv ch i ix hix (hix ▸ hρ ix) (by omega) hν hP hm1 le_rfl
+      (stepCap_of_poly h1 hB hV ch i ix hν hP), ?_,
     fun m hm a k e hEn => energy_cap (by omega) hν hm a k e hEn⟩
   refine (chk_prob_rate h htt h1 hB hd hV hv ch i ix hix (hix ▸ hρ ix) hpoly (s₁ := s + 1) (by omega) hν hP hmL hm1
       hm2 hα hδ

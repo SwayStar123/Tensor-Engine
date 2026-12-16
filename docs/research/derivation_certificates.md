@@ -118,9 +118,12 @@ multipliers weigh. `_upper_bounds` emits one for each tensor the loss reads whos
 (`_init_scale`: its one term row, through the ops that pass their input at init, exact at x*): the sum of the draws'
 exponents along its chain.
 
-The backward master-theorem route is decided after the solve (`Netsor.bwdLift`, `Solved.lift`; empty today,
-`bwdRefusal`), so it never changes which rows hold. A read's premises carry the op and pass of the update-path edge that
-read them (`Source`); the report relabels them where the mask allows (`relabel`, `relabel_iff`).
+The backward master-theorem route is decided after the solve (`Netsor.bwdLift`, `Solved.lift`), so it never changes
+which rows hold: the `ub` line on the logits' gain form (`bwdRoute`) and the ops it marks (none, `bwdRefusal`). A
+premise carries the update-path edge and claim that read it (`Source`). In the strict check, where the bound is
+certified with its pins among a read's and every source of `random backward independence` is at a marked edge, the
+report replaces it by `Gaussian init draws` and the bound's claims and premises (`Solved.relabelled`). Unproved until the
+point-to-network and row ties land (`docs/todo.md`, O34).
 
 ## Rows
 

@@ -175,11 +175,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
   the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
-  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`; an L = 1 witness). Next:
-  Theorem 3's remaining stages (P485 refereed: program-order scalar tolerances, two-tolerance `ChkSetup`, an
-  inactive radius in `Admissible` for Theorem 3′, one family per live pattern since `Branched` fails globally at
-  L > 0), Corollary 2*(2) (P486: the uniform floor needs a limit-parameter argument), the L = 0 `Branched` corollary
-  in the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  and Theorem 3 through S7 (θ-general core, scalar errors in program order: `fb_record`, `fb_good_error`, their
+  witness `exists_fb_chains`, at L = 1 `rms_fb_chains`). Next: S8 (probability of `Chk`, Theorem 3′ of size
+  ρ/min(1, rθ); add τ L ≤ inactive radius next to the cap for `DeadNull.of_inactive`; one family per live pattern;
+  delete `on_matrices₀` and the L = 0 bridges), S10 (`Centres.lean` on `cl-136-r3-centres`, `region_size` under
+  dich), S11; Corollary 2*(2) (P486: the uniform floor needs a limit-parameter argument), the L = 0 `Branched`
+  corollary in the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
+  `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
+  `open Filter` in Kernel; rename `Population.dichotomy` to `liveAgree`; `Slot.cast` cleanup; lines over 120.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -240,23 +244,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
-      core coverage fixes certify the bound on mlp2_relu. 3c, the core checking each marked call's term is the chain
-      sum (log_n F at a feasible point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Its slice A
-      landed: reads' premises carry their update-path edge (`Source`), the backward mask is decided after the solve
-      (`bwdLift`, `Solved.lift`, empty) and `relabel` rewrites the report's premises (`relabel_iff`). Next: `bwdLift`
-      marks ops once a certified `ub` equals the gain form, with its pins justified and Gaussian init draws stated
-      there. Gates before it marks any op:
-      - (a) a theorem about the relabelled report: a Named premise other than RBI is reported, RBI unless all its
-        sources are lifted (`named_reported*` speak pre-relabel);
-      - (b) `report`'s gain branch requires the ub certified (`s.ubs[j] = none`) and carries its claims, not only
-        premises; `Lift` forbids a nonempty mask with `ub = none`; `report_relabel_sound` ties a dropped RBI to a
-        certified ub and `bwdLimitOps_lift_bounded`;
-      - (c) credit conditions (e.g. `linear_backward_random`'s, conditioned on RBI) re-checked against the relabelled
-        list or proved implied by the lift;
-      - (d) `Source.lifted` no longer checks the claim (old `bwdClaim`): carry it in `Source` or prove only
-        `linear_backward_random` rests on RBI;
-      - (e) `EndToEnd.premises` restated on the relabelled premises, with the bridge lemma (every reported premise
-        holds implies every pre-relabel premise holds).
+      core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
+      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Gates before the switch (slice C):
+      - Point-to-network tie: the engine's network at feasible y is p with κ·`gaugeGain` y and τ = 1, multiplier-only
+        ops and moving bias/input constants included (a dropped `gaugeForm_gauge` tied its x* half to `gauge`).
+      - Row tie: at y − x*, the rule term of each marked tensor's whole backward row (fan-out summed) is log_n
+        `facK (gainK)`; per claim, since `Source.lifted` accepts any claim `Generated.rests` pairs with RBI.
+      - Credit kind: a lifted read keeps `linear_backward_random` with its condition dropped; decide its kind, or drop
+        the claim where all its readings are lifted.
+      - `limit backward` prints the route's mask, not the mask each read applies.
+      - Witness: the engine emits a `ub` on `gainForm` for a release replica, models with multipliers included
+        (`_upper_bounds` against `gaugeForm`); else the route is always none.
+      - `ub_lift`'s domain is the masked rows with the disjunctions; check it is what `end_to_end`'s `realises` lands in.
+      Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
       Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
       docstring match its `any` assertion.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then

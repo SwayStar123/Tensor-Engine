@@ -87,11 +87,11 @@ def Pass.name : Pass → String
   | .backward => "backward"
   | .change => "change"
 
-/-- A premise a read rests on, and the op and pass of the gradient edge (`.backward`) or parameter use (`.change`) on an
-    update's attained path that read it (`Attained.gradNode`; `none`: read elsewhere). -/
+/-- A premise, the update-path edge or use that read it (`Attained.gradNode`) and the claim resting on it (`claimRests`). -/
 structure Source where
   premise : String
   site : Option (Nat × Pass) := none
+  claim : Option String := none
 deriving DecidableEq
 
 /-- The ops of one pass whose init rows the master theorem reads (`Netsor.withLimit`, `Netsor.bwdLift`), and why none
@@ -100,11 +100,14 @@ structure Limit where
   mask : List Bool := []
   why : String := ""
 
-/-- The backward route (`Netsor.bwdLift`): the ops whose backward edges' `bwdPremise` a report relabels (`relabel`), and
-    the certified upper bound (`ub`) on the logits' gain whose premises it adds with `limitPremise`. -/
+/-- The backward route (`Netsor.bwdLift`): the upper bound (`ub` line) on the logits' gain and the ops whose backward
+    edges' `bwdPremise` a report relabels (`Solved.liftMask`), or why there is none. No op is marked without a bound. -/
 structure Lift where
-  limit : Limit
-  ub : Option Nat := none
+  route : Option (Nat × List Bool) := none
+  why : String := ""
+
+/-- The backward ops the route marks, as the report's `limit backward` line prints them. -/
+def Lift.limit (l : Lift) : Limit := ⟨(l.route.map (·.2)).getD [], l.why⟩
 
 structure Cert where
   graph : List String                     -- the bound lines, in order (the digest's input)
@@ -427,18 +430,23 @@ def limitPremise : String := "Gaussian init draws"
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
 
-/-- `s` was read by the backward edge of an op `marked` marks. -/
+/-- `s` is a claim's `bwdPremise` (not a witness's) read at the backward edge of an op `marked` marks. -/
 def Source.lifted (marked : List Bool) (s : Source) : Bool :=
-  match s.site with
-  | some (op, .backward) => marked.getD op false
-  | _ => false
+  s.premise == bwdPremise && s.claim.isSome &&
+    match s.site with
+    | some (op, .backward) => marked.getD op false
+    | _ => false
 
-/-- `ps` as reported: `bwdPremise` replaced by `adds` where every source of it is `lifted` (`Proofs/Core/Verdict.lean`,
-    `relabel_iff`). A report-time relabelling only: no row's check reads it. -/
-def relabel (marked : List Bool) (adds : List String) (ps : List Source) : List String :=
+/-- `ps` reads `bwdPremise`, and every source of it is `lifted`. -/
+def Source.lifts (marked : List Bool) (ps : List Source) : Bool :=
   let rbi := ps.filter (·.premise == bwdPremise)
+  !rbi.isEmpty && rbi.all (·.lifted marked)
+
+/-- `ps` as reported: `bwdPremise` replaced by `adds` where `ps` `lifts` (`Proofs/Core/Verdict.lean`, `relabel_iff`).
+    A report-time relabelling only: no row's check reads it. -/
+def relabel (marked : List Bool) (adds : List String) (ps : List Source) : List String :=
   let names := ps.map (·.premise)
-  (if !rbi.isEmpty && rbi.all (·.lifted marked) then names.filter (· != bwdPremise) ++ adds else names).eraseDups
+  (if Source.lifts marked ps then names.filter (· != bwdPremise) ++ adds else names).eraseDups
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), those of
     the op's kind (`Generated.restsByKind`), and each per-op family's premise at the op (`Generated.restsAt`, and
