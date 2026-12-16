@@ -23,8 +23,9 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Sums, Tail,
+from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM,
+                   POSITION, SCALE,
+                   BaseValue, FloorRows, InitRows, Primitive, RowMultiple, Sums, Tail,
                    UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read,
                    mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
@@ -518,12 +519,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
-        # layer norm passes its input's cross-position correlation, which centring changes
-        # (LAYER_NORM_UNCORRELATED, stated)
-        return Dependence()
 
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it

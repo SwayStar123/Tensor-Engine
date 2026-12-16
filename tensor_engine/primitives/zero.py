@@ -8,7 +8,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+from .base import OwnGains, Primitive, Sums, rescaled
 
 
 def _expression(x):
@@ -42,9 +42,6 @@ class Zero(Primitive):
 
     def carried(self, op):
         return ()
-
-    def dependence(self, op):
-        return Dependence()     # an exact zero
 
     def lineage(self, op, ins, sweep):
         return {}                           # an exact zero reads nothing

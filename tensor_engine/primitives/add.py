@@ -11,7 +11,7 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
+                   SHIFTS, ZERO, BaseValue, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
@@ -111,10 +111,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
-        return Dependence(((0, 1),), sum=True)
 
     def netsor(self, op, ctx):
         return Combine((1.0, 1.0))

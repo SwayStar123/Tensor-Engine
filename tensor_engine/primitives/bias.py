@@ -15,7 +15,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (first_order, ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN,
                    Primitive, Tail, equal, heavier, own_first, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
@@ -81,10 +81,6 @@ class AddedParameter(Primitive):
 
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
-
-    def dependence(self, op):
-        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
-        return Dependence()
 
     def own_gains(self, op):
         return own_first()                  # a bias independent of the rows

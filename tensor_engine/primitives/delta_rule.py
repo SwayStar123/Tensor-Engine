@@ -28,7 +28,6 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
-from itertools import combinations
 
 from .. import coordinates, provenance, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
@@ -42,7 +41,7 @@ from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
 from ..defn import term
 from .base import term_for
-from .base import (Accumulation, Dependence, Primitive, backward_cuts,
+from .base import (Accumulation, Primitive, backward_cuts,
                    forward_accumulation, kept_inputs, read_through, rescaled,
                    Sums, upstream_fact)
 from ..errors import DerivationError
@@ -438,7 +437,7 @@ class DeltaRule(Primitive):
 
         definition = term_for(self, op)
         scan = definition.out
-        memory = self.dependence(op).averaged
+        memory = op.attrs["memory"]
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
         sums = []
         for t, site in forward:
@@ -538,7 +537,7 @@ class DeltaRule(Primitive):
 
     def coherence_count_dims(self, op):
         # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
-        return (Dim(AVERAGED, self.dependence(op).averaged),)
+        return (Dim(AVERAGED, op.attrs["memory"]),)
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
@@ -588,16 +587,6 @@ class DeltaRule(Primitive):
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
-
-    def dependence(self, op):
-        # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
-        # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
-        # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
-        # values' (claims.DELTA_RULE_SHARED_PROJECTION); a self-query's scores are its keys' Gram
-        memory = op.attrs["memory"]
-        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
-                          averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):

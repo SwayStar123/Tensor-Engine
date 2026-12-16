@@ -10,7 +10,7 @@ from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
+from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
 
@@ -150,9 +150,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
-
-    def dependence(self, op):
-        return Dependence()     # the identity
 
     def own_gains(self, op):
         return own_first()

@@ -27,7 +27,7 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
     _USED_FAN_IN as _USED_FAN_IN)
-from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
@@ -223,10 +223,6 @@ class MatrixUse(Primitive):
 
     def carried(self, op):
         return ()                           # a new coordinate space
-
-    def dependence(self, op):
-        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
-        return Dependence()
 
     def lineage(self, op, ins, sweep):
         # a use's output is a source named by its parameter (tied uses share it; a zero-init one is the source its

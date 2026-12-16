@@ -24,7 +24,7 @@ from . import softmax
 from ..defn import term
 from ..defn.key_sum import grows_apart
 from ..defn.laws import row_note
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
+from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, first_step_keys, pairwise_contractions,
                    forward_accumulation, rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
@@ -179,7 +179,7 @@ class Attend(Primitive):
                   claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
                         mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
                   softmax.ATTENDING)),
-        reads_logits=True)
+        reads_logits=True, carries_across=True)
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
@@ -209,15 +209,6 @@ class Attend(Primitive):
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
-
-    def dependence(self, op):
-        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
-        # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
-        # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent, attained at Theta(1) scores (findings 2026-11-08); weights
-        # of no derived logits are read at their own scale
-        keys = op.attrs["keys"]
-        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
-                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

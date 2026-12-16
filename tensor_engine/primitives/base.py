@@ -1297,10 +1297,14 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: carried")
 
     def dependence(self, op: Op) -> Dependence:
-        """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
-        approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        """What its init rules (moments, first-step statistics) read as independent (`Dependence`); where its operands
+        share a source, `provenance.correlated_operands` records it. Default: derived from its term (`defn.meets`); a
+        kind without a term declares its own."""
+        from ..defn.meets import dependence
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: dependence")
+        return dependence(op, defn)
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count

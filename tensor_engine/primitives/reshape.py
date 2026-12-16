@@ -22,7 +22,7 @@ from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, SELECTS_ENTRIES, BaseValue,
-                   Dependence, InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first,
+                   InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -758,9 +758,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input's entries regrouped, selected or rearranged
 
     def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
         """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``

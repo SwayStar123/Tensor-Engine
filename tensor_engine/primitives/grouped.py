@@ -32,7 +32,7 @@ from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
-from .base import ForwardSum, first_order, declared_positions, param_axes, weight_std
+from .base import Dependence, ForwardSum, first_order, declared_positions, param_axes, weight_std
 from .linear import MatrixUse, selects_rows, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -65,6 +65,10 @@ class Grouped(MatrixUse):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
         return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+
+    def dependence(self, op):
+        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
+        return Dependence()
 
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;

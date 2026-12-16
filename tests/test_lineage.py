@@ -1178,12 +1178,46 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
 
 
 def test_every_primitive_declares_what_its_rules_read_as_independent():
-    """No default: a primitive whose rules read operands or entries as independent cannot go unchecked by omission."""
+    """No default: a primitive whose rules read operands or entries as independent either has its own or has a term to
+    derive it from (`defn.meets`), so none goes unchecked by omission."""
     from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.primitives.base import Primitive
-    assert [kind for kind, p in PRIMITIVES.items() if type(p).dependence is Primitive.dependence] == []
+    assert [kind for kind, p in PRIMITIVES.items()
+            if type(p).dependence is Primitive.dependence and type(p).defn is Primitive.defn] == []
     with pytest.raises(NotImplementedError, match="^custom: dependence$"):
         type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
+
+
+def test_attend_route_and_delta_rule_dependence_derives_from_their_terms(monkeypatch):
+    """The derived `Dependence` at the boundary: an attention averages its values over its keys under weights a softmax
+    normalised, a routing over its top k, a delta rule over its declared memory, where beta meets k and v across
+    positions as they meet each other and q meets k (its scores' contraction is its own record); without the core every
+    pair meets, across too, every input is a vector, nothing is given or carried."""
+    from tensor_engine import core
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Dependence, weights_logits
+    from tests import defn_corpus
+    graphs = (transformer(), defn_corpus.route(False, 0.0), defn_corpus.delta_rule("channel", True, True))
+    attend, route, delta = (next(op for g in graphs for op in g.ops if op.kind == kind)
+                            for kind in ("attend", "route", "delta_rule"))
+    keys, top, memory = attend.attrs["keys"], route.attrs["top"], delta.attrs["memory"]
+    logits = weights_logits(attend.inputs[0])
+    every = tuple(itertools.combinations(range(5), 2))
+    assert logits is not None
+    assert of(attend).dependence(attend) == Dependence(
+        ((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),), logits=logits,
+        across_moment=True, means=(1,))
+    assert of(route).dependence(route) == Dependence(((0, 1),), averaged=top, given_input=True)
+    assert of(delta).dependence(delta) == Dependence(
+        every, averaged=memory, given_input=not provenance.count_grows(memory), across=((1, 2), (1, 3), (2, 3)),
+        means=(1, 2))
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    assert of(attend).dependence(attend) == Dependence(((0, 1),), averaged=keys, across=((0, 1),), logits=logits,
+                                                       means=(0, 1))
+    assert of(route).dependence(route) == Dependence(((0, 1),), averaged=top, across=((0, 1),), means=(0, 1))
+    assert of(delta).dependence(delta) == Dependence(every, averaged=memory, across=every, means=tuple(range(5)))
 
 
 def _rms_at(traced, derivation, width: int, seed: int = 0, batch: int = 512) -> dict[str, list[float]]:
@@ -2380,11 +2414,12 @@ def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
 def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_coherently():
     """Scores and values of one fixed-size input meet at each position (E[(q . k_s) v_s] does not vanish with T): the
     read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2;
-    executed in `test_recurrence`), every pair but the contraction q . k recorded, its init moment refused."""
+    executed in `test_recurrence`), every pair recorded (q . k too: over a fixed dk no contraction record covers it),
+    its init moment refused."""
     from itertools import combinations
     from tensor_engine.assumptions import COHERENT_AVERAGE
     found = correlated_operands(_recurrence())[0]
-    pairs = [p for p in combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2) if p != ("W_q", "W_k")]
+    pairs = list(combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2))
     assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "W_in", "x") + _coherent("seq")
                                        for a, b in pairs]
     derivation = derive_for(_recurrence(), ADAM)

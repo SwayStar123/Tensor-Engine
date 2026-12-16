@@ -29,7 +29,7 @@ from ..lipschitz import factor, scaled
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Primitive, Sums, own_first, rescaled,
                    weights_logits)
 
 Per = Literal["coordinate", "example"]
@@ -113,9 +113,6 @@ class Dropout(Primitive):
 
     def carried(self, op):
         return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # a mask drawn independently of every source
 
     def logits(self, op):
         return weights_logits(op.inputs[0])    # the mask's departure is independent of every source

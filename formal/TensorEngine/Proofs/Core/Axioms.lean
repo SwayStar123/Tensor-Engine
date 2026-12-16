@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
+import TensorEngine.Proofs.Core.Meets
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorRowTie
@@ -527,6 +528,9 @@ namespace TensorEngine.Core.Term
 #print axioms passes_shared
 #print axioms localAlong_true
 #print axioms TensorEngine.Core.Term.Member.covers_all
+#print axioms TensorEngine.Core.Term.Meets.pairs_sound
+#print axioms TensorEngine.Core.Term.Meets.onlySums_sound
+#print axioms TensorEngine.Core.Term.Meets.total_terms
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms readings_sound

@@ -18,7 +18,7 @@ from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
+from .base import (first_order, CARRIES, DepthShare, OwnGains, Primitive, Sums, rescaled)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -116,9 +116,6 @@ class StreamMap(Primitive):
 
     def entry_tail(self, op, tails):
         return tails[1]
-
-    def dependence(self, op):
-        return Dependence()
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))

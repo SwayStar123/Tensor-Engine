@@ -648,9 +648,10 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
     which `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
     from tensor_engine.provenance import correlated_operands
     graph = _sequence_graph(Mono.of(seq=1), False, decay)
-    assert str(correlated_operands(graph)[0][0]).startswith(
-        "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
-        "averaged over a count growing along seq: read as a coherent (LLN) sum")
+    assert [str(c).split(":")[1] for c in correlated_operands(graph)[0]][:2] == [
+        " delta_rule reads q and k as independent at init, but both read 'W_x', 'x' at the same coordinates, averaged "
+        "over a count growing along seq", " delta_rule reads q and W_v as independent at init, but both read 'W_x', "
+        "'x' at the same coordinates, averaged over a count growing along seq"]
     assert coherent_average_names(derive_for(graph, ADAM).assumptions) == ("o",)
 
 
