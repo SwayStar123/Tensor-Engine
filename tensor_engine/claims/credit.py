@@ -35,7 +35,7 @@ BRIDGES = {
     'attained_damping_floor': 'undeclared',
     'attend_backward_probs': 'conditional',
     'attend_backward_values': 'conditional',
-    'attend_mean_plus_noise': 'conditional',
+    'attend_mean_plus_noise': 'rule',
     'attention_score_scale_moment': 'conditional',
     'balanced_unit_rows': 'undeclared',
     'block_softmax_derivative': 'conditional',

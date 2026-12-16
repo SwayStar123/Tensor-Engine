@@ -816,6 +816,16 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
 
 
 @needs_core
+def test_attends_forward_rows_are_credited_with_no_premise_to_state():
+    """`attend_mean_plus_noise`'s value independence is the echoed `assume` beta sizing the mean term, as for
+    `convex_mean_plus_noise`, not a premise: credited conditional on one no op states, it refused every attend
+    forward row. Its lower side is still refused: the mean term is `upper_only` (`test_claims_positivity`)."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    report, = certificate.check([e], certificate.DECIDED)
+    assert not any("attend_mean_plus_noise" in why for why in report.rejected.values()), _rejections(report)
+
+
+@needs_core
 def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
     """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
     change scale puts the dropped term above it, and the replay is refused again."""
