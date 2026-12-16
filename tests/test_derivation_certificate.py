@@ -712,7 +712,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
-    assert report.limit["forward"] == (("W_h1", "b_h1"), "")
+    assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     assert law in reads["sigma[W_h1]"] and forward <= reads["mu[W_out]"]
@@ -729,26 +729,36 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert refused and not refused & without.rejected.keys()
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
-    assert report.limit["forward"] == ((), "b_out: a drawn readout bias")
+    assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
 @needs_core
 @pytest.mark.parametrize("name", ["mlp2_relu", "mlp3_tanh_nobias"])
-def test_the_core_refuses_every_backward_row_until_its_lift_is_proved(name):
-    """No op's init backward call is read through the master theorem (`bwdRefusal`): every read keeps `backward`."""
+def test_the_core_refuses_any_backward_row_until_its_lift_is_proved(name):
+    """No op's init backward call is read through the master theorem (`bwdRefusal`): some read keeps `backward`."""
     backward = assumptions.RANDOM_BACKWARD_INDEPENDENCE.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
     report, = certificate.check([e])
-    assert report.limit["backward"][0] == ()
-    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][1]
+    assert report.limit["backward"][:2] == ((), None)
+    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
     assert any(backward in premises for _, premises in report.reads.values())
+
+
+@needs_core
+def test_the_backward_route_names_its_bounds_rejection():
+    """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    report, = certificate.check([e])
+    verdict = report.bounds[0].verdict
+    assert verdict.startswith("uncertified: ")
+    assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
 @needs_core
 def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
     report = plants._callable_loss(False)
     assert report.limit["forward"][0] == ()
-    assert "loss law callable" in report.limit["forward"][1]
+    assert "loss law callable" in report.limit["forward"][2]
     assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
@@ -813,6 +823,18 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
     unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
     assert any("add_bound's reading is not shown attained" in why for why in unstated.rejected.values())
     assert unstated.rows[0] < stated.rows[0]
+
+
+@needs_core
+def test_attends_forward_rows_rest_on_its_stated_value_independence():
+    """`attend_mean_plus_noise`'s identity needs the values a common part plus pairwise-uncorrelated noise: attend
+    states `value independence`, which credits its forward rows; unstated at attend, they are refused."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    premise = assumptions.VALUE_INDEPENDENCE.name
+    stated, = certificate.check([e], certificate.DECIDED)
+    assert not any("attend_mean_plus_noise" in why for why in stated.rejected.values()), _rejections(stated)
+    without = _unstated(e, {premise}, "attn")
+    assert any(f"attend_mean_plus_noise rests on {premise}, not stated" in why for why in without.rejected.values())
 
 
 @needs_core

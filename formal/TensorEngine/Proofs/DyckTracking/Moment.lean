@@ -210,15 +210,22 @@ theorem mom_step (ht : Link U k t) (ha : Admissible U K) (hk : k < K) (i : Regio
       exact ENNReal.ofReal_le_ofReal (hmono.trans (by nlinarith))
   · simp [Set.indicator_of_notMem, he]
 
-/-- Seeds at which the step from the prefix has leverage at most one half and bounded fitted shift and scale. -/
-def stepSet (i : Region U K R) (t : ℕ) (a S : ℝ) (k : ℕ) : Set (StageSeed i k) :=
-  {e | (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧ |slopeHat (⟨i, e⟩ : Sample U K R k) t| ≤ a ∧
-    scaleHat (⟨i, e⟩ : Sample U K R k) ≤ S}
+/-- Seeds whose executed scalars are within `ε` of the population ones, at which the step from the prefix has leverage
+at most one half and bounded fitted shift and scale. -/
+def stepSet (i : Region U K R) (t : ℕ) (a S ε : ℝ) (k : ℕ) : Set (StageSeed i k) :=
+  {e | ThetaRecord ε (⟨i, e⟩ : Sample U K R k) ∧ (∀ j, proj (⟨i, e⟩ : Sample U K R k) t j j ≤ 1/2) ∧
+    |slopeHat (⟨i, e⟩ : Sample U K R k) t| ≤ a ∧ scaleHat (⟨i, e⟩ : Sample U K R k) ≤ S}
 
 /-- Seeds all of whose prefix steps satisfy their step bounds. -/
-def stopped (i : Region U K R) (tt : ℕ → ℕ) (a S : ℕ → ℝ) : ∀ k, Set (StageSeed i k)
+def stopped (i : Region U K R) (tt : ℕ → ℕ) (a S : ℕ → ℝ) (ε : ℝ) : ∀ k, Set (StageSeed i k)
   | 0 => Set.univ
-  | k+1 => initCol ⁻¹' (stopped i tt a S k ∩ stepSet i (tt k) (a k) (S k) k)
+  | k+1 => initCol ⁻¹' (stopped i tt a S ε k ∩ stepSet i (tt k) (a k) (S k) ε k)
+
+/-- The features of the first `K` steps are bounded by `V j (1 + ‖u‖)^(d j)` at the scalars of every seed whose scalars
+are within `ε`. -/
+def FeatBound (i : Region U K R) (tt : ℕ → ℕ) (V : ℕ → ℝ) (d : ℕ → ℕ) (ε : ℝ) : Prop :=
+  ∀ j < K, ∀ e : StageSeed i j, ThetaRecord ε (⟨i, e⟩ : Sample U K R j) → ∀ u,
+    |feature U j (tt j) (thetaHat (⟨i, e⟩ : Sample U K R j)) u| ≤ V j * (1 + ‖u‖)^(d j)
 
 /-- The constant of the stopped moment of degree `h` after `k` steps, by the recursion of `mom_step`. -/
 def momConst (a V S : ℕ → ℝ) (d : ℕ → ℕ) : ℕ → ℕ → ℝ
@@ -309,14 +316,23 @@ lemma momConst_pow_le {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ρ α : ℝ} {c �
   · rw [mul_pow, mul_pow, ← pow_mul, mul_pow, ← pow_mul]
     ring
 
-section ZeroScalars
+section Stopped
 
-variable {U : Usage C M 0}
+lemma measurableSet_thetaRecord (ha : Admissible U K) (hk : k ≤ K) (i : Region U K R) (ε : ℝ) :
+    MeasurableSet {e : StageSeed i k | ThetaRecord ε (⟨i, e⟩ : Sample U K R k)} := by
+  have e : {e : StageSeed i k | ThetaRecord ε (⟨i, e⟩ : Sample U K R k)} =
+      ⋂ ℓ : Fin L, ⋂ (_ : U.skeleton.time ℓ ≤ k), {e | θerr (⟨i, e⟩ : Sample U K R k) ℓ ≤ ε} := by
+    ext e
+    simp [ThetaRecord]
+  rw [e]
+  exact MeasurableSet.iInter fun ℓ => MeasurableSet.iInter fun _ => measurableSet_le
+    (show Measurable fun e : StageSeed i k => |thetaHat (⟨i, e⟩ : Sample U K R k) ℓ - thetaStar U i.val k ℓ| from
+      (((measurable_pi_apply ℓ).comp (measurable_thetaHat ha i hk)).sub_const _).abs) measurable_const
 
-lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S : ℝ) :
-    MeasurableSet (stepSet i t a S k) := by
+lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t) (i : Region U K R) (a S ε : ℝ) :
+    MeasurableSet (stepSet i t a S ε k) := by
   unfold stepSet
-  refine MeasurableSet.inter ?_ (MeasurableSet.inter ?_ ?_)
+  refine (measurableSet_thetaRecord ha hk.le i ε).inter (MeasurableSet.inter ?_ (MeasurableSet.inter ?_ ?_))
   · refine (MeasurableSet.iInter fun j : Fin (width i (U.skeleton.outputClass k)) =>
       measurableSet_le (measurable_projDiag ha hk ht i j) (measurable_const (a := (1 / 2 : ℝ)))).congr ?_
     ext
@@ -326,17 +342,19 @@ lemma measurableSet_stepSet (ha : Admissible U K) (hk : k < K) (ht : Link U k t)
   · exact measurableSet_le (measurable_scaleHat ha hk i) measurable_const
 
 lemma measurableSet_stopped (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
-    (a S : ℕ → ℝ) : ∀ k ≤ K, MeasurableSet (stopped i tt a S k)
+    (a S : ℕ → ℝ) (ε : ℝ) : ∀ k ≤ K, MeasurableSet (stopped i tt a S ε k)
   | 0, _ => MeasurableSet.univ
-  | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S k (Nat.le_of_succ_le hk)).inter
-      (measurableSet_stepSet ha hk (htt k hk) i _ _))
+  | k+1, hk => (measurable_initCol _ _) ((measurableSet_stopped ha htt i a S ε k (Nat.le_of_succ_le hk)).inter
+      (measurableSet_stepSet ha hk (htt k hk) i _ _ _))
 
 /-- P484 (66): the expected energy of every class on the stopped event of the first `k` steps is bounded by the
-recursion constant, for every degree at once. -/
+recursion constant, for every degree at once. The features are bounded at the scalars of every seed whose scalars
+are within `ε`. -/
 theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
-    {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
-    (hv : ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) :
-    ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
+    {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ε : ℝ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j)
+    (hS : ∀ j, 0 ≤ S j)
+    (hv : FeatBound i tt V d ε) :
+    ∀ k ≤ K, ∀ (c : C) (h : ℕ), ∫⁻ e in stopped i tt a S ε k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c
         (energy (k := k) U c h)) ∂seedLaw i k ≤ ENNReal.ofReal (momConst a V S d k h)
   | 0, _, c, h => by
     have h1 (e : StageSeed i 0) : emp (⟨i, e⟩ : Sample U K R 0) c (energy (k := 0) U c h) = 1 := by
@@ -346,12 +364,10 @@ theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
       momConst, le_refl]
   | k+1, hk, c, h => by
     have hk' : k < K := hk
-    have hGm := (measurableSet_stopped ha htt i a S k hk'.le).inter
-      (measurableSet_stepSet ha hk' (htt k hk') i (a k) (S k))
+    have hGm := (measurableSet_stopped ha htt i a S ε k hk'.le).inter
+      (measurableSet_stepSet ha hk' (htt k hk') i (a k) (S k) ε)
     refine (mom_step (htt k hk') ha hk' i hGm (hd k) (hV k)
-      (fun e _ u => by
-        rw [thetaHat_zero]
-        exact hv k hk' u) (fun e he => he.2) c h).trans ?_
+      (fun e he u => hv k hk' e he.2.1 u) (fun e he => he.2.2) c h).trans ?_
     rw [momConst, ENNReal.ofReal_mul (by linarith [rawMoment_nonneg (ha0 k) (hV k) (hS k) h 1])]
     exact mul_le_mul' le_rfl ((lintegral_mono_set Set.inter_subset_left).trans
       (stopped_moment ha htt i hd ha0 hV hS hv k hk'.le c (d k * h)))
@@ -359,28 +375,29 @@ theorem stopped_moment (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K
 /-- Markov: the stopped event on which the average energy of degree `H` exceeds `T` has probability at most the
 stopped moment over `T`. -/
 theorem stopped_markov (ha : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) (i : Region U K R)
-    {a V S : ℕ → ℝ} {d : ℕ → ℕ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j) (hS : ∀ j, 0 ≤ S j)
-    (hv : ∀ j < K, ∀ u, |feature U j (tt j) 0 u| ≤ V j * (1 + ‖u‖)^(d j)) (hk : k ≤ K) (c : C) (H : ℕ) {T : ℝ}
-    (hT : 0 < T) :
-    seedLaw i k {e | e ∈ stopped i tt a S k ∧ T < emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} ≤
+    {a V S : ℕ → ℝ} {d : ℕ → ℕ} {ε : ℝ} (hd : ∀ j, 1 ≤ d j) (ha0 : ∀ j, 0 ≤ a j) (hV : ∀ j, 0 ≤ V j)
+    (hS : ∀ j, 0 ≤ S j)
+    (hv : FeatBound i tt V d ε)
+    (hk : k ≤ K) (c : C) (H : ℕ) {T : ℝ} (hT : 0 < T) :
+    seedLaw i k {e | e ∈ stopped i tt a S ε k ∧ T < emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} ≤
       ENNReal.ofReal (momConst a V S d k H / T) := by
   have hm : Measurable fun e : StageSeed i k => emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H) :=
     emp_meas ha hk i c (measurable_energy U c H)
-  have hS' : MeasurableSet {e | e ∈ stopped i tt a S k ∧
+  have hS' : MeasurableSet {e | e ∈ stopped i tt a S ε k ∧
       T < emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} :=
-    (measurableSet_stopped ha htt i a S k hk).inter (measurableSet_lt measurable_const hm)
-  have h : ENNReal.ofReal T * seedLaw i k {e | e ∈ stopped i tt a S k ∧
+    (measurableSet_stopped ha htt i a S ε k hk).inter (measurableSet_lt measurable_const hm)
+  have h : ENNReal.ofReal T * seedLaw i k {e | e ∈ stopped i tt a S ε k ∧
       T < emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)} ≤ ENNReal.ofReal (momConst a V S d k H) :=
     calc _ = ∫⁻ e in _, ENNReal.ofReal T ∂seedLaw i k := by rw [setLIntegral_const, mul_comm]
       _ ≤ ∫⁻ e in _, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H)) ∂seedLaw i k :=
           setLIntegral_mono' hS' fun e he => ENNReal.ofReal_le_ofReal he.2.le
-      _ ≤ ∫⁻ e in stopped i tt a S k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H))
+      _ ≤ ∫⁻ e in stopped i tt a S ε k, ENNReal.ofReal (emp (⟨i, e⟩ : Sample U K R k) c (energy (k := k) U c H))
           ∂seedLaw i k := lintegral_mono_set fun e he => he.1
       _ ≤ _ := stopped_moment ha htt i hd ha0 hV hS hv k hk c H
   rw [ENNReal.ofReal_div_of_pos hT, ENNReal.le_div_iff_mul_le (Or.inl (ENNReal.ofReal_pos.mpr hT).ne')
     (Or.inl ENNReal.ofReal_ne_top), mul_comm]
   exact h
 
-end ZeroScalars
+end Stopped
 
 end TensorEngine.DyckTracking

@@ -1963,6 +1963,13 @@ SPREAD_ATTENTION = Stated(
     check="spread_attention",
     remainder=SPREAD_ATTENTION_BEYOND_SAMPLE)
 
+VALUE_INDEPENDENCE = Stated(
+    "value independence",
+    "Attention's values over the keys are a common part plus pairwise-uncorrelated mean-zero noise of equal second "
+    "moments, independent of the weights (claims.ATTEND_MEAN_PLUS_NOISE), the common part's relative size T^-beta/2 "
+    "for `Assumptions.value_independence` beta. Both bounds rest on it: coherent noise exceeds the identity.",
+    consequence=("attend_mean_plus_noise",))
+
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
     "A normalisation of exp-logits (softmax, pooling, Sinkhorn, depth read) over a growing count whose logits are "

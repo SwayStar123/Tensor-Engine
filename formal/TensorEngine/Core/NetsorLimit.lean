@@ -139,8 +139,14 @@ decreasing_by assumption
 /-- The logits' base constants: the readout's and its input's. -/
 def Prog.logitAtoms (p : Prog) : List Nat := p.scale :: p.readout.atoms p.gainAtoms
 
+/-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
+def fixedFactor (c : Cert) (g : GOp) : Rat :=
+  match g.factor with
+  | some (some e) => (along c e).getD 0
+  | _ => 0
+
 /-- Parameter `q`'s gauge (`gauge`: its init scale times its op's factor) as a linear form of the LP's variables, less
-    the constant a fixed factor adds; none where it has no `sigma` variable or its factor's `alpha`. -/
+    `fixedFactor`; none where it has no `sigma` variable or its factor's `alpha`. -/
 def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
   let g ← c.ops.find? (·.param == some q)
   let s ← varOf c "sigma" q
@@ -164,14 +170,14 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
   else none
 
 /-- Why no backward edge is relabelled: `ub_lift` gives the lift of the compiled program rescaled by `gaugeGain` at each
-    feasible point, but two links are unproved: that rescaled program is the engine's network there, and the rule term
-    of each marked tensor's whole backward row is its chain's gain. -/
+    feasible point, and `network_at` ties that program to the engine's network there, but the rule term of each marked
+    tensor's whole backward row is not yet tied to its chain's gain. -/
 def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (the network at a feasible point is not tied to " ++
-    "the rescaled program, nor a marked tensor's backward row term to its chain's gain)"
+  "the backward row's lift across the LP's feasible set is unproved (a marked tensor's backward row term is not tied " ++
+    "to its chain's gain)"
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
-    hold. `bwdRoute`'s bound, with no op marked until those links are proved (`bwdRefusal`). -/
+    hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
 def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
   { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD bwdRefusal }
 

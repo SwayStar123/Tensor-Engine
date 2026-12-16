@@ -106,9 +106,6 @@ structure Lift where
   route : Option (Nat × List Bool) := none
   why : String := ""
 
-/-- The backward ops the route marks, as the report's `limit backward` line prints them. -/
-def Lift.limit (l : Lift) : Limit := ⟨(l.route.map (·.2)).getD [], l.why⟩
-
 structure Cert where
   graph : List String                     -- the bound lines, in order (the digest's input)
   ops : List GOp

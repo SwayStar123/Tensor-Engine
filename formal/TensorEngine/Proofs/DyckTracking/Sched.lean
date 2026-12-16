@@ -105,7 +105,7 @@ lemma succ_le_ev {k : ℕ} {ℓ : Fin L} (h : U.skeleton.time ℓ ≤ k) : σ.τ
   σ.mono ((lt_cnt_iff k ℓ).2 h) (cnt_le k)
 
 /-- Polynomial multipliers `K j * X ^ e j` of the moments and maps give `τ L` a polynomial multiple of `ε₀` (the
-schedule of Theorem 3'). -/
+schedule of Theorem 3′). -/
 lemma le_poly (h0 : 0 ≤ ε₀) (hX : 1 ≤ X) (K : ℕ → ℝ) (e : ℕ → ℕ) (hK : ∀ j, 0 ≤ K j)
     (hmom : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → Cm ℓ * X ^ cm ℓ ≤ K ℓ * X ^ e ℓ)
     (hmap : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → ∀ t, 0 ≤ t → ω ℓ t ≤ K ℓ * X ^ e ℓ * t) :

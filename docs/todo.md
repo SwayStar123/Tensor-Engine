@@ -157,6 +157,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
   `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
@@ -179,11 +180,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
   the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
-  and Theorem 3 through S7 (θ-general core, scalar errors in program order: `fb_record`, `fb_good_error`, their
-  witness `exists_fb_chains`, at L = 1 `rms_fb_chains`). Next: S8 (probability of `Chk`, Theorem 3′ of size
-  ρ/min(1, rθ); add τ L ≤ inactive radius next to the cap for `DeadNull.of_inactive`; one family per live pattern;
-  delete `on_matrices₀` and the L = 0 bridges), S10 (`Centres.lean` on `cl-136-r3-centres`, `region_size` under
-  dich), S11; Corollary 2*(2) (P486: the uniform floor needs a limit-parameter argument), the L = 0 `Branched`
+  and Theorem 3 through S8 (θ-general core, scalar errors in program order, the probability of `Chk`, Theorem 3′ of
+  size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`). Next:
+  S10 (`Centres.lean` on `cl-136-r3-centres`, `region_size` under dich), S11; Corollary 2*(2) (P486: the uniform floor
+  needs a limit-parameter argument), the L = 0 `Branched`
   corollary in the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
   Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
   `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
@@ -250,20 +250,34 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
       core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
       `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
-      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Gates before the switch (slice C):
-      - Point-to-network tie: the engine's network at feasible y is p with κ·`gaugeGain` y and τ = 1, multiplier-only
-        ops and moving bias/input constants included (a dropped `gaugeForm_gauge` tied its x* half to `gauge`).
-      - Row tie: at y − x*, the rule term of each marked tensor's whole backward row (fan-out summed) is log_n
-        `facK (gainK)`; per claim, since `Source.lifted` accepts any claim `Generated.rests` pairs with RBI.
-      - Credit kind: a lifted read keeps `linear_backward_random` with its condition dropped; decide its kind, or drop
-        the claim where all its readings are lifted.
-      - `limit backward` prints the route's mask, not the mask each read applies.
-      - Witness: the engine emits a `ub` on `gainForm` for a release replica, models with multipliers included
-        (`_upper_bounds` against `gaugeForm`); else the route is always none.
-      - `ub_lift`'s domain is the masked rows with the disjunctions; check it is what `end_to_end`'s `realises` lands in.
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
+      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
+      (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
+      same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
+      sizes: `results/pro_prompts/o34_ties.md`):
+      - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
+      - Row tie (`row_tie`): owed for `linear_backward_random` alone (`rests_bwdPremise`).
+      - Bound independence: a lift means something only if the gain bound uses no row reading a marked op's backward
+        edge; refuse a route whose bound's dual reads one. On the grid the stability rows alone give σ-sum ≤ −1
+        (Θ(1) logits): that needs a lift for nonvanishing bounded logits, seeded by ℓ'(f) at the logit limit f (open).
+      - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
+        `_identity_holds`, so it lands with the row tie (`ub_lift`, `network_at`, `row_tie`; `.exact` under Gaussian
+        init draws; `Solved.relabelled` swaps it in).
+      - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
+        marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
+        a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
       Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
-      Cleanups: a per-kernel homogeneity flag in place of hard-coded relu; make the refusal test's
-      docstring match its `any` assertion.
+      Cleanups:
+      - A per-kernel homogeneity flag in place of hard-coded relu.
+      - `scaledAct` into `forwardAct`: its refusal has no proved justification (no theorem reads it).
+      - Python's route check (`_report`) does not require strict mode (Lean does); `liftMask` and the `limit backward`
+        line disagree in form when a certified route marks no op; `o34_ties.md` credits `gaugeForm`'s uniqueness to
+        `InvF.fresh` (it is `sharedParam`'s nodup).
+      - A shared `compile_ok_pre` lemma for the four guards `compile_spec` and `compile_shaped` each unfold.
+      - `Solved.route`'s "not in the solve" branch is unreachable (`bwdRoute` indexes `c.ubs`); prove it or drop it.
+      - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
+        reported exactly (as `adds`).
+      - The release replicas cannot get a route while `compile` refuses `norm`.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137

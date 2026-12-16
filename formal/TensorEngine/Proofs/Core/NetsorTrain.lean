@@ -1046,7 +1046,7 @@ theorem train_converge (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) {
 /-- What `compile` recorded, at the final state: every op's `Done`, and every op with a backward row its `BwdInstr`. -/
 theorem compile_ctx (hc : compile c = .ok p) : ∃ s : State, p = { s.prog with rows := rowsOf s } ∧
     (∀ j g, c.ops[j]? = some g → Done c j s g) ∧ ∀ g ∈ c.ops, ∀ d, s.bw.lookup g.out = some d → BwdInstr c s g := by
-  obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
+  obtain ⟨hnd, -, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
   have hi0 := hB (Wts.zero 0)
   refine ⟨s, hp, fun j g hj => ?_, fun g hg d hd => ?_⟩
   · exact (hf.done j g (List.getElem?_eq_some_iff.1 hj).1 hj).mono hi0.le fun h => by rwa [hi0.fw]
