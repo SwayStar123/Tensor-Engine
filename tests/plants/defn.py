@@ -33,6 +33,15 @@ def _duplicate_axis(repeated):
     return term.laid_out(x, labels[:1] * 2 if repeated else labels)
 
 
+def _pair(trailing: bool):
+    """`pair` of an operand (d) stored with d last, or before the seq lead dim."""
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", (d,), encoding=DENSE)
+    x.layout = ("batch", g.counts.seq, d) if trailing else ("batch", d, g.counts.seq)
+    return term.pair(x, term.P, term.Label("key", term.KEY))
+
+
 def _axis_layout(case: str):
     """`laid_out` with a label per position axis of a layout placing the dims of an input (d, e) in the order e, d
     (``case`` "extra": d twice, "missing": e not at all)."""
@@ -198,6 +207,7 @@ PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(F
           "tensor_engine.defn.run:_affine": guards(
               _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
           "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+          "tensor_engine.defn.term:pair": guards(_pair, (True,), [(False,)], raises=DerivationError),
           "tensor_engine.defn.term:laid_out": (*guards(_duplicate_axis, (False,), [(True,)]),
                                                *guards(_axis_layout, ("ok",), [("extra",), ("missing",)])),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
