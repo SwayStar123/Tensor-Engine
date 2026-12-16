@@ -296,6 +296,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms ub_lift
 #print axioms gaugeForm_gauge
 #print axioms Prog.weight_gaugeGain
+#print axioms gaugeGain_bwdClass
 #print axioms network_at
 #print axioms bwdRoute_spec
 #print axioms bwdRoute_sound

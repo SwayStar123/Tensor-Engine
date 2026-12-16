@@ -582,7 +582,7 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
 
 /-- A compiled program's instructions are well formed (`Prog.Good`). -/
 theorem compile_good (hc : compile c = .ok p) : p.Good := by
-  obtain ⟨-, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
+  obtain ⟨-, -, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
   rw [hp]
   exact good_of hf hro hB
 
@@ -599,7 +599,7 @@ theorem compile_sound (hc : compile c = .ok p) :
           ∀ i,
       p.val μ W t true i = ((c.ops.filter (·.ins.contains t)).map fun g =>
         p.vjp c μ W (p.weight c μ n) (gaugeAt c g₀ q₀) g t (g.param.getD "") i).sum := by
-  obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
+  obtain ⟨hnd, -, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
   have hi0 := hB (Wts.zero 0)
   have hr : p.rows = rowsOf s := by rw [hp]
   have hpar : p.params = s.prog.params := by rw [hp]

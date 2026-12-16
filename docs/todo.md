@@ -248,6 +248,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Point-to-network tie: proved (`network_at`, `Proofs/Core/NetsorTie.lean`): under `compile c = .ok p`, at every
         y, μ, n and draw, `μ.scaleκ (gaugeGain c p y n)` satisfies `Forward` / `vjp` at weights `Prog.weightAt` (κ
         n^(σ_y + α_y + fixed factor)), backward with the x* readout normalisation; no premise beyond `compile`.
+        That model is `ub_lift`'s τ = 1, η' = η member (`gaugeGain_bwdClass`).
       - Row tie: `bwdForm c t` the rule form of marked tensor t's whole backward row (fan-out summed); `row_tie`:
         ∃ f, `bwdForm c t = some f` ∧ ∀ y, evalR f y − evalR f (solved c) = Σ over `r.expr.atoms p.gainAtoms` of
         Δ`gaugeOf`, hence n^· = `facK (gaugeGain) (gainK)` (`eval_subst`, `specialize` commuting with substitution;

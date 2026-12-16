@@ -1614,7 +1614,7 @@ theorem go_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) : Wp (compile.go c) 
     exact (backwardPass_wp c hnd hf hro).mono fun _ s' ⟨s, hs, he⟩ => ⟨sF, r, input, s, hf, hro, hgd, hloss, hs, he⟩
 
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
-    (c.ops.map (·.out)).Nodup ∧ ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧
+    (c.ops.map (·.out)).Nodup ∧ (c.ops.filterMap (·.param)).Nodup ∧ ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧
       (∀ g ∈ c.ops, Guarded g) ∧ LossAt c r ∧ (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧
       p = { s.prog with rows := rowsOf s } := by
   unfold compile at hc
@@ -1631,7 +1631,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
   · simp [h1, h2, h3, h4] at hc
     cases hc
   have hnd : (c.ops.map (·.out)).Nodup := by simpa using h2
-  refine ⟨hnd, ?_⟩
+  refine ⟨hnd, by simpa [sharedParam] using h4, ?_⟩
   simp only [h1, h2, h3, h4] at hc
   cases hl : lossLaw c with
   | error e => simp [hl, bind, Except.bind] at hc

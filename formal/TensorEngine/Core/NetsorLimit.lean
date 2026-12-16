@@ -139,8 +139,14 @@ decreasing_by assumption
 /-- The logits' base constants: the readout's and its input's. -/
 def Prog.logitAtoms (p : Prog) : List Nat := p.scale :: p.readout.atoms p.gainAtoms
 
+/-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
+def fixedFactor (c : Cert) (g : GOp) : Rat :=
+  match g.factor with
+  | some (some e) => (along c e).getD 0
+  | _ => 0
+
 /-- Parameter `q`'s gauge (`gauge`: its init scale times its op's factor) as a linear form of the LP's variables, less
-    the constant a fixed factor adds; none where it has no `sigma` variable or its factor's `alpha`. -/
+    `fixedFactor`; none where it has no `sigma` variable or its factor's `alpha`. -/
 def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
   let g ← c.ops.find? (·.param == some q)
   let s ← varOf c "sigma" q
