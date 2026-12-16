@@ -1742,8 +1742,7 @@ def test_module_conformance_compares_the_live_graph_of_a_module_with_an_unused_h
     traced = _trace_head(True)
     derivation = derive_for(traced.graph, ADAM)
     result = module_conformance(lambda width: _Head(width, True), lambda m: (torch.randn(2, 8),), traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2,
-                                gradient_scale="init")
+                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2)
     dead = {"aux.weight", "norm.weight", "norm.bias"}
     assert dead == set(result.unstepped) and result["width"]
     assert not dead & {c.name for c in result["width"]}

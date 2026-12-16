@@ -11,7 +11,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import provenance, rulelang, rules, softmax_moments
+from .. import core, provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
@@ -351,7 +351,9 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The visible pair counts: an implicit causal mask shows at most one key per query index in the longest row."""
     if not plain_rows(x) and mask != "none":
-        raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
+        why = visible_keys(x).why
+        raise ValueError(f"softmax of {x.name}: its keys are restricted upstream"
+                         + (f" ({why})" if why == core.UNAVAILABLE.name else "; use mask='none'"))
     shown = pairs_of(graph, x, keys, queries, MASKED)
     if mask == "causal" and keys is None:
         # The last query sees min(number of queries, number of keys) keys.

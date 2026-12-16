@@ -2314,6 +2314,14 @@ SYMMETRIC_ACT_INPUT = Stated(
     "input entry's sign flips alone under a law-preserving slice flip, the slices growing along every axis the input "
     "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).")
 
+OFFSET_MEAN_KEPT = Stated(
+    "offset mean not cancelled",
+    "An offset x + c is read attaining both x and c (`offset_lower`: E[(x + c)^2] >= E[x^2] + c^2) only where its "
+    "constant does not oppose its input's mean, c E[x] >= 0; against an opposite mean it can cancel down to x's "
+    "fluctuation (c = -E[x]: sigmoid(z) - 1/2 or exp(z) - 1 of a vanishing z). Decided where the input's mean is "
+    "derived (`measurable.offset_mean`): kept where it is zero or of c's sign, the terms read unattained where it "
+    "opposes c.")
+
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "

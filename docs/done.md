@@ -1,4 +1,8 @@
 # Done
+- **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
+  reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
+  every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
+  training-reading regime.
 - **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
   with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
   out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
@@ -2926,6 +2930,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
   normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
 - O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).
+- O37 derive cache (2026-12-16): a derive refreshes its own copy of the graph (`solve.unstepped_graph`), leaving its argument untouched (`param_groups` and lint's liveness read `solve.refreshed`), and a traced parameter map is a value, not a lambda, so the run-wide cache stores release replica derives (DeepSeek: second derive 268 -> 2 s).
 - Premise statements (2026-12-16): a nondegenerate read premised by `regimes` (an open scores read, head_dim ∝ width)
   is no longer also reported unmet (`unmet` reads `degenerate`; the solver checks the row's witness, `unwitnessed`);
   a sum the graph makes identically zero (`affine_lineage.identically_zero`) decides "correlated operands do not
@@ -2944,3 +2949,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `parameter_jacobian`, the Jacobian reading the parameter only); the certificate's `zero` decided in the core from the
   op's term program (`decideZeros_spec`), `passes` from the term's copy where the op has one (`atInit_passes`); allowlist
   1,264 -> 1,249.
+- Engine speed (2026-12-16, O37): byte-identical goldens, certificates and `claims_read`. `rule_memo.once` restarts
+  at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
+  `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
+  Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.

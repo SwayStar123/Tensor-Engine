@@ -350,7 +350,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('dead-code', 'tensor_engine/uniqueness.py', 'undetermined', 'def undetermined', 1, DEAD_TODO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'Llama.forward', 'def forward', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/primitives/act.py', 'Act.constants', 'def constants', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/contract.py', 'Contract.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/offset.py', 'Offset.constants', 'def constants', 1, DUP),
     Site('duplicate-function', 'tensor_engine/solve.py', '_same_scales', 'def _same_scales', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/torch_model.py', 'GraphModel._base_residuals', 'def _base_residuals', 1,

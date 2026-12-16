@@ -86,11 +86,17 @@ structure Layout where
   rename : Option (Nat × List Nat) := none
   deriving Inhabited
 
+/-- A `stop` node is its operand's value: only gradients tell them apart. -/
+def unstop (prog : Array Node) (i : Nat) : Nat :=
+  match prog[i]? with
+  | some ⟨.stop, [a]⟩ => a
+  | _ => i
+
 /-- An exponential with a shared shift. -/
 def exponential (prog : Array Node) (i : Nat) : Option (Nat × Nat) := do
   let ⟨.co "exp", [arg]⟩ ← prog[i]? | none
   let ⟨.co "sub", [x, shift]⟩ ← prog[arg]? | none
-  return (x, shift)
+  return (x, unstop prog shift)
 
 /-- The shared normalizer recogniser needs only operand links and label identities. -/
 def asRead (n : Node) (ls : List Nat) : Term.Node :=

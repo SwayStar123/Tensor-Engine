@@ -1060,8 +1060,8 @@ def test_one_derivation_sweeps_the_graph_once(monkeypatch):
         sweeps.append(g)
         return original(g, *args)
     monkeypatch.setattr(provenance, "_init_provenance", counted)
-    derive(graph)
-    assert sum(g is graph for g in sweeps) == 1
+    d = derive(graph)
+    assert sum(g is d.graph for g in sweeps) == 1
 
 
 def test_a_pretrained_zero_initialised_matrix_is_a_random_source():

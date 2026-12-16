@@ -49,11 +49,12 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
                         Prune, Regime, Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present,
                         semantics)
+from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
                    weight_gradient, weight_std, use_positions, unmasked)
-from .base import ForwardSum, forward_accumulation
+from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 POOLED_FIRST_STEP = Stated(
@@ -124,25 +125,21 @@ def _fresh_map(t: Tensor):
 LIVE_BIAS = And(Flag("owns_param"), Not(And(Absent(Var("sigma")), Absent(Var("grown")))))
 
 
+def _overlap(x, both, channel, fill):
+    """The previous block's first half-channels beside this block's second half."""
+    _, blocks, slot, *dims = x.labels
+    side = term.Label("side", term.ENTRIES, extent=2)
+    halves = term.move((*x.labels[:-1], side, channel), term.Radix((dims[-1],), (side, channel), (2, "infer")), x)
+    labels = (*x.labels[:-1], channel)
+    first, second = (term.move(labels, term.Gat(side, None, i), halves) for i in range(2))
+    previous = term.move(labels, term.Aff(blocks, blocks, lo=1, hi=-1, fill=fill), first)
+    return term.move((*labels[:2], both, *dims[:-1], channel), term.Cat(both, (slot, slot)), previous, second)
+
+
 class Pool(BaseValue, Primitive):
     kind = "pool"
     sums_operands = False
     unit_constant = False
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # values, logits: same dims; the output: theirs, its last halved with overlap; a bias (block, *values.dims)
-        rank = len(op.output.dims)
-        kept = rank - 1 if op.attrs["overlap"] else rank
-        links = [[("out", k), ("in", 0, k), ("in", 1, k)] for k in range(kept)]
-        if op.attrs["overlap"]:
-            links.append([("in", 0, rank - 1), ("in", 1, rank - 1)])
-        if op.param is not None:
-            for k in range(rank):
-                links[k].append(("param", "out_dims", k + 1))
-        return links
 
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
@@ -161,14 +158,6 @@ class Pool(BaseValue, Primitive):
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
         return None if one_slot(op) and i != 0 else 1
-
-    def output_layout(self, op):
-        # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
-            return None
-        return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
 
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
@@ -234,10 +223,6 @@ class Pool(BaseValue, Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
-    def forward_sums(self, op):
-        size = semantics.quantity(SIZE, op)       # the softmax's normaliser (convex weights) and the weighted values
-        return ForwardSum("denominator", size, True, None), ForwardSum("pooled values", size, False, None)
-
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -287,9 +272,6 @@ class Pool(BaseValue, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
 
-    def linear_inputs(self, op):
-        return (0,)  # softmax(logits)-weighted sums of the values
-
     def multiplicative_inputs(self, op):
         # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z);
         # one slot a block: the weights are 1, nothing modulates the values
@@ -320,13 +302,6 @@ class Pool(BaseValue, Primitive):
         if step is None:
             return unmasked(op.inputs[1])
         return _slots(op, step)[3].any(2)
-
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and z[0]
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
@@ -475,8 +450,28 @@ class Pool(BaseValue, Primitive):
                         uses=Uses(correlation, out_across), positions=keys.rows, rms=values.rms * math.sqrt(out_power))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
+    def defn(self, op):
+        block, overlap = op.attrs["block"], op.attrs["overlap"]
+        dims = term.features(op.inputs[0].dims)
+        blocks = term.Label("blocks", term.POSITION)
+        slot = term.Label("slot", term.ENTRIES, count=block.size, extent=block)
+        windows = term.Aff(term.P, blocks, slot, stride=block, kernel=block)
+        lead = term.leading(op.inputs[0])
+        assert len(lead) == 2, lead
+        labels = (term.B, blocks, slot, *dims)
+        v, z = (term.move(labels, windows, term.Input((*lead, *dims), i)) for i in range(2))
+        if op.param is not None:
+            bias = term.Param((slot, *dims), tuple(("out_dims", k) for k in range(len(dims) + 1)))
+            z = term.co("add", z, bias)
+        if overlap:
+            channel = term.feature(op.output.dims[-1], "/half")
+            both = term.Label("both", term.ENTRIES, count=block.size)
+            v = _overlap(v, both, channel, 0.)
+            z = _overlap(z, both, channel, float("-inf"))
+            slot = both
+        weights = term.softmax(z, slot)
+        out = term.red("sum", (slot,), term.co("mul", weights, v), "pooled values")
+        return term.Defn(out, lambda xs, w, ctx: pool(*xs, ctx.size(block), w, overlap))
 
     def predict(self, op, xs, ctx):
         from .softmax import mean_sum_p2
