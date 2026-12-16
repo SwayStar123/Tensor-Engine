@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorRowTie
+import TensorEngine.Proofs.Core.NetsorTermEval
 import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -273,6 +274,11 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.delta_spec
 #print axioms train_converge
 #print axioms Prog.pivots
+#print axioms DTerm.hasFDerivAt_vjp
+#print axioms rmsnormVjp_adjoint
+#print axioms layernormVjp_adjoint
+#print axioms rmsGain_vjp
+#print axioms layerGain_vjp
 #print axioms Prog.noKink
 #print axioms Prog.lower_gain
 #print axioms Prog.ev_gain
