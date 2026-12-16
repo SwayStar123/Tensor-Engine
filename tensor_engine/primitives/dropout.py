@@ -145,20 +145,6 @@ class Dropout(Primitive):
         p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
         return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
 
-    def predict(self, op, xs, ctx):
-        if op.inputs[0] in ctx.notes:
-            if ctx.training:
-                raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
-                                       "are not supported by the attention moment rules")
-            ctx.notes[op.output] = ctx.notes[op.inputs[0]]
-        x, rho = xs[0]
-        if not ctx.training:
-            return x, rho
-        q = 1 - rate(op, ctx)
-        # E[y^2] = E[x^2] / q; across positions a per-coordinate mask keeps the covariance (independent masks), a
-        # per-example mask scales it by 1 / q as well
-        return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
-
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         from ..use_kernels import Uses

@@ -138,9 +138,6 @@ class StreamMap(Primitive):
     def constants(self, op, step):
         return step.constants[1]
 
-    def predict(self, op, xs, ctx):
-        return xs[1]
-
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
         from ..step_constants import StepRule
