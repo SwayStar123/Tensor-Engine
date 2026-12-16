@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorCellLead
 import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
@@ -340,6 +341,14 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.sgd_val
 #print axioms Prog.sgd_out
 
+#print axioms cellLead_null
+#print axioms cellLead_pos
+#print axioms lin_null_iff
+#print axioms cells_null
+#print axioms cells_noAtom
+#print axioms cells_pos
+#print axioms cells_equiv
+#print axioms cellLead_ne
 end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Programs.GenX.NonSmooth
