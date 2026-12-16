@@ -23,7 +23,6 @@ class Add(BaseValue, InitRows, Primitive):
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
-    equivariant = True
     affine = True
     sums_operands = True
 

@@ -3,7 +3,8 @@
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
-   the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
+   the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; naturality
+   (`natural`): `Core/NaturalApi.lean`; operand invariances (`invariance`): `Core/InvarianceApi.lean`; the product
    comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
    recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
@@ -14,7 +15,9 @@
    `proved`. -/
 import TensorEngine.Core.Box
 import TensorEngine.Core.MehlerApi
+import TensorEngine.Core.InvarianceApi
 import TensorEngine.Core.MomentApi
+import TensorEngine.Core.NaturalApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
@@ -54,6 +57,8 @@ def proved : List (String × List String) :=
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("natural", ["TensorEngine.Core.Natural.natural_sound"]),
+   ("invariance", ["TensorEngine.Core.Invariance.decide_sound"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
@@ -108,6 +113,8 @@ def query (request : String) : Except String String :=
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
+    | some "natural" => NaturalApi.run.run' tokens
+    | some "invariance" => InvarianceApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)

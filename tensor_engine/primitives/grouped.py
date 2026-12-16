@@ -54,6 +54,7 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
 
 class Grouped(MatrixUse):
     kind = "grouped"
+    equivariant = True
     assumes = ()
     sums_operands = False
     unit_constant = False

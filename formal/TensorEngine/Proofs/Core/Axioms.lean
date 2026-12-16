@@ -3,10 +3,12 @@
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.Invariance
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.Natural
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
@@ -474,6 +476,20 @@ namespace TensorEngine.Core.Ties
 #print axioms swap_witness
 
 end TensorEngine.Core.Ties
+
+namespace TensorEngine.Core.Natural
+
+#print axioms run_acts
+#print axioms natural_sound
+
+end TensorEngine.Core.Natural
+
+namespace TensorEngine.Core.Invariance
+
+#print axioms run_holds
+#print axioms decide_sound
+
+end TensorEngine.Core.Invariance
 
 namespace TensorEngine.Core.Separable
 

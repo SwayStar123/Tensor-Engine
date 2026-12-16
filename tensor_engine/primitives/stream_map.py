@@ -49,7 +49,6 @@ class StreamMap(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
-    equivariant = True
     affine = True
     stream_role = "update"
 

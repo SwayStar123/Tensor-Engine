@@ -14,7 +14,7 @@ from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
+                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail,
                    own_first, passes, entry_ceiling, entry_floor)
 
 
@@ -30,7 +30,6 @@ class Offset(ConditionalMean, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    equivariant = True
     affine = True
 
     builders = ("offset",)
@@ -73,9 +72,6 @@ class Offset(ConditionalMean, Primitive):
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
 
     def hidden_after(self, op, hidden):
         value = self.recorded(op)
@@ -240,7 +236,8 @@ class Offset(ConditionalMean, Primitive):
 
 
 def fixed_table(op, x):
-    """An input-layout table: recorded values, or a buffer read at runtime extents."""
+    """An input-layout table: recorded values, or a buffer read at runtime extents; an unrecorded constant is one
+    value."""
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
         table = op.attrs["table_value"]
         return term.Const(() if isinstance(table, (int, float)) else x.labels, table)
@@ -249,7 +246,7 @@ def fixed_table(op, x):
         import torch
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx)
 
-    return term.Buf(x.labels, value)
+    return term.Buf(x.labels if {"table_value", "table", "buffer"} & op.attrs.keys() else (), value)
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

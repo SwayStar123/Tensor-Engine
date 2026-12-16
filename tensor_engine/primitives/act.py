@@ -195,7 +195,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     _, assumes, own_stated = _registered()
     sums_operands = False
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    equivariant = True
     unit_constant = True
 
     def conditional_mean(self, op, given):

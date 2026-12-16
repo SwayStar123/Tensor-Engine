@@ -409,7 +409,7 @@ TIE_BASE = {"vocab": 16, "d": 32, "classes": 5, "n": COPIES}
 TIE_BREAKS = ("drawn", "input", "loss", "rope", "table")     # `tied_copies` variants each breaking the tie one way
 
 
-# a fixed table scaling the copies alike, varying only along d (`Scale.equivariant_at` per axis)
+# a fixed table scaling the copies alike, varying only along d (`Primitive.equivariant_at` per axis)
 OFF_AXIS_TABLE = [[1.0 + j % 2 for j in range(TIE_BASE["d"])]]
 
 

@@ -51,7 +51,6 @@ class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     flip_sum = True             # x + b
     adds_param = True
-    equivariant = True
     affine = True
     sums = Sums.DECLARED
 
@@ -206,11 +205,6 @@ class Bias(AddedParameter):
             return keep
         rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
         return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
-
-    def permutes(self, op, axis):
-        """Not along a dim a sliced bias adds to: its stored dim, of another name, is not permuted with it."""
-        return super().permutes(op, axis) and (op.attrs.get("param_slice") is None
-                                               or all(d.name != axis for d in op.attrs["bias_dims"]))
 
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,

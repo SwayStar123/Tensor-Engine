@@ -139,7 +139,6 @@ def _matmul(op, x, w, ctx):
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     sums = Sums.DECLARED
-    equivariant = True
     affine = True
     output_factor = True
 

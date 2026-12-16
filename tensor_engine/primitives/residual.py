@@ -148,7 +148,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     gradient_order = first_order
     sums = Sums.DECLARED
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
-    equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
 

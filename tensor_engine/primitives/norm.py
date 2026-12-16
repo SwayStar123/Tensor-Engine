@@ -332,7 +332,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     unit_constant = False
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
-    equivariant = True
     constant_param = True                   # starts at ones
 
     def defn(self, op):
@@ -466,12 +465,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
             return Law.UNKNOWN
         return laws[0]
-
-    def permutes(self, op, axis):
-        """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
-        reduction = op.attrs["over"]
-        return super().permutes(op, axis) and (
-            reduction.groups == 1 or all(not isinstance(e, Dim) or e.name != axis for e in reduction.extents))
 
     def sign_equivariant(self, op):
         # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);

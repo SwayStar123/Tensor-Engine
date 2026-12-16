@@ -81,11 +81,11 @@ from ..defn import contractions, memo, pointwise, term
 from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
+from ..defn.natural import natural
 from ..defn.scalar import divisor, jet, lower, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
-from ..physical_layout import factors
 
 if TYPE_CHECKING:
     import torch
@@ -1532,9 +1532,9 @@ class Primitive:
         return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
-    # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
-    # shifted or split, no fixed table differs between slices), jointly with its parameter's slices along that axis:
-    # identical slices stay identical (`copy_flow`'s default; per axis: `equivariant_at`)
+    # a kind without a term: whether the op commutes with any permutation of the slices of each axis it does not mix
+    # (no axis is rolled, shifted or split, no fixed table differs between slices), jointly with its parameter's slices
+    # along that axis: identical slices stay identical (`copy_flow`'s default; per axis: `equivariant_at`)
     equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
     # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
@@ -1565,14 +1565,17 @@ class Primitive:
         return f"{self.kind} has no sign rule"
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
-        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return self.equivariant
+        """Whether the op commutes with one permutation of the slices of every axis of the dims named ``axis``, its
+        inputs', output's and parameter's alike: decided from the term (`defn.natural`), else `equivariant`."""
+        defn = term_for(self, op)
+        return self.equivariant if defn is None else natural(op, defn, axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
         and parameter's alike, also where it mixes or reduces that axis (`copies.ties`: `Core/Ties.lean`'s trusted
         `equivariant`). Top: `equivariant_at`, whose mixes (sums, means, softmaxes, norms over a whole axis,
-        contractions with a parameter indexed by it) are order-free; a kind that splits or repeats the axis says not."""
+        contractions with a parameter indexed by it) are order-free; a kind without a term that splits or repeats the
+        axis says not."""
         return self.equivariant_at(op, axis)
 
     def copy_flow(self, op: Op, copies: list[frozenset[int]], shared: bool) -> frozenset[int]:
@@ -1598,16 +1601,20 @@ class Primitive:
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
         those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
-        the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
-        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
-        operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
-        all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
-        rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
-        holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
-        (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
-        what ``out`` carries."""
-        return [passes(out)] * (len(op.inputs) + (op.param is not None))
+        the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change
+        is one of the output's invariances (or none at all, for the values the op is at) gets `ALL`, i.e. an
+        identically zero gradient. Contract (`liveness` relies on it): a kind listed for an operand at out={o} means
+        every change of that kind to it changes the output by an o-change (at out=∅: not at all; exactly, or for a
+        rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the rule at ``out`` is the
+        union of the rules at each single kind of it. `ALL` with `LOCAL`: this holds of small changes only (locally
+        constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not. A rule adds
+        `LOCAL` only where its own invariance is local; `operand_invariances` adds what ``out`` carries. Decided from
+        the term (`defn.invariance`); a kind without one: an ignored output's operands are ignored (`passes`)."""
+        defn = term_for(self, op)
+        if defn is None:
+            return [passes(out)] * (len(op.inputs) + (op.param is not None))
+        from ..defn.invariance import operand_kinds
+        return operand_kinds(op, defn, out, self.rescaling(op).stated)
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
@@ -2842,26 +2849,6 @@ def weight_std(op: Op, ctx) -> float:
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
-
-
-def fixed_alike(op: Op, axis: str) -> bool:
-    """Whether ``op``'s fixed table is the same in every slice of each dim named ``axis``: none, one value, or a
-    recorded table (not selected at runtime) broadcast against its input's layout from the trailing axes, constant
-    along each such dim. A named or loaded table records no values."""
-    if {"table", "buffer"} & set(op.attrs):
-        return False
-    if "table_value" not in op.attrs:
-        return True
-    import torch
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    if table.unique().numel() <= 1:
-        return True
-    layout = op.inputs[0].physical_layout
-    if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
-        return False
-    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
-             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
-    return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
 
 
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

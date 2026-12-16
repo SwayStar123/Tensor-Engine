@@ -29,6 +29,7 @@ SEQ = 5                                     # the conformance graph's (query, ke
 
 class ScoreBias(AddedParameter):
     kind = "score_bias"
+    equivariant = True
     assumes = ()
     rule_set = replace(Bias.rule_set, name="score_bias", source=None)   # a bias's rules as written: no term yet (todo R10)
     claims = rule_set.claims()

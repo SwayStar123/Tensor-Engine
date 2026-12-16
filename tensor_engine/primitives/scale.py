@@ -14,7 +14,7 @@ from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -64,7 +64,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
-    equivariant = True
     affine = True
     output_factor = True
 
@@ -96,9 +95,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return term.Defn(out, execute, origins=(0,) if known_scale(op) else ())
 
     sums = Sums.NONE  # a multiplier
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
