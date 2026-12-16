@@ -1,22 +1,20 @@
 # Handoff: R0 certified derivations (certificates lead)
 
-## State (master 7857af31e1)
+## State (master 5b928f6c43)
 - Strict (`python -m tools.cert_whatif --strict`, at 28cb3b6741; later lands moved rejected rows, not strict counts):
   all 15/355; mlp 9/9; lookup_mlp 6/6; gpt 0/57 (57 desideratum coverage); llama-dense 0/78 (75 across overlap,
   3 unstated premise); attention_block 0/51.
 - Landed this stretch: win-align 28cb3b6741 (H2), gradpath 55710e1bde (norm backward on a growing group), addlower
   a4bd35b9d3 (`add_bound` lower credit), witness 8e153f1910 (no partial defs in the core; `reach_isSome`).
-- gpt rejected desideratum rows: 122 -> 61 (gradpath) -> 38 (addlower) -> 2 with qkpath + positions (both
-  `attend_mean_plus_noise: conditional on value independence`, rows 99 and 325). Those 2 still block all 57.
+- Also landed: qkpath + positions 21703c1d1f (softmax spread, injective selection in the core, per-kind rests),
+  attendnoise 5b928f6c43 (attend states `value independence`). gpt rejected rows 122 -> 61 -> 38 -> 2 -> 0; gpt strict
+  still 0/57: first blocker now `needs non-lazy tensor at ln2_1, not stated or decided` (worker `nonlazy`, te-base).
 
 ## Open branches
-- `positions` (worktree /home/user/te-ovfix, includes `qkpath`): reviewed (both), no blocker. Being verified on its
-  merged head (script scratchpad pos.sh, log pos.log: core, Axioms/CertAxioms/CreditCheck, test_core,
-  test_derivation_certificate, test_plants, test_rules_data, test_behaviour_dump). Land as two squash commits or one
-  ("qkpath + positions"). test_rules_data: 2 failures reported pre-existing (check vs master).
-- `kstring` (te-base, 7a87ecd46b, NOT landed, not reviewed): kernel-reducible text (Rules/Text.lean), mergeSort
-  replaced in closure / joinRoles, `closure_isSome`. `compiles` conjunct passes `decide +kernel` (3 s); `Accepted`
-  exceeds 10 GB (no sharing in `lazyOf` / replay). Held pending the user's W decision (below); it slows request parsing.
+- `nonlazy` (te-base, in progress): gpt's non-lazy ln2_1 desideratum blocker.
+- `kstring` (7a87ecd46b, NOT landed, not reviewed): kernel-reducible text (Rules/Text.lean), mergeSort replaced in
+  closure / joinRoles, `closure_isSome`. `compiles` passes `decide +kernel` (3 s); `Accepted` exceeds 10 GB. Held
+  pending the user's W decision; it slows request parsing.
 
 ## W witness (end-to-end target)
 mlp3_tanh_nobias / SGD meets every conjunct of `Accepted ∧ Scope` by evaluation (compiled core: parse, Accepted, ray,
@@ -26,8 +24,7 @@ already trusts at runtime) in a module outside the standard-axiom soundness list
 the kernel (large); (c) leave W evaluated-only.
 
 ## Next
-1. Land positions (+qkpath). 2. gpt's last 2 rows: `attend_mean_plus_noise` lower credit under value independence.
-3. llama-dense across overlap (75). 4. W decision. 5. todo items from reviews (R0 lines in docs/todo.md).
+1. nonlazy (gpt). 2. Pool's convex_mean_plus_noise premise (todo). 3. llama-dense across overlap (75). 4. W decision. 5. todo items from reviews (R0 lines in docs/todo.md).
 
 ## Traps
 - Master moves every few hours with overlapping core files: merge right before the final run, rerun shared files.
