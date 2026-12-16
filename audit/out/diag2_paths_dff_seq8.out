@@ -1,0 +1,27 @@
+ratio 1 done
+ratio 2 done
+ratio 4 done
+ratio 8 done
+ratio 16 done
+##### dff_w2 seq 8 batch 1 seeds 23 ratios (1, 2, 4, 8, 16)
+sigma/mu: {'W_q0': ('n^(-1/2)', 'n^-1'), 'W_k0': ('n^(-1/2)', 'n^-1'), 'W_up0': ('n^(-1/2)', 'n^-1'), 'W_down0': ('n^(-3/2)', 'n^-2'), 'W_q1': ('n^(-1/2)', 'n^-1'), 'W_k1': ('n^(-1/2)', 'n^-1'), 'W_up1': ('n^(-1/2)', 'n^-1'), 'W_down1': ('n^(-3/2)', 'n^-2')}
+W_down0   TOTAL                          slope -0.277±0.008  local -0.41 -0.36 -0.21 -0.13  rms 0.0283 0.0213 0.0165 0.0143 0.0131
+W_down0   init fwd                       slope -0.496±0.008  local -0.51 -0.48 -0.50 -0.50  rms 0.654 0.458 0.328 0.231 0.163
+W_down0   own W_down                     slope -0.036±0.009  local -0.16 -0.00 -0.02 -0.00  rms 0.00712 0.00636 0.00635 0.00628 0.00626
+W_down0   via W_up,b_up                  slope -0.204±0.004  local -0.36 -0.24 -0.15 -0.08  rms 0.0112 0.00872 0.00737 0.00666 0.00629
+W_down0   via upstream(not up/down)      slope -0.552±0.011  local -0.50 -0.64 -0.54 -0.51  rms 0.0189 0.0133 0.00857 0.00589 0.00413
+W_down0   input (all but W_down,b_down)  slope -0.424±0.009  local -0.50 -0.53 -0.38 -0.27  rms 0.025 0.0177 0.0122 0.00943 0.00781
+W_down0   cross=TOT-own-input            slope -0.838±0.013  local -0.93 -0.99 -0.80 -0.59  rms 0.000139 7.29e-05 3.67e-05 2.1e-05 1.39e-05
+W_down1   TOTAL                          slope -0.406±0.014  local -0.57 -0.45 -0.37 -0.26  rms 0.0498 0.0335 0.0244 0.0189 0.0158
+W_down1   init fwd                       slope -0.500±0.006  local -0.55 -0.46 -0.52 -0.50  rms 0.664 0.454 0.331 0.231 0.164
+W_down1   own W_down                     slope -0.050±0.009  local -0.18 -0.03 -0.02 +0.00  rms 0.00736 0.00649 0.00635 0.00624 0.00626
+W_down1   via W_up,b_up                  slope -0.211±0.007  local -0.38 -0.24 -0.16 -0.08  rms 0.0115 0.00883 0.00746 0.00668 0.00632
+W_down1   via upstream(not up/down)      slope -0.530±0.016  local -0.61 -0.54 -0.53 -0.50  rms 0.042 0.0275 0.019 0.0132 0.00934
+W_down1   input (all but W_down,b_down)  slope -0.496±0.014  local -0.62 -0.53 -0.47 -0.40  rms 0.0473 0.0308 0.0214 0.0154 0.0117
+W_down1   cross=TOT-own-input            slope -0.767±0.019  local -0.92 -0.85 -0.71 -0.60  rms 0.000266 0.000141 7.85e-05 4.8e-05 3.16e-05
+act0      TOTAL                          slope -0.067±0.008  local -0.06 -0.13 -0.05 -0.03  rms 0.0226 0.0217 0.0199 0.0192 0.0189
+act0      init fwd                       slope +0.006±0.006  local -0.02 +0.04 -0.01 -0.00  rms 0.648 0.64 0.657 0.652 0.652
+act0      own W_up,b_up                  slope -0.022±0.003  local -0.05 -0.03 -0.00 -0.01  rms 0.00942 0.00907 0.00889 0.00886 0.00882
+act1      TOTAL                          slope -0.038±0.013  local -0.12 -0.04 -0.04 +0.00  rms 0.0439 0.0405 0.0395 0.0385 0.0386
+act1      init fwd                       slope -0.005±0.005  local -0.03 +0.01 -0.01 +0.01  rms 0.666 0.651 0.656 0.65 0.653
+act1      own W_up,b_up                  slope -0.027±0.004  local -0.06 -0.03 -0.01 -0.01  rms 0.00965 0.00924 0.00902 0.00896 0.00891

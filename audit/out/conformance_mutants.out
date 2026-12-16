@@ -1,0 +1,32 @@
+##### dff_w2 ratios (1, 2, 4, 8) seeds 23 59s checks 290
+GATE dff_w2 allowance 0.3: failing 2 unresolved 0
+  FAIL delta   W_down1          engine +0.00 measured -0.45 se 0.020
+  FAIL delta   b_down1          engine +0.00 measured -0.45 se 0.020
+GATE dff_w2 allowance 0.25: failing 4 unresolved 0
+  FAIL delta   W_down0          engine +0.00 measured -0.33 se 0.013
+  FAIL delta   b_down0          engine +0.00 measured -0.32 se 0.013
+  FAIL delta   W_down1          engine +0.00 measured -0.45 se 0.020
+  FAIL delta   b_down1          engine +0.00 measured -0.45 se 0.020
+undetermined 0 refuted 0
+ROW forwardW_down0   exp -0.50 meas -0.494±0.012 band[-0.30,+0.30] pass undet=None refuted=None
+ROW forwardW_down1   exp -0.50 meas -0.500±0.008 band[-0.30,+0.30] pass undet=None refuted=None
+ROW delta  W_down0   exp +0.00 meas -0.328±0.013 band[-0.30,+0.30] pass undet=None refuted=None
+ROW delta  W_down1   exp +0.00 meas -0.454±0.020 band[-0.30,+0.30] FAIL undet=None refuted=None
+ROW update W_down0   exp -2.00 meas -2.000±0.000 band[-0.30,+0.30] pass undet=None refuted=None
+ROW update W_down1   exp -2.00 meas -2.000±0.000 band[-0.30,+0.30] pass undet=None refuted=None
+ROW update W_up0     exp -1.00 meas -1.000±0.000 band[-0.30,+0.30] pass undet=None refuted=None
+ROW update W_up1     exp -1.00 meas -1.000±0.000 band[-0.30,+0.30] pass undet=None refuted=None
+ROW delta  act0      exp +0.00 meas -0.079±0.012 band[-inf,+0.30] pass undet=None refuted=None
+ROW delta  act1      exp +0.00 meas -0.050±0.019 band[-inf,+0.30] pass undet=None refuted=None
+##### hd_grows_free ratios (1, 2, 4, 8) seeds 23 54s checks 290
+GATE hd_grows_free allowance 0.3: failing 0 unresolved 0
+GATE hd_grows_free allowance 0.25: failing 0 unresolved 0
+undetermined 0 refuted 0
+ROW forwardscores0   exp -0.50 meas -0.503±0.011 band[-0.30,+0.30] pass undet=None refuted=None
+ROW forwardscores1   exp -0.50 meas -0.485±0.014 band[-0.30,+0.30] pass undet=None refuted=None
+ROW delta  scores0   exp +0.00 meas -0.128±0.007 band[-inf,+0.30] pass undet=None refuted=None
+ROW delta  scores1   exp +0.00 meas -0.387±0.013 band[-inf,+0.30] pass undet=None refuted=None
+ROW delta  probs0    exp +0.00 meas -0.095±0.018 band[-inf,+0.30] pass undet=None refuted=None
+ROW delta  probs1    exp +0.00 meas -0.253±0.024 band[-inf,+0.30] pass undet=None refuted=None
+ROW update W_q0      exp -1.00 meas -1.000±0.000 band[-0.30,+0.30] pass undet=None refuted=None
+ROW update W_k0      exp -1.00 meas -1.000±0.000 band[-0.30,+0.30] pass undet=None refuted=None
