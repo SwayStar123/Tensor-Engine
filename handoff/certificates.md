@@ -1,40 +1,40 @@
 # Handoff: R0 certified derivations (certificates lead)
 
-## State (master 10287e1a2e + win-align 28cb3b6741)
-- Strict (`python -m tools.cert_whatif --strict`, at 28cb3b6741): all 15/355 (update attained 80, across overlap 75,
-  depth tying 74, desideratum coverage 57, depth 38, certified 15, unstated premise 11); mlp 9/9; lookup_mlp 6/6;
-  gpt 0/57 (57 desideratum coverage); llama-dense 0/78 (75 across overlap, 3 unstated premise); attention_block 0/51
-  (45 update attained, 3 unstated premise, 1 given, 2 credit).
-- Landed: guards (da9717b8ce), muldelta (ad8a4e8aba), mulcredit (bb502313db: `LowerCredit`, `mul_delta_lower`),
-  union2 (0e6ecb9bfd: union rows as emitted disjunctions), win-align (28cb3b6741, H2: update-input alignment stated
-  wherever the aligned reading is used; mlp3_tanh_nobias / mlp2_relu under SGD fully certified).
-- End-to-end target (`formal/TensorEngine/EndToEnd.lean`, `docs/research/end_to_end.md`): mlp under plain SGD on
-  width first to meet `Accepted ∧ Scope`. `Accepted` holds now (on the stated alignment premise: the certificate has
-  no batch configuration, so it cannot be derived). `Scope` open: row W (MLP with biases fails `trainCheck`; S7
-  refuses biases with zero law), C1b (tanh outputs outside `limitOps_sound`), T1.
+## State (master 7857af31e1)
+- Strict (`python -m tools.cert_whatif --strict`, at 28cb3b6741; later lands moved rejected rows, not strict counts):
+  all 15/355; mlp 9/9; lookup_mlp 6/6; gpt 0/57 (57 desideratum coverage); llama-dense 0/78 (75 across overlap,
+  3 unstated premise); attention_block 0/51.
+- Landed this stretch: win-align 28cb3b6741 (H2), gradpath 55710e1bde (norm backward on a growing group), addlower
+  a4bd35b9d3 (`add_bound` lower credit), witness 8e153f1910 (no partial defs in the core; `reach_isSome`).
+- gpt rejected desideratum rows: 122 -> 61 (gradpath) -> 38 (addlower) -> 2 with qkpath + positions (both
+  `attend_mean_plus_noise: conditional on value independence`, rows 99 and 325). Those 2 still block all 57.
 
 ## Open branches
-- Landed gradpath (55710e1bde: norm backward on a growing group, field `grp`) and addlower (a4bd35b9d3:
-  `add_bound` lower credit). gpt rejected rows 122 -> 61 -> 38 on master; strict count unchanged.
-- `qkpath` (2b61884a5c, reviewed, no blocker; not landed alone): softmax backward row conditional on `spread attention
-  beyond the sample`; `injective selection` decided in the core (`Core/Selection.lean`, op field `mv`). Clears the 8
-  V-path rows. Review todo: delete Python's twin discharge (`measurable.selects_once`), `repeats_positions` ignores
-  pad, crop's zero fill in `once_injective`, docs.
-- `positions` (worktree te-ovfix, on qkpath + master): `equicorrelated_sum`'s position premise
-  (INDEPENDENT_POSITIONS) wrongly reaches attend/contract backward (8 q/k rows); move it to position_reduce's
-  readings if the claim is premise-free. Land qkpath then positions from its verified head.
+- `positions` (worktree /home/user/te-ovfix, includes `qkpath`): reviewed (both), no blocker. Being verified on its
+  merged head (script scratchpad pos.sh, log pos.log: core, Axioms/CertAxioms/CreditCheck, test_core,
+  test_derivation_certificate, test_plants, test_rules_data, test_behaviour_dump). Land as two squash commits or one
+  ("qkpath + positions"). test_rules_data: 2 failures reported pre-existing (check vs master).
+- `kstring` (te-base, 7a87ecd46b, NOT landed, not reviewed): kernel-reducible text (Rules/Text.lean), mergeSort
+  replaced in closure / joinRoles, `closure_isSome`. `compiles` conjunct passes `decide +kernel` (3 s); `Accepted`
+  exceeds 10 GB (no sharing in `lazyOf` / replay). Held pending the user's W decision (below); it slows request parsing.
+
+## W witness (end-to-end target)
+mlp3_tanh_nobias / SGD meets every conjunct of `Accepted ∧ Scope` by evaluation (compiled core: parse, Accepted, ray,
+depth, given, targets, live, plain, compiles incl. trainCheck). A kernel proof is out of reach without restructuring
+the checker for sharing. Options for the user: (a) `native_decide` witness (trusts the compiled core, which the engine
+already trusts at runtime) in a module outside the standard-axiom soundness list; (b) restructure lazyOf / replay for
+the kernel (large); (c) leave W evaluated-only.
 
 ## Next
-1. Land qkpath + positions.
-2. `equicorrelated_sum` (18 gpt rows). 4. across overlap (llama-dense's 75). 5. mlp `Scope` (row W, C1b).
+1. Land positions (+qkpath). 2. gpt's last 2 rows: `attend_mean_plus_noise` lower credit under value independence.
+3. llama-dense across overlap (75). 4. W decision. 5. todo items from reviews (R0 lines in docs/todo.md).
 
 ## Traps
-- Master's own failures: test_release_tree (ray_restriction files), test_claims_positivity sign_update_coherence,
-  coefficient_certificates generator drift (6 Proofs/Coefficients files + TP4Class/MlpSgdSolve.lean: never commit),
-  test_code_check read-recording, test_formalization_map missing .oleans.
+- Master moves every few hours with overlapping core files: merge right before the final run, rerun shared files.
+- Workers may detach the main worktree (happened once): check `git branch --show-current` before merging there.
+- Memory: 15 GB box; one pytest file at a time at -n 2 when a worker also runs; test_claims OOMs alongside builds.
+- Master's own failures: test_core::test_without_the_core_a_non_norm_kind_with_a_radial_term_has_no_floor,
+  test_claims_positivity (4), test_release_tree (ray_restriction), coefficient_certificates drift (never commit).
 - After merging master, rebuild changed Lean targets before test_core's axioms test (stale .olean = unknown constant).
-- Goldens: after merging master, regenerate only the shards the branch touched (`behaviour_dump.py derivation
-  --update --only ...`), then run the whole behaviour_dump: other shards may change order too (pretrained_mlp did).
-- Run tests with `export PATH=$HOME/.elan/bin:$PATH PYTHONPATH=.`; box 4 CPU / 15 GB; Lean via flock
-  /tmp/claude-0/s/342070328369/lean.lock, threads <= 4; long jobs `nohup setsid` (background shells die at 30 min).
-- Lowered replays with no terms must stay gaps (refusing them breaks 15 certificate tests).
+- Lean via flock /tmp/claude-0/s/342070328369/lean.lock; `export PATH=$HOME/.elan/bin:$PATH PYTHONPATH=.`; long jobs
+  `nohup setsid`.
