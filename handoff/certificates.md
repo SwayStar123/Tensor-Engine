@@ -1,6 +1,6 @@
 # Handoff: R0 certified derivations (certificates lead)
 
-## State (master 5b928f6c43)
+## State (master 3577b020a8)
 - Strict (`python -m tools.cert_whatif --strict`, at 28cb3b6741; later lands moved rejected rows, not strict counts):
   all 15/355; mlp 9/9; lookup_mlp 6/6; gpt 0/57 (57 desideratum coverage); llama-dense 0/78 (75 across overlap,
   3 unstated premise); attention_block 0/51.
@@ -8,10 +8,12 @@
   a4bd35b9d3 (`add_bound` lower credit), witness 8e153f1910 (no partial defs in the core; `reach_isSome`).
 - Also landed: qkpath + positions 21703c1d1f (softmax spread, injective selection in the core, per-kind rests),
   attendnoise 5b928f6c43 (attend states `value independence`). gpt rejected rows 122 -> 61 -> 38 -> 2 -> 0; gpt strict
-  still 0/57: first blocker now `needs non-lazy tensor at ln2_1, not stated or decided` (worker `nonlazy`, te-base).
+  still 0/57. nonlazy 3577b020a8 (led averages: exact scale over a normed sum of lookups + fresh maps) cleared ln2_1 /
+  ln_f; first blocker now `attained divisors at ln1_b0, not stated` (worker `divisors`, te-base, brief scratchpad
+  divisors_brief.md).
 
 ## Open branches
-- `nonlazy` (te-base, in progress): gpt's non-lazy ln2_1 desideratum blocker.
+- `divisors` (te-base, in progress): decide attained divisors in the core (gpt's first blocker).
 - `kstring` (7a87ecd46b, NOT landed, not reviewed): kernel-reducible text (Rules/Text.lean), mergeSort replaced in
   closure / joinRoles, `closure_isSome`. `compiles` passes `decide +kernel` (3 s); `Accepted` exceeds 10 GB. Held
   pending the user's W decision; it slows request parsing.
@@ -24,7 +26,7 @@ already trusts at runtime) in a module outside the standard-axiom soundness list
 the kernel (large); (c) leave W evaluated-only.
 
 ## Next
-1. nonlazy (gpt). 2. Pool's convex_mean_plus_noise premise (todo). 3. llama-dense across overlap (75). 4. W decision. 5. todo items from reviews (R0 lines in docs/todo.md).
+1. divisors (gpt). 2. Pool's convex_mean_plus_noise premise (todo). 3. llama-dense across overlap (75). 4. W decision. 5. todo items from reviews (R0 lines in docs/todo.md).
 
 ## Traps
 - Master moves every few hours with overlapping core files: merge right before the final run, rerun shared files.
