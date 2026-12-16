@@ -46,7 +46,7 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | C3d | `List ℚ` point ↔ `certified_maximal`'s `ℕ → ℝ` | glue | O |
 | C4 | `emittedLr = lrStar` | none: `emittedLr` is opaque (Python `calculus.Optimizer.lr`); needs the lr map in the verified core | O |
 | C5 | each stated premise other than `Gaussian init draws` holds on the compiled run | premises calculus (leads 110, 118): discharge or give a meaning in `Premise.holds` | O |
-| W | a shipped certificate meets H1–T1 (non-vacuity witness, a Lean `example`) | after H2's W_in fix and a zero-law-bias-free model | O |
+| W | a shipped certificate meets H1–T1 (non-vacuity witness) | evaluated only: `Core/Witness.lean`'s deciders, sound by `witness_sound`, run by a test on mlp3_tanh_nobias/SGD; no `native_decide` | ~ |
 
 Proof shape for (3): C3c + C3d + B3 (B4, B5) bound every competitor; C3a, C3b attain.
 

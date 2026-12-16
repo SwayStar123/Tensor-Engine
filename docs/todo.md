@@ -259,7 +259,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reads stay out), proof cleanups the review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - Trained-tape pivots after step 1 (T > 2): open. T = 2 is proved (`train_pivots`).
     - An exact pivot condition: open, and not decidable. The checkable sufficient one (`RateNondeg`) is in place.
-    - No shipped certificate witnesses `end_to_end`'s new premises until the engine calls `compile`.
+    - The core witness decides the new `Scope` fields; `TrainNoKink` and `RateNondeg` (on the model's reals) have no decider.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the

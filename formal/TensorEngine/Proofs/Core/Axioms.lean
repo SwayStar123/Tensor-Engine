@@ -32,6 +32,7 @@ import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
+import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
@@ -612,3 +613,20 @@ namespace TensorEngine.Core.SolverData
 #print axioms answer_sound
 
 end TensorEngine.Core.SolverData
+
+namespace TensorEngine.Core.Witness
+
+#print axioms accepted_sound
+#print axioms ray_sound
+#print axioms depth_sound
+#print axioms given_sound
+#print axioms targets_sound
+#print axioms live_sound
+#print axioms plain_sound
+#print axioms compiles_sound
+#print axioms gaussFwd_sound
+#print axioms bwdOk_sound
+#print axioms fwdFresh_sound
+#print axioms all_sound
+
+end TensorEngine.Core.Witness
