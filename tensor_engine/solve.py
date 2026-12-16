@@ -10993,9 +10993,10 @@ def _by_channel(terms: dict) -> list:
 
 
 def _isolated() -> ExitStack:
-    """A probe read apart from the derivation: its claims, regimes, branches and memo are not the derivation's."""
+    """A probe read apart from the derivation: its claims, regimes and branches are not the derivation's (the memo
+    serves it: a replay equals a run, its logs replayed into these)."""
     stack = ExitStack()
-    for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded(), rule_memo.suspended()):
+    for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded()):
         stack.enter_context(context)
     return stack
 
