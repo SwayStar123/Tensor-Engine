@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from . import core
 from .core import UNAVAILABLE
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -36,8 +37,9 @@ def carried(op: Op) -> tuple:
     """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`); refused where undecided."""
     found = of(op).carried(op)
     if found is None:
-        raise DerivationError(f"{UNAVAILABLE.name}: which inputs' coordinates {op.output.name} carries is "
-                              "undecided (`Primitive.carried`)")
+        why = "storage axes of unknown role" if core.available() else UNAVAILABLE.name
+        raise DerivationError(f"{why}: which inputs' coordinates {op.output.name} carries is undecided "
+                              "(`Primitive.carried`)")
     return found
 
 

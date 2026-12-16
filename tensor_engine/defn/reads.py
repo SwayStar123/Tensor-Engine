@@ -313,9 +313,10 @@ def _ratio(tokens):
 @core.verified(lambda op, defn: None)
 def carried(op, defn) -> tuple[int, ...] | None:
     """The inputs whose feature coordinates the output carries: each output feature label is read from one of the
-    input's (`Core/Carried.lean`); an output without feature labels carries none. None: undecided (no core, unplaced
-    storage axes, the search's bound reached)."""
-    if _unplaced(defn):
+    input's (`Core/Carried.lean`); an output without feature labels carries none. Unplaced leading positions do not
+    matter (only feature labels are followed). None: undecided (no core, storage axes of unknown role, the search's
+    bound reached)."""
+    if any(l.sort == term.STORAGE for t in (*_inputs(defn).values(), defn.out) for l in t.labels):
         return None
     bits = ask(_encode(op, defn, "reads.carried")).split()[1:]
     return None if "_" in bits else tuple(i for i, bit in enumerate(bits) if bit == "1")
