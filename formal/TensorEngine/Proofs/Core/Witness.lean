@@ -45,48 +45,29 @@ theorem plain_sound {c : Cert} (h : plain c = true) : ∀ g ∈ c.ops, ∀ q, g.
   rw [hq] at this
   exact isPlain_sound this
 
-theorem compiles_sound {c : Cert} (h : (compiles c).toBool = true) :
-    ∃ y p, compile (atPoint c y) = .ok p ∧ trainCheck (atPoint c y) p = .ok () := by
-  refine ⟨c.lp.point, ?_⟩
-  unfold compiles at h
-  cases hc : compile (atPoint c c.lp.point) with
-  | error e => simp [hc, bind, Except.bind, Except.toBool] at h
-  | ok p =>
-    refine ⟨p, rfl, ?_⟩
-    cases ht : trainCheck (atPoint c c.lp.point) p with
-    | error e => simp [hc, ht, bind, Except.bind, Except.toBool] at h
-    | ok u => cases u; rfl
+theorem bwdAll_sound {p : Netsor.Prog} (h : p.bwdAll = true) :
+    ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true :=
+  fun j hj hf => List.all_eq_true.mp h j (List.mem_range'_1.mpr ⟨hf, by omega⟩)
 
-private theorem onProg_sound {c : Cert} {f : Prog → Bool} (h : onProg c f = true) :
-    ∀ p, compile c = .ok p → f p = true := by
-  intro p hp
-  simpa [onProg, hp] using h
+theorem fwdAll_sound {p : Netsor.Prog} (h : p.fwdAll = true) : ∀ k < p.forward, p.fwdFresh k = true :=
+  fun k hk => List.all_eq_true.mp h k (List.mem_range.mpr hk)
 
-theorem gaussFwd_sound {c : Cert} (h : onProg c Prog.gaussFwd = true) : ∀ p, compile c = .ok p → p.gaussFwd = true :=
-  onProg_sound h
-
-theorem bwdOk_sound {c : Cert} (h : onProg c bwdAll = true) :
-    ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true := by
-  intro p hp j hj hf
-  have := List.all_eq_true.mp (onProg_sound h p hp) j (List.mem_range.mpr hj)
-  simpa [Nat.not_lt.mpr hf] using this
-
-theorem fwdFresh_sound {c : Cert} (h : onProg c fwdAll = true) :
-    ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true :=
-  fun p hp k hk => List.all_eq_true.mp (onProg_sound h p hp) k (List.mem_range.mpr hk)
-
-/-- The conjunction the core evaluates holds each conjunct. -/
+/-- The conjunction the core evaluates holds each conjunct, the program ones on the one compiled program. -/
 theorem all_sound {c : Cert} (h : all c = true) :
     accepted c = true ∧ ray c = true ∧ depth c = true ∧ given c = true ∧ targets c = true ∧ live c = true ∧
-      plain c = true ∧ (compiles c).toBool = true ∧ onProg c Prog.gaussFwd = true ∧ onProg c bwdAll = true ∧
-      onProg c fwdAll = true := by
-  unfold all conjuncts at h
-  cases hc : compiles c with
+      plain c = true ∧ ∃ p, compile c = .ok p ∧ trainCheck c p = .ok () ∧ p.gaussFwd = true ∧ p.bwdAll = true ∧
+        p.fwdAll = true := by
+  unfold all conjuncts progConjuncts at h
+  cases hc : compile c with
   | error e => simp [hc] at h
-  | ok u =>
-    cases u
-    simp only [hc, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
-    obtain ⟨ha, hr, hd, hg, ht, hl, hp, -, hgf, hb, hf⟩ := h
-    exact ⟨ha, hr, hd, hg, ht, hl, hp, rfl, hgf, hb, hf⟩
+  | ok p =>
+    cases ht : trainCheck c p with
+    | error e => simp [hc, ht] at h
+    | ok u =>
+      cases u
+      simp only [hc, ht, List.cons_append, List.nil_append, List.all_cons, List.all_nil, Bool.and_true,
+        Bool.and_eq_true] at h
+      obtain ⟨ha, hr, hd, hg, htg, hl, hp, -, hgf, hb, hf⟩ := h
+      exact ⟨ha, hr, hd, hg, htg, hl, hp, p, rfl, ht, hgf, hb, hf⟩
 
 end TensorEngine.Core.Witness

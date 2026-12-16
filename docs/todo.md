@@ -255,12 +255,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
     "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
     `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
-    momentum- and decay-free SGD); relu `NoKink` at steps >= 1; the engine call site (`Core/Api` calls neither
-    `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout (n^-1/2 and `gs=training`
-    reads stay out), proof cleanups the review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
+    momentum- and decay-free SGD); relu `NoKink` at steps >= 1; the engine call site
+    (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
+    (n^-1/2 and `gs=training` reads stay out), proof cleanups the
+    review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - Trained-tape pivots after step 1 (T > 2): open. T = 2 is proved (`train_pivots`).
-    - An exact pivot condition: open, and not decidable. The checkable sufficient one (`RateNondeg`) is in place.
-    - The core witness decides the new `Scope` fields; `TrainNoKink` and `RateNondeg` (on the model's reals) have no decider.
+    - An exact pivot condition: open. The checkable sufficient one (`RateNondeg`) is in place.
+    - The core witness decides the new `Scope` fields; `TrainNoKink` and `RateNondeg` (on the model's reals) have no
+      decider.
+    - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
       `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
