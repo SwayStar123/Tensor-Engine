@@ -3105,7 +3105,7 @@ OWN_ROW = Stated(
     "own-row readout",
     "a linear use whose input carries its weight's own rows from the weight's use in the other orientation (a tied "
     "head on a stream holding its token's embedding, `own_rows`): its input read as c times that use's output plus "
-    "parts uncorrelated with the rows, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
+    "parts independent of the row, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
     "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs")
 
 
