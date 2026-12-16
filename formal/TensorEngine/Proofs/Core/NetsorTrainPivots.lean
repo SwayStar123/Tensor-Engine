@@ -145,6 +145,38 @@ theorem Expr.preMap_cont (x : Expr) : Continuous x.preMap ∧ ∀ γ, ∃ y, x.p
     · exact ⟨0, h⟩
   | _ => exact ⟨continuous_id, fun γ => ⟨γ + 1, by simp [Expr.preMap]⟩⟩
 
+/-- The derivative of a forward input's map (1 without one). -/
+def Expr.preDer : Expr → ℝ → ℝ
+  | .act k _ => k.vjp 1
+  | _ => fun _ => 1
+
+theorem Expr.preDer_open (x : Expr) : ∃ U : Set ℝ, IsOpen U ∧ (1 : ℝ) ∈ U ∧ ∀ y ∈ U, x.preDer y ≠ 0 := by
+  cases x with
+  | act k e => exact k.gate_open
+  | _ => exact ⟨Set.univ, isOpen_univ, trivial, fun _ _ => one_ne_zero⟩
+
+/-- A column gradient (`Expr.colGrad`) is a marked G-var's init row times the derivative of the input's map. -/
+theorem Prog.colGrad_eval (d : ℕ) {ok : ℕ → Bool} {x g : Expr} (h : x.colGrad ok g = true) :
+    ∃ j, ok j = true ∧ ∀ u m r,
+      (p.lower d g).eval μ u m r = u (p.gStage d j) * x.preDer ((p.lower d x.preArg).eval μ u m r) := by
+  cases x with
+  | act f e =>
+    cases g with
+    | vjp f' dy e' =>
+      cases dy with
+      | g j =>
+        simp only [Expr.colGrad, Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, rfl⟩, hj⟩ := h
+        refine ⟨j, hj, fun u m r => ?_⟩
+        simp only [Prog.lower, Term.eval, Expr.preDer, Expr.preArg]
+        exact Kernel.vjp_mul _ _ _
+      | _ => simp [Expr.colGrad] at h
+    | _ => simp [Expr.colGrad] at h
+  | _ =>
+    cases g with
+    | g j => exact ⟨j, by simpa [Expr.colGrad] using h, fun u m r => by simp [Prog.lower, Term.eval, Expr.preDer]⟩
+    | _ => simp [Expr.colGrad] at h
+
 theorem Prog.exprAt_pre (d T t : ℕ) (x : Expr) (u m : ℕ → ℝ) (r : ℕ) :
     (p.exprAt d T t x).eval μ u m r = x.preMap ((p.exprAt d T t x.preArg).eval μ u m r) := by
   cases x <;> simp [Expr.preArg, Expr.preMap, Prog.exprAt_act, Term.eval]
@@ -243,7 +275,9 @@ theorem Prog.g1_split (hg : p.Good) {j : ℕ} {i b : Instr} (hj : j < p.forward)
     rfl
 
 theorem Expr.Below.preArg {gb vb : ℕ} {sd : Bool} {e : Expr} (h : e.Below gb vb sd) : e.preArg.Below gb vb sd := by
-  cases e <;> simpa [Expr.preArg, Expr.Below] using h
+  cases e with
+  | act k e => exact h
+  | _ => exact h
 
 /-- A forward input's pre-activation is a sum of distinct leaves. -/
 theorem Prog.pre_leaves (hG : p.gaussFwd = true) {k : ℕ} {i : Instr} (hk : k < p.forward) (hi : p.instrs[k]? = some i) :
@@ -364,5 +398,189 @@ theorem Prog.pre1_gvar (hg : p.Good) {k : ℕ} {i : Instr} (hk : k < p.forward) 
       rw [p.row_free (hgS hj (hmk.trans hk)) ξ x, zero_mul, add_zero]
     exact AffIn.of_eq (fun ξ => hXe _ _) (hr.add_free (p.evT_free hX (hgS hj (hmk.trans hk)).le))
   · exact p.evT_free (p.col1_below hg hw 1) hoff
+
+theorem Prog.evT_meas (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {a : ℕ} (hsK : a ≤ (p.trained μ).K) (e : Term) :
+    Measurable (p.evT μ a e) :=
+  (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk) hsK e _ 0).1
+
+/-- A column read at a later stage's limit row is its constant times its own Gaussian coordinate. -/
+theorem Prog.col_evT (hU : p.unshared = true) {a q w : ℕ} (ha : (p.denote μ).K ≤ a) (hw : w < p.vecs.length)
+    (ξ : Fin a → ℝ) : p.evT μ a (p.lower μ.dOut (.mul (.c q) (.v w))) ξ = μ.κ q * coord ξ w := by
+  simp only [Prog.evT, Prog.lower, Term.eval]
+  rw [p.trained_vec hU ha (by
+    simp only [Prog.vectors]
+    omega)]
+
+/-- A sum of distinct columns, read at a later stage's limit row, is affine in its first column's coordinate. -/
+theorem Prog.cols_aff (hU : p.unshared = true) {a np k : ℕ} (ha : (p.denote μ).K ≤ a) {e : Expr} {l : List Expr}
+    (hl : e.leaves np p.vecs.length k = some l) (hnd : (l.map Expr.key).Nodup) (hcol : ∀ x ∈ l, x.key.1 = true) :
+    ∃ q < np, ∃ t : Fin a, AffIn t (p.evT μ a (p.lower μ.dOut e)) fun _ => μ.κ q := by
+  obtain ⟨hne, hv⟩ := Expr.leaves_valid hl
+  have hshape : ∀ x ∈ l, ∃ q < np, ∃ w < p.vecs.length, x = .mul (.c q) (.v w) := fun x hx => by
+    rcases hv x hx with ⟨j, -, rfl⟩ | hc
+    · simpa [Expr.key] using hcol _ hx
+    · exact hc
+  obtain ⟨x0, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
+  obtain ⟨q, hq, w, hw, rfl⟩ := hshape _ List.mem_cons_self
+  have hwa : w < a := by
+    have := p.tape_length μ.dOut (Prog.unshared_forward hU)
+    simp only [Prog.denote, Tape.denote] at ha
+    omega
+  refine ⟨q, hq, ⟨w, hwa⟩, AffIn.of_eq (fun ξ => p.leaves_eval μ.dOut hl _ _ 0)
+    (AffIn.unique_leaf (List.Nodup.of_map _ hnd) List.mem_cons_self (F := fun x => p.evT μ a (p.lower μ.dOut x))
+      (AffIn.of_eq (fun ξ => p.col_evT hU ha hw ξ) fun ξ x => ?_) fun x hx hx0 => ?_)⟩
+  · simp only [coord, hwa, dite_true, Function.update_self]
+    ring
+  obtain ⟨q', -, w', hw', rfl⟩ := hshape x hx
+  have hww : w' ≠ w := fun e => hx0 (List.inj_on_of_nodup_map hnd hx List.mem_cons_self (by simp [Expr.key, e]))
+  refine AffIn.of_eq (fun ξ => p.col_evT hU ha hw' ξ) fun ξ x => ?_
+  show _ * coord _ _ = _ * coord _ _ + 0 * _
+  rw [coord_update_ne ξ hww x, zero_mul, add_zero]
+
+/-- Step 1 moves a forward pre-activation that reads only columns along their common gradient's init backward row
+    coordinate, with slope the negated rate sum of (8) times that coordinate's pivot and the map's derivative. -/
+theorem Prog.pre1_cols (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {k : ℕ} {i : Instr} (hk : k < p.forward)
+    (hi : p.instrs[k]? = some i) {l : List Expr}
+    (hl : i.input.preArg.leaves p.params.length p.vecs.length k = some l) (hnd : (l.map Expr.key).Nodup)
+    (hcol : ∀ x ∈ l, x.key.1 = true) {g : Expr}
+    (hc : ∀ x ∈ l, ∃ q w, x = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g))
+    (hcg : i.input.colGrad p.bwdOk g = true)
+    (hρ : (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum ≠ 0) :
+    ∃ t : Fin (p.gS μ.dOut 2 1 k), p.gStage μ.dOut k ≤ t ∧ ∃ sl,
+      AffIn t (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg)) sl ∧ stdPi _ {ξ | sl ξ ≠ 0} ≠ 0 := by
+  set a := p.gS μ.dOut 2 1 k
+  set ρ := (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum
+  set E0 := p.evT μ a (p.lower μ.dOut i.input.preArg)
+  obtain ⟨j, hj, hge⟩ := p.colGrad_eval (μ := μ) μ.dOut hcg
+  obtain ⟨hFj, hjl, hπ⟩ := Prog.bwd_pivot h j hj
+  have hF := h.good.fwd
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
+  have hgK : p.gStage μ.dOut j < (p.denote μ).K := by
+    simp only [Prog.gStage, ite_eq_right (not_lt.2 hFj)]
+    omega
+  have hKa : (p.denote μ).K ≤ a := by
+    simp only [a, Prog.gS_one]
+    exact Nat.le_add_right _ _
+  have haK : a ≤ (p.trained μ).K :=
+    (List.getElem?_eq_some_iff.1 (p.train_gvar μ h.good (T := 2) (t := 1) (by norm_num) hi)).1.le
+  set t : Fin a := ⟨p.gStage μ.dOut j, hgK.trans_le hKa⟩
+  have hπ' : (p.trained μ).pivotStar (p.gStage μ.dOut j) ≠ 0 := by
+    rw [(p.train_prefix 2).pivotStar hgK]
+    exact hπ.ne'
+  have hkj : p.gStage μ.dOut k ≤ t := by
+    show p.gStage μ.dOut k ≤ p.gStage μ.dOut j
+    simp only [Prog.gStage, hk, ite_true, ite_eq_right (not_lt.2 hFj)]
+    omega
+  have hE0 : AffIn t E0 0 := p.pre0_free h.good hk hi hkj
+  have hγ : AffIn t (fun ξ => i.input.preDer (E0 ξ)) 0 := fun ξ x => by
+    have := hE0 ξ x
+    simp only [Pi.zero_apply, zero_mul, add_zero] at this
+    simp [this]
+  have hconst : AffIn t (fun _ => -ρ) 0 := fun ξ x => by simp
+  refine ⟨t, hkj, fun ξ => -ρ * (i.input.preDer (E0 ξ) * (p.trained μ).pivotStar (p.gStage μ.dOut j)),
+    AffIn.of_eq (fun ξ => ?_) ((((p.row_aff _).mul_free hγ).mul_free hconst).add_free hE0), ?_⟩
+  · show (p.exprAt μ.dOut 2 1 i.input.preArg).eval μ _ _ 0 = _
+    rw [p.cols_step1 μ.dOut hl hc, hge]
+    simp only [E0, Prog.evT, ρ]
+    ring
+  obtain ⟨U, hUo, h1U, hU⟩ := i.input.preDer_open
+  obtain ⟨q, hq, v, hv⟩ := p.cols_aff (μ := μ) h.unshared hKa hl hnd hcol
+  refine fun h0 => stdPi_aff_mem_pos v (p.evT_meas h hnk haK _) (h.kappa q hq) hv hUo h1U
+    (measure_mono_null (fun ξ hξ => ?_) h0)
+  exact mul_ne_zero (neg_ne_zero.2 hρ) (mul_ne_zero (hU _ hξ) hπ')
+
+/-- Step 1 moves a fresh forward pre-activation (`Prog.fwdFresh`) along a row coordinate its init one does not read,
+    with a slope nonzero with positive probability: a trained G-var's step-1 coordinate whose pivot is nonzero, or its
+    columns' gradient's init coordinate under (8). -/
+theorem Prog.pre1_fresh (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (h8 : p.RateNondeg μ) {k : ℕ} {i : Instr}
+    (hk : k < p.forward) (hi : p.instrs[k]? = some i) (hb : (p.useOf i.mat true).isSome) (hfr : p.fwdFresh k = true)
+    (ih : ∀ j < k, ∀ ij, p.instrs[j]? = some ij → (p.useOf ij.mat true).isSome →
+      (p.trained μ).pivotStar (p.gS μ.dOut 2 1 j) ≠ 0) :
+    ∃ t : Fin (p.gS μ.dOut 2 1 k), p.gStage μ.dOut k ≤ t ∧ ∃ sl,
+      AffIn t (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg)) sl ∧ stdPi _ {ξ | sl ξ ≠ 0} ≠ 0 := by
+  obtain ⟨-, l, hl, hnd⟩ := p.pre_leaves h.gaussFwd hk hi
+  have hv := (Expr.leaves_valid hl).2
+  unfold Prog.fwdFresh at hfr
+  simp only [hi, hb, Bool.not_true, Bool.false_or, hl] at hfr
+  by_cases hall : l.all (·.key.1) = true
+  · simp only [hall, ↓reduceIte] at hfr
+    have hcol : ∀ x ∈ l, x.key.1 = true := List.all_eq_true.1 hall
+    have hshape : ∀ x ∈ l, ∃ q w, x = .mul (.c q) (.v w) := fun x hx => by
+      rcases hv x hx with ⟨j, -, rfl⟩ | ⟨q, -, w, -, rfl⟩
+      · simpa [Expr.key] using hcol _ hx
+      · exact ⟨q, w, rfl⟩
+    obtain ⟨x0, rest, rfl⟩ := List.exists_cons_of_ne_nil (Expr.leaves_valid hl).1
+    obtain ⟨q0, v0, rfl⟩ := hshape _ List.mem_cons_self
+    rcases hvg : p.vecGrad v0 with _ | ⟨q', g⟩
+    · simp [hvg] at hfr
+    simp only [hvg, Bool.and_eq_true] at hfr
+    have hc : ∀ x ∈ Expr.mul (.c q0) (.v v0) :: rest, ∃ q w, x = .mul (.c q) (.v w) ∧ p.vecGrad w = some (q, g) :=
+      fun x hx => by
+        obtain ⟨q, w, rfl⟩ := hshape x hx
+        exact ⟨q, w, rfl, by simpa using List.all_eq_true.1 hfr.2 _ hx⟩
+    exact p.pre1_cols h hnk hk hi hl hnd hcol hc hfr.1 (h8 k i _ hk hi hb hl hcol)
+  simp only [hall, Bool.false_eq_true, ↓reduceIte] at hfr
+  obtain ⟨x, hx, hx1⟩ : ∃ x ∈ l, x.key.1 = false := by simpa using hall
+  obtain ⟨j0, hj0⟩ : ∃ j0, Expr.g j0 ∈ l := by
+    rcases hv x hx with ⟨j, -, rfl⟩ | ⟨q, -, w, -, rfl⟩
+    · exact ⟨j, hx⟩
+    · simp [Expr.key] at hx1
+  have htr : ∀ j, Expr.g j ∈ l → ∃ ij b, p.instrs[j]? = some ij ∧ p.useOf ij.mat true = some b := fun j hj => by
+    have hany := List.all_eq_true.1 hfr _ hj
+    rcases hij : p.instrs[j]? with _ | ij
+    · simp [hij] at hany
+    · obtain ⟨b, hb'⟩ := Option.isSome_iff_exists.1 (by simpa [hij] using hany)
+      exact ⟨ij, b, rfl, hb'⟩
+  obtain ⟨j, hjk, hjl, t, ht, haff⟩ := p.pre1_gvar (μ := μ) h.good hk hl hnd htr hj0
+  obtain ⟨ij, b, hij, hb'⟩ := htr j hjl
+  have hπ := ih j hjk ij hij (by simp [hb'])
+  exact ⟨t, ht, _, haff, by simp [hπ]⟩
+
+/-- **A trained matrix's step-1 forward use has a nonzero limit pivot** (T = 2), under (8) and fresh step-1 inputs:
+    its input is no multiple of its init input's (`pivot_ne_of_indep`), since step 1 moves its pre-activation along
+    a row coordinate the init one does not read. -/
+theorem Prog.fwd1_pivot (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hfr : ∀ k < p.forward, p.fwdFresh k = true)
+    (h8 : p.RateNondeg μ) : ∀ k < p.forward, ∀ i, p.instrs[k]? = some i → (p.useOf i.mat true).isSome →
+      (p.trained μ).pivotStar (p.gS μ.dOut 2 1 k) ≠ 0 := by
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ih =>
+  intro hk i hi hb
+  obtain ⟨t, ht, sl, haff, hA⟩ :=
+    p.pre1_fresh h hnk h8 hk hi hb (hfr k hk) fun j hj => ih j hj (hj.trans hk)
+  have hF := h.good.fwd
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hF
+  have hgk : p.gStage μ.dOut k = p.vectors μ + k := by simp [Prog.gStage, Prog.vectors, hk]
+  have hgK : p.gStage μ.dOut k < (p.denote μ).K := by
+    rw [hgk, hKl]
+    simp only [Prog.vectors]
+    omega
+  have hKa : (p.denote μ).K ≤ p.gS μ.dOut 2 1 k := by
+    rw [Prog.gS_one]
+    exact Nat.le_add_right _ _
+  have haK := (List.getElem?_eq_some_iff.1 (p.train_gvar μ h.good (T := 2) (t := 1) (by norm_num) hi)).1
+  obtain ⟨hsc, -⟩ := p.pre_leaves h.gaussFwd hk hi
+  obtain ⟨hcls, hone⟩ := p.step1_cls (μ := μ) h.unshared h.good hi
+  have hs : (p.trained μ).pivotStar (p.gStage μ.dOut k) ≠ 0 := by
+    rw [(p.train_prefix 2).pivotStar hgK]
+    exact (Prog.pivot_pos h.unshared h.gaussFwd h.kappa _ (by omega)).ne'
+  have hE0 := p.pre0_free (μ := μ) h.good hk hi ht
+  refine pivot_ne_of_indep (Tape.phiPB h.loss hnk) (hgK.trans_le hKa) haK hcls hone hs fun c hae => ?_
+  have hg : AffIn t (fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ)) 0 := fun ξ x => by
+    have := hE0 ξ x
+    simp only [Pi.zero_apply, zero_mul, add_zero] at this
+    simp [this]
+  have hae' : (fun ξ => i.input.preMap (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg) ξ)) =ᵐ[stdPi _]
+      fun ξ => c * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ) := hae.mono fun ξ hξ => by
+    have hξ' : μ.κ i.scale * i.input.preMap (p.evT μ _ (p.exprAt μ.dOut 2 1 i.input.preArg) ξ) =
+        c * (μ.κ i.scale * i.input.preMap (p.evT μ _ (p.lower μ.dOut i.input.preArg) ξ)) := by
+      rw [← p.inp_self h.good hi, ← p.inp_init h.good hk hi]
+      exact hξ
+    refine mul_left_cancel₀ (h.kappa _ hsc) ?_
+    rw [hξ']
+    ring
+  have hcont := i.input.preMap_cont
+  exact comp_ne_ae t hcont.1 hcont.2 (p.evT_meas h hnk haK.le _)
+    (measurable_const.mul (hcont.1.measurable.comp (p.evT_meas h hnk haK.le _))) haff hg hA hae'
 
 end TensorEngine.Core.Netsor
