@@ -1,6 +1,6 @@
-/- On the Dyck region the size is bounded, so the per-profile population constants become uniform. -/
-import TensorEngine.Proofs.DyckTracking.Nondegenerate
-import TensorEngine.Proofs.DyckTracking.Population
+/- Under the dichotomy of each gate, the Dyck region has bounded size and scalars, agreeing live steps and a density
+minorant, so the per-profile population constants become uniform. -/
+import TensorEngine.Proofs.DyckTracking.Dichotomy
 
 open MeasureTheory ProbabilityTheory Finset Real
 open scoped Classical
@@ -11,18 +11,30 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} (U : Usage C M 0)
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 
-abbrev Region (K : ℕ) (R : WithTop ℝ) := ↥(DyckRegion U K R)
-
-abbrev laws (K : ℕ) (R : WithTop ℝ) (k : ℕ) := lawsAt U (fun i : Region U K R => i.val) k
-
-variable {U}
+omit [Fintype C] [Nonempty C] in
+/-- On a set of profiles whose live steps agree, no step branches. -/
+lemma branched_of_liveAgree {S : Set (PosProfile C)} (h : Admissible U K) (hd : LiveAgree U S k) (hk : k ≤ K)
+    {ι : Type} {N : ι → PosProfile C} (hN : ∀ i, N i ∈ S) {ρ : ι → ℝ} {j : ℕ} (hj : j < k) : Branched U N ρ j :=
+  fun _ => by
+  by_cases hp : ∃ i, 0 < pivot U (N i) j
+  · obtain ⟨i, hi⟩ := hp
+    exact .inr fun i' => hd ⟨j, hj⟩ _ (hN i) hi _ (hN i')
+  · push Not at hp
+    exact .inl fun i => le_antisymm (hp i) (h.pivot_nonneg (hj.trans_le hk) _)
 
 /-- The population invariants of the regions at the size of their first `k` instructions. -/
-theorem region_population (h : Admissible U K) (hk : k ≤ K) :
+theorem region_population (h : Admissible U K) (hd : LiveAgree U (DyckRegion U K R) k) (hk : k ≤ K) :
     Population U (fun i : Region U K R => i.val) (fun i => size U k i.val) k :=
-  dyck_population h (fun _ hj => branched_of_subsingleton h hj) hk fun _ => le_rfl
+  dyck_population h (fun _ hj => branched_of_liveAgree h hd hk (fun i => i.2) hj) hk fun _ => le_rfl
+
+omit [Fintype C] [Nonempty C] in
+/-- The population scalars are bounded over the region where the size is. -/
+lemma region_theta_bdd {ρ : Region U K R → ℝ} {s : ℝ} (H : Ctl ρ fun i => ‖thetaStar U i.val k‖)
+    (h1 : ∀ i, 1 ≤ ρ i) (hs : ∀ i, ρ i ≤ s) : ∃ B : ℝ, ∀ i : Region U K R, ‖thetaStar U i.val k‖ ≤ B :=
+  let ⟨B, _, hB⟩ := H.bdd hs h1
+  ⟨B, fun i => (le_abs_self _).trans (hB i)⟩
 
 section Uniform
 
@@ -67,26 +79,37 @@ lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
   add_le_add le_rfl (sum_le_sum fun _ hj => sum_le_sum fun t _ =>
     refocus_upper n ((mem_range.mp hj).trans_le hk) t)
 
-/-- Sizes are bounded on the region, and positive pivots stay uniformly separated from zero. -/
-theorem region_size (h : Admissible U K) (hk : k ≤ K) :
-    (∃ r : ℝ, ∀ i : Region U K R, size U k i.val ≤ r) ∧ Lower (laws U K R k) := by
+/-- Sizes and population scalars are bounded on the region, the live steps agree, and the population laws sit above
+a positive density minorant against the active Lebesgue measure. -/
+theorem region_size (h : Admissible U K) (hd : ∀ j < k, Inactive U K R j ∨ Active U K R j) (hk : k ≤ K) :
+    (∃ r : ℝ, ∀ i : Region U K R, size U k i.val ≤ r) ∧
+      (∃ B : ℝ, ∀ i : Region U K R, ‖thetaStar U i.val k‖ ≤ B) ∧ LiveAgree U (DyckRegion U K R) k ∧
+      ∃ w, Minor (laws U K R k) (act U (DyckRegion U K R) k) w := by
   induction k with
   | zero =>
     have he (i : Region U K R) : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl
-    refine ⟨⟨1, fun i => (size_zero i.val).le⟩, fun f _ _ _ ⟨i,hi⟩ => ⟨_, hi, fun j => ?_⟩⟩
-    rw [he i, he j]
+    refine ⟨⟨1, fun i => (size_zero i.val).le⟩, region_theta_bdd (region_population h (fun j => j.elim0) hk).theta
+      (fun _ => one_le_size) fun i => (size_zero i.val).le, fun j => j.elim0, 1, measurable_const, fun _ => one_pos,
+      fun i => ?_⟩
+    rw [he i, actLeb_zero, withDensity_one]
   | succ k ih =>
-    obtain ⟨⟨r,hr⟩,hlow⟩ := ih (Nat.le_of_succ_le hk)
+    obtain ⟨⟨r,hr⟩,hB,hag,w,hw⟩ := ih (fun j hj => hd j (hj.trans (Nat.lt_succ_self k))) (Nat.le_of_succ_le hk)
+    have hk' : k < K := hk
+    have hdi := (hd k (Nat.lt_succ_self k)).imp (pivot_zero_of_inactive h hk' hag) (pivot_floor_of_active h hk' hw hB)
     obtain ⟨δ,hδ,hfl⟩ : ∃ δ : ℝ, 0 < δ ∧ ∀ i : Region U K R, 0 < pivot U i.val k → δ ≤ pivot U i.val k := by
-      obtain ⟨A,p,e,-,hs⟩ := gate_sq h hk
-      have he (i : Region U K R) : pivot U i.val k = ∫ u, gate U k u 0 ^ 2 ∂laws U K R k i := by
-        rw [h.simple.pivot_eq i.val hk]
-        simp only [Subsingleton.elim (thetaStar U i.val k) 0]
-      by_cases hex : ∃ i : Region U K R, 0 < pivot U i.val k
-      · obtain ⟨i,hi⟩ := hex
-        obtain ⟨δ,hδ,hl⟩ := hlow _ (hs 0).1 ⟨_,_,(hs 0).2⟩ (fun _ => sq_nonneg _) ⟨i, by rw [← he]; exact hi⟩
-        exact ⟨δ,hδ,fun j _ => by rw [he]; exact hl j⟩
-      · exact ⟨1,one_pos,fun i hp => absurd ⟨i,hp⟩ hex⟩
+      rcases hdi with hz | ⟨δ, hδ, hl⟩
+      · exact ⟨1, one_pos, fun i hp => absurd (hz i.val i.2) hp.ne'⟩
+      · exact ⟨δ, hδ, fun i _ => hl i.val i.2⟩
+    have hag' : LiveAgree U (DyckRegion U K R) (k+1) := by
+      intro j m hm hp n hn
+      induction j using Fin.lastCases with
+      | last =>
+        simp only [Fin.val_last] at hp ⊢
+        rcases hdi with hz | ⟨δ', hδ', hl⟩
+        · exact absurd (hz m hm) hp.ne'
+        · exact hδ'.trans_le (hl n hn)
+      | cast j => exact hag j m hm hp n hn
+    have H := region_population (R := R) h hag' hk
     have hr0 : 0 < max r 1 := lt_of_lt_of_le one_pos (le_max_right _ _)
     have hm0 : 0 < min (1 / max r 1) δ := lt_min (by positivity) hδ
     have hfl' (i : Region U K R) : min (1 / max r 1) δ ≤ pivotFloor U (k+1) i.val := by
@@ -101,14 +124,12 @@ theorem region_size (h : Admissible U K) (hk : k ≤ K) :
     have hbd (i : Region U K R) : size U (k+1) i.val ≤ ΛR / min (1 / max r 1) δ :=
       div_le_div₀ (zero_le_one.trans (one_le_refocusMass.trans (refocusMass_region i hk)))
         (refocusMass_region i hk) hm0 (hfl' i)
-    refine ⟨⟨_, hbd⟩, ?_⟩
-    have H := region_population (R := R) h hk
+    refine ⟨⟨_, hbd⟩, region_theta_bdd H.theta (fun _ => one_le_size) hbd, hag', ?_⟩
     obtain ⟨d,V,l,S,Vi,li,Si,hl0,hV,hl,hS,Hu⟩ :=
       step_uniform (fun i : Region U K R => one_le_size) hbd (H.steps k (Nat.lt_succ_self k))
-    have : ∀ i : Region U K R, IsProbabilityMeasure (laws U K R k i) :=
-      fun i => population_probability h.borel (Nat.le_of_succ_le hk)
-    exact Hu.lower inside_zero hV hl0 hl hS
-      (fun i => polynomial_population h.borel (h.growth i.val) (Nat.le_of_succ_le hk)) hlow
+    refine Hu.minor inside_zero hV hl0 hl hS hw (fun j => by simp [act]) fun i => ?_
+    simp only [act, mem_filter, mem_univ, true_and, Fin.val_last, scaleAtP, popStd, Real.sqrt_pos]
+    exact ⟨fun ⟨m, hm, hp⟩ => hag' (Fin.last k) m hm hp i i.2, fun hp => ⟨i, i.2, hp⟩⟩
 
 end Finite
 

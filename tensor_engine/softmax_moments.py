@@ -16,6 +16,8 @@ with a shared score part a ~ N(0, tau^2) (equicorrelated keys, tau^2 = rho sigma
 at scale tau, and cancels (psi = 1) where there is no constant mass.
 The Gamma integral (DLMF 5.2.1) and the small-variance heat expansion are classical, not formalised.
 Nest.translated_sound certifies both quadrature levels of the program.
+
+`MehlerSeries` encloses E <F(s), F(t)> for two such rows correlated by rho from the rows' moments (end of module).
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ from statistics import NormalDist
 import numpy as np
 
 from .errors import DerivationError
+from .mehler_tail import correlation, square
 
 
 def integer_partitions(n: int, largest: int | None = None):
@@ -304,8 +307,9 @@ def _laplace(g, c, s, sink, parts, e, level):
 
 def _compositions(total: int, parts: int):
     """Every ``parts`` nonnegative integers summing to ``total``."""
-    if parts == 1:
-        yield (total,)
+    if parts <= 1:
+        if parts or not total:
+            yield (total,)[:parts]
         return
     for first in range(total + 1):
         for rest in _compositions(total - first, parts - 1):
@@ -578,3 +582,130 @@ def coefficients(poly: KeyPoly, sizes: tuple, constant: int, v=None) -> dict:
                 if count:
                     terms[parts, e] = terms.get((parts, e), 0) + Fraction(coefficient) * count
     return terms
+
+
+Interval = tuple[Fraction, Fraction]
+
+
+@dataclass(frozen=True)
+class Component:
+    """One entry of F, a polynomial in the weights of ``letters`` distinct keys ({exponents per letter: coefficient}),
+    its index pattern repeated over every ordered choice of distinct keys."""
+    letters: int
+    poly: tuple
+
+
+FORWARD = (Component(1, (((1,), 1),)),)
+BACKWARD = (Component(1, (((1,), 1), ((2,), -1))), Component(2, (((1, 1), -1),)))     # diag(p) - p p^T
+
+
+def _stein(poly: dict, letter: int) -> dict:
+    """d_j p_i = p_i (delta_ij - p_j): d_j of a monomial M of degree |a| is M (a_j - |a| p_j)."""
+    out = {}
+    for exponents, c in poly.items():
+        if exponents[letter]:
+            out[exponents] = out.get(exponents, 0) + c * exponents[letter]
+        raised = exponents[:letter] + (exponents[letter] + 1,) + exponents[letter + 1:]
+        out[raised] = out.get(raised, 0) - c * sum(exponents)
+    return {m: c for m, c in out.items() if c}
+
+
+def _patterns(n: int, letters: int, order: int):
+    """(weight, derivative count of each key) for each equality pattern of an ``order``-tuple of keys against ``letters``
+    distinct keys: some positions equal a letter, the rest form blocks (an integer partition) on other keys. The weight
+    is the number of such tuples per key choice over order!: falling(n - letters, blocks) / (prod m_i! prod lambda_r!
+    prod mult!)."""
+    for used in range(order + 1):
+        for taken in _compositions(used, letters):
+            for rest in integer_partitions(order - used):
+                if len(rest) <= n - letters:
+                    multiplicity = math.prod(math.factorial(rest.count(size)) for size in set(rest))
+                    yield (Fraction(math.perm(n - letters, len(rest)),
+                                    math.prod(map(math.factorial, taken + rest)) * multiplicity), taken + rest)
+
+
+def _energy(n: int, components, order: int, moments, level, squared: bool) -> Interval:
+    """sum over the components' keys and the ``order``-tuples of keys of (E d^order F_comp)^2 / order! (``squared``
+    False: E (d^order F_comp)^2). The expectations are row moments after homogenising by sum p = 1: unraised pure
+    powers can nearly cancel."""
+    def read(poly):
+        terms = {}
+        for exponents, c in poly.items():
+            key = tuple(sorted((e for e in exponents if e), reverse=True))
+            terms[key] = terms.get(key, 0) + c
+        return moments.bounds(homogeneous(terms, moments.gaussian), level)
+
+    low = high = Fraction(0)
+    for component in components:
+        for weight, counts in _patterns(n, component.letters, order):
+            poly = {exponents + (0,) * (len(counts) - component.letters): c for exponents, c in component.poly}
+            for letter, count in enumerate(counts):
+                for _ in range(count):
+                    poly = _stein(poly, letter)
+            if squared:
+                lo, hi = square(read(poly))
+            else:
+                product = {}
+                for x, c in poly.items():
+                    for y, d in poly.items():
+                        key = tuple(map(sum, zip(x, y)))
+                        product[key] = product.get(key, 0) + c * d
+                lo, hi = read(product)
+            scale = weight * math.perm(n, component.letters)
+            low, high = low + scale * lo, high + scale * hi
+    return low, high
+
+
+class MehlerSeries:
+    """The coefficient intervals a_k of h(rho) = E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits
+    correlated by rho, F a vector or matrix of polynomials in p = softmax (`Component`s), extended on demand, with
+    h(1) = `unit` and sum_k k a_k = `slope` (sigma^2 E sum_j |d_j F|^2).
+
+    Mehler's formula and Stein's lemma give h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis; cited, univariate in
+    Lean: `HermiteGauss.hasSum_mehler`), a_k = sigma^(2k) / k! sum_(j_1..j_k) sum_components (E d_j1..jk F_comp)^2.
+    Every derivative is a polynomial in p (`_stein`), its expectation an enclosed row moment; the sum over the n^k
+    index tuples is grouped by exchangeability (`_patterns`). Parseval gives the totals bounding the tail
+    (`mehler_tail`): sum_k a_k = E |F|^2, sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (the multivariate identity; external
+    to the core, like the Gamma identity)."""
+
+    def __init__(self, n: int, sigma: float, components: tuple, level=1):
+        self.level = level
+        self.n, self.sigma, self.components = n, sigma, components
+        self.variance = Fraction(sigma) ** 2
+        self.top = max(sum(e) for c in components for e, _ in c.poly)         # F's degree in the weights
+        self.coefficients: list[Interval] = []
+        moments = row_moments(n, 0, sigma, 2 * (self.top + 1))
+        self.unit = _energy(n, components, 0, moments, self.level, squared=False)
+        slope = _energy(n, components, 1, moments, self.level, squared=False)
+        self.slope = (self.variance * slope[0], self.variance * slope[1])
+        if self.unit[0] <= 0:
+            raise DerivationError(f"E |F|^2 of two softmax rows of {n} logits at RMS {sigma:g} is not certified positive: "
+                                  "the correlation map is undefined")
+
+    def extend(self, degree: int):
+        """The coefficients through ``degree``."""
+        if len(self.coefficients) > degree:
+            return
+        moments = row_moments(self.n, 0, self.sigma, max(2 * (self.top + 1), self.top + degree))
+        for k in range(len(self.coefficients), degree + 1):
+            lo, hi = _energy(self.n, self.components, k, moments, self.level, squared=True)
+            self.coefficients.append((self.variance ** k * lo, self.variance ** k * hi))
+
+    def correlation(self, rho: Fraction, degree: int) -> Interval:
+        """E <F(s), F(t)> / E |F|^2 (`mehler_tail.correlation`) at the leading ``degree`` + 1 coefficients."""
+        self.extend(degree)
+        return correlation(self.coefficients[:degree + 1], (self.unit, self.slope), rho)
+
+    def at_one(self, rho: Fraction) -> Interval:
+        """For 0 <= rho <= 1 bound rho^k by the cubic and quartic Taylor sums at one, summing the falling factorials
+        against a_k by Parseval on the differentiated components."""
+        delta = 1 - rho
+        moments = row_moments(self.n, 0, self.sigma, 2 * (self.top + 4))
+        low, high = -delta * self.slope[1], -delta * self.slope[0]
+        for j in (2, 3, 4):
+            a, b = _energy(self.n, self.components, j, moments, self.level, squared=False)
+            factor = (-delta * self.variance) ** j
+            if j < 4:
+                low += min(a * factor, b * factor)
+            high += max(a * factor, b * factor)
+        return 1 + low / self.unit[0], min(Fraction(1), 1 + high / self.unit[1])

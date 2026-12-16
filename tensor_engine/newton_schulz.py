@@ -150,8 +150,7 @@ def orthogonal_saturated_branch() -> Stated:
         "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
         "log r / (2 log a)), with no universal rank cutoff: (1, r^-2, ..., r^-2) keeps a nonlinear leading direction "
         "at any rank, so the spectrum decides the branch; the linear one (`Orthogonal(branch='linear')`, "
-        "`ORTHOGONAL_LINEAR_BRANCH`) needs every value below a^-K.",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",),
+        "`ORTHOGONAL_LINEAR_BRANCH`) needs every value below a^-K.", special_cases=("rank_window",),
         gradient_rank=True)
 
 

@@ -26,6 +26,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
 from .graph import Op
@@ -122,6 +123,13 @@ def _loss_law(graph, op) -> tuple[str, str]:
     return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
 
 
+def _moves(op: Op) -> str:
+    """The kinds of position map its term applies where it only moves its one input's entries (`?` otherwise, `-` for
+    none): the core's `GOp.moves`."""
+    moves = op_position_moves(op)
+    return "?" if moves is None else ";".join(moves) or "-"
+
+
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
@@ -143,7 +151,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
             "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
                               for k, srcs in measurable.joint_carries(op)) or "-",
-            "grp": group(op), **overlap.fields(op, enc)}
+            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:
@@ -238,8 +246,10 @@ class Report:
     give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``), the outputs whose
-    init forward rows, or whose ops' init backward calls, the core reads through the master theorem
-    (`Core/NetsorLimit.lean`), and why none is, when none is."""
+    init forward rows the core reads through the master theorem, or whose backward edges' random backward independence
+    the reads relabel after the solve (`Core/NetsorLimit.lean`, `relabel`); for the backward pass the index of the
+    route's bound, certified in the strict check (a read relabels only if it holds the bound's pins fixed); and why
+    none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -251,7 +261,7 @@ class Report:
     blockers: dict = field(default_factory=dict)
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
-    limit: dict[str, tuple[tuple[str, ...], str]] = field(default_factory=dict)
+    limit: dict[str, tuple[tuple[str, ...], int | None, str]] = field(default_factory=dict)
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
@@ -285,14 +295,13 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
 
 
 def _premise_lines(d) -> list[str]:
-    """The `stated` lines: a premise an op's own hooks state (`measurable.stated`) is stated for those ops, one only a
+    """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
     parameter's set holds (`Derivation.param_stated`) for that parameter's uses, any other for the whole derivation."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
     for op in d.graph.ops:
-        for s in measurable.stated(op, facts, d.assumptions):
-            if (op.output.name, s.name) not in d.refuted_premises:      # refuted at its op: never stated there
-                scopes.setdefault(s, []).append(op.output.name)
+        for s in d.stated_at(op, facts):
+            scopes.setdefault(s, []).append(op.output.name)
     for name, held in d.param_stated.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
@@ -596,6 +605,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
+
+    def next_pass(name: str) -> bool:
+        return indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)]
+
     for line in lines:
         fields = line.split(" ")
         match fields if all(fields) else []:
@@ -606,9 +619,15 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["limit", name, names, *why] if (
-                    indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)] and len(why) <= 1):
-                limit[name] = (_names(names), _decode(why[0]) if why else "")
+            case ["limit", name, "-", why] if next_pass(name):                                 # none, and why
+                limit[name] = ((), None, _decode(why))
+                continue
+            case ["limit", "forward" as name, names] if next_pass(name) and names != "-":       # its outputs
+                limit[name] = (_names(names), None, "")
+                continue
+            case ["limit", "backward" as name, names, bound] if (
+                    next_pass(name) and names != "-" and re.fullmatch(r"[0-9]+", bound)):   # its outputs and bound
+                limit[name] = (_names(names), int(bound), "")
                 continue
             case ["covered", names] if len(limit) == len(PASSES) and covered is None:
                 covered = _names(names)
@@ -658,6 +677,8 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError("cert: verdicts not of exactly the exponents the solve solved or pinned")
     if len(bounds) != len(values):
         raise core.CoreError("cert: verdicts not of exactly the upper bounds the solve states")
+    if (route := limit["backward"][1]) is not None and (route >= len(bounds) or bounds[route].verdict != "certified"):
+        raise core.CoreError(f"cert: the backward route's bound {route} is not certified")
     uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
     blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:

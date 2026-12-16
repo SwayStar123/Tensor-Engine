@@ -17,46 +17,28 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 """
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import replace
 from typing import Literal, get_args
 
-from .. import rulelang, rules
-from ..assumptions import DROPOUT_EVAL_SUPPORT, Stated
 from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
-from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from ..index_maps import position_wise
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
+from ..defn import rules as exponents
+from ..defn.mask import Inverted, NOISE_CHANNEL, masked
+from ..defn import pointwise, term
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
                    weights_logits)
 
-NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
-NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
-# the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
-OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
-                                    for per, channel in NOISE_CHANNEL.items()))
 
-MASK_INDEPENDENCE = Stated(
-    "fresh masks",
-    "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
-    "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
-    "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
-    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
 
-MASK_INDEPENDENT_GRADIENT = Stated(
-    "mask-independent gradient",
-    "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
-    "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
-    "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)",
-    consequence=("dropout_forward",))
+def _expression(x, law, per_example):
+    draw = term.Draw(x.labels[:1] if per_example else x.labels, law)
+    return term.co("mul", x, draw)
 
 
 class Dropout(Primitive):
@@ -65,18 +47,6 @@ class Dropout(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
-    elementwise = True
-    layout_preserving = True
-
-    def keeps_entries(self, op):
-        return False
-
-    def index_map(self, op):
-        decl = position_wise(op, rows=None, origins=(0,))      # a fresh mask per entry
-        return replace(decl, inputs=tuple(replace(m, assumes=(DROPOUT_EVAL_SUPPORT,)) for m in decl.inputs))
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
 
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
@@ -84,9 +54,32 @@ class Dropout(Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return ceilings[0]
 
-    assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
+    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(masked, 1))
+    claims = rule_set.claims()
 
     builders = ("dropout",)
+
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        per_example = op.attrs["per"] == "example"
+
+        p = (_probability(op.attrs["p"], 1.) if op.factor == ONE and "base_factor" not in op.attrs
+             else lambda ctx: rate(op, ctx))
+        law = Inverted(p, bool(op.attrs.get("attention_layout")))
+        out = _expression(x, law, per_example)
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            if not ctx.training:
+                return xs[0]
+            x = xs[0]
+            if op.attrs.get("attention_layout") and x.ndim >= 4:
+                order = (0, *range(3, x.ndim), 1, 2)
+                inverse = tuple(order.index(i) for i in range(x.ndim))
+                return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
+            return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
+
+        return term.Defn(out, execute, origins=(0,))
 
     sums = Sums.NONE  # elementwise
 
@@ -105,25 +98,6 @@ class Dropout(Primitive):
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
-
-    # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "dropout",
-        # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
-        forward=Do(If(Flag("factor_unknown"), Require(K, "{name}: the mask's noise is at most its signal (r = O(1))"),
-                      NOTHING),
-                   claim("DROPOUT_FORWARD", x=X, ratio=K)),
-        # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the op's own
-        # channel gets the fresh noise of the input at its trained scale (which bounds its change, so this also holds
-        # the masked part of a change, r dx: noise, independent over blocks). A change: its mean passes with factor
-        # exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its masked part is the noise above
-        delta=If(NOISE,
-                 Cat(present("DROPOUT_FORWARD", x=DX, ratio=K),
-                     If(OWN_CHANNEL, claim("DROPOUT_NOISE", x=X, ratio=K), NOTHING)),
-                 DX),
-        # m g / q: the same identity
-        backward=(claim("DROPOUT_FORWARD", x=G, ratio=K),))
-    claims = rule_set.claims()
 
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
@@ -153,9 +127,6 @@ class Dropout(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
@@ -173,17 +144,6 @@ class Dropout(Primitive):
         # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
         p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
         return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        if not ctx.training:
-            return xs[0]
-        x = xs[0]
-        if op.attrs.get("attention_layout") and x.ndim >= 4:
-            order = (0, *range(3, x.ndim), 1, 2)
-            inverse = tuple(order.index(i) for i in range(x.ndim))
-            return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
-        return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
 
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
@@ -349,8 +309,11 @@ def drop_path(x, p: float = 0.5, training: bool = True):
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    p0 = op.attrs["p"]
-    r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
+    return _probability(op.attrs["p"], ctx.factor(op))
+
+
+def _probability(p0, ratio):
+    r = math.sqrt(p0 / (1 - p0)) * ratio
     return r * r / (1 + r * r)
 
 

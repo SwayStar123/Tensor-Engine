@@ -14,6 +14,7 @@ are derived from the proven claims for a REAL attention row / residual stack.
 from __future__ import annotations
 
 from .core import Bounds, Claim, GRADIENT_INDEPENDENCE, History, PROBABILITY, claim_exports
+from ..assumptions import GROWN_MAP_NEAR_IDENTITY
 
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
@@ -388,6 +389,7 @@ FORCED_RESPONSE_NEAR_IDENTITY = Claim(
       (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
         ‖u m‖ ≤ C * (L : ℝ) ^ (0 : ℝ) * Real.sqrt (HDepth.forcingSq L (u 0) d)
 """,
+    rests=(GROWN_MAP_NEAR_IDENTITY,),
 )
 
 RESIDUAL_BRANCH_ORTHOGONAL = Claim(

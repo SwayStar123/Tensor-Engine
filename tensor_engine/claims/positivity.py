@@ -23,7 +23,8 @@ from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_D
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
-                           SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
+                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -685,6 +686,9 @@ _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # attention); over one member J = 0
 SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
                            SPREAD_MEMBERS_DERIVATIVE}
+# the softmax's backward under its op's stated spread and the cotangent's noncancellation: the e^(-4M) bound of
+# `softmax_derivative` (the delta row stays upper_only: a change constant along the keys cancels)
+SPREAD_ATTENTION_READINGS = {('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'): SPREAD_ATTENTION_BEYOND_SAMPLE}
 
 
 # a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
@@ -997,7 +1001,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('dropout', 'delta', 'dropout_forward', 1, 'dx0+factor'): 'exact',
     ('dropout', 'delta', 'dropout_noise', 0, 'factor+x0'): 'exact',
     # backward: m g / q, the identity of claims.DROPOUT_FORWARD with g for x, which needs the mask independent of the
-    # output gradient: an approximation in a real backward pass (defn.mask.MASK_INDEPENDENT_GRADIENT: g = dL/dy
+    # output gradient: an approximation in a real backward pass (assumptions.MASK_INDEPENDENT_GRADIENT: g = dL/dy
     # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns their
     # maximum for the one input: factor + g dominates g unless the noise ratio fades (a negative factor exponent)
     ('dropout', 'backward', 'dropout_forward', 0, 'in0: g'): 'upper_only: ' + _MASK_GRADIENT,
@@ -1407,10 +1411,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but trained '
          'attention need not stay spread (P49: it concentrates), giving dS -> 0 (and ds parallel to a constant shift '
          'cancels)'),
-    ('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'):
-        ('upper_only: attained at init (softmax_backward_lower_init: constant 1 - 1/K) and for spread '
-         "attention (softmax_derivative's e^(-4M) bound), but trained attention need not stay spread (P49: it "
-         "concentrates), giving dS -> 0 (R3)"),
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SPREAD_ATTENTION_READINGS.items()},
     # ----- spatial pool -----
     ('spatial_pool', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('spatial_pool', 'delta', 'passthrough', 0, 'dx0'): 'exact',
@@ -1471,21 +1472,12 @@ def tie_readings(entries: dict) -> dict:
     return {key: NONCANCELLING_CHANGE_TERMS for key, how in entries.items() if how == TIES_CONDITIONAL}
 
 
-# the forward lower bounds proved on a Gaussian only
-_GAUSSIAN = set(GAUSSIAN_ACT_INPUT.consequence)
-# the backward lower bounds that read the incoming gradient independent of the pre-activation
-_INDEPENDENT = set(ACT_GRADIENT_INDEPENDENCE.consequence)
 # key -> the premises its attained entry rests on (one or more `Stated`)
 READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
-    **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
-       if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
-    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS,
+    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
     SCATTER_KEY: REPEATED_SELECTION}.items()} | SIGN_OWN_UPDATE_READINGS
-assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
-    key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
-    'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'
 
 
 def add_readings(extra: dict) -> None:
@@ -1495,11 +1487,23 @@ def add_readings(extra: dict) -> None:
             READINGS[key] = (*READINGS.get(key, ()), reading)
 
 
+def _resting(premise, direction: str) -> dict:
+    """The attained act ``direction`` entries whose lower-bound claim rests on ``premise`` (read once every area's
+    claims and `ATTAINS_ENTRIES` are in)."""
+    from . import CLAIMS
+    resting = {name for name, claim in CLAIMS.items() if premise in claim.rests}
+    return {key: premise for key, how in ATTAINS.items()
+            if key[:2] == ('act', direction) and how.removeprefix('lower: ') in resting}
+
+
 def gradient_readings() -> dict:
-    """The attained act backward entries that rest on the gradient independence (every area's: claims adds them once
-    all `ATTAINS_ENTRIES` are in)."""
-    return {key: ACT_GRADIENT_INDEPENDENCE for key, how in ATTAINS.items()
-            if key[:2] == ('act', 'backward') and how.removeprefix('lower: ') in _INDEPENDENT}
+    """The attained act backward entries that rest on the gradient independence."""
+    return _resting(ACT_GRADIENT_INDEPENDENCE, 'backward')
+
+
+def gaussian_readings() -> dict:
+    """The attained act forward entries proved on a Gaussian input only."""
+    return _resting(GAUSSIAN_ACT_INPUT, 'forward')
 
 
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified

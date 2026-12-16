@@ -47,13 +47,17 @@ def reads (c : Cert) (ds : List (List Row)) (j : Nat) : List Nat :=
   | some s => ((c.stepVars ds j).filter (· != s.target)).filterMap c.lp.order.idxOf?
   | Option.none => []
 
-partial def reach (c : Cert) (ds : List (List Row)) (todo seen : List Nat) : List Nat :=
-  match todo with
-  | [] => seen
-  | j :: rest => if seen.contains j then reach c ds rest seen else reach c ds (reads c ds j ++ rest) (j :: seen)
+/-- `seen` and the steps `todo` reads, transitively; `none` once `fuel` steps were added and one is still unseen
+(`reach_isSome`: `closure`'s fuel suffices). -/
+def reach (c : Cert) (ds : List (List Row)) (fuel : Nat) (todo seen : List Nat) : Option (List Nat) :=
+  match todo.dropWhile seen.contains, fuel with
+  | [], _ => some seen
+  | _ :: _, 0 => Option.none
+  | j :: rest, fuel + 1 => reach c ds fuel (reads c ds j ++ rest) (j :: seen)
 
 /-- Step `k` and the steps it reads, transitively (their indices, ascending). -/
-def closure (c : Cert) (ds : List (List Row)) (k : Nat) : List Nat := (reach c ds [k] []).mergeSort (· ≤ ·)
+def closure (c : Cert) (ds : List (List Row)) (k : Nat) : List Nat :=
+  ((reach c ds (c.lp.order.length + 1) [k] []).getD []).mergeSort (· ≤ ·)
 
 /-- The rows with each rejected one replaced by `0 ≤ 0`. -/
 def masked (rows : List Row) (errors : List (Option Rejection)) : List Row :=

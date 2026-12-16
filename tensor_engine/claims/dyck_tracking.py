@@ -5,6 +5,7 @@ from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Proofs.DyckTracking.FeedbackWitness",
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Matrices",
     "TensorEngine.Proofs.DyckTracking.Reuse",
@@ -93,9 +94,10 @@ DYCK_POPULATION = Claim(
         "in the scalars, scalar moments that are polynomial jets, scalar maps with polynomial growth and polynomially"
         " bounded difference quotients, and declared reads (the "
         "gate and map jets are polynomially controlled on the whole scalar space, not only at reachable "
-        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max theta 0; and the jets are regular: absolutely continuous slices of the "
+        "scalars, so a normalisation such as 1/sqrt(theta + eps) must be extended, e.g. by clamping theta with max(theta, 0); and the jets are regular: absolutely continuous slices of the "
         "mixed-derivative jet), at the exact Convention II ratios, on a family where, "
-        "whenever the row laws before a gate are regular (mutually absolutely continuous with moments at most a "
+        "whenever the row laws before each of the first k gates are regular (mutually absolutely continuous with "
+        "moments at most a "
         "polynomial in rho), its pivot is null on every profile or on none, for any family of positive profiles and "
         "any bound rho on the profiles' size: the row laws are mutually absolutely continuous with moments at most a "
         "polynomial in rho, and the population scalars have norm at most a polynomial in rho. Every pivot is bounded "
@@ -105,12 +107,13 @@ DYCK_POPULATION = Claim(
         "in rho. The conditional expectation is specified by pairing with all bounded Borel tests. The size of a "
         "profile is one plus the summed refocusing-tree monomials of the first k instructions, over the smallest "
         "positive population pivot among them capped at one. Constants may depend on the gates, the family and rho; "
-        "taking every profile with rho = size makes them uniform over all profiles."),
+        "taking every profile with rho = size makes them uniform over all profiles when the pivot is null on every "
+        "profile or on none at each of the first k gates (automatic without scalars)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
   Admissible U K → ∀ {ι : Type} (N : ι → PosProfile C) (ρ : ι → ℝ) (k : ℕ), k ≤ K →
-  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
+  (∀ i, size U k (N i) ≤ ρ i) → (∀ j < k, Branched U N ρ j) →
   Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 """,
 )
@@ -166,53 +169,60 @@ Admissible oneUsage 1 ∧ (Measurable fun u => firstRead (u,0)) ∧ (PolyBounded
 
 DYCK_RATE_UNIFORM = Claim(
     name="dyck_rate_uniform",
-    used_by="No rule reads it: P483 Theorem 1', the quantitative rate at every positive profile",
+    used_by="No rule reads it: P485 Theorem 3′, the quantitative rate at every positive profile with feedback scalars",
     statement=(
-        "Convention II on an admissible simple finite prefix: polynomially bounded, moment-free Borel gates "
-        "respecting the declared reads. Fix a class a and an envelope A (1 + ||u||)^q with A >= 0, where "
-        "||u|| = max_i |u_i|. There are exponents cc, c0 and C0 > 0 (depending on the program, a and the "
-        "envelope) such that for every order s there is a K' (also depending on s, and not on kappa or the "
-        "observables) such that for every kappa in (0, 1/8), every family of Borel observables under the "
-        "envelope and every positive profile with minimum width nu >= 2 and size^c0 <= sqrt(nu)/C0 (size of the "
-        "first K instructions, as in dyck_population), the class average deviates from its population centre by "
-        "nu^(-kappa) size^cc or more with probability at most K'/nu^s. The bound is informative only where "
-        "size^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
+        "Convention II on an admissible simple finite prefix with L scalars, every scalar available by step K, "
+        "and an inactivity radius r (positive, at most one) around the population scalars of each profile "
+        "within which a zero-pivot gate vanishes almost everywhere. Fix a class a, an envelope A (1 + ||u||)^q "
+        "(2 + ||c||)^e, and the observables whose scalar dependence has a polynomial theta-jet under it "
+        "(PolyJetBy, with ||u|| = max_i |u_i|). There are exponents cc, c0 and C0 > 0 (depending on the "
+        "program, a, r and the envelope) such that for every order s there is a K' (also depending on s, and not "
+        "on kappa or the observables) such that for every kappa in (0, 1/8), every family of such observables "
+        "and every positive profile with minimum width nu >= 2 and (size/r)^c0 <= sqrt(nu)/C0, either the class "
+        "average deviates from its population centre by nu^(-kappa) (size/r)^cc or more, or the final scalars "
+        "deviate from the population scalars by that much, with probability at most K'/nu^s. The bound is "
+        "informative only where (size/r)^cc = o(nu^kappa); dyck_rate_subpoly is the asymptotic headline."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-  Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q : ℕ,
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
+  Admissible U K → ∀ {r : PosProfile C → ℝ}, InactiveRadius U K (fun n => n) r →
+  (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e : ℕ),
   ∃ (cc c₀ : ℕ) (C₀ : ℝ), 0 < C₀ ∧ ∀ s : ℕ, ∃ K' : ℝ, ∀ κ : ℝ, 0 < κ → κ < 1 / 8 →
-    ∀ F : PosProfile C → Observable K, (∀ n, Measurable fun u => F n (u,0)) →
-    (∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^q) → ∀ n : PosProfile C,
-    2 ≤ (minDim n.val : ℝ) → size U K n ^ c₀ ≤ Real.sqrt (minDim n.val : ℝ) / C₀ →
-    matsLaw M (Width n) {W | (minDim n.val : ℝ) ^ (-κ) * size U K n ^ cc ≤
-      |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)|} ≤
+    ∀ F : PosProfile C → Observable K L, (∀ n, PolyJetBy A q e fun u θ => F n (u, θ)) → ∀ n : PosProfile C,
+    2 ≤ (minDim n.val : ℝ) → (size U K n / r n) ^ c₀ ≤ Real.sqrt (minDim n.val : ℝ) / C₀ →
+    matsLaw M (Width n) {W | (minDim n.val : ℝ) ^ (-κ) * (size U K n / r n) ^ cc ≤
+        |U.skeleton.average .input n a (F n) W - U.skeleton.realLimit (moving U n) a (F n)| ∨
+      (minDim n.val : ℝ) ^ (-κ) * (size U K n / r n) ^ cc ≤
+        ‖U.skeleton.parameters .input n K W - thetaStar U n K‖} ≤
       ENNReal.ofReal (K' / (minDim n.val : ℝ) ^ s)
 """,
 )
 
 DYCK_RATE_SUBPOLY = Claim(
     name="dyck_rate_subpoly",
-    used_by="No rule reads it: P483 section 16.2, every-order tracking when the size is subpolynomial in the width",
+    used_by="No rule reads it: P485 Theorem 3′, every-order tracking when size/r is subpolynomial in the width",
     statement=(
-        "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, class a, "
-        "per-profile Borel observables under one envelope A (1 + ||u||)^q with A >= 0 and ||u|| = max_i |u_i|). "
-        "For every order s there is a K', independent of the profile family, the filter, the tolerance and the "
-        "observables, such that along any filter of positive profiles whose minimum width nu tends to infinity "
-        "and whose size (of the first K instructions) is nu^o(1) (at most nu^delta eventually for every "
-        "delta > 0), for every tolerance eventually every such observable family deviates from its population "
-        "centre by that tolerance with probability at most K'/nu^s."),
+        "The asymptotic headline of dyck_rate_uniform, under its hypotheses (admissible simple prefix, scalar "
+        "times at most K, inactivity radius r, class a, per-profile observables under one polynomial theta-jet "
+        "envelope). For every order s there is a K', independent of the profile family, the filter, the "
+        "tolerance and the observables, such that along any filter of positive profiles whose minimum width nu "
+        "tends to infinity and whose size/r (size of the first K instructions) is nu^o(1) (at most nu^delta "
+        "eventually for every delta > 0), for every tolerance eventually every such observable family, and the "
+        "final scalars, deviate from their population values by that tolerance with probability at most "
+        "K'/nu^s."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-  Admissible U K → ∀ (a : C) {A : ℝ}, 0 ≤ A → ∀ q s : ℕ, ∃ K' : ℝ,
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {U : Usage C M L},
+  Admissible U K → ∀ {r : PosProfile C → ℝ}, InactiveRadius U K (fun n => n) r →
+  (∀ ℓ : Fin L, U.skeleton.time ℓ ≤ K) → ∀ (a : C) (A : ℝ) (q e s : ℕ), ∃ K' : ℝ,
   ∀ {ι : Type} {l : Filter ι} (N : ι → PosProfile C),
   Filter.Tendsto (fun i => (minDim (N i).val : ℝ)) l Filter.atTop →
-  (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) ≤ (minDim (N i).val : ℝ) ^ δ) l) →
-  ∀ {ε : ℝ}, 0 < ε → Filter.Eventually (fun i => ∀ F : PosProfile C → Observable K,
-    (∀ n, Measurable fun u => F n (u,0)) → (∀ n u, |F n (u,0)| ≤ A * (1 + ‖u‖)^q) →
+  (∀ δ : ℝ, 0 < δ → Filter.Eventually (fun i => size U K (N i) / r (N i) ≤ (minDim (N i).val : ℝ) ^ δ) l) →
+  ∀ {ε : ℝ}, 0 < ε → Filter.Eventually (fun i => ∀ F : PosProfile C → Observable K L,
+    (∀ n, PolyJetBy A q e fun u θ => F n (u, θ)) →
     matsLaw M (Width (N i))
-      {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W - U.skeleton.realLimit (moving U (N i)) a (F (N i))|} ≤
+      {W | ε ≤ |U.skeleton.average .input (N i) a (F (N i)) W - U.skeleton.realLimit (moving U (N i)) a (F (N i))| ∨
+        ε ≤ ‖U.skeleton.parameters .input (N i) K W - thetaStar U (N i) K‖} ≤
       ENNReal.ofReal (K' / (minDim (N i).val : ℝ) ^ s)) l
 """,
 )
@@ -228,7 +238,7 @@ DYCK_PROFILE_RATE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
+  Admissible U K → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K 0,
   (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
   (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
   ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
@@ -250,7 +260,7 @@ VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → ∀ (c : C) (f : Observable K),
+  Admissible U K → ∀ (c : C) (f : Observable K 0),
   (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
   ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
     {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
@@ -268,7 +278,7 @@ DYCK_SCHEDULE_AS = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M 0},
-  Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+  Admissible U K → ∀ (c : C) (f : Observable K 0), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
   BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 """,
 )
@@ -290,8 +300,29 @@ Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
 """,
 )
 
+DYCK_FEEDBACK_WITNESS = Claim(
+    name="dyck_feedback_witness",
+    used_by=("No rule reads it: shows the scalar-feedback hypotheses of dyck_population and dyck_rate_uniform "
+             "are satisfiable at L = 1"),
+    statement=(
+        "One matrix used forward then transposed, with a single moment scalar (the mean square of the first row "
+        "coordinate) read by the transposed use through an RMS-normalised gate u_0 / sqrt(max(theta, 0) + 1), clamped "
+        "at theta >= 0, is a simple admissible usage on the first two instructions. Its gate depends on the scalar, "
+        "every family of profiles is branched at both gates, the zero set of each gate does not depend on the scalar "
+        "(inactivity radius one), and the scalar is available by step K = 2, so the structural hypotheses of "
+        "dyck_population and dyck_rate_uniform are not vacuous at L = 1."),
+    terms=(),
+    lean_identity="""
+Admissible rmsUsage 2 ∧ InactiveRadius rmsUsage 2 (fun n => n) (fun _ => 1) ∧
+  (∀ ℓ : Fin 1, rmsUsage.skeleton.time ℓ ≤ 2) ∧
+  (∃ (u θ θ' : BorelFeedback.Row 1), rmsUsage.skeleton.gate 1 u θ ≠ rmsUsage.skeleton.gate 1 u θ') ∧
+  ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
+""",
+)
+
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
           DYCK_POPULATION, DYCK_REUSE_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_RATE_UNIFORM, DYCK_RATE_SUBPOLY, DYCK_PROFILE_RATE,
-          VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS)
+          VARDIM_DYCK_MOMENT_FREE_RATE, DYCK_SCHEDULE_AS, DYCK_REGION_UNBOUNDED_WITNESS,
+          DYCK_FEEDBACK_WITNESS)
 
 __all__ = claim_exports(globals())

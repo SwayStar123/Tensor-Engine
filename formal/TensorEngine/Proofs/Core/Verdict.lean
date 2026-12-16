@@ -10,66 +10,134 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Solver TensorEngine.Rules
 
 /-- The core shows a premise at an op only as the two forward premises at a use shown independent, the product law at
-    a contraction whose product law it decides, or the position premise at an average it decides whose counts are all
-    width-free. -/
+    a contraction whose product law it decides, the position premise at an average it decides whose counts are all
+    width-free, or the selection premise at an op whose term's moves read each input entry once. -/
 theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
     c.discharged op premise = true ↔
       c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot") ∨
         c.product.getD op false = true ∧ premise = "contraction forward product law" ∨
         ((c.coreAverage op).isSome = true ∧ c.freeCounts.getD op false = true ∧
-          premise = "position-reduction initialization independence and trained-change coherence") := by
+          premise = "position-reduction initialization independence and trained-change coherence") ∨
+        (∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection") := by
+  have shows : (c.ops[op]?).any (·.shows premise) = true ↔
+      ∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection" := by
+    cases c.ops[op]? <;> simp [GOp.shows, selectionPremise, and_comm]
   simp only [Cert.discharged, productPremise, positionPremise, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc]
+    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]
 
-/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a pass's master-theorem op,
-    those the pass replaces (`Pass.replaces`); at the latter it rests on what the pass adds (`Pass.adds`) for each claim
-    that rested on a replaced premise. -/
+/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call of an op in
+    the forward master-theorem mask, the two forward premises; there it rests on `limitPremise` for each claim that
+    rested on one of them. -/
 theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (claim premise : String) :
     (claim, premise) ∈ restsOn c op pass claims ↔
       ((claim, premise) ∈ claimRests c op claims ∧
-        ¬(c.discharged op premise = true ∨ (c.limit pass).mask.getD op false = true ∧ pass.replaces claim premise = true)) ∨
-      ((c.limit pass).mask.getD op false = true ∧ claim ∈ claims ∧
-        (∃ q, (claim, q) ∈ claimRests c op claims ∧ pass.replaces claim q = true) ∧
-        premise ∈ pass.adds) := by
+        ¬(c.discharged op premise = true ∨
+          pass = .forward ∧ c.limit.mask.getD op false = true ∧ premise ∈ independentPremises)) ∨
+      (pass = .forward ∧ c.limit.mask.getD op false = true ∧ claim ∈ claims ∧
+        (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise) := by
   simp only [restsOn, List.mem_append, List.mem_filter]
   generalize c.discharged op premise = d
-  generalize (c.limit pass).mask.getD op false = l
-  cases d <;> cases l <;> simp [List.mem_flatMap, List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff,
-    and_assoc]
+  generalize c.limit.mask.getD op false = l
+  cases d <;> cases l <;> cases pass <;> simp [List.mem_map, List.mem_eraseDups, and_assoc, @eq_comm _ limitPremise]
 
-/-- An op in a pass's mask of the answered certificate is marked by `limitOps` (the mask also drops, forward, the ops
-    the core shows independent; the backward mask is empty, `bwdRefusal`, so this is vacuous there). -/
-theorem withLimit_limit {c : Cert} {op : Nat} {pass : Pass}
-    (h : ((Netsor.withLimit c).limit pass).mask.getD op false = true) : (Netsor.limitOps c pass)[op]? = some true := by
+/-- An op in the answered certificate's forward mask is marked by `limitOps` (the mask also drops the ops the core shows
+    independent). -/
+theorem withLimit_limit {c : Cert} {op : Nat}
+    (h : (Netsor.withLimit c).1.limit.mask.getD op false = true) : (Netsor.limitOps c .forward)[op]? = some true := by
   simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
   cases hc : Netsor.compile c with
   | error e => simp [hc] at h
   | ok p =>
     simp only [hc] at h ⊢
     by_cases hu : (p.unshared && p.kinkFree) = true
-    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h
-      by_cases hb : (pass == Pass.backward) = true
-      · simp [hb] at h
-      simp only [hb, Bool.false_eq_true, ite_false] at h
+    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h ⊢
       by_cases ho : op < c.ops.length
       · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
-        cases hl : (p.limitOps c pass)[op]? with
+        cases hl : (p.limitOps c .forward)[op]? with
         | none => simp [hl] at h
         | some b => simpa [hl] using h.1
       · simp [List.getElem?_eq_none (by simpa using ho : (List.range c.ops.length).length ≤ op)] at h
     · simp [hu] at h
 
-/-- A premise the answered certificate's (`ready`) `restsOn` adds, not read from the claim table, is one a pass adds at
-    an op the master theorem reads in that pass, for a claim that rested on a premise the pass replaces. -/
+/-- A premise the answered certificate's (`ready`) `restsOn` adds, not read from the claim table, is `limitPremise` at a
+    forward call of an op the master theorem reads, for a claim that rested on a forward independence premise. -/
 theorem restsOn_route {c : Cert} {op : Nat} {pass : Pass} {claims : List String} {claim premise : String}
     (h : (claim, premise) ∈ restsOn (ready c) op pass claims)
     (hn : (claim, premise) ∉ claimRests (ready c) op claims) :
-    (Netsor.limitOps c pass)[op]? = some true ∧ claim ∈ claims ∧
-      (∃ q, (claim, q) ∈ claimRests c op claims ∧ pass.replaces claim q = true) ∧
-      premise ∈ pass.adds := by
-  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hl, hcl, hq, hp⟩
+    pass = .forward ∧ (Netsor.limitOps c .forward)[op]? = some true ∧ claim ∈ claims ∧
+      (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise := by
+  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hp, hl, hcl, hq, he⟩
   · exact absurd h1 hn
-  · exact ⟨withLimit_limit hl, hcl, hq, hp⟩
+  · exact ⟨hp, withLimit_limit hl, hcl, hq, he⟩
+
+/-- `lifts`: some source reads `bwdPremise`, and each that does is `lifted`. -/
+theorem lifts_iff (marked : List Bool) (ps : List Source) :
+    Source.lifts marked ps = true ↔
+      (∃ s ∈ ps, s.premise = bwdPremise) ∧ ∀ s ∈ ps, s.premise = bwdPremise → s.lifted marked = true := by
+  simp [Source.lifts, List.filter_eq_nil_iff, List.all_eq_true, or_iff_not_imp_left]
+
+/-- A report's premises (`relabel`): every read premise but `bwdPremise`; `bwdPremise` unless the read `lifts`; and
+    `adds` exactly where it does. -/
+theorem relabel_iff (marked : List Bool) (adds : List String) (ps : List Source) (p : String) :
+    p ∈ relabel marked adds ps ↔
+      (p ∈ ps.map (·.premise) ∧ (p ≠ bwdPremise ∨ Source.lifts marked ps = false)) ∨
+      (p ∈ adds ∧ Source.lifts marked ps = true) := by
+  unfold relabel
+  cases h : Source.lifts marked ps
+  · simp
+  · simp only [ite_true, List.mem_eraseDups, List.mem_append, List.mem_filter, bne_iff_ne, ne_eq]
+    constructor
+    · rintro (⟨hm, hp⟩ | hp)
+      · exact Or.inl ⟨hm, Or.inl hp⟩
+      · exact Or.inr ⟨hp, trivial⟩
+    · rintro (⟨hm, hp | hp⟩ | ⟨hp, -⟩)
+      · exact Or.inl ⟨hm, hp⟩
+      · cases hp
+      · exact Or.inr hp
+
+/-- `closure`'s fuel suffices: each step `reach` adds is unseen and is `k` or an index into the order. -/
+theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
+    (reach c ds (c.lp.order.length + 1) [k] []).isSome := by
+  let S : Finset Nat := insert k (Finset.range c.lp.order.length)
+  have hreads : ∀ j, ∀ x ∈ reads c ds j, x ∈ S := by
+    intro j x hx
+    simp only [reads] at hx
+    split at hx
+    · obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp hx
+      exact Finset.mem_insert_of_mem (Finset.mem_range.mpr (List.idxOf?_eq_some_iff.mp hy).1)
+    · simp at hx
+  suffices h : ∀ fuel todo seen, seen.Nodup → (∀ x ∈ todo, x ∈ S) → (∀ x ∈ seen, x ∈ S) →
+      S.card ≤ fuel + seen.length → (reach c ds fuel todo seen).isSome from
+    h _ [k] [] List.nodup_nil (by simp [S]) (by simp)
+      (by simpa using (Finset.card_insert_le k (Finset.range c.lp.order.length)))
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · exfalso
+      have hj : j ∈ todo := List.dropWhile_subset _ (hd ▸ List.mem_cons_self)
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      have hcard := Finset.card_le_card (s := (j :: seen).toFinset) (t := S) fun x hx => by
+        rcases List.mem_cons.mp (List.mem_toFinset.mp hx) with rfl | hx
+        exacts [ht _ hj, hs _ hx]
+      rw [List.toFinset_card_of_nodup (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩)] at hcard
+      simp at hcard
+      omega
+  | succ fuel ih =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · have hsub : j :: rest ⊆ todo := hd ▸ List.dropWhile_subset _
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      refine ih _ _ (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩) (fun x hx => ?_) (fun x hx => ?_) (by simp; omega)
+      · rcases List.mem_append.mp hx with hx | hx
+        exacts [hreads j x hx, ht _ (hsub (List.mem_cons_of_mem _ hx))]
+      · rcases List.mem_cons.mp hx with rfl | hx
+        exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
@@ -209,5 +277,27 @@ theorem lexMaxU_append (ds : List (List Row)) (rows more : List Row) (pins order
   rcases List.mem_append.mp hr with hr | hr
   · exact h.1 r hr
   · exact hm r hr
+
+/-- No source is lifted at an empty mask. -/
+theorem lifts_nil (ps : List Source) : Source.lifts [] ps = false := by
+  have h : ∀ s : Source, s.lifted [] = false := fun s => by
+    unfold Source.lifted
+    split <;> simp
+  cases hl : Source.lifts [] ps
+  · rfl
+  · obtain ⟨⟨s, hs, hp⟩, ha⟩ := (lifts_iff _ _).1 hl
+    simp [h] at ha
+    exact absurd hp (ha s hs)
+
+/-- With no lifted source a report keeps every read premise. -/
+theorem relabel_empty (adds : List String) (ps : List Source) :
+    relabel [] adds ps = (ps.map (·.premise)).eraseDups := by
+  simp [relabel, lifts_nil]
+
+/-- `bwdLift` marks no op: its route holds just the bound. -/
+theorem bwdLift_mask_nil (c : Cert) (r : Except Netsor.Refusal Netsor.Prog) {j : Nat} {mask : List Bool}
+    (h : (Netsor.bwdLift c r).route = some (j, mask)) : mask = [] := by
+  unfold Netsor.bwdLift at h
+  cases hr : r.toOption.bind (Netsor.bwdRoute c) <;> simp_all
 
 end TensorEngine.Core.Cert

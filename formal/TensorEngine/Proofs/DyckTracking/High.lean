@@ -1,5 +1,5 @@
 /- Samples of a profile in the Dyck region: class widths, floor scales, and empirical and population averages. -/
-import TensorEngine.Proofs.DyckTracking.Uniform
+import TensorEngine.Proofs.DyckTracking.Dichotomy
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -10,11 +10,11 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 
 abbrev StageSeed (i : Region U K R) (k : ℕ) := Fin (Width i.val) → Row k
 
-structure Sample (U : Usage C M 0) (K : ℕ) (R : WithTop ℝ) (k : ℕ) where
+structure Sample (U : Usage C M L) (K : ℕ) (R : WithTop ℝ) (k : ℕ) where
   i : Region U K R
   e : StageSeed i k
 

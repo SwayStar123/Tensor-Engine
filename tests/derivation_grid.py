@@ -123,7 +123,7 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
         for t, v in getattr(d, name).items():
             out.append(f"  {name} {t}: {v}")
     out.append(f"  issues={d.issues}")
-    out.append(f"  stated={[s.name for s in d.stated]}")
+    out.append(f"  stated={sorted(s.name for s in d.stated)}")
     if d.conventions:
         out.append(f"  conventions={[s.name for s in d.conventions]}")
     if d.assumed:
@@ -149,12 +149,14 @@ class DefaultCase(NamedTuple):
     carried_terms_dominated: bool
     has_exchange_certificates: bool
     stated: tuple
+    unlogged: tuple[str, ...]       # the derived premises it states no row's read logged (`premise_audit.check_unlogged`)
 
 
 def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     """What the readers of grid case (``name``, ``optimizer``, default assumptions) check, derived on ``graph``."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.claims.core import claims_computed
+    from tests.premise_audit import check_unlogged
 
     opt = OPTIMIZERS[optimizer]
     with claims_computed() as computed:
@@ -164,7 +166,8 @@ def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     dominated = all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
                     for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
     text = format_derivation_case(f"{name} / {optimizer} / default", d, rules)
-    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated)
+    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated,
+                       tuple(check_unlogged(d)))
 
 
 def build_default_cases(name: str) -> bytes:

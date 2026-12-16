@@ -11,7 +11,7 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward Matrix
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1
 
@@ -19,10 +19,10 @@ variable {p q : ℕ} {A : ℝ} {F : Row (k+1) → Jet p}
 
 /-- The test jet on the fresh Gaussian of one active row, at the fitted mean and the row scale. -/
 def branch (x : Sample U K R k) (t : ℕ) (F : Row (k+1) → Jet p) (j : Fin (width x.i outC)) (y : ℝ) : Jet p :=
-  F (append (focus x j) (slopeHat x t * feature U k t (focus x j) + rowScale x t j * y))
+  F (append (focus x j) (slopeHat x t * feature U k t (thetaHat x) (focus x j) + rowScale x t j * y))
 
 /-- The pointwise majorant of every mask of a parametrised test reading class `a`. -/
-def dom (U : Usage C M 0) (a : C) (A : ℝ) (q : ℕ) (u : Row k) : ℝ := A * energy U a q u
+def dom (U : Usage C M L) (a : C) (A : ℝ) (q : ℕ) (u : Row k) : ℝ := A * energy U a q u
 
 lemma dom_test {r : ℕ} (hA : 0 ≤ A) : Test (k := r) U outC A q (dom (k := r) U outC A q) := by
   refine ⟨fun u v h => ?_, ?_, fun u => ?_⟩
@@ -43,14 +43,15 @@ lemma family_branch (x : Sample U K R k) (hF : PFam A q F) (hr : ∀ a y, inside
     Family (branch x t F j) (conditional x t (dom U outC A q) j) where
   meas a := by
     have h1 : Measurable fun z : ℝ × Param p => append (focus x j)
-        (slopeHat x t * feature U k t (focus x j) + rowScale x t j * z.1) :=
+        (slopeHat x t * feature U k t (thetaHat x) (focus x j) + rowScale x t j * z.1) :=
       (measurable_snoc k).comp ((measurable_const (a := focus x j)).prodMk
-        ((measurable_const (a := slopeHat x t * feature U k t (focus x j))).add
+        ((measurable_const (a := slopeHat x t * feature U k t (thetaHat x) (focus x j))).add
           ((measurable_const (a := rowScale x t j)).mul measurable_fst)))
     exact (hF.meas a).comp (h1.prodMk measurable_snd)
   ac y := (hF.reg _).along
   bound y a z hz := by
-    have h := hF.growth (U.skeleton.mask outC (append (focus x j) (slopeHat x t * feature U k t (focus x j) +
+    have h := hF.growth (U.skeleton.mask outC
+        (append (focus x j) (slopeHat x t * feature U k t (thetaHat x) (focus x j) +
       rowScale x t j * y))) a z hz
     rw [(hr a z hz).mask] at h
     exact h
@@ -109,7 +110,7 @@ energy. -/
 theorem local_floor_energy (ht : Link U k t) (ha : Admissible U K) (hk : k < K) {x : Sample U K R k}
     (hF : PFam A q F) (hr : ∀ a y, inside y → Reads U outC fun u => F u a y) (hlev : ∀ j, proj x t j j ≤ 1/2)
     {s m d : ℕ} (hm : 0 < m) {η V a S E : ℝ} (hη : 0 < η) (hd : 1 ≤ d) (hV : 0 ≤ V)
-    (hv : ∀ u, |feature U k t u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
+    (hv : ∀ u, |feature U k t (thetaHat x) u| ≤ V * (1 + ‖u‖)^d) (hsl : |slopeHat x t| ≤ a)
     (hs : ∀ j, 0 ≤ rowScale x t j ∧ rowScale x t j ≤ S)
     (hE : emp x outC (energy U outC ((4*s+4)*d*q)) ≤ E) :
     stdPi (Width x.i.val) {z | η * √((m : ℝ) / width x.i outC) ≤

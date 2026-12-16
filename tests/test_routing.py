@@ -62,7 +62,7 @@ from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
-from tensor_engine import onset, validate
+from tensor_engine import measurable, onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.defn.matrix import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
@@ -1502,12 +1502,30 @@ def test_a_route_selecting_every_member_has_no_flip_term(every):
 
     assert op.attrs["selects_all"] == every
     assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
-    flips = {"route margin"}
     names = {s.name for s in of(op).stated(op, Assumptions())}
+    d = derive_for(graph, ADAM)         # route margin is derived: stated where a row's read logged the flip
+    derived = {s.name for s in d.stated_at(op, measurable.analyse(d.graph))}
     if every:
-        assert flips.isdisjoint(names) and "boundary avoidance" not in names
+        assert "route margin" not in derived and "boundary avoidance" not in names
     else:
-        assert flips | {"boundary avoidance"} <= names
+        assert "route margin" in derived and "boundary avoidance" in names
+
+
+def test_a_biased_route_with_frozen_scores_states_selection_bias_not_route_margin():
+    """With embed, norm and router frozen the ranking scores never move, yet a bias buffer updated between steps still
+    re-selects: no flip term is read (no route margin), and `selection bias` is the premise covering those flips. The
+    pair is what makes route margin's derivation (`rests.DERIVED`) sound on a bias route."""
+    def factory(width, experts):
+        model = MoE(width, experts, 2)
+        for name, p in model.named_parameters():
+            p.requires_grad_(not name.startswith(("embed", "norm.", "router")))
+        return model
+    traced = trace(factory, lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "experts": (4, 8)})
+    d = derive_for(traced.graph, ADAM)
+    route = next(op for op in d.graph.ops if op.kind == "route")
+    stated = {s.name for s in d.stated_at(route, measurable.analyse(d.graph))}
+    assert "selection bias" in stated and "route margin" not in stated
 
 
 def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():

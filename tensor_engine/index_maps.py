@@ -193,10 +193,10 @@ def position_wise(op: Op, rows: int | None = 1, *, origins=None, pairs=False) ->
     from .primitives import of
     prim = of(op)
     if origins is None:
-        point = rows == 1 and prim.elementwise and not prim.sums_operands
+        point = rows == 1 and prim.elementwise(op) and not prim.sums_operands
         killed = op.param is not None and op.param.zero_init and prim.parameter_multiplied_inputs(op)
         origins = tuple(range(len(op.inputs))) if point and not killed else ()
-    return IndexMap((Map(passes=prim.elementwise),) * len(op.inputs), rows, uniform=rows == 1,
+    return IndexMap((Map(passes=prim.elementwise(op)),) * len(op.inputs), rows, uniform=rows == 1,
                     origins=origins, pairs=pairs)
 
 

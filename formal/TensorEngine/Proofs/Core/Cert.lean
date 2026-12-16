@@ -63,9 +63,10 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
         ∀ e ∈ callRows (lowerCall c) c rs (scales c rs) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- A member premise is stated, undisputed and included in the report for every certified step. -/
+/-- A member premise is stated, undisputed and among every certified step's reads (`named_reported`); the report
+    prints it unless it is `bwdPremise` at a read that lifts (`named_relabelled`). -/
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
-  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ solvePremises c rs
+  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ (solvePremises c rs).map (·.premise)
 
 def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : ℚ) : Prop :=
   if r.input.isNone then ∃ i, varOf c "sigma" t = some i ∧ q = c.lp.at i
@@ -76,7 +77,7 @@ def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp :
   ∃ t, r.tensor g = some t ∧
     ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
         nondegenerateRow c r x = some row ∧
-        row ∈ rows ∧ ∀ p ∈ ps, p ∈ solvePremises c rs) ∨
+        row ∈ rows ∧ ∀ p ∈ ps, p ∈ (solvePremises c rs).map (·.premise)) ∨
       (regimeExact c (exacts c) rp r t = .ok none ∧
         ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
 
@@ -136,6 +137,11 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
 private def Imposes (rows : List Row) (es : List Entry) : Prop :=
   ∀ e ∈ es, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
+private theorem assumed_solve {c : Cert} {rs : List Replay} {s : Source} {a : Assessment} (ha : a ∈ assessments c rs)
+    (hs : s ∈ a.assumed) : s.premise ∈ (solvePremises c rs).map (·.premise) :=
+  List.mem_map_of_mem (List.mem_eraseDups.mpr
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨a, ha, hs⟩))))
+
 private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es : List Entry} {rows : List Row}
     {used : List String} (hm : fallback c name es used ∈ assessments c rs)
     (h : Imposes rows (fallback c name es used).rows) : Named c rs name ∨ Imposes rows es := by
@@ -145,10 +151,7 @@ private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es
   · rename_i ht
     have hs := (Bool.and_eq_true _ _).mp ht |>.2
     simp only [statedMember, Bool.and_eq_true, List.contains_iff_mem] at hs
-    refine Or.inl ⟨hs.1, hs.2, ?_⟩
-    unfold solvePremises
-    exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, hm, List.mem_cons_self ..⟩)))
+    exact Or.inl ⟨hs.1, hs.2, assumed_solve hm (List.mem_cons_self ..)⟩
   · rename_i hf
     rw [ite_eq_right hf] at h
     right
@@ -207,10 +210,8 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
       · rename_i row hr
         obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
-        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp => ?_⟩
-        unfold solvePremises
-        exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-          (List.mem_flatMap.mpr ⟨_, hm, hp⟩)))
+        exact Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp =>
+          assumed_solve hm (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩
       · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
     · rename_i hex
@@ -497,14 +498,16 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
   exact ⟨rows, hreq, (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.2.1 strict, hf⟩
 
 theorem named_reported {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (k : Nat) :
-    name ∈ (readsOf c rs (solvePremises c rs) k).2.1 :=
-  List.mem_eraseDups.mpr (List.mem_append_left _ h.2.2)
+    name ∈ (readsOf c rs (solvePremises c rs) k).2.1.map (·.premise) :=
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
 
 /-- The premises a bound's reads carry are the same ones the solve's: a premise the solve names is reported with every
     certified upper bound, whichever rows its multipliers weigh, so a read of the bound rests on it. -/
 theorem named_reported_ub {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (j : Nat) :
-    name ∈ (readsOfUb c rs (solvePremises c rs) j).2.1 :=
-  List.mem_eraseDups.mpr (List.mem_append_left _ h.2.2)
+    name ∈ (readsOfUb c rs (solvePremises c rs) j).2.1.map (·.premise) :=
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
 
 /-- The strict check (`cert`, no families) accepts no family: every gate a what-if relaxes holds. -/
 theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
@@ -704,5 +707,13 @@ theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
     exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
+
+/-- An average decided from both sides is decided so structurally (`Overlap.averages`) and, where lookup-led, its
+    lookups reach the normed sum's forward scale at x* (`Cert.ledTied`). -/
+theorem coreAverage_true {c : Cert} {j : Nat} (h : c.coreAverage j = some true) :
+    c.averages.getD j none = some true ∧ c.ledTied j = true := by
+  unfold Cert.coreAverage at h
+  generalize c.averages.getD j none = a at h ⊢
+  cases a <;> simp_all
 
 end TensorEngine.Core.Cert

@@ -65,7 +65,7 @@ section Local
 
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : WithTop ℝ} {U : Usage C M 0}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
   {A : ℝ} {q : ℕ} {F : Row (k+1) → Jet p}
 local notation "outC" => U.skeleton.outputClass k
 local notation "γ" => gaussianReal 0 1
@@ -105,29 +105,59 @@ lemma measurable_rows (j : Fin (Width i.val)) : Measurable fun e : StageSeed i k
   (measurable_pi_apply j).comp (rows_meas h hk.le i)
 
 omit [Fintype C] [Nonempty C] in
-lemma measurable_feature : Measurable (feature U k t) := by
-  obtain ⟨V, d, _, ho⟩ := ht.feature_osc h hk
-  exact ho.meas
+/-- A feature is jointly measurable in the row and the scalars. -/
+lemma measurable_feature : Measurable fun p : Row k × Row L => feature U k t p.2 p.1 := by
+  obtain ⟨Γ, A, d, e, -, -, hT, -⟩ := ht.tjet h hk
+  have hJ := hT 0 1 one_pos le_rfl
+  have := hJ.meas (base L)
+  simp only [fun z : Row k × Row L => congrFun (hJ.at_base z.1) z.2] at this
+  exact this
+
+omit ht in
+/-- A gate is jointly measurable in the row and the scalars. -/
+lemma measurable_gate_pair : Measurable fun p : Row k × Row L => gate U k p.1 p.2 := h.borel.1.1 k hk
+
+omit ht hk in
+/-- The empirical scalars of the seed are measurable. -/
+lemma measurable_thetaHat (hk : k ≤ K) : Measurable fun e : StageSeed i k => thetaHat (⟨i, e⟩ : Sample U K R k) :=
+  (measurable_window_scalars h.borel i.val (Width i.val) k).comp (rows_meas h hk i)
+
+omit ht in
+/-- The average over a class of a test that is jointly measurable in the seed and the row is measurable. -/
+lemma emp_meas_joint (a : C) {F : StageSeed i k → Row k → ℝ}
+    (hF : Measurable fun p : StageSeed i k × Row k => F p.1 p.2) :
+    Measurable fun e : StageSeed i k => emp (⟨i, e⟩ : Sample U K R k) a (F e) :=
+  measurable_winAvg (width i a) fun j => hF.comp (measurable_id.prodMk ((measurable_rows h hk i j)))
+
+/-- The feature at the empirical scalars of a row of the seed is measurable. -/
+lemma measurable_featureHat (j : Fin (Width i.val)) :
+    Measurable fun e : StageSeed i k => feature U k t (thetaHat (⟨i, e⟩ : Sample U K R k))
+      (rows (⟨i, e⟩ : Sample U K R k) j) :=
+  (measurable_feature h hk ht).comp (((measurable_rows h hk i j)).prodMk (measurable_thetaHat h i hk.le))
 
 lemma measurable_slopeHat : Measurable fun e : StageSeed i k => slopeHat (⟨i, e⟩ : Sample U K R k) t := by
-  obtain ⟨A, p, _, hg⟩ := h.gate_osc₀ hk
   have hf := measurable_feature h hk ht
+  have hg := measurable_gate_pair h hk
   unfold slopeHat empiricalD
-  have h1 := emp_meas h hk.le i (U.skeleton.inputClass k) (f := tag t (gate₀ U k)) ((measurable_eg k t).mul hg.meas)
-  have h2 := emp_meas h hk.le i (U.skeleton.outputClass k) (f := fun u => feature U k t u ^ 2) (hf.pow_const 2)
+  have h1 := emp_meas_joint h hk i (U.skeleton.inputClass k)
+    (F := fun e u => tag t (fun u => gate U k u (thetaHat (⟨i, e⟩ : Sample U K R k))) u)
+    ((measurable_eg k t).comp measurable_snd |>.mul (hg.comp (measurable_snd.prodMk
+      ((measurable_thetaHat h i hk.le).comp measurable_fst))))
+  have h2 := emp_meas_joint h hk i (U.skeleton.outputClass k)
+    (F := fun e u => feature U k t (thetaHat (⟨i, e⟩ : Sample U K R k)) u ^ 2)
+    ((hf.comp (measurable_snd.prodMk ((measurable_thetaHat h i hk.le).comp measurable_fst))).pow_const 2)
   exact (h1.const_mul (U.edgeRatio k i.val)).div h2
 
 omit ht in
 lemma measurable_scaleHat : Measurable fun e : StageSeed i k => scaleHat (⟨i, e⟩ : Sample U K R k) := by
-  obtain ⟨A, p, _, hg⟩ := h.gate_osc₀ hk
   unfold scaleHat
-  exact (emp_meas h hk.le i _ (hg.meas.pow_const 2)).sqrt
+  exact (emp_meas_joint h hk i _ (F := fun e u => gate U k u (thetaHat (⟨i, e⟩ : Sample U K R k)) ^ 2)
+    ((measurable_gate_pair h hk).comp (measurable_snd.prodMk ((measurable_thetaHat h i hk.le).comp measurable_fst))
+      |>.pow_const 2)).sqrt
 
 lemma measurable_projDiag (j : Fin (width i outC)) :
     Measurable fun e : StageSeed i k => proj (⟨i, e⟩ : Sample U K R k) t j j := by
-  have hf := measurable_feature h hk ht
-  have hg (a : Fin (Width i.val)) : Measurable fun e : StageSeed i k =>
-      feature U k t (rows (⟨i, e⟩ : Sample U K R k) a) := hf.comp (measurable_rows h hk i a)
+  have hg (a : Fin (Width i.val)) := measurable_featureHat h hk ht i a
   unfold proj project trim
   simp only [Matrix.of_apply]
   have hj := hg (Fin.castLE (le_outerWidth _ _) j)
@@ -152,7 +182,8 @@ lemma measurable_predict {f : Row (k+1) → ℝ} (hf : Measurable f) :
       conditional (⟨i, ey.1⟩ : Sample U K R k) t f j ey.2) ?_).measurable
     have hfs : Measurable (Prod.fst : StageSeed i k × ℝ → StageSeed i k) := measurable_fst
     have hfo := (measurable_focus h hk i j).comp hfs
-    have h1 := ((measurable_slopeHat h hk ht i).comp hfs).mul ((measurable_feature h hk ht).comp hfo)
+    have h1 := ((measurable_slopeHat h hk ht i).comp hfs).mul ((measurable_feature h hk ht).comp
+      (hfo.prodMk ((measurable_thetaHat h i hk.le).comp hfs)))
     have h2 := ((measurable_rowScale h hk ht i j).comp hfs).mul
       (measurable_snd (α := StageSeed i k) (β := ℝ))
     have hmean := h1.add h2

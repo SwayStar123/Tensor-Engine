@@ -37,6 +37,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds) landed (#753); the remaining kinds land in groups;
     stage 2 (certified moments) running. Shipped bugs in hand-written rules are fixed by the ported kind, not patched.
+    - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
+      or the core, not in a wrapper override.
+    - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
+    - `fold._stated` and `normalise._stated` key on attr names, not on term structure.
     - Port `residual` and `stream_map` onto the Fold term (their rules derived from it, replacing their hand-written
       RuleSets) in the group that ports them.
     - Cases the derivation must get right (input; shipped; correct):
@@ -126,7 +130,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     enclosures (`abs` / `sign`, growth bounds for exp(-u^2) and 1/sqrt(softplus)). Uncertified reads left: scalar
     maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
     premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
-    `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
+    `softmax_moments.MehlerSeries`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
     the Mehler tail bound is a certified core op (`Mehler.sound`); the Mehler status is in (h) below.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
@@ -153,10 +157,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
+  Led averages (`Overlap.ledBy`, `Cert.ledTied`): restate `led_gram_lower` per position (the norm's D), list zero-mean
+  `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
+  and check the untied plant flips only ln_f, give the ledTied downgrade a refusal reason, fold `leads` into `averageAt`.
+  `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
   layer / l2 kinds and a 1-entry group; reuse `group()` in `op_fields`, rename `GOp.group`, move `grows` beside
   `structuralHolds`.
+  Update attainment through attention: the softmax's backward row is conditional on `spread attention beyond the
+  sample`, but a q / k path still reads attend's and contract's `equicorrelated_sum`, resting on
+  `INDEPENDENT_POSITIONS`, which only `position_reduce` states: decide it in the core or state it where those ops
+  read it. A selection's `injective selection` is shown for `radix` / `drop` / `crop` / `range` moves (`GOp.moves`,
+  `Core/Selection.lean`); a unique pick table (`table`) stays the engine's. `tools/lean_imports.py --write` needs the
+  full project build: rerun it on a train's head for `Core/Selection` and its proof.
+  Per-kind rests (`Stated.kinds`) is premise-side data on a primitive relation; declare it on the primitive (which of
+  its claims' readings rest on which of its `assumes`). Deriving it from `assumes` alone would scope away balanced
+  exposure (linear, grouped), input-proportional consumer update (reshape), spread pooling (sink_softmax).
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
@@ -165,9 +183,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
   exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
   the two-use slice, Theorem 1 (via the uniform rate, Theorem 1'), Lemma 2* and Corollary 2*(1) (reuse populations),
-  and Theorem 3's θ-general core (`dyck_population` at any L, given `Branched`). Next: Corollary 2*(2) (`reuse_region`),
-  Theorem 3's remaining stages (S7 waits on P485), an L > 0 `Admissible` witness, the L = 0 `Branched` corollary in
-  the claim text; P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  and Theorem 3 through S8 (θ-general core, scalar errors in program order, the probability of `Chk`, Theorem 3′ of
+  size/r: `fb_rate_core`, `dyck_rate_uniform`, `dyck_rate_subpoly`, witnessed at L = 1 by `rms_usage_witness`) and S10
+  (the dichotomy `Dich` on D_R: `pivot_zero_of_inactive`, `pivot_floor_of_active`, general-L `region_size`,
+  `inactive_radius_of_dich`; `dich_of_zero_iff`, witnessed at L = 1 by `rms_dich`). Next: S11 (`dyck_feedback_rate`
+  consuming `inactive_radius_of_dich`, L = 0 corollaries); Corollary 2*(2) (P486 refereed, in progress); a Dich
+  witness with a θ-dependent zero set (every current instance has Dich = Branched), and claims for the S10 results;
+  P479's converses, Theorem 4 and the refocusing combinatorics are in progress.
+  Cleanups: one `MomentTest` predicate for the moment clause (FbWitness `SlotSpec`/`exists_slots`/`moment_slot`);
+  `rms_gammas` by `choose` over `Link.tjet`; FeedbackWitness's general jet lemmas to ThetaJet; unused
+  `open Filter` in Kernel; `Slot.cast` cleanup; DichRadius's hand-rolled finite minimum; lines over 120.
   Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
   with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
@@ -227,13 +252,37 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict
-      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed. The
-      bound is uncertified on every grid graph: its proof weighs the first layer's non-laziness row, whose premise
-      ("non-lazy tensor at W_in") `_decide_desiderata` does not state and whose claim `propagation_split` is credited
-      only for its upper side. 3c, the core checking each marked call's term is the chain sum (log_n F at a feasible
-      point via a generalised `gaugeAt`) and reading `ub`, lifts the refusal. Cleanups: a per-kernel homogeneity flag in
-      place of hard-coded relu; `Report.limit`'s docstring; state the refusal as a lemma (`withLimit_backward_empty`);
-      make the refusal test's docstring match its `any` assertion.
+      `ubVerdict`, `certified_ub`; `certificate._upper_bounds` emits the loss input's chain of draws) landed, and the
+      core coverage fixes certify the bound on mlp2_relu. 3c, slices A and B landed (`Source`, `Solved.liftMask`,
+      `bwdRoute` on the Lean gain form, `ub_lift`, `Proofs/Core/NetsorLift.lean`): gates (a), (b), (d), (e) proved,
+      (c) reduced to the row tie. `bwdLift` keeps the bound, no op marked. Decided: `end_to_end` (3) compares only
+      competitors meeting the recipe (`Holds`, as `certified_maximal`), so `ub_lift`'s domain covers them
+      (`masked_holds`, `splits_disjOk`); a lifted read reports the bound's premises with its RBI relabelled under the
+      same mask (shipped code re-added it, so nothing ever lifted). Gates before the switch (slice C; statements and
+      sizes: `results/pro_prompts/o34_ties.md`):
+      - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
+      - Row tie (`row_tie`): owed for `linear_backward_random` alone (`rests_bwdPremise`).
+      - Bound independence: a lift means something only if the gain bound uses no row reading a marked op's backward
+        edge; refuse a route whose bound's dual reads one. On the grid the stability rows alone give σ-sum ≤ −1
+        (Θ(1) logits): that needs a lift for nonvanishing bounded logits, seeded by ℓ'(f) at the logit limit f (open).
+      - Credit kind: a master-theorem lift claim replaces `linear_backward_random` in lifted reads; it needs a proved
+        `_identity_holds`, so it lands with the row tie (`ub_lift`, `network_at`, `row_tie`; `.exact` under Gaussian
+        init draws; `Solved.relabelled` swaps it in).
+      - Witnesses: mlp2_relu under adam, hyperp and ngpt find a route with a certified bound, but that bound reads
+        marked backward rows, so under bound independence no grid graph lifts yet. No model with a norm op can get
+        a route (`compile` refuses `norm`), nor one with a factored activation or a shared parameter (refused).
+      Then slice C: mask = `p.limitOps c .backward` (one line, `bwdRoute_sound`), with tests, plants and goldens.
+      Cleanups:
+      - A per-kernel homogeneity flag in place of hard-coded relu.
+      - `scaledAct` into `forwardAct`: its refusal has no proved justification (no theorem reads it).
+      - Python's route check (`_report`) does not require strict mode (Lean does); `liftMask` and the `limit backward`
+        line disagree in form when a certified route marks no op; `o34_ties.md` credits `gaugeForm`'s uniqueness to
+        `InvF.fresh` (it is `sharedParam`'s nodup).
+      - A shared `compile_ok_pre` lemma for the four guards `compile_spec` and `compile_shaped` each unfold.
+      - `Solved.route`'s "not in the solve" branch is unreachable (`bwdRoute` indexes `c.ubs`); prove it or drop it.
+      - `relabel_credit` covers a read's own conditions only; state that conditions reached through the bound are
+        reported exactly (as `adds`).
+      - The release replicas cannot get a route while `compile` refuses `norm`.
     - Positivity of the backward limit after a training step: needed before the training swap reads ≥ rows; until then
       the training swap swaps ≤ rows only.
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
@@ -278,12 +327,34 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         law given the indexer's scores).
     (f) Not enumerated past (e): MoE, decoder, collapses, final norm.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
-    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
-  - **O37 Verification scales with the change.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
-    files their build read; the quad table and seed designs already were), `tools/affected.py` (pre-merge set from
-    recorded reads) and `tools/land.py`. Open: the first `--record-reads` full run (until then `affected.py` selects
-    every test); `Generated/` stays committed (the verified core compiles three of its files; every commit since
-    12-01 that rewrote one also changed the engine).
+    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint. Landed:
+    `Claim.rests`, the switch `rests.DERIVED`; one family per piece (hook deleted, name added, lint plants). Derived: route
+    margin (the `route_flips` claims' read of `ROUTE_FLIP`; `tests/premise_audit.py`). Still hand-written: every other
+    premise, among them `SELECTION_BIAS`, `Route.decided`'s `ROUTE_CROSSING` / `EXPERT_CONTRAST` (they key on `_flips`, not
+    on the read) and `Premise`s (`selected-mean centering`, `orthogonal saturated Newton-Schulz branch`).
+  - **O37 Verification by the train.** Landed (2026-12-13): per-input stamps (disk_cache entries hold the
+    files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
+    a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
+    three of its files; every commit since 12-01 that rewrote one also changed the engine).
+    Suite work (2026-12-16 audit, `file_times.json` rows, 95.3 ks over 489 files; target ≤ ~50 ks for 3,600 s at `-n 14`):
+
+    | Category | ks | Delete | Share | Optimise |
+    |---|---|---|---|---|
+    | Measurement runs (conformance cases, lineage growth MC, damped, delta mixers, copy_sum, fused, liveness) | ~22 | per-case mutants (the plant is `validate:conformance`) 4.9; lineage growth MC 1.6–2.3; init-law axes 0.6 | – | damped per eps transform class 0.85; tangent pilot, attnres xfail 0.5 |
+    | Rulecheck (corpus, kinds, model, attributes) | 10.1 (corpus rows interim, ~3 real) | kinds / model mutants 1.15 | – | cells adding no query 1–1.5 |
+    | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | replica `derived` per model 2.5–3; generality witness rows into positivity 1.2; hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
+    | Experiment audits and Monte Carlo of closed-form nulls | ~4 | softmax_change audit 1.5–2; low_side, replica gate, stage1 rows, fused measured, ablation 1.7 | – | – |
+    | Lean builds and exe runs (primcheck coverage, claims, map, quad) | ~3.2 | map release render 0.35 | primcheck keyed on build + files, not run 1.4 (unchanged inputs only) | quad references 0.35 |
+    | Plants | 3.2 | soundness probes duplicating `test_soundness` 0.4 | – | act_corr_bound clean input, measurement builds 0.35 |
+    | Traces, frontend, test-infra corpus builds | ~3.9 | – | – | disk_cache corpus tests on one graph 0.85; `check=True` only 0.25 |
+    | Tail (444 files under 330 s each) | 25.7 | unaudited | sample: 14 of 773 derive keys cross files (repeats 0.17 of 5.5 ks) | – |
+    | **Expected** | 95.3 | ~13 | ~5 (+1.4) | ~4 |
+
+    Duplicate derivation is small: on a 46-file tail sample (5.5 ks of tests) derivations are 2.3 ks (42 %), the run
+    cache already serves 250 repeats, and 1.6 ks of calls bypass it (unpicklable args 0.8, args mutated 0.5, engine
+    not pristine 0.3). Projection: ~95 → ~70 ks real (−21 ks tests, ~5 ks of interim corpus rows). **The target is not
+    reachable by test changes alone**: with the tail at ~20 % cuts, ~65 ks remains, about half of it distinct
+    derivations; ≤ 50 ks needs the engine's derivations ~1.6x faster (`_couplings`, HiGHS) as well.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
   - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
@@ -439,7 +510,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
+    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_moments.MehlerSeries`, Mehler series
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
@@ -608,6 +679,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Core claim lists (O34 review).** `branchClaims` drops `.helper` reads in decided branch conditions (latent: nothing enforces no gain helper there). Mechanise `Replayed.used`: `evalProv` + `usedExpr_covers`, so `matching`'s credit lemma discharges "the row's claims list holds every claim its check relies on". `usedExpr .require` drops the bound's claims under an absent sum/sub (no generated bound reads one today). Plant `_require_unstated`: match only the dropped premise on `require` rows, and its clean case should assert certified verdicts. `test_a_covered_ops_non_lazy_row_needs_no_member_premise`: tie the justified row to W_in.
 - **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory

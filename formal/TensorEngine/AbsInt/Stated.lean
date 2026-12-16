@@ -5,7 +5,7 @@ namespace TensorEngine.AbsInt
 
 /-- The stated assumptions each kind's primitive declares (a kind not listed declares none). -/
 def statedTable : List (String × List String) :=
-  [("attend", ["spread attention", "product change moments"]),
+  [("attend", ["spread attention", "product change moments", "value independence"]),
    ("concat", ["input-proportional consumer update"]),
    ("contract", ["product change moments"]),
    ("delta_rule", ["uncorrelated scores", "effective memory", "first-order change", "integrable normalised read"]),

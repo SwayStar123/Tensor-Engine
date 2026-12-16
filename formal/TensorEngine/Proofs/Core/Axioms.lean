@@ -1,7 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Box
-import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
@@ -13,6 +12,7 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.NetsorGain
+import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -22,6 +22,7 @@ import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarFlat
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarSweep
+import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
@@ -81,6 +82,7 @@ namespace TensorEngine.Orthogonal
 #print axioms blocks_orthogonal
 #print axioms block_second_moment
 #print axioms convex_gram_lower
+#print axioms led_gram_lower
 
 end TensorEngine.Orthogonal
 namespace TensorEngine.Core.Box
@@ -218,8 +220,23 @@ namespace TensorEngine.Core.Cert
 #print axioms discharged_iff
 #print axioms withLimit_limit
 #print axioms restsOn_route
+#print axioms relabel_iff
+#print axioms lifts_iff
+#print axioms lifts_nil
+#print axioms relabel_empty
+#print axioms bwdLift_mask_nil
+#print axioms lifted_site
+#print axioms Solved.route_ok
+#print axioms liftMask_spec
+#print axioms settle_ub
+#print axioms report_relabel_sound
+#print axioms relabelled_spec
+#print axioms named_relabelled
+#print axioms credit_bwdPremise
+#print axioms relabel_credit
 #print axioms verdict_none_lexMax
 #print axioms ubVerdict_none_bound
+#print axioms reach_isSome
 #print axioms masked_row
 #print axioms feasible_masked
 #print axioms masked_holds
@@ -239,6 +256,7 @@ namespace TensorEngine.Core.Cert
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
 #print axioms floorPremised_stated
+#print axioms coreAverage_true
 
 end TensorEngine.Core.Cert
 
@@ -286,6 +304,20 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.out_cv
 #print axioms Prog.out_gainK
 #print axioms bwdLimitOps_lift_bounded
+#print axioms Expr.facK_atoms
+#print axioms Prog.gainK_atoms
+#print axioms Prog.logit_atoms
+#print axioms gainForm_eval
+#print axioms prepare_sound
+#print axioms sameForm_eval
+#print axioms ub_lift
+#print axioms gaugeForm_gauge
+#print axioms Prog.weight_gaugeGain
+#print axioms gaugeGain_bwdClass
+#print axioms network_at
+#print axioms bwdRoute_spec
+#print axioms bwdRoute_sound
+#print axioms bwdLift_sound
 #print axioms lossLaw_proved
 #print axioms compile_lossLaw
 #print axioms Model.Proved.loss
@@ -328,6 +360,9 @@ namespace TensorEngine.Core.Overlap
 #print axioms grams_sound
 #print axioms lookupBuilt_sound
 #print axioms averageAt_sound
+#print axioms summands_spec
+#print axioms ledBy_sound
+#print axioms leads_sound
 #print axioms averages_sound
 
 end TensorEngine.Core.Overlap
@@ -345,6 +380,12 @@ namespace TensorEngine.Rules
 #print axioms pruneKept_terms
 
 end TensorEngine.Rules
+
+namespace TensorEngine.Core.Selection
+
+#print axioms once_injective
+
+end TensorEngine.Core.Selection
 
 namespace TensorEngine.Core.Gradient
 

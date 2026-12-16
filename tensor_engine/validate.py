@@ -5329,7 +5329,7 @@ def law_free(graph, op) -> str | None:
 def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = False) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
-    an uncentred one), or why there is none (a non-finite epsilon). ``side`` (the branch the base moment is read on,
+    an uncentred one), or why there is none. ``side`` (the branch the base moment is read on,
     `assumptions.floor_branch`): the mean row moment over the epsilon (False: eps-free) or the epsilon over it (True:
     floor-bound), every row read (a zero row is one of the mean's). ``machine``: against the larger of the traced
     epsilon and the one the run executes (`executed_eps`, its dtype's). A non-finite moment raises."""
@@ -5346,8 +5346,6 @@ def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = Fa
         moment, eps, floor = found
         if machine:
             eps = max(eps, executed_eps(op, xs[0].dtype if ctx is None else ctx.dtype, eps))
-        if not math.isfinite(eps):
-            return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
         rows += moment.numel()

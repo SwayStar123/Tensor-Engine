@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine.claims import CLAIMS
 from tensor_engine import step_constants as sc_module
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives import PRIMITIVES
@@ -345,4 +346,4 @@ def test_a_concat_feeding_a_linear_states_that_its_slices_of_g_are_representativ
     d = derive_for(graph, SGD, assumptions=Assumptions(gradient_scale=scale))
     assert "select_forward" in d.claims_read
     assert REPRESENTATIVE_SELECTION in d.stated
-    assert "select_forward" in REPRESENTATIVE_SELECTION.consequence
+    assert REPRESENTATIVE_SELECTION in CLAIMS["select_forward"].rests

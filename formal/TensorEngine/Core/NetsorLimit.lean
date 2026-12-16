@@ -2,9 +2,10 @@
    unshared, kink-free Gaussian class. Forward: a square layer's pre-activation, a G-var that is a homogeneous relu /
    linear chain of initial columns. Backward: the transposed G-var of a matrix whose backward instruction reads the
    readout's seed, an earlier such G-var, or the VJP of either at a Gaussian pre-activation (the op's backward call's
-   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. The
-   checker replaces what the pass replaces there (`restsOn`) by the
-   stated Gaussian init draws. Soundness and the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
+   result), on a positively homogeneous chain (`Prog.bwdHom`), and the readout's own row `κ · seed`. Forward, the
+   checker replaces the forward independence premises there (`restsOn`) by the stated Gaussian init draws; backward, a
+   report relabels a marked edge's random backward independence after the solve (`bwdLift`, `relabel`). Soundness and
+   the gauge lift: `Proofs/Core/Netsor{Limit,Backward}.lean`. -/
 import TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Netsor
@@ -99,27 +100,91 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-/-- Why no backward row is read through the master theorem: the lift (`bwdLimitOps_lift_bounded`) needs the logits' gain
-    over the LP's feasible set certified bounded, and the call's row tied to the chain's gain. -/
-def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (feasible-gain bound and row tie not certified)"
+def outsideClass : String := "outside the unshared kink-free class"
 
-/-- One pass's effective mask over the compiled `r` (a forward row at an op shown independent is not read through the
-    master theorem: the core shows its premises; no backward row is, `bwdRefusal`) and, when empty, its reason. -/
-def limitOf (c : Cert) (r : Except Refusal Prog) (pass : Pass) : Limit :=
+/-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
+def outside : Except Refusal Prog → Option String
+  | .error e => some e
+  | .ok p => if p.unshared && p.kinkFree then none else some outsideClass
+
+/-- The forward mask over the compiled `r` (a row at an op shown independent is not read through the master theorem: the
+    core shows its premises) and, when empty, its reason. -/
+def limitOf (c : Cert) (r : Except Refusal Prog) : Limit :=
   match r with
   | .error e => ⟨[], e⟩
   | .ok p =>
     if p.unshared && p.kinkFree then
-      if pass == .backward then ⟨[], bwdRefusal⟩ else
-      let mask := (List.range c.ops.length).map fun i =>
-        (p.limitOps c pass).getD i false && !(pass == .forward && c.indep.getD i false)
-      ⟨mask, if mask.any id then "" else s!"no op's {pass.reads} is read through the master theorem"⟩
-    else ⟨[], "outside the unshared kink-free class"⟩
+      let marks := p.limitOps c .forward
+      let mask := (List.range c.ops.length).map fun i => marks.getD i false && !c.indep.getD i false
+      ⟨mask, if mask.any id then "" else "no op's init forward row is read through the master theorem"⟩
+    else ⟨[], outsideClass⟩
 
-/-- `c` with its limit masks (one compile). -/
-def withLimit (c : Cert) : Cert :=
+/-- The base constants (by index) whose factors `Expr.facK` multiplies, with multiplicity, `tg` a G-var's. -/
+def Expr.atoms (tg : Nat → List Nat) : Expr → List Nat
+  | .g j => tg j
+  | .mul (.c q) (.v _) => [q]
+  | .mul (.c q) .seed => [q]
+  | .act _ x => x.atoms tg
+  | .vjp _ dy _ => dy.atoms tg
+  | _ => []
+
+/-- G-var `j`'s base constants (`Prog.gainK`'s): its matrix's and its input's. -/
+def Prog.gainAtoms (p : Prog) (j : Nat) : List Nat :=
+  match p.instrs[j]? with
+  | none => []
+  | some ins => ins.scale :: ins.input.atoms fun i => if _ : i < j then p.gainAtoms i else []
+termination_by j
+decreasing_by assumption
+
+/-- The logits' base constants: the readout's and its input's. -/
+def Prog.logitAtoms (p : Prog) : List Nat := p.scale :: p.readout.atoms p.gainAtoms
+
+/-- The constant a fixed factor adds to a gauge (`factor`'s fixed case); 0 for a multiplier variable or none. -/
+def fixedFactor (c : Cert) (g : GOp) : Rat :=
+  match g.factor with
+  | some (some e) => (along c e).getD 0
+  | _ => 0
+
+/-- Parameter `q`'s gauge (`gauge`: its init scale times its op's factor) as a linear form of the LP's variables, less
+    `fixedFactor`; none where it has no `sigma` variable or its factor's `alpha`. -/
+def gaugeForm (c : Cert) (q : String) : Option Solver.Form := do
+  let g ← c.ops.find? (·.param == some q)
+  let s ← varOf c "sigma" q
+  match g.factor with
+  | some Option.none => (varOf c "alpha" g.out).map fun a => [(s, 1), (a, 1)]
+  | _ => pure [(s, 1)]
+
+/-- The exponent of the logits' gain as a linear form: the sum of its base constants' gauges (`Prog.logitAtoms`). -/
+def gainForm (c : Cert) (p : Prog) : Option Solver.Form :=
+  let forms := p.logitAtoms.map fun q => (p.params[q]?).bind (gaugeForm c)
+  if forms.all Option.isSome then some (forms.flatMap (·.getD [])) else none
+
+/-- `f` and `g` are the same linear form. -/
+def sameForm (f g : Solver.Form) : Bool := (Solver.clean (f ++ g.map fun e => (e.1, -e.2))).isEmpty
+
+/-- The backward route: the first `ub` line on the logits' gain form (`gainForm`), and the ops `limitOps` marks
+    backward; none outside the unshared, kink-free class or without such a bound. -/
+def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
+  if p.unshared && p.kinkFree then
+    (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
+  else none
+
+/-- Why no backward edge is relabelled: `ub_lift` gives the lift of the compiled program rescaled by `gaugeGain` at each
+    feasible point, and `network_at` ties that program to the engine's network there, but the rule term of each marked
+    tensor's whole backward row is not yet tied to its chain's gain. -/
+def bwdRefusal : String :=
+  "the backward row's lift across the LP's feasible set is unproved (a marked tensor's backward row term is not tied " ++
+    "to its chain's gain)"
+
+/-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
+    hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/
+def bwdLift (c : Cert) (r : Except Refusal Prog) : Lift :=
+  { route := (r.toOption.bind (bwdRoute c)).map fun (j, _) => (j, []), why := (outside r).getD bwdRefusal }
+
+/-- `c` with its forward limit mask, and beside it (never inside it, so no check reads it) its backward lift: one
+    compile. -/
+def withLimit (c : Cert) : Cert × Lift :=
   let r := compile c
-  { c with limit := limitOf c r }
+  ({ c with limit := limitOf c r }, bwdLift c r)
 
 end TensorEngine.Core.Netsor

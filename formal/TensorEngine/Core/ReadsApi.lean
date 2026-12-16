@@ -45,20 +45,25 @@ def optInt : Parser (Option Int) := do
   | "_" :: ts => set ts; pure none
   | _ => some <$> int
 
-partial def cexpr : Parser CExpr := do
-  match ← token with
-  | "c" => .const <$> int
-  | "d" => do let i ← token; .dim i <$> int
-  | "l" => .leaf <$> token
-  | "+" => .add <$> (repeatP cexpr (← nat))
-  | "*" => .mul <$> (repeatP cexpr (← nat))
-  | "/" => do let a ← cexpr; .floordiv a <$> cexpr
-  | "s" => do let e ← cexpr; let a ← optInt; let b ← optInt; .slice e a b <$> optInt
-  | "M" => .max <$> (repeatP cexpr (← nat))
-  | "m" => .min <$> (repeatP cexpr (← nat))
-  | "o" => do let k ← token; let v ← optInt; .other k v <$> (repeatP cexpr (← nat))
-  | "B" => bound <$> cexpr
-  | t => throw s!"expected a count expression, got '{t}'"
+/-- A count expression nested at most `fuel` deep; each level takes a token, so the token count is enough. -/
+def cexprF : Nat → Parser CExpr
+  | 0 => throw "unexpected end of input"
+  | fuel + 1 => do
+    match ← token with
+    | "c" => .const <$> int
+    | "d" => do let i ← token; .dim i <$> int
+    | "l" => .leaf <$> token
+    | "+" => .add <$> (repeatP (cexprF fuel) (← nat))
+    | "*" => .mul <$> (repeatP (cexprF fuel) (← nat))
+    | "/" => do let a ← cexprF fuel; .floordiv a <$> cexprF fuel
+    | "s" => do let e ← cexprF fuel; let a ← optInt; let b ← optInt; .slice e a b <$> optInt
+    | "M" => .max <$> (repeatP (cexprF fuel) (← nat))
+    | "m" => .min <$> (repeatP (cexprF fuel) (← nat))
+    | "o" => do let k ← token; let v ← optInt; .other k v <$> (repeatP (cexprF fuel) (← nat))
+    | "B" => bound <$> cexprF fuel
+    | t => throw s!"expected a count expression, got '{t}'"
+
+def cexpr : Parser CExpr := do cexprF (← get).length
 
 def span : Parser Span := do
   match ← token with
@@ -245,17 +250,22 @@ def rowDemand : Parser String := do
 
 def nats : Parser (List Nat) := do repeatP nat (← nat)
 
-partial def size : Parser Size := do
-  match ← token with
-  | "i" => .lit <$> int
-  | "d" => .dim <$> token
-  | "a" => .axis <$> nat
-  | "r" => do let l ← nat; .round l <$> rat
-  | "+" => do let a ← size; .add a <$> size
-  | "*" => do let a ← size; .mul a <$> size
-  | "/" => do let a ← size; .div a <$> size
-  | "_" => pure .unknown
-  | t => throw s!"expected an index size, got '{t}'"
+/-- An index size nested at most `fuel` deep (as `cexprF`). -/
+def sizeF : Nat → Parser Size
+  | 0 => throw "unexpected end of input"
+  | fuel + 1 => do
+    match ← token with
+    | "i" => .lit <$> int
+    | "d" => .dim <$> token
+    | "a" => .axis <$> nat
+    | "r" => do let l ← nat; .round l <$> rat
+    | "+" => do let a ← sizeF fuel; .add a <$> sizeF fuel
+    | "*" => do let a ← sizeF fuel; .mul a <$> sizeF fuel
+    | "/" => do let a ← sizeF fuel; .div a <$> sizeF fuel
+    | "_" => pure .unknown
+    | t => throw s!"expected an index size, got '{t}'"
+
+def size : Parser Size := do sizeF (← get).length
 
 def label : Parser Label := do
   let tag ← token

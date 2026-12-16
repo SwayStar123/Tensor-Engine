@@ -7,6 +7,7 @@ uncorrelated terms that the Linear and Attention proofs use)."""
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from ..assumptions import INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED
 
 AREA = "Sums"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
@@ -88,6 +89,7 @@ EQUICORRELATED_SUM = Claim(
   (N ^ k) ^ 2 * (N ^ e)⁻¹ + N ^ k
     = (N ^ ({c0_size} * k + {c0_effective} * e)) ^ 2 + (N ^ ({c1_size} * k)) ^ 2
 """,
+    rests=(INDEPENDENT_POSITIONS,),
 )
 
 
@@ -116,6 +118,7 @@ CENTRED_MEAN_SQUARE = Claim(
   ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
     = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
 """,
+    rests=(LAYER_NORM_UNCORRELATED,),
 )
 
 CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)

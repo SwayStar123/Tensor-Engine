@@ -57,30 +57,27 @@ lemma ctl_amp (h1 : ∀ i, 1 ≤ ρ i) {V : ι → ℝ} (hV : Ctl ρ V) (A : ℝ
   (Ctl.const ρ A).mul h1 (((Ctl.const ρ 2).add h1 hV).pow h1 e)
 
 omit [Fintype C] [Nonempty C] in
-/-- Equal population scalars across the family make the gate null at all profiles or at none. -/
-lemma branched_of_theta (hθ : ∀ i j, thetaStar U (N i) k = thetaStar U (N j) k) : Branched U N ρ k := by
+/-- Gates vanishing at the same rows for every profile's scalars make the gate null at all profiles or at none. -/
+lemma branched_of_zero_iff
+    (hz : ∀ i j u, gate U k u (thetaStar U (N i) k) = 0 ↔ gate U k u (thetaStar U (N j) k) = 0) :
+    Branched U N ρ k := by
   intro hu
   obtain ⟨A,d,e,hA,hs⟩ := gate_sq h hk
-  have he (i j) : pivot U (N j) k = ∫ u, gate U k u (thetaStar U (N i) k) ^ 2 ∂lawsAt U N k j := by
-    rw [h.simple.pivot_eq (N j) hk, hθ j i]
+  have he (i) : pivot U (N i) k = ∫ u, gate U k u (thetaStar U (N i) k) ^ 2 ∂lawsAt U N k i :=
+    h.simple.pivot_eq (N i) hk
   have hn (i u) : 0 ≤ gate U k u (thetaStar U (N i) k) ^ 2 := sq_nonneg _
   have hI (i) : Integrable (fun u => gate U k u (thetaStar U (N i) k) ^ 2) (lawsAt U N k i) :=
     (hu.poly i).integrable (hs _).1.aestronglyMeasurable ⟨_,_,(hs _).2⟩
-  have hz (i j) (hi : pivot U (N i) k = 0) : pivot U (N j) k = 0 := by
-    rw [he i i] at hi
-    rw [he i j]
-    have h0 := (integral_eq_zero_iff_of_nonneg (hn i) (hI i)).mp hi
-    exact (integral_congr_ae ((hu.equiv j i).ae_le h0)).trans (by simp)
+  have hz' (i j) (hi : pivot U (N i) k = 0) : pivot U (N j) k = 0 := by
+    rw [he i] at hi
+    rw [he j, integral_eq_zero_iff_of_nonneg (hn j) (hI j)]
+    filter_upwards [(hu.equiv j i).ae_le ((integral_eq_zero_iff_of_nonneg (hn i) (hI i)).mp hi)] with u hu'
+    simp [(hz i j u).mp (pow_eq_zero_iff two_ne_zero |>.mp hu')]
   by_cases h0 : ∃ i, pivot U (N i) k = 0
   · obtain ⟨i, hi⟩ := h0
-    exact .inl fun j => hz i j hi
+    exact .inl fun j => hz' i j hi
   · push Not at h0
-    exact .inr fun i => lt_of_le_of_ne (by rw [he i i]; exact integral_nonneg (hn i)) (h0 i).symm
-
-omit [Fintype C] [Nonempty C] in
-/-- Without scalars every gate is branched. -/
-lemma branched_of_subsingleton [Subsingleton (Row L)] : Branched U N ρ k :=
-  branched_of_theta h hk fun _ _ => Subsingleton.elim _ _
+    exact .inr fun i => lt_of_le_of_ne (by rw [he i]; exact integral_nonneg (hn i)) (h0 i).symm
 
 omit [Fintype C] [Nonempty C] in
 lemma pivot_bounds (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖)

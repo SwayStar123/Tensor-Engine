@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
+from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
@@ -63,13 +63,6 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
-TYPICAL_MASK_COUNTS = Stated(
-    "typical masked counts",
-    "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "
-    "typical query and key: none exceeds them and a constant fraction attains them (later queries, earlier keys); "
-    "an early query or a late key sees or is seen by fewer",
-    consequence=("keymask_visible_counts", "keymask_attending_counts"))
-
 
 HIDDEN = Var("hidden_diagonal")
 

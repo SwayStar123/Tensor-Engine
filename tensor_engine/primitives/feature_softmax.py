@@ -34,8 +34,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from ..constants import checked, midpoint, correlation_midpoint
-from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
-from ..softmax_moments import KEY, expect, row_moments
+from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
@@ -548,7 +547,7 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
     """E <F(s), F(t)> / E |F(s)|^2 for the weights p, q of two rows of n i.i.d. N(0, logit_rms^2) logits correlated
     ``rho`` entry by entry, F = p (the forward overlap) or ``backward`` diag(p) - p p^T (E tr(J(s) J(t)) =
     E Sum p_e q_e (1 - p_e - q_e + <p, q>): the cross moment of the backward maps for weight gradients correlated alike at
-    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over row moment intervals (`softmax_mehler`), its
+    every entry, dx = p (g - <p, g>)). The midpoint of a Mehler enclosure over row moment intervals (`MehlerSeries`), its
     degree raised through `PAIR_DEGREES` until `correlation_midpoint` accepts it, else refused."""
     what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
     from ..gauss_quad import refined
