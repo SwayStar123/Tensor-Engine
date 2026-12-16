@@ -67,22 +67,24 @@ def _count(average: Average):
 def dependence(op, defn: term.Defn):
     """Its pairs and whether only by sums; its average's count, read given the input its terms share unless over a
     growing number of positions; over positions, its terms meet across them, as does an input that is the same tensor
-    as one of them, and its vector terms are those a shared mean makes coherent; weights read normalised along its
-    label (`term.Input.convex`) carry their logits."""
+    as one of them, and its vector terms are those a shared mean makes coherent; normalised weights
+    (`term.Input.convex`) carry their logits, read across positions where its average is along their label."""
     from .. import provenance
     from ..primitives.base import Dependence, weights_logits
     found = meets(op, defn)
+    weights = [x.index for x in term.walk(defn.out) if isinstance(x, term.Input) and x.convex is not None]
+    logits = None if not weights else weights_logits(op.inputs[weights[0]]) or op.inputs[weights[0]]
     a = found.average
     if a is None:
-        return Dependence(found.pairs, sum=found.sum)
+        return Dependence(found.pairs, sum=found.sum, logits=logits)
     count = _count(a)
     if a.label.sort not in POSITIONS:
-        return Dependence(found.pairs, averaged=count, sum=found.sum, given_input=True)
+        return Dependence(found.pairs, averaged=count, sum=found.sum, given_input=True, logits=logits)
     across = tuple(combinations(a.terms, 2)) + tuple(
         (min(i, j), max(i, j)) for j in a.terms for i in range(len(op.inputs))
         if i not in a.terms and op.inputs[i] is op.inputs[j])
-    weights = [x.index for x in term.walk(a.node) if isinstance(x, term.Input) and x.convex == a.label]
-    logits = None if not weights else weights_logits(op.inputs[weights[0]]) or op.inputs[weights[0]]
     return Dependence(found.pairs, averaged=count, sum=found.sum, given_input=not provenance.count_grows(count),
-                      across=tuple(dict.fromkeys(across)), logits=logits, across_moment=logits is not None,
+                      across=tuple(dict.fromkeys(across)), logits=logits,
+                      across_moment=logits is not None and any(x.convex == a.label for x in term.walk(a.node)
+                                                               if isinstance(x, term.Input)),
                       means=a.vectors)

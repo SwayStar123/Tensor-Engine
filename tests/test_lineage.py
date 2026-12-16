@@ -1178,10 +1178,12 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
 
 
 def test_every_primitive_declares_what_its_rules_read_as_independent():
-    """No default: a primitive whose rules read operands or entries as independent cannot go unchecked by omission."""
+    """No default: a primitive whose rules read operands or entries as independent either has its own or has a term to
+    derive it from (`defn.meets`), so none goes unchecked by omission."""
     from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.primitives.base import Primitive
-    assert [kind for kind, p in PRIMITIVES.items() if type(p).dependence is Primitive.dependence] == []
+    assert [kind for kind, p in PRIMITIVES.items()
+            if type(p).dependence is Primitive.dependence and type(p).defn is Primitive.defn] == []
     with pytest.raises(NotImplementedError, match="^custom: dependence$"):
         type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
 
