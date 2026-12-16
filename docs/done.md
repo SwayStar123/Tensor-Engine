@@ -1,4 +1,8 @@
 # Done
+- **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
+  with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
+  out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
+  rule moves.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
@@ -2891,3 +2895,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
   refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
   (Fraction of 1E-10^18).
+- **predict from the term for 16 kinds (H3, 2026-12-16).** `laws.evaluate` gains one law for elementwise arithmetic
+  over independent atoms (inputs, parameter entries, draws, constants; broadcast copies read cosine 1), a radial law
+  for a computed source, and reads of folds, stops and position picks; add, attend, bias, dropout, gain, lerp, linear,
+  mul, offset, reshape, residual, scale, stop_gradient, stream, stream_map and zero lose their `predict` (allowlist
+  1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
+  normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
+- O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).

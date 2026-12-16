@@ -20,12 +20,11 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
-from tensor_engine.primitives import of
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
-from tests.derivation_grid import GRAPHS, OPTIMIZERS
+from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
@@ -1421,29 +1420,53 @@ def _zero_bias_residual() -> Graph:
     return g
 
 
+@cache
+def _zero_bias_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
+
+
+def _zero_bias_cert(passes: bool, drop: tuple[str, ...] = ()) -> certificate.Emitted:
+    """The zero-bias residual's certificate without lines starting with ``drop``; without `passes`, the bias is no x + 0."""
+    e = _zero_bias_emitted()
+    lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
+    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
+    if not passes:
+        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+
+
 @needs_core
 @pytest.mark.parametrize("passes", [True, False])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact inputs; with the bias's
     `passes` field removed the sum has no exact scale (its parameter has no `sigma` variable). The norms' non-lazy
     members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    e = certificate.emit(lambda: derive_for(_zero_bias_residual(), ADAM))[1][0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    assert any(" passes=0 " in line for line in lines if line.startswith("op "))
-    if not passes:
-        lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
+    verdicts = [v for r in checked([_zero_bias_cert(passes, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     assert verdicts and (not refused if passes else refused == verdicts), verdicts
 
 
 @needs_core
+@pytest.mark.parametrize("passes", [True, False])
+def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(passes):
+    """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
+    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
+    premise. With `passes` removed it has no exact scale and the divisor rests on the premise, which the engine does not
+    state (it shows the divisor attained)."""
+    premise = attained_divisors("b").name
+    emitted = _zero_bias_cert(passes)
+    assert certificate.token(premise) not in emitted.text
+    verdicts = list(certificate.check([emitted])[0].verdicts.values())
+    unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
+    assert verdicts and unstated == ([] if passes else verdicts), verdicts
+
+
+@needs_core
 def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
-    """The end-to-end theorem's `Accepted` (`formal/TensorEngine/EndToEnd.lean`): every coefficient strictly certified,
-    `mu[W_in]` included, whose tested input has a width-free fan-in (the stated `UPDATE_INPUT_ALIGNMENT`, not decided:
-    the certificate carries no sample configuration). Without it stated at one op, that op's coefficient is not."""
+    """Every coefficient is strictly certified, `mu[W_in]` included, whose tested input has a width-free fan-in (the
+    stated `UPDATE_INPUT_ALIGNMENT`, not decided: the certificate carries no sample configuration). Without it stated
+    at one op, that op's coefficient is not."""
     _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
     report, = certificate.check([emitted])
     assert not report.accepted and all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
@@ -1453,3 +1476,13 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
         stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
+
+
+def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd():
+    """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
+    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. Fails, not skips,
+    without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
+    reply = core.ask("witness\n" + emitted.text)
+    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles")
+    assert reply.split("\n") == [f"{name} true" for name in names], reply

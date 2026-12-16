@@ -873,9 +873,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def defn(self, op):
         return term.Defn(_reshape(op), lambda xs, w, ctx: _run(op, xs, ctx))
 
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
         return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")

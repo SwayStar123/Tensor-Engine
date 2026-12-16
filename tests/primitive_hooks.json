@@ -135,7 +135,7 @@
     "permutes": ["bias", "expand", "norm"],
     "positions_law": ["depth_read"],
     "post_solve_premises": ["depth_read", "keymask", "norm", "residual"],
-    "predict": ["add", "attend", "bias", "concat", "contract", "depth_push", "depth_read", "depth_stack", "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero"],
+    "predict": ["concat", "contract", "depth_push", "depth_read", "depth_stack", "expand", "feature_reduce", "feature_softmax", "grouped", "hyper_residual", "keymask", "mix", "norm", "pool", "position_reduce", "rope", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "unfold"],
     "premise_reach": ["stream_map"],
     "premise_scale_inputs": ["residual"],
     "premised_retention": ["hyper_residual", "residual"],
