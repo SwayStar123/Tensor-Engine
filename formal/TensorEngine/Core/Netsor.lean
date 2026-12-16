@@ -6,6 +6,7 @@
    with a law of proved continuity and a nonzero gradient at every readout (`provedLoss`), compiles.
    Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/
 import TensorEngine.Core.CertData
+import TensorEngine.Core.NetsorTerm
 
 namespace TensorEngine.Core.Netsor
 
@@ -22,8 +23,13 @@ def Kernel.ofName : String → Option Kernel
   | "silu" => some .silu
   | _ => none
 
+/-- The maps of one earlier moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0` (bounded and continuous). -/
+inductive ScalarMap
+  | rsqrt (ε : Rat) (pos : 0 < ε)
+deriving BEq, DecidableEq, Repr
+
 /-- A row's coordinate map over G-vars, initial vectors and base constants, through the catalogue's maps and VJPs;
-    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r. -/
+    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r. `mom b` is moment instruction `b`'s value, `lit` a fixed constant. -/
 inductive Expr
   | g (j : Nat)
   | v (i : Nat)
@@ -33,15 +39,91 @@ inductive Expr
   | add (a b : Expr)
   | mul (a b : Expr)
   | seed
+  | lit (q : Rat)
+  | mom (b : Nat)
+  | map (f : ScalarMap) (e : Expr)
 deriving BEq, DecidableEq, Repr
 
-/-- g^k = (1/√n) W_mat x̃ (Wᵀ when `tr`), x̃ = κ_scale · input. -/
+/-- g^k = (1/√n) W_mat x̃ (Wᵀ when `tr`), x̃ = κ_scale · input; a moment instruction (`mom`) is (1/n) Σ_i input_i. -/
 structure Instr where
   mat : Nat
   tr : Bool
   scale : Nat
   input : Expr
+  mom : Bool := false
 deriving BEq, Repr
+
+/-- The moment instruction of `e`. -/
+def Instr.moment (e : Expr) : Instr := { mat := 0, tr := false, scale := 0, input := e, mom := true }
+
+/-- Term `t`'s row over the input row `xe` and gain row `pe`, and its moment instructions' inputs in order, the first at
+    instruction `i`; none for an `rsqrt` without a positive floor over a non-negative sum (ε = 0 needs a certified
+    pivot). -/
+def DTerm.tr (xe pe : Expr) : DTerm → Nat → Option (Expr × List Expr)
+  | .x, _ => some (xe, [])
+  | .p, _ => some (pe, [])
+  | .k q, _ => some (.lit q, [])
+  | .mul a b, i => do
+    let (ea, ma) ← a.tr xe pe i
+    let (eb, mb) ← b.tr xe pe (i + ma.length)
+    some (.mul ea eb, ma ++ mb)
+  | .add a b, i => do
+    let (ea, ma) ← a.tr xe pe i
+    let (eb, mb) ← b.tr xe pe (i + ma.length)
+    some (.add ea eb, ma ++ mb)
+  | .sub a b, i => do
+    let (ea, ma) ← a.tr xe pe i
+    let (eb, mb) ← b.tr xe pe (i + ma.length)
+    some (.add ea (.mul (.lit (-1)) eb), ma ++ mb)
+  | .sq a, i => do
+    let (ea, ma) ← a.tr xe pe i
+    some (.mul ea ea, ma)
+  | .rsqrt (.add s (.k q)), i =>
+    if h : 0 < q ∧ s.nonneg = true then do
+      let (es, ms) ← s.tr xe pe i
+      some (.map (.rsqrt q h.1) es, ms)
+    else none
+  | .rsqrt _, _ => none
+  | .mean a, i => do
+    let (ea, ma) ← a.tr xe pe i
+    some (.mom (i + ma.length), ma ++ [ea])
+
+/-- Reverse mode: the adjoint `A` of term `t`'s row (forward moments from instruction `i`) as a row into the input,
+    and the backward moment instructions' inputs, the first at instruction `j`. A `mean` takes the mean of its
+    adjoint as a moment and broadcasts it. -/
+def DTerm.bw (xe pe : Expr) : DTerm → Nat → Expr → Nat → Option (Expr × List Expr)
+  | .x, _, A, _ => some (A, [])
+  | .p, _, _, _ => some (.lit 0, [])
+  | .k _, _, _, _ => some (.lit 0, [])
+  | .mul a b, i, A, j => do
+    let (ea, ma) ← a.tr xe pe i
+    let (eb, _) ← b.tr xe pe (i + ma.length)
+    let (ca, na) ← a.bw xe pe i (.mul A eb) j
+    let (cb, nb) ← b.bw xe pe (i + ma.length) (.mul A ea) (j + na.length)
+    some (.add ca cb, na ++ nb)
+  | .add a b, i, A, j => do
+    let (_, ma) ← a.tr xe pe i
+    let (ca, na) ← a.bw xe pe i A j
+    let (cb, nb) ← b.bw xe pe (i + ma.length) A (j + na.length)
+    some (.add ca cb, na ++ nb)
+  | .sub a b, i, A, j => do
+    let (_, ma) ← a.tr xe pe i
+    let (ca, na) ← a.bw xe pe i A j
+    let (cb, nb) ← b.bw xe pe (i + ma.length) (.mul (.lit (-1)) A) (j + na.length)
+    some (.add ca cb, na ++ nb)
+  | .sq a, i, A, j => do
+    let (ea, _) ← a.tr xe pe i
+    a.bw xe pe i (.add (.mul A ea) (.mul A ea)) j
+  | .rsqrt (.add s (.k q)), i, A, j =>
+    if h : 0 < q ∧ s.nonneg = true then do
+      let (es, _) ← s.tr xe pe i
+      let r := Expr.map (.rsqrt q h.1) es
+      s.bw xe pe i (.mul (.mul A (.lit (-1 / 2))) (.mul r (.mul r r))) j
+    else none
+  | .rsqrt _, _, _, _ => none
+  | .mean a, i, A, j => do
+    let (c, na) ← a.bw xe pe i (.mom j) (j + 1)
+    some (c, A :: na)
 
 /-- A width tensor's row: its name, whether it is a gradient, and its coordinate map. -/
 structure Row where
@@ -92,6 +174,7 @@ structure State where
   fw : List (String × Expr) := []
   bw : List (String × Expr) := []
   readout : Option (Nat × String) := none    -- the readout op and its input
+  norms : List (String × Nat × Expr) := []   -- each norm op's output, its first moment instruction and gain row
 
 abbrev M := StateT State (Except Refusal)
 
@@ -118,7 +201,7 @@ def mat (p : String) : M Nat := do
 
 def instr (m : Nat) (tr : Bool) (scale : Nat) (input : Expr) : M Expr := do
   let s ← get
-  set { s with prog.instrs := s.prog.instrs ++ [Instr.mk m tr scale input] }
+  set { s with prog.instrs := s.prog.instrs ++ [Instr.mk m tr scale input false] }
   pure (.g s.prog.instrs.length)
 
 def fwOf (t : String) : M Expr := do
