@@ -4,9 +4,7 @@
    `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
    `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
    certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). The rescaled program is
-   the engine's network at every point (`Proofs/Core/NetsorTie.lean`, `network_at`). Open (`bwdRefusal`): each marked
-   tensor's backward row tied to its chain's gain. -/
+   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 
