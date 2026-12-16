@@ -181,10 +181,10 @@ theorem zG_repeat_sq_pos (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s 
       rintro rfl
       linarith
     have hl := zG_lead mat tr σ φ ψ hφ hmK ⟨s, hsk.trans hkm⟩
-      (by rw [pg_star_own_chol mat tr σ ψ (hsk.trans hkm) le_rfl]; exact hs)
+      ((pg_star_own_chol mat tr σ ψ (hsk.trans hkm) le_rfl).trans_ne hs)
     have := TensorEngine.Core.Netsor.Lead.sq_pos hl (mul_ne_zero hc hc')
     simpa only [hrow, mul_assoc] using this
   · exact TensorEngine.Core.Netsor.Lead.sq_pos (zG_lead mat tr σ φ ψ hφ hmK ⟨k, hkm⟩
-      (by rw [pg_star_own_chol mat tr σ ψ hkm le_rfl]; exact hk0)) hc
+      ((pg_star_own_chol mat tr σ ψ hkm le_rfl).trans_ne hk0)) hc
 
 end TensorEngine.Programs.GenX.NonSmooth
