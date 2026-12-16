@@ -332,7 +332,7 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
     average's Gram law and that input 1 is its values (`Core/Overlap.lean`). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
   if let some i := g.passes then
-    -- x + 0 = x at init: the input's exact scale, no replay; the core checks the parameter has no init scale
+    -- x + 0 = x at init: the input's exact scale, no replay; the parameter is declared zero (`GOp.passes`) and has no init scale
     if !g.zero && !g.split && g.param.any (fun p => !c.vars.contains ("sigma", p)) then
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay

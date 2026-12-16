@@ -25,6 +25,8 @@ namespace TensorEngine.Core.Cert
 #print axioms splits_disjOk
 #print axioms accepts_strict
 #print axioms exactOf_average
+#print axioms passes_spec
+#print axioms exactOf_passes
 #print axioms exists_peak
 #print axioms carries_dominates
 #print axioms carries_kept

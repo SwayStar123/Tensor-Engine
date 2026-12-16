@@ -56,7 +56,7 @@ What a reader must accept for the statement to mean what it says:
 - `Ops.lean`: what `linear`, `biasAdd` and the kernels' `fn` / VJP compute (`Prog.Forward`, `Prog.vjp`, `NetsorSound.lean:58,71`).
 - `Core/CertData.lean:753` `parse`, and the op fields the compiler trusts: `law`, `square`, `lossLaw`, `lossDim`,
   `live` (`Core/Netsor.lean` header).
-- The op-line analyses `reads`, `budget`, `unit`, `zero`, `passes`, `mapped`, `split`; `Expr.dropOver`, `dropRoles`
+- The op-line analyses `reads`, `budget`, `unit`, `zero`, `law`, `mapped`, `split`; `Expr.dropOver`, `dropRoles`
   (`Core/Cert.lean`, `Proofs/Core/Cert.lean` headers).
 - `Programs/Defs.lean:22` `matsLaw` (what "at init" means); `Programs/Rate/CvI.lean:13` `CvI`, `RateIdeal` (the
   convergence).
