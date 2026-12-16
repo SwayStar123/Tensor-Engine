@@ -13,7 +13,7 @@
   - the floor proof `simp [top]` in `Proofs/Core/ScalarSignals.lean` (master's H1 `.red` change broke G4's repair);
   - the stale `NONVANISHING["feature_reduce"]` removed (the term multiplies by 1/count);
   - test_core builds its transformers before disabling the core.
-- `pc/batch2-land` (8378b381e8) is the landing tree: origin/master at f8b108119c plus `git diff pc/batch1 pc/batch2`,
+- Current landing tree: `pc/batch2-land2` (5d78ed13c3) on master 20eea5ab08 (H1 batch 3 resolved: hand `affine` dropped for 6 kinds whose core-derived affine is True; kept for position_reduce and spatial_transform, derived False on some ops). Allowlist 1,249 -> 1,136. Superseded: `pc/batch2-land` (8378b381e8), origin/master at f8b108119c plus `git diff pc/batch1 pc/batch2`,
   34 files, allowlist 1,264 -> about 1,157. To land:
   1. Wait for its check to pass: core build; lean build of ScalarSignals, ScalarReply and Axioms; the generators;
      test_core, test_soundness, test_primitive_hooks, test_defn, test_scalar_domain. The full batch set ran on pc/batch2
