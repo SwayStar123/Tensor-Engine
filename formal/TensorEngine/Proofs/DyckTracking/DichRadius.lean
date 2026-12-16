@@ -1,5 +1,5 @@
-/- P484 Lemma 3.1 (←) gives the inactivity radius: around compact centres the gate of an inactive step vanishes almost
-everywhere on a common ball, and an active step has no zero pivot. -/
+/- Under the dichotomy of each gate the profiles of the Dyck region share one inactivity radius: around the compact
+centres an inactive gate vanishes almost everywhere on a common ball, and an active step has no zero pivot. -/
 import TensorEngine.Proofs.DyckTracking.NullSet
 import TensorEngine.Proofs.DyckTracking.Uniform
 
@@ -18,12 +18,12 @@ theorem inactive_radius_of_dich (h : Admissible U K) (hd : Dich U K R) :
     ∃ r > 0, InactiveRadius U K (fun i : Region U K R => i.val) (fun _ => r) := by
   have step (k : ℕ) (hk : k < K) : ∃ r > 0, ∀ i : Region U K R, pivot U i.val k = 0 →
       ∀ θ ∈ closedBall (thetaStar U i.val k) r, (fun u => gate U k u θ) =ᵐ[lawAt U i.val k] 0 := by
-    obtain ⟨hB, hag, w, hw⟩ := (region_size h hd hk.le).2
+    obtain ⟨hB, hag, w, hw⟩ := (region_size h (fun j hj => hd j (hj.trans hk)) hk.le).2
     rcases hd k hk with ⟨O, hO, hsub, hz⟩ | hA
-    · obtain ⟨r, hr, hball⟩ := safe_radius (centres_compact hB) hO hsub
+    · obtain ⟨r, hr, hball⟩ := (centres_compact hB).exists_cthickening_subset_open hO hsub
       exact ⟨r, hr, fun i _ θ hθ => (lawAt_equiv_actLeb h hk.le hag i.2).1.ae_le
-        (hz θ (hball _ (subset_centres i.2) hθ))⟩
-    · obtain ⟨δ, hδ, hl⟩ := pivot_floor_of_active h hk hag hw hB hA
+        (hz θ (hball (closedBall_subset_cthickening (subset_centres i.2) r hθ)))⟩
+    · obtain ⟨δ, hδ, hl⟩ := pivot_floor_of_active h hk hw hB hA
       exact ⟨1, one_pos, fun i hp => ((hδ.trans_le (hl i.val i.2)).ne' hp).elim⟩
   have ind : ∀ m ≤ K, ∃ r > 0, r ≤ 1 ∧ ∀ k < m, ∀ i : Region U K R, pivot U i.val k = 0 →
       ∀ θ ∈ closedBall (thetaStar U i.val k) r, (fun u => gate U k u θ) =ᵐ[lawAt U i.val k] 0 := by

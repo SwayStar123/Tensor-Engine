@@ -181,11 +181,6 @@ theorem dyck_population (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ
     · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
       exacts [H.steins j hj, hd]
 
-/-- The population scalars are controlled by the size. -/
-theorem ctl_thetaStar (hbr : ∀ j < k, Branched U N ρ j) (hk : k ≤ K) (hρ : ∀ i, size U k (N i) ≤ ρ i) :
-    Ctl ρ fun i => ‖thetaStar U (N i) k‖ :=
-  (dyck_population h hbr hk hρ).theta
-
 omit h in
 variable (U N ρ) in
 /-- Backward on the whole prefix down to coordinate `t`, with oscillation at `t` bounded by the path budget. -/

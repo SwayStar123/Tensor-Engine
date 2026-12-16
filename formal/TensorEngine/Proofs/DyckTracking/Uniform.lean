@@ -1,4 +1,5 @@
-/- On the Dyck region the size is bounded, so the per-profile population constants become uniform. -/
+/- Under the dichotomy of each gate, the Dyck region has bounded size and scalars, agreeing live steps and a density
+minorant, so the per-profile population constants become uniform. -/
 import TensorEngine.Proofs.DyckTracking.Dichotomy
 
 open MeasureTheory ProbabilityTheory Finset Real
@@ -80,7 +81,7 @@ lemma refocusMass_region (n : Region U K R) (hk : k ≤ K) :
 
 /-- Sizes and population scalars are bounded on the region, the live steps agree, and the population laws sit above
 a positive density minorant against the active Lebesgue measure. -/
-theorem region_size (h : Admissible U K) (hd : Dich U K R) (hk : k ≤ K) :
+theorem region_size (h : Admissible U K) (hd : ∀ j < k, Inactive U K R j ∨ Active U K R j) (hk : k ≤ K) :
     (∃ r : ℝ, ∀ i : Region U K R, size U k i.val ≤ r) ∧
       (∃ B : ℝ, ∀ i : Region U K R, ‖thetaStar U i.val k‖ ≤ B) ∧ LiveAgree U (DyckRegion U K R) k ∧
       ∃ w, Minor (laws U K R k) (act U (DyckRegion U K R) k) w := by
@@ -92,9 +93,9 @@ theorem region_size (h : Admissible U K) (hd : Dich U K R) (hk : k ≤ K) :
       fun i => ?_⟩
     rw [he i, actLeb_zero, withDensity_one]
   | succ k ih =>
-    obtain ⟨⟨r,hr⟩,hB,hag,w,hw⟩ := ih (Nat.le_of_succ_le hk)
+    obtain ⟨⟨r,hr⟩,hB,hag,w,hw⟩ := ih (fun j hj => hd j (hj.trans (Nat.lt_succ_self k))) (Nat.le_of_succ_le hk)
     have hk' : k < K := hk
-    have hdi := (hd k hk').imp (pivot_zero_of_inactive h hk' hag) (pivot_floor_of_active h hk' hag hw hB)
+    have hdi := (hd k (Nat.lt_succ_self k)).imp (pivot_zero_of_inactive h hk' hag) (pivot_floor_of_active h hk' hw hB)
     obtain ⟨δ,hδ,hfl⟩ : ∃ δ : ℝ, 0 < δ ∧ ∀ i : Region U K R, 0 < pivot U i.val k → δ ≤ pivot U i.val k := by
       rcases hdi with hz | ⟨δ, hδ, hl⟩
       · exact ⟨1, one_pos, fun i hp => absurd (hz i.val i.2) hp.ne'⟩
