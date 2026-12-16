@@ -1731,6 +1731,9 @@ class Primitive:
         if defn is None:
             raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
         p = op.param
+        if p is not None and provenance.kind_of(p) not in ("vector", "ff"):
+            # a growing matrix reads its own keys and transpose history in the limit (`Linear.init_parity`)
+            raise NotImplementedError(f"provenance: {self.kind!r} reads the growing matrix {p.name}: no term rule")
         w = (None if p is None else parity.ZERO if p.name in sweep.out.zero
              else provenance.Parity() if sweep.data or not sign_symmetric_draw(op)
              else provenance.source(p.name) if p.name in sweep.out.reread else parity.FREE)

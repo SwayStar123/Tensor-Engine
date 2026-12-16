@@ -6,7 +6,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import lineage
+from .. import lineage, provenance
 from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..capture import shifted
 from ..errors import DerivationError
@@ -88,6 +88,21 @@ class AddedParameter(Primitive):
 
     def own_gains(self, op):
         return own_first()                  # a bias independent of the rows
+
+    def _drawn_parity(self, op, xs, sweep):
+        """`init_parity` of a kind without a term (`score_bias`; `Bias` derives its own, `defn.parity`)."""
+        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
+        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness. Under the data's flips
+        # alone (`Sweep.data`) a draw is one value every position shares: a shift
+        if sweep.data and _draw(op, sweep):
+            return provenance.par_generic(xs[0])
+        if _draw(op, sweep) and op.param.name in sweep.out.reread:
+            return provenance.par_merge(xs[0], provenance.source(op.param.name))
+        if not _draw(op, sweep):
+            return xs[0] if op.param.name in sweep.out.zero else provenance.par_generic(xs[0])
+        # a draw broadcast along an output axis no stored axis is added along adds one entry at several coordinates
+        broadcast = set(range(len(op.output.dims))) - set(self._stored_axes(op)[1])
+        return provenance.own_mixed(xs[0]) if broadcast else xs[0]
 
     def lineage(self, op, ins, sweep):
         # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the

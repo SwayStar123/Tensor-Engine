@@ -23,15 +23,20 @@ def _label(lab: term.Label) -> str:
     return "2" if lab.dim is None and lab.count is None or count_grows(lab.terms) else "1"
 
 
+def _slots(xs, w) -> list:
+    """Each slot's parity (`Parity.of`) or sentinel, the parameter's last (even where there is none)."""
+    return [p if isinstance(p, str) else Parity.of(p) for p in (*xs, {} if w is None else w)]
+
+
 def _fallback(op, defn, xs, w):
-    return par_generic(*(p for p in (*xs, w) if isinstance(p, Parity)))
+    return par_generic(*(p for p in _slots(xs, w) if isinstance(p, Parity)))
 
 
 @core.verified(_fallback)
 def init_parity(op, defn, xs: list, w) -> Parity:
-    """``xs``: the inputs' parities or `ZERO`; ``w``: the parameter's, `ZERO`, `FREE`, or None without one."""
+    """``xs``: the inputs' parities (mappings) or `ZERO`; ``w``: the parameter's, `ZERO`, `FREE`, or None."""
     _, wire, labels = scalar.program(op, defn)
-    slots = [*xs, Parity() if w is None else w]
+    slots = _slots(xs, w)
     keys = sorted(set().union(*(p for p in slots if isinstance(p, Parity))))
     rows = {k: " ".join([str(int(k.endswith(OWN))),
                          *(CODES[p.get(k) if isinstance(p, Parity) else p] for p in slots)]) for k in keys}

@@ -127,7 +127,7 @@ def _encode(op, out, floors, ceilings, precision):
             l, r = map(coordinate, t.pred[1:])
             if l and r:
                 return f"rel {t.pred[0]} {l[0]} {r[0]} {l[1]} {r[1]}"
-        if isinstance(t, (term.Fac, term.Buf, term.Pred)):
+        if isinstance(t, (term.Fac, term.Buf, term.Pred, term.Draw)):
             return "leaf"
         if isinstance(t, term.Co):
             if t.fn == "clamp":

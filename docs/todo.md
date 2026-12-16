@@ -351,6 +351,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     derivations; ≤ 50 ks needs the engine's derivations ~1.6x faster (`_couplings`, HiGHS) as well.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
     new hook names; per-kind logic goes into the Defn.
+  - **O40 Init parity from terms** (`defn.parity`, `Core/Flip.lean`). Open: linear (the Gaussian product's own-key
+    reset, W's flip read mixed over a growing summed side, the sweep's transpose history `hist`/`fed`/`zdot_parity`;
+    the default refuses a growing matrix); delta_rule, scan, shortconv (`.state`/`.loop` read as `.whole`: needs a
+    recurrence law, the least fixpoint over the body); contraction records into their own hook; `odd_slots`,
+    `flip_sum`, `flip_parity` and `measurable.odd_in`/`summed` are a hand-written twin to derive from `defn.parity`;
+    take function oddness from `Core/Parity.lean` (not `Flip.oddFns`); a plant of a random bias broadcast over
+    positions summed over positions, read coherent.
   - **O39 Per-case Lean copies.** Solver part done (the core's `solver` request checks any derivation's data; the
     TP4 MlpSgd fixture is the one generated solver file; open: the core does not tie `Solve.after` to the uniqueness
     `disjunctions`, only the serializer does). RuleCheck: the activations and stream run through

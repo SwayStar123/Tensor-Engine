@@ -277,7 +277,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
-    odd = g.act(g.input("u", g.dim("d"), encoding=DENSE), "tanh", "t").producer
+    odd = g.act(g.input("u", g.dim("e"), encoding=DENSE), "tanh", "t").producer
     assert defn_parity.init_parity(odd, of(odd).defn(odd), [{"k": -1}], None) == {"k": 0}
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()

@@ -1,11 +1,11 @@
 /- Flip parity of a term's scalar projection (`tensor_engine/defn/parity.py`; the program of `Core/ScalarTerm.lean`):
    per source key, the output's parity under that key's sign flip (zero, odd, even or mixed) from the op's inputs'
-   and its parameter's. Each instruction states how its value depends on its operands (`law`): jointly odd (sums,
+   and its parameter's. Each instruction's kernel (`form`) has a law in its operands (`law`): jointly odd (sums,
    index moves, odd functions), odd in each operand and zero with one (products), odd in both and zero with the
-   numerator (quotients), even and zero at zero (squares), any function of them, a constant, or any function of the
-   op's inputs (a recurrence). A free slot (`choose`) is read fixed or flipped. An own-values key's operand is also
-   mixed where a sum over a growing feature label or a broadcast along a feature label reads it (`spread`: only
-   weakens). Soundness: `Proofs/Core/Flip.lean`. -/
+   numerator (quotients), even and zero at zero (squares), any function of them, a constant, any function of the
+   op's inputs (a recurrence), or unknown. A free slot (`choose`) is read fixed or flipped. An own-values key's
+   operand is also mixed where a sum over a growing feature label or a broadcast along a feature label reads it
+   (`spread`: only weakens). Soundness: `Proofs/Core/Flip.lean`. -/
 import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Flip
@@ -77,29 +77,72 @@ inductive Law
   | square
   | any
   | whole
+  | unknown
 
-/-- Jointly odd functions: f(-x) = -f(x) in all operands at once. -/
-def oddFns : List String := ["add", "sub", "neg", "identity", "tanh", "sin", "sign"]
+/-- An instruction's kernel, read off its op and operand count (`Proofs/Core/Flip.lean`'s `Run` gives each its
+    semantics). -/
+inductive Form
+  | input (k : Nat)
+  | const (q : Rat)
+  | fixed
+  | unknown
+  | add
+  | sub
+  | mul
+  | div
+  | sq
+  | abs
+  | act (fn : String)
+  | ein
+  | sum
+  | moves
+  | step
+  | whole
+  | other
+
+def form (n : Node) : Form :=
+  let one := n.args.length == 1
+  let two := n.args.length == 2
+  match n.op with
+  | .input k _ | .param k _ => .input k
+  | .const q => .const q
+  | .mask | .epsilon | .leaf | .relation .. => .fixed
+  | .unsupported => .unknown
+  | .co fn =>
+    if two && fn == "add" then .add
+    else if two && fn == "sub" then .sub
+    else if two && fn == "mul" then .mul
+    else if two && fn == "div" then .div
+    else if one && fn == "sq" then .sq
+    else if one && fn == "abs" then .abs
+    else if one then .act fn
+    else .other
+  | .sharedMul => if two then .mul else .other
+  | .ein => .ein
+  | .red how .. => if one && (how == "sum" || how == "mean") then .sum else .other
+  | .patch | .copy | .radix | .cat | .stop | .alias => .moves
+  | .fold => .step                    -- a fold runs as its step (`defn/run.py`)
+  | .state | .loop => .whole
+  | .sel _ | .partialSel _ | .clamp _ => .other
+
+/-- One-operand functions odd in their operand (`Proofs/Core/Flip.lean`'s `Kernel` names them). -/
+def oddFns : List String := ["neg", "identity", "tanh", "sin", "sign"]
 
 /-- The instruction's law and the operands it reads. -/
 def law (n : Node) : Law × List Nat :=
-  match n.op with
-  | .input k _ | .param k _ => (.input k, [])
+  match form n with
+  | .input k => (.input k, [])
   | .const q => (if q == 0 then .zero else .fixed, [])
-  | .mask | .epsilon | .leaf | .relation .. => (.fixed, [])
-  | .unsupported => (if n.args.isEmpty then .fixed else .any, n.args)
-  | .co fn =>
-    (if oddFns.contains fn then .odd
-     else if fn == "mul" then .product
-     else if fn == "div" && n.args.length == 2 then .quotient
-     else if (fn == "sq" || fn == "abs") && n.args.length == 1 then .square
-     else .any, n.args)
-  | .sharedMul | .ein => (.product, n.args)
-  | .red how .. => (if how == "sum" || how == "mean" then .odd else .any, n.args)
-  | .patch | .copy | .radix | .cat | .stop | .alias => (.odd, n.args)
-  | .fold => (.odd, n.args.take 1)
-  | .state | .loop => (.whole, [])
-  | .sel _ | .partialSel _ | .clamp _ => (.any, n.args)
+  | .fixed => (.fixed, [])
+  | .unknown => (.unknown, [])
+  | .add | .sub | .sum | .moves => (.odd, n.args)
+  | .mul | .ein => (.product, n.args)
+  | .div => (.quotient, n.args)
+  | .sq | .abs => (.square, n.args)
+  | .act fn => (if oddFns.contains fn then .odd else .any, n.args)
+  | .step => (.odd, n.args.take 1)
+  | .whole => (.whole, [])
+  | .other => (.any, n.args)
 
 /-- Whether node `i` reads operand `a` through a sum over a growing feature label or a broadcast along a feature
     label (`fl`: per label 0 not a feature, 1 a feature, 2 a feature whose sums grow; absent: 2). -/
@@ -141,6 +184,7 @@ def transfer (c : Ctx) (st : Array Par) (n : Node) : Par :=
     | _ => .mixed
   | .any => any ps
   | .whole => any c.row
+  | .unknown => .mixed
 
 def facts (c : Ctx) (ns : List Node) : Array Par :=
   ns.foldl (fun st n => st.push (transfer c st n)) #[]
