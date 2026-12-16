@@ -241,7 +241,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
     "Gaussian init draws", forward calls only). Stage 2 (SGD tape: `trainCheck`, `train_sound`, `delta_spec`,
     `train_converge`) landed. Next: Adam via FNet; an optimizer-identity field in the certificate (`plain` is trusted as
-    momentum- and decay-free SGD); pivots of the trained tape under P487's condition (8) (M2, rank stability, is false); relu `NoKink` at steps >= 1; the engine call site
+    momentum- and decay-free SGD); pivots of the trained tape at T > 2 (P487 M4, needing `bwdOk` at every step; T = 2
+    under (8) is `train_pivots`); P487's (16), Theorem 3's population characterisation that (8) only suffices for (not
+    decidable); relu `NoKink` at steps >= 1; the engine call site
     (`Core/Api` calls neither `compile` nor `trainCheck`); readout-bias training; the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).

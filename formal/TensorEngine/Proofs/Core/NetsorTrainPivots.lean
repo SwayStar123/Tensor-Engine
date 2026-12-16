@@ -1,10 +1,10 @@
 /- The trained tape's pivots at T = 2 (P487 Theorem 1). A step-1 forward use of a trained matrix reads its init input
-   moved along a fresh row coordinate (an earlier trained G-var's step-1 coordinate, or the matrix's own init backward
-   G-var through its columns' common gradient, scaled by the rate sum of (8)), so its input is no multiple of its init
-   input's and its limit pivot is nonzero (`pivot_ne_of_indep`). Every other stage a later use divides by is an init
-   stage (`Prog.pivots`, `Prog.bwd_pivot`) or a moment stage, whose empirical pivot is zero. -/
+   moved along a fresh row coordinate (an earlier trained G-var's step-1 coordinate, or, for a column-only
+   pre-activation, a marked backward G-var's init coordinate through the columns' common gradient, scaled by the rate
+   sum of (8)), so its input is no multiple of its init input's and its limit pivot is nonzero (`pivot_ne_of_indep`).
+   Every other stage a later use divides by is an init stage (`Prog.pivot_pos`, `Prog.bwd_pivot`) or a moment stage,
+   whose empirical pivot is zero. -/
 import TensorEngine.Proofs.Core.NetsorTrainBackward
-import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -121,13 +121,50 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 
 variable {p : Prog} {μ : Model}
 
-/-- **(8)**: each forward instruction whose matrix has a transposed use and whose pre-activation (through at most one
-    map) reads only columns has a nonzero η κ²-weighted column sum; the column's constant indexes both κ and η
-    (`forwardInput`/`forwardBias`, `vecGrad`). Sufficient, not necessary (P487 Theorem 3). -/
+/-- **(8)** (P487): every forward instruction whose matrix has a transposed use and whose pre-activation, through at
+    most one map, reads only columns `c q * v w` has a nonzero rate sum Σ η_q κ_q²; the column's constant indexes both
+    κ and η (`Prog.vecGrad`). Sufficient, not necessary (P487 Theorem 3). -/
 def Prog.RateNondeg (p : Prog) (μ : Model) : Prop :=
   ∀ k i l, k < p.forward → p.instrs[k]? = some i → (p.useOf i.mat true).isSome →
     i.input.preArg.leaves p.params.length p.vecs.length k = some l → (∀ e ∈ l, e.key.1 = true) →
     (l.map fun e => match e with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0).sum ≠ 0
+
+/-- (8) holds when every learning rate has one sign. -/
+theorem Prog.rateNondeg_of_sign (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+    (hη : (∀ q < p.params.length, 0 < μ.η q) ∨ ∀ q < p.params.length, μ.η q < 0) : p.RateNondeg μ := by
+  intro k i l hk hi hb hl hcol
+  obtain ⟨hne, hv⟩ := Expr.leaves_valid hl
+  have hterm : ∀ x ∈ l, ∃ q < p.params.length,
+      (match x with | .mul (.c q) _ => μ.η q * μ.κ q ^ 2 | _ => 0) = μ.η q * μ.κ q ^ 2 := fun x hx => by
+    rcases hv x hx with ⟨j, -, rfl⟩ | ⟨q, hq, w, -, rfl⟩
+    · simpa [Expr.key] using hcol _ hx
+    · exact ⟨q, hq, rfl⟩
+  rcases hη with hη | hη
+  · refine (List.sum_pos _ (fun y hy => ?_) (by simpa using hne)).ne'
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hy
+    obtain ⟨q, hq, he⟩ := hterm x hx
+    have := hκ q hq
+    rw [he]
+    exact mul_pos (hη q hq) (by positivity)
+  · refine (neg_pos.1 ?_).ne
+    rw [List.sum_neg, List.map_map]
+    refine List.sum_pos _ (fun y hy => ?_) (by simpa using hne)
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hy
+    obtain ⟨q, hq, he⟩ := hterm x hx
+    have := hκ q hq
+    simp only [Function.comp_apply, he, neg_pos]
+    exact mul_neg_of_neg_of_pos (hη q hq) (by positivity)
+
+/-- (8) holds when every learning rate is nonzero and every column-only pre-activation reads one column (no bias). -/
+theorem Prog.rateNondeg_of_single (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) (hη : ∀ q < p.params.length, μ.η q ≠ 0)
+    (h1 : ∀ k i l, k < p.forward → p.instrs[k]? = some i →
+      i.input.preArg.leaves p.params.length p.vecs.length k = some l → (∀ e ∈ l, e.key.1 = true) → l.length = 1) :
+    p.RateNondeg μ := by
+  intro k i l hk hi hb hl hcol
+  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.1 (h1 k i l hk hi hl hcol)
+  rcases (Expr.leaves_valid hl).2 x (by simp) with ⟨j, -, rfl⟩ | ⟨q, hq, w, -, rfl⟩
+  · simp [Expr.key] at hcol
+  · simpa using mul_ne_zero (hη q hq) (pow_ne_zero 2 (hκ q hq))
 
 theorem Kernel.fn_zero (k : Kernel) : k.fn 0 = 0 := by
   cases k <;> simp [Kernel.fn, Ops.relu_real, Ops.tanhAct_real, Ops.silu_real]

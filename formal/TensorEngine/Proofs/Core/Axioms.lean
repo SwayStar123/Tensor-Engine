@@ -8,7 +8,7 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorTie
-import TensorEngine.Proofs.Core.NetsorTrainBackward
+import TensorEngine.Proofs.Core.NetsorTrainPivots
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -278,6 +278,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.bwd_pivot
 #print axioms Prog.step1_gram_pos
 #print axioms Prog.step1_sq_pos
+#print axioms Prog.fwd1_pivot
+#print axioms Prog.train_pivots
 #print axioms bwdLimitOps_cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear

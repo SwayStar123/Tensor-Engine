@@ -8,6 +8,7 @@
    Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
    (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
 import TensorEngine.Proofs.Core.NetsorLift
+import TensorEngine.Proofs.Core.NetsorTrainPivots
 
 open MeasureTheory Filter Topology TensorEngine.Programs TensorEngine.Rate
 open scoped ENNReal
@@ -161,14 +162,20 @@ structure Scope (c : Cert) : Prop where
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
   /-- The graph lies in NETSOR's class at some exponent point (the O34 compiler's reach extends it). -/
   compiles : ∃ y p, compile (atPoint c y) = .ok p ∧ trainCheck (atPoint c y) p = .ok ()
+  /-- Every forward instruction reads a Gaussian pre-activation through at most one map (`Prog.gaussFwd`). -/
+  gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
+  /-- Every backward instruction's first use has a positive limit pivot (`Prog.bwdOk`). -/
+  bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
+  /-- Step 1 moves every trained matrix's forward input along a fresh row coordinate (`Prog.fwdFresh`). -/
+  fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
 
 /-! ### The statement -/
 
 /-- **End to end, width first.** A certificate the checker accepts (its text parsed, every coefficient certified,
     strict) of a graph in scope compiles at its own point `x*` to a NETSOR⊤+ program `p` on which SGD is the derived
     step (`trainCheck`), and for every model with nonzero base constants and learning rates, a proved loss law and
-    every premise the coefficients rest on as reported (`premises`) holding (`Premise.holds`), at every rate ideal under
-    which the two-step tape meets `train_converge`'s premises:
+    every premise the coefficients rest on as reported (`premises`) holding (`Premise.holds`), at every rate ideal, when
+    the two-step tape hits no relu kink and the rates meet P487's (8) (`Prog.RateNondeg`; `Prog.train_pivots`):
     (1) every compiled row (each tensor's forward value and gradient) is Θ(1) at init, every readout output O(1);
     (2) each parameter's own first step moves its op's output row by Θ(1), and the readout's moves some output by a
         nonzero limit;
@@ -185,9 +192,8 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ μ.η q ≠ 0) →
       (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
-      -- the trained tape's open premises (`train_converge`): no relu kink hit, and `pivots` (each pivot's
-      -- limit is nonzero, or its empirical pivot vanishes with overwhelming probability)
-      p.TrainNoKink μ 2 → ((p.train μ.dOut 2).denote μ).pivots I ((p.train μ.dOut 2).denote μ).K →
+      -- the trained tape's open premises: no relu kink hit, and (8), which gives `train_converge`'s `pivots`
+      p.TrainNoKink μ 2 → p.RateNondeg μ →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init
       ((∀ r ∈ p.rows, Theta1 I law fun n W => ms (p.ev μ W r.expr)) ∧
