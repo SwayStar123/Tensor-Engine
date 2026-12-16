@@ -8,6 +8,7 @@
    Built on the checker (`Core/Chain.lean`), the NETSOR compiler (`Core/Netsor.lean`) and its semantics
    (`Proofs/Core/Netsor{Sound,Train}.lean`); every definition here is new. -/
 import TensorEngine.Proofs.Core.NetsorLift
+import TensorEngine.Proofs.Core.Witness
 
 open MeasureTheory Filter Topology TensorEngine.Programs TensorEngine.Rate
 open scoped ENNReal
@@ -23,9 +24,6 @@ open TensorEngine.Rules TensorEngine.Core TensorEngine.Core.Cert TensorEngine.Co
 /-- Every coefficient of the derivation's one solve is certified in the strict check (no what-if, no prior solve). -/
 def Accepted (c : Cert) : Prop :=
   c.whatIf = [] ∧ ∀ k < c.lp.steps.length, verdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy [] c) k = none
-
-/-- The same bound graph at exponent point `y`. -/
-def atPoint (c : Cert) (y : List ℚ) : Cert := { c with lp := { c.lp with point := y } }
 
 /-- The premises solve `s`'s steps' reads rest on, the solve's and each row's, before `Chain.report` relabels them. -/
 def readPremises (s : Solved) : List String :=
@@ -160,7 +158,15 @@ structure Scope (c : Cert) : Prop where
   /-- Plain SGD for every trained parameter (the optimizer calculus's semantics for the other descriptors). -/
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain
   /-- The graph lies in NETSOR's class at some exponent point (the O34 compiler's reach extends it). -/
-  compiles : ∃ y p, compile (atPoint c y) = .ok p ∧ trainCheck (atPoint c y) p = .ok ()
+  compiles : ∃ y p, compile (Witness.atPoint c y) = .ok p ∧ trainCheck (Witness.atPoint c y) p = .ok ()
+
+/-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
+    hypotheses: `Accepted ∧ Scope` hold on any certificate they accept. -/
+theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Scope c := by
+  simp only [Witness.all, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨ha, hr⟩, hd⟩, hg⟩, ht⟩, hl⟩, hp⟩, hc⟩ := h
+  exact ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
+    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, Witness.compiles_sound hc⟩
 
 /-! ### The statement -/
 
