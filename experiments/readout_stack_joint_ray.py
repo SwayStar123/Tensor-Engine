@@ -11,13 +11,13 @@ change over the stream they are added to, and the slopes of its factors, over al
 row is a step-1 quantity, so it is read against the derivation's step-1 reading (forward and gradient rows at init,
 `gradient_reading`; change rows at the first step's updates, `first_step_reading`); the steady (training-scale) reading
 is shown beside it with the onset recurrence's stream gradient per step (`onset.orders`), which never reaches it here.
-``finite_size``: the slope a gradient or change row gains from the activations downstream of its tensor whose input
-vanishes, each derivative's RMS at that input's predicted init RMS (`GraphModel.predicted_rms`,
-`constants.act_derivative_rms`) over its value at 0, the asymptote the readings take (a step-1 SGD change is linear in
-the gradients of the parameters upstream, which reach the loss only through the tensor on this graph). ``residual``:
-the measured slope minus the step-1 reading and finite_size; ``band``: the null rows' largest miss plus 2 SE. delta
-mid.res sums two branches, the start's change (t^-1/2) and the blocks' summed writes (t^-1, comparable at the base),
-so its slope is pre-asymptotic over this range (findings_log 2026-12-16).
+``finite_size``: the slope a gradient or change row gains from the activations whose input vanishes and which lie on
+every path its gradient takes to the loss (a step-1 SGD change is linear in the gradients of the parameters upstream),
+each derivative's RMS at that input's predicted init RMS (`GraphModel.predicted_rms`, `constants.act_derivative_rms`)
+over its value at 0, the asymptote the readings take. ``residual``: the measured slope minus the step-1 reading and
+finite_size; ``band``: the null rows' largest miss plus 2 SE. delta mid.res sums two branches, the start's change
+(t^-1/2) and the blocks' summed writes (t^-1, comparable at the base), so its slope is pre-asymptotic over this range
+(findings_log 2026-12-16).
 
     python -m experiments.readout_stack_joint_ray --seeds 96 --out results/readout_stack_joint_ray.json
 """
@@ -39,7 +39,7 @@ from tensor_engine import SGD, Mono, derive_for, parameterize, validate  # noqa:
 from tensor_engine.constants import act_derivative_rms  # noqa: E402
 from tensor_engine.model_zoo.models import readout_into_stack  # noqa: E402
 from tensor_engine.onset import orders  # noqa: E402
-from tensor_engine.solve import downstream  # noqa: E402
+from tensor_engine.solve import upstream_ops  # noqa: E402
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape  # noqa: E402
 
 RATES = {"depth": Fraction(1), "outer": Fraction(1)}
@@ -64,29 +64,60 @@ def _pairs(series) -> dict:
     return {f"{a}-{b}": series(a, b) for a, b in zip(RATIOS, RATIOS[1:])}
 
 
-def _step_one(d, quantity: str, name: str, at) -> float:
+def _step_one(d, quantity: str, name: str, rates) -> float:
     """The step-1 reading of a row: forward and gradient at init, a change at the first step's updates."""
-    reading = validate.first_step_reading(d, SGD)[1] if quantity == "delta" else \
-        validate.gradient_reading(d, "init", True)[0]
-    return float(getattr(reading, quantity)[name].at(at))
+    if quantity == "delta":
+        reading = validate.first_step_reading(d, SGD)[1]
+    else:
+        reading = validate.gradient_reading(d, "init", True)[0]
+    return float(getattr(reading, quantity)[name].at(rates))
 
 
 def _activation_factors(d) -> dict[str, list[float]]:
-    """By activation whose input vanishes along t, its derivative's RMS at that input's predicted init RMS per ratio,
-    over its value at 0 (the asymptote the readings take)."""
+    """By activation whose input vanishes along t at init, its derivative's RMS at that input's predicted init RMS per
+    ratio over its value at 0 (the asymptote the readings take). A growing input (saturation) is not read: it raises.
+    The init prediction runs every ratio's build (minutes at the largest)."""
     rules = parameterize(d, SGD)
+    init = validate.gradient_reading(d, "init", True)[0].forward
     rms = [GraphModel(d.graph, d, rules, Shape(BASE, AxisRatios(t=r), DEPTH)).predicted_rms(1, batch=1)
            for r in RATIOS]
-    vanishing = [op for op in d.graph.ops if op.kind == "act" and d.forward[op.inputs[0].name].at({"t": 1}) < 0]
+    acts = [op for op in d.graph.ops if op.kind == "act"]
+    if growing := [op.output.name for op in acts if init[op.inputs[0].name].at({"t": 1}) > 0]:
+        raise ValueError(f"activation inputs growing along t, their saturation not read: {growing}")
     return {op.output.name: [act_derivative_rms(op.attrs["fn"], p[op.inputs[0].name][0])
-                             / act_derivative_rms(op.attrs["fn"], 0.0) for p in rms] for op in vanishing}
+                             / act_derivative_rms(op.attrs["fn"], 0.0) for p in rms]
+            for op in acts if init[op.inputs[0].name].at({"t": 1}) < 0}
 
 
-def _finite_size(d, factors: dict[str, list[float]], name: str | None) -> dict:
-    """A row's slope from the activations downstream of ``name`` (None: a forward row, no gradient behind it), over
-    all ratios and per pair."""
-    below = downstream(d.graph, [d.graph.tensors[name]]) if name is not None else set()
-    f = np.prod([np.ones(len(RATIOS))] + [v for act, v in factors.items() if d.graph.tensors[act] in below], axis=0)
+def _cut_by(graph, start, act: str) -> bool | None:
+    """Whether every path from ``start`` to the loss passes ``act``'s output (None: no path reaches the loss)."""
+    def reaches(skip):
+        found = {start}
+        for op in graph.ops:
+            if op.output.name != skip and found.intersection(op.inputs):
+                found.add(op.output)
+        return bool(found.intersection(graph.loss_inputs))
+    return None if not reaches(None) else not reaches(act)
+
+
+def _finite_size(d, factors: dict[str, list[float]], quantity: str, name: str) -> dict:
+    """A row's slope from the activations its gradient passes, over all ratios and per pair: a gradient row's from
+    those on every path from its tensor to the loss; a step-1 SGD change, linear in the gradients of the parameters
+    upstream, from those on every path from each of their outputs; a forward row has none. An activation on some
+    paths only raises (its share is not read)."""
+    t = d.graph.tensors[name]
+    if quantity == "delta":
+        above = {i for o in upstream_ops([t]) for i in o.inputs} | {t}
+        starts = [op.output for op in d.graph.ops if op.param is not None and op.param.trainable and op.output in above]
+    else:
+        starts = [t] if quantity == "grad" else []
+    f = np.ones(len(RATIOS))
+    for act, values in factors.items():
+        cut = {_cut_by(d.graph, s, act) for s in starts} - {None}
+        if cut == {True, False}:
+            raise ValueError(f"{quantity} {name}: {act} lies on some of its gradients' paths only")
+        if cut == {True}:
+            f = f * np.array(values)
     return dict(overall=float(np.polyfit(np.log(RATIOS), np.log(f), 1)[0]),
                 local=_pairs(lambda a, b: math.log(f[RATIOS.index(b)] / f[RATIOS.index(a)]) / math.log(b / a)))
 
@@ -119,14 +150,14 @@ def run(seeds: int) -> dict:
                                          **rules_of)
         series = {k: np.array([data[r][k] for r in RATIOS], dtype=float) for k in (*NULLS, *FACTORS)}
         rows = {f"{q} {n}": dict(row(series[(q, n)], _step_one(d, q, n, at),
-                                     _finite_size(own, activation, n if q != "forward" else None)),
+                                     _finite_size(own, activation, q, n)),
                                  steady=float(d.exponent_at(q, n, at))) for q, n in (*NULLS, *FACTORS)}
         null = max(abs(rows[f"{q} {n}"]["residual"]) for q, n in NULLS)
         for found in rows.values():
             found["band"] = null + 2 * found["measured"][1]
         ratio = row(series[("delta", "mid.down")] / series[("forward", "mid")],
                     _step_one(d, "delta", "mid.down", at) - _step_one(d, "forward", "mid", at),
-                    _finite_size(own, activation, "mid.down"))
+                    _finite_size(own, activation, "delta", "mid.down"))
         return series, dict(rows=rows, ratio=dict(ratio, band=null + 2 * ratio["measured"][1]))
 
     run_orders = orders(own, SGD)

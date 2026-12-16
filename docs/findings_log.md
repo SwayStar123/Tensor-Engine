@@ -5,31 +5,30 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-16 — readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale
 
-`experiments/readout_stack_joint_ray.py` read its step-1 rows (the gradient on the pass before the first update) at
-the derivation's steady exponents. The engine's step-1 readings (`validate.gradient_reading(d, "init", True)`,
-`first_step_reading`) give the stream gradient min(inner^-1, (inner outer)^-1/2), t^-1/2 on the ray (not t^0), W_in /
-W_a's t^-3/2 (8169014744's -1.0 against -1.44: the same misread), mid.down's change t^-1/2 and the write / stream
-ratio 0. The onset recurrence (`onset.orders`) keeps t^-1/2 at every step; the steady t^0 is never reached
-(`unattained_delta` at mid). A blind derivation (no engine, no measurement) agrees: E G^2 = c_s^2 c_o^2 (1 - 1/K)
-min(n_i^-2, (n_o n_i)^-1) B(v) (1 + O(1/n_o)), exactly L-free at init, B the tanh'(split) factor at split's input
-variance v ∝ min(n_o / n_i, n_i / n_o); after k fixed steps (m, g) follow a linear recursion of width-free growth, so G
-stays t^-1/2 and the larger order needs ~ln t steps. No branch crosses on t >= 1 (outer >= inner throughout).
+`experiments/readout_stack_joint_ray.py` read its step-1 rows at the steady exponents (`exponent_at`), as does
+`validate.conformance` at its default training scale. The step-1 readings (`gradient_reading(d, "init", True)`,
+`first_step_reading`) give the stream gradient min(inner^-1, (inner outer)^-1/2), t^-1/2 on the ray (steady t^0);
+W_in / W_a's gradients t^-3/2 (the -1.0 against -1.44 of 2026-12-15's ray audit); mid.down's change t^-1/2; the
+write / stream ratio 0. The onset recurrence keeps t^-1/2 at every step. A blind derivation agrees: E G^2 ∝
+min(n_i^-2, (n_o n_i)^-1) B(v) (1 + O(1/n_o)), L-free at init, B the tanh'(split) factor; after k fixed steps (m, g)
+grow by a width-free factor per step, so the larger order needs ~ln t steps. No branch crosses on t >= 1.
 
-What is left is finite size: tanh' at split, whose input RMS falls as t^-1/2 from 0.49 at the base. Its shipped-theory
-factor (`constants.act_derivative_rms` at `GraphModel.predicted_rms`) adds +0.035 over ratios 1-64. Measured (96
-seeds, outer 32-2048, L 2-128): stream gradient -0.457 ± 0.005 against -1/2 + 0.035, residual +0.008 (band: nulls
-0.001 + 2 SE = 0.010); ratio +0.051 ± 0.008 against 0.035 (band 0.017); local -0.32, -0.47, -0.46, -0.45, -0.505,
--0.515. delta mid.down's residual is +0.017 against a band of 0.015: a plain-torch replica (20000 seeds, to t = 256)
-gives -0.453 over 1-64, so the factor's dropped O(1/n_o) terms carry 0.012 of it. The replica with identity in place
-of that tanh is -0.500 at every pair, so the minimal graph is a stream of fixed width and vanishing RMS read by a tanh
-behind a fan-out-n_o linear into a muP readout; depth, the blocks and W_in / W_a play no part. Steps 1-5 (288 seeds)
-stay at -0.44 over 1-16; the pure outer axis shows the same (-0.445 over 1-32). delta mid.res (-0.635) sums the
-start's change (t^-1/2) and the blocks' summed writes ((L + 1) / 2 c delta mid.down, t^-1), equal at the base: the
-decomposition with the executed multiplier reproduces it (c 0.96 at t = 1, 0.93 at t = 16). No rule moves. This
-answers the 2026-12-14 open entry on the measured side: under the peak-sized rules the stream start's change stays at
-its init order at every fixed step where outer outgrows inner. Whether a larger lr is stable at a fixed horizon is not
-derived (a sketch: merge's lr raised to make step 1 Θ(1) lets W_out's learned path read the Θ(1) stream at step 3 and
-over-step).
+The rest is finite size: tanh' at split, whose input RMS falls from 0.49 at the base; shipped theory
+(`act_derivative_rms` at `predicted_rms`) adds +0.035 over ratios 1-64. Measured (96 seeds, outer 32-2048, L 2-128):
+stream gradient -0.457 ± 0.005 against -0.465, residual +0.008 (band 0.010); ratio +0.051 ± 0.008 against +0.035
+(band 0.017); local -0.32, -0.47, -0.46, -0.45, -0.505, -0.515. delta mid.down misses its band by 0.002 (+0.017 /
+0.015). One-off runs, not kept: a plain-torch replica (20000 seeds) gives -0.453 over 1-64, so the factor's dropped
+O(1/n_o) terms carry 0.012 of that; with identity for that tanh it is -0.500 at every pair (minimal graph: a stream
+of fixed width and vanishing RMS read by a tanh behind a fan-out-n_o linear into a muP readout); steps 1-5 stay at
+-0.44 (288 seeds, 1-16); the pure outer axis shows the same (-0.445, 1-32). delta mid.res (-0.635) adds the blocks'
+summed writes (t^-1, equal to the start's t^-1/2 change at the base; the layer-averaged sum (L + 1) / 2 c delta
+mid.down with the executed c reproduces it at t = 1 and 16).
+
+No rule moves, but stated premises fail on rays where outer outgrows inner: under the peak-sized rules the stream
+start's change stays at its init order at every fixed step (answering 2026-12-14's open entry on the measured side),
+so "non-lazy tensor at merge / mid.down / W_a" are false there although the onset recurrence shows it. Shipped fix:
+`bounds._init_gradients` makes a first-pass gradient row compared at the training scale an upper bound floored at its
+init reading where that is lower along the axis (shipped conformance read this row two-sided at 0, measured -0.39).
 
 ## 2026-12-14 — Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss
 

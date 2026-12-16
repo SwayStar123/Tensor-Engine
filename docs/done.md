@@ -1,7 +1,8 @@
 # Done
-- **readout_stack joint-ray miss (2026-12-16).** The experiment read step-1 rows at the steady scale; at the engine's
-  step-1 readings, with tanh' at split read at its predicted input RMS, the stream gradient and the write / stream
-  ratio are inside their bands. No rule moves.
+- **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
+  with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
+  out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
+  rule moves.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.

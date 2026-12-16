@@ -1082,6 +1082,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **A non-lazy premise the onset recurrence refutes stays stated.** On readout_stack/SGD where outer outgrows inner,
+  `onset.orders` keeps the stream gradient and start change at their init order at every step (steady never reached,
+  `unattained_delta`), yet "non-lazy tensor at merge / mid.down / W_a" are stated, not refuted (findings_log
+  2026-12-16). Refute a non-lazy premise whose recurrence fixed point sits below its steady order.
+- **Steady readings of measured later steps.** `experiments/coord_check_axes.py` and `experiments/release/coord.py`
+  read delta rows at `exponent_at` after a few steps; where the onset recurrence never reaches the steady order they
+  misread as the joint-ray experiment did; read them at `onset.orders`' step.
 - **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
   coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
   zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray the stream gradient stays
