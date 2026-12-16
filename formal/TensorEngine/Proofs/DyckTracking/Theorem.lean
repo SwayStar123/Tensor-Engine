@@ -1,5 +1,6 @@
 /- P479 Theorem 1 and its schedule corollary, from P483 Theorem 1' and the bounded size on the Dyck region. -/
 import TensorEngine.Proofs.DyckTracking.Prime
+import TensorEngine.Proofs.DyckTracking.Uniform
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -41,7 +42,7 @@ theorem dyck_profile_rate {ε : ℝ} (hε : 0 < ε) (F : PosProfile C → Observ
       {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)|} ≤
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg
-  obtain ⟨r, hr⟩ := (region_size (R := R) h le_rfl).1
+  obtain ⟨r, hr⟩ := (region_size (R := R) (k := K) h (fun j hj => dich_zero j hj) le_rfl).1
   obtain ⟨G, hGF, hG0⟩ : ∃ G : PosProfile C → Observable K 0, (∀ n ∈ DyckRegion U K R, G n = F n) ∧
       ∀ n ∉ DyckRegion U K R, G n = fun _ => 0 :=
     ⟨fun n => if n ∈ DyckRegion U K R then F n else fun _ => 0, fun n hn => by simp [hn], fun n hn => by simp [hn]⟩

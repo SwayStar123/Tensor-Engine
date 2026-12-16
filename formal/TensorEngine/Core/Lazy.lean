@@ -145,8 +145,9 @@ def alternatives (c : Cert) (g : GOp) (l : Lazy) (read : Read) : List (List Row 
     accepts as given). One of them holds wherever the desideratum does (`Proofs/Core/Cert.lean`). -/
 def unions (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (List Row × Read) :=
   if !((Protocol.str c.assume "ds" "-").splitOn "|").contains "non_lazy" then [] else
+  let atOp := lazyRead ()
   (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
-    | some g => match (if g.stream.isNone then lazyRead () j g else .error (.other "")) with
+    | some g => match (if g.stream.isNone then atOp j g else .error (.other "")) with
       | .ok ls => ls.flatMap fun l =>
         match lazyCovers c replays j g l ls with
         | .ok read => alternatives c g l read
@@ -157,7 +158,8 @@ def unions (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (List
 /-- Each emitted disjunction's rebuilt alternatives and what they read: the first of `unions` with the same rows
     (`none`: not rebuilt). -/
 def matched (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (Option (List Row × Read)) :=
-  c.disjs.map fun d => (unions lazyRead c replays).find? fun (e, _) =>
+  let us := unions lazyRead c replays
+  c.disjs.map fun d => us.find? fun (e, _) =>
     d.length == e.length && (d.zip e).all fun (a, b) => sameRow a b
 
 /-- The disjunctions a proof may split on: the rebuilt ones, and for any other the valid row `0 ≤ 0`, on which a
