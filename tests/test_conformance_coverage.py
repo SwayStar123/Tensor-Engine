@@ -645,7 +645,7 @@ def _grouped_measured():
 def test_first_step_gradients_are_compared_with_the_init_reading():
     """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits
     above the first step's (the zoo Llama's failed cell). Read at init the powered gradient and eps checks agree, the
-    eps two-sided; the same observation compared with the training reading fails."""
+    eps two-sided; the observation has the power to reject the training exponent (a check at it fails)."""
     _, derivation, rules = _grouped()
     init = derive_for(derivation.graph, ADAM, replace(derivation.assumptions, gradient_scale="init")).params
     default = _grouped_measured()["width"]

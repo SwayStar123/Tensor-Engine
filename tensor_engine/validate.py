@@ -2327,16 +2327,15 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
 def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
     """(``d``'s gradient and parameter rows, the backward regimes that reading states, why its rows are unread or None).
     On the ``first_pass``, before any step, the measurement is at init: the init reading (`onset.init_reading`) whatever
-    ``gradient_scale``; where it does not settle (`solve.Unsettled`) the rows are unread, and ``gradient_scale``'s
-    reading only selects their layer (`earliest_on`). Otherwise ``gradient_scale``'s (``d`` itself at its own; another
-    keeps the derivation's `assumptions.propagation` fixed point, as solve.py, step_damping.py)."""
+    ``gradient_scale``; where it does not settle (`solve.Unsettled`) the rows are unread, and ``d``'s own reading only
+    selects their layer (`earliest_on`). Otherwise ``gradient_scale``'s (``d`` itself at its own; another keeps the
+    derivation's `assumptions.propagation` fixed point, as solve.py, step_damping.py)."""
     scale = GradientScale(gradient_scale)
     if first_pass:
         try:
-            at_init = init_reading(d)
+            return init_reading(d), _regimes(d, GradientScale.INIT), None
         except Unsettled as error:
-            return *gradient_reading(d, scale, False)[:2], f"measured at init, where its reading does not settle: {error}"
-        return at_init, _regimes(d, GradientScale.INIT), None
+            return d, (), f"measured at init, where its reading does not settle: {error}"
     if scale == d.assumptions.gradient_scale:
         return d, (), None
     with scoped(zero_set(d)):
@@ -2351,6 +2350,8 @@ def _regimes(d: Derivation, scale: GradientScale) -> tuple:
     return backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params).flat
 
 
+# the rows read off the first gradient: undetermined where its init reading does not settle (`gradient_reading`)
+GRADIENT_READ = ("grad", "param", "update", "own", "damped")
 UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # a damped row left open
 
 
@@ -2383,9 +2384,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     off_branch = _off_branch(d, axis, executed.dtype, executed.off_branch)
     class_branch = {key: _off_branch(d, axis, executed.dtype, found) for key, found in executed.class_off.items()
                     if found}       # by class probe, from its own endpoints
-    first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
-    if executed.first_pass:     # measured at init: zero-init parameters zero; a forward reads no gradient scale
-        first = grads if unread is None else init_reading(d, d.assumptions.gradient_scale)
+    first, unread_forward = d, None     # after a step a zero-init parameter is read at its grown size
+    if executed.first_pass and unread is None:      # measured at init: zero-init parameters zero
+        first = grads
+    elif executed.first_pass:       # a forward reads no gradient scale
+        try:
+            first = init_reading(d, d.assumptions.gradient_scale)
+        except Unsettled as error:
+            unread_forward = f"measured at init, where its reading does not settle: {error}"
     first, grads = _evidenced(first, executed), _evidenced(grads, executed)
     derived = _evidenced(d, executed)
     d = held_reading(derived)
@@ -2393,7 +2399,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
 
-    if refusal := first.ray_refusal(ray) or grads.ray_refusal(ray) or derived.ray_refusal(ray):
+    read_grads = (grads,) if unread is None else ()     # an unread gradient refuses nothing, read nowhere
+    if refusal := next(filter(None, (r.ray_refusal(ray) for r in (first, *read_grads, derived))), None):
         return _domain_checks(keys, refusal)
 
     def read(optimizer, through: int) -> tuple | Undetermined:
@@ -2421,14 +2428,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if isinstance(reading, Undetermined):
             return _domain_checks(keys, reading)
     changes = readings[False][0]
-    sources = ((first, ("forward",)), (grads, ("grad", "param")))
+    sources = ((first, ("forward",)), *((g, ("grad", "param")) for g in read_grads))
     unsound = {}
     for source, kinds in sources:
         violations = source.unsound_along(ray)
         if isinstance(violations, Undetermined):
             return _domain_checks(keys, violations)
         unsound.update({k: v for k, v in violations.items() if k[0] in kinds})
-    crossed = {key: found for source, kinds in ((first, ("forward",)), (grads, ("grad", "param")))
+    crossed = {key: found for source, kinds in sources
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
     one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
@@ -2446,12 +2453,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
-    own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
-                         axis, ratios, step, executed, budget=own_row_budget)
+    own = [name for quantity, name in data[ratios[0]] if quantity == "own" and unread is None]
+    own_rows = _own_rows(own, derived, grads, rules, axis, ratios, step, executed, budget=own_row_budget)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
-        if quantity == "update":
+        if quantity == "update" and unread is None:
             continue        # `_update_checks`
         seeds = [data[r][key] for r in ratios]
         if len({len(v) for v in seeds}) != 1:
@@ -2483,8 +2490,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                          crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
-        if quantity in ("grad", "param") and unread is not None:
-            checks.append(undetermined(unread))
+        why = unread if quantity in GRADIENT_READ else unread_forward if quantity == "forward" else None
+        if why is not None:
+            checks.append(undetermined(why))
             continue
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
@@ -2584,7 +2592,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
-    checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
+    if unread is None:
+        checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
@@ -4334,16 +4343,16 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the random
     parameters. ``base_betas``: the executed steps' (`Traced.param_groups`), inside each group's beta domain. Seeds run
     from ``first_seed``. ``seq_len``: a unit gauge's (`Traced.apply_multipliers`). The gradients are measured
-    before any step, so they are compared with the derivation's init reading (`gradient_reading`). ``axes``: the traced axes measured
-    (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
-    error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
-    default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's sweep crosses a located
-    meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried past every one (not a
-    stack's; ``past_widest``: the largest ratio the caller can build, None: any), at this run's level (the rows read
-    from it add tests outside that share): `ModuleConformance.past`, its choice in
-    `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over
-    their span, so its checks are sound for slopes, not absolute lr sizes. ``own_row_budget``:
-    the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`).
+    before any step, so they are compared with the derivation's init reading (`gradient_reading`). ``axes``: the
+    traced axes measured (default: all). The gradients and updates read the declared objective (`_HeldObjective`;
+    ``data_law``: a squared error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts
+    read (`aligned_rows`; default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's
+    sweep crosses a located meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried
+    past every one (not a stack's; ``past_widest``: the largest ratio the caller can build, None: any), at this run's
+    level (the rows read from it add tests outside that share): `ModuleConformance.past`, its choice in
+    `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over their
+    span, so its checks are sound for slopes, not absolute lr sizes. ``own_row_budget``: the seconds a forked worker may
+    take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`).
     The derived position extents are first compared with execution at the trace's base sizes (`executed_extents`): a
     refuted one raises `DerivationError`; where none is compared, ("extents", "graph") is unchecked with the reason.
     """
@@ -4419,7 +4428,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         dropped |= ignored | unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data,
-                               derivation.assumptions.gradient_scale, executed, step=steps, own_row_budget=own_row_budget)
+                               derivation.assumptions.gradient_scale, executed, step=steps,
+                               own_row_budget=own_row_budget)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
