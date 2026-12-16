@@ -15,10 +15,11 @@ from tensor_engine.defn.term import Draw, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, write_fold
+from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, head_selection, write_fold
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
+KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "feature_softmax", "gain", "keymask", "lerp", "linear",
+         "mul", "norm", "offset", "score_bias", "sink_softmax", "softmax",
          "reshape", "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
@@ -215,3 +216,11 @@ def test_an_outer_sum_over_two_positions_derives_with_the_sum_noncancellation_st
     derived = derive_for(g, SGD)
     assert str(parameterize(derived, SGD)["W"].lr) == "n^-1"
     assert USE_SUM_NONCANCELLATION in derived.param_stated["W"]
+
+
+def test_a_one_key_top_k_row_caps_the_loss_key_count_at_one():
+    """A top-k of one key leaves a singleton row (the term's cap, its mask's count, does not see that), as `shown`
+    reads in `loss_key_count`; more than the row's keys stay the selection count."""
+    from tensor_engine.primitives.base import loss_key_count
+    assert loss_key_count(head_selection(1).tensors["shown"])[0] == 1
+    assert loss_key_count(head_selection(8).tensors["shown"])[0].base_size == 8
