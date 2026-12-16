@@ -63,16 +63,25 @@ theorem Sound.bilinear (h : Sound a x x' dx s) (k : Sound b y y' dy s)
     · rw [h.later l, left]
     · rw [k.later r, right]
   · simp only [Jet.bilinear, Bool.and_eq_true, Bool.or_eq_true]
-    rintro ⟨l,r⟩
-    calc
-      _ = f x y' := by
-        rcases r with eq | z
-        · rw [k.same eq]
-        · rw [h.now z, left, left]
-      _ = _ := by
-        rcases l with eq | z
-        · rw [h.same eq]
-        · rw [k.later z, right, right]
+    rintro (⟨l,r⟩ | ⟨l,r⟩)
+    · calc
+        _ = f x y' := by
+          rcases r with eq | z
+          · rw [k.same eq]
+          · rw [h.now z, left, left]
+        _ = _ := by
+          rcases l with eq | z
+          · rw [h.same eq]
+          · rw [k.later z, right, right]
+    · calc
+        _ = f x' y := by
+          rcases l with eq | z
+          · rw [h.same eq]
+          · rw [k.now z, right, right]
+        _ = _ := by
+          rcases r with eq | z
+          · rw [k.same eq]
+          · rw [h.later z, left, left]
   · simp only [Jet.bilinear, List.mem_eraseDups, List.mem_append, not_or]
     rintro ⟨l,r⟩
     have fst : f dx y = 0 := by

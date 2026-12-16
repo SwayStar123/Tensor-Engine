@@ -101,6 +101,14 @@ def leading(t, pairwise=False) -> tuple[Label, ...]:
     return bind_axes(layout[:end], (), (), pairwise=pairwise)
 
 
+def pair(t, query: Label, key: Label) -> tuple[Label, ...]:
+    """The executed (batch, query, key, ...) axes of a pairwise operand."""
+    lead = leading(t, pairwise=True)
+    if UNPLACED in lead:
+        raise DerivationError(f"{t.name}: its executed axes do not end in its dims, so its pairwise axes are unknown")
+    return B, query, key, *lead[3:], *features(t.dims)
+
+
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,
              layout: tuple | None = None) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
@@ -205,6 +213,9 @@ class Const(Term):
 @dataclass(frozen=True, eq=False)
 class Buf(Term):
     value: Callable = None      # ctx -> the buffer
+    floor: str | None = None    # its entries' stated floor (`POSITIVE`, `NONNEGATIVE`; None: any finite)
+    recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
+    moving: bool = False        # updated between training steps (not held fixed like the batch)
 
 
 @dataclass(frozen=True, eq=False)
@@ -410,7 +421,7 @@ class Stop(Term):
 @dataclass(frozen=True, eq=False)
 class Draw(Term):
     """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order, ``law.mean`` their
-    expectation."""
+    expectation. A change is taken at a fixed draw, as at a fixed batch (`Primitive.changes`)."""
     law: Callable
 
 

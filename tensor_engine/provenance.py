@@ -2481,7 +2481,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     def sources(op, slot) -> frozenset[str]:
         if slot[0] == "param":
             return frozenset() if shared(op) else frozenset((op.param.name,))
-        if slot[0] != "in" or of(op).affine:
+        if slot[0] != "in" or of(op).affine(op):
             return frozenset()
         y, j = op.inputs[slot[1]], slot[2]
         apart = read_apart(graph, y, j)
@@ -2540,9 +2540,9 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read, fresh) for m in outs]
                 if not outs:
-                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
-                    params = [s for s in group if s[0] == "param" and of(op).affine]
-                    if len(ins) + len(params) < 2 and not of(op).affine:
+                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine(op))]
+                    params = [s for s in group if s[0] == "param" and of(op).affine(op)]
+                    if len(ins) + len(params) < 2 and not of(op).affine(op):
                         paths.add((read, False))            # a nonlinear sum of one operand: not read
                         continue
                     odd = own_odd(op, ins, params, fresh)

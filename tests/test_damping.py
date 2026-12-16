@@ -668,3 +668,16 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     step = r.steps["W_q"][2]
     assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"
+
+
+def test_an_input_the_value_does_not_read_is_no_damping_edge():
+    """A stream map's output is its mapped value (its stream input reaches it only through that value) and a zero reads
+    its input only for the shape: neither edge is read (order inf), and no parameter is reported unsupported."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.stream_map import conformance_graph as mapped_stack
+    from tensor_engine.primitives.zero import conformance_graph as zero_branch
+    from tensor_engine.step_damping import _gradient_reads
+    for graph, kind in ((mapped_stack(weights=True), "stream_map"), (zero_branch(), "zero")):
+        op = next(op for op in graph.ops if op.kind == kind)
+        assert of(op).gradient_order(op, 0) == float("inf")
+        assert set(_gradient_reads(graph)[1].values()) == {None}

@@ -66,9 +66,8 @@ from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
-from tests import softmax_change_audit as audit
-from tests.softmax_change_audit import SETTINGS, joint_router
-from tests.test_feature_softmax import (OWN_STEP_REFUSALS, Refusal, _producer,
+from tests.joint_router import EMPIRICAL_RAY, joint_router
+from tests.test_feature_softmax import (_producer,
                                         coupled_logits, gated_scan, grouped_logits, mapped_stream, sparse_logits,
                                         stream_start)
 from tests.first_step_graphs import BASE as POOL_BASE, BATCH, SEQ, pool_graph
@@ -617,16 +616,6 @@ def _input_softmax(ratios):
     return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
 
 
-CLEAN_OWN_STEP = Refusal(joint_router, "", base=SETTINGS["base"])
-
-
-def _model_refusal(case: Refusal) -> str | None:
-    """The audit's `_refusal` of ``case``'s softmax."""
-    d, models = audit._built(case.graph(), case.optimizer, case.axis, base=case.base, ratios=case.ratios, batch=2,
-                             seq=16)
-    return audit._refusal(d, case.optimizer, d.graph.tensors[case.softmax].producer, models, case.axis)
-
-
 def _joint_growth(grows: bool):
     """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
     g = Graph()
@@ -680,7 +669,7 @@ def _run_scan(dtype, entries: int):
 def _router_ray(excluded: bool):
     from tensor_engine.provenance import along_ray
     d = derive_for(joint_router(), ADAM)
-    ray = audit.EMPIRICAL_RAY if excluded else {"width": Fraction(1)}
+    ray = EMPIRICAL_RAY if excluded else {"width": Fraction(1)}
     return along_ray(d, ray)
 
 
@@ -736,10 +725,6 @@ FEATURE_SOFTMAX = {
     "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
                                                                           lambda: _input_softmax((1, 2, 4)),
                                                                           raises=DerivationError),
-    # each premise of the own-step change model broken alone
-    "tests.softmax_change_audit:_refusal": tuple(
-        Plant(lambda case=case: _model_refusal(case), lambda: _model_refusal(CLEAN_OWN_STEP))
-        for case in OWN_STEP_REFUSALS.values()),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
         lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),

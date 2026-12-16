@@ -11,7 +11,7 @@ from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, Primitive, Sums, heavier,
+from .base import (CARRIES, NARROWED, ZERO, Dependence, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -25,7 +25,6 @@ class Mul(Primitive):
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     equivariant = True
 

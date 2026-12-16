@@ -328,7 +328,9 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned head change":"conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
-                            "a small table passes); three builds do not determine its entry law",
+                            "a small table passes) and a running variance under an inverse square root as "
+                            "nonnegative, held fixed between training steps (a moving buffer is never read as "
+                            "fixed); three builds do not determine its entry law",
     "traced power laws along …": "conditional modelling assumption, checked not proved — every traced extent, scalar "
                                  "and RMS is one power law over three builds per width axis; a bend outside them is "
                                  "not seen",

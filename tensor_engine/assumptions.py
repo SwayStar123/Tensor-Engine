@@ -2056,13 +2056,16 @@ SHIFTED_ZEROS = Stated(
 # stated by the offset and scale primitives
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
-    "A fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
+    "A table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
     f"entries: at the pair and third builds its RMS is within {LOADED_COMPARISON_SDS:.2f} sampling sds of the base "
     "build's (sd sqrt(1 / (2 n)) per build: Gaussian entries, which refuses heavier tails more often; Bonferroni over "
     f"the two keeps a {LOADED_SAMPLING_SDS}-sd level per axis). A drift inside that noise passes: across a factor-2 "
     "pair a width^-1 drift up to 3 base entries, width^-1/2 up to 13. Every table gets this band; the offset's "
-    "max(x, 1) is then exact, an upper bound if the table is smaller (a running mean is 0 at init), and a multiplied "
-    "table is bounded away from zero. Three builds do not determine these laws.")
+    "max(x, 1) is then exact, an upper bound if the table is smaller (a running mean is 0 at init); a multiplied "
+    "table is bounded away from zero; a table under an inverse square root (a running variance) is nonnegative. "
+    "Three builds do not determine these laws. A table is held fixed between training steps (an eval-mode running "
+    "statistic); a buffer updated between them (a selection bias, `SELECTION_BIAS`) is read as moving "
+    "(`term.Buf.moving`), never as fixed.")
 
 
 _FLOOR_OUTPUT = (

@@ -54,8 +54,10 @@ class SpatialTransform(Gather, Primitive):
     gradient_order = first_order
     first_step_excluded = "spatial transform requires first-step gradient statistics"
     tp_layout_transform = True
-    affine = True
     builders = ("spatial_transform",)
+
+    def affine(self, op):
+        return True
 
     def keeps_entries(self, op):
         return False
