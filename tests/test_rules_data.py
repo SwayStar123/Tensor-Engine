@@ -583,7 +583,7 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
     assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
-                                "special_cases": [], "references": [], "check": "", "at": [], "reasons": [],
+                                "special_cases": [], "references": [], "check": "", "at": [], "kinds": [], "reasons": [],
                                 "family": None, "convention": False,
                                 "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
                                                                                "targets": (0.25, 0.75)}}}

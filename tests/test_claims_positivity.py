@@ -955,7 +955,7 @@ def test_known_cancellation_cases_are_upper_only():
                 ("lerp", "delta", "lerp_delta", 0, "dx0"), ("lerp", "delta", "lerp_delta", 1, "dx1+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
-                ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
+                ("softmax", "delta", "softmax_derivative", 0, "dx0"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
     tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
@@ -967,6 +967,10 @@ def test_known_cancellation_cases_are_upper_only():
     # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
     assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
     assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
+    # softmax backward: the e^(-4M) bound needs the spread and a noncancelling cotangent, which trained attention need
+    # not keep (P49): attained only under the stated premise
+    assert attains("softmax", "backward", "softmax_derivative", 0, "in0: g") == (
+        "conditional", "softmax_derivative given spread attention beyond the sample")
     # norm backward: the at-init lower claims need an uncorrelated cotangent, which no graph check establishes (a
     # gradient built from the norm's own output keeps a Theta(1) radial share): attained only under the stated share
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == (

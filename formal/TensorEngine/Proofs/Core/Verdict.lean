@@ -10,16 +10,20 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Solver TensorEngine.Rules
 
 /-- The core shows a premise at an op only as the two forward premises at a use shown independent, the product law at
-    a contraction whose product law it decides, or the position premise at an average it decides whose counts are all
-    width-free. -/
+    a contraction whose product law it decides, the position premise at an average it decides whose counts are all
+    width-free, or the selection premise at an op whose term's moves read each input entry once. -/
 theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
     c.discharged op premise = true ↔
       c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot") ∨
         c.product.getD op false = true ∧ premise = "contraction forward product law" ∨
         ((c.coreAverage op).isSome = true ∧ c.freeCounts.getD op false = true ∧
-          premise = "position-reduction initialization independence and trained-change coherence") := by
+          premise = "position-reduction initialization independence and trained-change coherence") ∨
+        (∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection") := by
+  have shows : (c.ops[op]?).any (·.shows premise) = true ↔
+      ∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection" := by
+    cases c.ops[op]? <;> simp [GOp.shows, selectionPremise, and_comm]
   simp only [Cert.discharged, productPremise, positionPremise, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc]
+    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]
 
 /-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call of an op in
     the forward master-theorem mask, the two forward premises; there it rests on `limitPremise` for each claim that
