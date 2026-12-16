@@ -20,7 +20,7 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
+from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
@@ -202,7 +202,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     unit_constant = True
 

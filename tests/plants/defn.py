@@ -33,6 +33,15 @@ def _duplicate_axis(repeated):
     return term.laid_out(x, labels[:1] * 2 if repeated else labels)
 
 
+def _pair(trailing: bool):
+    """`pair` of an operand (d) stored with d last, or before the seq lead dim."""
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", (d,), encoding=DENSE)
+    x.layout = ("batch", g.counts.seq, d) if trailing else ("batch", d, g.counts.seq)
+    return term.pair(x, term.P, term.Label("key", term.KEY))
+
+
 def _axis_layout(case: str):
     """`laid_out` with a label per position axis of a layout placing the dims of an input (d, e) in the order e, d
     (``case`` "extra": d twice, "missing": e not at all)."""
@@ -53,6 +62,15 @@ def _forward_sums(summed: str):
     out = term.ein((term.B, term.P, labels["e"]), term.Input((term.B, term.P, labels["d"]), 0),
                    term.Fac((labels["e"], labels[summed])), name="forward")
     return counts.forward_sums(op, term.Defn(out, None), ())
+
+
+def _stack_lead(lead: bool):
+    """A depth stack over an input stored batch, positions, d (``lead``: batch, a lead dim, d)."""
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.dim("lead", base_size=2) if lead else g.counts.seq, d)
+    g.depth_stack(x, "stack", depth=Mono.of(depth=1))
 
 
 def _broadcast(channel):
@@ -104,7 +122,7 @@ def _unknown(known):
 
 
 def _linear(rank: int):
-    """`Linear.defn` of a linear op whose input keeps its first ``rank`` dims (d, e), against a parameter reading both."""
+    """`MatrixUse.defn` of a linear op whose input keeps its first ``rank`` dims (d, e); the parameter reads both."""
     g = Graph()
     d, e = g.dim("d"), g.dim("e")
     op = g.linear(g.input("x", (d, e), encoding=DENSE), g.dim("f"), "W").producer
@@ -183,7 +201,9 @@ def _selected(record: bool):
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
+PLANTS = {"tensor_engine.primitives.depth_stack:_lead": guards(
+              _stack_lead, (False,), [(True,)], raises=DerivationError),
+          "tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
@@ -198,6 +218,7 @@ PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(F
           "tensor_engine.defn.run:_affine": guards(
               _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
           "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
+          "tensor_engine.defn.term:pair": guards(_pair, (True,), [(False,)], raises=DerivationError),
           "tensor_engine.defn.term:laid_out": (*guards(_duplicate_axis, (False,), [(True,)]),
                                                *guards(_axis_layout, ("ok",), [("extra",), ("missing",)])),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
@@ -230,4 +251,4 @@ PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(F
           "tensor_engine.graph:Count.__post_init__": guards(Count, (Mono.of(position=1),),
                                                             [(Mono.of(batch=1),)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
-          "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}
+          "tensor_engine.primitives.linear:MatrixUse.defn": guards(_linear, (2,), [(1,)])}

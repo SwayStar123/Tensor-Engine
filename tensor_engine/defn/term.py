@@ -101,8 +101,16 @@ def leading(t, pairwise=False) -> tuple[Label, ...]:
     return bind_axes(layout[:end], (), (), pairwise=pairwise)
 
 
+def pair(t, query: Label, key: Label) -> tuple[Label, ...]:
+    """The executed (batch, query, key, ...) axes of a pairwise operand."""
+    lead = leading(t, pairwise=True)
+    if UNPLACED in lead:
+        raise DerivationError(f"{t.name}: its executed axes do not end in its dims, so its pairwise axes are unknown")
+    return B, query, key, *lead[3:], *features(t.dims)
+
+
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,
-             layout: tuple | None = None) -> tuple[Label, ...]:
+             layout: tuple | None = None, counted: bool = False) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a lead dim the op is applied across, not among ``t``'s dims, a position label
     of its own). ``axis``: a label per executed position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's), a run
@@ -110,10 +118,10 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     if layout is None:
         layout = placement(t)
     if layout is None or len(layout) < 2 or (list(layout[2:]) == list(t.dims) and layout[0] == "batch"
-                                             and not isinstance(layout[1], Dim)):
+                                             and not isinstance(layout[1], Dim) and not counted):
         return (b, p if axis is None else axis(1), *features)
     if axis is None:
-        labels = bind_axes(layout, t.dims, features, b, p)
+        labels = bind_axes(layout, t.dims, features, b, p, counted=counted)
         if len(set(labels)) != len(labels):
             raise ValueError(f"{t.name} has repeated coordinate labels")
         return labels
@@ -137,8 +145,9 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     return tuple(labels)
 
 
-def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
-    """Read each storage axis once, unpacking a packed feature into its ordered factors."""
+def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", counted=False):
+    """Read each storage axis once, unpacking a packed feature into its ordered factors; ``counted``: the first
+    position too carries its axis's size as its count."""
     from ..physical_layout import factors
     placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in dims)
     slots = iter(feature_order(dims, placed))
@@ -154,7 +163,7 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
             labels.append(Label(f"packed{i}{tag}", FEATURE, extent=entry, packed=packed))
         else:
             pos = next(spare)
-            if pos != p and (is_mono(entry) or isinstance(entry, int)):
+            if (pos != p or counted) and (is_mono(entry) or isinstance(entry, int)):
                 pos = Label(pos.name, POSITION, count=entry if is_mono(entry) else ONE,
                             extent=entry if isinstance(entry, int) else "infer", width=pos.width)
             if pairwise and i == 2:
@@ -205,6 +214,9 @@ class Const(Term):
 @dataclass(frozen=True, eq=False)
 class Buf(Term):
     value: Callable = None      # ctx -> the buffer
+    floor: str | None = None    # its entries' stated floor (`POSITIVE`, `NONNEGATIVE`; None: any finite)
+    recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
+    moving: bool = False        # updated between training steps (not held fixed like the batch)
 
 
 @dataclass(frozen=True, eq=False)
@@ -409,7 +421,8 @@ class Stop(Term):
 
 @dataclass(frozen=True, eq=False)
 class Draw(Term):
-    """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order."""
+    """One fresh sample per coordinate. law(ctx, empty tensor) gives the samples in label order, ``law.mean`` their
+    expectation. A change is taken at a fixed draw, as at a fixed batch (`Primitive.changes`)."""
     law: Callable
 
 
@@ -545,6 +558,7 @@ def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
     shift = red("max", (along,), x)
     if sink is not None:
         shift = co("max", shift, sink)
+    shift = Stop(shift)     # the shift cancels: its gradient is exactly zero, so no backward sum reads it
     e = co("exp", co("sub", x, shift))
     den = red("sum", (along,), e, name)
     if sink is not None:

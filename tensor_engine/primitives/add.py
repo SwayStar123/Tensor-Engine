@@ -10,9 +10,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+from .base import (AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -20,15 +20,10 @@ class Add(BaseValue, InitRows, Primitive):
     kind = "add"
     assumes = ()
     unit_constant = False
-    gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     equivariant = True
-    affine = True
     sums_operands = True
 
-    def keeps_entries(self, op):
-        return False
     def base_value(self, op, bases, graph):
         """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
         write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
@@ -123,20 +118,8 @@ class Add(BaseValue, InitRows, Primitive):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
-    def own_gains(self, op):
-        return own_sum()
-
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
-
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])

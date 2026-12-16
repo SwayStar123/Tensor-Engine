@@ -33,7 +33,7 @@ inductive Expr
   | add (a b : Expr)
   | mul (a b : Expr)
   | seed
-deriving BEq, Repr
+deriving BEq, DecidableEq, Repr
 
 /-- g^k = (1/√n) W_mat x̃ (Wᵀ when `tr`), x̃ = κ_scale · input. -/
 structure Instr where

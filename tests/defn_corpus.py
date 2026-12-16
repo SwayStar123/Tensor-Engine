@@ -5,13 +5,15 @@ from fractions import Fraction
 import torch
 from torch import nn
 
-from tensor_engine import trace
+from tensor_engine import Mono, trace
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.model_zoo import models
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.keymask import conformance_graph as masked_keys
 from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
 from tests.test_batch_norm_statistics import CASES as STATISTICS
@@ -110,6 +112,60 @@ def gains():
     x = g.norm(x, "a", kind="l2", eps=0.25, clamp=True, constant_gain=-0.7)
     x = g.norm(x, "b", kind="rms", default_eps=True, gain=False, constant_gain=0.3)
     g.loss(g.linear(x, g.dim("out"), "W"), MSE)
+    return g
+
+
+def pair_rows(keys, sink=False):
+    """Multi-axis contraction and fixed key counts, with a shared score table or a window and a sink."""
+    g = Graph()
+    d, a, b = g.dim("d", width=1), g.dim("a"), g.dim("b")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "embed")
+    q, k = (g.linear(h, (a, b), name) for name in ("W_q", "W_k"))
+    scores = g.contract(q, k, over=(a, b), name="scores", key_count=keys)
+    if sink:
+        window = g.keymask(scores, "window", "window", count=g.dim("span", base_size=2))
+        probs = g.sink_softmax(window, "p", zero_init=False)
+    else:
+        index = tuple(tuple((i + j) % 2 for j in range(keys)) for i in range(keys))
+        scores = g.score_bias(scores, "biased", g.dim("rows", base_size=2), index, zero_init=False)
+        probs = g.softmax(scores, "p", mask="none", key_count=keys)
+    g.loss(g.linear(g.attend(probs, h, "attended"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def single_key():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    scores = g.contract(x, x, d, "scores", key_count=1)
+    g.loss(g.attend(g.softmax(scores, "p"), x, "y"), MSE)
+    return g
+
+
+def per_head():
+    g = Graph()
+    dims = (g.dim("heads"), g.dim("feature"))
+    x = g.input("x", dims, encoding=DENSE)
+    g.loss(g.feature_softmax(x, dims[-1], "p"), MSE)
+    return g
+
+
+def grouped_rows(axis):
+    g = Graph()
+    d = g.dim("feature")
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.counts.seq, d) if axis == 1 else (g.counts.seq, "batch", d)
+    g.loss(g.group_softmax(x, axis, (0, 2, 0, 1, 2, 2), "p"), MSE)
+    return g
+
+
+def head_selection(count=2):
+    g = Graph()
+    d, heads = g.dim("d"), g.dim("heads")
+    x = g.input("x", (heads, d), encoding=DENSE)
+    scores = g.contract(x, x, over=d, name="scores", key_count=g.dim("keys", base_size=5))
+    shown = g.keymask(scores, "shown", "topk", selector=scores, count=g.dim("n", base_size=count))
+    g.loss(g.softmax(shown, "p", mask="none"), MSE)
     return g
 
 
@@ -215,6 +271,126 @@ def folded_inner_position():
     return g
 
 
+def moves():
+    """Pools (padded, dilated, ceil-mode, adaptive), resizes, window gathers, reductions over a feature and a position
+    axis (a fixed table too), repeated and new feature axes: the variants the conformance graphs lack."""
+    g = Graph()
+    width, out = g.dim("width", width=1), g.dim("out")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 3, 4), source_batch_axis=0)
+    one = {"kind": "adaptive_avg", "output_size": 1}
+
+    def head(t, name):
+        pooled = g.spatial_pool(t, name + "_one", one, input_shape=t.physical_layout)
+        tokens = g.reshape(pooled, t.dims, name + "_tokens")
+        tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
+        g.loss(g.linear(tokens, out, "W_" + name), CROSS_ENTROPY)
+
+    shape = ("batch", width, 3, 4)
+    pools = {"max": {"kind": "max", "kernel_size": 2, "stride": 2, "padding": 1, "dilation": 2, "ceil_mode": True},
+             "avg": {"kind": "avg", "kernel_size": 3, "stride": 2, "padding": 1, "ceil_mode": True,
+                     "count_include_pad": False},
+             "divided": {"kind": "avg", "kernel_size": (2, 3), "divisor_override": 4},
+             "adaptive_avg": {"kind": "adaptive_avg", "output_size": (2, None)},
+             "adaptive_max": {"kind": "adaptive_max", "output_size": (2, 3)}}
+    for name, config in pools.items():
+        head(g.spatial_pool(spatial, name, config, input_shape=shape), name)
+    transforms = {"fractional": ("interpolate", (1.5, 2.5)), "doubled": ("interpolate", 2),
+                  "padded": ("pad", (1, 0, 0, 2), -0.5)}
+    for name, transform in transforms.items():
+        head(g.spatial_transform(spatial, name, transform, input_shape=shape), name)
+    taps, span = g.dim("taps"), g.dim("span")
+    config = {"kind": "spatial", "kernel_size": (2, 3), "dilation": (2, 1), "padding": (1, 0), "stride": (2, 1)}
+    g.unfold(spatial, (width, taps), "packed", config)
+    patches = g.unfold(spatial, (width, taps), "patches", {**config, "split_taps": True})
+    tokens = g.reshape(patches, patches.dims, "patch_tokens", order=(0, 3, 1, 2))
+    tokens.layout = ("batch", ONE, width, taps)
+    g.loss(g.linear(g.position_reduce(tokens, "patch_mean", keepdim=True), out, "W_patches"), CROSS_ENTROPY)
+    rows = g.reshape(h, h.dims, "rows")
+    rows.producer.attrs.update(physical_shape=("batch", 12, width), source_batch_axis=0)
+    rows.layout = ("batch", g.counts.seq, width)
+    windows = g.unfold(rows, (width, span), "windows", {"kind": "tensor", "dimension": 1, "size": 3, "step": 2})
+    g.loss(g.linear(windows, out, "W_windows"), CROSS_ENTROPY)
+    for operation in ("sum", "mean"):
+        total = g.position_reduce(rows, "rows_" + operation, axes=(1,), keepdim=operation == "mean",
+                                  operation=operation)
+        g.loss(g.linear(total, out, "W_rows_" + operation), CROSS_ENTROPY)
+    fixed = g.reshape(h, h.dims, "fixed")
+    fixed.layout = ("batch", Mono(), width)
+    table = [[float(i % 3) for i in range(12)], [0.5] * 12]
+    mapped = g.position_reduce(fixed, "mapped", operation="table", table=table)
+    g.loss(g.linear(mapped, out, "W_mapped"), CROSS_ENTROPY)
+    kv, scalar = g.dim("kv_heads", base_size=2), g.dim("scalar", base_size=1)
+    d, queries, copies = g.dim("head_dim", base_size=3), g.dim("heads", base_size=4), g.dim("copies", base_size=3)
+    shared = g.linear(h, (kv, d), "W_kv")
+    repeated = g.expand(shared, (queries, d), "repeated", new=())
+    g.loss(g.linear(g.expand(repeated, (copies, queries, d), "copies", new=(0,)), out, "W_copies"), CROSS_ENTROPY)
+    g.loss(g.linear(g.feature_reduce(repeated, d, queries, "over_d", "sum", (3,), False), out, "W_over_d"),
+           CROSS_ENTROPY)
+    both = g.feature_reduce(shared, (kv, d), (scalar, scalar), "over_both", "mean", (2, 3), True)
+    g.loss(g.linear(both, out, "W_over_both"), CROSS_ENTROPY)
+    return g
+
+
+def joins():
+    """Feature parts of unequal dims, a feature part read at one position and joined along every position, and
+    positions parts with an appended zero slot."""
+    g = Graph()
+    a, b, out = g.dim("a", width=1), g.dim("b", width=1), g.dim("out")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), a, "W_in")
+    first = g.slice(h, h.dims, "first", position_index=(1, slice(0, 1)))
+    wide = g.concat([h, g.linear(h, b, "W_b")], (g.dim("ab", width=1),), "unequal")
+    held = g.concat([g.linear(h, a, "W_a"), g.linear(first, b, "W_first")], (g.dim("held", width=1),), "broadcast")
+    appended = g.concat([h, g.zero(first, "slot")], h.dims, "appended", along="positions")
+    for t in (wide, held, appended):
+        g.loss(g.linear(t, out, "W_" + t.name), CROSS_ENTROPY)
+    return g
+
+
+def rotary():
+    """Rotations by the default, a changed base, recorded and loaded frequencies, a scaled position, inverse or not, and
+    a position scale of zero (the identity)."""
+    g = Graph()
+    heads, d = g.dim("heads", width=1), g.dim("head_dim", base_size=4)
+    x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), (heads, d), "W")
+    x = g.rope(g.rope(x, "plain", over=d), "inverse", over=d, inverse=True, base=100.0)
+    x = g.rope(x, "recorded", over=d, position_scale=0.5, frequencies=(1.0, 0.1))
+    x = g.rope(x, "loaded", over=d, buffer="freqs")
+    g.loss(g.linear(g.rope(x, "still", over=d, position_scale=0), g.dim("out"), "head"), MSE)
+    return g
+
+
+def with_frequencies(model):
+    for (name, _), storage in model._fixed_buffer_names.items():
+        setattr(model, storage, torch.tensor([0.7, 0.05], dtype=torch.float64))
+    return draw_inputs(model, 2, 5)
+
+
+def pools():
+    """Pools without a bias, with a random one, overlapped with one, and (``block`` of base size 1) of one slot each."""
+    g = Graph()
+    d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block", compression=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W_in")
+    plain = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z"), block, "unbiased", bias=False)
+    biased = g.pool(g.linear(h, d, "V_v"), g.linear(h, d, "V_z"), block, "biased", zero_init=False)
+    doubled = g.pool(g.linear(h, d2, "U_v"), g.linear(h, d2, "U_z"), block, "overlapped", overlap=True, out=(d,),
+                     zero_init=False)
+    g.loss(g.linear(g.add(g.add(plain, biased, "two"), doubled, "three"), g.dim("out"), "W_out"), MSE)
+    return g
+
+
+def contractions():
+    """Scores over two contracted dims at the default scale, and over one at an engine-derived scale."""
+    g = Graph()
+    a, b, heads = g.dim("a", width=1), g.dim("b", width=1), g.dim("heads")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), g.dim("d", width=1), "W_in")
+    q, k = (g.linear(h, (heads, a, b), name) for name in ("W_q", "W_k"))
+    g.loss(g.softmax(g.contract(q, k, (a, b), "pair"), "p"))
+    g.loss(g.softmax(g.contract(q, k, b, "single", scale=None, free_axes=("width",)), "p_single"), MSE)
+    return g
+
+
 def drawn(seq):
     return lambda model: draw_inputs(model, 2, seq)
 
@@ -225,6 +401,17 @@ def biased(model):
         op = next(op for op in model.graph.ops if op.attrs.get("buffer") == name)
         setattr(model, storage, torch.randn(model.ctx.size(op.inputs[0].dims[0]), dtype=torch.float64))
     return draw_inputs(model, 2, 5)
+
+
+def scans():
+    """Prefix sums along each position axis of a two-position-axis input, and a prefix product."""
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    x.layout = ("batch", g.counts.seq, g.counts.seq, *x.dims)
+    for axis in (1, 2):
+        g.loss(g.scan(x, f"prefix{axis}", "sum", axis), MSE)
+    g.loss(g.scan(x, "product", "prod", -1), MSE)
+    return g
 
 
 def traced(build_, example, widths, layout, objective):
@@ -238,6 +425,16 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                    decay, beta, erase), {"heads": 2, "dk": 4, "dv": 3, "hv": 6}, drawn(5))
                for decay, beta, erase in (("channel", True, True), ("head", False, True), (None, True, False),
                                           ("channel", False, False))},
+            "softmax_one": (single_key, {}, drawn(1)),
+            "softmax_all": (lambda: pair_rows(4), {}, drawn(4)),
+            "sink_window": (lambda: pair_rows(5, sink=True), {}, drawn(5)),
+            "group_rows": (lambda: grouped_rows(1), {}, drawn(6)),
+            "group_columns": (lambda: grouped_rows(0), {}, lambda model: draw_inputs(model, 6, 2)),
+            "per_head": (per_head, {}, drawn(5)),
+            "head_selection": (head_selection, {}, drawn(5)),
+            "head_selection_one": (lambda: head_selection(1), {}, drawn(5)),
+            "head_selection_over": (lambda: head_selection(8), {}, drawn(5)),
+            "partial_group": (masked_keys, {"block": 2}, drawn(5)),
             "coordinatewise": (coordinatewise, {"heads": 2, "packed": 12}, drawn(5)),
             "tables": (tables, {}, drawn(3)),
             "normalized": (lambda: models.deep_transformer(stream="normalized"), {"heads": 3, "head_dim": 2}, drawn(5)),
@@ -257,6 +454,16 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                       None, drawn(16)),
             "traced_gpt": (lambda: trace(GPT, lambda module: (torch.randint(0, 64, (2, 16)),), (32, 64),
                                          {"idx": "BT"}, objective=CROSS_ENTROPY).graph, None, drawn(16)),
+            "depth_random": (lambda: attnres_graph(zero_init=False), {"heads": 3, "head_dim": 2}, drawn(5)),
+            "scans": (scans, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
+            "joins": (joins, {"in": 4, "a": 3, "b": 5, "ab": 8, "held": 8, "out": 2}, drawn(5)),
+            "moves": (moves, {"in": 4, "width": 6, "out": 3, "taps": 6, "span": 3}, drawn(12)),
+            "rotary": (rotary, {"heads": 3}, with_frequencies),
+            "pool_blocks": (pools, {"in": 3, "d": 4, "d2": 8, "out": 2, "block": 2}, drawn(6)),
+            "pool_one_slot": (pools, {"in": 3, "d": 4, "d2": 8, "out": 2, "block": 1}, drawn(6)),
+            "contract_over_two": (contractions, {"in": 3, "d": 4, "a": 2, "b": 3, "heads": 3}, drawn(5)),
+            "parallel_block": (models.parallel_block, {"heads": 3, "kv_heads": 1, "head_dim": 2}, drawn(5)),
+            "modern": (lambda: models.deep_transformer(modern=True), {"heads": 3, "head_dim": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),

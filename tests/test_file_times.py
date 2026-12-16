@@ -22,8 +22,8 @@ LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thi
 # children); so do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The
 # decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
 HELD = 2.0
-SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.0), "test_y.py": (2.4, 2, 5.0, 0.0),
-             "test_s.py": (1.8, 3, 0.5, 0.0), "test_t.py": (2.4, 2, 0.5, 0.0)}
+SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.1), "test_y.py": (2.4, 2, 5.0, 0.1),
+             "test_s.py": (1.8, 3, 0.5, 0.1), "test_t.py": (2.4, 2, 0.5, 0.1)}
 SYNTHETIC_CONFTEST = """
 import os
 from pathlib import Path
@@ -263,7 +263,7 @@ def test_the_last_worker_is_never_shut_down_for_its_leftover():
     """test_e.py leaves 3 GiB on a lone worker, beside which test_c.py (8.5 GiB) does not fit at the 10 GiB budget; it
     fits beside no other worker, so it runs there (shutting the worker down would leave it queued for ever)."""
     times = {"seconds": {"test_e.py": [4.0, 1], "test_c.py": [2.0, 1]}}
-    memory = {"fresh": 1.0, "units": {"test_e.py": [2.3, 3.0], "test_c.py": [8.5, 0.0]}}
+    memory = {"fresh": 1.0, "units": {"test_e.py": [2.3, 3.0], "test_c.py": [8.5, 0.1]}}
     assert by_worker(projected_run(times, memory, 1, 10.0)[1]) == [["test_e.py", "test_c.py"]]
 
 
@@ -322,15 +322,15 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
 
 
 def test_a_worker_whose_leftover_blocks_the_next_unit_is_shut_down_in_a_real_run(tmp_path):
-    """test_e.py leaves a 2 GiB child on its worker, which test_x.py (9.5 GiB) then cannot join beside the other worker
+    """test_e.py leaves a 2 GiB child on its worker, which test_x.py (5.5 GiB) then cannot join beside the other worker
     (it fits beside a fresh one): the worker is shut down and the other runs test_x.py, as in the replay; with no
     leftover the same worker runs it."""
-    units = {"test_e.py": (4.0, 1, 2.3, HELD), "test_x.py": (2.4, 2, 9.5, 0.0), "test_y.py": (3.6, 2, 0.5, 0.0),
-             "test_c.py": (6.0, 1, 0.0, 0.0)}
+    units = {"test_e.py": (4.0, 1, 2.3, HELD), "test_x.py": (2.4, 2, 5.5, 0.1), "test_y.py": (2.4, 2, 4.0, 0.1),
+             "test_c.py": (6.0, 1, 0.0, 0.1)}
     times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in units.items()}}
     memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in units.items()}}
     replayed = by_worker(projected_run(times, memory, 2, 12.25)[1])
-    assert replayed == [["test_c.py", "test_y.py", "test_x.py"], ["test_e.py"]]
+    assert replayed == [["test_c.py", "test_x.py", "test_y.py"], ["test_e.py"]]
     assert _real_run(tmp_path, times, memory, units=units) == replayed
     kept = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
     unrecycled = [["test_c.py", "test_y.py"], ["test_e.py", "test_x.py"]]

@@ -161,3 +161,15 @@ def test_a_fold_of_a_write_reads_as_the_residual(monkeypatch):
     assert (built.kind, built.attrs["depth"], built.inputs) == ("residual", op.attrs["depth"], op.inputs)
     defined = g.define(term, op.inputs, "bound").producer      # binds under residual's hand rule
     assert (defined.kind, defined.attrs["depth"], defined.inputs) == ("residual", op.attrs["depth"], op.inputs)
+
+
+def test_a_feature_softmax_term_reads_as_a_feature_softmax():
+    """`rules.read` recognises `term.softmax` (its max shift stopped) and rebuilds the feature softmax."""
+    from tensor_engine.defn import rules
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import of
+    from tests.defn_corpus import graph, per_head
+    g = graph(per_head)
+    op = next(op for op in g.ops if op.kind == "feature_softmax")
+    built = rules.read(of(op).defn(op).out).build(g, "reread", ONE, *op.inputs).producer
+    assert (built.kind, built.inputs, built.output.dims) == ("feature_softmax", op.inputs, op.output.dims)

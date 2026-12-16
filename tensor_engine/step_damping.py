@@ -1,6 +1,7 @@
 """Per-step damping estimates."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from functools import reduce
 
@@ -122,7 +123,7 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
         local = of(op).gradient_order(op, None)
         if local is None:
             bad = op
-        else:
+        elif local < math.inf:
             for t in set().union(*(ancestors[t.name] for t in op.inputs)):
                 read[t] = local
         orders, todo = {op.output.name: 1}, [op.output.name]
@@ -133,6 +134,8 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
                 edges = [of(candidate).gradient_order(candidate, i) for i, x in enumerate(candidate.inputs)
                          if x.name == t]
                 local = None if None in edges else min(edges)
+                if local == math.inf:       # its value does not read t
+                    continue
                 if local is None:
                     bad = bad or candidate
                     composed = order

@@ -1,6 +1,7 @@
 """`tests/derive_cache.py`: a derivation made after a monkeypatch, under an observer or one that warns is not shared,
 and a shared one is bound to the caller's arguments."""
 import contextlib
+import dataclasses
 import functools
 import io
 import sys
@@ -101,20 +102,23 @@ def test_a_monitoring_tool_leaves_the_engine_not_pristine():
 
 
 def exponents(derivation):
-    return derivation.params, derivation.forward, derivation.delta, derivation.own, derivation.grad
+    """Its results, each parameter by name."""
+    params = {name: dataclasses.replace(r, param=r.param.name) for name, r in derivation.params.items()}
+    return params, derivation.forward, derivation.delta, derivation.own, derivation.grad
 
 
 def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arguments(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     graph = mlp()
+    key = derive_cache.encode_plain(graph)
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
     computed = shared(graph, ADAM)
     assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))) == 1
     again = shared(graph, ADAM)
     assert again is not computed
     assert exponents(again) == exponents(computed)
-    assert (again.graph is graph) == (computed.graph is graph)
+    assert derive_cache.encode_plain(graph) == key and again.graph is not graph
 
 
 def test_a_derivation_made_after_a_monkeypatch_is_not_shared(tmp_path, monkeypatch):

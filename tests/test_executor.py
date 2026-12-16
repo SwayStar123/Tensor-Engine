@@ -396,7 +396,7 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
 
 def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim():
     """Two (n, h) parts joined into (n, n) along the second axis: run, shape check and lineage read the joined axis
-    from `Concat.axis_links`, not the first axis holding n."""
+    from its derived `axis_links`, not the first axis holding n."""
     g = Graph()
     one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
     x = g.input("x", one, encoding="dense")
@@ -647,14 +647,16 @@ def _pretrained():
     (lambda: _tied_head(lambda g, h: g.act(h, "tanh", name="a")), {},
      "through act a, which has an exponent reading only: taken at its slope at 0, an approximation"),
     (lambda: _tied_head(_normalised_stream), {},
-     "through residual res, which has an exponent reading only: a normalised residual renormalises its sum"),
+     "through residual res, which has an exponent reading only: it normalises its stream's sum"),
     (lambda: _tied_head(lambda g, h: g.norm(h, "hn", gain=False, over=(g.dims["head_dim"],)),
                         embed_dims=lambda g: (g.dim("heads", width=1), g.dim("head_dim"))), {},
      "through norm hn, which has an exponent reading only: its statistic does not concentrate"),
     (_pretrained, {}, "embed is pretrained, convolutional or grouped"),
     (lambda: _tied_head(_normed), {"init_law": "orthogonal"},
      "its rows are drawn by the orthogonal law, whose entries are not independent"),
-], ids=["activation", "normalised_residual", "fixed_count_norm", "pretrained", "orthogonal"])
+    (lambda: _tied_head(lambda g, h: _normed(g, g.dropout(h, name="drop", per="example"))), {},
+     "through dropout drop, which has an exponent reading only: a draw shared over its features"),
+], ids=["activation", "normalised_residual", "fixed_count_norm", "pretrained", "orthogonal", "drop_path"])
 def test_a_tied_head_s_own_row_refusal_names_what_is_missing(build, kw, expected):
     """Where the own-row moment has no rule its init moment refuses, naming why and saying to untie."""
     refusal, _ = _refusal(build(), _BASE, **kw)

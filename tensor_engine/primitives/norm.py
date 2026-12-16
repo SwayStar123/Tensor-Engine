@@ -330,10 +330,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
     equivariant = True
     constant_param = True                   # starts at ones
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: its projection adds a floor to every coordinate
 
     def defn(self, op):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
@@ -390,7 +392,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 if not (reds := [t for t, _ in forward if isinstance(t, term.Red)]):
                     undeclared(op.kind, "parameter gradient: no statistic to span its slots")
                 spans = accumulate.slot_count(reds[0])
-                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=spans))
+                sums.append(weight_gradient(op, d, use_positions(op, d.graph), spans=(spans,)))
             else:
                 sums.append(backward_sum(site.what, site.length, d))
         return tuple(sums)

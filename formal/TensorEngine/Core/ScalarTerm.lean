@@ -10,7 +10,9 @@ inductive Op
   | const (q : Rat)
   | mask
   | epsilon
-  | leaf
+  | leaf (sign : Sign) (fixed : Bool)  -- a finite table, its entries of this sign (executed or stated); fixed: the
+    -- same in both executions compared, else a buffer that may move between them
+  | draw  -- a finite sample, held fixed like the batch: one realisation in both executions compared
   | sel (axis : Nat)
   | partialSel (axis : Nat)
   | relation (op : String) (i j left right : Nat)
@@ -87,10 +89,11 @@ def normFloor (q : Rat) (p : Precision) (x : Fact) : Fact :=
     dominated := x.hasZeroSlice && limit.pos
     form := .other }
 
+-- A floor belongs to a normaliser's output: scaling, shifting and division keep it; a function, reduction or contraction of it does not.
 def unary (fn : String) (i : Nat) (x : Fact) : Fact :=
   let range := activation fn x.range
   let form := if fn == "sq" then Form.square i else .other
-  { x with range, form, raw := false, safe := x.safe && range.finite }
+  { x with range, form, floor := none, raw := false, safe := x.safe && range.finite }
 
 def atNode (st : Array Fact) (i : Nat) := st[i]?.getD top
 
@@ -111,7 +114,8 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
     { form := .literal (q != 0) (decide (0 ≤ q)), range := { sign := literal env.precision q } }
   | .epsilon => { form := .literal true true, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
-  | .leaf | .state => {}
+  | .leaf sign _ => { range := { sign } }
+  | .draw | .state => {}
   | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } } }
   | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
@@ -140,10 +144,10 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
       let form := if how == "mean" || how == "sum" then
         (reduce get i axes false false groups none).form else .other
       -- An all-zero operand over a possibly empty set gives zeros or NaN: the zero slice stays (eps dominance).
-      { top with form, floor := x.floor, dominated := x.dominated, zeroSlice := x.hasZeroSlice }
+      { top with form, dominated := x.dominated, zeroSlice := x.hasZeroSlice }
   | .ein =>
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
-    { acc with form := .other }
+    { acc with form := .other, floor := none }
   | .alias | .stop => x
   | .fold => if i == j then { safe := x.safe } else x
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
@@ -170,7 +174,7 @@ def entry (labels : Array (List Nat)) (st : Array Entry) (n : Node) : Entry :=
   let same := fun (k : Nat) => labels[k]? == labels[st.size]? && (get k).inPlace
   match n.op with
   | .input .. => .input
-  | .const _ | .epsilon | .mask | .leaf | .relation .. => .fixed
+  | .const _ | .epsilon | .mask | .leaf .. | .relation .. => .fixed
   | .fold => if i != j && (get i).inPlace then .affine else .other
   | .stop => if (get i).inPlace then .affine else .other
   | .radix => if get i == .input || get i == .view then .view else .other

@@ -395,6 +395,8 @@ PLANTS = {
         Plant(lambda: _zeros("not executed"), lambda: _zeros([((torch.ones(2),), None, None)])),
         Plant(lambda: _zeros([((torch.ones(2),), None, None), ((torch.tensor([1.0, 0.0]),), None, None)]),
               lambda: _zeros([((torch.ones(2),), None, None)]))),
+    "tensor_engine.validate:ConformanceCase.__post_init__": Plant(
+        lambda: ConformanceCase(M.mlp, 0.75), lambda: ConformanceCase(M.mlp, MLP_SIZES), raises=ValueError),
     "tensor_engine.validate:ConformanceCase.measure": (
         Plant(lambda: _case_measure(True), _case_measure, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _case_measure(edit=DROPPED), _case_measure, raises=ValueError),

@@ -600,14 +600,14 @@ def _executed_k(fault, ratios=None, k=4):
 
 
 def _selections(fault=None):
-    """Routes over one group: of values mixed across positions (`mix` leaves locality undetermined), or two routes
-    reading the same values."""
+    """Routes over one group: of values a `sinkhorn` mixes across the members (its locality is undetermined), or two
+    routes reading the same values."""
     g = Graph()
-    over, d, j = g.dim("experts", base_size=4), g.dim("d", base_size=2), g.dim("j", base_size=2)
+    over, d, cols = g.dim("experts", base_size=4), g.dim("d", base_size=2), g.dim("cols", base_size=4)
     scores, top = g.input("s", over, encoding="dense"), g.dim("k", base_size=2)
     if fault == "mixed":
-        weights = g.act(g.input("w_in", (j, over), encoding="dense"), "tanh", "w")
-        return g.route(scores, g.mix(weights, g.input("v_in", (j, d), encoding="dense"), j, "mixed"), over, top, "r")
+        projected = g.sinkhorn(g.act(g.input("v_in", (over, cols), encoding="dense"), "tanh", "v"), over, cols, "mixed")
+        return g.route(scores, projected, over, top, "r")
     values = g.act(g.input("v_in", (over, d), encoding="dense"), "tanh", "v")
     g.route(scores, values, over, top, "r")
     return g.route(scores, values, over, top, "again") if fault == "twice" else g
@@ -906,7 +906,7 @@ def _spatial(transform, input_shape=None):
 def _spatial_run(transform, crop=False):
     op = _spatial(transform).producer
     op.attrs["crop"] = crop
-    return PRIMITIVES["spatial_transform"].run(op, [torch.ones(1, 3)], None, context())
+    return PRIMITIVES["spatial_transform"].defn(op).executes_as([torch.ones(1, 3)], None, context())
 
 
 def _bias(**how):
@@ -968,10 +968,12 @@ PRIMITIVE = {
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
         _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.run": (
-        *guards(_spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0),
-                                                                              True)], UnsupportedMeasurementError),
-        *guards(_spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)])),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
+        lambda transform: PRIMITIVES["spatial_transform"].defn(_spatial(transform).producer), (("pad", (1, 1), 0.0),),
+        [(("twist",),)]),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": guards(
+        _spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0), True)],
+        UnsupportedMeasurementError),
     "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
                                                                       [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [

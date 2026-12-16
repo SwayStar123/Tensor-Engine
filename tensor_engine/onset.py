@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
@@ -35,7 +36,7 @@ from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, IN
                           floor_attained, joint_rule)
 from .checks import Passed
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, Scale, is_envelope, is_mono, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_max, normal, ray_label, witness
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -810,8 +811,9 @@ class Orders:
     # by input tensor, the premises of a box read at a raised lower corner (`_lower_corners`): they reach a parameter
     # only where the raise changes its readings (`interval_params`)
     raised: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
-    # the parameters whose readings a raised corner changes (`_raise_bears`)
-    raise_bears: set[str] = field(default_factory=set)
+    # the parameters whose readings a raised corner changes (`_raise_bears`), computed on first call: only
+    # `interval_params` reads them
+    raise_bears: Callable[[], set[str]] = set
     # by step and quantity, the names read there as an upper bound only: moved by a step read above what it attains
     # (a falling step's cap, `stepAttained`; an earlier, larger gradient, which a memoryless step does not carry),
     # so nothing is sized at them or attained there (`first`)
@@ -1244,9 +1246,12 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+
+    def unraised():     # may run after `_scoped` exits: reopen its scopes
+        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+            return _recurrence(derivation, optimizer, damping, start, peak, aligned=True, raising=False)
     if out.raised:
-        out.raise_bears = _raise_bears(out, lambda: _recurrence(derivation, optimizer, damping, start, peak,
-                                                                aligned=True, raising=False))
+        out.raise_bears = functools.cache(lambda: _raise_bears(out, unraised))
     alignment = TRAINED_ALIGNMENT
     try:
         unaligned = _recurrence(derivation, optimizer, damping, start, peak, aligned=False)
@@ -1318,7 +1323,7 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             drop = staircase and _sized_off_box(derivation, out, p)
             kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK)
-                         and not ((drop or p not in out.raise_bears) and s in raise_only))
+                         and not ((drop or p not in out.raise_bears()) and s in raise_only))
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
 
@@ -1425,6 +1430,10 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
     return corners, rests
 
 
+def _map_key(scales: dict | None) -> tuple | None:
+    return None if scales is None else tuple((t, exact_key(v)) for t, v in scales.items())
+
+
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
                 aligned: bool, raising: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
@@ -1453,15 +1462,29 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
+    states: dict = {}       # `solve.state` by its exact inputs, with its falls: equal steps read one state
 
-    def boxed_state(*args, **kwargs):
+    def boxed_state(at_scales, a, forward, at_early=None, **kwargs):
         """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
-        order (N3), the reason stated."""
+        order (N3), the reason stated. ``at_early``: the (zero, live) tensors of `_forward_at` at the earliest layer."""
+        if at_early is not None:
+            kwargs["forward_at"] = lambda b, held: _forward_at(derivation, kwargs["earliest"], b, *at_early, held,
+                                                               checked=False)
         while True:
+            token = rule_memo.token(a)      # kept with the entry: its id is in the key
+            key = (rule_memo.scales_key(at_scales), rule_memo.scales_key(kwargs.get("earliest")), _map_key(forward),
+                   _map_key(low), id(token), kwargs.get("layers", True), at_early)
+            if key in states:
+                _, found, falls = states[key]
+                if fell is not None:
+                    fell.clear()
+                    fell.update((t, set(boxed)) for t, boxed in falls.items())
+                break
             if fell is not None:
                 fell.clear()        # this state's falls only, read against its own step's change
             try:
-                found = state(derivation, *args, low=low, fell=fell, **kwargs)
+                found = state(derivation, at_scales, a, forward, low=low, fell=fell, **kwargs)
+                states[key] = token, found, {t: set(boxed) for t, boxed in (fell or {}).items()}
                 break
             except BoxDiverges as error:
                 if low is None or not error.tensors & low.keys():      # not a kept box's divergence
@@ -1548,10 +1571,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             raised.clear()
             raised.update(corners[1])
 
-        def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
-            return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
-                                                    forward_at=None if plain and early == grown else forward_at)
+        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
+        at_early = None if plain and early == grown else (frozenset(still_zero | dormant), frozenset(nonzero))
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)

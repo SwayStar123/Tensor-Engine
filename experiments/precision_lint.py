@@ -253,7 +253,7 @@ def _growing(increments) -> bool:
 
 def check_stagnation(setup_name, rows, d, optimizer, gauge, fmt, widths):
     """Table lines and failures of the stagnation checks of one format's rows; also lint's flagged set."""
-    stalls, _ = lint_flags(lint(d.graph, optimizer, derivation=d, precision=Precision(fmt, fmt, gauge=gauge)))
+    stalls, _ = lint_flags(lint(d.source, optimizer, derivation=d, precision=Precision(fmt, fmt, gauge=gauge)))
     exponents = {name: q.exponent.get("width") for name, (q, _) in ratio(d, optimizer).items()}
     lines, failures, growing = [], [], set()
     for name in sorted({r["param"] for r in rows}):
@@ -292,7 +292,7 @@ def check_stagnation(setup_name, rows, d, optimizer, gauge, fmt, widths):
 
 def check_range(setup_name, rows, d, optimizer, gauge, widths):
     """Table lines and failures of the range checks; also lint's flagged rows."""
-    _, drifts = lint_flags(lint(d.graph, optimizer, derivation=d,
+    _, drifts = lint_flags(lint(d.source, optimizer, derivation=d,
                                 precision=Precision(RANGE_FORMAT, RANGE_FORMAT, gauge=gauge)))
     cut = (math.log2(RANGE_FORMAT.overflow) - math.log2(RANGE_FORMAT.normal)) / MAX_AXIS_BINADES
     series: dict[tuple, dict[int, dict[float, float]]] = {}
