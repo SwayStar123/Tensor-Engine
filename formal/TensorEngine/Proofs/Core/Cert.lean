@@ -708,4 +708,12 @@ theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g
     exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
 
+/-- An average decided from both sides is decided so structurally (`Overlap.averages`) and, where lookup-led, its
+    lookups reach the normed sum's forward scale at x* (`Cert.ledTied`). -/
+theorem coreAverage_true {c : Cert} {j : Nat} (h : c.coreAverage j = some true) :
+    c.averages.getD j none = some true ∧ c.ledTied j = true := by
+  unfold Cert.coreAverage at h
+  generalize c.averages.getD j none = a at h ⊢
+  cases a <;> simp_all
+
 end TensorEngine.Core.Cert

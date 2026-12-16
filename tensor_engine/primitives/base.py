@@ -688,9 +688,9 @@ class Primitive:
                 + (REPRESENTATIVE_SELECTION,) * representative)
 
     def _rests_on(self, statement: Stated) -> bool:
-        """Whether a claim of the kind has ``statement`` as its hypothesis."""
+        """Whether a claim of the kind rests on ``statement`` (`Claim.rests`)."""
         from .. import claims
-        return bool({getattr(claims, attr).name for attr in self.claims} & set(statement.consequence))
+        return any(statement in getattr(claims, attr).rests for attr in self.claims)
 
     def _selects(self, op: Op) -> bool:
         from ..defn.structure import selects

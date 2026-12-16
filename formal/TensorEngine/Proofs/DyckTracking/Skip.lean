@@ -43,8 +43,8 @@ lemma reads_append_eq (hne : a ≠ outC) (hf : Reads U a f) (u : Row k) (y : ℝ
 /-- The population step at one profile, as a step of the one-profile family. -/
 lemma point_step (h : Admissible U K) (hk : k < K) (n : PosProfile C) :
     ∃ ρ, BoundedStep U (fun _ : Unit => n) ρ k := by
-  have hbr : ∀ j < K, Branched U (fun _ : Unit => n) (fun _ => size U (k+1) n) j := fun j hj _ =>
-    (h.pivot_nonneg hj n).eq_or_lt.imp (fun hz _ => hz.symm) fun hp _ => hp
+  have hbr : ∀ j < k+1, Branched U (fun _ : Unit => n) (fun _ => size U (k+1) n) j := fun j hj _ =>
+    (h.pivot_nonneg (hj.trans_le (Nat.succ_le_of_lt hk)) n).eq_or_lt.imp (fun hz _ => hz.symm) fun hp _ => hp
   exact ⟨_, (dyck_population h hbr (Nat.succ_le_of_lt hk) fun _ => le_rfl).steps k (Nat.lt_succ_self k)⟩
 
 /-- A population step with zero pivot appends the zero coordinate. -/

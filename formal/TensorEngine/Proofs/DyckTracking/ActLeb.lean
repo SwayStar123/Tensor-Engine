@@ -244,14 +244,6 @@ theorem lawAt_withDensity_live (h : Admissible U K) (n : PosProfile C) :
       simp [dens, hp]
 
 omit [Fintype C] [Nonempty C] in
-lemma Population.dichotomy {ι : Type} {N : ι → PosProfile C} {ρ : ι → ℝ} (H : Population U N ρ k) :
-    LiveAgree U (Set.range N) k := by
-  rintro j _ ⟨i, rfl⟩ hp _ ⟨i', rfl⟩
-  rcases (H.pivots j j.2).1 with hz | hpos
-  · exact absurd (hz i ▸ hp) (lt_irrefl _)
-  · exact hpos i'
-
-omit [Fintype C] [Nonempty C] in
 lemma live_eq_act (hd : LiveAgree U S k) (hn : n ∈ S) : live U n k = act U S k := by
   ext j
   simp only [live, act, mem_filter, mem_univ, true_and]

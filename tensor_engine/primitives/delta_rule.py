@@ -65,22 +65,6 @@ UNCORRELATED_SCORES = Stated(
     "at its own (claims.DELTA_RULE_SELF_READ), at the others while the keys' Gram across positions is Theta(1), an "
     "upper bound for keys reading only inputs whose features grow.")
 
-EFFECTIVE_MEMORY = Stated(
-    "effective memory",
-    "The state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
-    "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
-    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
-    "(on paper; tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
-    "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
-    "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 "
-    "(1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size input) hold r / h "
-    "whatever dk (on paper and in tests/test_delta_rule_memory_laws.py): reading dk then over-estimates the horizon, "
-    "which can only refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). "
-    "Reading these energies as positions of memory is a modelling convention. Not covered: biased keys, a per-channel "
-    "decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), read at the init horizon. An "
-    "erasing scan's decay horizon also needs theta in [0, 2] (claims.DELTA_RULE_DECAY_WEIGHTS (2)).",
-    consequence=("delta_rule_state_bound", "delta_rule_unroll", "delta_rule_decay_weights", "delta_rule_state_cap"))
-
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",
     "the delta rule's change per step is taken to first order in its inputs' changes (one input's change times the "
@@ -147,13 +131,6 @@ INTEGRABLE_READ = Stated(
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
     "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
 
-
-CONTRACTION_PREMISE = Stated(
-    "erasure within its contraction",
-    "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
-    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
-    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`_erasure_contracts`)",
-    consequence=("delta_rule_contraction",))
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:

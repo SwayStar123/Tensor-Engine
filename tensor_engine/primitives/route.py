@@ -46,10 +46,11 @@ from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
-                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
+                           NORMALIZER_EPS, NotDerived, SELECTION_BIAS, SPREAD_ROUTING, Stated, Structure,
+                           UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
@@ -64,19 +65,6 @@ from ..sde import Exposure
 from .base import term_for
 from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Primitive,
                    Sums, entry_floor, passes, rescaled)
-
-SPREAD_ROUTING = Stated(
-    "spread routing weights",
-    "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
-    "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
-    "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients. Stated unless decided (`spreads`): over a fixed N, scores selected "
-    "without a bias in a bracket [a, b] of fixed ratio (floored at a positive constant and capped) keep every "
-    "selected weight in [a / (k b), b / (k a)] (claims.ROUTE_NORMALIZER); a selection bias may select scores far "
-    "below their RMS, signed or zero-able scores' S may cancel or vanish, an uncapped growing part or logits of a "
-    "growing signed sum spread the selected ratio with width",
-    consequence=("route_normalizer",))
-
 
 def spreads(op: Op) -> tuple[Stated, ...]:
     """`SPREAD_ROUTING` unless `spread_decided`."""
@@ -291,22 +279,7 @@ SELECTED_MEAN_CENTERING = Stated(
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
-    consequence=("route_weight_change",), special_cases=("route_weights_split",), rise=_centering)
-
-UNCORRELATED_MEMBERS = Stated(
-    "uncorrelated selected members",
-    "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
-    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
-    "weights, or outputs correlated with their scores (in training), add more coherently",
-    consequence=("route_forward", "route_flip"))
-
-UNCORRELATED_OWN_CHANGES = Stated(
-    "uncorrelated members' own changes",
-    "member-private values (`member_values`): each selected member's own change (its init's CLT action; on a "
-    "member-private input its update's and grown map's fluctuations, mean zero given what the members share) and, at "
-    "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
-    "as sqrt(k)",
-    consequence=("route_forward", "route_weights_split"))
+    special_cases=("route_weights_split",), rise=_centering)
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
@@ -323,24 +296,6 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "on paper); sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no "
     "rate; finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, on paper). "
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative.")
-
-NORMALIZER_EPS = Stated(
-    "normaliser eps",
-    "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum: the exponents read S + eps = Theta(S), which "
-    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `Route.upstream_stated`). No "
-    "rule reads the eps-free weights' exact identities: their invariance under a scale of the scores, the constant "
-    "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
-    "up to eps / S, which the exponents do not see",
-    consequence=("route_normalizer",))
-
-SELECTION_BIAS = Stated(
-    "selection bias",
-    "a route selecting on s + b (b a balancing bias without gradient, a buffer loaded from each target) reads its flip "
-    "term's margin where the scores' order is formed (`rules.ranking_tensor`), at its scale: the bias's own "
-    "differences are not read; a bias updated between steps (aux-free balancing) re-selects with no counterpart in "
-    "the graph",
-    consequence=("route_flip",))
-
 
 def _flips(op, assumptions) -> bool:
     """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
@@ -397,11 +352,11 @@ class Route(Primitive):
     def own_stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`selection.WEIGHTS`)
         split = _weights_split(op, assumptions)
-        flips = _flips(op, assumptions)         # the flip term (`selection.FLIP`): its upper side rests on these
+        flips = _flips(op, assumptions)         # whether `selection.FLIP` is read: `SELECTION_BIAS`, `decided` key on it
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
-                + ((ROUTE_MARGIN,) if flips else ())
+                # keys on `_flips` (the re-selection), not the `FLIP` read: covers bias flips the graph does not model
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
