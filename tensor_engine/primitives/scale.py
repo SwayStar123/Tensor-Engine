@@ -183,9 +183,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def odd_slots(self, op):
         return (0,)                         # linear in x
 

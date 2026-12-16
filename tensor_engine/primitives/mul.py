@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
@@ -104,9 +103,6 @@ class Mul(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def lipschitz_layouts(self, op):
         return True                    # entrywise

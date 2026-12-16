@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -125,9 +124,6 @@ class Offset(ConditionalMean, Primitive):
         if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
             return None
         return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], {})
 
     def constants(self, op, step):
         c = step.constants[0]

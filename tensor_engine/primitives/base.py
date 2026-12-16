@@ -77,7 +77,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry, Role
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, memo, pointwise, term
+from ..defn import contractions, memo, parity, pointwise, term
 from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
@@ -1723,8 +1723,19 @@ class Primitive:
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
-        analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        analysis state (its result, the vectors fed to each weight, the op's transpose history). Default: from the term
+        (`defn.parity`), an input exactly zero at init (`InitProvenance.zeros`) zero, the parameter zero
+        (`InitProvenance.zero`), fixed (a constant, pretrained, or in the data shadow one fixed draw), a source of its
+        own (a sign-symmetric draw another read sees, `InitProvenance.reread`) or else free."""
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        p = op.param
+        w = (None if p is None else parity.ZERO if p.name in sweep.out.zero
+             else provenance.Parity() if sweep.data or not sign_symmetric_draw(op)
+             else provenance.source(p.name) if p.name in sweep.out.reread else parity.FREE)
+        zeros = [parity.ZERO if t.name in sweep.out.zeros else provenance.Parity.of(x) for t, x in zip(op.inputs, xs)]
+        return parity.init_parity(op, defn, zeros, w)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

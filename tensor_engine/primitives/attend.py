@@ -228,9 +228,6 @@ class Attend(Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
-
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
         # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:

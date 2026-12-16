@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Flip
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
@@ -35,6 +36,8 @@ import TensorEngine.Proofs.Core.Vanish
 namespace TensorEngine.Core
 
 #print axioms signLog_sound
+#print axioms Flip.output_sound
+#print axioms Flip.choose_sound
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound
 #print axioms Scalar.Sound.bilinear

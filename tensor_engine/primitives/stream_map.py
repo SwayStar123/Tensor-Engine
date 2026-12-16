@@ -123,9 +123,6 @@ class StreamMap(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
 
-    def init_parity(self, op, xs, sweep):
-        return xs[1]
-
     def odd_slots(self, op):
         return (1,)
 

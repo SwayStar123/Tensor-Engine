@@ -11,6 +11,7 @@ from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN
                                        declared_positions)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Envelope
+from tensor_engine.defn.memo import term_for
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
@@ -78,6 +79,8 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 assert isinstance(weight, bool) if op.param else weight is None
             elif name == "changes":
                 assert isinstance(primitive.changes(op, z, z, z, False, pz), bool)
+            elif name == "init_parity":
+                assert term_for(primitive, op) is not None, f"{kind} has no term to derive its parity from"
             else:
                 assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")

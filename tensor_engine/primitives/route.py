@@ -586,10 +586,6 @@ class Route(Primitive):
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
-    def init_parity(self, op, xs, sweep):
-        # the selection and the weights are a generic (non-odd) function of the scores
-        return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
-
     def lipschitz(self, op, xs, weight, ctx):
         members = extent(ctx, op.inputs[1].dims[:1])
         if executed_k(op, ctx) < members.value:

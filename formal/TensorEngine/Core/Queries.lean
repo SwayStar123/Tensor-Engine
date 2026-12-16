@@ -3,9 +3,10 @@
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
-   the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
-   comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
-   recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   the parity (`parity`): `Core/ParityApi.lean`; a term's flip parity (`scalar.parity`): `Core/FlipApi.lean`; the tie
+   decider (`ties`): `Core/TiesApi.lean`; the product comparison (`sign-log`): `Core/SignLogApi.lean`; separability
+   (`separable`): `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`):
+   `Core/TimeApi.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
    `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
@@ -13,6 +14,7 @@
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
 import TensorEngine.Core.Box
+import TensorEngine.Core.FlipApi
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
@@ -52,6 +54,7 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
+   ("scalar.parity", ["TensorEngine.Core.Flip.output_sound", "TensorEngine.Core.Flip.choose_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -102,6 +105,7 @@ def query (request : String) : Except String String :=
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
+    | some "scalar.parity" => FlipApi.run.run' tokens.tail
     | some "quad.cells" => cells.run' tokens.tail
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "box.corner" => Box.run.run' tokens

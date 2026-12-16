@@ -52,9 +52,6 @@ class Zero(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def lipschitz_layouts(self, op):
         return True                    # entrywise
 

@@ -844,9 +844,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def lipschitz_layouts(self, op):
         return True                    # reads its layouts
 

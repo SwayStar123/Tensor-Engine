@@ -130,9 +130,6 @@ class Dropout(Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # odd in x; the mask is independent of every source
-
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
 

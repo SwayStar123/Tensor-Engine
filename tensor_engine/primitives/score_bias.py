@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from .. import provenance
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -18,7 +19,7 @@ from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MASKED, RELEASED, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
                    suffix_axes)
-from .bias import AddedParameter, Bias
+from .bias import AddedParameter, Bias, _draw
 
 
 # finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
@@ -102,6 +103,20 @@ class ScoreBias(AddedParameter):
         if max(row for keys in op.attrs["index_table"] for row in keys) >= ctx.size(op.param.out_dims[0]):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
+
+    def init_parity(self, op, xs, sweep):
+        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
+        # is a source of its own; any other b breaks x's oddness. Under the data's flips alone (`Sweep.data`) a draw
+        # is one value every position shares: a shift
+        if sweep.data and _draw(op, sweep):
+            return provenance.par_generic(xs[0])
+        if _draw(op, sweep) and op.param.name in sweep.out.reread:
+            return provenance.par_merge(xs[0], provenance.source(op.param.name))
+        if not _draw(op, sweep):
+            return xs[0] if op.param.name in sweep.out.zero else provenance.par_generic(xs[0])
+        # a draw broadcast along an output axis no stored axis is added along adds one entry at several coordinates
+        broadcast = set(range(len(op.output.dims))) - set(self._stored_axes(op)[1])
+        return provenance.own_mixed(xs[0]) if broadcast else xs[0]
 
     def law(self, op, ins, sweep):
         # a bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others

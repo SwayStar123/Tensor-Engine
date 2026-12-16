@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..graph import Graph, Tensor
@@ -137,9 +137,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def init_rows(self, op, over, rows):
         return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)

@@ -598,9 +598,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         fraction = torch.where(norm_x > 0, fraction, 1.0)
         return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
-
     def odd_slots(self, op):
         return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
