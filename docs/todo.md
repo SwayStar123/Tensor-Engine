@@ -184,6 +184,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
+- Structure facts from the term (H1 and the zero-init `passes` lead; `research/defn_groups.md` step 6): one mechanism.
+  The op line carries its term's scalar program (`defn.scalar.program`, the jet's wire). The core decides `zero` from the
+  jet at init (`Scalar.jet`, zero-init parameters and zero inputs as `start`), and `passes` from one new init-value pass
+  over the same program (each node zero, a copy of input i, or other; sound against the scalar denotation). The sent
+  field is read only for an op without a term, and is listed as trusted. `live`, `sums`, `odd` and `carry` follow on the same wire.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean: the
   first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is exactly
