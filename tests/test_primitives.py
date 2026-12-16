@@ -1082,15 +1082,15 @@ def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
 
 def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
     """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
-    branch's sum_k c_k g_k the stream gradient's (`claims.core.gradient_of`; the conformance graph's streams are fixed,
-    so the gate is off)."""
-    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    branch's sum_k c_k g_k the stream gradient's and its terms' orthogonality (`claims.core.gradient_of`; the
+    conformance graph's streams are fixed, so the gate is off)."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
     assert _regimes_by_input(op, Assumptions())[0] == {1: {COEFFICIENT_GRADIENT_INDEPENDENCE},
                                                        2: {COEFFICIENT_GRADIENT_INDEPENDENCE},
-                                                       3: {STREAM_GRADIENT_INDEPENDENCE}}
+                                                       3: {STREAM_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS}}
 
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
@@ -1254,10 +1254,12 @@ def test_hyper_residual_coefficient_gradients_are_stated_only_for_a_growing_feat
 @pytest.mark.parametrize("streams", [0, 1], ids=["fixed_streams", "growing_streams"])
 def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(streams):
     """The branch's gradient sum_k c_k g_k sums over the streams (`STREAM_GRADIENT_INDEPENDENCE`, gated on their
-    count): the backward reads it for growing streams only. The builder rejects a growing stream axis, so the rule is
-    read on the conformance op with its stream dim replaced (and the copy axis the builder records with it); a
-    derivation meets fixed streams only, stating none."""
+    count): the backward reads it for growing streams only, and its terms' orthogonality (`ORTHOGONAL_TERMS`: the
+    identity's lower side) at any count. The builder rejects a growing stream axis, so the rule is read on the
+    conformance op with its stream dim replaced (and the copy axis the builder records with it); a derivation meets
+    fixed streams only, stating none."""
     from tensor_engine import Graph
+    from tensor_engine.assumptions import ORTHOGONAL_TERMS
     from tensor_engine.graph import Op, Tensor
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
@@ -1267,6 +1269,7 @@ def test_hyper_residual_stream_gradient_regime_is_gated_on_the_stream_count(stre
     read, _ = _regimes_by_input(Op(op.kind, (Tensor(stream.name, (n, *stream.dims[1:])), *op.inputs[1:]), op.output,
                                    op.param, {**op.attrs, "copy_axis": n}), Assumptions())
     assert (STREAM_GRADIENT_INDEPENDENCE in read.get(3, set())) == bool(streams)
+    assert ORTHOGONAL_TERMS in read[3]
     if streams:
         with pytest.raises(DerivationError, match="growing stream axis"):
             _hyper_graph(streams=True)

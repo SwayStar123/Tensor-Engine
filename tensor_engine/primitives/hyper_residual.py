@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK,
-                           STREAM_GRADIENT_INDEPENDENCE, Coherence, Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
+                           SINKHORN_RANGE_CHECK, STREAM_GRADIENT_INDEPENDENCE, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -130,13 +130,16 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         delta=If(And(str_eq(Str("channel"), "deviation"), DeviatingAlong(AXIS)), DEVIATION_DELTA,
                  DEPTH_DELTA),
         # the stream: M g, not expanded in the sum over streams; the branch: sum_k c_k g_k over the n streams, aligned
-        # in training, orthogonal at init
+        # in training, orthogonal at init, premised at any count (correlated stream gradients under a positive write
+        # break it)
         backward=(MaxOf(claim("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=G)),
                   coefficient_gradient(STREAM, ONE_),
                   coefficient_gradient(BRANCH, K),
                   Under((STREAM_GRADIENT_INDEPENDENCE,), MaxOf(
                       If(TRAINING, claim("WEIGHTED_SUM_COHERENT", size=STREAMS, weight=WRITE, x=G, factor=K),
-                         claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K))), STREAMS)))
+                         Under((ORTHOGONAL_TERMS,),
+                               claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K)))),
+                        STREAMS)))
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
