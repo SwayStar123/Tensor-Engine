@@ -64,6 +64,15 @@ def _forward_sums(summed: str):
     return counts.forward_sums(op, term.Defn(out, None), ())
 
 
+def _stack_lead(lead: bool):
+    """A depth stack over an input stored batch, positions, d (``lead``: batch, a lead dim, d)."""
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.dim("lead", base_size=2) if lead else g.counts.seq, d)
+    g.depth_stack(x, "stack", depth=Mono.of(depth=1))
+
+
 def _broadcast(channel):
     g = Graph()
     d = g.dim("d")
@@ -192,7 +201,9 @@ def _selected(record: bool):
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
+PLANTS = {"tensor_engine.primitives.depth_stack:_lead": guards(
+              _stack_lead, (False,), [(True,)], raises=DerivationError),
+          "tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
