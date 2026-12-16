@@ -95,7 +95,7 @@ def test_a_ray_does_not_discharge_the_global_selection_boundary():
     v = graph.input("values", (n, d), encoding="dense")
     graph.route(s, v, n, Mono(), "mix", top_base_size=2)
     op = graph.along({"width": Fraction(1)}).tensors["mix"].producer
-    assert "route margin" in {item.name for item in of(op).stated(op)}
+    assert not op.attrs["selects_all"]     # the flip term stays read: its route margin is derived (`rests.DERIVED`)
     op = graph.tensors["mix"].producer
     op.attrs["selects_all"] = True
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
