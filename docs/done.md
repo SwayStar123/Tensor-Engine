@@ -2912,3 +2912,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - H1 batch 2 (2026-12-16): `forward_zero`, `backward_zero` and `changes` derived from the term's jet in the core
   (`scalar.jet`; a `draw` leaf, both bilinear splits), `gradient_order` and `keeps_entries` from the term; 35 overrides
   deleted (allowlist 1,387 -> 1,352). Fixed: attend's output can be zero, stream_map input 0 and `zero` read no value.
+- Engine speed (2026-12-16, O37): byte-identical goldens, certificates and `claims_read`. `rule_memo.once` restarts
+  at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
+  `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
+  Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.

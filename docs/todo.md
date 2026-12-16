@@ -399,7 +399,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     shows at the next `--record-times`). Tail by category (60-file stratified sample): 38 % unique rule behaviour, 28 %
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
     work and almost all distinct (14 of 773 inputs repeat across files). After the hand-written rules go, ~83 ks
-    remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead). Open: granularity conformance
+    remains; this plan reaches ~66 ks; ≤ 50 ks needs faster derivations (engine lead).
+    Engine speed (2026-12-16, byte-identical goldens, certificates and `claims_read`): base → now, MLP 0.39 → 0.36 s,
+    GPT 3.97 → 2.91, readout stack SGD 3.68 → 3.05, Llama 7.82 → 4.11, HDiT 25.5 → 15.3, DeepSeek V4.1 dual 371 → 231,
+    Kimi K3 HyperP 1,453 → 537. HiGHS is 3–7 %, not a main cost. Kimi now: whole-graph `_sweep` 49 % (2,033 sweeps,
+    each one moving pass and one confirming pass; callers: ray evaluations of the coupled step, onset `state`, each
+    block's `earliest_layer`, a whole-graph sweep per block with every op outside it held); `_couplings`' stage LPs are
+    distinct and cold (certificates hold their duals). Next: skip the confirming pass where every stream op read its
+    final change (draft `cl-confirm-pass`, untested); then sweep only a block's ops in `earliest_layer`. Open: granularity conformance
     judges with `coord.fit_passes` / `law_fit`, whose error rate nothing checks now (closed form missing);
     `ConformanceCase`'s 1/2 allowance bound is the deleted mutants' shift, not a derived gap.
   - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
