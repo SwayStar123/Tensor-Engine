@@ -61,7 +61,7 @@ lemma resStar_eq_sum {T : Finset ℕ} (hT : insert k (U.skeleton.keep (moving U 
       resVec U n k a = - cStar U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (lawAt U n k) a :=
     fun a ha => by simp [resVec, (mem_keep_lt ha).1.ne, ha]
   rw [sum_congr rfl fun a ha => by rw [h2 a ha]]
-  simp [resVec, resStar, neg_mul, sum_neg_distrib, sub_eq_add_neg]
+  simp only [resVec, resStar, if_true, one_mul, neg_mul, sum_neg_distrib, sub_eq_add_neg]
   rfl
 
 section Least
@@ -143,6 +143,12 @@ theorem pivot_pos_of_gateIndep (hli : GateIndep U K) (hk : k < K) (hp : ∀ j < 
   rw [← resStar_eq_sum subset_rfl]
   exact hu
 
+/-- Independence of the gates gives every pivot positive, at every profile. -/
+theorem pivot_pos_all_of_gateIndep (hli : GateIndep U K) (n : PosProfile C) : ∀ j < K, 0 < pivot U n j := by
+  intro j
+  induction j using Nat.strong_induction_on with
+  | _ j ih => exact fun hj => pivot_pos_of_gateIndep h hli hj fun i hi => ih i hi (hi.trans hj)
+
 /-- Positivity of every pivot at one profile is independence of the gates modulo null sets. -/
 theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := by
   intro k hk s hsk hcl v hae a₀ ha₀
@@ -186,10 +192,8 @@ theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := 
 
 /-- **Corollary 2*(2)(a)**: positivity of every pivot at one profile gives positivity at every profile. -/
 theorem reuse_all_profiles {n₀ : PosProfile C} (hp : ∀ j < K, 0 < pivot U n₀ j) (n : PosProfile C) :
-    ∀ j < K, 0 < pivot U n j := by
-  intro j
-  induction j using Nat.strong_induction_on with
-  | _ j ih => exact fun hj => pivot_pos_of_gateIndep h (gateIndep_of_pivot h hp) hj fun i hi => ih i hi (hi.trans hj)
+    ∀ j < K, 0 < pivot U n j :=
+  pivot_pos_all_of_gateIndep h (gateIndep_of_pivot h hp) n
 
 end Least
 

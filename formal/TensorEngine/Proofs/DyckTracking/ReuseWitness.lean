@@ -74,14 +74,6 @@ lemma li_reusable {K : ℕ} (hK : K ≤ 4) : Reusable liUsage K := by
       rw [li_gate_three, li_gate_three]
       simpa [eg] using h ⟨1, by omega⟩ (by simp [liUsage])
 
-private lemma actLeb_univ_eq (k : ℕ) : actLeb (univ : Finset (Fin k)) = (volume : Measure (Row k)) := by
-  rw [actLeb_eq_pi, volume_pi]
-  exact congrArg Measure.pi (funext fun j => by simp [actCoord])
-
-instance (k : ℕ) : NeZero (actLeb (univ : Finset (Fin k))) := by
-  rw [actLeb_univ_eq]
-  infer_instance
-
 private lemma ae_affine {k : ℕ} (i : Fin k) {c₀ c₁ : ℝ}
     (h : ∀ᵐ u ∂actLeb (univ : Finset (Fin k)), c₀ + c₁ * u i = 0) : c₀ = 0 ∧ c₁ = 0 := by
   by_cases h1 : c₁ = 0
@@ -108,11 +100,11 @@ private lemma xg_zero (k : ℕ) (u : Row k) : xg liUsage k 0 u = 1 := by
   simp [xg, li_gate_zero]
 
 private lemma xg_one {k : ℕ} (hk : 1 ≤ k) (u : Row k) : xg liUsage k 1 u = u ⟨0, hk⟩ := by
-  simp [xg, hk, li_gate_one, eg, restrRow]
+  rw [xg, dif_pos hk, li_gate_one]
   rfl
 
 private lemma xg_two {k : ℕ} (hk : 2 ≤ k) (u : Row k) : xg liUsage k 2 u = u ⟨1, hk⟩ := by
-  simp [xg, hk, li_gate_two, eg, restrRow]
+  rw [xg, dif_pos hk, li_gate_two]
   rfl
 
 private lemma xg_three (u : Row 3) : xg liUsage 3 3 u = 1 + u 1 := by
@@ -168,10 +160,7 @@ lemma li_indep : GateIndep liUsage 3 := by
 /-- The gates `1`, `z₀`, `z₁` give a reusable program with every pivot positive at every profile, so
 `reuse_region` applies to it. -/
 theorem li_witness : Reusable liUsage 3 ∧ ∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j := by
-  refine ⟨li_reusable (by norm_num), fun n j => ?_⟩
-  induction j using Nat.strong_induction_on with
-  | _ j ih =>
-    exact fun hj => pivot_pos_of_gateIndep (li_reusable (by norm_num)) li_indep hj fun i hi => ih i hi (hi.trans hj)
+  exact ⟨li_reusable (by norm_num), pivot_pos_all_of_gateIndep (li_reusable (by norm_num)) li_indep⟩
 
 /-- Adding the gate `1 + z₁`, the sum of two earlier gates of its orientation, makes the fourth pivot zero at every
 profile although the first three are positive. -/

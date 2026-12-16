@@ -67,6 +67,15 @@ lemma actLeb_zero (A : Finset (Fin 0)) : actLeb A = Measure.dirac Fin.elim0 := b
   rw [actLeb_eq_pi, Measure.pi_of_empty]
   exact congrArg Measure.dirac (Subsingleton.elim _ _)
 
+/-- Lebesgue measure with every coordinate active is the volume. -/
+lemma actLeb_univ_eq (k : ℕ) : actLeb (univ : Finset (Fin k)) = (volume : Measure (Row k)) := by
+  rw [actLeb_eq_pi, volume_pi]
+  exact congrArg Measure.pi (funext fun j => by simp [actCoord])
+
+instance (k : ℕ) : NeZero (actLeb (univ : Finset (Fin k))) := by
+  rw [actLeb_univ_eq]
+  infer_instance
+
 instance (A : Finset (Fin k)) : SigmaFinite (actLeb A) := by
   rw [actLeb_eq_pi]
   infer_instance

@@ -63,9 +63,9 @@ theorem dyck_region_unbounded_witness_identity_holds : dyck_region_unbounded_wit
 #print axioms DyckTracking.DeadNull.of_inactive
 
 theorem dyck_reuse_region_identity_holds : dyck_reuse_region_identity :=
-  fun h hn₀ => ⟨fun n => by
-    obtain ⟨n₀, hn₀⟩ := hn₀
-    exact DyckTracking.reuse_all_profiles h hn₀ n, fun R => DyckTracking.reuse_region h hn₀ R⟩
+  fun h => ⟨fun n₀ => ⟨fun hp => DyckTracking.gateIndep_of_pivot h hp,
+    fun hli => DyckTracking.pivot_pos_all_of_gateIndep h hli n₀⟩, fun ⟨n₀, hn₀⟩ =>
+    ⟨DyckTracking.reuse_all_profiles h hn₀, fun R => DyckTracking.reuse_region h ⟨n₀, hn₀⟩ R⟩⟩
 
 theorem dyck_feedback_witness_identity_holds : dyck_feedback_witness_identity :=
   DyckTracking.rms_usage_witness

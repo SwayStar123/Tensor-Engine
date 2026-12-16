@@ -63,7 +63,7 @@ def dyck_population_identity : Prop :=
     (∀ i, size U k (N i) ≤ ρ i) → (∀ j < K, Branched U N ρ j) →
     Population U N ρ k ∧ ∀ t (ht : t < k), Backward U N ρ k t ht
 
-/-- On a reusable executed prefix (moment-free polynomially bounded Borel gates respecting the declared reads, any reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot positive; the zero-pivot terms of P479's W-circle are not covered; positive pivots exclude a reused matrix seeing an input already in the span of its earlier same-orientation inputs, e.g. a literally repeated input, that zero-pivot case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row law; the absolute Yang link from each earlier position t to each step j < k is at most B rho^c times the refocusing sum of the pair (t, j), for one B >= 0 and c; at every level j < k the pivots, the regression coefficient sums and the absolute Yang link sums are at most a polynomial in rho, and at every level j <= k so is every polynomial moment of the hats and of the row (constants depending on j and the moment order); and for every degree q there are B >= 0 and c such that, for every position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q (||u|| = max_i |u_i|, A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over the Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; the uniform form on the Dyck region is dyck_reuse_region.
+/-- On a reusable executed prefix (moment-free polynomially bounded Borel gates respecting the declared reads, any reuse of the matrices) with no zero pivot among the first k (every population Gram-Schmidt pivot positive; the zero-pivot terms of P479's W-circle are not covered; positive pivots exclude a reused matrix seeing an input already in the span of its earlier same-orientation inputs, e.g. a literally repeated input, that zero-pivot case (Cor 2*(3)) is not covered), at the exact Convention II ratios, for any family of positive profiles and any bound rho on the profiles' size: the Gaussian hats push forward to the population row law; the absolute Yang link from each earlier position t to each step j < k is at most B rho^c times the refocusing sum of the pair (t, j), for one B >= 0 and c; at every level j < k the pivots, the regression coefficient sums and the absolute Yang link sums are at most a polynomial in rho, and at every level j <= k so is every polynomial moment of the hats and of the row (constants depending on j and the moment order); and for every degree q there are B >= 0 and c such that, for every position t < k, every profile and every Borel row test R with |R(u)| <= A(1+||u||)^q (||u|| = max_i |u_i|, A >= 0) and nonnegative row weights w, its change in slot j at most A w_j (1+||(u,v)||)^q, the expectation over the Gaussian hats of Y_t R(row), with Y_t the t-th coordinate of the inverse hat covariance applied to the hats, is at most B rho^c A times the read-path budget of w along the absolute Yang links. Constants are polynomial in the size; dyck_reuse_region gives the pivot and Gram floor that makes these constants uniform on the Dyck region, and the composition is not stated.
     Used by: No rule reads it: P479 Corollary 2*(1), the population bounds of Lemma 2* for arbitrary matrix reuse. -/
 def dyck_reuse_population_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
@@ -72,17 +72,18 @@ def dyck_reuse_population_identity : Prop :=
       ReusePopulation U N ρ k ∧ (∀ i, lawAt U (N i) k = (hatLaw U (N i) k).map (rowOf U (N i) k)) ∧
         DualCancellation U N ρ k
 
-/-- On a reusable executed prefix, if some positive profile has a positive population pivot at every step j < K then every positive profile does (positivity of every pivot is linear independence of the gates of each orientation modulo Lebesgue-null sets of the row space, which does not depend on the profile); and then, for every finite radius R, one l > 0 bounds below every pivot at every profile of the Dyck region, and bounds below every retained same-orientation population Gram block (quadratic form on the coefficients) at every step k < K. The proof is an induction over the prefix: the floors give a size bound, the size bound gives the hat controls of dyck_reuse_population, and these give a density minorant of the next row law. No explicit l, no dependence of l on R is claimed, zero pivots and scalar feedback are not covered.
+/-- On a reusable executed prefix, positivity of every population pivot at a profile is equivalent to linear independence of the gates of each orientation modulo Lebesgue-null sets of the row space, which does not depend on the profile, so if some positive profile has every pivot j < K positive then every positive profile does; and then, for every finite radius R, one l > 0 bounds below every pivot at every profile of the Dyck region, and bounds below every retained same-orientation population Gram block (quadratic form on the coefficients) at every step k < K. No explicit l, no dependence of l on R is claimed, zero pivots and scalar feedback are not covered.
     Used by: No rule reads it: P486 Corollary 2*(2), the uniform nondegeneracy that dyck_reuse_population leaves open. -/
 def dyck_reuse_region_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {U : Usage C M 0},
-    Reusable U K → (∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) →
-      (∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) ∧ ∀ R : ℝ, ∃ ℓ : ℝ, 0 < ℓ ∧
-        ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
-          ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
-            ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
-              ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
-                v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b
+    Reusable U K → (∀ n₀ : PosProfile C, (∀ j < K, 0 < pivot U n₀ j) ↔ GateIndep U K) ∧
+      ((∃ n₀ : PosProfile C, ∀ j < K, 0 < pivot U n₀ j) →
+        (∀ n : PosProfile C, ∀ j < K, 0 < pivot U n j) ∧ ∀ R : ℝ, ∃ ℓ : ℝ, 0 < ℓ ∧
+          ∀ n ∈ DyckRegion U K (R : WithTop ℝ), (∀ j < K, ℓ ≤ pivot U n j) ∧
+            ∀ k < K, ∀ w : Fin (2 * M), ∀ v : ℕ → ℝ,
+              ℓ * ∑ a ∈ U.skeleton.keep (moving U n) k w, v a ^ 2 ≤
+                ∑ a ∈ U.skeleton.keep (moving U n) k w, ∑ b ∈ U.skeleton.keep (moving U n) k w,
+                  v a * v b * popGram (moving U n).σ (frz U n) (lawAt U n k) a b)
 
 /-- The main theorem with `.input` replaced by `.source` (Convention I) is false. On a simple one-step prefix, one transpose applied to ones at widths m and m squared has no return, yet the source-normalized output average is exactly standard normal for every m. So the bound fails at every tolerance, order and centre; the statement is tolerance one, order one, any centre, in particular the balanced realLimit. This is not a counterexample to input normalization.
     Used by: No rule reads it: distinguishes source-normalized execution from P479 Convention II. -/
@@ -170,7 +171,7 @@ def dyck_feedback_witness_identity : Prop :=
     ∀ {ι : Type} (N : ι → PosProfile Bool) (ρ : ι → ℝ), ∀ k < 2, Branched rmsUsage N ρ k
 
 /-- One matrix A used forward on the constant 1, transposed on the first output z0, forward on the transposed output z1, with no scalars, is reusable over three steps and every pivot is positive at every profile (the gates 1 and z1 of the reused orientation are independent), so dyck_reuse_region applies. Adding a fourth use of A forward on 1 + z1 (the sum of two earlier gates of its orientation) is reusable over four steps and makes the fourth pivot zero at every profile.
-    Used by: No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable and that it fails without independence. -/
+    Used by: No rule reads it: shows dyck_reuse_region's hypothesis is satisfiable, and that it fails for a sum of earlier gates of one orientation. -/
 def dyck_reuse_witness_identity : Prop :=
   Reusable liUsage 3 ∧ (∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j) ∧ Reusable liUsage 4 ∧
     ∀ n : PosProfile Bool, pivot liUsage n 3 = 0

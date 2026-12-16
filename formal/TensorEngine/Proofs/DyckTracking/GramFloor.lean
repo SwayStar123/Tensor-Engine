@@ -123,14 +123,9 @@ lemma gram_floor {F : κ → α → ℝ} {μ : ι → Measure α} {β : Measure 
 /-- A positive function on a finite type has a positive lower bound. -/
 lemma exists_pos_le_fin {κ : Type} [Fintype κ] (f : κ → ℝ) (hf : ∀ a, 0 < f a) :
     ∃ c : ℝ, 0 < c ∧ ∀ a, c ≤ f a := by
-  classical
-  refine ⟨(insert 1 (univ.image f)).min' (insert_nonempty _ _), ?_, fun a => ?_⟩
-  · rw [lt_min'_iff]
-    intro x hx
-    rcases mem_insert.1 hx with rfl | hx
-    · exact one_pos
-    · obtain ⟨a, -, rfl⟩ := mem_image.1 hx
-      exact hf a
-  · exact min'_le _ _ (mem_insert_of_mem (mem_image_of_mem _ (mem_univ a)))
+  rcases isEmpty_or_nonempty κ with hκ | hκ
+  · exact ⟨1, one_pos, fun a => isEmptyElim a⟩
+  obtain ⟨a₀, -, h0⟩ := univ.exists_min_image f univ_nonempty
+  exact ⟨f a₀, hf a₀, fun a => h0 a (mem_univ a)⟩
 
 end TensorEngine.DyckTracking
