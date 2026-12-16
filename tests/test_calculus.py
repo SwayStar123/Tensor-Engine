@@ -737,7 +737,7 @@ def test_a_spectral_entry_reading_states_the_comparable_singular_values_it_rests
     spectrum-sized eps)."""
     d = derive_for(mlp(biases=False), opt)
     assert "spectral_entry_scale" in d.claims_read
-    assert any("spectral_entry_scale" in s.consequence for s in d.stated)
+    assert any(s in CLAIMS["spectral_entry_scale"].rests for s in d.stated)
 
 
 def test_a_sign_step_states_that_its_arguments_are_nonzero():

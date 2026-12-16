@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from .core import Claim, claim_exports
 from .updates import NEWTON_SCHULZ_BAND
+from ..assumptions import FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE
 
 AREA = "MuonBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup",
@@ -386,6 +387,7 @@ MUON_RANK_CAP = Claim(
     {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
       ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
 """),
+    rests=(FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE),
 )
 
 MUON_BATCH_REPEATED = Claim(

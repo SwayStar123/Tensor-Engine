@@ -1,34 +1,64 @@
-# Defn kind groups: landing `pc/wave1` in pieces
+# Defn: deriving hooks from the term, by hook family
 
-Source: `pc/wave1` (`af9dcc3717`, on master `a30fbb6c31`), which gives all 44 kinds a Defn term. G0 (foundation: `defn/*`,
-`Core/Term*.lean`, `Core/Scalar*.lean`, base.py term-derived defaults; `add` and `reshape`) is on master. Every
-`defn/*` module the kinds import is in G0, so each group depends only on G0 plus the kind imports listed below.
-All 44 kinds still have hand-written hooks: the allowlist (`tests/primitive_hooks.json`) shrinks as groups land.
+The countdown is the O38 allowlist (`tests/primitive_hooks.json`): 1,421 entries over 178 hooks and 44 kinds on master
+(69327d0dcd), headline first; hook-free kinds second (0/44). Porting kind by kind cannot make a kind hook-free: five
+hooks (`carried`, `dependence`, `init_parity`, `limit`, `lipschitz`) are hand-written in all 44 kinds and the top 20
+hooks hold 48% of the entries. So work splits by hook, across all kinds:
 
-| Group | Kinds | Kind imports from other groups |
-|---|---|---|
-| G1 elementwise | act, bias, dropout, gain, lerp, mul, norm, offset, residual, scale, stop_gradient, stream, stream_map, zero | none |
-| G2 matrices | linear, grouped, shortconv, mix, hyper_residual, route | route → act (G1), depth_read (G4); grouped → depth_read (G4) |
-| G3 attention | attend, softmax, keymask, feature_softmax, sink_softmax, score_bias, rope, pool, sinkhorn, contract | score_bias → bias (G1); pool → linear (G2); feature_softmax → route (G2), depth_read (G4) |
-| G4 depth | depth_push, depth_read, depth_stack, scan, delta_rule | delta_rule → act, norm (G1); depth_read → stream (G1) |
-| G5 moves | expand, feature_reduce, position_reduce, spatial_pool, spatial_transform, unfold, concat | position_reduce, spatial_transform → offset (G1); concat → keymask, softmax (G3) |
+- **Terms** (operation-calculus lead): the Defn terms of the 24 kinds still without one land from `pc/wave1`
+  (af9dcc3717) in small pieces (G2 matrices, G4 depth, G5 moves, G3 attention), each in `tests/test_defn.py`'s
+  term-vs-kernel check, deleting only hooks the existing term-derived defaults already compute. `run` (24) and
+  `forward_sums` (17) fall only as these land.
+- **H1 structural/algebraic**: zeros, sums, affine/homogeneity, index maps and layouts, equivariance, liveness, traces.
+- **H2 dependence/law**: dependence, capture law, init parity, own stated premises.
+- **H3 moments, first step and limits**: predict, own gains, base value, tails, first step, TP limit, Lipschitz.
 
-An import is of the master module, which exists already: a group needs another group landed first only where its
-kinds read a hook the other group's port changes (check the imported names against the other group's diff). G1 has
-no such import, so it can land first and in parallel with any group. G1 (taken by the operation-calculus lead) makes
-`Primitive.elementwise` a derived method and moves `AddedParameter`'s zero/changes/sums rules onto terms: `score_bias`
-keeps hand rules of its own until G3 ports it.
+A hook family moves into the calculus once for every kind (CLAUDE.md "Calculus first"); its allowlist entries go in
+the same change. A derived answer that differs from a hand rule is the fix, unless it is a soundness loss.
 
-**Files every group edits** (conflict on merge; resolve toward master, never union-merge):
-`tensor_engine/primitives/base.py`, `tensor_engine/defn/*` (wave1's copies are older than master: port the semantic
-delta a kind needs, not the file), `tests/primitive_hooks.json` (delete only your kinds' entries), `tests/defn_corpus.py`,
-`tests/test_defn.py` (`KINDS`), `tests/plants/*`.
+## The top 34 hooks (936 of 1,421 entries)
 
-**Per group**, from master: apply the wave1 diff of its kind files (`git diff a30fbb6c31 af9dcc3717 -- <kind files>`),
-port the helpers they need, delete the overrides the term replaces and their allowlist entries, add each kind to the
-defn corpus and `test_defn` KINDS. A derived ≠ shipped difference is the fix, explained in the PR, unless it is a
-soundness loss. Known cases: todo R10 "cases the derivation must get right"; wave1 failures per kind in
-`handoff/primitive-calc.md` (branch `handoff-primitive-calc`).
+Status: **A** derivable now (base.py has a term-derived default; remaining entries are kinds without a term or
+overrides to reconcile), **B** needs a term annotation, **C** needs new calculus. `tk`: allowlisted kinds with a term.
+
+| hook | entries (tk) | needs | lead |
+|---|---|---|---|
+| carried | 44 (20) | A: from `reads.axis_links` (an input feature axis linked to the output, not to the parameter); no default yet | H1 |
+| dependence | 44 (20) | C: dependence calculus; structural pairs from `structure.multiplied`, averaging from `contractions.mixture_axis`; the rest are stated modelling premises | H2 |
+| init_parity | 44 (20) | C: parity over the term (`ACTIVATIONS[fn].odd`, product parity, symmetric draws) | H2 |
+| limit | 44 (20) | C: term-to-TP-tape compiler | H3 |
+| lipschitz | 44 (20) | C: Lipschitz calculus over the term (per-fn claims exist: `act.lipschitz_claim`) | H3 |
+| constants | 41 (19) | C (small): constant propagation through the term (`scalar.uniform` is the one-value case) | H1 |
+| predict | 41 (17) | A: `laws.predict`/`evaluate`; extend `evaluate` where kinds still override | H3 |
+| gradient_order | 38 (15) | A: `diff.tangent`; 37 entries are a `first_order` assignment | H1 |
+| capture_law | 34 (20) | C: capture-law calculus (none in defn) | H2 |
+| rescaling | 34 (18) | C (small): homogeneity reader (`structure._degree` + `ACTIVATIONS.scale`, degree 0 for norms) | H1 |
+| first_step | 32 (18) | C: first-step calculus | H3 |
+| forward_zero | 31 (7) | A: `scalar.jet(...).zero` | H1 |
+| changes | 30 (6) | A: `jet(...).changes` | H1 |
+| own_gains | 29 (14) | A: `structure.own_gains`; extend for the 14 kinds with a term | H3 |
+| backward_zero | 28 (4) | A: `jet(...).dead` | H1 |
+| keeps_entries | 28 (4) | A: `scalar(...).keeps` | H1 |
+| axis_links | 26 (2) | A: `reads.axis_links` | H1 |
+| index_map | 26 (2) | A: `reads` index map | H1 |
+| invariance | 26 (11) | C: invariance transfer over the term (only SCALE is derived, via `rescaling`) | H1 |
+| run | 24 (0) | A: `executes_as`; falls as terms land | H1 |
+| sum_rule | 24 (9) | A: `accumulate.sites`/`coherence`; 9 termed kinds hit `undeclared` sites | H1 |
+| affine | 23 (12) | C (small): affine variant of `structure._degree` | H1 |
+| lipschitz_layouts | 22 (16) | A (partial): entrywise via `pointwise.same_coordinates`; the rest follow lipschitz | H1 |
+| own_stated | 21 (8) | A (partial): wire the per-node premise readers (`matrix.stated`, `normalise._stated`, `fold._stated`, `scan._stated`, `key_sum._stated`, `rules._activation_stated`) | H2 |
+| equivariant | 19 (12) | C (small): from moves, fixed tables and mixing labels (`position_map`, `axis_links`); the core's `Ties` trusts it | H1 |
+| first_step_profile | 18 (16) | A (partial): CARRIES from `elementwise`/`plain_sum`; MAPS goes with first_step | H3 |
+| forward_sums | 17 (0) | A: `counts.forward_sums`; falls as terms land | H1 |
+| trace | 16 (4) | B: a torch-function surface annotation (callable, argument-to-input/attr map) | H1 |
+| traced | 16 (4) | B: the same annotation | H1 |
+| entry_tail | 15 (11) | C: tail calculus (only the `keeps_entries` case is derived) | H3 |
+| local_along | 15 (1) | A: `reads` | H1 |
+| base_value | 14 (10) | A (partial): `queries.base_value` covers activation and radial only | H3 |
+| capture_inputs | 14 (6) | C: with capture_law | H2 |
+| first_step_excluded | 14 (2) | C: goes when first_step covers the kind | H3 |
+
+Totals: A 18 (6 partial), B 2, C 14 (4 small); H1 20 hooks, H2 5, H3 9.
 
 **Lessons from G0:** a term that disagrees with a hand-written hook it does not replace crashes (`index_map` vs a
 derived layout): derive both or neither. The verified-core cross-checks (`reads.covers_members`, …) now run on every
