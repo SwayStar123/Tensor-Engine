@@ -5002,8 +5002,7 @@ def _state_consumer_sums(d: Derivation) -> None:
 
 @dataclass(frozen=True, eq=False)
 class _Degrees:
-    """A tensor's trained updates' degrees in the gradient, from each upstream parameter's (a value, so a derivation
-    holding it pickles)."""
+    """A tensor's trained updates' degrees in the gradient, from each upstream parameter's."""
     by_param: dict[str, frozenset[int]]
 
     def __call__(self, t: Tensor) -> frozenset[int]:

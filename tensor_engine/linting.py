@@ -76,13 +76,13 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
-    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
-              *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
+    found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(derivation.graph, derivation),
+              *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(derivation.graph, rules, training),
               *_one_sided(derivation, optimizer),
               *_rank_saturated(limit),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
-              *_not_derived(derivation), *_conformance(rules), *_finite_width(graph, derivation, ratios)]
+              *_not_derived(derivation), *_conformance(rules), *_finite_width(derivation.graph, derivation, ratios)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind in ("dead", "redundant") else
              replace(f, params=tuple(p for p in f.params if p not in whole))) for f in found]

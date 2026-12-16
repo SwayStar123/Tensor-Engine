@@ -1844,7 +1844,7 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     assert ratio.get("width") < 0
     (read, ray), = _margin_reads(d).items()
     assert read.diagnostic and not read.enforced and read.tensor == ranking and ray == _vanishing_ray(ratio)
-    (found,) = [f for f in lint(d.graph, ADAM, derivation=d)
+    (found,) = [f for f in lint(d.source, ADAM, derivation=d)
                 if f.kind == "vanishing" and "selection margin" in f.reason]
     assert found.scaling == f"the read is {ratio}, vanishing on the ray {ray_label(ray)}"
     assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
