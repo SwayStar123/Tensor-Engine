@@ -24,8 +24,11 @@
    reads, E_{W_v}|out|^2 = sigma_v^2 p^T G p, G the Gram of h over the positions; h a lookup, or a sum of lookups
    (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
    sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
-   for the inequality). The Gram law is trusted like the others. Any other h gives the upper side only. The position
-   premise is discharged only where all three counts are width-free (`freeCounts`). -/
+   for the inequality). A norm of a sum of lookups and maps of draws apart from them and from the maps' inputs (`ledBy`)
+   has G = s G_L + G_R + O(n^-1/2), s the lookups' share, G_R a Gram, so p^T G p >= s / m (`led_gram_lower`): Theta(1/m)
+   where the checker finds a table's init scale at the sum's forward scale at x* (`Cert.ledTied`). The Gram law is
+   trusted like the others. Any other h gives the upper side only. The position premise is discharged only where all
+   three counts are width-free (`freeCounts`). -/
 import TensorEngine.Core.Dependence
 import TensorEngine.Rules.Exp
 
@@ -233,9 +236,31 @@ def lookupBuilt (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h 
   | some n => sameAxes n.axes m.axes && ((n.op.node.ins[0]?).bind (lookupsAt a ops cs)).isSome
   | none => (lookupsAt a ops cs h).isSome
 
+/-- The addends of `t` through nested sums (`Role.sum` on every input); `t` itself where it is no sum. -/
+def summands (ops : List Op) (cs : List Carry) : Nat → String → List String
+  | 0, t => [t]
+  | n + 1, t => match behind ops cs t with
+    | some (o, rs) => if !rs.isEmpty && rs.all (· == Role.sum) then o.node.ins.flatMap (summands ops cs n) else [t]
+    | none => [t]
+
+/-- `h` is a norm, over the coordinates `m` contracts, of a sum of lookups of distinct fresh tables and maps of fresh
+    draws (no table, not the norm's gain): its Gram across positions is the lookups' share times a lookup Gram plus a
+    Gram (positive semidefinite), the cross terms vanishing (each map's draw is apart from the lookups and its input).
+    The normed sum and the tables, whose share the checker finds Theta(1) at x* (`Cert.ledTied`). -/
+def ledBy (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) :
+    Option (String × List String) := do
+  let n ← normBehind ops cs h
+  let x ← n.op.node.ins[0]?
+  let leaves := summands ops cs ops.length x
+  let tables : List String := (leaves.filterMap (lookupAt a ops cs)).map (·.2)
+  let mapped := fun t => (mapBehind ops cs t).any fun mt => mt.op.node.param.any fun q =>
+    !tables.contains q && n.op.node.param != some q && a.fresh mt.op.node q
+  if sameAxes n.axes m.axes && !tables.isEmpty && Decidable.decide tables.Nodup &&
+      leaves.all (fun t => (lookupAt a ops cs t).isSome || mapped t) then some (x, tables) else none
+
 /-- An attention average over m = Theta(1) keys per query (the first of its three counts) of softmax rows whose values
     are a map of a fresh draw that neither the weights nor the map's input read: it has its values' scale from above
-    (none: not that shape), and from below (`some true`) where the map's input is `lookupBuilt`. -/
+    (none: not that shape), and from below (`some true`) where the map's input is `lookupBuilt` or `ledBy` lookups. -/
 def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Bool := do
   let w ← o.node.ins[0]?
   let v ← o.node.ins[1]?
@@ -245,13 +270,23 @@ def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option
   let h ← m.op.node.ins[0]?
   if o.data.roles == [some Role.weights, some Role.values] && o.data.sizes.length == 3 &&
       o.data.sizes[0]? == some Exp.one && a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p then
-    some (lookupBuilt a ops cs m h)
+    some (lookupBuilt a ops cs m h || (ledBy a ops cs m h).isSome)
   else none
 
 /-- Per op: whether its average has its values' scale from both sides (`some true`) or above only, none: undecided. -/
 def averages (ops : List Op) (cs : List Carry) : List (Option Bool) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map (averageAt a ops cs)
+
+/-- Per op: the normed sum and tables of an average decided from below by `ledBy` alone, whose share the checker
+    verifies at x* (`Cert.coreAverage`). -/
+def leads (ops : List Op) (cs : List Carry) : List (Option (String × List String)) :=
+  let a := analyse (ops.map (·.node)) cs
+  ops.map fun o => do
+    guard (averageAt a ops cs o == some true)
+    let m ← mapBehind ops cs (← o.node.ins[1]?)
+    let h ← m.op.node.ins[0]?
+    if lookupBuilt a ops cs m h then none else ledBy a ops cs m h
 
 /-- Per op: whether all three of an average's counts are width-free (its reductions over positions are then vacuous). -/
 def freeCounts (ops : List Op) : List Bool :=
