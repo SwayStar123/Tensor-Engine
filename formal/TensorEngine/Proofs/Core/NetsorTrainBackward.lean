@@ -311,4 +311,80 @@ theorem Prog.trained_vec (hU : p.unshared = true) {s i : ℕ} (hs : (p.denote μ
   simp only [coord, hK.trans_le hs, dite_true]
   rfl
 
+theorem coord_update_ne {a : ℕ} (ξ : Fin a → ℝ) {t : Fin a} {i : ℕ} (h : i ≠ t) (x : ℝ) :
+    coord (Function.update ξ t x) i = coord ξ i := by
+  by_cases hi : i < a
+  · simp only [coord, hi, dite_true]
+    exact Function.update_of_ne (fun e : (⟨i, hi⟩ : Fin a) = t => h (congrArg Fin.val e)) x ξ
+  · simp [coord, hi]
+
+/-- A stage's limit row coordinate of the trained tape, as a function of the Gaussian row, has polynomial growth. -/
+theorem Prog.pb_trained_coord (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) {s : ℕ}
+    (hsK : s ≤ (p.trained μ).K) (i : ℕ) : PB fun ξ => coord ((p.trained μ).row s ξ) i :=
+  Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk) hsK (.row i) (fun _ : Fin 0 => (0 : ℝ)) 0
+
+/-- A term reading the initial vectors and forward G-vars only, at a later limit row of the trained tape, does not
+    read a later coordinate. -/
+theorem Prog.trained_free (hU : p.unshared = true) {s : ℕ} (hs : (p.denote μ).K ≤ s) {e : Term} {R : ℕ}
+    (he : e.Below μ.dOut R (p.vectors μ + p.forward)) (m : ℕ → ℝ) {t : Fin s} (ht : p.vectors μ + p.forward ≤ t)
+    {r : ℕ} (hr : r < R) (ξ : Fin s → ℝ) (x : ℝ) :
+    e.eval μ (coord ((p.trained μ).row s (Function.update ξ t x))) m r = e.eval μ (coord ((p.trained μ).row s ξ)) m r :=
+  Term.eval_congr (fun _ _ => rfl) e (fun i hi => by
+    rw [p.trained_own hU hs hi, p.trained_own hU hs hi, coord_update_ne ξ (by omega) x]) he r hr
+
+/-- The step-1 seed leads in a readout row's coordinate: the loss gradient at the step-1 readout is nonzero, and the
+    step-0 readout's change reads no readout row. -/
+theorem Prog.seed1_lead (h : p.Env μ) (hnk : (p.train μ.dOut 2).NoKink μ) (hne : ∀ v, ∃ r, μ.loss v r ≠ 0) {s : ℕ}
+    (hs : (p.denote μ).K ≤ s) (hsK : s ≤ (p.trained μ).K) {q : ℕ} (hq : q < p.params.length) :
+    ∃ t : Fin s, Lead t (p.evT μ s (p.exprAt μ.dOut 2 1 (.mul (.c q) .seed))) := by
+  set M := coord fun c : Fin s => pg ((p.trained μ).star s) 4 c c with hM
+  obtain ⟨r0, hr0⟩ := hne fun r => (Term.mul (.c p.scale) (p.yv μ.dOut 2 1)).eval μ (fun _ => 0) M r
+  have hv : ∀ r : Fin μ.dOut, p.vecs.length + r < s := fun r => (Prog.ro_lt_vectors (μ := μ) r.2).trans_le (by
+    have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut :=
+      p.tape_length μ.dOut (Prog.unshared_forward h.unshared)
+    simp only [Prog.vectors]
+    omega)
+  have hcoord : ∀ ξ (r : Fin μ.dOut), coord ((p.trained μ).row s ξ) (p.vecs.length + r) =
+      ξ ⟨p.vecs.length + r, hv r⟩ := fun ξ r => by
+    rw [p.trained_vec h.unshared hs (Prog.ro_lt_vectors r.2)]
+    simp only [coord, hv r, dite_true]
+  set L : Fin μ.dOut → ℝ := μ.loss fun r => (Term.mul (.c p.scale) (p.yv μ.dOut 2 1)).eval μ (fun _ => 0) M r with hL
+  set R : Term := .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 0))) (p.lower μ.dOut p.readout))
+    with hR
+  have he : p.exprAt μ.dOut 2 1 (.mul (.c q) .seed) = .mul (.c q) (.sum (.mul (.loss (.mul (.c p.scale) (p.yv μ.dOut 2 1)))
+      (.add (.rowR p.vecs.length) R))) := by
+    rw [Prog.exprAt_mul, Prog.exprAt_c, Prog.exprAt]
+    simp [addAll, Prog.exprAt_zero, hR]
+  refine ⟨⟨p.vecs.length + r0, hv r0⟩, Lead.of_free (Term.pb_row (S := p.trained μ) h.loss (Tape.phiPB h.loss hnk)
+    hsK _ _ 0) (lead_sum (fun r : Fin μ.dOut => (⟨p.vecs.length + r, hv r⟩ : Fin s))
+      (fun r r' e => Fin.ext (by simpa using congrArg Fin.val e)) (fun r => μ.κ q * L r) r0
+      (mul_ne_zero (h.kappa q hq) hr0))
+    (B := fun ξ => ∑ r : Fin μ.dOut, μ.κ q * L r * R.eval μ (coord ((p.trained μ).row s ξ)) M r) ?_ ?_⟩
+  · intro ξ x
+    refine Finset.sum_congr rfl fun r _ => ?_
+    have hI : ∀ i, (i < p.vecs.length ∨ ∃ j' < p.forward, p.gStage μ.dOut j' = i) → ∀ ξ x,
+        coord ((p.trained μ).row s (Function.update ξ ⟨p.vecs.length + r0, hv r0⟩ x)) i =
+          coord ((p.trained μ).row s ξ) i := fun i hi ξ x => by
+      have hi' : i < p.vectors μ + p.forward := by
+        rcases hi with hi | ⟨j', hj', rfl⟩
+        · simp only [Prog.vectors]
+          omega
+        · simp only [Prog.gStage, hj', ite_true, Prog.vectors]
+          omega
+      have hne : i ≠ p.vecs.length + r0 := by
+        rcases hi with hi | ⟨j', hj', rfl⟩
+        · omega
+        · simp only [Prog.gStage, hj', ite_true]
+          omega
+      rw [p.trained_own h.unshared hs hi', p.trained_own h.unshared hs hi', coord_update_ne ξ hne x]
+    have hrd := (Prog.eval_rd p μ (fun ξ => coord ((p.trained μ).row s ξ)) M r ⟨p.vecs.length + r0, hv r0⟩
+      p.forward p.vecs.length (fun i _ => p.pb_trained_coord h hnk hsK i) hI p.readout h.good.readout h.vjpFree).2 ξ x
+    simp only [hR, Term.eval, hrd, rate2]
+  · intro ξ
+    simp only [Prog.evT, he, Term.eval, Fin.is_lt, dite_true, Fin.eta, Finset.mul_sum, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun r _ => ?_
+    rw [hcoord]
+    simp only [hL, Term.eval]
+    ring
+
 end TensorEngine.Core.Netsor

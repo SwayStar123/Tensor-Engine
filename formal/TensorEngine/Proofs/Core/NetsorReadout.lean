@@ -37,13 +37,13 @@ theorem Prog.coord_zG_vec (hU : p.unshared = true) {a i : ℕ} (hi : i < p.vecto
   rw [h1, h2, one_mul]
 
 /-- A readout-free, VJP-free row has polynomial growth and does not read a coordinate its leaves do not. -/
-theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : ℕ → ℝ) (j : Fin a)
+theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → ℕ → ℝ) (m : ℕ → ℝ) (r : ℕ) (j : Fin a)
     (gb nv : ℕ)
     (hU : ∀ i, (i < nv ∨ ∃ j' < gb, p.gStage μ.dOut j' = i) → PB fun ξ => U ξ i)
     (hI : ∀ i, (i < nv ∨ ∃ j' < gb, p.gStage μ.dOut j' = i) → ∀ ξ x, U (Function.update ξ j x) i = U ξ i) :
     ∀ e : Expr, e.Below gb nv false → e.vjpFree = true →
-      PB (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) m 0) ∧
-        ∀ ξ x, (p.lower μ.dOut e).eval μ (U (Function.update ξ j x)) m 0 = (p.lower μ.dOut e).eval μ (U ξ) m 0
+      PB (fun ξ => (p.lower μ.dOut e).eval μ (U ξ) m r) ∧
+        ∀ ξ x, (p.lower μ.dOut e).eval μ (U (Function.update ξ j x)) m r = (p.lower μ.dOut e).eval μ (U ξ) m r
   | .g j', h, _ => by
     have h' : j' < gb := h
     simpa [Prog.lower, Term.eval] using ⟨hU _ (Or.inr ⟨j', h', rfl⟩), hI _ (Or.inr ⟨j', h', rfl⟩)⟩
@@ -52,21 +52,21 @@ theorem Prog.eval_rd (p : Prog) (μ : Model) {a : ℕ} (U : (Fin a → ℝ) → 
     simpa [Prog.lower, Term.eval] using ⟨hU _ (Or.inl h'), hI _ (Or.inl h')⟩
   | .c q, _, _ => by simpa [Prog.lower, Term.eval] using PB.const (m := a) (μ.κ q)
   | .act k e, h, hv => by
-    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI e h (by simpa [Expr.vjpFree] using hv)
     refine ⟨?_, fun ξ x => ?_⟩
     · simpa only [Prog.lower, Term.eval] using h1.comp_fn k.fn_continuous k.fn_abs
     · simp only [Prog.lower, Term.eval, h2]
   | .add x y, h, hv => by
     simp only [Expr.vjpFree, Bool.and_eq_true] at hv
-    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m j gb nv hU hI x h.1 hv.1
-    obtain ⟨h3, h4⟩ := Prog.eval_rd p μ U m j gb nv hU hI y h.2 hv.2
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI x h.1 hv.1
+    obtain ⟨h3, h4⟩ := Prog.eval_rd p μ U m r j gb nv hU hI y h.2 hv.2
     refine ⟨?_, fun ξ x' => ?_⟩
     · simpa only [Prog.lower, Term.eval] using h1.add h3
     · simp only [Prog.lower, Term.eval, h2, h4]
   | .mul x y, h, hv => by
     simp only [Expr.vjpFree, Bool.and_eq_true] at hv
-    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m j gb nv hU hI x h.1 hv.1
-    obtain ⟨h3, h4⟩ := Prog.eval_rd p μ U m j gb nv hU hI y h.2 hv.2
+    obtain ⟨h1, h2⟩ := Prog.eval_rd p μ U m r j gb nv hU hI x h.1 hv.1
+    obtain ⟨h3, h4⟩ := Prog.eval_rd p μ U m r j gb nv hU hI y h.2 hv.2
     refine ⟨?_, fun ξ x' => ?_⟩
     · simpa only [Prog.lower, Term.eval] using h1.mul h3
     · simp only [Prog.lower, Term.eval, h2, h4]
@@ -107,7 +107,7 @@ theorem Prog.mstar_y (hU : p.unshared = true) (hro : p.readout.Below p.forward p
     by rw [Spec.coord_zG _ (Prog.fresh hU (hread i h).1) b θ ξ]; simp only [coord, (hread i h).2.1, dite_true]
   obtain ⟨hpb, hind⟩ := Prog.eval_rd p μ
     (fun ξ => coord (zG (p.denote μ).mat (p.denote μ).tr (p.denote μ).σ (p.denote μ).φ b θ ξ))
-    (coord fun c : Fin b => pg θ 4 c c) j p.forward p.vecs.length
+    (coord fun c : Fin b => pg θ 4 c c) 0 j p.forward p.vecs.length
     (fun i h => by
       simp only [hco i h]
       exact (PB.const _).mul (PB.coord _))
