@@ -261,6 +261,31 @@ def forwardReadout (c : Cert) (j : Nat) (g : GOp) (p t : String) : M Unit := do
   let k ← const p
   modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
 
+/-- A norm's gain row: none without a parameter; zero for a zero law, a base constant for an undrawn one, a drawn
+    column for a Gaussian one (the last two on the O(1) gauge). -/
+def normGain (c : Cert) (g : GOp) : M Expr := match g.param with
+  | Option.none => pure (.lit 0)
+  | some p => do
+    let law := Protocol.str g.fields "law" "-"
+    if law == "zero" then return .lit 0
+    if law != "undrawn" && law != "gaussian" then throw s!"{g.out}: {p}'s init law {law} is outside the program"
+    if (← gauge c g p) != 0 then throw s!"{g.out}: a gain off the O(1) gauge"
+    let k ← const p
+    if law == "undrawn" then return .c k
+    pure (.mul (.c k) (.v (← vec p g.out)))
+
+/-- A norm op: its row is its row term (`dt`) over the input row and the gain row, each `mean` a moment instruction. -/
+def forwardNorm (c : Cert) (g : GOp) : M Unit := do
+  let some D := DTerm.parse (Protocol.str g.fields "dt" "-") | throw s!"{g.out}: a norm with no row term (dt)"
+  if g.param.isNone && D.usesP then throw s!"{g.out}: a row term reading a gain the op does not have"
+  let xe ← fwOf (← single g)
+  let pe ← normGain c g
+  let i0 := (← get).prog.instrs.length
+  let some (e, ms) := D.tr xe pe i0 | throw s!"{g.out}: rsqrt without a positive floor over a non-negative sum"
+  if ms.isEmpty then throw s!"{g.out}: a row term without a mean is no norm"
+  modify fun s => { s with prog.instrs := s.prog.instrs ++ ms.map Instr.moment, norms := s.norms ++ [(g.out, i0, pe)] }
+  setFw g.out e
+
 /-- One op of the forward pass. -/
 def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
   let kind := Protocol.str g.fields "kind" ""
@@ -280,6 +305,7 @@ def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
     else if fin == 1 && fout == 1 then forwardSquare c g p t
     else if fin == 1 && fout == 0 then forwardReadout c j g p t
     else throw s!"{g.out}: fan-in n^{fin}, fan-out n^{fout}: not square, an input layer or a readout"
+  else if kind == "norm" then forwardNorm c g
   else throw s!"{g.out}: kind {kind} outside the program catalogue"
 
 /-- An activation's backward: its gradient `d` through the input's row. -/
@@ -294,12 +320,24 @@ def backwardLinear (c : Cert) (g : GOp) (d : Expr) : M Unit := do
   if (← size c g "pin") == 1 then
     addBw (← single g) (← instr (← mat p) true (← const p) d)
 
+/-- A norm's backward: reverse mode through its row term, each backward `mean` a moment instruction. -/
+def backwardNorm (g : GOp) (d : Expr) : M Unit := do
+  let some D := DTerm.parse (Protocol.str g.fields "dt" "-") | throw s!"{g.out}: a norm with no row term (dt)"
+  let t ← single g
+  let xe ← fwOf t
+  let some (_, i0, pe) := (← get).norms.find? (·.1 == g.out) | throw s!"{g.out}: not a compiled norm"
+  let j := (← get).prog.instrs.length
+  let some (e, nb) := D.bw xe pe i0 d j | throw s!"{g.out}: no backward row for its term"
+  modify fun s => { s with prog.instrs := s.prog.instrs ++ nb.map Instr.moment }
+  addBw t e
+
 /-- One op of the backward pass, its output's gradient complete (the ops in reverse). -/
 def backward (c : Cert) (g : GOp) : M Unit := do
   let some d := (← get).bw.lookup g.out | return
   let kind := Protocol.str g.fields "kind" ""
   if kind == "act" then backwardAct g d
   else if kind == "bias" then addBw (← single g) d
+  else if kind == "norm" then backwardNorm g d
   else backwardLinear c g d
 
 /-- The forward pass over the ops. -/

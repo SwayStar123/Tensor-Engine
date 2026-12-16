@@ -1558,6 +1558,7 @@ formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorGain.lean
 formal/TensorEngine/Proofs/Core/NetsorLift.lean
 formal/TensorEngine/Proofs/Core/NetsorLimit.lean
+formal/TensorEngine/Proofs/Core/NetsorNorm.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean

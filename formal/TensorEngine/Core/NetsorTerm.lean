@@ -24,6 +24,13 @@ def DTerm.nonneg : DTerm → Bool
   | .k q => decide (0 ≤ q)
   | _ => false
 
+/-- `t` reads the gain row `p`. -/
+def DTerm.usesP : DTerm → Bool
+  | .p => true
+  | .mul a b | .add a b | .sub a b => a.usesP || b.usesP
+  | .sq a | .rsqrt a | .mean a => a.usesP
+  | _ => false
+
 private def digits (cs : List Char) : Option (Nat × List Char) :=
   let ds := cs.takeWhile Char.isDigit
   if ds.isEmpty then none else ((String.ofList ds).toNat?).map (·, cs.dropWhile Char.isDigit)
