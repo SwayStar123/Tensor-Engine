@@ -332,7 +332,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
     | Category | ks | Delete | Share | Optimise |
     |---|---|---|---|---|
-    | Measurement runs (conformance cases, lineage growth MC, damped, delta mixers, copy_sum, fused, liveness) | ~22 | per-case mutants (the plant is `validate:conformance`) 4.9; lineage growth MC 1.6–2.3; init-law axes 0.6 | – | damped per eps transform class 0.85; tangent pilot, attnres xfail 0.5 |
+    | Measurement runs (conformance cases, lineage growth MC, damped, delta mixers, copy_sum, fused, liveness) | ~22 | lineage growth MC 1.6–2.3; init-law axes 0.6 | – | damped per eps transform class 0.85; tangent pilot, attnres xfail 0.5 |
     | Rulecheck (corpus, kinds, model, attributes) | 10.1 (corpus rows interim, ~3 real) | kinds / model mutants 1.15 | – | cells adding no query 1–1.5 |
     | Derivations, top files (golden, replica coverage, positivity, generality, hdit, prereg, lint) | ~19 | – | replica `derived` per model 2.5–3; generality witness rows into positivity 1.2; hdit, zoo, HF traces 0.8 | prereg fixed point 0.35 |
     | Experiment audits and Monte Carlo of closed-form nulls | ~4 | softmax_change audit 1.5–2; low_side, replica gate, stage1 rows, fused measured, ablation 1.7 | – | – |
@@ -340,7 +340,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     | Plants | 3.2 | soundness probes duplicating `test_soundness` 0.4 | – | act_corr_bound clean input, measurement builds 0.35 |
     | Traces, frontend, test-infra corpus builds | ~3.9 | – | – | disk_cache corpus tests on one graph 0.85; `check=True` only 0.25 |
     | Tail (444 files under 330 s each) | 25.7 | unaudited | sample: 14 of 773 derive keys cross files (repeats 0.17 of 5.5 ks) | – |
-    | **Expected** | 95.3 | ~13 | ~5 (+1.4) | ~4 |
+    | **Expected** | 95.3 | ~8 | ~5 (+1.4) | ~4 |
 
     Duplicate derivation is small: on a 46-file tail sample (5.5 ks of tests) derivations are 2.3 ks (42 %), the run
     cache already serves 250 repeats, and 1.6 ks of calls bypass it (unpicklable args 0.8, args mutated 0.5, engine

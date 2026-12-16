@@ -2891,3 +2891,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
   refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
   (Fraction of 1E-10^18).
+
+- 2026-12-16 (O37): per-case mutant tests deleted (conformance primitive / frontend / KDA / module wrong-init); `validate:conformance` and `validate:module_conformance` plants guard the checks.
