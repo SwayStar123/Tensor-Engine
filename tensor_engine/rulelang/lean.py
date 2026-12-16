@@ -5,6 +5,7 @@ import sys
 import textwrap
 from pathlib import Path
 
+from ..activations import ACTIVATIONS
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
@@ -308,6 +309,17 @@ def render() -> str:
                   "\n".join(("  [" if i == 0 else "   ") + row for i, row in enumerate(table)) + "]", "",
                   f"@[simp] def {camel(direction)}Rules (kind : String) : Option RuleSet := "
                   f"{camel(direction)}Table.lookup kind", ""]
+    names = sorted(ACTIVATIONS)
+    if not all(n.isidentifier() for n in names):
+        raise ValueError("an activation name is not a wire token")
+    for doc, head, items in (
+            ("The rule set of each instruction summary (`RuleSet.source`), by the kind that declares it.",
+             "@[simp] def summaryTable : List (String × RuleSet)",
+             [f"({_string(rs.name)}, {rs.name})" for rs in rule_sets() if rs.source is not None]),
+            ("The activation functions (`ACTIVATIONS`): the programs `Core/Select` reads as the `act` summary.",
+             "def activations : List String", list(map(_string, names)))):
+        table = textwrap.wrap(", ".join(items), 112, break_long_words=False, break_on_hyphens=False)
+        lines += [f"/-- {doc} -/", f"{head} :=", "\n".join(("  [" if i == 0 else "   ") + row for i, row in enumerate(table)) + "]", ""]
     lines.append("end TensorEngine.Rules.Gen")
     return "\n".join(lines) + "\n"
 

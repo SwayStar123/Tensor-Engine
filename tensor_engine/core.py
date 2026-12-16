@@ -377,6 +377,12 @@ def passes(lines: str) -> dict[str, int]:
     return {_unname(name): int(i) for name, i in (row.split(" ") for row in _passes_reply(lines).splitlines())}
 
 
+def select(program: str) -> str:
+    """The kind whose summary a scalar program (`defn.scalar.program`) is (`Core/Select.lean`: `select_sound`); a program
+    no elementwise summary reads raises."""
+    return ask("select " + program)
+
+
 @lru_cache(maxsize=256)
 def _product_reply(lines: str) -> str:
     return ask("product\n" + lines)

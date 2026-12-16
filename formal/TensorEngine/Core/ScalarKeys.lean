@@ -142,9 +142,9 @@ def selected (prog : Array Node) (shape : Array Layout) (c key : Nat) : Option G
     let ⟨.partialSel axis, _⟩ ← prog[c]? | none
     guard (axis == key)
     return .selected n none
-  let ⟨.patch, [flat]⟩ ← prog[c]? | none
+  let ⟨.patch _, [flat]⟩ ← prog[c]? | none
   let ⟨.radix, [bc]⟩ ← prog[flat]? | none
-  let ⟨.patch, [sel]⟩ ← prog[bc]? | none
+  let ⟨.patch _, [sel]⟩ ← prog[bc]? | none
   let ⟨.partialSel axis, _⟩ ← prog[sel]? | none
   let (complete, column, r) ← (← shape[c]?).pad
   let (g, slot, merged) ← (← shape[flat]?).radix
@@ -183,7 +183,7 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
   | ⟨.co "add", [a,b]⟩ =>
     let shifted := match ← prog[b]? with
       | ⟨.param .., _⟩ => true
-      | ⟨.patch, [w]⟩ => match prog[w]? with
+      | ⟨.patch _, [w]⟩ => match prog[w]? with
         | some ⟨.param .., _⟩ => true
         | _ => false
       | _ => false

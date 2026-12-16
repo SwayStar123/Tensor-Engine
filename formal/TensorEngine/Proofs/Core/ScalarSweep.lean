@@ -109,8 +109,8 @@ def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (
   match n.op with
   | .input i _ | .param i _ => leaf s slot i z
   | .const q => if q == 0 then z.nil else z.fixed
-  | .leaf sign fixed => z.d = 0 ∧ (fixed = true → z.x = z.y) ∧ ((sign.nn && sign.np) = true → z.x = 0 ∧ z.y = 0)
-  | .draw | .mask | .epsilon | .relation .. => z.fixed
+  | .leaf sign fixed _ => z.d = 0 ∧ (fixed = true → z.x = z.y) ∧ ((sign.nn && sign.np) = true → z.x = 0 ∧ z.y = 0)
+  | .draw _ | .mask | .epsilon | .relation .. => z.fixed
   | .sel _ | .partialSel _ => (x.x = x.y → z.x = z.y) ∧ z.d = 0
   | .co "where" => choose x y (v (n.args.getD 2 k)) z
   | .co "sub" => binary x y z ∧ (x = y → z.nil)
@@ -124,7 +124,7 @@ def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (
   | .ein => Chain v fixed bilinear n.args z
   | .cat => Chain v nil binary n.args z
   | .stop => z.x = x.x ∧ z.y = x.y ∧ z.d = 0
-  | .patch | .copy | .alias | .fold | .radix => unary x z true
+  | .patch _ | .copy | .alias | .fold | .radix => unary x z true
   | .state => z = state
   | .loop => False
   | .unsupported => True
@@ -151,7 +151,7 @@ theorem propagate_good (valid : slot < s.start.length) (st : Tape) (v : Nat → 
   | const q =>
     simp only [Equation,propagate] at *
     split <;> split at h <;> first | contradiction | exact nil_good h | exact fixed_good h
-  | leaf sign fixed =>
+  | leaf sign fixed _ =>
     simp only [Equation] at h
     obtain ⟨hd, hf, hz⟩ := h
     simp only [propagate]

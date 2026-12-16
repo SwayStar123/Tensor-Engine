@@ -10,6 +10,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from tensor_engine import core
+from tensor_engine.defn import rules, scalar
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import Draw, walk
 from tensor_engine.exponents import ONE
@@ -22,6 +24,7 @@ KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "feature_softm
          "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "reshape", "residual",
          "route", "scale", "score_bias", "shortconv", "sink_softmax", "softmax", "stop_gradient", "stream",
          "stream_map", "zero")
+SELECTED = ("act", "bias", "dropout", "gain", "lerp", "mul", "offset", "scale", "stop_gradient", "stream", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
 
@@ -67,6 +70,23 @@ def test_term_runs_as_its_kernel(make, base, inputs):
                     f"{op.kind} {op.output.name} input {i} gradient: {m}"))
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+def test_the_core_selects_the_summary_the_term_compiler_reads():
+    """`Core/Select.lean`'s `select` on each op's scalar program names the kind whose summary `rules.read` compiles its
+    term to, on every op of a summary-declared elementwise kind (or the identity) in the corpus's graphs."""
+    checked = set()
+    for name, (make, *_) in corpus(SELECTED).items():
+        for op in graph(make).ops:
+            if op.kind not in SELECTED:
+                continue
+            primitive = of(op)
+            defn = primitive.defn(op)
+            declared, _, _ = rules.declare(op.kind, rules.read(defn.out).transfer, primitive.rule_set.forward_homogeneity)
+            assert declared is primitive.rule_set, f"{name}: {op.output.name}"
+            assert core.select(scalar.program(op, defn)[1]) == declared.name, f"{name}: {op.output.name}"
+            checked.add(op.kind)
+    assert checked == set(SELECTED), sorted(set(SELECTED) - checked)
 
 
 def test_a_fold_of_a_write_runs_as_the_residual_kernel():

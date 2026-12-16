@@ -8,7 +8,8 @@
    recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
-   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
+   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`; the summary a scalar
+   program is (`select`): `Core/SelectApi.lean`.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -19,6 +20,7 @@ import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarKeysApi
+import TensorEngine.Core.SelectApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
@@ -52,6 +54,7 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
+   ("select", ["TensorEngine.Core.Select.select_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -102,6 +105,7 @@ def query (request : String) : Except String String :=
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
+    | some "select" => SelectApi.run.run' tokens.tail
     | some "quad.cells" => cells.run' tokens.tail
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "box.corner" => Box.run.run' tokens

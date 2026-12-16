@@ -53,8 +53,8 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   match node.op with
   | .input k _ | .param k _ => here (s.input k)
   | .const q => here (if q == 0 then nilJet else { same := true })
-  | .leaf sign fixed => here (if sign.nn && sign.np then nilJet else { same := fixed })
-  | .draw | .mask | .epsilon | .relation .. => here { same := true }
+  | .leaf sign fixed _ => here (if sign.nn && sign.np then nilJet else { same := fixed })
+  | .draw _ | .mask | .epsilon | .relation .. => here { same := true }
   | .sel _ | .partialSel _ => here { same := x.same }
   | .co "where" =>
     let z := (get (node.args.getD 2 st.size)).2
@@ -74,7 +74,7 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
     here (node.args.foldl (fun a b => a.bilinear (get b).2) { same := true })
   | .stop => here { x with live := [] }
   | .cat => here (node.args.foldl (fun a b => a.join (get b).2) nilJet)
-  | .fold | .radix | .copy | .patch | .alias => here x
+  | .fold | .radix | .copy | .patch _ | .alias => here x
   | .state => here state
   | .loop => here (if state.covers x then y else unknownJet s)
   | .unsupported => here (unknownJet s)

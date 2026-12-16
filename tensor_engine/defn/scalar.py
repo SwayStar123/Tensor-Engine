@@ -12,6 +12,7 @@ from functools import lru_cache
 from .. import core
 from ..activations import ACTIVATIONS
 from . import contractions, term
+from .mask import Inverted
 from .memo import dependent
 
 
@@ -150,10 +151,12 @@ def _encode(op, out, floors, ceilings, precision):
                 return table(t.recorded)
             sign = {"positive": "1 0 1 0", "nonnegative": "1 0 0 0", None: "0 0 0 0"}[t.floor]
             return f"leaf {sign} {int(not t.moving)}"
-        if isinstance(t, (term.Fac, term.Pred)):
-            return "leaf 0 0 0 0 1"
+        if isinstance(t, term.Fac):
+            return "fac"
+        if isinstance(t, term.Pred):
+            return "pred"
         if isinstance(t, term.Draw):
-            return "draw"
+            return "draw inverted" if isinstance(t.law, Inverted) else "draw other"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 q = literal(t.attr)
@@ -192,9 +195,10 @@ def _encode(op, out, floors, ceilings, precision):
             return "copy"
         if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
             return "radix"
-        if isinstance(t, term.Move) and (isinstance(t.ix, term.Bc) or
-                                         isinstance(t.ix, term.Aff) and not t.ix.fill):
-            return "patch"
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
+            return "bc"
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and not t.ix.fill:
+            return "crop" if (t.ix.tap, t.ix.stride, t.ix.kernel) == (None, 1, 1) else "patch"
         return "?"
 
     def args(t):

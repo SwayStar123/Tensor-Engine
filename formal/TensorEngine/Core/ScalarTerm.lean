@@ -4,15 +4,24 @@ import TensorEngine.Core.Scalar
 
 namespace TensorEngine.Core.Scalar
 
+/-- What a finite table was read from. No analysis reads it: `Core/Select` does. -/
+inductive Source
+  | stored | factor | predicate
+
+/-- The move a `patch` is: a window, a broadcast, or a same-scale crop. No analysis reads it either. -/
+inductive Patch
+  | window | broadcast | crop
+
 inductive Op
   | input (slot : Nat) (r : Range)
   | param (slot : Nat) (fixed : Bool)
   | const (q : Rat)
   | mask
   | epsilon
-  | leaf (sign : Sign) (fixed : Bool)  -- a finite table, its entries of this sign (executed or stated); fixed: the
+  | leaf (sign : Sign) (fixed : Bool) (source : Source)  -- a finite table, its entries of this sign (executed or stated); fixed: the
     -- same in both executions compared, else a buffer that may move between them
-  | draw  -- a finite sample, held fixed like the batch: one realisation in both executions compared
+  | draw (inverted : Bool)  -- a finite sample, held fixed like the batch: one realisation in both executions
+    -- compared; inverted: an inverted-dropout mask
   | sel (axis : Nat)
   | partialSel (axis : Nat)
   | relation (op : String) (i j left right : Nat)
@@ -21,7 +30,7 @@ inductive Op
   | clamp (q : Rat)
   | red (how : String) (axes : List Nat) (localOnly singleton : Bool) (groups : Nat) (nonempty : Bool)
   | ein
-  | patch
+  | patch (how : Patch)
   | copy
   | cat
   | radix
@@ -62,7 +71,7 @@ def Program.valid (p : Program) (count : Nat) : Bool :=
     | .co "add" | .co "sub" | .co "mul" | .co "div" | .co "min" | .co "max"
     | .sharedMul | .fold | .loop => size == 2
     | .co _ => size > 0
-    | .clamp _ | .patch | .copy | .radix | .stop | .alias => size == 1
+    | .clamp _ | .patch _ | .copy | .radix | .stop | .alias => size == 1
     | .sel a | .partialSel a => size == 1 && src.contains a
     | .relation _ a b .. => size == 0 && ls.contains a && ls.contains b
     | .red _ axes _ _ groups _ => size == 1 && 0 < groups &&
@@ -113,8 +122,8 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
     { form := .literal (q != 0) (decide (0 ≤ q)), range := { sign := literal env.precision q } }
   | .epsilon => { form := .literal true true, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
-  | .leaf sign _ => { range := { sign } }
-  | .draw | .state => {}
+  | .leaf sign .. => { range := { sign } }
+  | .draw _ | .state => {}
   | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } } }
   | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
@@ -151,7 +160,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .fold => if i == j then { safe := x.safe } else x
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
   | .copy | .radix => { x with raw := false, form := .other }
-  | .patch => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
+  | .patch _ => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
   | .loop => { safe := x.safe && y.safe }
   | .unsupported => top
 

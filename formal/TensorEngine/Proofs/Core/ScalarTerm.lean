@@ -157,8 +157,8 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .const q => ∃ x, out = some x ∧ Rounded env.precision q x
   | .epsilon => ∃ x : ℝ, out = some x ∧ 0 < x
   | .mask => out = none
-  | .leaf sign _ => ∃ x, out = some x ∧ Holds sign x
-  | .draw | .state | .loop => ∃ x, out = some x
+  | .leaf sign .. => ∃ x, out = some x ∧ Holds sign x
+  | .draw _ | .state | .loop => ∃ x, out = some x
   | .partialSel _ | .sel _ | .relation .. => out = some 0 ∨ out = some 1
   | .co "where" => v j out ∨ v (n.args.getD 2 st.size) out
   | .co "add" => ∃ x y, v i (some x) ∧ v j (some y) ∧ out = some (x+y)
@@ -176,7 +176,7 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .alias | .stop | .copy | .radix => v i out
   | .fold => if i == j then ∃ x, out = some x else v i out
   | .cat => v i out ∨ ∃ k ∈ n.args.drop 1, v k out
-  | .patch => v i out ∨ out = some 0
+  | .patch _ => v i out ∨ out = some 0
   | .unsupported => True
 
 theorem Holds.inv {a x} (h : Holds a x) : Holds a x⁻¹ :=

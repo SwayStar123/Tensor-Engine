@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Core.Select
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
@@ -61,6 +62,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.signals_sound
 #print axioms Scalar.analyze_sound
 #print axioms Scalar.keeps_sound
+#print axioms Select.select_sound
 
 end TensorEngine.Core
 

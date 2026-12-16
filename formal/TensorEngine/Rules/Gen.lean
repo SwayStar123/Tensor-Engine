@@ -903,4 +903,15 @@ def sinkSoftmaxWeight : Expr :=
 
 @[simp] def paramActivationRules (kind : String) : Option RuleSet := paramActivationTable.lookup kind
 
+/-- The rule set of each instruction summary (`RuleSet.source`), by the kind that declares it. -/
+@[simp] def summaryTable : List (String × RuleSet) :=
+  [("act", act), ("bias", bias), ("delta_rule", delta_rule), ("dropout", dropout), ("gain", gain), ("lerp", lerp),
+   ("mul", mul), ("norm", norm), ("offset", offset), ("residual", residual), ("route", route), ("scale", scale),
+   ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map", stream_map), ("zero", zero)]
+
+/-- The activation functions (`ACTIVATIONS`): the programs `Core/Select` reads as the `act` summary. -/
+def activations : List String :=
+  ["abs", "bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu",
+   "relu", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]
+
 end TensorEngine.Rules.Gen

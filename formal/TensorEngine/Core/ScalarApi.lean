@@ -25,6 +25,12 @@ def range : Parser Scalar.Range := do
   let bounds ← if ← flag then some <$> (Prod.mk <$> int <*> int) else pure none
   return { sign := { s with np }, bounds }
 
+def drawLaw : Parser Bool := do
+  match ← token with
+  | "inverted" => pure true
+  | "other" => pure false
+  | t => throw s!"unknown draw law {t}"
+
 def instruction : Parser Op := do
   match ← token with
   | "in" => .input <$> nat <*> range
@@ -32,8 +38,11 @@ def instruction : Parser Op := do
   | "const" => .const <$> rat
   | "mask" => pure .mask
   | "eps" => pure .epsilon
-  | "leaf" => (fun nn np pos neg => .leaf ⟨nn, np, pos, neg⟩) <$> flag <*> flag <*> flag <*> flag <*> flag
-  | "draw" => pure .draw
+  | "leaf" =>
+    (fun nn np pos neg fixed => .leaf ⟨nn, np, pos, neg⟩ fixed .stored) <$> flag <*> flag <*> flag <*> flag <*> flag
+  | "fac" => pure (.leaf {} true .factor)
+  | "pred" => pure (.leaf {} true .predicate)
+  | "draw" => .draw <$> drawLaw
   | "sel" =>
     let axis ← nat
     if (← nat) == 0 then return .partialSel axis
@@ -45,7 +54,9 @@ def instruction : Parser Op := do
   | "clamp" => .clamp <$> rat
   | "red" => .red <$> token <*> ids <*> flag <*> flag <*> nat <*> flag
   | "ein" => pure .ein
-  | "patch" => pure .patch
+  | "patch" => pure (.patch .window)
+  | "bc" => pure (.patch .broadcast)
+  | "crop" => pure (.patch .crop)
   | "copy" => pure .copy
   | "cat" => pure .cat
   | "radix" => pure .radix
