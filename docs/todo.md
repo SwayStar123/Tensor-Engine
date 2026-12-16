@@ -157,6 +157,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+  Pool's `convex_mean_plus_noise` rests on the same values' decomposition as attend's (`VALUE_INDEPENDENCE`) with no premise stating it.
   `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test

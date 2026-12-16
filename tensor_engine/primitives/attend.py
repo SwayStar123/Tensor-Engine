@@ -49,7 +49,8 @@ class Attend(Primitive):
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
-    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)    # keys averaged at init; the change (claims.MUL_DELTA)
+    # keys averaged at init; the change (claims.MUL_DELTA); the values' decomposition (claims.ATTEND_MEAN_PLUS_NOISE)
+    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
     unit_constant = True
 
     def keeps_entries(self, op):
