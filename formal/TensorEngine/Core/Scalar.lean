@@ -160,7 +160,7 @@ def reduce (get : Nat → Fact) (i : Nat) (axes : List Nat) (mean localOnly : Bo
   let s := match x.form with
     | .square _ => row.getD base.sign
     | _ => base.sign
-  { x with form, raw := false, zeroSlice := false, range := { sign := s, finite := base.range.finite } }
+  { x with form, floor := none, raw := false, zeroSlice := false, range := { sign := s, finite := base.range.finite } }
 
 def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
   let (form, floor) := match x.form with

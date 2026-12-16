@@ -20,6 +20,7 @@ from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, S
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
+from tensor_engine.defn import scalar as defn_scalar
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.graph import DENSE, Graph
@@ -206,18 +207,21 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, and a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0]."""
+    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0] and no op is affine."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "passes", "mehler_enclose",
-        "normalizers", "scalar", "covers_members",
+        "normalizers", "scalar", "covers_members", "affine",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
+    separated, derived = transformer(), transformer()      # attention's key views need the core to build
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(ValueError, match=core.UNAVAILABLE.name):
+        transformer()
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
@@ -257,7 +261,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
-    assert separable.separable(transformer(), "W_up1") is False
+    assert separable.separable(separated, "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert core.overlaps("op 0") == {}
     assert core.product_laws("op 0") == frozenset()
@@ -271,12 +275,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     scores_graph.loss(scores)
     assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(scores.producer, measurable.analyse(scores_graph))
     with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
-        derive_for(transformer(), ADAM)
+        derive_for(derived, ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
+    add = g.add(op.output, op.inputs[0], "z").producer
+    assert defn_scalar.affine(add, of(add).defn(add)) == (False, False)
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None

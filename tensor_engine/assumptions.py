@@ -3108,7 +3108,7 @@ OWN_ROW = Stated(
     "own-row readout",
     "a linear use whose input carries its weight's own rows from the weight's use in the other orientation (a tied "
     "head on a stream holding its token's embedding, `own_rows`): its input read as c times that use's output plus "
-    "parts uncorrelated with the rows, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
+    "parts independent of the row, c deterministic (exact in the width limit; a norm's spread and LayerNorm's "
     "centring are O(1/n)); its init mean square is `claims.LINEAR_INIT_COHERENT`'s, averaged over the outputs")
 
 
@@ -3211,10 +3211,11 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
-    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
-    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
-    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
-    "rows of one random matrix are orthogonal, others need not be")
+    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source, or a "
+    "multi-stream residual's branch gradient sum_k c_k g_k) takes its terms w_i x_i pairwise orthogonal "
+    "(E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), as a contraction takes its coordinates; the "
+    "parity analysis shows only E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others "
+    "need not be: correlated stream gradients under a positive write add coherently")
 
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",

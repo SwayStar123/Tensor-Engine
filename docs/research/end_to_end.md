@@ -19,7 +19,7 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | S6 | `plain`: SGD | optimizer calculus semantics for the other descriptors (leads 44, 47) | O |
 | S7 | `compiles` at some point | O34 compiler reach (attention, norms, biases with zero law trained, dense inputs refused today) | O |
 | S8 | `gaussFwd`, `bwdOk`, `fwdFresh` on the compiled program | decided by `Core/Witness.lean` (`witness_sound`); `compile` does not imply them (stacked acts, act→bias→W) | ~ |
-| T1 | `TrainNoKink`, P487's (8) (`RateNondeg`) | `TrainNoKink`: open premise of `train_converge`. (8) gives its `pivots` at T = 2 (`NetsorTrainPivots` `train_pivots`); sufficient, not necessary | ~ |
+| T1 | `TrainNoKink`, P487's (8) (`RateNondeg`) | `TrainNoKink`: open premise of `train_converge`. (8) gives its `pivots` at T = 2 (`NetsorTrainPivots` `train_pivots`); sufficient, not necessary; `end_to_end`'s positive learning rates give (8) (`rateNondeg_of_sign`) | ~ |
 
 ## Obligations (conclusion and bridges)
 
