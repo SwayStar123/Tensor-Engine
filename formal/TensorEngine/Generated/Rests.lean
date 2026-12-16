@@ -152,6 +152,7 @@ def rests : List (String × String) := [
 ]
 
 def restsByKind : List (String × String × String) := [
+  ("attend", "attend_mean_plus_noise", "value independence"),
   ("position_reduce", "equicorrelated_sum", "position-reduction initialization independence and trained-change coherence"),
   ("position_reduce", "obl_position_reduce_orthogonal", "position-reduction initialization independence and trained-change coherence")
 ]
