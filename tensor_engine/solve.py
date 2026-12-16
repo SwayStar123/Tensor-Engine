@@ -108,7 +108,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
                      DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
-                        normal, sweeping, unswept, vanishes_where_grows, witness)
+                        normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
@@ -7703,6 +7703,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a sweep on `exponents.free` axes through the rule language only (`_pass`)
+        self.repeats = False            # a pass at its returned streams repeats it exactly (`_propagate`)
         self.regimes: tuple = ()        # the regimes its readings rest on (`_pass`, `_regimes_into`)
         self.row_regimes: dict[tuple[str, str], tuple] = {}     # (quantity, output) -> those its rule's readings log
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
@@ -8349,6 +8350,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams
+        if ctx.repeats:     # the next pass would be this one again
+            return ctx, fwd, change, updated
         before, streams = streams, updated
     found = solved()
     if not isinstance(found, Exception):
@@ -10445,6 +10448,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
     updated = dict(streams)
+    stream_ops = []         # (stream, writes, the change read) of each stream op
     zero = {t: False for t in fwd}
     for op in graph.ops:
         out = op.output
@@ -10509,9 +10513,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             current = updated.get(stream, {})
             writes = {Channel.PROP: terms[Channel.PROP],
                       Channel.PROP_GROWN: terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]}
-            updated[stream] = {c: mono_max(w + [v for v in (previous.get(c), current.get(c)) if v is not None])
-                               for c, w in writes.items()}
+            updated[stream] = _merged(writes, previous, current)
             selected = streams.get(stream, updated[stream])
+            stream_ops.append((stream, writes, selected))
             change[out] = {**NO_CHANGE, **selected}
             attained, rest = change[out] if whole else NO_CHANGE, change[out]
         else:
@@ -10550,7 +10554,31 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         ctx.attained_change[out.name] = mono_max(values) if values else None
         own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
         ctx.attained_own[out.name] = mono_max(own) if own else None
+    # not read in a swept proof (each comparison a read) or under a search budget (it counts the passes run)
+    ctx.repeats = not sweeping() and search_steps_remaining() is None and _repeats(updated, stream_ops)
     return fwd, change, updated
+
+
+def _merged(writes: dict, previous: dict, current: dict) -> dict:
+    """A stream op's writes merged into its stream's change: the pass's input ``previous`` and its running ``current``."""
+    return {c: mono_max(w + [v for v in (previous.get(c), current.get(c)) if v is not None]) for c, w in writes.items()}
+
+
+def _repeats(updated: dict, stream_ops: list) -> bool:
+    """Whether `_propagate` at ``updated`` repeats the pass that returned it exactly: every stream op read its stream's
+    final change, so every rule reads the same inputs and writes the same, and merging those writes returns
+    ``updated``."""
+    def exact(change: dict) -> dict:
+        return {c: exact_key(v) for c, v in change.items()}
+    if any(exact(read) != exact(updated[stream]) for stream, _, read in stream_ops):
+        return False
+    again = dict(updated)
+    try:
+        for stream, writes, _ in stream_ops:
+            again[stream] = _merged(writes, updated[stream], again[stream])
+    except ScaleTooComplex:     # that pass would outgrow the cap: run it
+        return False
+    return all(exact(again[stream]) == exact(change) for stream, change in updated.items())
 
 
 TRAINED_STREAM = ":trained stream"   # the variable an update op reads its stream at in training (`_start_change`)
