@@ -32,7 +32,6 @@ class StopGradient(BaseValue, Primitive):
     sums_operands = False
     unit_constant = False
     carries_copies = True                   # the identity forward
-    affine = True
 
     def base_value(self, op, bases, graph):
         return bases[0]                     # the identity forward

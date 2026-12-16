@@ -28,6 +28,9 @@ namespace TensorEngine.Core.Cert
 #print axioms accepts_strict
 #print axioms exactOf_average
 #print axioms passes_spec
+#print axioms decideZero_spec
+#print axioms zeroSweep_spec
+#print axioms decideZeros_spec
 #print axioms exactOf_passes
 #print axioms exists_peak
 #print axioms carries_dominates

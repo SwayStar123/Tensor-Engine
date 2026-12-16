@@ -458,18 +458,19 @@ def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict
                    draws: set[str]) -> tuple[_Mean, frozenset[str]]:
     """The mean over the blocks of the Jacobian from a use's output to ``op``'s, from its inputs' on the path
     (``path``), with the draws it is odd in and the trained depth-tied factors on it: their sum carried by a factor
-    identical in every block (an affine op whose factor reads nothing of its own per block, or one reading only
-    identical operands); mean zero, odd in it too, where an affine op's factor is linear in a block's own
-    sign-symmetric draw no other op reads (``draws``); else not derived."""
+    identical in every block (an affine op whose factor reads nothing of its own per block, a fixed table it reads
+    being its term's, the same in every block, and a per-layer buffer excluded; or one reading only identical
+    operands); mean zero, odd in it too, where an affine op's factor is linear in a block's own sign-symmetric draw no
+    other op reads (``draws``); else not derived."""
     mean = _Mean(any(m.carries for m, _ in path), _worst(m.rest for m, _ in path))
     odd = frozenset().union(*(o for _, o in path))
     p, fixed = op.param, "buffer" not in op.attrs and of(op).noise_channel(op) is None
     summand = p is not None and of(op).rescaling(op).param_summand
     # a trained depth-tied factor on the path is a source too, wherever it sits (`provenance.depth_copy_sums`)
     tracked = odd | ({p.name} if p is not None and p.trainable and not summand else set())
-    if of(op).affine and fixed and (p is None or summand or _same_in_every_block(op, graph)):
+    if of(op).affine(op) and fixed and (p is None or summand or _same_in_every_block(op, graph)):
         return mean, tracked
-    if of(op).affine and fixed and p.name in draws:
+    if of(op).affine(op) and fixed and p.name in draws:
         return ZERO_MEAN, odd | {p.name}
     if _same_in_every_block(op, graph) and all(means.get(id(t), WHOLE) == WHOLE for t in op.inputs):
         return mean, tracked

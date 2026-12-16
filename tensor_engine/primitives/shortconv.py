@@ -85,7 +85,6 @@ class ShortConv(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    affine = True
 
     def index_map(self, op):
         return IndexMap((Map("prefix"),), None)        # a causal window per position

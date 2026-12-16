@@ -2,7 +2,7 @@
   "hooks": {
     "added_table": ["offset"],
     "adds_param": ["bias", "score_bias"],
-    "affine": ["add", "bias", "concat", "depth_push", "depth_stack", "expand", "feature_reduce", "gain", "grouped", "lerp", "linear", "offset", "position_reduce", "reshape", "scale", "score_bias", "shortconv", "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero"],
+    "affine": ["concat", "depth_push", "depth_stack", "expand", "feature_reduce", "position_reduce", "spatial_transform", "unfold"],
     "averaging": ["attend"],
     "axis_links": ["add", "concat", "contract", "depth_push", "depth_read", "depth_stack", "expand", "feature_reduce", "pool", "position_reduce", "reshape", "rope", "scan", "sinkhorn", "spatial_pool", "spatial_transform", "unfold"],
     "backward_zero": ["concat", "contract", "depth_push", "depth_read", "depth_stack", "expand", "feature_reduce", "grouped", "pool", "position_reduce", "rope", "scan", "sinkhorn", "softmax", "spatial_pool", "spatial_transform", "unfold"],

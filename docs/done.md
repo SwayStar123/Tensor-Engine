@@ -2939,3 +2939,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - 2026-12-16 (O37): per-case mutant tests deleted (conformance primitive / frontend / KDA / module wrong-init); `validate:conformance` and `validate:module_conformance` plants guard the checks.
 - **O37 softmax change audit (2026-12-16).** `tests/softmax_change_audit.py` moved to `experiments/softmax_change_audit.py` (finding: findings_log 2026-12-01); its tests and plants deleted, test graphs in `tests/joint_router.py`.
+- O37 tailaudit (2026-12-16): deleted the remaining tests that only exercise `experiments/` code (demos seeds/plan/analysis, release sweep/gates/preflight/slurm/coord statistics, trainer bookkeeping, sphere-rank and onset summaries; 11 files and parts of 15), 1.15 ks recorded.
+- H1 batch 3 (2026-12-16): `affine` derived in the core (`scalar.affine`: `affinity_sound`, and `plain_sound` for
+  `parameter_jacobian`, the Jacobian reading the parameter only); the certificate's `zero` decided in the core from the
+  op's term program (`decideZeros_spec`), `passes` from the term's copy where the op has one (`atInit_passes`); allowlist
+  1,264 -> 1,249.

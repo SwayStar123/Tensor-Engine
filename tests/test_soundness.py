@@ -731,7 +731,7 @@ PLANTED = [
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("bilinear_score", "residual", "bilinear_score", True),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
-    ("affine", "norm", "affine", True),
+    ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default

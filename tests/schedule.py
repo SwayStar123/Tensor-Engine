@@ -161,11 +161,12 @@ class Budgeted(LoadFileScheduling):
 
     def _order(self):
         """The queue `FIRST` units first, then those whose increase is at least a worker's share of the budget (they
-        fit only while the workers hold little), then the rest, units leaving a leftover last; longest first in each."""
+        fit only while the workers hold little: largest increase first, as a smaller one would hold the room it
+        needs), then the rest, units leaving a leftover last, longest first."""
         def key(unit):
             increase, retained = self.row(unit)     # a unit without a row counts the largest rows, as in `rows`
             group = 0 if increase >= self.budget / self.numnodes else 2 if retained > 0 else 1
-            return file_of(unit) not in FIRST, group, -self.weights[unit], unit
+            return file_of(unit) not in FIRST, group, -increase if group == 0 else -self.weights[unit], unit
         for scope in sorted(self.workqueue, key=key):
             self.workqueue.move_to_end(scope)
 

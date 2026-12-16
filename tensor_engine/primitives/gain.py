@@ -45,7 +45,6 @@ class Gain(BaseValue, Primitive):
     sums = Sums.DECLARED
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
-    affine = True
     constant_param = True                   # starts at ones
 
     builders = ("gain",)

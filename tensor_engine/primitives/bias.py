@@ -52,7 +52,6 @@ class AddedParameter(Primitive):
     flip_sum = True             # x + b
     adds_param = True
     equivariant = True
-    affine = True
     sums = Sums.DECLARED
 
     def entry_tail(self, op, tails):

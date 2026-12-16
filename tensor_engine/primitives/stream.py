@@ -71,7 +71,6 @@ class Stream(InitRows, BaseValue, Primitive):
     unit_constant = False
     first_step_profile = CARRIES  # `Stat.profile`: the identity
     equivariant = True
-    affine = True
     stream_role = "start"
     keeps_writes = False        # a residual stream: each block adds into it
 

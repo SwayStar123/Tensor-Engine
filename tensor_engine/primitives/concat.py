@@ -92,8 +92,10 @@ class Concat(Gather, Primitive):
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
-    affine = True
     joins_operands = True
+
+    def affine(self, op):
+        return True
 
     def keeps_entries(self, op):
         return False

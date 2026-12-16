@@ -56,7 +56,6 @@ class Lerp(Primitive):
     unit_constant = False
     sums = Sums.DECLARED
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    affine = True
     sums_operands = True
 
     builders = ("lerp",)

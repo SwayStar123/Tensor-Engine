@@ -3,8 +3,8 @@
    never read from the engine. An average whose weights are a row-normalised pairwise contraction of two maps of one
    normed shared input H, its values a third map, reads P^1/2 of H's Gram across positions where the three maps are
    distinct draws that cannot affect H (`Dependence.Analysis.fresh`, across layers too), H is normed exactly over the
-   contracted coordinates, and every op between is declared to carry its input's values and positions exactly (or adds an exactly zero
-   parameter). A
+   contracted coordinates, and every op between is declared to carry its input's values and positions exactly (or equals its input at init,
+   `GOp.passes`). A
    stream's start describes its first layer only, so nothing is read past it. H's Gram: a lookup's rows (P ~ max(pi,
    1 / |contracted|), pi the ids' collision chance), or a dense input of fixed size through maps (Theta(1)); a lookup
    or map that is zero at init decides nothing. A sum of fresh lookups of distinct tables has Gram sum_k s_k 1[id_k
@@ -48,7 +48,7 @@ deriving DecidableEq
 
 /-- Per op: each input's carry (none: undeclared), a lookup's collision exponent (none: never), per input whether it is
     a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's output dims, a
-    pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value coordinates) and the input it equals at init by adding an exactly zero parameter. -/
+    pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value coordinates) and the input it equals at init (`GOp.passes`). -/
 structure Data where
   roles : List (Option Role) := []
   collision : Option Exp := none

@@ -64,7 +64,7 @@ def identically_zero(t) -> Fired:
         if multiplier := p.scalar_multiplier(op):
             coef, power = multiplier
             return {(s, m + power, c): k * coef for (s, m, c), k in read(op.inputs[0]).items()} if coef else {}
-        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
+        if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = _affine(op, p)
             if affine is None:
                 return leaf
@@ -121,7 +121,7 @@ def _walk(x, leaf, *, zero, rescales, stream=None, bends=False):
             term = read(op.inputs[0], path, whole)
             return core.lineage_mul(c, power, term) if c and term else None
         if scalar_cone_op(op) and not op.has_factor:
-            if p.affine and p.scalar_function(op) == () and (affine := _affine(op, p)):
+            if p.affine(op) and p.scalar_function(op) == () and (affine := _affine(op, p)):
                 offset, slots = affine
                 result = core.lineage_mul(offset, ONE, UNIT) if offset else None
                 single = whole and not offset and sum(map(bool, slots)) == 1
