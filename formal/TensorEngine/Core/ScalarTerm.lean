@@ -139,7 +139,8 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
       -- A missing support witness costs the sign and divisor guard, not the statistic or its epsilon.
       let form := if how == "mean" || how == "sum" then
         (reduce get i axes false false groups none).form else .other
-      { top with form, floor := x.floor, dominated := x.dominated }
+      -- An all-zero operand over a possibly empty set gives zeros or NaN: the zero slice stays (eps dominance).
+      { top with form, floor := x.floor, dominated := x.dominated, zeroSlice := x.hasZeroSlice }
   | .ein =>
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
     { acc with form := .other }

@@ -18,7 +18,7 @@ from ..assumptions import Stated
 from ..init_law import InitLaw
 from .memo import fact
 from ..exponents import ONE
-from ..primitives.base import finite_keys, fresh_use, mapped_parameter, unknown_value, weight_std
+from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
 from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
@@ -171,12 +171,7 @@ def radial(y) -> Radial | None:
 def _gain(g, op, ctx):
     if isinstance(g, t.Const):
         return g.resolve(ctx)
-    value = ctx.init_scale(op)
-    if value is not None:
-        value *= ctx.multiplier(op)
-    if "parameter_map" in op.attrs:
-        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-    return 0.0 if value is None else value
+    return init_value(op, ctx)
 
 
 def _normalised(r, op, x, ctx):

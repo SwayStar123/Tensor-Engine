@@ -177,37 +177,16 @@ theorem avoid_prob {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀
         _ ≤ 2 ^ k * P := ih hkK.le a (drop F) (drop_meas hm) hr.drop hdz
         _ ≤ _ := h1
 
-/-- At a dead step the fitted scale and slope are exactly zero, off the bad seeds of the earlier steps and the
-failures of the scalar record at the step itself. -/
+/-- At a dead step the fitted scale and slope are exactly zero on the seeds whose scalar record holds, off the bad
+seeds of the earlier steps. -/
 theorem dead_zero {tt : ℕ → ℕ} {ε : ℝ} (h : Admissible U K) (htt : ∀ j < K, Link U j (tt j))
     (i : Region U K R) (hd : DeadNull U K R ε i) (hk : k < K) (hz : pivot U i.val k = 0) (t : ℕ) :
-    seedLaw i k {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)} ≤
-      2 ^ k * ∑ j ∈ range k, StepFail tt ε i j + seedLaw i k {e | ¬ ThetaRecord ε (⟨i, e⟩ : Sample U K R k)} := by
+    seedLaw i k ({e | ThetaRecord ε (⟨i, e⟩ : Sample U K R k)} ∩
+      {e | ¬ (scaleHat (⟨i, e⟩ : Sample U K R k) = 0 ∧ slopeHat (⟨i, e⟩ : Sample U K R k) t = 0)}) ≤
+      2 ^ k * ∑ j ∈ range k, StepFail tt ε i j := by
   obtain ⟨Z, hZm, hZr, hZz, hZd⟩ := hd k hk hz
-  refine le_trans (measure_mono fun e he => ?_) ((measure_union_le _ _).trans
-    (add_le_add (avoid_prob h htt i hd k hk.le _ Z hZm hZr hZz) le_rfl))
-  by_cases hr : ThetaRecord ε (⟨i, e⟩ : Sample U K R k)
-  · refine Or.inl ?_
-    by_contra hc
-    exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) (hZd e hr fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩))
-  · exact Or.inr hr
-
-section ZeroScalars
-
-variable {U : Usage C M 0}
-
-lemma thetaRecord_zero (ε : ℝ) (x : Sample U K R k) : ThetaRecord ε x := fun ℓ => ℓ.elim0
-
-/-- Without scalars the failure of a step is that of its record. -/
-lemma stepFail_zero (tt : ℕ → ℕ) (ε : ℝ) (i : Region U K R) (k : ℕ) :
-    StepFail tt ε i k = seedLaw i k {e | ¬ StepOk tt (⟨i, e⟩ : Sample U K R k)} := by
-  simp [StepFail, thetaRecord_zero]
-
-/-- Without scalars the gate itself is the input-class null function of a dead step. -/
-lemma DeadNull.zero (h : Admissible U K) (ε : ℝ) (i : Region U K R) : DeadNull U K R ε i := fun k hk hz =>
-  ⟨gate₀ U k, h.gate_meas hk 0, gate_reads U k 0, by simpa only [thetaStar_zero] using gate_ae_zero h hk i hz,
-    fun e _ hg j hj => by simpa only [thetaHat_zero] using hg j hj⟩
-
-end ZeroScalars
+  refine le_trans (measure_mono fun e ⟨hr, he⟩ => ?_) (avoid_prob h htt i hd k hk.le _ Z hZm hZr hZz)
+  by_contra hc
+  exact he (dead_hats (t := t) (⟨i, e⟩ : Sample U K R k) (hZd e hr fun j hj => by_contra fun hx => hc ⟨j, hj, hx⟩))
 
 end TensorEngine.DyckTracking

@@ -7,32 +7,26 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 import weakref
 from typing import Annotated
 
-from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
-from ..defn.fold import (BRANCH, BRANCH_FACTOR, DEPTH, GROWN_RESPONSE, GROWN_RESPONSE_READ, NORMALIZED, STREAM, SUMMED,
-                         summed_forward)
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
+from .. import affine_lineage, coordinates, measurable, provenance, rules
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
-from ..crossover import BaseCount
 from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
-from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
+from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, ONE_, UPDATE, Cat, Change, If, Let, MaxOf, Ref, Str, Sum, SumGains,
-                        broadcast_pick, claim)
-from ..index_maps import position_wise
+from ..defn import fold, rules as exponents
+from ..defn import pointwise, term
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
-                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
-from .base import ForwardSum, forward_accumulation
+                   floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
+                   stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
+from .base import forward_accumulation
 
 
 _KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
@@ -83,11 +77,6 @@ def summed_share(primitive, op, derivation) -> DepthShare:
     return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
 
-
-def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
-    """`Primitive.base_counts` of a stream update: the blocks of its stream, which its writes are summed over."""
-    start = graph.stream_of(op.output).name
-    return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
 
 def _normalized(op) -> bool:
@@ -140,55 +129,60 @@ class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
 
+def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
+    if weight is None:
+        step = term.co("add", x, term.co("mul", branch, term.Fac()))
+    else:
+        write = term.co("mul", term.co("mul", term.Fac(), weight), term.co("sub", branch, x))
+        h = term.co("add", x, write)
+        square = term.red("mean", over, term.co("sq", h), "mean square")
+        inv = term.co("rsqrt", term.co("add", square, term.Const((), eps)))
+        step = term.co("mul", h, inv)
+    return term.Fold(step.labels, step, x, depth, "depth")
+
+
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
-    assumes = ()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
-    layout_preserving = True
+    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        links = same_axes(op, [0, 1])
-        if op.param is None:
-            return links
-        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))     # broadcast by suffix
-
-    rule_set = rulelang.RuleSet(
-        "residual",
-        # the branches summed over depth (`summed_forward`); a normalised residual is renormalised to unit RMS
-        forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"), summed_forward(SUMMED)),
-        # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
-        # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
-        # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A
-        # normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change; its
-        # learned step a adds its own update times (branch - stream). A stream change acted on by grown maps compounds
-        # through them (`GROWN_RESPONSE`).
-        delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
-                  Cat(Change(0),
-                      If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
-                      Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
-        backward=(claim("ADD_BACKWARD", g=G),
-                  If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
-                     claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
-        # the learned step of a normalised residual
-        param_activation=Sum(K, broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(STREAM, BRANCH)),
-                                                     mean=ONE_, noise=ONE_), (UNCORRELATED_COPY_GRADIENTS,))))
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
     claims = rule_set.claims()
 
     builders = ("residual",)
 
-    def index_map(self, op):
-        decl = position_wise(op, origins=(0,))       # a plain sum: each entry its own coordinate of both operands
-        return replace(decl, inputs=tuple(replace(m, passes=not _normalized(op)) for m in decl.inputs))
+    def defn(self, op):
+        x, branch = pointwise.inputs(op)
+        weight = pointwise.weight(op) if _normalized(op) else None
+        eps = None
+        if weight is not None:
+            from ..torch_ops import NORMALIZED_EPS
+            eps = NORMALIZED_EPS
+        out = _expression(x, branch, op.attrs["depth"], weight, term.features(op.output.dims), eps)
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            stream, branch = xs[0].shape, xs[1].shape
+            if op.output not in _KEY_AXES:
+                _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])
+            keys = _KEY_AXES[op.output]
+            # A trailing broadcast is safe only when neither operand can carry a key axis.
+            if (any(b not in (1, s) for b, s in zip(branch, stream)) or keys[0] != keys[1]
+                    if len(branch) == len(stream) else len(branch) > len(stream) or keys != (False, False)):
+                raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
+                                                  f"{tuple(branch)} is not laid out as its stream "
+                                                  f"{op.inputs[0].name} {tuple(stream)}")
+            if _normalized(op):
+                return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
+            return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
+
+        return term.Defn(out, execute, origins=(0,))
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
@@ -228,9 +222,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if op.factor is None:
             return Outside(f"residual {op.output.name!r}: a branch factor the engine derives, with no stated width law")
         return Combine((1.0, ctx.factor(op)))
-
-    def local_along(self, op, dim, index):
-        return not _normalized(op)              # nGPT's normalisation mixes the features
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
@@ -293,11 +284,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                           "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
                           "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                           "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
-
-    base_counts = stream_blocks
-
-    def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def premise_scale_inputs(self, op, zero):
         return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
@@ -387,9 +373,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
         min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
         grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
-        from ..torch_ops import NORMALIZED_EPS
         if not _normalized(op):
             return None
+        from ..torch_ops import NORMALIZED_EPS
         least = Mono.from_dict({axis: min(x.get(axis) for x in ins) for axis in ins[0].axes | ins[1].axes})
         return least * 2, NORMALIZED_EPS, UNIT
 
@@ -424,15 +410,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def count_dims(self, op):
-        return (Dim(SUMMED_COUNT, op.attrs["depth"]),)
-
-    def forward_sums(self, op):
-        # one write per block; a normalised stream's renormalisation (unbounded) over its features
-        depth = (ForwardSum("depth", op.attrs["depth"], False, None),)
-        axes = tuple(("in", 0, k) for k in range(len(op.output.dims)))
-        return depth + ((ForwardSum("mean square", op.output.size, False, axes),) if _normalized(op) else ())
-
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
@@ -454,21 +431,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
         return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
-
-    def forward_zero(self, op, z, pz):
-        if _normalized(op):
-            return z[0] and (z[1] or pz)
-        return z[0] and z[1]
-
-    def backward_zero(self, op, z, pz):
-        if _normalized(op):                 # d b = a J^T g, d a = J^T g (b - s)
-            return [False, bool(pz)], z[0] and z[1]
-        return [False, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if _normalized(op):
-            return d[0] or (dp and not (z1[0] and z1[1])) or (not pz0 and d[1])
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
@@ -501,23 +463,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def normalised_rms(self, op, xs, w, ctx):
         x, b = xs
         return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        stream, branch = xs[0].shape, xs[1].shape
-        if op.output not in _KEY_AXES:
-            _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])
-        keys = _KEY_AXES[op.output]
-        # refused: at equal rank, a misfit or key axes that differ (one side's unknown included); else a longer branch
-        # or a trailing broadcast where either may have a key axis
-        if (any(b not in (1, s) for b, s in zip(branch, stream)) or keys[0] != keys[1]
-                if len(branch) == len(stream) else len(branch) > len(stream) or keys != (False, False)):
-            raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
-                                              f"{tuple(branch)} is not laid out as its stream "
-                                              f"{op.inputs[0].name} {tuple(stream)}")
-        if _normalized(op):
-            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
-        return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):
         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))

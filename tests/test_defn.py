@@ -11,13 +11,15 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
+from tensor_engine.defn.term import Draw, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, write_fold
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "add", "attend", "delta_rule", "linear", "norm", "reshape", "route")
+KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
+         "reshape", "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
 
@@ -51,6 +53,10 @@ def test_term_runs_as_its_kernel(make, base, inputs):
         scale = out.masked_fill(out.isneginf(), 0).abs().max().item() if out.numel() else 0.0
         torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(scale, 1.0),
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
+        if any(isinstance(t, Draw) for t in walk(defn.out)):
+            evaluation = replace(ctx, training=False)
+            torch.testing.assert_close(interpret(defn, op, xs, w, evaluation), defn.executes_as(xs, w, evaluation),
+                                       rtol=0, atol=0)
         if op.kind in GRADIENT_KINDS:
             by_term = gradients(lambda leaves: interpret(defn, op, leaves, w, ctx), xs)
             by_kernel = gradients(lambda leaves: defn.executes_as(leaves, w, ctx), xs)
