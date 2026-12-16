@@ -2,13 +2,11 @@
 
 import argparse
 from fractions import Fraction
-from functools import cache
 import json
 import math
 import numpy as np
 import pytest
 from experiments.release import coord
-from experiments.release.arms import predicted
 from tensor_engine import crossover
 from tensor_engine.validate import Check
 
@@ -44,29 +42,6 @@ def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, ski
     return code, json.loads(out.read_text(encoding="utf-8"))
 
 
-def _fresh_derivation(arm):
-    """Derive a Llama arm at the synthetic row tests' configuration."""
-    return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))[1]
-
-
-@pytest.fixture(scope="module")
-def _derivation():
-    """Share each unmodified arm and its crossover probes within the module."""
-    return cache(_fresh_derivation)
-
-
-LLAMA_WIDTHS = coord.WIDTHS["llama"]      # PROTOCOL 1a.1's registered widths of the llama derivations below
-
-
-KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
-
-
-def _judged(arm, derivation, widths, rms):
-    """{(quantity, tensor): row} of coord.criteria, judged (``rms``: width -> key -> RMS per seed)."""
-    return {(row["quantity"], row["tensor"]): row
-            for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS), 0, 0)}
-
-
 def _slope_holds(row):
     """Whether ``row``'s slope check holds (`coord.judge_at`: measured, and no ``slope_failure``)."""
     return row["slope"] is not None and row["slope_failure"] is None
@@ -75,13 +50,6 @@ def _slope_holds(row):
 def _seeds(value, rng):
     """Three seeds of ``value`` with 1% multiplicative noise (the measured seed spread is 0.2-2%)."""
     return [value * (1 + 0.01 * rng.standard_normal()) for _ in range(3)]
-
-
-def _criteria(arm, derivation, widths=(128, 256, 512)):
-    """coord.criteria on llama's gated quantities, every RMS growing like the width (three noisy seeds)."""
-    rng = np.random.default_rng(0)
-    return _judged(arm, derivation, widths, {width: {key: _seeds(float(width), rng) for key in KEYS}
-                                             for width in widths})
 
 
 MIX_CROSSOVER = 4.0     # the claim's crossover ratio: `crossover.PATH_MIX`'s family has beta <= 4 (power 2, gap 1/2)

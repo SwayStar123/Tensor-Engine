@@ -21,6 +21,7 @@ the linear map's rule.
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import replace
 
 from .. import rulelang
@@ -31,8 +32,8 @@ from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
-from .base import declared_positions
-from .linear import MatrixUse, covers, spatial, summed_side
+from .base import declared_positions, weight_std
+from .linear import MatrixUse, selects_rows, covers, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -58,6 +59,11 @@ class Grouped(MatrixUse):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
+
+    def predict(self, op, xs, ctx):
+        x, rho = xs[0]
+        fan_in = ctx.numel(summed_side(op))
+        return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;

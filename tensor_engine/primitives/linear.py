@@ -516,12 +516,6 @@ class MatrixUse(Primitive):
         return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
                                          for key, value in attrs.items()})
 
-    # ----- init prediction ------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
-
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
         mixes positions) or a known or pretrained weight is not derived."""

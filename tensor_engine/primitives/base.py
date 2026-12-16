@@ -2616,10 +2616,15 @@ MOVES_COORDINATES = "its output's coordinates are not its input's, which the own
 
 
 def init_gain(op: Op, ctx) -> float | None:
-    """A constant-init parameter's stored entries at init before its parameter map: the rule's scale times its traced
-    base value (`start_value`) times its multiplier; None at a zero init."""
-    value = ctx.init_scale(op)
-    return None if value is None else value * start_value(op, ctx) * ctx.multiplier(op)
+    """A constant-init parameter's stored entries at init before its parameter map: its own start at the rule's scale
+    (`Primitive.init` on one entry; an unknown value: its RMS) times its multiplier; None at a zero init."""
+    from . import of
+    scale = ctx.init_scale(op)
+    if scale is None:
+        return None
+    if unknown_value(op) is not None:
+        return scale * start_value(op, ctx) * ctx.multiplier(op)
+    return float(of(op).init(op, [1] * len(op.param.shape), scale, ctx).reshape(-1)[0]) * ctx.multiplier(op)
 
 
 def init_value(op: Op, ctx) -> float:

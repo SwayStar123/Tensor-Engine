@@ -18,6 +18,7 @@ from ..assumptions import Stated
 from ..init_law import InitLaw
 from .memo import fact
 from ..exponents import ONE
+from ..errors import FirstStepRefused
 from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
 from . import contractions, term as t
 
@@ -158,10 +159,10 @@ class Radial:
 
 
 @fact
-def radial(y) -> Radial | None:
+def radial(y, sources=t.Input) -> Radial | None:
     from . import normalise
     parts = normalise.parts(y)
-    if parts is None or not normalise.matches(None, parts):
+    if parts is None or not isinstance(parts[0], sources):
         return None
     source, kind, square, gain, constant, floor, _ = parts
     gains = tuple(g for g in (gain, constant) if g is not None)
@@ -174,9 +175,10 @@ def _gain(g, op, ctx):
     return init_value(op, ctx)
 
 
-def _normalised(r, op, x, ctx):
+def _normalised(r, op, x, ctx, n=None):
+    """``n``: the entries one statistic sums over (default: the norm op's own count)."""
     from ..primitives.norm import CENTRED_MEAN_SQUARE, reduction_count
-    n, eps = reduction_count(op, ctx), r.eps(ctx)
+    n, eps = reduction_count(op, ctx) if n is None else n, r.eps(ctx)
     ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if r.centred else x.rms ** 2
     total = n * ms if r.summed else ms
     if r.clamp:
@@ -314,6 +316,13 @@ def _average(queries, keys, score, mask, values):
     return Law(rms, {t.POSITION: Gram(rho, table)})
 
 
+def row_note(op, i, ctx):
+    """The score RMS and mask a softmax left for input ``i``'s weights (`Primitive.predict`)."""
+    if op.inputs[i] not in ctx.notes:
+        raise FirstStepRefused(f"{op.output.name}: its weights are not a softmax row of known law")
+    return ctx.notes[op.inputs[i]]
+
+
 def _ein(y, op, read, ctx):
     from .key_sum import over_keys
     a, b = y.args
@@ -321,9 +330,130 @@ def _ein(y, op, read, ctx):
     if isinstance(b, t.Param) and summed <= set(b.labels):
         return _projection(op, a, b, summed).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
-        score, mask = ctx.notes[op.inputs[a.index]]
+        score, mask = row_note(op, a.index, ctx)
         return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, read(b))
     raise NotImplementedError(f"{op.output.name}: no moment law for this contraction")
+
+
+def _expand(y, op, ctx) -> dict:
+    """y as {monomial: coefficient}; a monomial is a tuple of atoms (terms read whole), each at most once."""
+    match y:
+        case t.Co(fn="add" | "sub" as fn, args=(a, b)):
+            sign = 1.0 if fn == "add" else -1.0
+            out = dict(_expand(a, op, ctx))
+            for m, c in _expand(b, op, ctx).items():
+                out[m] = out.get(m, 0.0) + sign * c
+            return out
+        case t.Co(fn="mul", args=(a, b)):
+            out = {}
+            for m, c in _expand(a, op, ctx).items():
+                for n, d in _expand(b, op, ctx).items():
+                    if {_key(x) for x in m} & {_key(x) for x in n}:
+                        raise FirstStepRefused(f"{op.output.name}: no moment law for a product repeating a factor")
+                    out[m + n] = out.get(m + n, 0.0) + c * d
+            return out
+        case t.Fac():
+            return {(): ctx.factor(op)}
+        case t.Const() if isinstance(value := y.resolve(ctx), (int, float)):
+            return {(): float(value)}
+        case t.Stop():
+            return _expand(y.arg, op, ctx)
+        case t.Fold():
+            return _expand(y.step, op, ctx)
+        case t.Move(ix=t.Drop(), args=(a,)):
+            return _expand(a, op, ctx)
+    return {(y,): 1.0}
+
+
+def _key(atom):
+    """Atoms with one key are the same random values."""
+    while isinstance(atom, t.Move) and isinstance(atom.ix, (t.Bc, t.Drop)) and len(atom.args) == 1:
+        atom = atom.args[0]
+    if isinstance(atom, t.Input):
+        return "input", atom.index
+    if isinstance(atom, t.Param):
+        return ("param",)
+    if isinstance(atom, t.Move) and len(atom.args) == 1 and isinstance(atom.args[0], t.Param):
+        return "param", id(atom)            # a selection of the parameter's entries
+    return ("draw" if isinstance(atom, t.Draw) else "read"), id(atom)
+
+
+def _leaves(atom):
+    return {x.index if isinstance(x, t.Input) else "param" for x in t.walk(atom) if isinstance(x, (t.Input, t.Param))}
+
+
+def _entry(atom, op, ctx):
+    """Mean and second moment of a parameter's or draw's entries at init; None for an atom read as a law."""
+    if isinstance(atom, t.Draw):
+        return atom.law.moments(ctx)
+    if _key(atom)[0] != "param":
+        return None
+    match unknown_value(op):
+        case None:
+            v = init_value(op, ctx)
+            return v, v * v
+        case "random draw" if not op.value_mapped:
+            return 0.0, weight_std(op, ctx) ** 2
+        case why:
+            raise FirstStepRefused(f"{op.output.name}: no moment law for its parameter's entries ({why}"
+                                   f"{', read through a map' if op.value_mapped else ''})")
+
+
+def _broadcast(x, move, op):
+    """Copies along a position or key axis: a sort whose only label is the copied one reads cosine 1."""
+    sort = move.ix.axis.sort
+    if sort not in x.gram:
+        return x
+    if sum(lab.sort == sort for lab in move.labels) > 1:
+        raise NotImplementedError(f"{op.output.name}: no moment law for copies along one of several {sort} axes")
+    return Law(x.rms, {**x.gram, sort: Gram(1.0)})
+
+
+def _polynomial(y, op, read, ctx) -> Law | None:
+    """Second moments of elementwise arithmetic over independent atoms. A read atom is taken at mean zero, so
+    independent operands' cross terms vanish (as in `mix`); an entry varies across a sort only if one of its labels
+    has it."""
+    poly = _expand(y, op, ctx)
+    if poly == {(y,): 1.0}:
+        return None
+    atoms = {_key(a): a for m in poly for a in m}
+    for k, a in atoms.items():
+        if any(_leaves(a) & _leaves(b) for j, b in atoms.items() if j != k):
+            raise FirstStepRefused(f"{op.output.name}: no moment law for dependent operands")
+    entries = {k: e for k, a in atoms.items() if (e := _entry(a, op, ctx)) is not None}
+    fixed = {k for k, (mean, second) in entries.items() if second == mean * mean}
+    folded = {}
+    for m, c in poly.items():
+        keys = tuple(_key(a) for a in m)
+        rest = tuple(k for k in keys if k not in fixed)
+        folded[rest] = folded.get(rest, 0.0) + c * math.prod(entries[k][0] for k in keys if k in fixed)
+    poly = {m: c for m, c in folded.items() if c}
+    if len(poly) == 1 and len(m := next(iter(poly))) == 1 and m[0] not in entries:
+        law = read(atoms[m[0]])
+        return law if poly[m] == 1.0 else law.scaled(poly[m])
+    laws = {k: read(atoms[k]) for m in poly for k in m if k not in entries}
+    sorts = set.intersection(*(set(law.gram) for law in laws.values())) if laws else {t.POSITION}
+    if t.POSITION not in sorts:
+        raise NotImplementedError(f"{op.output.name}: no moment law for operands of different Gram sorts")
+
+    def pair(m, n, sort):
+        v = poly[m] * poly[n]
+        for k in set(m) | set(n):
+            both = k in m and k in n
+            if k in laws:
+                if not both:
+                    return 0.0
+                v *= laws[k].rms ** 2 * (laws[k].gram[sort].rho if sort else 1.0)
+            else:
+                mean, second = entries[k]
+                varies = sort is not None and any(lab.sort == sort for lab in atoms[k].labels)
+                v *= (mean * mean if varies else second) if both else mean
+        return v
+
+    def moment(sort):
+        return sum(pair(m, n, sort) for m in poly for n in poly)
+    power = moment(None)
+    return Law(math.sqrt(power), {s: Gram(moment(s) / power if power > 0 else 0.0) for s in sorts})
 
 
 def evaluate(out, op, xs, ctx) -> Law:
@@ -336,13 +466,22 @@ def evaluate(out, op, xs, ctx) -> Law:
             if any(l.sort == t.KEY for l in y.labels) and not any(l.sort == t.POSITION for l in y.labels):
                 return replace(x, gram={t.KEY: x.gram[t.POSITION]})
             return x
-        if isinstance(y, t.Move) and isinstance(y.ix, (t.Radix, t.Aff)) and len(y.args) == 1:
+        if isinstance(y, t.Buf) or isinstance(y, t.Const) and not isinstance(y.resolve(ctx), (int, float)):
+            raise FirstStepRefused(f"{op.output.name}: fixed table statistics are not derived")
+        if isinstance(y, t.Move) and isinstance(y.ix, t.Bc) and len(y.args) == 1:
+            return _broadcast(read(y.args[0]), y, op)
+        if isinstance(y, (t.Fold, t.Stop)):
+            return read(y.step if isinstance(y, t.Fold) else y.arg)
+        if isinstance(y, t.Move) and len(y.args) == 1 and (isinstance(y.ix, (t.Radix, t.Aff)) or (
+                isinstance(y.ix, t.Gat) and isinstance(y.ix.ids, (slice, int)))):   # distinct entries: their mean cosine
             return opaque(read(y.args[0]).moments)
         if isinstance(y, t.Ein):
             return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
             if r := radial(y):
                 return _normalised(r, op, read(r.source), ctx)
+            if (r := radial(y, t.Term)) and None not in r.dims:      # a computed source: no row law
+                return _normalised(r, op, read(r.source), ctx, ctx.numel(r.dims) // r.square.groups)
             if structure.activation(y):
                 x = read(y.args[0])
                 rms = constants.act_rms(y.fn, x.rms)
@@ -350,8 +489,8 @@ def evaluate(out, op, xs, ctx) -> Law:
                 return Law(rms, gram, image=Image(y.fn, x))
             if (parts := selection.parts(y)) and selection.matches(None, parts):
                 return _selected(parts, op, read, ctx)
-            if y.fn == "mul" and isinstance(y.args[1], t.Fac):
-                return read(y.args[0]).scaled(ctx.factor(op))
+        if (law := _polynomial(y, op, read, ctx)) is not None:
+            return law
         if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
             return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
@@ -362,6 +501,9 @@ def predict(out, op, xs, ctx):
     state = getattr(ctx, "moments", None)
     inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
     law = evaluate(out, op, inputs, ctx)
+    for x, law_x in zip(op.inputs, inputs):
+        if law is law_x and x in ctx.notes:            # the identity carries its input's row law
+            ctx.notes[op.output] = ctx.notes[x]
     if state is not None:
         state[op.output] = law
     return law.moments

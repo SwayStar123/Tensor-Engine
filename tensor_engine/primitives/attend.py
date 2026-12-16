@@ -23,8 +23,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
 from . import softmax
 from ..defn import term
 from ..defn.key_sum import grows_apart
+from ..defn.laws import row_note
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, pairwise_contractions,
                    forward_accumulation, rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -252,15 +253,11 @@ class Attend(Primitive):
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
 
-    def predict(self, op, xs, ctx):
-        score_rms, mask = ctx.notes[op.inputs[0]]
-        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
-        score_rms, mask = sc.ctx.notes[op.inputs[0]]
+        score_rms, mask = row_note(op, 0, sc.ctx)
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
