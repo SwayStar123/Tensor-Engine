@@ -486,7 +486,9 @@ def _scanned_block():
 
 
 _OFFSETS = {"cancelled": lambda g, z: g.offset(g.act(z, "sigmoid", name="s"), "y", value=-0.5),
-            "underived": lambda g, z: g.offset(g.act(g.act(z, "tanh", name="t"), "exp", name="s"), "y", value=-1.0),
+            "opposed": lambda g, z: g.offset(g.act(g.act(z, "tanh", name="t"), "exp", name="s"), "y", value=-1.0),
+            "underived": lambda g, z: g.offset(g.act(z, "gelu", name="s"), "y", value=-1.0),
+            "derived": lambda g, z: g.offset(g.act(z, "sigmoid", name="s"), "y", value=1.0),
             "centred": lambda g, z: g.offset(z, "y", value=1.0),
             "floored": lambda g, z: g.offset(g.act(z, "relu", name="s"), "y", value=1.0)}
 
@@ -501,12 +503,14 @@ def _offset(kind: str, zero: bool = False):
     return g, y
 
 
-@pytest.mark.parametrize("kind, zero, decision", [("cancelled", False, False), ("underived", False, None),
+@pytest.mark.parametrize("kind, zero, decision", [("cancelled", False, False), ("opposed", False, False),
+                                                  ("underived", False, None), ("derived", False, True),
                                                   ("centred", True, None), ("centred", False, True),
                                                   ("floored", False, True)])
 def test_offset_mean_is_decided_from_its_inputs_mean(kind, zero, decision):
-    """`offset_lower`'s attained side c E[x] >= 0: a derived mean cancelled reads unattained (the norm then states its
-    divisor), an underived or grown one is stated, a centred or floored one on c's side discharges it."""
+    """`offset_lower`'s attained side c E[x] >= 0: a derived mean cancelled or a positive floor against c reads
+    unattained (the norm then states its divisor), an underived or grown one is stated, a centred, derived or floored
+    one on c's side discharges it."""
     g, y = _offset(kind, zero)
     assert measurable.offset_mean(measurable.analyse(g), y.producer) is decision
     d = derive_for(g, ADAM)

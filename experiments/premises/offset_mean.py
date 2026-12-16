@@ -3,8 +3,8 @@ c E[x] >= 0.
 
 Three graphs, x -> relu(W_in x) -> z = W_z h (a readout-like use: the engine's init makes z ~ n^-1/2) -> y -> norm ->
 W_out, differing only in y:
-* exp_one: exp(tanh z) - 1. E[exp(tanh z)] is not derived, so the premise is stated; it fails (c = -1 against a mean
-  near 1) and y falls like n^-1/2 while the offset rows read Theta(1) attained.
+* exp_one: exp(tanh z) - 1. E[exp(tanh z)] is not derived, but its positive floor opposes c = -1: decided failed
+  (the mean is near 1, so y falls like n^-1/2), the rows read unattained.
 * sigmoid_half: sigmoid(z) - 1/2. E[sigmoid(z)] = 1/2 is derived (`conditional_mean`) and cancelled exactly: decided
   failed, the rows read unattained (the norm then states its divisor's attainment).
 * symmetric: z + 1, a centred input: decided kept, nothing stated; y stays Theta(1).
