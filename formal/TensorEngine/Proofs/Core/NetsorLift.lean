@@ -4,10 +4,7 @@
    `ub` on that form keeps it at most 1 at every feasible point, where the lift holds (`ub_lift`). A report drops
    `bwdPremise` only at reads whose every source is a claim's reading at a marked op's backward edge, the route's bound
    certified in the strict solve with its pins among the read's (`report_relabel_sound`), and keeps every other premise
-   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). The rescaled program is
-   the engine's network at every point (`Proofs/Core/NetsorTie.lean`, `network_at`), and each marked tensor's backward
-   rule form moves as its chain's gain (`Proofs/Core/NetsorRowTie.lean`, `row_tie_marked`). Open (`bwdRefusal`): the
-   lift where the gain bound allows order-one logits. -/
+   (`relabelled_spec`, `named_relabelled`) and credit condition (`relabel_credit`). -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.NetsorGain
 
@@ -302,8 +299,8 @@ theorem credit_bwdPremise : ∀ cr ∈ Generated.credits, bwdPremise ∈ cr.cond
     (cr.claim, bwdPremise) ∈ Generated.rests := by
   decide +kernel
 
-/-- The one claim the table rests on `bwdPremise`: `Source.lifted` accepts only its readings, so the row tie
-    (`row_tie`) is needed for it alone (a new pairing fails this build until its tie is proved). -/
+/-- The one claim the table rests on `bwdPremise`: `Source.lifted` accepts only its readings, so the row tie is owed for
+    it alone (a new pairing fails this build until its tie is proved). -/
 theorem rests_bwdPremise : ∀ e ∈ Generated.rests, e.2 = bwdPremise → e.1 = "linear_backward_random" := by
   decide +kernel
 

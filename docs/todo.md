@@ -257,12 +257,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       sizes: `results/pro_prompts/o34_ties.md`):
       - Point-to-network tie: proved (`network_at`, `gaugeGain_bwdClass`; `Proofs/Core/NetsorTie.lean`).
       - Row tie: proved (`row_tie`, `row_tie_gain`, `row_tie_marked`; `Proofs/Core/NetsorRowTie.lean`), under `Reads`
-        (each op's backward call reads, linear ops carry a factor, the axis is no `$i` key).
-      - Lift parked, marking off (`bwdRefusal` names the gap); RBI stays a stated premise, so nothing is unsound.
-        Needed: a backward lift for nonvanishing bounded logits (gain bound from the stability rows alone: σ-sum ≤ −1,
-        Θ(1) logits), seeded by ℓ'(f) at the logit limit f. That seed reads the readout weights, so `val_seed_linear`
-        no longer separates it: the marked row's mean square over n·F_n² → sᵀ K s in law, s = ℓ'(f), jointly with f.
-        Carries over: `network_at`, `row_tie`, `gaugeGain_bwdClass`, `compile_sound` (shape: `o34_ties.md`).
+        on the ops downstream of the row's tensor. No Lean witness of `compile c = .ok p ∧ Reads c t`: no core-`Cert`
+        fixture exists, and kernel evaluation of `compile` and `fieldsOf` needs `native_decide`. `Contrib` restates
+        `BwdInstr` per kind; derive it from `BwdInstr` if a second consumer appears.
+      - Lift parked, marking off (`bwdRefusal`); what it needs: `results/pro_prompts/o34_ties.md`, "Parked".
       - Then, with the switch: the bound-independence refusal (a route whose bound's dual reads a marked op's backward
         edge) and the credit-kind claim (a master-theorem lift claim replacing `linear_backward_random` in lifted
         reads; `.exact` under Gaussian init draws; `Solved.relabelled` swaps it in).
