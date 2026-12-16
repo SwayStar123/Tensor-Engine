@@ -566,6 +566,9 @@ namespace TensorEngine.Core.Term
 #print axioms Valued.held_hasDerivAt
 #print axioms Valued.vjp_hasDerivAt_nodes
 #print axioms Valued.vjp_hasDerivAt
+#print axioms Valued.vjp_hasDerivAt_eval
+#print axioms Valued.vjpInput_hasDerivAt
+#print axioms Valued.vjpLeaf_hasDerivAt
 end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Mehler

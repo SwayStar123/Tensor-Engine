@@ -1,6 +1,7 @@
-/- Over ℝ, `Core/TermEval`'s reverse sweep (`cotangents`, `vjpInput`, `vjpLeaf`) is the derivative of its `eval`
-   wherever every `co` node is differentiable, `stop` nodes held at their value (`Valued.vjp_hasDerivAt`). This is
-   the value semantics the term compiler builds on and the torch differential tests check. -/
+/- Over ℝ, `Core/TermEval`'s reverse sweep (`cotangents`, `vjpInput`, `vjpLeaf`) is the derivative of its `eval` with
+   each `stop` held (torch's `detach`), wherever every `co` node is differentiable (`Valued.vjp_hasDerivAt`; with
+   `eval` itself for stop-free terms, `vjp_hasDerivAt_eval`; per entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`).
+   This is the value semantics the term compiler builds on and the torch differential tests check. -/
 import TensorEngine.Core.TermEval
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -251,6 +252,21 @@ lemma pair_div_left (ls : List Nat) (a b : Tensor ℝ) (k : ℝ) :
     pair ext ls (fun c => a c / k) b = pair ext ls a b / k := by
   simp only [pair, div_mul_eq_mul_div, boxSum_div]
 
+/-- Over the box of `ls`, the indicator of one in-box point sums to its weight. -/
+lemma boxSum_indicator {ls : List Nat} (hnd : ls.Nodup) {c' : Coord} (hc : ∀ l ∈ ls, c' l < ext l) (a : ℝ)
+    (c0 : Coord) : boxSum ext ls (fun c => if ls.map c = ls.map c' then a else 0) c0 = a := by
+  induction ls generalizing c0 with
+  | nil => simp
+  | cons l ls ih =>
+    rw [List.nodup_cons] at hnd
+    rw [boxSum_cons, sum_congr rfl (g := fun k => if k = c' l then a else 0) fun k _ => ?_]
+    · simp [hc l (List.mem_cons_self ..)]
+    · rw [boxSum_congr ext ls _ (g := fun c => if k = c' l then (if ls.map c = ls.map c' then a else 0) else 0)
+        fun c h1 _ => by simp [h1 l hnd.1, ite_and]]
+      split_ifs
+      · exact ih hnd.2 (fun m hm => hc m (List.mem_cons_of_mem _ hm)) _
+      · exact boxSum_zero ext ls _
+
 /-! ### The scalar catalogue -/
 
 /-- Where `f` is differentiable at `xs` (and `Fn.partial` is its derivative). -/
@@ -442,10 +458,6 @@ lemma foldr_range_inv {β : Type} (P : Nat → β → Prop) (G : Nat → β → 
       exact ih (by omega)
   simpa [List.range_eq_range'] using key N le_rfl
 
-lemma foldl_range_eq_sum (N : Nat) (F : ℝ → Nat → ℝ) (h : Nat → ℝ) (hF : ∀ acc m, F acc m = acc + h m) :
-    (List.range N).foldl F 0 = ∑ m ∈ range N, h m := by
-  rw [show F = fun acc m => acc + h m from funext₂ hF, foldl_add_range, zero_add]
-
 lemma Coord.put_not_mem (c : Coord) {ls xs : List Nat} {l : Nat} (hl : l ∉ ls) : c.put ls xs l = c l := by
   induction ls generalizing c xs with
   | nil => rfl
@@ -479,7 +491,17 @@ lemma evaluable_node (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) :
     t.nodeOk n ∧ (∀ a ∈ (t.nd n).operands, a < n) ∧ (t.labelsOf n).Nodup := by
   simp only [evaluable, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq, beq_iff_eq] at ht
   have h := ht.2 n hn
-  exact ⟨h.1.1, fun a ha => h.1.2 a (refs_of_operands ha), h.2⟩
+  exact ⟨h.1.1.1, fun a ha => h.1.1.2 a (refs_of_operands ha), h.1.2⟩
+
+/-- Each op input is read by one node. -/
+def InputsOnce : Prop :=
+  ∀ m < t.term.nodes.size, ∀ n < t.term.nodes.size, ∀ i ls ls',
+    t.nd m = .input i ls → t.nd n = .input i ls' → m = n
+
+lemma evaluable_inputsOnce (ht : t.evaluable) : t.InputsOnce := by
+  intro m hm n hn i ls ls' h1 h2
+  simp only [evaluable, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq, beq_iff_eq] at ht
+  simpa [h1, h2] using (ht.2 m hm).2 n hn
 
 lemma evaluable_root (ht : t.evaluable) : t.term.root < t.term.nodes.size := by
   simp only [evaluable, Bool.and_eq_true, beq_iff_eq] at ht
@@ -496,7 +518,6 @@ lemma step_congr (env : Env ℝ) (n : Nat) {f g : Nat → Tensor ℝ} (h : ∀ a
 
 /-! ### Values, held values and tangents -/
 
-/-- Node `n`'s value. -/
 noncomputable def v (env : Env ℝ) (n : Nat) : Tensor ℝ := (t.values env).getD n fun _ => 0
 
 lemma v_fix (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) :
@@ -566,16 +587,29 @@ lemma held_fix (ht : t.evaluable) (env0 env : Env ℝ) {n : Nat} (hn : n < t.ter
   · rfl
   · exact t.step_congr env m fun a ha => h a ((t.evaluable_node ht hm).2.1 a ha)
 
-lemma held_self (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) :
-    t.held env env n = t.v env n := by
+/-- Holding the stops changes nothing where each stop's operand has the same value under `env0` and `env`. -/
+lemma held_eq (ht : t.evaluable) (env0 env : Env ℝ)
+    (h0 : ∀ m < t.term.nodes.size, ∀ ls a, t.nd m = .stop ls a → t.v env0 a = t.v env a) {n : Nat}
+    (hn : n < t.term.nodes.size) : t.held env0 env n = t.v env n := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
     have hops := (t.evaluable_node ht hn).2.1
-    rw [t.held_fix ht env env hn, t.v_fix ht env hn]
+    rw [t.held_fix ht env0 env hn, t.v_fix ht env hn]
     unfold stepHeld
     split
-    · next a h => simp [step, h]
+    · next ls a h => simp [step, h, h0 n hn ls a h]
     · exact t.step_congr env n fun a ha => ih a (hops a ha) ((hops a ha).trans hn)
+
+lemma held_self (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) :
+    t.held env env n = t.v env n :=
+  t.held_eq ht env env (fun _ _ _ _ _ => rfl) hn
+
+/-- No `stop` node. -/
+def StopFree : Prop := ∀ n < t.term.nodes.size, ∀ ls a, t.nd n ≠ .stop ls a
+
+lemma evalHeld_eq_eval (ht : t.evaluable) (hst : t.StopFree) (env0 env : Env ℝ) :
+    t.evalHeld env0 env = t.eval env :=
+  t.held_eq ht env0 env (fun m hm ls a h => absurd h (hst m hm ls a)) (t.evaluable_root ht)
 
 lemma evalHeld_self (ht : t.evaluable) (env : Env ℝ) : t.evalHeld env env = t.eval env :=
   t.held_self ht env (t.evaluable_root ht)
@@ -634,7 +668,7 @@ lemma red_ok {n : Nat} {ls over : List Nat} {a : Nat} {b : Bool} (hok : t.nodeOk
     (h : t.nd n = .red ls over a b) :
     ∃ w, t.val n = .how w ∧ (ls ++ over).Nodup ∧ ∀ l, l ∈ t.labelsOf a ↔ l ∈ ls ∨ l ∈ over := by
   cases hv : t.val n <;> simp [nodeOk, h, hv] at hok
-  exact ⟨_, rfl, hok.1.1, fun l => ⟨hok.1.2 l, fun hl => hl.elim (hok.2.1 l) (hok.2.2 l)⟩⟩
+  exact ⟨_, rfl, hok.1.1.2, fun l => ⟨hok.1.2 l, fun hl => hl.elim (hok.2.1 l) (hok.2.2 l)⟩⟩
 
 lemma v_reads (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.size) :
     Reads (t.v env n) (· ∈ t.labelsOf n) := by
@@ -1038,9 +1072,9 @@ lemma cotangents_inv (ht : t.evaluable) (env : Env ℝ) (d : Dir) {dy : Tensor �
   foldr_range_inv (t.SweepInv env d dy) _ _ _ (t.sweep_init ht env d hdy)
     fun _ hn cs hI => t.sweep_step ht env d dy hn cs hI
 
-/-- Over ℝ, `vjp` is the derivative of `eval`: along any perturbation `d` of the inputs and supplied leaves, the
-    output paired with `dy` moves by each source node's cotangent paired with its perturbation, wherever every `co`
-    node is differentiable (`stop` nodes held at their value, as torch's `detach`). -/
+/-- Over ℝ, the reverse sweep is the derivative of `eval` with each `stop` held (torch's `detach`): along any
+    perturbation `d` of the inputs and supplied leaves, the output paired with `dy` moves by each source node's
+    cotangent paired with its perturbation, wherever every `co` node is differentiable. -/
 theorem vjp_hasDerivAt_nodes (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {dy : Tensor ℝ}
     (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) (d : Dir) :
     HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy (t.evalHeld env (env.shift d s)))
@@ -1054,18 +1088,13 @@ theorem vjp_hasDerivAt_nodes (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth e
     (t.held_hasDerivAt ht env hs d (t.evaluable_root ht) c h2).const_mul (dy c)
 
 
-/-- Each op input is read by one node. -/
-def InputsOnce : Prop :=
-  ∀ m < t.term.nodes.size, ∀ n < t.term.nodes.size, ∀ i ls ls',
-    t.nd m = .input i ls → t.nd n = .input i ls' → m = n
-
-lemma vjpInput_eq (env : Env ℝ) (dy : Tensor ℝ) (hin : t.InputsOnce) {n i : Nat} {ls : List Nat}
+lemma vjpInput_eq (ht : t.evaluable) (env : Env ℝ) (dy : Tensor ℝ) {n i : Nat} {ls : List Nat}
     (hn : n < t.term.nodes.size) (h : t.nd n = .input i ls) (xs : List Nat) :
     t.vjpInput env dy i xs = (t.cotangents env dy).getD n (fun _ => 0) (Coord.put (fun _ => 0) ls xs) := by
   unfold vjpInput
-  rw [foldl_range_eq_sum _ _ (fun m => match t.nd m with
+  rw [List.foldl_ext _ (fun acc m => acc + match t.nd m with
     | .input j ls => if j = i then (t.cotangents env dy).getD m (fun _ => 0) (Coord.put (fun _ => 0) ls xs) else 0
-    | _ => 0)]
+    | _ => 0) _ fun acc m _ => ?_, foldl_add_range, zero_add]
   · rw [sum_eq_single n]
     · simp [h]
     · intro m hm hne
@@ -1073,12 +1102,11 @@ lemma vjpInput_eq (env : Env ℝ) (dy : Tensor ℝ) (hin : t.InputsOnce) {n i : 
       · next j ls' hm' =>
         split_ifs with hj
         · subst hj
-          exact absurd (hin m (mem_range.1 hm) n hn _ _ _ hm' h) hne
+          exact absurd (t.evaluable_inputsOnce ht m (mem_range.1 hm) n hn _ _ _ hm' h) hne
         · rfl
       · rfl
     · simp [hn]
-  · intro acc m
-    cases t.nd m <;> simp only [add_zero]
+  · cases t.nd m <;> simp only [add_zero]
     split_ifs <;> simp
 
 /-- A source node's share of the derivative, read through `vjpInput` and `vjpLeaf`. -/
@@ -1090,10 +1118,11 @@ noncomputable def gradPair (env : Env ℝ) (dy : Tensor ℝ) (d : Dir) (n : Nat)
     | _ => pair env.ext ls (fun c => t.vjpLeaf env dy n (ls.map c)) fun c => d.leaf n (ls.map c)
   | _ => 0
 
-/-- Over ℝ, `vjpInput` and `vjpLeaf` are the derivative of `eval`: along any perturbation `d` of the inputs and
-    supplied leaves, the output paired with `dy` moves by Σ over input nodes of ⟪vjpInput, d.input⟫ plus Σ over
-    supplied leaves of ⟪vjpLeaf, d.leaf⟫, wherever every `co` node is differentiable (`stop` nodes held). -/
-theorem vjp_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (hin : t.InputsOnce) {dy : Tensor ℝ}
+/-- Over ℝ, `vjpInput` and `vjpLeaf` are the derivative of `eval` with each `stop` held (torch's `detach`): along any
+    perturbation `d` of the inputs and supplied leaves, the output paired with `dy` moves by Σ over input nodes of
+    ⟪vjpInput, d.input⟫ plus Σ over supplied leaves of ⟪vjpLeaf, d.leaf⟫, wherever every `co` node is
+    differentiable. -/
+theorem vjp_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {dy : Tensor ℝ}
     (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) (d : Dir) :
     HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy (t.evalHeld env (env.shift d s)))
       (∑ n ∈ range t.term.nodes.size, t.gradPair env dy d n) 0 := by
@@ -1108,10 +1137,79 @@ theorem vjp_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) (h
   cases h : t.nd n <;> simp only
   case input i ls =>
     simp only [labelsOf, h, Node.labels] at hput
-    simp only [t.vjpInput_eq env dy hin hn h, hput]
+    simp only [t.vjpInput_eq ht env dy hn h, hput]
   case leaf ls =>
     simp only [labelsOf, h, Node.labels] at hput
     simp only [vjpLeaf, labelsOf, h, Node.labels, hput]
+
+
+/-- For a term without `stop` nodes, `vjp_hasDerivAt` with `eval` itself. -/
+theorem vjp_hasDerivAt_eval (ht : t.evaluable) (hst : t.StopFree) (env : Env ℝ) (hs : t.Smooth env)
+    {dy : Tensor ℝ} (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) (d : Dir) :
+    HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy (t.eval (env.shift d s)))
+      (∑ n ∈ range t.term.nodes.size, t.gradPair env dy d n) 0 := by
+  simpa only [t.evalHeld_eq_eval ht hst] using t.vjp_hasDerivAt ht env hs hdy d
+
+end Valued
+
+/-- The perturbation of one entry `xs` of op input `i`. -/
+def Dir.single (i : Nat) (xs : List Nat) : Dir :=
+  ⟨fun j ys => if j = i ∧ ys = xs then 1 else 0, fun _ _ => 0⟩
+
+/-- The perturbation of one entry `xs` of supplied leaf `n`. -/
+def Dir.leafAt (n : Nat) (xs : List Nat) : Dir :=
+  ⟨fun _ _ => 0, fun m ys => if m = n ∧ ys = xs then 1 else 0⟩
+
+namespace Valued
+
+variable (t : Valued)
+
+/-- `vjpInput` at an in-box entry is the derivative along that one entry. -/
+theorem vjpInput_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {dy : Tensor ℝ}
+    (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) {n i : Nat} {ls : List Nat} (hn : n < t.term.nodes.size)
+    (h : t.nd n = .input i ls) {c' : Coord} (hc : ∀ l ∈ ls, c' l < env.ext l) :
+    HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy
+      (t.evalHeld env (env.shift (Dir.single i (ls.map c')) s))) (t.vjpInput env dy i (ls.map c')) 0 := by
+  refine (t.vjp_hasDerivAt ht env hs hdy _).congr_deriv ?_
+  rw [sum_eq_single n]
+  · have hnd := (t.evaluable_node ht hn).2.2
+    simp only [labelsOf, h, Node.labels] at hnd
+    simp only [gradPair, h, Dir.single, true_and, pair]
+    rw [boxSum_congr env.ext ls _ (g := fun c => if ls.map c = ls.map c' then t.vjpInput env dy i (ls.map c') else 0)
+      fun c _ _ => by split_ifs with hx <;> simp [hx]]
+    exact boxSum_indicator env.ext hnd hc _ _
+  · intro m hm hne
+    unfold gradPair
+    split
+    · next j ls' hm' =>
+      have hji : j ≠ i := fun hji => hne (t.evaluable_inputsOnce ht m (mem_range.1 hm) n hn _ _ _ (hji ▸ hm') h)
+      simp [Dir.single, hji, pair_zero_right]
+    · split <;> simp [Dir.single, pair_zero_right]
+    · rfl
+  · simp [hn]
+
+/-- `vjpLeaf` at an in-box entry of a supplied leaf is the derivative along that one entry. -/
+theorem vjpLeaf_hasDerivAt (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env) {dy : Tensor ℝ}
+    (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) {n : Nat} {ls : List Nat} (hn : n < t.term.nodes.size)
+    (h : t.nd n = .leaf ls) (hv : ∀ q, t.val n ≠ .lit q) {c' : Coord} (hc : ∀ l ∈ ls, c' l < env.ext l) :
+    HasDerivAt (fun s => pair env.ext (t.labelsOf t.term.root) dy
+      (t.evalHeld env (env.shift (Dir.leafAt n (ls.map c')) s))) (t.vjpLeaf env dy n (ls.map c')) 0 := by
+  refine (t.vjp_hasDerivAt ht env hs hdy _).congr_deriv ?_
+  rw [sum_eq_single n]
+  · have hnd := (t.evaluable_node ht hn).2.2
+    simp only [labelsOf, h, Node.labels] at hnd
+    unfold gradPair
+    simp only [h, Dir.leafAt, true_and, pair]
+    rw [boxSum_congr env.ext ls _ (g := fun c => if ls.map c = ls.map c' then t.vjpLeaf env dy n (ls.map c') else 0)
+      fun c _ _ => by split_ifs with hx <;> simp [hx]]
+    exact boxSum_indicator env.ext hnd hc _ _
+  · intro m _ hne
+    unfold gradPair
+    split
+    · simp [Dir.leafAt, pair_zero_right]
+    · split <;> simp [Dir.leafAt, hne, pair_zero_right]
+    · rfl
+  · simp [hn]
 
 end Valued
 
