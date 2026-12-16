@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
-import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorRowTie
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
@@ -300,6 +300,13 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.weight_gaugeGain
 #print axioms gaugeGain_bwdClass
 #print axioms network_at
+#print axioms ruleGrad_linear
+#print axioms bwdOk_chain
+#print axioms Compiled.live
+#print axioms bwdForm_eval
+#print axioms row_tie
+#print axioms row_tie_gain
+#print axioms row_tie_marked
 #print axioms bwdRoute_spec
 #print axioms bwdRoute_sound
 #print axioms bwdLift_sound

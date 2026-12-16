@@ -1,10 +1,10 @@
 /- The row tie (O34): a marked tensor's backward row, read through the engine's backward rules (`Rules.backward` of
    each op's kind at its fields as `gradNode` reads them, its parameter scale and multiplier the LP's unknowns), moves
    across the LP's points exactly as its compiled row's gain (`row_tie`): the sum of its base constants' gauge changes,
-   so n to that change is the row's factor in the program `ub_lift` lifts (`row_tie_gain`). -/
+   so n to that change is the row's factor in the program `ub_lift` lifts (`row_tie_gain`), on every op `limitOps`
+   marks backward (`row_tie_marked`). -/
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.Replay
-import TensorEngine.Proofs.RuleCheck.Exp
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Backward
 
@@ -38,27 +38,22 @@ def ruleGrad (c : Cert) (j : ℕ) (gr : Exp) : Option Exp := do
     (c.withRanks (c.withStructures ctx.assumptions))).run {}).toOption
   outs.head?.join
 
-/-- The rule terms of tensor `t`'s gradient within `k` ops of the loss: a unit seed at the loss input, and through each
-    op reading `t` alone its backward rule (`ruleGrad`) at each term of its output's (a rule that does not evaluate
-    gives none). -/
-def gradTerms (c : Cert) : ℕ → String → List Exp
-  | 0, _ => []
-  | k + 1, t =>
-    (if c.ops.any (fun g => g.loss && g.out == t) then [Exp.one] else []) ++
-      (List.range c.ops.length).flatMap fun j =>
-        match c.ops[j]? with
-        | some g => if g.ins == [t] then (gradTerms c k g.out).filterMap (ruleGrad c j) else []
-        | none => []
-
-/-- The terms tensor `t`'s readers pass back from `k` steps out (`gradTerms`' second part). -/
-def readerTerms (c : Cert) (k : ℕ) (t : String) : List Exp :=
+/-- The rule terms tensor `t`'s readers pass back from their outputs' terms `F`: through each op reading `t` alone its
+    backward rule (`ruleGrad`; a rule that does not evaluate gives none). -/
+def readers (c : Cert) (F : String → List Exp) (t : String) : List Exp :=
   (List.range c.ops.length).flatMap fun j =>
     match c.ops[j]? with
-    | some g => if g.ins == [t] then (gradTerms c k g.out).filterMap (ruleGrad c j) else []
+    | some g => if g.ins == [t] then (F g.out).filterMap (ruleGrad c j) else []
     | none => []
 
+/-- The rule terms of tensor `t`'s gradient within `k` ops of the loss: a unit seed at the loss input and its readers'
+    terms (`readers`). -/
+def gradTerms (c : Cert) : ℕ → String → List Exp
+  | 0, _ => []
+  | k + 1, t => (if c.ops.any (fun g => g.loss && g.out == t) then [Exp.one] else []) ++ readers c (gradTerms c k) t
+
 theorem gradTerms_succ (c : Cert) (k : ℕ) (t : String) : gradTerms c (k + 1) t =
-    (if c.ops.any (fun g => g.loss && g.out == t) then [Exp.one] else []) ++ readerTerms c k t := rfl
+    (if c.ops.any (fun g => g.loss && g.out == t) then [Exp.one] else []) ++ readers c (gradTerms c k) t := rfl
 
 theorem flatMap_one {α β : Type} {l : List α} (hl : l.Nodup) {F : α → List β} {i : α} (hi : i ∈ l)
     (h : ∀ j ∈ l, j ≠ i → F j = []) : l.flatMap F = F i := by
@@ -73,11 +68,11 @@ theorem flatMap_one {α β : Type} {l : List α} (hl : l.Nodup) {F : α → List
     · rw [h a List.mem_cons_self hai, List.nil_append]
       exact ih hl ((List.mem_cons.1 hi).resolve_left (Ne.symm hai)) fun j hj => h j (List.mem_cons_of_mem _ hj)
 
-/-- The reader terms of `t` with one live reader (op `i`) are that reader's rule at its output's terms. -/
-theorem readerTerms_one {c : Cert} {k : ℕ} {t : String} {i : ℕ} {y : GOp} (hy : c.ops[i]? = some y)
-    (hin : y.ins = [t]) (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → y'.ins = [t] → j ≠ i → gradTerms c k y'.out = []) :
-    readerTerms c k t = (gradTerms c k y.out).filterMap (ruleGrad c i) := by
-  unfold readerTerms
+/-- With one live reader (op `i`), `readers` is that reader's rule at its output's terms. -/
+theorem readers_one {c : Cert} {F : String → List Exp} {t : String} {i : ℕ} {y : GOp} (hy : c.ops[i]? = some y)
+    (hin : y.ins = [t]) (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → y'.ins = [t] → j ≠ i → F y'.out = []) :
+    readers c F t = (F y.out).filterMap (ruleGrad c i) := by
+  unfold readers
   rw [flatMap_one List.nodup_range (List.mem_range.2 (List.getElem?_eq_some_iff.1 hy).1)]
   · simp [hy, hin]
   intro j _ hj
@@ -89,10 +84,10 @@ theorem readerTerms_one {c : Cert} {k : ℕ} {t : String} {i : ℕ} {y : GOp} (h
     · rw [h j y' hy' (by simpa using hin') hj, List.filterMap_nil]
     · rfl
 
-/-- The reader terms of `t` with no live reader are none. -/
-theorem readerTerms_nil {c : Cert} {k : ℕ} {t : String}
-    (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → y'.ins = [t] → gradTerms c k y'.out = []) : readerTerms c k t = [] := by
-  unfold readerTerms
+/-- With no live reader, `readers` gives no term. -/
+theorem readers_nil {c : Cert} {F : String → List Exp} {t : String}
+    (h : ∀ (j : ℕ) (y' : GOp), c.ops[j]? = some y' → y'.ins = [t] → F y'.out = []) : readers c F t = [] := by
+  unfold readers
   refine List.flatMap_eq_nil_iff.2 fun j _ => ?_
   cases hy' : c.ops[j]? with
   | none => rfl
@@ -522,15 +517,9 @@ theorem find?_rowsOf (s : State) (t : String) :
 
 /-! ### The compiled pass -/
 
+/-- `compile`'s `lossLaw` leaves one loss op. -/
 theorem compile_loss {c : Cert} {p : Prog} (hc : compile c = .ok p) : ∃ ℓ, c.ops.filter (·.loss) = [ℓ] := by
-  have hl : ∃ x, lossLaw c = .ok x := by
-    unfold compile at hc
-    cases h : lossLaw c with
-    | ok x => exact ⟨x, rfl⟩
-    | error e =>
-      simp only [h, bind, Except.bind] at hc
-      split_ifs at hc
-  obtain ⟨x, h⟩ := hl
+  obtain ⟨x, h⟩ := compile_lossLaw hc
   unfold lossLaw at h
   split at h
   · exact ⟨_, ‹_›⟩
@@ -643,7 +632,7 @@ theorem fw_ℓ : C.sF.fw.lookup C.ℓ.out = none := by
   · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 C.ℓ_mem
     exact C.fw_reader hj h
 
-/-- No op reads its own output in a compiled pass's tie to the readout. -/
+/-- The loss op does not read its own output. -/
 theorem ℓ_not_self : C.ℓ.ins ≠ [C.ℓ.out] := fun h => by
   rcases C.ℓ_cases with h' | h'
   · rw [h', C.g0_ins] at h
@@ -697,7 +686,7 @@ theorem dead : ∀ k t, produced c t = true → C.s.bw.lookup t = none → t ≠
       refine List.any_eq_false.2 fun x hx h => hl ?_
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [← (C.loss_iff hx).1 h.1, h.2]
-    rw [gradTerms_succ, hs, readerTerms_nil fun j y hy hin => ?_]
+    rw [gradTerms_succ, hs, readers_nil fun j y hy hin => ?_]
     · rfl
     have hym := List.mem_of_getElem? hy
     refine dead k y.out (produced_out hym) (C.bw_reader hy hin ht hb) (fun h => ?_) (fun h => ?_)
@@ -719,7 +708,7 @@ theorem dead : ∀ k t, produced c t = true → C.s.bw.lookup t = none → t ≠
 theorem out_ℓ (k : ℕ) : gradTerms c (k + 1) C.ℓ.out = [Exp.one] := by
   have hs : c.ops.any (fun g => g.loss && g.out == C.ℓ.out) = true :=
     List.any_eq_true.2 ⟨C.ℓ, C.ℓ_mem, by simp [(C.loss_iff C.ℓ_mem).2 rfl]⟩
-  rw [gradTerms_succ, hs, readerTerms_nil fun j y hy hin => ?_]
+  rw [gradTerms_succ, hs, readers_nil fun j y hy hin => ?_]
   · rfl
   have hym := List.mem_of_getElem? hy
   have hb := C.bw_none C.fw_ℓ
@@ -764,7 +753,7 @@ theorem out_g0 (hr : Reads c) (k : ℕ) :
   · have hs : c.ops.any (fun g => g.loss && g.out == C.g₀.out) = true :=
       List.any_eq_true.2 ⟨C.ℓ, C.ℓ_mem, by rw [(C.loss_iff C.ℓ_mem).2 rfl, hℓ]; simp⟩
     refine ⟨Exp.one, ?_, ⟨List.Pairwise.nil, by simp [Exp.one]⟩, valAt_one⟩
-    rw [gradTerms_succ, hs, readerTerms_nil fun j y hy hin => hdead j y hy hin fun h => ?_]
+    rw [gradTerms_succ, hs, readers_nil fun j y hy hin => hdead j y hy hin fun h => ?_]
     · rfl
     rw [h, hℓ, C.g0_ins] at hin
     exact C.t0_ne (List.cons.inj hin).1
@@ -776,7 +765,7 @@ theorem out_g0 (hr : Reads c) (k : ℕ) :
       exact C.eq_of_out hx C.g0_mem h.2
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 C.ℓ_mem
     refine ⟨Exp.one.add Exp.one, ?_, canon_add _ _, fun y => by simp [valAt_add, valAt_one]⟩
-    rw [gradTerms_succ, hs, readerTerms_one hi hin fun j y hy hin hji => hdead j y hy hin fun h => hji ?_, C.out_ℓ,
+    rw [gradTerms_succ, hs, readers_one hi hin fun j y hy hin hji => hdead j y hy hin fun h => hji ?_, C.out_ℓ,
       List.filterMap_cons, ruleGrad_pass hr hi (Or.inr (C.bias_reader hi hin hℓ))]
     · rfl
     rw [h] at hy
@@ -863,7 +852,7 @@ theorem live (hr : Reads c) : ∀ k i x d, c.ops[i]? = some x → c.ops.length +
       obtain ⟨q, t, e, hq, -, hkind, hpin, hpout, hga, -, -, -, h10, -, h12, h13⟩ := C.rd
       obtain ⟨T, hT, hTc, hTv⟩ := ruleGrad_linear hr C.sp C.g0 hkind hq hga hpin hpout G
       refine ⟨T, ?_, hTc, fun y => ?_⟩
-      · rw [gradTerms_succ, hs, readerTerms_one C.g0 (by rw [C.g0_ins, ht0]) fun j y hy hin hjr => ?_, hG,
+      · rw [gradTerms_succ, hs, readers_one C.g0 (by rw [C.g0_ins, ht0]) fun j y hy hin hjr => ?_, hG,
           List.filterMap_cons, hT]
         · rfl
         have hym := List.mem_of_getElem? hy
@@ -881,8 +870,8 @@ theorem live (hr : Reads c) : ∀ k i x d, c.ops[i]? = some x → c.ops.length +
       have hym := List.mem_of_getElem? hy
       obtain ⟨i', hi', hio⟩ := C.made_reader hy hk' hyin hd
       obtain rfl : i' = i := out_inj C.nd (u := x.out) hio (by simp [hx])
-      have hrd : readerTerms c k x.out = (gradTerms c k y.out).filterMap (ruleGrad c k') := by
-        refine readerTerms_one hy hyin fun j z hz hin hjk => ?_
+      have hrd : readers c (gradTerms c k) x.out = (gradTerms c k y.out).filterMap (ruleGrad c k') := by
+        refine readers_one hy hyin fun j z hz hin hjk => ?_
         have hzm := List.mem_of_getElem? hz
         have hzg : z ≠ C.g₀ := fun h => by
           rw [h, C.g0_ins] at hin
