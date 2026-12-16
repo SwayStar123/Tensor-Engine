@@ -11,7 +11,7 @@ from ..netsor import Identity
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
+                   KeepsStreamMoment, Premise, Primitive, Sums, rescaled)
 
 
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
@@ -154,9 +154,6 @@ class Stream(InitRows, BaseValue, Primitive):
     def dependence(self, op):
         return Dependence()     # the identity
 
-    def own_gains(self, op):
-        return own_first()
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
@@ -181,9 +178,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def constants(self, op, step):
         return step.constants[0]
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

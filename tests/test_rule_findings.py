@@ -12,16 +12,12 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_fo
 from tensor_engine.claims import CLAIMS
 from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS,
                                        REPRESENTATIVE_SELECTION, Assumptions, GradientScale, NotMaximal)
-from tensor_engine import rules as R
 from tensor_engine import validate
-from tensor_engine.claims import GAIN_DELTA, LERP_DELTA
 from tensor_engine.errors import DerivationError
 from tensor_engine.calculus import Elementwise
 from tensor_engine.exponents import mono_min
 from tensor_engine.graph import Dim, Tensor
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.primitives.gain import Gain
-from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -40,14 +36,6 @@ def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None =
     graph = make(*args)
     d = derive_for(graph, optimizer, assumptions, init_independent_of)
     return graph, d, parameterize(d, optimizer, training=training)
-
-
-def _first_order(monkeypatch):
-    """Gain and lerp deltas without their grown (second-order) terms: GAIN_DELTA / LERP_DELTA read without ``grown``."""
-    monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
-        GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))
-    monkeypatch.setattr(Lerp, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
-        LERP_DELTA, da=dxs[0], db=dxs[1], sigma=p.sigma, mu=p.mu, a=xs[0], b=xs[1]))
 
 
 # ----- 5. positions sum and batch noise -------------------------------------------------------------------------------

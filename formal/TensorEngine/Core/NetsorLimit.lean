@@ -169,12 +169,13 @@ def bwdRoute (c : Cert) (p : Prog) : Option (Nat × List Bool) :=
     (gainForm c p).bind fun f => (c.ubs.findIdx? (sameForm ·.1 f)).map (·, p.limitOps c .backward)
   else none
 
-/-- Why no backward edge is relabelled: `ub_lift` gives the lift of the compiled program rescaled by `gaugeGain` at each
-    feasible point, and `network_at` ties that program to the engine's network there, but the rule term of each marked
-    tensor's whole backward row is not yet tied to its chain's gain. -/
+/-- Why no backward edge is relabelled: `ub_lift` lifts the compiled program rescaled by `gaugeGain` at each feasible
+    point, `network_at` ties that program to the engine's network and `row_tie_marked` each marked row's rule form to
+    its gain, but the gain bound allows order-one logits, whose seed ℓ'(f) is correlated with the readout weights:
+    that lift is unproved. -/
 def bwdRefusal : String :=
-  "the backward row's lift across the LP's feasible set is unproved (a marked tensor's backward row term is not tied " ++
-    "to its chain's gain)"
+  "the backward row's lift across the LP's feasible set is unproved (its gain bound allows order-one logits, whose " ++
+    "seed is correlated with the readout)"
 
 /-- The backward route, decided after the solve (`Solved.lift`); no row's check reads it, so it never changes which rows
     hold. `bwdRoute`'s bound, with no op marked until that link is proved (`bwdRefusal`). -/

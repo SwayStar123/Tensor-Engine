@@ -810,12 +810,13 @@ def centred_share(visible: np.ndarray, cov: np.ndarray) -> np.ndarray:
                      where=denominator > 0)
 
 
-def _key_scales(share: np.ndarray, constant: np.ndarray) -> np.ndarray:
-    """Each Gaussian key's score RMS over the mean one, keys of equal variance (to 1e-9 relative) sharing one value."""
+def _key_scales(share: np.ndarray, constant: np.ndarray) -> tuple[np.ndarray, bool]:
+    """Each Gaussian key's score RMS over the mean one, keys of equal variance (to 1e-9 relative) sharing one value,
+    and whether the nonzero keys' variances differ."""
     scale = np.ones(len(share))
     nonzero = share[~constant]
     if not nonzero.size or np.allclose(nonzero, nonzero.mean(), rtol=1e-9, atol=0.0):
-        return scale
+        return scale, False
     groups = []
     for value in np.sort(nonzero):
         if groups and np.isclose(value, groups[-1][0], rtol=1e-9, atol=0.0):
@@ -824,7 +825,7 @@ def _key_scales(share: np.ndarray, constant: np.ndarray) -> np.ndarray:
             groups.append([value])
     for group in groups:
         scale[~constant & np.isclose(share, group[0], rtol=1e-9, atol=0.0)] = np.sqrt(np.mean(group) / nonzero.mean())
-    return scale
+    return scale, True
 
 
 CORRELATION_RTOL = 1e-9        # correlations under this share of the keys' variance are none
@@ -860,12 +861,12 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
         raise ValueError(f"score classes of {len(classes.row_scale)} rows and {len(classes.constant)} keys against "
                          f"visible keys {visible.shape}")
     share = np.diag(classes.keys)
-    scale = _key_scales(share, classes.constant)
+    scale, unequal = _key_scales(share, classes.constant)
     gaussian = visible & ~classes.constant
     correlated = np.abs(classes.keys - np.diag(share)) > CORRELATION_RTOL * share.mean()
     coupled = np.einsum("ta,ab,tb->t", gaussian.astype(float), correlated, gaussian.astype(float)) > 0
     coupled &= classes.row_scale > 0
-    if coupled.any() and np.any(scale != 1.0):
+    if coupled.any() and unequal:
         raise UnsupportedFirstStepError(
             op.kind, op, f"nonzero keys of unequal per-position variances ({share.round(3).tolist()}) and correlated: "
                          "the classes' scores have no common shared part")

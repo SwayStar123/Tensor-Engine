@@ -2336,7 +2336,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                         "(`provenance.coherent_copy_sums`: identical, or a bound); its gradient law "
                                         "sums them as independent uses (CLT), which neither reading is")
     rule = of(op).first_step(op, xs, y, sc)
-    if factor != 1.0:
+    rescaled = factor != 1.0
+    if rescaled:
         if op.output in ctx.notes:
             raise FirstStepRefused(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
                                    "prediction metadata; its consumers reconstruct unscaled moments, so none "
@@ -2358,7 +2359,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
         along = replace(along, mean=-along.mean)
     inherited = inherited_atoms(xs)
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
-    if factor != 1.0:           # the executed output scale scales the atoms' floors
+    if rescaled:  # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
@@ -2368,7 +2369,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, position_parts=rule.position_parts,
                             gaussian_source=rule.gaussian_source,
-                            covariance=rule.covariance if factor == 1.0 else None, **atoms))
+                            covariance=None if rescaled else rule.covariance, **atoms))
     return rule, stat
 
 

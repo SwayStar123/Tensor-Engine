@@ -101,7 +101,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
-                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2375,9 +2375,15 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     class_branch = {key: _off_branch(d, axis, executed.dtype, found) for key, found in executed.class_off.items()
                     if found}       # by class probe, from its own endpoints
     first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
+    initial = None  # the gradient rows' init reading where they were measured at init but are compared at training
     if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
-        first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
-                 else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
+        at_init = GradientScale(gradient_scale) == GradientScale.INIT
+        first = grads if at_init else init_reading(d, d.assumptions.gradient_scale)     # a forward reads no scale
+        if not at_init:
+            try:
+                initial = _evidenced(gradient_reading(d, GradientScale.INIT, True)[0], executed)
+            except Unsettled:   # no init reading to floor at: the rows keep their training-scale comparison
+                pass
     first, grads = _evidenced(first, executed), _evidenced(grads, executed)
     derived = _evidenced(d, executed)
     d = held_reading(derived)
@@ -2423,7 +2429,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in ((first, ("forward",)), (grads, ("grad", "param")))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
+    one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped,
+                       initial)
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     # the damped rows measured, those the caller left out, and those left unread for differing units at roundoff
     # (`_mixed_roundoff`)

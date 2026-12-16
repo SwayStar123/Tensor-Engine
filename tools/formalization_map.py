@@ -164,7 +164,6 @@ BRIDGE_TEXT = {
 INTENTIONAL_RULE_GAPS = {
     "depth_stack": ("a depth stack's start: its rules are the identity on its input (the state's start); what the stack "
                     "is read as and written into is `depth_read`'s and `depth_push`'s, which read the claims"),
-    "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
     "scan": ("a prefix sum or product over a fixed count (a fixed linear map, singular values in [1/2, K]; factors "
              "bounded by O(1)): every exponent passes; growing counts are refused"),
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
@@ -1194,7 +1193,8 @@ ASSUMPTION_DISPOSITIONS = {
                           "share falls as 1 / vocabulary"),
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
-    "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by bounded quadrature and series",
+    "value independence": "conditional modelling assumption, the identity proved (claim attend_mean_plus_noise) — attention's values over the keys are a common part plus pairwise-uncorrelated mean-zero noise of equal second moments, independent of the weights; the decomposition, its independence of the weights and the common part's relative size (the value-independence dial) are not inferred or checked",
+    "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
     "clamped L2 norm read unclamped": "certified approximation, not formalised — the clamp's effect on each first-step expectation is bounded within MOMENT_TOLERANCE by closed-form chi^2 tail bounds (`norm.clamp_error`, Python only) over Gaussian rows; rows of another law are refused",
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",

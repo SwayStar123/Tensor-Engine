@@ -647,14 +647,16 @@ def _pretrained():
     (lambda: _tied_head(lambda g, h: g.act(h, "tanh", name="a")), {},
      "through act a, which has an exponent reading only: taken at its slope at 0, an approximation"),
     (lambda: _tied_head(_normalised_stream), {},
-     "through residual res, which has an exponent reading only: a normalised residual renormalises its sum"),
+     "through residual res, which has an exponent reading only: it normalises its stream's sum"),
     (lambda: _tied_head(lambda g, h: g.norm(h, "hn", gain=False, over=(g.dims["head_dim"],)),
                         embed_dims=lambda g: (g.dim("heads", width=1), g.dim("head_dim"))), {},
      "through norm hn, which has an exponent reading only: its statistic does not concentrate"),
     (_pretrained, {}, "embed is pretrained, convolutional or grouped"),
     (lambda: _tied_head(_normed), {"init_law": "orthogonal"},
      "its rows are drawn by the orthogonal law, whose entries are not independent"),
-], ids=["activation", "normalised_residual", "fixed_count_norm", "pretrained", "orthogonal"])
+    (lambda: _tied_head(lambda g, h: _normed(g, g.dropout(h, name="drop", per="example"))), {},
+     "through dropout drop, which has an exponent reading only: a draw shared over its features"),
+], ids=["activation", "normalised_residual", "fixed_count_norm", "pretrained", "orthogonal", "drop_path"])
 def test_a_tied_head_s_own_row_refusal_names_what_is_missing(build, kw, expected):
     """Where the own-row moment has no rule its init moment refuses, naming why and saying to untie."""
     refusal, _ = _refusal(build(), _BASE, **kw)
@@ -686,8 +688,8 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
-    lookup (the norm's input is named `sum`, not `embed`), but for the premise of the sum's change row embed's change
-    crosses."""
+    lookup (the norm's input is named `sum`, not `embed`); the premises of the sum's change row embed's change crosses
+    are carried, those the single lookup's own change replay does not already state gained."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
@@ -695,8 +697,10 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     for name in one_rules:
         assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
         assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
-        gained = {s.name for s in two_rules[name].assumes} - {s.name for s in one_rules[name].assumes}
-        assert gained == sum_change_readings(two, "sum")
+        two_names, one_names = ({s.name for s in r[name].assumes} for r in (two_rules, one_rules))
+        readings = sum_change_readings(two, "sum")
+        assert readings <= two_names
+        assert two_names - one_names == readings - one_names
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
 
 

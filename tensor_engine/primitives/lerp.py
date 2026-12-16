@@ -14,8 +14,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
-                   per_entry_support, use_positions)
+from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, rescaled, weight_std,
+                   per_entry_support)
 
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
@@ -65,10 +65,6 @@ class Lerp(Primitive):
     def defn(self, op):
         out = _expression(*pointwise.inputs(op), pointwise.weight(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]), origins=pointwise.sources(op, out))
-
-    def sum_rule(self, op, d):
-        """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
@@ -122,9 +118,6 @@ class Lerp(Primitive):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
-    def own_gains(self, op):
-        return own_sum("its interpolation weights' coefficients are not derived")
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
@@ -142,14 +135,6 @@ class Lerp(Primitive):
             return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
         return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
                        weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
-
-    def predict(self, op, xs, ctx):
-        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
-        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power if power else 0.0
 
     def first_step(self, op, xs, y, sc):
         from numpy.polynomial import Polynomial

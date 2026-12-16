@@ -32,6 +32,9 @@ class OwnNumbers:
     ctx: object
     one = 1.0
 
+    def number(self, v: float) -> float | None:
+        return float(v) if v else None
+
     def factor(self, op: Op) -> float:
         return self.ctx.factor(op)
 
