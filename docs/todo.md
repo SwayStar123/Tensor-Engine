@@ -705,8 +705,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     step one.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
-    derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
-    reads y at its trained size (n^0, measured n^-1/2). Strict xfails per row (`test_conformance.py`).
+    derived (`TRANSIENT_PROPAGATION` orders are not bounds). Strict xfail on the row (`test_conformance.py`).
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
@@ -1223,16 +1222,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **A non-lazy premise the onset recurrence refutes stays stated.** On readout_stack/SGD where outer outgrows inner,
-  `onset.orders` keeps the stream gradient and start change at their init order at every step (steady never reached,
-  `unattained_delta`), yet "non-lazy tensor at merge / mid.down / W_a" are stated, not refuted (findings_log
-  2026-12-16). Refute a non-lazy premise whose recurrence fixed point sits below its steady order.
-- **Steady readings of measured later steps.** `experiments/coord_check_axes.py` and `experiments/release/coord.py`
-  read delta rows at `exponent_at` after a few steps; where the onset recurrence never reaches the steady order they
-  misread as the joint-ray experiment did; read them at `onset.orders`' step.
-- **`bounds._init_gradients` floors at the init exponent**, not the init reading's scale through `engine_slope`
-  (laxer or stricter near an init crossover); its earliest-layer selection still reads the training scale; an
-  unsettled init reading (readout_into_stack/Adam, `EPS_DAMPED_ONSET`) gives no floor and keeps the steady comparison.
+- **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
+  rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
+  the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in
+  the fixed-step limit. Decide which limit the rules claim before changing either.
+- **Later-step change rows read the steady order.** `conformance` at `step` > 1, `experiments/release/coord.py` and
+  `experiments/coord_check_axes.py` compare a cumulative change with `Derivation.delta` without `onset.orders`; no
+  gated row differs today (findings_log 2026-12-16), but nothing guards one whose steps 1..k read below steady.
+- **The step-1 gradient check's allowance hides departures under 0.25.** A wrong step-1 rule 0.3 off passes at
+  conformance sizes where a finite-size term moves the slope (readout_stack: -0.39 against -0.5); a certified
+  finite-size term (`act_derivative_rms` at `predicted_rms`) would let the band shrink where it is derived.
+- **Unsettled init reading: leftovers.** `bounds`, `damped_bounds` and `eps_crossed` still run for rows left
+  undetermined; update rows measured at no first step become undetermined there instead of raising; no test covers
+  own, damped or forward rows on that path. Callers passing `gradient_scale="init"` at step 1 pass a no-op.
 - **A rule reading a stated coefficient through its gradient is unqualified.** Qualify a rule by the premises of every
   coefficient its rendering reads (seen on readout_stack/SGD's mid.up lr while mid.down was a kept product; since the
   zero-init depth fix its joint rules are certified and restrict to the ray's; on that ray the stream gradient stays
