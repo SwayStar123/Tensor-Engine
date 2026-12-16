@@ -47,10 +47,12 @@ class DepthPush(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
+
+    def affine(self, op):
+        return True
 
     def keeps_entries(self, op):
         return False

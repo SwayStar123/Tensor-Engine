@@ -26,7 +26,9 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
+from .defn.memo import term_for
 from .defn.netsor_row import row_term
+from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
@@ -141,12 +143,16 @@ def _moves(op: Op) -> str:
 
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
-    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
-    parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`: `Core/Product.lean`'s trusted flag) and every
-    coordinate it sums over parameter-indexed, its slice facts and its overlap carries."""
+    `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), its term's program (`prog`: the core
+    decides from it whether the output is exactly zero and the input it equals at init, `Core/ScalarInit.lean`; without
+    a term, whether its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value
+    (`unk`: `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its slice facts and
+    its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
-            "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
+            "stream": "-" if stream is None else token(stream),
+            **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
+               dict(zero="1" if zero else "0")),
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",

@@ -334,7 +334,7 @@ def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
     from tensor_engine.rulecheck_fields import token
 
     dropped = {token(n) for n in drop}      # stated for the whole derivation or for one op
-    lines = [line.replace("zero=0", "zero=1") if zero and line.startswith("op 0 ") else line
+    lines = [re.sub(r"prog=\S+", "zero=1", line) if zero and line.startswith("op 0 ") else line
              for line in e.text.splitlines()
              if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] in dropped)]
     for name in (*add, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
