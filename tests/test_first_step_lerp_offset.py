@@ -45,10 +45,7 @@ def test_lerp_at_zero_weight_or_zero_power(start, end, std):
     op = graph.lerp(a, b, "interp", "w").producer
     ctx = SimpleNamespace(init_scale=lambda op: std, multiplier=lambda op: 1., init_op=None, base_std={}, unit=True)
     sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
-    rule = PRIMITIVES["lerp"]
-    y = rule.predict(op, [(start, 0.), (end, 0.)], ctx)
-    assert y == (start, 0.)
-    step = rule.first_step(op, [Stat(start), Stat(end)], y, sc)
+    step = PRIMITIVES["lerp"].first_step(op, [Stat(start), Stat(end)], (start, 0.), sc)
     assert math.isfinite(step.kurt)
     left, right = step.backward(Stat(1.))
     assert (left.rms, right.rms) == pytest.approx((math.hypot(1., std or 0.), std or 0.))

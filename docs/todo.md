@@ -81,6 +81,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
         rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
         prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
       - Copy-recurrence energy witness (residual, hyper_residual): restore as a Defn-derived rule.
+      - Lerp at a zero-power operand (`lerp(a, b, w)`, rms a = 1, b = 0, deterministic w): the train's hand `predict`
+        guard (gives (rms a, 0)) was dropped for the term-derived law; confirm the law gives the same.
       - Tied A·(B·Bᵀ)·Aᵀ with a +1 offset (`tests/test_tp_transpose_reuse.py`, red since c7b12f13): A ships init
         n^-1, correct n^-1/2 (width-flat Monte Carlo). `linear` has no `own_gains`, so A's own row through Bt
         falls back to the coherent upper bound n·σ; its true size is n·σ² (c7b12f13's Z-dot mean f·s²·h).
