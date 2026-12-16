@@ -1114,16 +1114,12 @@ def test_copy_axis_mix_states_uncorrelated_values_where_broadcast_across_the_sum
 
 
 @pytest.mark.parametrize("branch_shared", [False, True])
-def test_hyper_residual_states_uncorrelated_features_the_stream_never_decides(branch_shared):
-    """The mixing's and the write's init gradients sum the stream's and the branch's features. The stream's facts are
-    those of every layer's write (`measurable._sweep`: no entry flips alone), so the certificate stays undecided, a
-    projection branch included, and the premise is stated."""
-    from tensor_engine import ADAM, derive_for, measurable
+def test_hyper_residual_states_uncorrelated_features(branch_shared):
+    """The mixing's and the write's init gradients sum the stream's features, which carry every layer's write
+    (`measurable._sweep`: no entry flips alone): the premise is stated, a projection branch included."""
+    from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
     g = _hyper_residual_graph(branch_shared)
-    op = next(o for o in g.ops if o.output.name == "res")
-    holds = primitives.of(op).certificates(op)[UNCORRELATED_SUMMED_COORDINATES]
-    assert not holds(measurable.analyse(g), op)
     assert UNCORRELATED_SUMMED_COORDINATES in derive_for(g, ADAM).stated
 
 

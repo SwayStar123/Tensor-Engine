@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from .. import lineage, measurable, provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
                            SINKHORN_RANGE_CHECK, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            Coherence, Stated)
@@ -265,12 +265,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
-
-    def certificates(self, op):
-        stream, branch = op.inputs[0], op.inputs[3]       # the mixing's and the write's gradients sum their features
-        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES: lambda facts, op: (
-            measurable.uncorrelated_over(facts, stream, tuple(range(1, len(stream.dims))))
-            and measurable.uncorrelated_over(facts, branch, tuple(range(len(branch.dims)))))}
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
