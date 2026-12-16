@@ -143,9 +143,11 @@ class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     joins_operands = True
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: each part its coordinates
 
     def copy_flow(self, op, copies, shared):
         keep = super().copy_flow(op, copies, shared)

@@ -2279,6 +2279,14 @@ RELU_CHANGE_UNMASKED = Stated(
     "by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), "
     "which relu removes.")
 
+UNCORRELATED_WRITES = Stated(
+    "normalised-stream writes uncorrelated",
+    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
+    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
+    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
+    "declared length is then an upper bound; the init moments of the interpolation (its predicted RMS and position "
+    "correlation, `defn.laws`) read them as independent")
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, initialization "

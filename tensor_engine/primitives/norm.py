@@ -330,10 +330,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
     equivariant = True
     constant_param = True                   # starts at ones
+
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: its projection adds a floor to every coordinate
 
     def defn(self, op):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
