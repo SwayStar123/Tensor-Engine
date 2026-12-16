@@ -1077,14 +1077,13 @@ def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(c
 def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant):
     """W's entries are drawn at its first built read (`Param.init_use`) after `Graph.reaching` drops that read from the
     derived graph: the source graph and the derived one execute the transpose at the same RMS sqrt(code / 64), the one
-    its base value is derived at. A topological reorder putting the transpose first (``reordered``, derived on a copy
-    of the whole graph) is the control."""
+    its base value is derived at. A topological reorder putting the transpose first (``reordered``, derived on the
+    graph itself) is the control."""
     g = _parallel_reads(code, reaching=variant == "reordered")
     if variant == "reordered":
         g.ops[:2] = g.ops[1::-1]
     d = derive_for(g, ADAM)
-    whole = [op.output.name for op in d.graph.ops] == [op.output.name for op in g.ops]
-    assert d.graph is not g and whole is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
+    assert (d.graph is g) is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
     t = next(op for op in d.graph.ops if op.output.name == "Wt")
     base = declared_base(t.output, d.graph)
     assert base == (Base(1.0, EXACT, centred=frozenset(t.output.dims)) if code == 64 else None)

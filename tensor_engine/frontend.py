@@ -323,49 +323,6 @@ class ParameterMap:
     sign: int | None = None      # of every mapped value at every parameter value: +1 (>= 0), -1 (<= 0) (`_map_sign`)
 
 
-def _identity(value):
-    return value
-
-
-@dataclass(frozen=True)
-class _Composed:
-    """``outer`` after ``inner``: a parameter map's step, a value (so a traced graph pickles)."""
-    inner: Callable
-    outer: Callable
-
-    def __call__(self, value):
-        return self.outer(self.inner(value))
-
-
-def _evaluate(expression, shape):
-    """A selector bound (`_selected`) at the executed ``shape``."""
-    if expression is None or isinstance(expression, int):
-        return expression
-    if expression[0] == "extent":
-        return shape[expression[1]]
-    operation = {"add": operator.add, "sub": operator.sub, "mul": operator.mul,
-                 "floordiv": operator.floordiv, "mod": operator.mod}[expression[0]]
-    return operation(_evaluate(expression[1], shape), _evaluate(expression[2], shape))
-
-
-def _selected(spec, value):
-    """``value`` indexed by a selector spec, its bounds read at its own shape."""
-    index = []
-    for item in spec:
-        if item[0] == "newaxis":
-            index.append(None)
-        elif item[0] == "index":
-            index.append(_evaluate(item[1], value.shape))
-        else:
-            index.append(slice(*(_evaluate(bound, value.shape) for bound in item[1:])))
-    return value[tuple(index)]
-
-
-def _reshaped(spec, value):
-    """``value`` reshaped to a spec of its own axes' extents and constants."""
-    return value.reshape(tuple(value.shape[index] if kind == "axis" else index for kind, index in spec))
-
-
 CONSTANT_PARAMETER_MAP = Stated(
     "regular map of a constant parameter",
     "a value-changing elementwise map f of one parameter is represented by that parameter when its initial value is a "
@@ -5839,11 +5796,12 @@ class _Builder:
                 return replace(p, detached=True)
             if all(kind == "layout" for kind in classifications):
                 previous = p.parameter_map or ParameterMap(
-                    0.0, 1.0, _identity, tuple(sources[0].shape), False,
+                    0.0, 1.0, lambda value: value, tuple(sources[0].shape), False,
                     self.parameter_storage_shape(p.param), tuple(range(sources[0].ndim)))
                 node, record, modules = self.groups[n1.name][0], self.records[0], self.modules[0]
-                apply = functools.partial(_apply_parameter_operation, node, record, source_node, modules,
-                                          parameter=p.param)
+                apply = lambda value, node=node, record=record, source_node=source_node, modules=modules, \
+                    parameter=p.param: _apply_parameter_operation(node, record, source_node, modules,
+                                                                  value, parameter)
                 if node.target is operator.getitem:
                     raw_indices = [candidate.args[1] for candidate in self.groups[n1.name]]
 
@@ -5928,7 +5886,27 @@ class _Builder:
                                                 "scaling-axis-dependent selector")
                         axis += 1
 
-                    apply = functools.partial(_selected, selector_spec)
+                    def evaluate(expression, shape):
+                        if expression is None or isinstance(expression, int):
+                            return expression
+                        if expression[0] == "extent":
+                            return shape[expression[1]]
+                        left = evaluate(expression[1], shape)
+                        right = evaluate(expression[2], shape)
+                        operation = {"add": operator.add, "sub": operator.sub, "mul": operator.mul,
+                                     "floordiv": operator.floordiv, "mod": operator.mod}[expression[0]]
+                        return operation(left, right)
+
+                    def apply(value, spec=selector_spec):
+                        index = []
+                        for item in spec:
+                            if item[0] == "newaxis":
+                                index.append(None)
+                            elif item[0] == "index":
+                                index.append(evaluate(item[1], value.shape))
+                            else:
+                                index.append(slice(*(evaluate(bound, value.shape) for bound in item[1:])))
+                        return value[tuple(index)]
                 elif getattr(node.target, "__name__", str(node.target)) in {"t", "transpose", "permute", "movedim"}:
                     signatures = [_parameter_map_signature(candidate, source_node, candidate_record,
                                                            candidate_modules)
@@ -5969,10 +5947,14 @@ class _Builder:
                                 raise FrontendError(f"{n1.name}: parameter view of {p.param!r} does not preserve "
                                                     "its matrix axes with an executable scaling-aware shape")
                             shape_spec.append(("constant", sizes.pop()))
-                        apply = functools.partial(_reshaped, tuple(shape_spec))
+
+                        def apply(value, spec=tuple(shape_spec)):
+                            shape = tuple(value.shape[index] if kind == "axis" else index
+                                          for kind, index in spec)
+                            return value.reshape(shape)
                 parameter_map = ParameterMap(
                     previous.value, previous.derivative,
-                    _Composed(previous.apply, apply),
+                    lambda value, previous=previous, apply=apply: apply(previous.apply(value)),
                     previous.source_shape, previous.value_changing, previous.storage_shape, tuple(axes),
                     previous.sign)
                 return replace(p, parameter_map=parameter_map)
@@ -5990,16 +5972,17 @@ class _Builder:
                                     "constant initial value changes with a scaling axis")
             derivatives = [item[1] for item in classified]
             previous = p.parameter_map or ParameterMap(
-                float(constants[0][0]), 1.0, _identity, tuple(sources[0].shape), False,
+                float(constants[0][0]), 1.0, lambda value: value, tuple(sources[0].shape), False,
                 self.parameter_storage_shape(p.param), tuple(range(sources[0].ndim)))
             operations = [(node, record, source, modules) for node, record, source, modules in
                           zip(self.groups[n1.name], self.records, sources, self.modules)]
             derivative = derivatives[0]
             node, record, _, modules = operations[0]
             parameter_map = ParameterMap(float(outputs[0].detach().reshape(-1)[0]), previous.derivative * derivative,
-                                         _Composed(previous.apply, functools.partial(
-                                             _apply_parameter_operation, node, record, source_node, modules,
-                                             parameter=p.param)),
+                                         lambda value, previous=previous, node=node, record=record,
+                                         source_node=source_node, modules=modules, parameter=p.param:
+                                         _apply_parameter_operation(node, record, source_node, modules,
+                                                                    previous.apply(value), parameter),
                                          previous.source_shape, True, previous.storage_shape, previous.axes,
                                          _map_sign(node, modules, previous.sign))
             for assumption in (CONSTANT_PARAMETER_MAP,) if uniform else (BOUNDED_PARAMETER_MAP,
@@ -6443,7 +6426,7 @@ class _Builder:
         out = self.dim(*self.sizes(n, -1))
         name = f"{path}.weight"
         storage = self.parameter_storage_shape(name)
-        parameter_map = ParameterMap(0.0, 1.0, torch.t, (), False, storage, (1, 0))
+        parameter_map = ParameterMap(0.0, 1.0, lambda value: value.t(), (), False, storage, (1, 0))
         y = self.param_linear(ids, out, name, mod.weight, n.name, parameter_map=parameter_map)
         self.parameter_use(y, Value(None, [], kind="param", param=name, parameter_map=parameter_map))
         y.producer.attrs["execution_transpose"] = False
@@ -7154,9 +7137,9 @@ class _Builder:
         encoded.layout = self.input_layout(encoded, axes + [Axis("feat", vocab)])
         out = self.dim(*(shape[1] for shape in shapes))
         parameter_map = weight.parameter_map or ParameterMap(
-            0.0, 1.0, _identity, (), False, self.parameter_storage_shape(weight.param), (0, 1))
+            0.0, 1.0, lambda value: value, (), False, self.parameter_storage_shape(weight.param), (0, 1))
         weight = replace(weight, parameter_map=replace(
-            parameter_map, apply=_Composed(parameter_map.apply, torch.t),
+            parameter_map, apply=lambda value, parameter_map=parameter_map: parameter_map.apply(value).t(),
             axes=tuple(reversed(parameter_map.axes))))
         y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n.name,
                               parameter_map=weight.parameter_map)
@@ -8227,7 +8210,7 @@ class _Builder:
         (`param_tensor`) added to x."""
         variation = self.param_variation(n, p, p_node, x)
         if sum(1 for a, v in variation if v and a.role == "pos") > 1:    # a score bias read at the identity table
-            read = _identity if p.parameter_map is None else p.parameter_map.apply
+            read = (lambda value: value) if p.parameter_map is None else p.parameter_map.apply
             x_node = n.args[0] if n.args[1] is p_node else n.args[1]
             return self.add_score_bias(n, x, x_node, Value(None, [], "gathered", param=p.param,
                                                            reads=(read,) * len(self.records)))
