@@ -293,7 +293,7 @@ def State.withNorm (s : State) (out : String) (pe e : Expr) (ms : List Expr) : S
 inductive GainOut (c : Cert) (g : GOp) (s : State) : Expr → State → Prop
   | none : g.param = none → GainOut c g s (.lit 0) s
   | zero {p} : g.param = some p → Protocol.str g.fields "law" "-" = "zero" → GainOut c g s (.lit 0) s
-  | undrawn {p} : g.param = some p → Protocol.str g.fields "law" "-" = "undrawn" → gauge c g p = .ok 0 →
+  | undrawn {p} : g.param = some p → Protocol.str g.fields "law" "-" = "const" → gauge c g p = .ok 0 →
       GainOut c g s (.c ((ext s.prog.params p).idxOf p)) { s with prog.params := ext s.prog.params p }
   | gaussian {p} : g.param = some p → Protocol.str g.fields "law" "-" = "gaussian" → gauge c g p = .ok 0 →
       GainOut c g s (.mul (.c ((ext s.prog.params p).idxOf p)) (.v s.prog.vecs.length)) (s.withVec p g.out)
@@ -328,7 +328,7 @@ theorem forwardNorm_wp (c : Cert) (g : GOp) (s : State) : Wp (forwardNorm c g) (
   | none => simp
   | some D =>
     simp only [wp_bind, wp_ite, wp_single, wp_fwOf, wp_throw_iff]
-    refine ⟨fun _ => trivial, fun _ t ht xe hxe => ?_⟩
+    refine ⟨fun _ => trivial, fun _ => ⟨fun _ => trivial, fun _ t ht xe hxe => ?_⟩⟩
     refine (normGain_wp c g s).mono fun pe s1 hg => ?_
     simp only [wp_get, wp_setFw, wp_pure]
     cases hT : DTerm.tr xe pe D s1.prog.instrs.length with
@@ -622,7 +622,7 @@ theorem momAt_append (l : List Instr) (ms : List Expr) : MomAt (l ++ ms.map Inst
 inductive GainIn (c : Cert) (g : GOp) (s : State) : Expr → Prop
   | none : g.param = none → GainIn c g s (.lit 0)
   | zero {p} : g.param = some p → Protocol.str g.fields "law" "-" = "zero" → GainIn c g s (.lit 0)
-  | undrawn {p} : g.param = some p → Protocol.str g.fields "law" "-" = "undrawn" → gauge c g p = .ok 0 →
+  | undrawn {p} : g.param = some p → Protocol.str g.fields "law" "-" = "const" → gauge c g p = .ok 0 →
       p ∈ s.prog.params → GainIn c g s (.c (s.prog.params.idxOf p))
   | gaussian {p} : g.param = some p → Protocol.str g.fields "law" "-" = "gaussian" → gauge c g p = .ok 0 →
       p ∈ s.prog.params → p ∈ s.prog.vecs → s.prog.vecOut.lookup p = some g.out →

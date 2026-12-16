@@ -35,18 +35,15 @@ private def digits (cs : List Char) : Option (Nat × List Char) :=
   let ds := cs.takeWhile Char.isDigit
   if ds.isEmpty then none else ((String.ofList ds).toNat?).map (·, cs.dropWhile Char.isDigit)
 
-/-- A constant `k<num>/<den>`, the exact rational of the engine's number. -/
-private def number : List Char → Option (Rat × List Char)
-  | '-' :: cs => do
-    let (n, cs) ← digits cs
-    let ('/' :: cs) := cs | none
-    let (d, cs) ← digits cs
-    if d == 0 then none else some (-(Rat.divInt n d), cs)
-  | cs => do
-    let (n, cs) ← digits cs
-    let ('/' :: cs) := cs | none
-    let (d, cs) ← digits cs
-    if d == 0 then none else some (Rat.divInt n d, cs)
+/-- A constant `k<num>/<den>`, the exact rational of the engine's number: an optional sign, then one body. -/
+private def number (cs : List Char) : Option (Rat × List Char) := do
+  let (neg, cs) := match cs with
+    | '-' :: cs => (true, cs)
+    | cs => (false, cs)
+  let (n, cs) ← digits cs
+  let ('/' :: cs) := cs | none
+  let (d, cs) ← digits cs
+  if d == 0 then none else some ((if neg then -1 else 1) * Rat.divInt n d, cs)
 
 /-- `name(` argument `,` argument `)`, the arguments decoded by `go`. -/
 private def args (go : List Char → Option (DTerm × List Char)) (two : Bool) (cs : List Char) :

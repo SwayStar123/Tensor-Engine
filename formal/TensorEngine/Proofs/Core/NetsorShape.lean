@@ -360,7 +360,7 @@ theorem go_shape (c : Cert) : Wp (compile.go c) (fun _ s' => s'.prog.plain = tru
       rw [hm] at this
       cases this
 
-/-- **Every compiled program has the shape**: each column and seed read through its own constant. -/
+/-- **Every plain compiled program (no norm) has the shape**: each column and seed read through its own constant. -/
 theorem compile_shaped {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.plain = true) : p.Shaped := by
   unfold compile at hc
   by_cases h1 : (!c.streams.isEmpty) = true

@@ -81,7 +81,7 @@ theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ)
   | add sd _ _ iha ihb => exact .add iha ihb
   | mul sd _ _ iha ihb => exact .mul iha ihb
 
-/-- Every compiled program has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and `η' q = τ q ^ 2 η q`. -/
+/-- Every plain compiled program (no norm) has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and `η' q = τ q ^ 2 η q`. -/
 theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.plain = true) {μ : Model} {κ' η' : ℕ → ℝ} (τ : ℕ → ℝ)
     (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) :
     p.Gauge μ κ' η' (p.factor τ) (τ p.scale) where
@@ -308,7 +308,7 @@ theorem Prog.sgd_gauge (s : ℕ) :
     p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s = scaleDraw (p.factor τ) (p.sgd μ W s) :=
   Prog.iterate_gauge (compile_good c p hc hpl) (compile_gauge hc hpl τ hκ hη) W s
 
-/-- Every compiled value, forward and gradient, is unchanged at every iterate. -/
+/-- Every plain compiled program's (no norm) value, forward and gradient, is unchanged at every iterate. -/
 theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     p.val (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) name bw i =
       p.val μ (p.sgd μ W s) name bw i := by
@@ -322,7 +322,7 @@ theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
     exact Prog.ev_gauge hG hg (p.sgd μ W s) (hg.rows r hr) (hG.rows r hr) i
 
-/-- The readout's loss argument is unchanged at every iterate. -/
+/-- Every plain compiled program's (no norm) readout loss argument is unchanged at every iterate. -/
 theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
     κ' p.scale * p.out (μ.rescale κ' η') (p.sgd (μ.rescale κ' η') (scaleDraw (p.factor τ) W) s) r =
       μ.κ p.scale * p.out μ (p.sgd μ W s) r := by

@@ -1,8 +1,9 @@
 /- `compile`'s soundness for one example and one width n for every size: each compiled tensor's row solves its op's
 `Ops`
    equation (weights are the program's draw, scaled by their base constant times n^gauge) and each gradient row is the
-   sum of its consumers' VJPs, seeded by ℓ' at the readout. Every op is plain and is a row, the readout or the readout's
-   zero bias; only the latter two are loss ops. The bound graph's `law` and `square` fields are trusted. -/
+   sum of its consumers' VJPs, seeded by ℓ' at the readout. A norm's rows are the value (`DTerm.eval`) of its trusted `dt` term and that term's VJP in the
+   input, the gain held fixed. Every op is guarded and is a row, the readout or the readout's zero bias; only the latter
+   two are loss ops. The bound graph's `law`, `square` and `dt` fields are trusted. -/
 import TensorEngine.Proofs.Core.NetsorCompile
 import TensorEngine.Proofs.Core.NetsorDenote
 
@@ -57,7 +58,7 @@ def Prog.readoutAt (w : ℝ) (t : String) : Fin μ.dOut → ℝ := Ops.linear w 
 def Prog.normGain (w : GOp → String → ℝ) (g : GOp) (q : String) (i : Fin n) : ℝ :=
   if g.param = none then 0
   else if Protocol.str g.fields "law" "-" = "gaussian" then w g q * p.vector μ W q i
-  else if Protocol.str g.fields "law" "-" = "undrawn" then w g q else 0
+  else if Protocol.str g.fields "law" "-" = "const" then w g q else 0
 
 /-- Op `g`'s forward equation at coordinate `i`, its one input `t` and parameter `q`, at weight scales `w` (the
     compiled program's own are `Prog.weight`). -/
@@ -711,8 +712,9 @@ theorem compile_good (hc : compile c = .ok p) (hpl : p.plain = true) : p.Good :=
   (compile_wf c p hc).good hpl
 
 /-- **`compile` is sound**: at every width and draw, each forward row solves its op's `Ops` equation and each
-    gradient row is the sum of its consumers' VJPs, seeded at the readout. Every op is plain (no stopped gradient,
-    stream, mapped, split or unit op), and is a forward row, the readout or the readout's zero bias; only the latter
+    gradient row is the sum of its consumers' VJPs, seeded at the readout. A norm's forward row is its trusted `dt`
+    term's value (`DTerm.eval`) and its VJP row that term's VJP in the input (gain held fixed). Every op is guarded (no
+    stopped gradient, stream, mapped, split or unit op), and is a forward row, the readout or the readout's zero bias; only the latter
     two are loss ops. -/
 theorem compile_sound (hc : compile c = .ok p) :
     (∀ g ∈ c.ops, ∀ t, g.ins = [t] → (p.rows.any fun r => r.tensor == g.out && !r.backward) →

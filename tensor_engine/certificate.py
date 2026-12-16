@@ -34,7 +34,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .provenance import drawn, limit_square
+from .provenance import limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
@@ -106,10 +106,18 @@ def _param_sums(op) -> bool:
 
 
 def _law(op, zero_params: frozenset[str]) -> str:
-    """How the op's parameter is initialised: `zero`, `gaussian` (an i.i.d. draw: the engine's default law, a stated
-    premise of the certificate, not a fact it proves) or `undrawn` (a constant or kept tensor); `-` without a parameter."""
+    """How the op's parameter starts: `zero`; `const` (one known value: a constant start); `gaussian` (an i.i.d.
+    zero-mean draw: the engine's default law, a stated premise of the certificate, not a fact it proves); `undrawn`
+    (anything else: a kept or pretrained tensor); `-` without a parameter."""
     p = op.param
-    return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
+    if p is None:
+        return "-"
+    if p.name in zero_params:
+        return "zero"
+    if p.pretrained is not None:
+        return "undrawn"
+    constant = p.init_law == "const" or p.init_law is None and primitives.of(op).constant_param
+    return "const" if constant else "gaussian" if p.init_law in (None, "normal") else "undrawn"
 
 
 def _loss_law(graph, op) -> tuple[str, str]:

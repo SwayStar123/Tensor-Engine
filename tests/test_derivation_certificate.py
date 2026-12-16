@@ -803,6 +803,29 @@ def test_the_core_compiles_an_rms_norm_and_states_its_limit_class_undecided():
 
 
 @needs_core
+def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
+    """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
+    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(), ADAM))
+
+    def limit(law):
+        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
+                 for line in e.text.split("\n")]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])[0].limit["forward"][2]
+
+    undecided = "a norm's limit class is not yet decided"
+    assert (limit("const"), limit("gaussian")) == (undecided, undecided)
+    assert limit("undrawn").endswith("'s init law undrawn is outside the program")
+    ungained = Graph()
+    n = ungained.dim("hidden", width=1)
+    h = ungained.norm(ungained.linear(ungained.linear(ungained.input("x", ungained.dim("in")), n, "W_in"), n, "W_h"),
+                      "ln", kind="rms", gain=False)
+    ungained.loss(ungained.linear(h, ungained.dim("out"), "W_out"), CROSS_ENTROPY)
+    _, (u,) = certificate.emit(lambda: derive_for(ungained, ADAM))
+    assert certificate.check([u])[0].limit["forward"][2] == undecided
+
+
+@needs_core
 def test_the_core_compiles_past_a_norm():
     """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
     _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up"), ADAM))

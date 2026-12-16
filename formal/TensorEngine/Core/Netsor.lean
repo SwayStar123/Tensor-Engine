@@ -1,6 +1,6 @@
 /- A certificate's init forward and backward passes compiled at x* to a NETSOR⊤+ program (O34): square Gaussian
    matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses the rest. Trusted op fields (the engine's translation of the graph, not proved): `law`, `square`, `dt` (a norm's row
+   Refuses the rest. Trusted op fields (the engine's translation of the graph, not proved): `law` (a parameter's start: `zero`, `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `square`, `dt` (a norm's row
    term, whose rows `compile` derives) and, on the loss input, `lossLaw` (the objective's law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its output
    width, 2 where undeclared: the engine reads an undeclared class count as more than one class). Only one loss input,
    with a law of proved continuity and a nonzero gradient at every readout (`provedLoss`), compiles.
@@ -23,7 +23,7 @@ def Kernel.ofName : String → Option Kernel
   | "silu" => some .silu
   | _ => none
 
-/-- The maps of one earlier moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0` (bounded and continuous). -/
+/-- A coordinatewise map of a non-negative row or moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0` (bounded and continuous). -/
 inductive ScalarMap
   | rsqrt (ε : Rat) (pos : 0 < ε)
 deriving BEq, DecidableEq, Repr
@@ -261,23 +261,24 @@ def forwardReadout (c : Cert) (j : Nat) (g : GOp) (p t : String) : M Unit := do
   let k ← const p
   modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
 
-/-- A norm's gain row: none without a parameter; zero for a zero law, a base constant for an undrawn one, a drawn
+/-- A norm's gain row: none without a parameter; zero for a zero law, a base constant for a constant one, a drawn
     column for a Gaussian one (the last two on the O(1) gauge). -/
 def normGain (c : Cert) (g : GOp) : M Expr := match g.param with
   | Option.none => pure (.lit 0)
   | some p => do
     let law := Protocol.str g.fields "law" "-"
     if law == "zero" then return .lit 0
-    if law != "undrawn" && law != "gaussian" then throw s!"{g.out}: {p}'s init law {law} is outside the program"
+    if law != "const" && law != "gaussian" then throw s!"{g.out}: {p}'s init law {law} is outside the program"
     if (← gauge c g p) != 0 then throw s!"{g.out}: a gain off the O(1) gauge"
     let k ← const p
-    if law == "undrawn" then return .c k
+    if law == "const" then return .c k
     pure (.mul (.c k) (.v (← vec p g.out)))
 
 /-- A norm op: its row is its row term (`dt`) over the input row and the gain row, each `mean` a moment instruction. -/
 def forwardNorm (c : Cert) (g : GOp) : M Unit := do
   let some D := DTerm.parse (Protocol.str g.fields "dt" "-") | throw s!"{g.out}: a norm with no row term (dt)"
   if g.param.isNone && D.usesP then throw s!"{g.out}: a row term reading a gain the op does not have"
+  if g.param.isSome && !D.usesP then throw s!"{g.out}: a gain its row term ignores"
   let xe ← fwOf (← single g)
   let pe ← normGain c g
   let i0 := (← get).prog.instrs.length

@@ -62,11 +62,11 @@ theorem find?_param {l : List GOp} (hl : (l.filterMap (·.param)).Nodup) {g : GO
       exact ih (List.nodup_cons.1 hl).2 hg
 
 /-- Op `g` reads its weight scale (`Prog.Forward`, `Prog.vjp`): a linear op, a drawn bias or a norm with a drawn or
-    undrawn gain. -/
+    constant gain. -/
 def Weighs (g : GOp) : Prop :=
   kindOf g = "linear" ∨ (kindOf g = "bias" ∧ Protocol.str g.fields "law" "-" = "gaussian") ∨
     (kindOf g = "norm" ∧ g.param ≠ none ∧
-      (Protocol.str g.fields "law" "-" = "gaussian" ∨ Protocol.str g.fields "law" "-" = "undrawn"))
+      (Protocol.str g.fields "law" "-" = "gaussian" ∨ Protocol.str g.fields "law" "-" = "const"))
 
 /-- A compiled op that reads its weight reads a base constant of the program with a gauge. -/
 theorem compile_weighs (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) (hw : Weighs g) :
@@ -148,9 +148,9 @@ theorem gaugeGain_bwdClass (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) 
 
 variable (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
-/-- A norm's gain row reads the weight scales only where the norm has a drawn or undrawn gain. -/
+/-- A norm's gain row reads the weight scales only where the norm has a drawn or constant gain. -/
 theorem Prog.normGain_congr {w w' : GOp → String → ℝ} {g : GOp} {q : String}
-    (h : g.param ≠ none ∧ (Protocol.str g.fields "law" "-" = "gaussian" ∨ Protocol.str g.fields "law" "-" = "undrawn") →
+    (h : g.param ≠ none ∧ (Protocol.str g.fields "law" "-" = "gaussian" ∨ Protocol.str g.fields "law" "-" = "const") →
       w g q = w' g q) : p.normGain μ W w g q = p.normGain μ W w' g q := by
   funext i
   unfold Prog.normGain
@@ -158,7 +158,7 @@ theorem Prog.normGain_congr {w w' : GOp → String → ℝ} {g : GOp} {q : Strin
   · simp [hp]
   · by_cases hl : Protocol.str g.fields "law" "-" = "gaussian"
     · simp [hp, hl, h ⟨hp, Or.inl hl⟩]
-    · by_cases hu : Protocol.str g.fields "law" "-" = "undrawn"
+    · by_cases hu : Protocol.str g.fields "law" "-" = "const"
       · simp [hp, hl, hu, h ⟨hp, Or.inr hu⟩]
       · simp [hp, hl, hu]
 
