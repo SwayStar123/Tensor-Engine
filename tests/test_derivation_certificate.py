@@ -59,6 +59,12 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+    # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
+    member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
+    planted = replace(e, text="\n".join(line.replace("zero=0", "zero=1", 1) if line.startswith("op 5 ") else line
+                                        for line in e.text.splitlines()))
+    refused = _members(planted, frozenset(), drop=(member,))
+    assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
 
 
 @needs_core
