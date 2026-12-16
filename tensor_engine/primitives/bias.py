@@ -16,7 +16,7 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (first_order, ALL, Sums, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   Primitive, Tail, equal, heavier, own_first, pairwise_contractions, param_along,
                    passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
@@ -288,11 +288,6 @@ class Bias(AddedParameter):
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
         return super().weight_norm(op, w, ctx)
-
-    def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

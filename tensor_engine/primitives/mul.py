@@ -127,10 +127,6 @@ class Mul(Primitive):
     def jet(self, op, xs):
         return xs[0] * xs[1]
 
-    def predict(self, op, xs, ctx):
-        (x, rho), (y, sigma) = xs
-        return x * y, rho * sigma
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
