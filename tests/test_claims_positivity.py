@@ -39,7 +39,7 @@ from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHAR
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
-from tensor_engine.onset import DegenerateInit, zero_at_init
+from tensor_engine.onset import zero_at_init
 from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
@@ -50,7 +50,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine import solve
-from tensor_engine.solve import Infeasible, derive, resolve_assumptions
+from tensor_engine.solve import derive, resolve_assumptions
 from tensor_engine.primitives.base import entry_ceiling, entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -670,36 +670,6 @@ def _activation_statements(name):
     return tuple(derive_for(CONFIGURATIONS[name](), ADAM).stated)
 
 
-@pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
-def test_every_configuration_with_a_downstream_divisor_derives(name):
-    """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /
-    hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused and infeasible ones give
-    their derived reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`)."""
-    if name in REFUSED:
-        with pytest.raises(DegenerateInit, match=REFUSED[name]):
-            derive_for(CONFIGURATIONS[name](), ADAM)
-        return
-    if name in INFEASIBLE:
-        with pytest.raises(Infeasible, match=INFEASIBLE[name]):
-            derive_for(CONFIGURATIONS[name](), ADAM)
-        return
-    if name.startswith("act-"):
-        stated = {s.family for s in _activation_statements(name)}
-        # stated exactly where the activation's forward rows are upper bounds only
-        fn = name[len("act-"):]
-        rows = {how for key, (how, _) in attainment.attains_table().items()
-                if key[:2] == ("act", "forward") and key[4].split(":")[0] == fn}
-        assert ("attained divisors" in stated) == (rows == {"upper_only"}), (fn, rows)
-        return
-    d = derive_for(CONFIGURATIONS[name](), ADAM)
-    if name.startswith("delta_rule-"):
-        assert "attained divisors" in {s.family for s in d.stated}  # the unrolled read is an upper bound
-        uncertified = "linear_channel" in name
-        assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
-        if uncertified:      # reported, not refused: the decay's own coefficients are still derived
-            assert d.params["W_decay"].sigma is not None and d.params["W_decay"].mu is not None
-
-
 def test_an_aliased_input_keeps_its_slots_symbol():
     """q is k: each slot has its own symbol (`attainment.input_names`), so the rule's terms carry distinct q and k's
     roles (ATTAINS has no aliased form); `symbols` names k's variable as q's."""
@@ -750,6 +720,7 @@ def test_the_core_reads_every_premise_of_an_attained_entry(monkeypatch):
     assert rows == [f'["{SYMMETRIC_ACT_INPUT.name}", "{GAUSSIAN_ACT_INPUT.name}"]⟩,']
 
 
+BASE_GRAPHS = list(GRAPHS)     # without the configurations (`test_generality_audit_lean` derives each once)
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
 
 
