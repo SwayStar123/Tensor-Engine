@@ -543,6 +543,7 @@ formal/TensorEngine/Core/TimeUnits.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
+formal/TensorEngine/Core/Witness.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/EndToEnd.lean
 formal/TensorEngine/Generated/AbsInt.lean
@@ -1560,6 +1561,7 @@ formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReadout.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
 formal/TensorEngine/Proofs/Core/NetsorRowGrowth.lean
+formal/TensorEngine/Proofs/Core/NetsorRowTie.lean
 formal/TensorEngine/Proofs/Core/NetsorSeed.lean
 formal/TensorEngine/Proofs/Core/NetsorShape.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
@@ -1631,6 +1633,7 @@ formal/TensorEngine/Proofs/Core/TimeUnits.lean
 formal/TensorEngine/Proofs/Core/Undecided.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/Core/Verdict.lean
+formal/TensorEngine/Proofs/Core/Witness.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -1759,6 +1762,7 @@ formal/TensorEngine/Proofs/DyckTracking/FitTest.lean
 formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Gap.lean
 formal/TensorEngine/Proofs/DyckTracking/Good.lean
+formal/TensorEngine/Proofs/DyckTracking/GramFloor.lean
 formal/TensorEngine/Proofs/DyckTracking/Hat.lean
 formal/TensorEngine/Proofs/DyckTracking/HatChain.lean
 formal/TensorEngine/Proofs/DyckTracking/HatCost.lean
@@ -1800,6 +1804,10 @@ formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Record.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
 formal/TensorEngine/Proofs/DyckTracking/Reuse.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseLeast.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseMean.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseRegion.lean
+formal/TensorEngine/Proofs/DyckTracking/ReuseWitness.lean
 formal/TensorEngine/Proofs/DyckTracking/RmsFit.lean
 formal/TensorEngine/Proofs/DyckTracking/Scalars.lean
 formal/TensorEngine/Proofs/DyckTracking/Sched.lean
@@ -5219,7 +5227,6 @@ tests/test_release_slurm.py
 tests/test_release_stage1.py
 tests/test_release_stage1_calibration.py
 tests/test_release_stage1_hotelling.py
-tests/test_release_stage1_rows.py
 tests/test_release_stage1_support.py
 tests/test_release_tools.py
 tests/test_release_train.py

@@ -18,7 +18,7 @@ from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums
 
 
 def _expression(x):
@@ -76,9 +76,6 @@ class StopGradient(BaseValue, Primitive):
     def dependence(self, op):
         return Dependence()     # the identity
 
-    def own_gains(self, op):
-        return own_first()
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
@@ -106,9 +103,6 @@ class StopGradient(BaseValue, Primitive):
 
     def jet(self, op, xs):
         return xs[0].detached()
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
 
     limit_masked = True
 

@@ -14,7 +14,7 @@ from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
+                   InitRows, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
                    loaded_table_tail, multiplied_ceiling, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -167,10 +167,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def dependence(self, op):
         return Dependence()     # its input times a fixed factor
 
-    def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (a.factor(op),),
-                        "a fixed table's entries scale it" if "table_value" in op.attrs else None)
-
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
         kinds = {POSITION} if position_map(op).rows == 1 else set()
@@ -221,11 +217,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def jet(self, op, xs):
         # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
         return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
-
-    def predict(self, op, xs, ctx):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
