@@ -24,7 +24,7 @@ from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, init_gain, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Sums, Tail,
-                   UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read,
+                   UnsupportedFirstStepError, couples_slots, floor_bound, floor_read,
                    mapped_parameter, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
@@ -331,7 +331,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     unit_constant = False
     sums = Sums.DECLARED
     equivariant = True
-    constant_param = True                   # starts at ones
+    initial = term.Start.ONES
 
     def first_step_profile(self, op):
         return MAPS     # `Stat.profile`: its projection adds a floor to every coordinate
@@ -357,7 +357,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
             gain = _gain_labels(op.param.out_dims, op.attrs.get("channel_axis"), op.output.name, labels, entries)
-            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))))
+            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain))), start=self.initial))
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), constant_gain))
@@ -620,9 +620,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
         return super().predict(op, xs, ctx)
-
-    def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

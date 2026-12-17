@@ -766,8 +766,8 @@ PLANTED = [
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
-    ("constant_param", "linear", "constant_param", True),
-    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
+    ("constant_param", "linear", "constant_param", _plant(True)),
+    ("constant_param", "gain", "constant_param", _plant(False)),                                      # the default's claim
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none

@@ -22,7 +22,7 @@ from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment,
-                   Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
+                   Primitive, Sums, backward_sum, buffers_differ, centred_write, derived_factor, equal,
                    floor_read, identical_share, key_axis, passes, per_entry_support, rescaled,
                    stream_depth_sums, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation
@@ -139,7 +139,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     unit_constant = False
     sums = Sums.DECLARED
     equivariant = True
-    constant_param = True                   # starts at ones
+    initial = term.Start.INVERSE_DEPTH
     stream_role = "update"
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
@@ -149,7 +149,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def defn(self, op):
         x, branch = pointwise.inputs(op)
-        weight = pointwise.weight(op) if _normalized(op) else None
+        weight = pointwise.weight(op, self.initial) if _normalized(op) else None
         eps = None
         if weight is not None:
             from ..torch_ops import NORMALIZED_EPS
@@ -429,14 +429,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def constants(self, op, step):
         x, branch = step.constants
         return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def init(self, op, shape, scale, ctx):
-        """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
-        base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
-        ~1, as for nGPT's alpha ~ 1/n_layers; a traced init starts at its own value (`constant_start`)."""
-        traced = op.param.init_law is not None
-        return constant_start(op, shape, (1.0 if traced else 1 / ctx.base_residuals(op)) * scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -5,7 +5,7 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (init_gain, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
+                   Primitive, Sums, Tail, bounded, derived_scale_tail, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
                    multiplied_ceiling)
@@ -43,12 +43,12 @@ class Gain(BaseValue, Primitive):
     unit_constant = False
     sums = Sums.DECLARED
     equivariant = True
-    constant_param = True                   # starts at ones
+    initial = term.Start.ONES
 
     builders = ("gain",)
 
     def defn(self, op):
-        out = _expression(*pointwise.inputs(op), pointwise.weight(op))
+        out = _expression(*pointwise.inputs(op), pointwise.weight(op, self.initial))
 
         def execute(xs, w, ctx):
             from .. import torch_ops
@@ -133,10 +133,6 @@ class Gain(BaseValue, Primitive):
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -1004,8 +1004,7 @@ class Primitive:
     # its "factor" attr multiplies its whole output (a constant can fuse in)
     output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
-    # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
-    constant_param: bool = False    # Probed: `soundness.check_constant_param`
+    initial: term.Start                     # pre-binding declaration for AbsInt's default draw table
     # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
     # attributes varies along them), so their span gains at most one direction, which leaves the rank's exponent
     # (`linear.span_rank`, which does not count it) unchanged
@@ -1837,12 +1836,23 @@ class Primitive:
             raise NotImplementedError(self.kind)
         return laws.predict(defn.out, op, xs, ctx)
 
+    def constant_param(self, op: Op) -> bool:
+        """Whether the stored entries start equal, including an explicit traced constant."""
+        return parameter_law(op) in ("zero", "const")
+
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale; a traced constant starts as that constant (`constant_start`)."""
-        if op.param.init_law == "const":
-            return constant_start(op, shape, scale, ctx)
-        return draw(op, shape, base_std(op, ctx) * scale, ctx)
+        """Draw at the declared use, unless zero or constant. A traced law replaces the base-depth convention."""
+        import torch
+        if op.param.zero_init:
+            return torch.zeros(shape)
+        first = op.param.init_use or op
+        start = default_start(first)
+        if start is term.Start.DRAW and op.param.init_law != "const":
+            return draw(first, shape, base_std(first, ctx) * scale, ctx)
+        if start is term.Start.INVERSE_DEPTH and op.param.init_law is None:
+            scale *= 1 / ctx.base_residuals(first)
+        scale *= start_value(first, ctx)
+        return draw(first, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -2800,27 +2810,43 @@ def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
     return rule.conditional_mean(t.producer, given) if isinstance(rule, ConditionalMean) else None
 
 
-def sign_symmetric_draw(op: Op) -> bool:
-    """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
-    zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
-    `Traced.init_`) or, with no traced law, the primitive's own `draw` (every engine law is sign symmetric) rather than
-    its `constant_start` (``constant_param``)."""
+@memo.dependent
+def default_start(op: Op) -> term.Start:
+    """The parameter leaf's default. Check the pre-binding declaration used by the per-kind obligations."""
     from . import of
+    primitive = of(op)
+    definition = term_for(primitive, op)
+    starts = {w.start for w in term.walk(definition.out) if isinstance(w, term.Param)}
+    if starts != {getattr(primitive, "initial", term.Start.DRAW)}:
+        raise ValueError(f"{op.output.name}: inconsistent parameter initialisation {starts}")
+    return next(iter(starts))
+
+
+def parameter_law(op: Op) -> str:
+    """Declared law of the stored parameter, shared by every use (not a law of a parameter map)."""
     p = op.param
-    return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
+    if p.pretrained is not None:
+        return "pretrained"
+    if p.zero_init:
+        return "zero"
+    if p.init_law is not None:
+        return p.init_law
+    return "normal" if default_start(p.init_use or op) is term.Start.DRAW else "const"
+
+
+def sign_symmetric_draw(op: Op) -> bool:
+    """The stored parameter is redrawn from the engine's zero-mean law (each InitLaw is sign symmetric)."""
+    return parameter_law(op) == "normal"
 
 
 def unknown_value(op: Op) -> str | None:
-    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
-    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
-    from . import of
-    p = op.param
-    if p.pretrained is not None:
-        return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+    """What leaves a stored parameter's value unknown at init."""
+    law = parameter_law(op)
+    if law in ("zero", "const"):
         return None
-    return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
+    if law == "pretrained":
+        return "pretrained value"
+    return "random draw" if law == "normal" else f"{law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:
@@ -2841,16 +2867,8 @@ def start_value(op: Op, ctx) -> float:
     return 1.0 if ctx.unit else ctx.base_std.get(p.name, 1.0)
 
 
-def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale`` times its `start_value`, or, under a traced "normal"
-    law, `draw`n at that RMS."""
-    import torch
-    scale *= start_value(op, ctx)
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
-
-
 def unit_start(op: Op) -> bool:
-    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`constant_start`), as it
+    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`Primitive.init`), as it
     multiplies: not zero, pretrained, a kept module's ("rescaled") or read through a parameter map."""
     p = op.param
     return (not p.zero_init and p.pretrained is None and p.init_law != "rescaled"
@@ -3035,8 +3053,7 @@ def _draws(op: Op) -> frozenset:
     from . import of
     primitive, p = of(op), op.param
     own = set()
-    if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
-            and (p.init_law is not None or not primitive.constant_param):
+    if p is not None and parameter_law(op) not in ("zero", "const", "pretrained"):
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))

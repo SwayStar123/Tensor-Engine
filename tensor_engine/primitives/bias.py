@@ -138,11 +138,6 @@ class AddedParameter(Primitive):
         """A zero-init bias is the identity at init."""
         return inner() if op.param.zero_init and op.param.pretrained is None else None
 
-    def init(self, op, shape, scale, ctx):
-        """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
-        import torch
-        return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
-
     limit_masked = True
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

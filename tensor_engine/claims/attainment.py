@@ -311,7 +311,7 @@ class InitStructure:
         # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use
         self.symmetric = frozenset(
             name for name, uses in users.items() if self.fresh(uses[0].param)
-            and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            and all(sign_symmetric_draw(o) for o in uses))
         blocks = roles.blocks(graph).values()
         repeated = {o for block in blocks for o in block.ops}
         # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
