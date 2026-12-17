@@ -332,9 +332,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       landed; `Tape.phiPB` no longer needs NoKink; the step-1 lemmas no longer read the trained NoKink. Next: the
       forward induction to `TrainNoKink` at T = 2 (t = 1 rows), zero-law biases.
     - Step-1 backward positivity for relu and silu: `Prog.gateOpen` proves `GateOpen` when every VJP gate reads a
-      Gaussian, fresh pre-activation (`Prog.gateFresh`, as `fwdFresh` for forward inputs) under one-signed rates.
-      `gateFresh` is not yet a witness conjunct; gates outside it (zero-law trained biases, untrained matrices with a
-      non-column pre-activation) stay unproved.
+      Gaussian, fresh pre-activation (`Prog.gateFresh`, the `inFresh` test `fwdFresh` uses) under one-signed rates; a
+      witness conjunct and `Scope` field. Still to do: the end-to-end consumer of `GateOpen` / `step1_gram_pos`. Gates
+      outside it (zero-law trained biases, untrained matrices with a non-column pre-activation) stay unproved.
     - The witness test hard-codes the conjunct names; derive them from the core if the list grows.
     - Backward lift across the feasible set (O34): pieces 1, 2, 3a (`NetsorGain`: exact gain on `bwdHom` chains,
       `out_cv`, `bwdLimitOps_lift_bounded`) and 3b (`ub` lines: a form's bound over the whole feasible set, verdict

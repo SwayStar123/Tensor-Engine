@@ -187,6 +187,7 @@ def Prog.fwdFresh (k : Nat) : Bool :=
 /-- Every backward VJP's gate reads a Gaussian, fresh pre-activation (`inFresh` of its map at it). -/
 def Prog.gateFresh : Bool :=
   (List.range p.instrs.length).all fun j => match (p.instrs[j]?).map Instr.input with
+    -- `.act f x`: `inFresh` reads the pre-activation through `preArg` and the map through `colGrad`
     | some (.vjp f _ x) => !decide (p.forward ≤ j) ||
       x.gauss p.params.length p.vecs.length p.forward && p.inFresh (.act f x) p.forward
     | _ => true

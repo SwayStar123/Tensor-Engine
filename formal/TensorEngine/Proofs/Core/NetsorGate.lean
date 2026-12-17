@@ -212,4 +212,12 @@ theorem Prog.gateOpen (h : p.Env μ) (hfr : ∀ k < p.forward, p.fwdFresh k = tr
   exact lt_of_lt_of_le (pos_iff_ne_zero.2 (stdPi_aff_mem_pos t (p.evT_meas h haK.le _) haff hA hU h1))
     (measure_mono fun ξ hξ => hne _ hξ)
 
+/-- `Prog.gateFresh`'s planted refusal: a relu gate on a column with no gradient row (no `Prog.vecGrad`) is not fresh. -/
+theorem Prog.gateFresh_refuses :
+    ({ vecs := ["v"], params := ["v"], forward := 1,
+       instrs := [{ mat := 0, tr := false, scale := 0, input := .act .relu (.mul (.c 0) (.v 0)) },
+         { mat := 0, tr := true, scale := 0, input := .vjp .relu .seed (.mul (.c 0) (.v 0)) }] } : Prog).gateFresh =
+      false := by
+  rfl
+
 end TensorEngine.Core.Netsor
