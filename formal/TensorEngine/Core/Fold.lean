@@ -48,8 +48,14 @@ def expr (t : Valued) (state : Nat) : Nat → Nat → Expr
     | .co _ "mul" [a, b] =>
       if radial t a b then .project (at_ a) else .mul (at_ a) (at_ b)
     | .ein ls [a, b] =>
-      if (t.summed ls [a,b]).length == 1 then .mix (at_ a) (at_ b) else .other
-    | .move _ [(a, _, .copy)] | .move _ [(a, _, .pick 0)] => at_ a
+      match t.summed ls [a, b] with
+      | [l] => if (t.labelsOf a).contains l && (t.labelsOf b).contains l then .mix (at_ a) (at_ b) else .other
+      | _ => .other
+    | .move _ [(a, _, .copy)] | .move _ [(a, _, .pick 0)] =>
+      match at_ a with
+      | .input i => .input i
+      | .param => .param
+      | _ => .other
     | .move _ [(a, _, .part axis 0 _), (b, _, .part _ 1 _)] =>
       if (labelOf t.term axis).sort == .entries then .append (at_ a) (at_ b) else .other
     | _ => .other
@@ -89,28 +95,36 @@ def Write.scaled : Write → List Nat
   | .interpolate b => [b]
   | _ => []
 
+def Write.mode : Write → String
+  | .replace _ => "replace"
+  | .push _ => "append"
+  | _ => "add"
+
+/-- Every role gets its own port, even when two ports are bound to the same graph tensor. -/
+def Write.ports : Write → List Nat
+  | .replace b | .push b | .sum b | .interpolate b => [0, b]
+  | .transport m c b => [0, m, c, b]
+
 def decide (t : Valued) : Option Write := do
   let .fold _ step state ← some (t.nd t.term.root) | none
   let fuel := t.term.nodes.size
   let .input 0 ← some (expr t fuel fuel state) | none
-  read (expr t state fuel step)
+  let w ← read (expr t state fuel step)
+  if w.ports.Nodup then some w else none
 
 def list (xs : List Nat) : String :=
   if xs.isEmpty then "_" else ",".intercalate (xs.map toString)
 
 def reply : Protocol.Parser String := do
   let some w := decide (← Valued.parse) | return "_"
-  let mode := match w with
-    | .replace _ => "replace"
-    | .push _ => "append"
-    | _ => "add"
-  return s!"{mode} {list w.subjects} {list w.coefficients} {list w.deferred} {list w.scaled}"
+  return s!"{w.mode} {list w.subjects} {list w.coefficients} {list w.deferred} {list w.scaled}"
 
 /-- A history direction: a softmax over entries, scoring projections of the very
     same values, against one broadcast parameter. -/
 def scores (t : Valued) (axis weights values : Nat) : Bool := Id.run do
   let .co _ "div" [num, den] := t.nd weights | return false
   let .red _ [d] total true := t.nd den | return false
+  let .how .sum := t.val den | return false
   let .co _ "exp" [arg] := t.nd num | return false
   let .co _ "sub" [logits, shift] := t.nd arg | return false
   let .stop _ mx := t.nd shift | return false
