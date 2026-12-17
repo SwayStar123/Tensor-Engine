@@ -9,7 +9,8 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import NONCANCELLING_CHANGE_TERMS, OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, Assumptions
+from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
+                           SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -133,7 +134,10 @@ def _symmetric(facts, op) -> bool | None:
 # charged; False: it fails there, the entry reads upper_only (`gated`) and is recorded failed (`InitStructure.refuted`);
 # None: charged)
 DECIDED_READS = {**{key: (SYMMETRIC_ACT_INPUT, _symmetric) for key in SYMMETRIC_READS},
-                 **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS}}
+                 **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS},
+                 **{key: (NONCANCELLING_SUM_TERMS, measurable.summed_terms)
+                    for key, premises in READINGS.items()      # forward rows only: dv, dw and g are not init-uncorrelated
+                    if key[1] == "forward" and NONCANCELLING_SUM_TERMS in premises}}
 
 
 class Reading(NamedTuple):

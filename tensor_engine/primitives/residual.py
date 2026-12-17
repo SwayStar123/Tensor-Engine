@@ -426,10 +426,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         from ..measurable import odd_in, summed
         return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
 
-    def constants(self, op, step):
-        x, branch = step.constants
-        return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

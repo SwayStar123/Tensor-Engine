@@ -119,10 +119,6 @@ class Offset(ConditionalMean, Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
 
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed

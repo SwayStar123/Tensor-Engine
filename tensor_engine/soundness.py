@@ -52,15 +52,21 @@ class Site:
     w: object
     seq: int | None = None
 
-    def run(self, xs=None, w=..., seed: int = 0):
-        """The op's output on ``xs`` and ``w`` (default: the recorded ones), its randomness drawn from ``seed``."""
+    def ctx(self, dtype=None):
+        """The op's execution context, at ``dtype`` (default: the model's)."""
+        model, layer = self.model, self.layer
+        if dtype is None:
+            return replace(model.ctx, buffer=lambda name: model.fixed_buffer(name, layer))
+        return replace(model.ctx, dtype=dtype, buffer=lambda name: model.fixed_buffer(name, layer).to(dtype))
+
+    def run(self, xs=None, w=..., seed: int = 0, dtype=None):
+        """The op's output on ``xs`` and ``w`` (default: the recorded ones), its randomness drawn from ``seed``, at
+        ``dtype`` (default: the model's)."""
         xs = self.xs if xs is None else xs
         w = self.w if w is ... else w
-        model, layer = self.model, self.layer
-        ctx = replace(model.ctx, buffer=lambda name: model.fixed_buffer(name, layer))
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(seed)
-            return of(self.op).run(self.op, list(xs), w, ctx)
+            return of(self.op).run(self.op, list(xs), w, self.ctx(dtype))
 
     @property
     def free(self) -> list[int]:
@@ -1137,8 +1143,13 @@ def check_fixed_sums(site: Site):
     if not axes:
         return None
     outs = [site.run(xs) for xs in (site.xs, other_point(site, torch.Generator().manual_seed(11)))]
+
+    def moves(k):       # beyond the rounding of a sum of its summands' scale (a centred norm's sums are 0)
+        axis = feature_axis(site.op.output, outs[0], k)
+        a, b = (out.sum(axis) for out in outs)
+        return (~((a - b).abs() <= TOL * scale_of(*outs) * outs[0].shape[axis])).any()
     return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
-            if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs))]
+            if moves(k)]
 
 
 def check_order_preserving(site: Site):
@@ -1288,25 +1299,62 @@ def _constant_patterns(site: Site):
         yield f"input {i} masked", site.with_slot(i, torch.full_like(site.xs[i], float("-inf")))[0], site.w
 
 
+# per input entry: the odds it is unknown, a known zero, a known -inf, or known as recorded
+_KNOWLEDGE = ((1.0, 0.0, 0.0), (0.5, 0.5, 0.0), (0.5, 0.15, 0.15), (0.15, 0.15, 0.1), (0.2, 0.0, 0.7))
+_DRAWS = ((None, 1.0), (torch.float32, 1.0), (torch.float32, 0.0))      # (dtype: None the model's, draw scale)
+
+
+def _partly_known(site: Site, g):
+    """Each floating input's constants with some entries unknown (NaN): mixtures of unknown, zero, -inf and recorded
+    entries, and each input unknown alone among inputs all -inf, all zero and all recorded."""
+    free = site.free
+    for unknown, zero, ninf in _KNOWLEDGE:
+        consts = [x.double() for x in site.xs]
+        for i in free:
+            r = torch.rand(site.xs[i].shape, generator=g)
+            consts[i] = torch.where(r < unknown, float("nan"), torch.where(
+                r < unknown + zero, 0.0, torch.where(r < unknown + zero + ninf, float("-inf"), consts[i])))
+        yield consts
+    for fill in (float("-inf"), 0.0, None):
+        for alone in free:
+            yield [torch.full(x.shape, float("nan"), dtype=torch.float64) if i == alone else x.double() if fill is None
+                   or i not in free else torch.full(x.shape, fill, dtype=torch.float64) for i, x in enumerate(site.xs)]
+
+
 def check_constants(site: Site):
-    """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), every entry it certifies
-    is the executed output's."""
-    from .primitives.dependence import Step
+    """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), or some entries known
+    and the rest unknown (any finite draw, in the model's dtype and in float32), every entry it certifies is the
+    executed output's."""
+    from .primitives.dependence import Step, viewed
     prim, found, checked = of(site.op), [], False
-    for label, xs, w in _constant_patterns(site):
-        out = site.run(xs, w)
-        step = Step(site.op, site.model.ctx, [tuple(x.shape) for x in xs], tuple(out.shape),
-                    None if w is None else tuple(w.shape), [x.double() for x in xs],
-                    lambda values, weight: site.run(tuple(values), weight), (None,) * len(xs))
-        try:
-            known = prim.constants(site.op, step)
-        except DerivationError:
-            continue
-        if known is None or not (certified := ~known.isnan()).any():
-            continue
-        checked = True
-        if moved(out.double()[certified], known.expand(out.shape)[certified]).any():
-            found.append(refute(site, "constants", f"{label}: a certified entry is not executed"))
+    g = torch.Generator().manual_seed(17)
+    key = None if site.w is None else site.model._key(site.op, site.layer)
+    stored = None if key is None else tuple(site.model.params[key].shape)
+    cases = [(label, [x.double() for x in xs], [(None, xs, w)]) for label, xs, w in _constant_patterns(site)]
+    for k, consts in enumerate(_partly_known(site, g)):
+        draws = []
+        for dtype, scale in _DRAWS:
+            xs = tuple(torch.where(c.isnan(), torch.randn(c.shape, generator=g, dtype=torch.float64) * scale, c).to(
+                dtype if dtype and x.is_floating_point() else x.dtype) for c, x in zip(consts, site.xs))
+            draws.append((dtype, xs, None if site.w is None else noise_like(site.w, g).to(dtype or site.w.dtype)))
+        cases.append((f"partly known {k}", consts, draws))
+    for label, consts, draws in cases:
+        for dtype, xs, w in draws:
+            out = site.run(xs, w, dtype=dtype)
+            step = Step(site.op, site.ctx(dtype), [tuple(x.shape) for x in xs], tuple(out.shape), stored, consts,
+                        lambda values, weight: site.run(tuple(values), viewed(site.op, weight), dtype=dtype),
+                        (None,) * len(xs))
+            try:
+                known = prim.constants(site.op, step)
+            except DerivationError:
+                continue
+            if known is None or not (certified := ~known.isnan()).any():
+                continue
+            checked = True
+            tol = TOL if dtype is None else 64 * torch.finfo(dtype).eps / FLOOR      # rounding at the scale's FLOOR
+            if moved(out.double()[certified], known.expand(out.shape)[certified], tol).any():
+                found.append(refute(site, "constants", f"{label} ({dtype or 'model dtype'}): a certified entry is not "
+                                                       "executed"))
     return found if checked else None
 
 
