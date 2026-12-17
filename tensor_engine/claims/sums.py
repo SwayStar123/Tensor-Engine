@@ -71,20 +71,20 @@ EQUICORRELATED_SUM = Claim(
     constant_terms=(("aligned_fraction", (0,)), ("independent_fraction", (0,))),     # K_eff: term 0's `effective`
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
     terms_kind="identity",
-    lean_identity=PROBABILITY + """
-  (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
-  (∀ j, MemLp (X j) 2) →
-  ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v →
-  ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c →
+    lean_identity=PROBABILITY.replace("[IsProbabilityMeasure", "[hd_probability_space : IsProbabilityMeasure") + """
+  (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ)
+  (hr_memlp_two : ∀ j, MemLp (X j) 2 volume)
+  (hd_second_moment_average : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v)
+  (hd_off_diagonal_average : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c),
   ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
   (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
-  (0 ≤ c → c ≤ v →
+  (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
     ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
     (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * c) ∧
   (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-{k_aligned_fraction}) = (K : ℝ) ^ 2 ∧
-  (1 ≤ K →
+  ∀ (hr_at_least_one_term : 1 ≤ K),
     ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})) / 2 ≤ (K : ℝ) ∧
-    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction}))
+    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})
 """,
     lean_scaling="""
 ∀ (N k e : ℝ), 0 < N →
