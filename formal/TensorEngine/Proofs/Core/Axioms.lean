@@ -279,8 +279,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms compileTerm_good
 #print axioms nodes_inv
 #print axioms sweep_inv
-#print axioms fwd_fold
-#print axioms bwdOp_ok
+#print axioms compileTerm_sound
 #print axioms input_vjp
 #print axioms Prog.wf_sound
 #print axioms Prog.normGain_ev

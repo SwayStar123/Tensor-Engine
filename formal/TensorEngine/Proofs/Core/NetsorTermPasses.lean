@@ -522,13 +522,33 @@ theorem readout_later {c : Cert} {p : Prog} {D : String} :
         exact Or.inr ⟨g, List.mem_cons_self⟩
     · exact Or.inr ⟨g', List.mem_cons_of_mem _ hg'⟩
 
-theorem mem_zipIdx_drop {α : Type} {l : List α} {j k : Nat} {a : α} (h : (a, k) ∈ l.zipIdx.drop j) : j ≤ k := by
+theorem mem_zipIdx_drop {α : Type} {l : List α} {j k : Nat} {a : α} (h : (a, k) ∈ l.zipIdx.drop j) :
+    j ≤ k ∧ l[k]? = some a := by
   obtain ⟨m, hm⟩ := List.mem_iff_getElem?.1 h
   rw [List.getElem?_drop] at hm
   obtain ⟨hlt, he⟩ := List.getElem?_eq_some_iff.1 hm
   rw [List.getElem_zipIdx] at he
-  have := (Prod.mk.inj he).2
-  omega
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  simp
+
+/-- The forward fold after op `g` (index `j`) adds no row for `g`'s output. -/
+theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).Nodup) {j : Nat} {g : GOp}
+    (hg : c.ops[j]? = some g) {f F : Fwd} (h : (c.ops.zipIdx.drop (j + 1)).foldlM (fwdOp (Entries.lookup p) c D) f = .ok F)
+    (hf : f.fw.lookup g.out = none) : F.fw.lookup g.out = none := by
+  refine foldlM_rel _ (fun f f' => f.fw.lookup g.out = none → f'.fw.lookup g.out = none) (fun _ h => h)
+    (fun _ _ _ h1 h2 h => by exact h2 (h1 h)) (fun f x f' hx hst hn => ?_) h hf
+  obtain ⟨g', k⟩ := x
+  obtain ⟨hk, hg'⟩ := mem_zipIdx_drop hx
+  have hne : g.out ≠ g'.out := fun he => by
+    have := out_idx_inj hnd hg hg' he
+    omega
+  obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, ⟨_, _, _, hfw, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, hfw, _⟩⟩⟩ := fwdOp_ok hst
+  · exact hn
+  · rw [hfw, lookup_snoc_ne hne]
+    exact hn
+  · rw [hfw]
+    exact hn
 
 theorem input_cls {p : Prog} {C : Ctx} {fw : List (String × Expr)} {pre : Array Cls} {m k : Nat} {ls : List Nat}
     {cl : Cls} (hnd : C.t.nd m = .input k ls) (h : C.node (Entries.lookup p) fw pre m = .ok cl) :
@@ -573,6 +593,18 @@ theorem input_cls {p : Prog} {C : Ctx} {fw : List (String × Expr)} {pre : Array
         · rw [if_neg hsel] at h
           refuse h
 
+theorem root_move {c : Cert} {y : ℕ → ℝ} {g : GOp} {t : Valued}
+    (hfac : g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) : nodeMove c y g t t.term.root = 0 := by
+  unfold nodeMove
+  by_cases hfg : g.factor = some none
+  · have h := hfac hfg
+    cases hw : weights t with
+    | none => simp [hw] at h
+    | some ws =>
+      simp only [hw, Option.bind_some] at h
+      simp [wt, hw, Array.getD_eq_getD_getElem?, h]
+  · rw [factorMove_fixed c y g hfg, zero_mul]
+
 section Fwd
 
 variable (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (D : String)
@@ -583,6 +615,7 @@ structure ClsOk (g : GOp) (t : Valued) (cs : Array Cls) : Prop where
   size : cs.size = t.term.nodes.size
   inv : ∀ k < t.term.nodes.size, FInv c p μ y W g t k (cs.getD k default) ∧ Wit c g t (cs.getD · default) k
   rf : rootFixed c g t = true → ∀ a < t.term.nodes.size, ∀ f, cs.getD a default ≠ .sel f
+  root : nodeMove c y g t t.term.root = 0
   ins : ∀ m < t.term.nodes.size, ∀ k ls u, t.nd m = .input k ls → g.ins[k]? = some u →
     (produced c u = true ↔ ∃ w e x, cs.getD m default = .row w e x)
 
@@ -597,11 +630,13 @@ def RoOk (F : Fwd) (r : Nat) (o : String) (kk : Nat) (e : Expr) : Prop :=
     bias, or its classes meet `ClsOk`, it reads no readout before it, and its root is a forward row or the readout. -/
 def OpDone (F : Fwd) (k : Nat) (g : GOp) : Prop :=
   Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ∃ k' < k, ∃ g', c.ops[k']? = some g' ∧ g'.out = u) ∧
-  ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias g g₀) ∨
+  ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias g g₀ ∧
+      F.fw.lookup g.out = none) ∨
     ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧
       (∀ x, F.readout = some x → x.1 < k → x.2.1 ∉ g.ins) ∧
       ((∃ w e, cs.getD t.term.root default = .row w e 0 ∧ F.fw.lookup g.out = some e) ∨
-        ∃ o kk e, cs.getD t.term.root default = .ro o kk e 0 ∧ F.readout = some (k, g.out, kk, e)))
+        ∃ o kk e, cs.getD t.term.root default = .ro o kk e 0 ∧ F.readout = some (k, g.out, kk, e) ∧
+          F.fw.lookup g.out = none))
 
 /-- The forward fold's state `f` after `j` ops, against its end `F`. -/
 structure FwdInv (F : Fwd) (j : Nat) (f : Fwd) : Prop where
@@ -613,6 +648,7 @@ variable {c p μ y W D}
 
 theorem cls_ok {g : GOp} {t : Valued} (S : Setup c p y g t n D) {fw : List (String × Expr)}
     (hfw : FwOk c p μ y W fw) {cs : Array Cls} (hcs : (ctxOf c g t D).nodes (Entries.lookup p) fw = .ok cs)
+    (hroot : nodeMove c y g t t.term.root = 0)
     (hsel : ∀ a < cs.size, ∀ f0, cs.getD a default = .sel f0 →
       (t.labelsOf t.term.root).any (axOf c g D t · == some .fixed) = false) : ClsOk c p μ y W D g t cs := by
   obtain ⟨hsz, hstep⟩ := foldlM_push_ok _ default hcs
@@ -624,7 +660,7 @@ theorem cls_ok {g : GOp} {t : Valued} (S : Setup c p y g t n D) {fw : List (Stri
     rw [hr] at this
     cases this
   obtain ⟨-, hinv⟩ := nodes_inv S hfw hcs hrf
-  refine ⟨S, hsz, hinv, hrf, fun m hm k ls u hnd hu => ?_⟩
+  refine ⟨S, hsz, hinv, hrf, hroot, fun m hm k ls u hnd hu => ?_⟩
   obtain ⟨pre, -, -, hnode⟩ := hstep m hm
   obtain ⟨u', hu', hcl⟩ := input_cls hnd hnode
   obtain rfl : u = u' := Option.some.inj (hu.symm.trans hu')
@@ -681,7 +717,7 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   · obtain ⟨hrj, g₀, -, -, -, -, -, hg₀, ho, -⟩ := I.ro r o kk e hro
     subst ho
     refine ⟨hkeys, fun r' o' kk' e' h' => ?_, hdone ⟨hgd, htopo', Or.inl ⟨r, kk, e, g₀, hrj, hg₀, hm3 _ hro,
-      hkind, hins, hlaw⟩⟩⟩
+      ⟨hkind, hins, hlaw⟩, fw_later hnd hg hrest (lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩
     obtain ⟨h1, h2⟩ := I.ro r' o' kk' e' h'
     exact ⟨by omega, h2⟩
   have Sg : Setup c p y g t n D := ⟨hn, hwf, List.mem_of_getElem? hg, hsh, hD, hev, by
@@ -690,7 +726,7 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
       have := hfac hfg
       cases hw : weights t <;> simp_all
     · exact Or.inl (factorMove_fixed c y g hfg)⟩
-  have hok := cls_ok Sg hfw hcs hsel
+  have hok := cls_ok Sg hfw hcs (root_move hfac) hsel
   have hclsF : F.cls.lookup g.out = some cs := lookup_prefix hm2 (by
     rw [hcls]
     exact lookup_append_fresh (lookup_none fun h => hfresh _ (Or.inr h) rfl) _)
@@ -702,7 +738,7 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
       · rw [hro2] at h
         obtain rfl := Option.some.inj h
         exact absurd hxj (lt_irrefl _)
-    · have := mem_zipIdx_drop hm
+    · have := (mem_zipIdx_drop hm).1
       omega
   rcases hroot with ⟨w, e, hre, hfw', hro'⟩ |
     ⟨o, kk, e, q, u₀, hre, hro0, hq, hkind, hpin, hpout, hgauge, hins, hlu, hidx, hfw', hro'⟩
@@ -720,7 +756,9 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
     · obtain ⟨h1, h2⟩ := I.ro r o kk e (hro' ▸ h)
       exact ⟨by omega, h2⟩
   · refine ⟨fun u hu => ?_, fun r' o' kk' e' h => ?_, hdone ⟨hgd, htopo', Or.inr ⟨t, cs, ht, hclsF, hok, hfreeF,
-      Or.inr ⟨o, kk, e, hre, hm3 _ hro'⟩⟩⟩⟩
+      Or.inr ⟨o, kk, e, hre, hm3 _ hro', fw_later hnd hg hrest (by
+        rw [hfw']
+        exact lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩⟩
     · rw [hfw', hcls] at hu
       simp only [List.map_append, List.mem_append, List.map_cons, List.map_nil, List.mem_singleton] at hu
       rcases hu with hu | hu | rfl
@@ -790,5 +828,474 @@ theorem bwdOp_ok {c : Cert} {p : Prog} {D : String} {F : Fwd} {bw bw' : List (St
     obtain rfl := Option.some.inj ht'
     rw [hroot]
     exact fun h' => by cases h'
+
+/-! ### The backward fold -/
+
+section Bwd
+
+variable {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : ℕ} {W : Idx (p.matrices μ) n → ℝ} {D : String}
+
+theorem labelWith_oneOf {ax : Nat → Option Ax} {r : Ax} (hr : r ≠ Ax.unit) {ls : List Nat} {w : Nat}
+    (h : oneOf ax r ls = some w) : labelWith ax r ls = w := by
+  obtain ⟨hw, hax, -⟩ := oneOf_mem h
+  unfold labelWith
+  cases hf : ls.find? (ax · == some r) with
+  | none => exact absurd (List.find?_eq_none.1 hf w hw) (by simp [hax])
+  | some l =>
+    have hl := List.find?_some hf
+    exact oneOf_unique hr h (List.mem_of_find?_eq_some hf) (by simpa using hl)
+
+theorem rootFixed_row {g : GOp} {t : Valued} {w : Nat}
+    (h : oneOf (axAt c g t) .width (t.labelsOf t.term.root) = some w) : rootFixed c g t = false := by
+  obtain ⟨-, hw, hu⟩ := oneOf_mem h
+  unfold rootFixed
+  rw [List.any_eq_false]
+  intro l hl hf
+  have hf : axAt c g t l = some Ax.fixed := by simpa using hf
+  rw [hu l hl (by rw [hf]; simp), hw] at hf
+  cases hf
+
+theorem rootFixed_ro {g : GOp} {t : Valued} {o : Nat}
+    (h : oneOf (axAt c g t) .fixed (t.labelsOf t.term.root) = some o) : rootFixed c g t = true := by
+  obtain ⟨ho, hax, -⟩ := oneOf_mem h
+  exact List.any_eq_true.2 ⟨o, ho, by simp [hax]⟩
+
+theorem vjpOf_not_mem {g : GOp} {u : String} (hu : u ∉ g.ins) (ρ : ℚ) (i : ℕ) : vjpOf c p μ y W g u ρ i = 0 := by
+  unfold vjpOf
+  split
+  · rfl
+  · rw [List.filter_eq_nil_iff.2 fun k _ hk => hu (List.mem_of_getElem? (by simpa using hk))]
+    rfl
+
+theorem vjpOf_zero {g : GOp} {t : Valued} (ht : termOf g = some t) (hev : t.evaluable = true) {ρ : ℚ}
+    (hdy : ∀ cc, dyOf c p μ y W g t ρ cc = 0) (u : String) (i : ℕ) : vjpOf c p μ y W g u ρ i = 0 := by
+  rw [vjpOf_nodes ht hev]
+  refine Finset.sum_eq_zero fun m _ => ?_
+  unfold nodeVjp
+  split
+  · split_ifs
+    · exact cotangents_zero t _ hdy m _
+    · rfl
+  · rfl
+
+theorem dyOf_row {g : GOp} {t : Valued} {w : Nat} (hw : oneOf (axAt c g t) .width (t.labelsOf t.term.root) = some w)
+    (ρ : ℚ) (cc : Coord) (h : cc w < n) :
+    dyOf c p μ y W g t ρ cc = p.val (modelAt c p μ y n) W g.out true ⟨cc w, h⟩ := by
+  unfold dyOf
+  simp only [rootFixed_row hw, Bool.false_eq_true, ite_false]
+  rw [labelWith_oneOf (by decide) hw]
+  unfold coord
+  rw [dif_pos h]
+
+theorem dyOf_none {g : GOp} {t : Valued} (hrf : rootFixed c g t = false)
+    (hv : ∀ i, p.val (modelAt c p μ y n) W g.out true i = 0) (ρ : ℚ) (cc : Coord) : dyOf c p μ y W g t ρ cc = 0 := by
+  unfold dyOf
+  simp only [hrf, Bool.false_eq_true, ite_false]
+  unfold coord
+  split_ifs <;> simp [hv]
+
+theorem readRows_modelAt (r : Fin μ.dOut) (j : Fin n) :
+    p.readRows (modelAt c p μ y n) W r j = p.readRows μ W r j := by
+  unfold Prog.readRows
+  exact Prog.exec_v_resc0 _ _ W (by unfold Prog.vectors; exact Nat.add_lt_add_left r.2 _) j
+
+/-- A readout root's outputs: its base constant times its input read against the readout rows. -/
+theorem yOf_ro {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs) {o kk : Nat} {e : Expr}
+    (hro : cs.getD t.term.root default = .ro o kk e 0) (r : Fin μ.dOut) :
+    yOf c p μ y W g t r =
+      (modelAt c p μ y n).κ kk * ((∑ j, p.readRows μ W r j * p.ev (modelAt c p μ y n) W e j) / n) := by
+  have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
+  rw [hro] at hf
+  obtain ⟨ho, hv⟩ := hf
+  unfold yOf
+  rw [labelWith_oneOf (by decide) ho]
+  show t.v _ t.term.root _ = _
+  rw [hv _ (by simp), O.root]
+  simp
+
+/-- The readout's seed: the loss gradient at x*'s normalisation. -/
+theorem readout_binv {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs) {o : Nat}
+    (hro : cs.getD t.term.root default = .ro o p.scale p.readout 0) :
+    BInv c p μ y W g t (lossAt c p μ y W) t.term.root (cs.getD t.term.root default) (.ro (-readoutGauge))
+      (dyOf c p μ y W g t readoutGauge) := by
+  have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
+  rw [hro] at hf ⊢
+  have hrf := rootFixed_ro hf.1
+  refine ⟨o, p.scale, p.readout, 0, rfl, hrf, fun cc h => ?_⟩
+  have hy : yOf c p μ y W g t = fun r' : Fin μ.dOut => (modelAt c p μ y n).κ p.scale *
+      coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r') := by
+    funext r'
+    rw [yOf_ro O hro, show coord (Prog.moments p (modelAt c p μ y n) W) (p.yStage μ.dOut r') = _ from
+      Prog.moment_y p (modelAt c p μ y n) W O.setup.wf r'.2]
+    exact congrArg _ (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun j _ =>
+      congrArg (· * _) (readRows_modelAt r' j).symm))
+  unfold dyOf
+  simp only [hrf, ite_true]
+  rw [labelWith_oneOf (by decide) hf.1, O.root, hy]
+  unfold coord
+  rw [dif_pos h]
+  unfold lossAt
+  push_cast
+  simp only [add_zero]
+  rfl
+
+/-- One op's input gradients add its VJP into every produced tensor's gradient row. -/
+theorem inputGrad_val {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs)
+    (ht : termOf g = some t) {dy : Cot}
+    (hB : BInv c p μ y W g t (lossAt c p μ y W) t.term.root (cs.getD t.term.root default) dy
+      (dyOf c p μ y W g t readoutGauge))
+    {cots : Array Cot} (hs : (ctxOf c g t D).sweep (Entries.lookup p) cs dy = .ok cots) {bw bw' : List (String × Expr)}
+    (h : (List.range t.term.nodes.size).foldlM (inputGrad (m := Except Refusal) (ctxOf c g t D) cs cots) bw = .ok bw')
+    {u : String} (hu : produced c u = true) (i : Fin n) :
+    rowVal p (modelAt c p μ y n) W bw' u i =
+      rowVal p (modelAt c p μ y n) W bw u i + vjpOf c p μ y W g u readoutGauge i := by
+  rw [vjpOf_nodes ht O.setup.ev]
+  have hfi := fun a ha => (O.inv a ha).1
+  have hw := fun a ha => (O.inv a ha).2
+  refine foldlM_range_sum _ (fun b => rowVal p (modelAt c p μ y n) W b u i) _ (fun m hm b b' hst => ?_) h
+  rcases inputGrad_ok hst with ⟨rfl, hz⟩ | ⟨k, ls, w, e, x, w', e', u', hnd, hcl, hc, hu', rfl⟩
+  · suffices nodeVjp c p μ y W g t u readoutGauge i m = 0 by simp [this]
+    unfold nodeVjp
+    split
+    · rename_i k ls hnd
+      split_ifs with hk
+      · obtain ⟨w, e, x, hcl⟩ := (O.ins m hm k ls u hnd hk).1 hu
+        rw [← t.vjpInput_eq O.setup.ev _ _ hm hnd]
+        exact (input_vjp O.setup hfi hw hB hs hm hnd hcl i).1 (hz k ls w e x hnd hcl)
+      · rfl
+    · rfl
+  · rw [rowVal_addGrad p (modelAt c p μ y n) W]
+    congr 1
+    change t.nd m = _ at hnd
+    unfold nodeVjp
+    rw [hnd]
+    dsimp only
+    by_cases huu : u = u'
+    · subst huu
+      rw [if_pos rfl, if_pos hu', ← t.vjpInput_eq O.setup.ev _ _ hm hnd,
+        (input_vjp O.setup hfi hw hB hs hm hnd hcl i).2 w' e' 0 hc]
+      simp
+    · rw [if_neg huu, if_neg fun h' => huu (Option.some.inj (h'.symm.trans hu'))]
+
+/-- One backward step on a compiled op `g` whose own gradient row is final (`BW` the pass's end): every produced
+    tensor's gradient row gains `g`'s VJP. -/
+theorem bwd_step {F : Fwd} {BW bw bw' : List (String × Expr)} (hr : termRows F BW = p.rows) {g : GOp} {t : Valued}
+    {cs : Array Cls} (ht : termOf g = some t) (hcs : F.cls.lookup g.out = some cs) (O : ClsOk c p μ y W D g t cs)
+    (hroot : (∃ w e, cs.getD t.term.root default = .row w e 0 ∧ F.readout.any (·.2.1 == g.out) = false) ∨
+      ∃ o, cs.getD t.term.root default = .ro o p.scale p.readout 0 ∧ F.readout.any (·.2.1 == g.out) = true)
+    (hfin : BW.lookup g.out = bw.lookup g.out) (h : bwdOp (Entries.lookup p) c D F bw g = .ok bw') {u : String}
+    (hu : produced c u = true) (i : Fin n) :
+    rowVal p (modelAt c p μ y n) W bw' u i =
+      rowVal p (modelAt c p μ y n) W bw u i + vjpOf c p μ y W g u readoutGauge i := by
+  have hlt : t.term.root < t.term.nodes.size := by simpa using t.evaluable_root O.setup.ev
+  have hval := Prog.val_termRows hr (modelAt c p μ y n) W g.out true
+  rcases bwdOp_ok h with ⟨hbw, hl⟩ | ⟨cs', t', dy, cots, hcs', ht', hdy, hsw, hfold⟩
+  · rw [hbw]
+    obtain ⟨htest, hnr⟩ := hl cs t hcs ht
+    rcases hroot with ⟨w, e, hre, -⟩ | ⟨o, -, htest'⟩
+    · have hf := (O.inv _ hlt).1
+      rw [hre] at hf
+      have hnone : bw.lookup g.out = none := by
+        cases hd : bw.lookup g.out with
+        | none => rfl
+        | some d => exact absurd hre (hnr d hd w e 0)
+      rw [vjpOf_zero ht O.setup.ev (dyOf_none (rootFixed_row hf.1) (fun i => by
+        rw [hval]
+        simp [hfin, hnone]) _), add_zero]
+    · rw [htest] at htest'
+      cases htest'
+  obtain rfl := Option.some.inj (hcs'.symm.trans hcs)
+  obtain rfl := Option.some.inj (ht'.symm.trans ht)
+  refine inputGrad_val O ht ?_ hsw hfold hu i
+  rcases hdy with ⟨htest, rfl⟩ | ⟨htest, d, w, e, x, hd, hre, rfl⟩
+  · rcases hroot with ⟨w, e, -, htest'⟩ | ⟨o, hro, -⟩
+    · rw [htest] at htest'
+      cases htest'
+    · exact readout_binv O hro
+  · have hf := (O.inv _ hlt).1
+    rw [hre] at hf ⊢
+    refine ⟨⟨e, x, rfl⟩, fun cc hc => ?_⟩
+    rw [dyOf_row hf.1 _ cc hc, hval, if_pos rfl, hfin, hd, O.root]
+    simp
+
+theorem inputGrad_frame {C : Ctx} {cs : Array Cls} {cots : Array Cot} {N : Nat} {bw bw' : List (String × Expr)}
+    (h : (List.range N).foldlM (inputGrad (m := Except Refusal) C cs cots) bw = .ok bw') {u : String} (hu : u ∉ C.g.ins) :
+    bw'.lookup u = bw.lookup u :=
+  foldlM_rel _ (fun b b' => b'.lookup u = b.lookup u) (fun _ => rfl)
+    (fun _ _ _ h1 h2 => by exact h2.trans h1)
+    (fun b m b' _ hst => by
+      rcases inputGrad_ok hst with ⟨rfl, -⟩ | ⟨k, ls, w, e, x, w', e', u', -, -, -, hu', rfl⟩
+      · rfl
+      · rw [lookup_addGrad, if_neg fun h' => hu (by rw [h']; exact List.mem_of_getElem? hu')]) h
+
+theorem inputGrad_keys {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs) {cots : Array Cot}
+    {bw bw' : List (String × Expr)}
+    (h : (List.range t.term.nodes.size).foldlM (inputGrad (m := Except Refusal) (ctxOf c g t D) cs cots) bw = .ok bw')
+    {u : String} (hu : (bw'.lookup u).isSome) : (bw.lookup u).isSome ∨ (produced c u = true ∧ u ∈ g.ins) := by
+  refine foldlM_rel _ (fun b b' => ∀ u, (b'.lookup u).isSome → (b.lookup u).isSome ∨ (produced c u = true ∧ u ∈ g.ins))
+    (fun _ _ h => Or.inl h) (fun _ _ _ h1 h2 u hu => (h2 u hu).elim (h1 u) Or.inr) (fun b m b' hm hst u hu => ?_) h u hu
+  rcases inputGrad_ok hst with ⟨rfl, -⟩ | ⟨k, ls, w, e, x, w', e', u', hnd, hcl, -, hu', rfl⟩
+  · exact Or.inl hu
+  · rw [lookup_addGrad] at hu
+    split_ifs at hu with huu
+    · subst huu
+      exact Or.inr ⟨(O.ins m (List.mem_range.1 hm) k ls u hnd hu').2 ⟨w, e, x, hcl⟩, List.mem_of_getElem? hu'⟩
+    · exact Or.inl hu
+
+theorem bwd_frame {F : Fwd} {bw bw' : List (String × Expr)} {g : GOp} (h : bwdOp (Entries.lookup p) c D F bw g = .ok bw')
+    {u : String} (hu : u ∉ g.ins) : bw'.lookup u = bw.lookup u := by
+  rcases bwdOp_ok h with ⟨rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, hfold⟩
+  · rfl
+  · exact inputGrad_frame hfold hu
+
+theorem fold_frame {F : Fwd} {l : List GOp} {bw BW : List (String × Expr)}
+    (h : l.foldlM (bwdOp (Entries.lookup p) c D F) bw = .ok BW) {u : String} (hu : ∀ g ∈ l, u ∉ g.ins) :
+    BW.lookup u = bw.lookup u :=
+  foldlM_rel _ (fun b b' => b'.lookup u = b.lookup u) (fun _ => rfl)
+    (fun _ _ _ h1 h2 => by exact h2.trans h1)
+    (fun _ g _ hg hst => bwd_frame hst (hu g hg)) h
+
+theorem bwd_keys {F : Fwd} {bw bw' : List (String × Expr)} {g : GOp} (h : bwdOp (Entries.lookup p) c D F bw g = .ok bw')
+    (hO : ∀ t cs, termOf g = some t → F.cls.lookup g.out = some cs → ClsOk c p μ y W D g t cs) {u : String}
+    (hu : (bw'.lookup u).isSome) : (bw.lookup u).isSome ∨ (produced c u = true ∧ u ∈ g.ins) := by
+  rcases bwdOp_ok h with ⟨rfl, -⟩ | ⟨cs, t, _, _, hcs, ht, _, _, hfold⟩
+  · exact Or.inl hu
+  · exact inputGrad_keys (hO t cs ht hcs) hfold hu
+
+theorem mem_take_idx {α : Type} {l : List α} {j : Nat} {a : α} (h : a ∈ l.take j) : ∃ k < j, l[k]? = some a := by
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 h
+  rw [List.getElem?_take] at hk
+  split_ifs at hk with hkj
+  exact ⟨k, hkj, hk⟩
+
+variable {F : Fwd} (hnd : (c.ops.map (·.out)).Nodup) (hD : ∀ k g, c.ops[k]? = some g → OpDone c p μ y W D F k g)
+include hnd hD
+
+/-- An op's output is read by no op up to it. -/
+theorem out_not_in {a k : Nat} {g g' : GOp} (hg : c.ops[a]? = some g) (hg' : c.ops[k]? = some g') (hk : k ≤ a) :
+    g.out ∉ g'.ins := fun hm => by
+  obtain ⟨k', hk', g'', hg'', hout⟩ := (hD k g' hg').2.1 g.out hm (produced_of hg)
+  have := out_idx_inj hnd hg'' hg hout
+  omega
+
+/-- Every op up to the readout (x*'s base constant and readout) is compiled, its root a row or the readout. -/
+theorem early_op {r : Nat} {o : String} (hro : F.readout = some (r, o, p.scale, p.readout))
+    (hR : RoOk c p F r o p.scale p.readout) {k : Nat} {g : GOp} (hk : k ≤ r) (hg : c.ops[k]? = some g) :
+    ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧
+      ((∃ w e, cs.getD t.term.root default = .row w e 0 ∧ F.readout.any (·.2.1 == g.out) = false) ∨
+        ∃ o', cs.getD t.term.root default = .ro o' p.scale p.readout 0 ∧ F.readout.any (·.2.1 == g.out) = true) := by
+  obtain ⟨-, -, ⟨r', kk, e, g₀, hr', -, hro', -, -⟩ | ⟨t, cs, ht, hcs, O, -, hroot⟩⟩ := hD k g hg
+  · rw [hro] at hro'
+    simp only [Option.some.injEq, Prod.mk.injEq] at hro'
+    omega
+  refine ⟨t, cs, ht, hcs, O, ?_⟩
+  rcases hroot with ⟨w, e, hre, -⟩ | ⟨o', kk', e', hre, hro', -⟩
+  · refine Or.inl ⟨w, e, hre, ?_⟩
+    rw [hro]
+    simp only [Option.any_some, beq_eq_false_iff_ne]
+    rintro rfl
+    obtain ⟨g₀, _, _, t₀, cs₀, _, hg₀, hout, _, _, _, _, _, _, _, _, ht₀, hcs₀, hre₀⟩ := hR
+    obtain rfl := out_idx_inj hnd hg₀ hg hout
+    obtain rfl := Option.some.inj (hg₀.symm.trans hg)
+    obtain rfl := Option.some.inj (ht₀.symm.trans ht)
+    obtain rfl := Option.some.inj (hcs₀.symm.trans hcs)
+    rw [hre] at hre₀
+    cases hre₀
+  · rw [hro] at hro'
+    simp only [Option.some.injEq, Prod.mk.injEq] at hro'
+    obtain ⟨-, hgo, rfl, rfl⟩ := hro'
+    exact Or.inr ⟨o', hre, by simp [hro, hgo]⟩
+
+/-- **The backward pass**: each gradient row is the sum over its readers of their VJPs. -/
+theorem bwd_fold {BW : List (String × Expr)} (hr : termRows F BW = p.rows) {r : Nat} {o : String}
+    (hro : F.readout = some (r, o, p.scale, p.readout)) (hR : RoOk c p F r o p.scale p.readout)
+    (h : (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D F) [] = .ok BW) :
+    ∀ u, (BW.lookup u).isSome → ∀ i, rowVal p (modelAt c p μ y n) W BW u i =
+      ((c.ops.filter (·.ins.contains u)).map fun g => vjpOf c p μ y W g u readoutGauge i).sum := by
+  obtain ⟨g₀, _, _, _, _, _, hg₀, hout, -⟩ := id hR
+  have hrl : r < c.ops.length := (List.getElem?_eq_some_iff.1 hg₀).1
+  let Q : String → Prop := fun u => produced c u = true ∧ ∃ k ≤ r, ∃ g, c.ops[k]? = some g ∧ u ∈ g.ins
+  have hK : ∀ u, (BW.lookup u).isSome → Q u := fun u hu => by
+    refine (foldlM_rel _ (fun b b' => ∀ u, (b'.lookup u).isSome → (b.lookup u).isSome ∨ Q u) (fun _ _ h => Or.inl h)
+      (fun _ _ _ h1 h2 u hu => (h2 u hu).elim (h1 u) Or.inr) (fun b x b' hx hst u hu => ?_) h u hu).resolve_left
+      (by simp [List.lookup])
+    obtain ⟨k, hk, hg⟩ := mem_take_idx (List.mem_reverse.1 hx)
+    refine (bwd_keys (μ := μ) (y := y) (W := W) hst (fun t cs ht hcs => ?_) hu).imp id fun ⟨hp, hm⟩ => ⟨hp, k, by omega, x, hg, hm⟩
+    obtain ⟨t', cs', ht', hcs', O, -⟩ := early_op hnd hD hro hR (by omega) hg
+    obtain rfl := Option.some.inj (ht.symm.trans ht')
+    obtain rfl := Option.some.inj (hcs.symm.trans hcs')
+    exact O
+  have hBW : ∀ g k, c.ops[k]? = some g → r < k → BW.lookup g.out = none := fun g k hg hk => by
+    cases hb : BW.lookup g.out with
+    | none => rfl
+    | some _ =>
+      obtain ⟨-, k', hk', g', hg', hm⟩ := hK g.out (by simp [hb])
+      exact absurd hm (out_not_in hnd hD hg hg' (by omega))
+  let P : List GOp → List (String × Expr) → Prop := fun rest bw => ∃ j ≤ r + 1, rest = (c.ops.take j).reverse ∧
+    ∀ u, produced c u = true → u ≠ o → ∀ i, rowVal p (modelAt c p μ y n) W bw u i =
+      (((c.ops.drop j).filter (·.ins.contains u)).map fun g => vjpOf c p μ y W g u readoutGauge i).sum
+  have hinit : P (c.ops.take (r + 1)).reverse [] := ⟨r + 1, le_rfl, rfl, fun u hu huo i => by
+    symm
+    refine List.sum_eq_zero fun v hv => ?_
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hv
+    obtain ⟨hgd, hc⟩ := List.mem_filter.1 hg
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hgd
+    rw [List.getElem?_drop] at hk
+    have hm : u ∈ g.ins := by simpa using hc
+    obtain ⟨-, -, ⟨r', kk, e, g₀', -, -, hro', hzb, -⟩ | ⟨t, cs, ht, hcs, O, -, hroot⟩⟩ := hD _ g hk
+    · rw [hro] at hro'
+      simp only [Option.some.injEq, Prod.mk.injEq] at hro'
+      rw [hzb.2.1, List.mem_singleton] at hm
+      exact absurd (hm.trans hro'.2.1.symm) huo
+    · rcases hroot with ⟨w, e, hre, -⟩ | ⟨o', kk', e', -, hro', -⟩
+      · have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
+        rw [hre] at hf
+        refine vjpOf_zero ht O.setup.ev (dyOf_none (rootFixed_row hf.1) (fun i => ?_) _) u i
+        rw [Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl, hBW g _ hk (by omega)]
+      · rw [hro] at hro'
+        simp only [Option.some.injEq, Prod.mk.injEq] at hro'
+        omega⟩
+  suffices hs : ∀ x rest bw bw', P (x :: rest) bw → bwdOp (Entries.lookup p) c D F bw x = .ok bw' →
+      rest.foldlM (bwdOp (Entries.lookup p) c D F) bw' = .ok BW → P rest bw' by
+    obtain ⟨j, hj, hnil, hV⟩ := foldlM_rest_inv _ P h hinit hs
+    have hj0 : j = 0 := by
+      rcases List.take_eq_nil_iff.1 (List.reverse_eq_nil_iff.1 hnil.symm) with h0 | h0
+      · exact h0
+      · simp [h0] at hrl
+    subst hj0
+    intro u hu i
+    obtain ⟨hp, k, hk, g, hg, hm⟩ := hK u hu
+    have huo : u ≠ o := by
+      rintro rfl
+      exact out_not_in hnd hD hg₀ hg hk (hout ▸ hm)
+    simpa using hV u hp huo i
+  intro x rest bw bw' ⟨j, hj, hx, hV⟩ hst hrest
+  obtain ⟨a, rfl, ha, rfl, rfl⟩ := take_reverse_cons (by omega : j ≤ c.ops.length) hx.symm
+  have hg : c.ops[a]? = some c.ops[a] := List.getElem?_eq_getElem ha
+  obtain ⟨t, cs, ht, hcs, O, hroot⟩ := early_op hnd hD hro hR (by omega) hg
+  have hfin : BW.lookup c.ops[a].out = bw.lookup c.ops[a].out :=
+    (fold_frame hrest fun g' hg' => by
+      obtain ⟨k, hk, hk'⟩ := mem_take_idx (List.mem_reverse.1 hg')
+      exact out_not_in hnd hD hg hk' (by omega)).trans (bwd_frame hst (out_not_in hnd hD hg hg le_rfl))
+  refine ⟨a, by omega, rfl, fun u hu huo i => ?_⟩
+  rw [bwd_step hr ht hcs O hroot hfin hst hu i, hV u hu huo i, List.drop_eq_getElem_cons ha, List.filter_cons]
+  by_cases hc : c.ops[a].ins.contains u
+  · simp only [hc, ite_true, List.map_cons, List.sum_cons]
+    ring
+  · have hc' : u ∉ c.ops[a].ins := by simpa using hc
+    rw [vjpOf_not_mem hc']
+    simp [hc']
+
+end Bwd
+
+/-! ### Soundness -/
+
+theorem passes_ok {c : Cert} {p : Prog} {D : String} {f : Fwd} {BW : List (String × Expr)}
+    (h : passes (Entries.lookup p) c D = .ok (f, BW)) :
+    c.ops.zipIdx.foldlM (fwdOp (Entries.lookup p) c D) {} = .ok f ∧ ∃ r o kk e, f.readout = some (r, o, kk, e) ∧
+      (∀ g ∈ c.ops, g.loss = true → g.out = o ∨ g.ins = [o]) ∧
+      (c.ops.take (r + 1)).reverse.foldlM (bwdOp (Entries.lookup p) c D f) [] = .ok BW := by
+  unfold passes at h
+  rw [except_bind_ok] at h
+  obtain ⟨f', hf, h⟩ := h
+  rcases hro : f'.readout with _ | ⟨r, o, kk, e⟩
+  · simp only [hro] at h
+    refuse h
+  simp only [hro, throw_bind] at h
+  obtain ⟨hl, h⟩ := ite_throw h
+  rw [except_bind_ok] at h
+  obtain ⟨_, -, h⟩ := h
+  rw [except_bind_ok] at h
+  obtain ⟨bw, hbw, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h)
+  refine ⟨hf, r, o, kk, e, hro, fun g hg hlg => ?_, hbw⟩
+  simp only [Bool.not_eq_true', List.all_eq_false, List.mem_filter, Bool.or_eq_true, beq_iff_eq, not_or,
+    not_exists, not_and] at hl
+  by_cases ho : g.out = o
+  · exact Or.inl ho
+  · exact Or.inr (by simpa using hl g ⟨hg, hlg⟩ ho)
+
+/-- **The term compiler is sound**: what it accepts meets `CompileTermSound`. -/
+theorem compileTerm_sound {c : Cert} {p : Prog} (hc : compileTerm c = .ok p) : CompileTermSound c p := by
+  obtain ⟨hwf, hnd, hsh, D, f, BW, hD, hp, hr, hk⟩ := compileTerm_spec hc
+  obtain ⟨hF, r, o, kk, e, hro, hloss, hB⟩ := passes_ok hp
+  rw [hro] at hk
+  simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hk
+  obtain ⟨rfl, rfl⟩ := hk
+  intro μ y n hn W
+  obtain ⟨hdone, hroOk⟩ := fwd_fold (μ := μ) (y := y) (W := W) hn (Prog.wf_sound hwf) hnd hsh hD hF hr
+  have hR := hroOk r o p.scale p.readout hro
+  obtain ⟨g₀, q₀, u₀, t₀, cs₀, o', hg₀, hout, hq, hkind, hpin, hpout, hgauge, hins, hlu, hidx, ht₀, hcs₀, hre₀⟩ :=
+    id hR
+  have hany : ∀ u, (p.rows.any fun r => r.tensor == u && !r.backward) = (f.fw.lookup u).isSome := fun u => by
+    simpa using rows_any_termRows hr u false
+  have hanyB : ∀ u, (p.rows.any fun r => r.tensor == u && r.backward) = (BW.lookup u).isSome := fun u => by
+    simpa using rows_any_termRows hr u true
+  have hzb : ∀ {k r' : Nat} {g g₀' : GOp} {kk' : Nat} {e' : Expr}, c.ops[r']? = some g₀' → f.readout = some (r', g₀'.out, kk', e') →
+      ZeroBias g g₀' → c.ops[k]? = some g → ZeroBias g g₀ := fun hg₀' hro' hz _ => by
+    rw [hro] at hro'
+    simp only [Option.some.injEq, Prod.mk.injEq] at hro'
+    obtain ⟨rfl, -⟩ := hro'
+    obtain rfl := Option.some.inj (hg₀.symm.trans hg₀')
+    exact hz
+  refine ⟨fun g hg i hrow => ?_, g₀, q₀, ⟨List.mem_of_getElem? hg₀, hkind, hq, sizeAt_ok c g₀ "pin" hpin,
+    sizeAt_ok c g₀ "pout" hpout⟩, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_, ⟨t₀, u₀, ht₀, hins, fun r' => ?_⟩,
+    fun u hu i => ?_⟩
+  · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
+    rw [hany] at hrow
+    obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, hnone⟩ | ⟨t, cs, ht, -, O, -, ⟨w, e, hre, hfwe⟩ | ⟨_, _, _, _, _, hnone⟩⟩⟩ :=
+      hdone k g hk
+    · rw [hnone] at hrow
+      cases hrow
+    · refine ⟨t, ht, ?_⟩
+      have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
+      rw [hre] at hf
+      obtain ⟨hw, hv⟩ := hf
+      rw [Prog.val_termRows hr (modelAt c p μ y n) W, if_neg (by decide), hfwe]
+      show _ = t.v _ t.term.root _
+      rw [hv _ (by simp [outCoord, labelWith_oneOf (by decide) hw]), O.root]
+      simp [outCoord, labelWith_oneOf (by decide) hw]
+    · rw [hnone] at hrow
+      cases hrow
+  · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
+    exact (hdone k g hk).1
+  · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
+    obtain ⟨-, -, ⟨_, _, _, _, _, hg₀', hro', hz, -⟩ | ⟨t, cs, -, -, -, -, ⟨w, e, -, hfwe⟩ | ⟨_, _, _, -, hro', -⟩⟩⟩ :=
+      hdone k g hk
+    · exact Or.inr (Or.inr (hzb hg₀' hro' hz hk))
+    · exact Or.inr (Or.inl (by simp [hany, hfwe]))
+    · rw [hro] at hro'
+      simp only [Option.some.injEq, Prod.mk.injEq] at hro'
+      obtain ⟨rfl, -⟩ := hro'
+      exact Or.inl (Option.some.inj (hk.symm.trans hg₀))
+  · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
+    rcases hloss g hg hl with ho | ho
+    · obtain rfl := out_idx_inj hnd hk hg₀ (ho.trans hout.symm)
+      exact Or.inl (Option.some.inj (hk.symm.trans hg₀))
+    have hm : g₀.out ∈ g.ins := by simp [ho, hout]
+    obtain ⟨-, -, ⟨_, _, _, _, _, hg₀', hro', hz, -⟩ | ⟨t, cs, -, -, -, hfree, -⟩⟩ := hdone k g hk
+    · exact Or.inr (hzb hg₀' hro' hz hk)
+    · by_cases hkr : k ≤ r
+      · exact absurd hm (out_not_in hnd hdone hg₀ hk hkr)
+      · exact absurd (hout ▸ hm) (hfree _ hro (by simp only; omega))
+  · obtain ⟨t, cs, ht, hcs, O, -⟩ := early_op hnd hdone hro hR le_rfl hg₀
+    obtain rfl := Option.some.inj (ht.symm.trans ht₀)
+    rw [hout] at hcs
+    obtain rfl := Option.some.inj (hcs.symm.trans hcs₀)
+    have hval : ∀ j, p.val (modelAt c p μ y n) W u₀ false j = p.ev (modelAt c p μ y n) W p.readout j := fun j => by
+      rw [Prog.val_termRows hr (modelAt c p μ y n) W, if_neg (by decide), hlu]
+    rw [yOf_ro O hre₀]
+    unfold Prog.readoutAt Prog.weight
+    rw [Ops.linear_apply _ (p.readRows (modelAt c p μ y n) W) (p.val (modelAt c p μ y n) W u₀ false) r',
+      gaugeAt_ok c g₀ q₀ hgauge, ← hidx, show ((readoutGauge : ℚ) : ℝ) = -1 by
+      norm_num [readoutGauge], Real.rpow_neg_one]
+    have hs : (∑ j, p.readRows (modelAt c p μ y n) W r' j * p.val (modelAt c p μ y n) W u₀ false j) =
+        ∑ j, p.readRows μ W r' j * p.ev (modelAt c p μ y n) W p.readout j := Finset.sum_congr rfl fun j _ => by
+      rw [hval j]
+      exact congrArg (· * _) (readRows_modelAt r' j)
+    rw [hs]
+    ring
+  · rw [gaugeAt_ok c g₀ q₀ hgauge, Prog.val_termRows hr (modelAt c p μ y n) W, if_pos rfl]
+    exact bwd_fold hnd hdone hr hro hR hB u (by rw [← hanyB]; exact hu) i
 
 end TensorEngine.Core.Netsor
