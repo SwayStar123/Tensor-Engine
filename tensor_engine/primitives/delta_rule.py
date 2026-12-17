@@ -614,16 +614,6 @@ class DeltaRule(Primitive):
                                                              over * coherent, reason, q is k, of_output=False))
         return provenance.own_mixed(out)
 
-    def change_coherence(self, op, trained, assumptions, zero):
-        q, k = op.inputs[0], op.inputs[1]
-        if not provenance.grows(q.dims[-1:]):
-            return None
-        derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
-        reason = "dq ~ S do, dk ~ G v: built from the state the scores read" if derived == Coherence.ALIGNED \
-            else "q and k not trained"
-        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          rules.activation_alignment(op, assumptions), reason)
-
     def lipschitz(self, op, xs, weight, ctx):
         # Per head, in l2 / spectral norms, with |q|, |k|, |v| <= Q, K, V, |beta| <= b, |decay| <= a, e the erasure:
         # A_t = (I - e beta k k^T) Diag(decay) has ||A_t|| <= rho = a (1 + e b K^2), so ||S_t|| <= sigma = b K V G with

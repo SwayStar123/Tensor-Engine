@@ -24,11 +24,11 @@ import numpy as np
 
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from .. import lineage, measurable, provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated)
+                           UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -204,12 +204,6 @@ class Mix(BaseValue, Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
-    def certificates(self, op):
-        values = op.inputs[1]
-        summed = tuple(range(len(op.attrs["over"]), len(values.dims)))     # pair values also sum over keys: no dim
-        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES: lambda facts, op: (
-            op.attrs.get("keys") is None and measurable.uncorrelated_over(facts, values, summed))}
-
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init along some summed dims (weights and values share a random source or correlate along them,
@@ -334,12 +328,6 @@ class Mix(BaseValue, Primitive):
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
         return [ALL if null else passes(out), passes(out)]
 
-    def unattained_inputs(self, op, claim, graph):
-        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
-        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
-        a stated assumption, not an unattained bound."""
-        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
-
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
@@ -437,15 +425,6 @@ class Mix(BaseValue, Primitive):
             out = provenance.own_mixed(out)
         return out
 
-    def change_coherence(self, op, trained, assumptions, zero):
-        if not provenance.grows(op.attrs["over"]):
-            return None
-        w, x = op.inputs
-        derived = Coherence.ALIGNED if (trained[w.name] or trained[x.name]) else Coherence.INDEPENDENT
-        reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
-        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          rules.activation_alignment(op, assumptions), reason)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
@@ -483,10 +462,6 @@ class Mix(BaseValue, Primitive):
             x = xs[1] if order is None else xs[1].permute(order)
             return mix_values(xs[0], x, len(over), ctx.factor(op), pairs=bool(key), n_targets=len(targets))
         return term.Defn(term.co("mul", y, term.Fac()), execute)
-
-    def first_step_reads_along(self, op, xs):
-        streamed = _streamed(op, xs) and xs[1].along.cov is not None
-        return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, product_stat, scaled, varies

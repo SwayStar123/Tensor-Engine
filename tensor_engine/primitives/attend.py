@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import measurable, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION,
                            HEAD_AVERAGED_SCORES, UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE,
@@ -80,11 +80,6 @@ class Attend(Primitive):
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
         return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
                 + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
-
-    def certificates(self, op):
-        summed = tuple(range(len(op.inputs[0].dims), len(op.inputs[1].dims)))     # the values' dims probs lack
-        return {**super().certificates(op), UNCORRELATED_SUMMED_COORDINATES:
-                lambda facts, op: measurable.uncorrelated_over(facts, op.inputs[1], summed)}
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

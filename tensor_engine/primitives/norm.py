@@ -431,11 +431,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def floor_rows(self, op):
         return op.attrs["over"].extents
 
-    def unattained_inputs(self, op, claim, graph):
-        if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
-            return frozenset() if backward_entries(op, graph) else frozenset({0})
-        return super().unattained_inputs(op, claim, graph)
-
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float = 1e-12,

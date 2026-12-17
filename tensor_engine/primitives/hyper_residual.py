@@ -284,14 +284,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
                             if gradient_formed(op, d, i))
 
-    def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT's Cauchy-Schwarz bound is shown attained for the mixing's gradient at no stream
-        start (its `unattained`), so the edge is cut; along the feature count's axes the init reading is the
-        independence one, which `bounds` keeps two-sided. The write's reads the branch, not a stream."""
-        if claim.name != COEFFICIENT_GRADIENT.name:
-            return super().unattained_inputs(op, claim, graph)
-        return frozenset({1})
-
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
         is one along its target axis k (every target the same sum of the sources) or the streams are and the mixing's
@@ -444,9 +436,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return term.Defn(out, execute)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step_reads_along(self, op, xs):
-        return frozenset({(0, op.inputs[0].dims[0].name)})
-
     def first_step(self, op, xs, y, sc):
         """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
         (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n

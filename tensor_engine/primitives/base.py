@@ -541,6 +541,11 @@ def first_order(self, op: Op, i: int | None) -> int:
 
 SELECTS_ENTRIES = Flag("selects_entries")     # the rule language's selection of entries (`rulelang.vocabulary`)
 
+def _out(primitive, op):
+    definition = term_for(primitive, op)
+    return None if definition is None else definition.out
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -678,7 +683,8 @@ class Primitive:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
         upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
         differ in attainment returns fewer."""
-        return frozenset(range(max(1, len(op.inputs))))
+        from ..defn import contract_premises
+        return contract_premises.unattained_inputs(_out(self, op), op, claim, graph)
 
     def derived_extents(self, op, size) -> dict[str, int]:
         """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
@@ -729,8 +735,11 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
         Top: none: nothing is discharged; a kind whose claims rest on the scatter's injectivity and whose term selects
         discharges it (`measurable.selects_once`)."""
-        selects = self._rests_on(INJECTIVE_SELECTION) and self._selects(op)
-        return {INJECTIVE_SELECTION: measurable.selects_once} if selects else {}
+        from ..defn import contract_premises
+        found = contract_premises.certificates(_out(self, op), self)
+        if self._rests_on(INJECTIVE_SELECTION) and self._selects(op):
+            found[INJECTIVE_SELECTION] = measurable.selects_once
+        return found
 
     def state_projection(self, op: Op, i: int) -> tuple[tuple[int, ...], Stated] | None:
         """Where its output is the direction of the state of the history stream at input ``i`` (a re-weighting of its
@@ -1824,7 +1833,8 @@ class Primitive:
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim.
         Top: the op is left off a report; nothing is derived from it."""
-        return None
+        from ..defn import contract_premises
+        return contract_premises.change_coherence(_out(self, op), op, trained, assumptions, zero)
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
     def run(self, op: Op, xs: list, w, ctx):
@@ -1897,7 +1907,8 @@ class Primitive:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
-        return frozenset()
+        from ..defn import contract_premises
+        return contract_premises.first_step_reads_along(_out(self, op), op, xs)
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
