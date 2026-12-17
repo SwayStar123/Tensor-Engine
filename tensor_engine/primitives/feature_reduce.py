@@ -11,13 +11,14 @@ from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
+from ..defn.bounds import CountRatio
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
-from .base import (NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded,
-                   feature_sum_axis, independent_along, passes, rescaled, restricted, scaled_tail, NONPOSITIVE)
+from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
+                   independent_along, passes, rescaled, restricted, scaled_tail)
 from .base import PhysicalSumAxis
 
 
@@ -156,20 +157,6 @@ class FeatureReduce(Primitive):
                 centered[0][axis] = None
         return grads, centered
 
-    def entry_floor(self, op, floors):
-        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
-        # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused
-        # nonpositive constant keeps no floor
-        if op.factor is None or floors[0] is None or op.attrs.get("base_factor", 1.0) <= 0:
-            return None
-        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
-        return POSITIVE if keeps else NONNEGATIVE
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a positive multiple of a sum of nonpositive entries
-        positive = op.factor is not None and op.attrs.get("base_factor", 1.0) > 0
-        return NONPOSITIVE if positive and ceilings[0] is not None else None
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
 
@@ -227,14 +214,13 @@ class FeatureReduce(Primitive):
                 kept = (*y.labels[:i], one, *y.labels[i:])
                 y = term.move(kept, term.Bc(one, 1), y)
 
-        def scale(ctx):
-            return per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+        scale = CountRatio(over) if op.attrs["operation"] == "mean" else None
 
         def execute(xs, w, ctx):
             total = xs[0].sum(axes, keepdim=op.attrs["keepdim"])
-            return total * ctx.factor(op) * scale(ctx)
+            return total * ctx.factor(op) * (scale(ctx) if scale else 1.)
         y = term.co("mul", y, term.Fac())
-        if op.attrs["operation"] == "mean":
+        if scale:
             y = term.co("mul", y, term.Const((), scale, scale=ONE))      # the declared count over the executed one
         return term.Defn(y, execute)
 

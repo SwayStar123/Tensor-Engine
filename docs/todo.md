@@ -766,6 +766,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Defn, send the adjoint's shape to the core); depth-read's mixture counts and `positions_law` still walk the depth
     stack (`defn/bases.py`): derive them from the mixture label; the DELTA rule reads stored fans, provenance executed
     ones; a window over one-hot ids keeps gain 1 though its executed fan is the kernel.
+    Family S's leftovers (scalar facts from the term): `Hazard.dead .clamp => false` (`Core/ScalarBounds`), though a
+    clamp has dead entries; a parameter-map or `Inverted` draw is a sign leaf only when floors are given
+    (`defn/scalar.py`): carry the map sign on `param`; the `strict`, `mean` and `shift` core queries are trivial;
+    `defn/selection.py` imports five private helpers from `primitives.route`.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.
