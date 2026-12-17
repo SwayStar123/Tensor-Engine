@@ -214,9 +214,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
   over the ops), `passes` (`Scalar.atInit`'s copy pass; without a term, the `Gen.forwardRules` pass, trusted on the
   emitted `kind`) and `sends` / `live` (`decideLives`: the jet's tangent slots, `Scalar.liveSlots`, reached from the
-  loss). An op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same
-  change. Next on the same wire: `sums`, `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and
-  score_bias on the hook allowlist).
+  loss) and `sums` (`Scalar.summedSlots` over the prog's labelling trailer; a term-less op is `[[]]`). For `zero`, `passes`,
+  `sends` and `live`, an op without a term keeps the sent field. Each decided field's Python decider and emitted field go in the same change. Next on the
+  same wire: `odd`, `carry`; `addends` (still reads `adds_param`, which keeps bias and score_bias on the hook
+  allowlist).
+  Open on `sums`: `summedSlots_spec` omits the whole-axis conjunct (a whole-axis selected coordinate forces `[[]]`);
+  cheap cross-check: a `local=1` red's labels must be in `features`. `summedSlots_spec` is structural (the
+  classification code); add a semantic lemma against the term
+  evaluator (`Core/TermEval`: the labels the value sums, each coordinate's slots). Trusted: label sorts, their
+  placement on input axes (checked only as a permutation of the input node's feature labels), whole-axis selections,
+  lookup encodings. `defn/counts.py`'s `inventory` is a Python twin to retire; it is tighter on fixed window taps
+  (spatial_pool: core `?` for none) and a pick against a two-label table predicate (score_bias: `rel` carries one
+  label per side). `single` reads a lookup input only as a direct product operand (a masked or scaled one-hot reads as
+  a coordinate, conservative).
   Open on `sends`/`live`: every consumer reads `true`, which is a may-reach trusted as reach (the jet proves only dead
   slots): it rests on a complete `ign` / `cut` (the loss's invariances, `onset.loss_ignored`, `Invariances.null_uses`:
   gpt's key biases; `flat_at`: pool, depth_read; a detached use, not in the term). A cancellation neither sees (a
