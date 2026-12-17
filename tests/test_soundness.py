@@ -869,11 +869,11 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
 def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
     window row nonempty lets attend's values be read certain there, which the probe refutes."""
-    from tensor_engine.primitives.base import KeyRestriction, PairCounts
     (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
     assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
-        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    # A sink can empty even a visible row by underflow, so plant false certainty on the weights themselves.
+    weights = attend.op.inputs[0]
+    monkeypatch.setattr(type(of(weights.producer)), "visible_keys", _plant(replace(visible_keys(weights), empty=False)))
     assert soundness.check(attend, ("index_map",))["index_map"]
 
 

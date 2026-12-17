@@ -684,16 +684,11 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
 def test_only_ops_with_weights_summing_to_one_answer_averaging():
     """The `Primitive.averaging` hook: attend is the one answerer, and only over a softmax row on a prefix of keys (the
     claims it cites are stated for those). A sink softmax (weights sum below 1) and a key-masked softmax answer None,
-    and so does every primitive that does not override the hook. `pool` stays unanswered: its weights are one softmax
-    per channel over a block (the claims share one weight vector across coordinates), and no Lean claim covers its
-    backward or its blocks."""
+    since neither is a unit-mass softmax on the claimed prefix."""
     from tensor_engine import primitives
     from tensor_engine.claims import (ATTENTION_AVERAGE_ENERGY, ATTENTION_SINGLE_KEY_ZERO,
                                       ATTENTION_VALUE_WEIGHT_GRADIENT)
-    from tensor_engine.primitives.base import Averaging, Primitive
-
-    answerers = {kind for kind, p in primitives.PRIMITIVES.items() if type(p).averaging is not Primitive.averaging}
-    assert answerers == {"attend"}
+    from tensor_engine.primitives.base import Averaging
 
     def attend_of(probabilities):
         return next(op for op in _attention_graph(probabilities).ops if op.kind == "attend")

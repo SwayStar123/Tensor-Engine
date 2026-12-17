@@ -13,6 +13,7 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOM
                            HEAD_AVERAGED_SCORES, UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE,
                            VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
+from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
@@ -22,11 +23,11 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
 from ..defn import term
-from ..defn.key_sum import grows_apart, score_sizes
+from ..defn.key_sum import grows_apart
 from ..defn.laws import row_note
 from .base import (MAPS, ZERO, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, count_attrs, first_step_keys, rescaled, weights_logits)
-from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, visible_rows)
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, pairwise_contractions, rescaled, weights_logits)
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, softmax_of, visible_rows)
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
@@ -68,7 +69,7 @@ class Attend(Primitive):
     builders = ("attend",)
 
     def own_stated(self, op, assumptions=None):
-        sizes = score_sizes(op)
+        sizes = self._score_sizes(op)
         # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
         # the scores needs it
         heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
@@ -90,6 +91,18 @@ class Attend(Primitive):
         # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
         counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
         return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
+
+    @staticmethod
+    def _score_sizes(op):
+        """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
+        softmax = softmax_of(op.inputs[0])
+        if softmax is None:
+            return None
+        scores = softmax.inputs[0]
+        contractions = pairwise_contractions(scores)
+        if not contractions:
+            return None
+        return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
@@ -143,7 +156,7 @@ class Attend(Primitive):
                   softmax.ATTENDING)),
         reads_logits=True)
     # the averaging's claims (`averaging`)
-    claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
+    claims = rule_set.claims() + (ATTENTION_VALUE_WEIGHT_GRADIENT.name.upper(), ATTENTION_AVERAGE_ENERGY.name.upper())
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear

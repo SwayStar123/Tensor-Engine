@@ -3266,8 +3266,9 @@ def _joined_keys(op, parts, axis):
         if None not in plain:
             return union_restrictions(restricted + [KeyRestriction(p, hidden) for p in plain], hidden,
                                       axis.sort == term.KEY)
+    along = "features" if axis.sort == term.FEATURE else "positions"
     return KeyRestriction(None, hidden, f"{op.kind} {op.output.name} joins {HELD[hidden]} with other parts along "
-                                        f"{op.attrs.get('along', axis.sort)}")
+                                        f"{along}")
 
 
 def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool, signs=()) -> KeyRestriction:
