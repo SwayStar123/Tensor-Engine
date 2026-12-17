@@ -112,8 +112,6 @@ class Grouped(MatrixUse):
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     # ----- theory: the linear map's per member; a broadcast use's backward and change rule are the stacked matrix's -
-    propagation_fan_out = PROPAGATION_FAN_OUT
-
     rule_set = rulelang.RuleSet(
         "grouped", forward=matrix.FORWARD, delta=DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)

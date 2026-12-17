@@ -4,7 +4,7 @@
    initial draws, in place of the forward independence premises. And its homogeneous chain scales exactly with its
    draws' per-matrix factors (`limitOps_gauge`), so the same row is Θ(n^shift) at any point of the LP's polyhedron. -/
 import TensorEngine.Proofs.Core.NetsorPivots
-import TensorEngine.Proofs.Core.NetsorSound
+import TensorEngine.Proofs.Core.NetsorProg
 import TensorEngine.Core.NetsorLimit
 
 open MeasureTheory
@@ -282,14 +282,6 @@ theorem lossLaw_proved {c : Cert} {x : String × Nat} (h : lossLaw c = .ok x) : 
   · simp at h
   · simp at h
 
-/-- A program `compile` accepts has a proved loss law. -/
-theorem compile_lossLaw {c : Cert} {p : Prog} (hc : compile c = .ok p) : ∃ x, lossLaw c = .ok x := by
-  cases h : lossLaw c with
-  | error e =>
-    unfold compile at hc
-    split_ifs at hc <;> simp_all [bind, Except.bind, pure, throw, throwThe, MonadExceptOf.throw]
-  | ok x => exact ⟨x, rfl⟩
-
 /-- The model's loss is the certificate's declared law: its width, and a target class (cross-entropy) or all-one
     gradients (a traced value). The only link between the compiled law and the model, trusted as `lossLaw`'s fields. -/
 def Model.Proved (μ : Model) (c : Cert) : Prop :=
@@ -318,9 +310,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val μ W g.out false x ^ 2) / n) L := by
   obtain ⟨hU, hK, g, r, j, hg, hfind, hrx, hj, -⟩ := limitOps_row hc hi
   obtain ⟨hℓ, -⟩ := Model.Proved.loss hc hμ
-  have hG : p.gaussFwd = true := by
-    simp only [Prog.kinkFree, Bool.and_eq_true] at hK
-    exact hK.1.1.1
+  have hG := (Prog.kinkFree_iff.1 hK).1
   have hr : r ∈ p.rows := List.mem_of_find?_eq_some hfind
   have conv := Prog.rows_converge hI hℓ (Prog.noKink hU hK hκ) (Prog.pivots hU hG hκ hI) hr hr
   rw [hrx] at conv
@@ -356,6 +346,6 @@ theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val μ W' g.out false x = p.ev μ W' (.g j) x := fun W' => by
     rw [Prog.val_forward W' _ x hfind, hrx]
   rw [hv, hv]
-  exact Prog.ev_gain ht (compile_good c p hc (Prog.unshared_plain hU)) hj hh W x
+  exact Prog.ev_gain ht (compile_good hc (Prog.unshared_plain hU)) hj hh W x
 
 end TensorEngine.Core.Netsor

@@ -39,7 +39,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
+                   UnsupportedFirstStepError, emptied_rows, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
@@ -129,7 +129,7 @@ class SinkSoftmax(Primitive):
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
-        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the denominator gradient sum."""
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(op, d, backward)
         if op.param.trainable:
@@ -138,9 +138,6 @@ class SinkSoftmax(Primitive):
 
     def visible_keys(self, op):     # hand: the derived `empty` is True where `emptied_rows` says a row can empty
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
-
-    def gradient_support(self, op):
-        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates

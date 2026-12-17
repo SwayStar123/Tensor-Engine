@@ -32,7 +32,7 @@ class Transfer:
     assumes: tuple = ()
     parameter: r.Expr | None = None
     stated: Callable | None = None
-    decided: Callable | None = None         # (op) -> the obligations it decides in place of stating them
+    decided: Callable | None = None         # (op, assumptions) -> the obligations it decides in place of stating them
     reads_logits: bool = False
     ranks: int | None = None
 
@@ -155,14 +155,24 @@ def _activation(table):
 
 def _fixed_stated(self, op, assumptions=None):
     from ..primitives.base import loaded_table_stated
-    from ..primitives.scale import known_scale
+    from .bounds import known_scale
     return loaded_table_stated(self, op, assumptions) + (() if known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+
+
+def _fixed_decided(op, assumptions):
+    from ..assumptions import Decided, Decision
+    from .bounds import known_scale
+    if not known_scale(op):
+        return ()
+    return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
+                    f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
 
 def fixed(a):
     return Transfer(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
                    present("GAIN_FORWARD", sigma=r.K, x=a.change),
-                   lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)), stated=_fixed_stated)
+                   lambda g: a.pull(claim("GAIN_BACKWARD", g=g, sigma=r.K)), stated=_fixed_stated,
+                   decided=_fixed_decided)
 
 
 @cache

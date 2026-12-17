@@ -6,9 +6,8 @@ from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (init_gain, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
-                   multiplied_ceiling)
+                   param_along, passes, refuse_unknown_gain, rescaled,
+                   sign_symmetric_draw, unit_start, unknown_value)
 
 
 def aligned(op, w):
@@ -24,12 +23,6 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-def _map_sign(op) -> int | None:
-    """The sign of the gain's parameter map at every parameter value (`frontend.ParameterMap.sign`; none: unsigned)."""
-    parameter_map = op.attrs.get("parameter_map")
-    return None if parameter_map is None else parameter_map.sign
-
-
 def _expression(a, w):
     return term.co("mul", a, w)
 
@@ -38,7 +31,6 @@ class Gain(BaseValue, Primitive):
     kind = "gain"
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
-    keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     sums = Sums.DECLARED
@@ -88,14 +80,6 @@ class Gain(BaseValue, Primitive):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 
-    def entry_floor(self, op, floors):
-        # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)
-        return NONNEGATIVE if _map_sign(op) == 1 and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
-        return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
-
     def base_value(self, op, bases, graph):
         """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
         if not unit_start(op) or bases[0] is None:
@@ -108,12 +92,6 @@ class Gain(BaseValue, Primitive):
 
     def linear_inputs(self, op):
         return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
 
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign

@@ -36,10 +36,9 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import certified, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
-from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -49,7 +48,6 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
-from . import linear
 from ..defn import term
 from ..defn import matrix
 from ..index_maps import position_wise
@@ -223,7 +221,7 @@ class DepthRead(Primitive):
                 product_sum("mixture", term, op, d))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
-            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
+            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("denominator gradient", n, d))
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
@@ -236,40 +234,6 @@ class DepthRead(Primitive):
         (one key twice: Euler removes both)."""
         start = stack_start(op.inputs[0]).inputs[0]
         return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
-
-    def base_counts(self, op, graph):
-        """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's update's fan-in
-        (its logits sum the features: `DELTA`, `update_fan_in`). No positions count: the query's sign read's P_eff is
-        not its use count's (`positions_law`)."""
-        blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
-        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
-                          None if blocks is None else blocks + 1),
-                BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
-                          linear._base_size(op.output.dims)),
-                self.update_fan_in(op, graph))
-
-    def update_fan_in(self, op, graph):
-        """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
-        return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
-                         linear._base_size(op.output.dims))
-
-    def positions_law(self, op, graph, ratios):
-        """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``,
-        which it records (the bound moves with the uses and the stack's depth): its copies share one lr, and each row
-        behind them pools copies whose counts lie in the bracket. None where a count is unknown at the base or no copy
-        mixes two sources (one source: a zero gradient, no update). Not `DELTA`'s positions (depth^0): at fixed uses
-        those are an upper exponent for the coherence multiplier, and neither place the meeting nor order the
-        copies' gains."""
-        from ..effective_positions import mixture       # cycle: effective_positions imports the primitives
-        uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
-        if uses is None or sources is None or sources < 2:
-            return None
-        size = op.attrs.get("uses", ONE)
-        built = tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in size.axes | stack_depth(op.inputs[0]).axes))
-        return mixture(_whole(uses * size.factor(ratios), f"{op.output.name}'s uses"), sources, built)
-
-    def gradient_positions(self, op, graph):
-        return op.attrs["positions"]
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
@@ -319,9 +283,6 @@ class DepthRead(Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
-
-    def param_roles(self, op):
-        return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
 
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
@@ -387,10 +348,6 @@ class DepthRead(Primitive):
             power, weighted, m = power + partial * partial, weighted + partial * partial * rho_p, m + 1
         # the mean of m uncorrelated sources (exact at a zero query, the default)
         return math.sqrt(power) / m, (weighted / power if power > 0 else 0.0)
-
-    def base_gain(self, op, ctx):
-        """1/sqrt(base features): a random query's logits w . u then start O(1)."""
-        return certified.product([(Fraction(math.prod(ctx.base_size(dim) for dim in op.output.dims)), Fraction(-1, 2))])
 
     def limit(self, op, model, xs, layer, name):
         """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,

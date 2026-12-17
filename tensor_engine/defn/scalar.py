@@ -53,6 +53,25 @@ def _number(x):
     return core._fraction(Fraction(x))
 
 
+def _extent(lab):
+    if isinstance(lab.extent, int):
+        return lab.extent
+    return lab.dim.extent if lab.dim else None
+
+
+def _nonempty(lab) -> bool:
+    """Whether a reduced label has a positive extent at every build (the core's sums assume a nonempty support)."""
+    n = _extent(lab)
+    if n is not None:
+        return n > 0
+    if lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY):
+        return True
+    if lab.extent in ("infer", "unplaced") or isinstance(lab.extent, term.Label):
+        return False
+    from ..index_maps import at_least
+    return at_least(lab.extent, 1)
+
+
 def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
     return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
@@ -108,21 +127,6 @@ def _encode(op, out, floors, ceilings, precision):
                 sign = f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
         return f"leaf {sign} {int(fixed)}"
 
-    def extent(l):
-        if isinstance(l.extent, int):
-            return l.extent
-        return l.dim.extent if l.dim else None
-
-    def positive_extent(lab, n):
-        if n is not None:
-            return n > 0
-        if lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY):
-            return True
-        if lab.extent in ("infer", "unplaced") or isinstance(lab.extent, term.Label):
-            return False
-        from ..index_maps import at_least
-        return at_least(lab.extent, 1)
-
     def instruction(t):
         if isinstance(t, term.Input):
             k = t.index
@@ -132,6 +136,8 @@ def _encode(op, out, floors, ceilings, precision):
             lower = floors[k] if floors else None
             return f"in {k} {lower or '_'} {int(bool(ceilings and ceilings[k]))} {interval}"
         if isinstance(t, term.Param):
+            if floors and (mapping := op.attrs.get("parameter_map")) is not None:
+                return f"leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0"
             fixed = not op.param.zero_init and unknown_value(op) is None
             return f"param {len(op.inputs)} {int(fixed)}"
         if isinstance(t, term.Const):
@@ -158,7 +164,8 @@ def _encode(op, out, floors, ceilings, precision):
         if isinstance(t, (term.Fac, term.Pred)):
             return "leaf 0 0 0 0 1"
         if isinstance(t, term.Draw):
-            return "draw"
+            from .mask import Inverted
+            return "leaf 1 0 0 0 1" if floors and isinstance(t.law, Inverted) else "draw"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 q = literal(t.attr)
@@ -170,8 +177,8 @@ def _encode(op, out, floors, ceilings, precision):
                     return "square"
             return "co " + _function(t)
         if isinstance(t, term.Red):
-            sizes = [extent(lab) for lab in t.over]
-            nonempty = all(positive_extent(lab, n) for lab, n in zip(t.over, sizes))
+            sizes = [_extent(lab) for lab in t.over]
+            nonempty = all(map(_nonempty, t.over))
             local = all(lab.sort == term.FEATURE for lab in t.over)
             one = None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
@@ -291,6 +298,9 @@ def powers(inputs):
 
 
 def lower(op, defn, floors, precision="exact"):
+    from .bounds import scaled
+    if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
+        return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
     if bound is None and (slots := _operands(defn.out)):
         facts = powers([op.inputs[i] for i, _ in slots])
