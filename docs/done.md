@@ -3021,3 +3021,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
   onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
   558 LPs (1.3 s): neither has exact work to reuse.
+- **O36 hypothesis gate, piece 1 (2026-12-17).** Every hypothesis of a claim theorem carries a binder tag (`hp_`
+  declared premise, `hd_` definition, `hr_` regularity, `hf_` engine-decided fact) or sits in a shrink-only per-theorem
+  ledger (1,481 theorems, 12,595 hypotheses); `check_hypotheses` fails the rest. The dump walker prints binder names,
+  ∧-leaf scopes and sides. `equicorrelated_sum` fully tagged. Unread-claim triage: 5 latent, none read (todo O36.4).

@@ -509,17 +509,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        "exact" term-1 rows need the hypothesis at both scales (the core decides attainment; step 5's per-side
        credits); a multi-stream residual's stream and `defn/key_sum` never decide it; the same CLT shape elsewhere
        (mix over targets, `D_SCORES`, scan, depth_read); `equicorrelated_sum`'s 0 ≤ c is decided since 8c27e9a9ba (mix delta and backward rows stay stated).
-    4. The 636 regex-matched "regularity" hypotheses (one was a real premise, so the pattern is no filter): the 326 in
-       claims a shipped rule reads are triaged (3 unstated: two ε ≥ 0, refused since 4de22a1bc3; 0 ≤ c, 8c27e9a9ba).
-       Rank the 310 in unread claims by nearest reading rule (todo order), then kind: sign/range on a constant or
-       graph quantity, law (independence, moments), measurability/finiteness; within a kind, falsifiable on a small
-       graph first.
-    5. The gate. Binder-name tags (`hp_` premise, `hd_` definition, `hr_` allowlisted regularity, `hf_` core-decided
-       fact), keys generated to `Generated/Hypotheses.lean`; a statement-scope walker per ∧ leaf and side;
-       `#check_credits` fails an untagged, unknown or unmapped hypothesis, and a stale entry of a shrink-only ledger
-       of today's unmapped ones. `rests` and certificates go per side; an "exact" credit with a conditional lower
-       side splits. Order: the smallest failing gate (0 ≤ c), per-side conditions, per-side rests in the core,
-       migrate the ledger, delete it.
+    4. The 636 regex-matched "regularity" hypotheses are triaged: shipped 3 unstated (closed: 4de22a1bc3,
+       8c27e9a9ba); unread 5 latent, none read today (`step_bound`'s `0 < Σ b x²` and `0 < b2` (h),
+       `trained_attention_adam_entries` and `prenorm_stream_init_part_one` `0 < b2`, admitted by betas (0, 0);
+       `prenorm_transformer_alpha_half_conditional_bound` `0 < ε`): tag or state each when a rule reads it.
+    5. The gate (`formalization_map.check_hypotheses`, binder tags `hp_` / `hd_` / `hr_` / `hf_`, shrink-only
+       ledger `tools/hypothesis_ledger.txt`; `equicorrelated_sum` mapped). Next: per-side conditions (the dump's
+       leaves and sides; an `hp_` tag is checked only for existence), per-side rests in the core and an "exact"
+       credit with a conditional lower side split, then migrate the ledger (`core.PROBABILITY`'s binder first) and
+       delete it.
     6. The 18 declared premises no theorem uses: 7 theorems weaker than the reading needs (strengthen), 9 premises
        of the rule reading the claim rather than of the claim (move to the rule), 1 stale (`newton_schulz_band`'s
        flat spectrum, delete), 2 unclassified; after the gate.
