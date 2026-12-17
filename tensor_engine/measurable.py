@@ -430,6 +430,20 @@ def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
     return axis in facts.uncorrelated[t.name]
 
 
+def summed_terms(facts: Facts, op: Op) -> bool | None:
+    """Whether the terms the op sums have off-diagonal products summing to at least 0
+    (`assumptions.NONCANCELLING_SUM_TERMS`): True where every summed axis (`Dependence.along`) of its input, not grown,
+    is uncorrelated (pairs differing along several: each axis sliced), False where an input's sums over a summed axis
+    are fixed (`Primitive.fixed_sums`; a centred norm's are 0), None where undecided."""
+    from .primitives import of
+    along = of(op).dependence(op).along
+    fixed = [axis in (() if (p := op.inputs[i].producer) is None else of(p).fixed_sums(p)) for i, axis in along]
+    if any(fixed):
+        return False
+    inputs = {i: tuple(axis for j, axis in along if j == i) for i, _ in along}
+    return True if along and all(uncorrelated_over(facts, op.inputs[i], axes) for i, axes in inputs.items()) else None
+
+
 def uncorrelated_over(facts: Facts, t: Tensor, axes: tuple[int, ...]) -> Passed:
     """``t`` is not grown and its entries differing along ``axes`` are uncorrelated (several: each axis sliced)."""
     if not axes or t.name in facts.grown:
@@ -450,17 +464,19 @@ ROUNDING = 1e-12     # a float mean this close to 0 may be an exact cancellation
 
 def offset_mean(facts: Facts, op: Op) -> bool | None:
     """Whether an offset's constant c keeps its input's mean (c E[x] >= 0, `assumptions.OFFSET_MEAN_KEPT`): True where
-    E[x] is 0 (`symmetric_input`, `conditional_mean`) or of c's sign (derived, or an entry floor or ceiling on c's
+    E[x] is exactly 0 (`symmetric_input`, `centred_write`) or of c's sign (derived, or an entry floor or ceiling on c's
     side), False where a derived mean or a positive floor opposes c, None where undecided (a table's c, an underived
     mean, a derived mean within rounding of 0, or a grown input: its mean at init says nothing of the size the rules
     read it at)."""
-    from .primitives.base import POSITIVE, conditional_mean, entry_ceiling, entry_floor  # cycle: primitives import measurable
+    # cycle: primitives import measurable
+    from .primitives.base import POSITIVE, centred_write, conditional_mean, entry_ceiling, entry_floor
     x, c = op.inputs[0], op.attrs.get("value")
-    mean = None if x.name in facts.grown else 0.0 if facts.symmetric(x) else conditional_mean(x)
-    if mean == 0.0 or c == 0:
+    grown = x.name in facts.grown
+    if c == 0 or not grown and (facts.symmetric(x) or centred_write(x) is not None):
         return True
     if c is None:
         return None
+    mean = None if grown else conditional_mean(x)
     if mean is not None:
         return None if abs(mean) <= ROUNDING else c * mean > 0
     if c < 0 and entry_floor(x) == POSITIVE:

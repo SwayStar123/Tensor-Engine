@@ -165,16 +165,18 @@ structure Scope (c : Cert) : Prop where
   gaussFwd : ∀ p, compile c = .ok p → p.gaussFwd = true
   /-- Every backward instruction has a positive init limit pivot (`Prog.bwdOk`, `Prog.bwd_pivot`). -/
   bwdOk : ∀ p, compile c = .ok p → ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true
-  /-- Step 1 gives each trained forward use a nonzero pivot, given no kink (`Prog.fwd1_pivot`; `RateNondeg` follows from positive rates). -/
+  /-- Step 1 gives each trained forward use a nonzero pivot (`Prog.fwd1_pivot`; `RateNondeg` follows from positive rates). -/
   fwdFresh : ∀ p, compile c = .ok p → ∀ k < p.forward, p.fwdFresh k = true
+  /-- Every step-1 backward VJP gate is open for every kernel (`Prog.gateOpen`, with `fwdFresh` and positive rates). -/
+  gateFresh : ∀ p, compile c = .ok p → p.gateFresh = true
 
 /-- The core's witness deciders (`Core/Witness.lean`, the `witness` request) returning `true` give the statement's
     hypotheses: `Accepted ∧ Scope` hold on any certificate they accept. -/
 theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Scope c := by
-  obtain ⟨ha, hr, hd, hg, ht, hl, hp, p, hc, htc, hgf, hb, hf⟩ := Witness.all_sound h
+  obtain ⟨ha, hr, hd, hg, ht, hl, hp, p, hc, htc, hgf, hb, hf, hgt⟩ := Witness.all_sound h
   have same : ∀ q, compile c = .ok q → q = p := fun q hq => Except.ok.inj (hq.symm.trans hc)
   refine ⟨Witness.accepted_sound ha, Witness.ray_sound hr, Witness.depth_sound hd, Witness.given_sound hg,
-    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, ⟨p, hc, htc⟩, ?_, ?_, ?_⟩
+    Witness.targets_sound ht, Witness.live_sound hl, Witness.plain_sound hp, ⟨p, hc, htc⟩, ?_, ?_, ?_, ?_⟩
   · intro q hq
     rwa [same q hq]
   · intro q hq
@@ -183,6 +185,8 @@ theorem witness_sound {c : Cert} (h : Witness.all c = true) : Accepted c ∧ Sco
   · intro q hq
     rw [same q hq]
     exact Witness.fwdAll_sound hf
+  · intro q hq
+    rwa [same q hq]
 
 /-! ### The statement -/
 

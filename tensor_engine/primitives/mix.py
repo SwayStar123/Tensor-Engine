@@ -162,18 +162,6 @@ def annihilated(seen):
     return Cat(VALUES_CHANGE, Sum(present("FIXED_SUM_ANNIHILATION", change=DX, deviation=seen), Ref("gain")))
 
 
-def _laid_out(op, step):
-    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
-    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-    lead = w.dim() - n_targets - n_over
-    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-    return laid_w, laid_x, tuple(range(lead, lead + n_over))
-
-
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
     """The executed weighted sum: w (B, T, *over, *targets), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk,
     *over, *rest) with w broadcast over the keys -> (B, T[, Tk], *targets, *rest)."""
@@ -472,11 +460,6 @@ class Mix(BaseValue, Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
 
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        w, x, axes = _laid_out(op, step)
-        return zero_unless((w & x).any(axes), step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
@@ -514,12 +497,6 @@ class Mix(BaseValue, Primitive):
             x = xs[1] if order is None else xs[1].permute(order)
             return mix_values(xs[0], x, len(over), ctx.factor(op), pairs=bool(key), n_targets=len(targets))
         return term.Defn(term.co("mul", y, term.Fac()), execute)
-
-    def predict(self, op, xs, ctx):
-        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
-        (streams that are copies) add coherently, up to sqrt(n) more."""
-        (rw, pw), (rx, px) = xs
-        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
     def first_step_reads_along(self, op, xs):
         streamed = _streamed(op, xs) and xs[1].along.cov is not None

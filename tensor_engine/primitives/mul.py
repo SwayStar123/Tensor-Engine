@@ -102,10 +102,6 @@ class Mul(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 
-    def constants(self, op, step):
-        a, b = step.constants
-        return (a * b).where((a != 0) & (b != 0), 0.0)
-
     def scalar_function(self, op):
         return ()
 

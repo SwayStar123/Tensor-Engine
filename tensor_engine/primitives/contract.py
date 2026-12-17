@@ -250,19 +250,7 @@ class Contract(Primitive):
         heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
         return heads if any(heads.values()) else {}
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import einsum
-        n = len(op.attrs["over"])
-        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
-        return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
-
     # ----- execution -----------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
-        # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
-        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
-
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
         size = math.prod(ctx.base_size(d) for d in op.attrs["over"])

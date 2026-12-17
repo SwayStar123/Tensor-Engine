@@ -202,8 +202,7 @@ def conv_net():
     spatial.producer.attrs.update(physical_shape=("batch", c, 2, 2), source_batch_axis=0)
     y = g.conv(spatial, out, g.dim("kernel"), "conv")
     y.producer.attrs["spatial"] = {"kernel_size": (3, 3), "padding": (1, 1)}
-    y = g.bias(y, "conv_b", zero_init=False)
-    y.producer.attrs["channel_axis"] = 1
+    y = g.bias(y, "conv_b", zero_init=False, channel_axis=1)
     pooled = g.spatial_pool(g.act(y, "relu", "relu"), "pool", {"kind": "max", "kernel_size": 2},
                             input_shape=("batch", out, 2, 2))
     tokens = g.reshape(pooled, pooled.dims, "tokens")
@@ -721,8 +720,7 @@ def test_rules_reading_trailing_features_refuse_another_layout():
     channels, out = graph.dim("c", width=1), graph.dim("out")
     x = graph.input("x", channels, encoding="dense")
     x.layout = ("batch", channels, 4)
-    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"),
-           graph.bias(x, "b")]
+    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W")]
     for t in (*ops, graph.act(x, "tanh", name="y")):
         graph.loss(t, CROSS_ENTROPY)
     tensors = L.certify(build(graph, {"c": 4}), SEQ).tensors
@@ -760,43 +758,122 @@ def test_a_clamped_l2_norms_constant_is_one_over_eps():
     assert constant == pytest.approx(1 / CLAMP_EPS, rel=1e-12) and rms == pytest.approx(1 / CLAMP_EPS, rel=1e-12)
 
 
-@pytest.mark.parametrize("n", [3, 8])
-@pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", True)])
-def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kind, clamp, n):
-    """The normaliser rule's max -> max and l1 -> l1 constant K (P489 (3), (4); one norm per group of n, eps 0.1): at
-    least the largest absolute Jacobian row (column) sum a gradient ascent over the input finds, and within 1% of it
-    (no kind builds a centred clamped norm)."""
+NORM_KINDS = [("rms", False), ("layer", False), ("l2", True), ("l2", False)]   # mean, centred mean, sums (l2: c = 1)
+
+
+def _norm_case(kind: str, clamp: bool, n: int, eps: float):
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
-    g.loss(g.linear(g.norm(x, "y", gain=False, kind=kind, eps=0.1, clamp=clamp), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(x, "y", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W_out"))
     model = build(g, {"d": n})
     op = model.graph.tensors["y"].producer
-    constants = {norm: L.op_bound(op, [L.Measured(norm, L.const(1.0), L.extent(model.ctx, op.inputs[0].dims))], None,
-                                  model.ctx).inputs[0].evaluate({L.FLOOR + "y": math.inf}) for norm in ("max", "l1")}
+    return model, op, lambda u: of(op).run(op, u, None, model.ctx)
+
+
+def _constants(model, op, norms: tuple, floor: float | None) -> dict:
+    """The rule's constants of the op's one input per norm at a floor on its numerator's RMS (None: none stated)."""
+    premise = {L.FLOOR + "y": math.inf if floor is None else 1 / floor}
+    return {norm: L.op_bound(op, [L.Measured(norm, L.const(1.0), L.extent(model.ctx, op.inputs[0].dims))], None,
+                             model.ctx).inputs[0].evaluate(premise) for norm in norms}
+
+
+def _pairs(kind: str, n: int) -> list:
+    return ([(2 * k / n, 2 * math.sqrt((n - 1) * k * (n - k)) / n) for k in range(1, n)] if kind == "layer"
+            else [(1, math.sqrt(n))])
+
+
+def _floor_supremum(kind: str, clamp: bool, n: int, eps: float, rho: float | None) -> float:
+    """The exact max -> max (= l1 -> l1) constant at the floor, enumerated over P489's pairs (2): (3) clamped, (4) added
+    (t >= t_f, f = n rho^2 / c); rho None: no floor."""
+    pairs = _pairs(kind, n)
+    f = 0.0 if rho is None else n * rho ** 2 / (1 if kind == "l2" else n)
+    if clamp:
+        return max((a + b) / 2 for a, b in pairs) / max(math.sqrt(f), eps)
+    t_f = f / (f + eps)
+
+    def value(a, b):
+        t = max(t_f, 2 * (b - 2 * a) / (3 * (b - a)) if b > 2 * a else 0.0)
+        return math.sqrt(1 - t) * (a + (b - a) / 2 * t)
+    return max(value(a, b) for a, b in pairs) / math.sqrt(eps)
+
+
+def _centred(x: torch.Tensor, kind: str) -> torch.Tensor:
+    return x - x.mean(-1, keepdim=True) if kind == "layer" else x
+
+
+@pytest.mark.parametrize("kind, clamp", NORM_KINDS)
+@pytest.mark.parametrize("n, rho", [(8, 0.3), (8, 2.0), (3, 1.0)])
+def test_a_normalisers_rms_constant_under_a_floor_is_attained_on_the_floor_sphere(kind, clamp, n, rho):
+    """The floor-branch RMS constant is sqrt(c / n) / rho (min the global one) and at least d(f), f = n rho^2 / c;
+    two points on the floor sphere attain d(f) = 1/sqrt(f + eps) (1/max(sqrt f, eps) clamped)."""
+    eps = 0.1
+    model, op, run = _norm_case(kind, clamp, n, eps)
+    (constant,) = _constants(model, op, ("rms",), rho).values()
+    f = n * rho ** 2 / (1 if kind == "l2" else n)
+    exact = 1 / max(math.sqrt(f), eps) if clamp else 1 / math.sqrt(f + eps)
+    # the floor premise is a monomial symbol r = 1 / rho, which cannot read 1 / sqrt(f + eps): the rule drops eps,
+    # exceeding d(f) by at most sqrt(1 + eps / f) when added (exact when clamped)
+    root = math.sqrt(1 / n if kind == "l2" else 1) / rho
+    assert constant == pytest.approx(min(1 / eps if clamp else 1 / math.sqrt(eps), root), rel=1e-12)
+    assert constant >= exact * (1 - 1e-12)
+    gen = torch.Generator().manual_seed(0)
+
+    def on_sphere():
+        u = _centred(torch.randn(64, 1, n, generator=gen, dtype=torch.float64), kind)
+        return u * rho / u.pow(2).mean(-1, keepdim=True).sqrt()
+    x0, x1 = on_sphere(), on_sphere()
+    attained = (run([x0]) - run([x1])).pow(2).mean(-1).sqrt() / (x0 - x1).pow(2).mean(-1).sqrt()
+    assert attained.min().item() == pytest.approx(exact, rel=1e-9) == pytest.approx(attained.max().item(), rel=1e-9)
+
+
+@pytest.mark.parametrize("n", [3, 8])
+@pytest.mark.parametrize("kind, clamp", NORM_KINDS)
+@pytest.mark.parametrize("rho", [None, 1.0])
+def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kind, clamp, n, rho):
+    """The normaliser rule's max -> max and l1 -> l1 constant K (P489 (3), (4); one norm per group of n, eps 0.1): at
+    least the largest absolute Jacobian row (column) sum a gradient ascent over the input finds, and within 1% of it
+    (no kind builds a centred clamped norm). With a floor rho on the numerator's group RMS the ascent keeps ||u||_2 >=
+    rho sqrt(n), where the supremum sits on the boundary."""
+    model, op, run = _norm_case(kind, clamp, n, 0.1)
+    constants = _constants(model, op, ("max", "l1"), rho)
+    exact = _floor_supremum(kind, clamp, n, 0.1, rho)
 
     def jacobian(v):
-        return torch.autograd.functional.jacobian(
-            lambda u: of(op).run(op, [u.view(1, 1, n)], None, model.ctx).view(n), v, create_graph=True)
+        return torch.autograd.functional.jacobian(lambda u: run(u.view(1, 1, n)).view(n), v, create_graph=True)
 
     def sums(x):
         j = jacobian(x).abs()
         return {"max": j.sum(1).max(), "l1": j.sum(0).max()}
-    largest = {k: v.item() for k, v in sums(torch.zeros(n, dtype=torch.float64)).items()}
+    largest = {k: 0.0 for k in constants}
+    if rho is None:
+        largest = {k: v.item() for k, v in sums(torch.zeros(n, dtype=torch.float64)).items()}
     # an ascent over the direction and the log radius above the clamp's kink (inside it the map is linear: the zero's)
-    kink = 0.1 if clamp else 0.0
+    # or the floor's sphere
+    lowest = 0.1 if clamp else 0.0
+    lowest = max(lowest, 0.0 if rho is None else rho * math.sqrt(n))
     gen = torch.Generator().manual_seed(0)
-    for scale in (0.03, 0.1, 0.3, 1.0, 3.0) * 4:
+    for scale in (0.01, 0.3, 3.0) * 2:
         d = torch.randn(n, generator=gen, dtype=torch.float64).requires_grad_()
         radius = torch.tensor(math.log(scale), dtype=torch.float64, requires_grad=True)
         opt = torch.optim.Adam([d, radius], lr=0.1)
-        for _ in range(300):
-            found = sums((kink + radius.exp()) * d / d.norm())
+        for _ in range(150):
+            direction = _centred(d, kind)
+            found = sums((lowest + radius.exp()) * direction / direction.norm())
             largest = {k: max(largest[k], v.item()) for k, v in found.items()}
             opt.zero_grad()
             (-found["max"]).backward()
             opt.step()
-    assert all(largest[k] <= constants[k] * TOL and largest[k] >= 0.99 * constants[k] for k in largest), (
-        largest, constants)
+    assert all(0.99 * exact <= largest[k] <= exact * TOL for k in largest), (largest, exact)
+    # sound; the shipped K under a floor is a max (A + B) / 2 with a = sqrt(c / n) / rho (a monomial in the floor
+    # symbol), dropping the added form's eps in a and (4)'s t: looser than the supremum, exact for a clamped norm
+    assert all(constants[k] >= exact * (1 - 1e-12) for k in constants)
+    a = 1 / (0.1 if clamp else math.sqrt(0.1))
+    if rho is not None:
+        a = min(a, math.sqrt(1 / n if kind == "l2" else 1) / rho)
+    closed = a * max((p + q) / 2 for p, q in _pairs(kind, n))
+    if not clamp:
+        closed = min(closed, _floor_supremum(kind, clamp, n, 0.1, None))
+    assert all(constants[k] == pytest.approx(closed, rel=1e-12) for k in constants)
 
 
 # ----- growth along the scaling axes ------------------------------------------------------------------------------

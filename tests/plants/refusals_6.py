@@ -642,12 +642,6 @@ def _reduce_links(ambiguous: bool):
     return PRIMITIVES["feature_reduce"].axis_links(y.producer)
 
 
-def _reduce_predict(ambiguous: bool):
-    _, y = reordered_feature_reduce(ambiguous)
-    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims), factor=lambda op: 1., ratios={})
-    return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
-
-
 def _offset_op(**attrs):
     g = Graph()
     op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", **({"value": 1.0} if not attrs else
@@ -687,8 +681,6 @@ def _offset_limit(value):
 OFFSETS = {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
         _reduce_links, (False,), [(True,)], UnlinkedAxes),
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
-        _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(

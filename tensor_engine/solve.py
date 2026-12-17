@@ -5794,12 +5794,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
-            _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
             derivation.issues.extend(_unresolved_meetings(derivation))
-            _decide_desiderata(graph, derivation)
-            derivation.decided += _decided_by_ops(graph, assumptions)
-            derivation.stated += exact_copies(graph)
-            _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
+            if couplings:       # what they write (stated, decided, the held check) no cheap step keeps (`_ShareStep`)
+                _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
+                _decide_desiderata(graph, derivation)
+                derivation.decided += _decided_by_ops(graph, assumptions)
+                derivation.stated += exact_copies(graph)
+                _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)

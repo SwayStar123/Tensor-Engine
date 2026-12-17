@@ -69,6 +69,18 @@ class Gram:
         return cov / np.diag(cov).mean()
 
 
+@dataclass(frozen=True, eq=False)
+class Coords:
+    """Per-coordinate entry moments where fixed tables or a mean make them uneven, as arrays over ``keys``
+    (POSITION, else a feature Dim). The centred part is ``scale`` (signed) times one unit field whose entries at
+    two positions correlate by ``kappa``; None where it is not one such field."""
+    keys: tuple
+    mean: object
+    second: object
+    scale: object = None
+    kappa: float = 0.0
+
+
 @dataclass(frozen=True)
 class Law:
     rms: float
@@ -76,6 +88,7 @@ class Law:
     rows: dict[tuple, Iso] = field(default_factory=dict)
     image: Image | None = None
     selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
+    coords: Coords | None = None
 
     @property
     def moments(self):
@@ -83,7 +96,10 @@ class Law:
 
     def scaled(self, k):
         image = replace(self.image, scale=k * self.image.scale) if self.image else None
-        return replace(self, rms=self.rms * abs(k), image=image, rows=self.rows if k else {})
+        c = self.coords
+        coords = c and k and replace(c, mean=k * c.mean, second=k * k * c.second,
+                                     scale=None if c.scale is None else k * c.scale) or None
+        return replace(self, rms=self.rms * abs(k), image=image, rows=self.rows if k else {}, coords=coords)
 
     def stated(self, dims: tuple):
         """Limit premises for using this row at its mean, with the variance dropped (None if not derived)."""
@@ -208,6 +224,8 @@ class Projection:
 
     def apply(self, op, x, ctx):
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
+        if x.coords is not None:
+            return Law(rms, x.gram, coords=self.profiled(op, x.coords, rms))
         rows = {}
         if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
                 and unknown_value(op) == "random draw" and fresh_use(op)
@@ -217,6 +235,20 @@ class Projection:
                 dims = self.out[i:]
                 rows[dims] = Iso(ctx.numel(dims), False, None if fixed else x, self.fan)
         return Law(rms, x.gram, rows)
+
+    def profiled(self, op, coords, rms):
+        """The output profile over positions of uneven or nonzero-mean inputs: mean zero under a sign-symmetric draw,
+        the input's mean square over the fan at each position, its centred part no one profiled field."""
+        if unknown_value(op) != "random draw" or op.value_mapped or set(coords.keys) - {t.POSITION, *self.fan}:
+            raise FirstStepRefused(f"{op.output.name}: no moment law for a projection of uneven or nonzero-mean "
+                                   "entries but by a sign-symmetric draw over them")
+        if t.POSITION not in coords.keys:
+            return None
+        i = coords.keys.index(t.POSITION)
+        second = coords.second.mean(axis=tuple(j for j in range(coords.second.ndim) if j != i))
+        if (second == second.mean()).all():
+            return None
+        return Coords((t.POSITION,), 0.0 * second, rms ** 2 * second / second.mean())
 
     def limit(self, op, source, out):
         """A lookup or CLT over a growing side of a steady input, not a moment or a transpose correction."""
@@ -331,8 +363,29 @@ def _ein(y, op, read, ctx):
         return _projection(op, a, b, summed).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
-        return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, read(b))
-    raise NotImplementedError(f"{op.output.name}: no moment law for this contraction")
+        return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, _even(read(b), op))
+    if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
+        return _clt(y.labels, (a, b), summed, op, read, ctx)
+    raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")
+
+
+def _clt(labels, operands, summed, op, read, ctx) -> Law:
+    """A sum over feature coordinates of products of independent mean-zero operands: count times power, and per sort
+    the product of the varying operands' mean cosines (`GRAM_AT_MEAN`)."""
+    if any(lab.sort != t.FEATURE or lab.dim is None for lab in summed) or any(
+            isinstance(m, t.Move) and isinstance(m.ix, t.Bc) and m.ix.axis in summed
+            for x in operands for m in t.walk(x)):
+        raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")
+    laws = [_even(read(x), op) for x in operands]
+    sorts = {lab.sort for lab in labels} & {t.POSITION, t.KEY} | {t.POSITION}
+    gram = {}
+    for sort in sorts:
+        varying = [law for x, law in zip(operands, laws) if any(lab.sort == sort for lab in x.labels)]
+        if any(sort not in law.gram for law in varying):
+            raise FirstStepRefused(f"{op.output.name}: no moment law for operands of different Gram sorts")
+        gram[sort] = Gram(math.prod(law.gram[sort].rho for law in varying))
+    rms = math.prod(law.rms for law in laws) * math.sqrt(ctx.numel(tuple(lab.dim for lab in summed)))
+    return Law(rms, gram)
 
 
 def _expand(y, op, ctx) -> dict:
@@ -352,6 +405,9 @@ def _expand(y, op, ctx) -> dict:
                         raise FirstStepRefused(f"{op.output.name}: no moment law for a product repeating a factor")
                     out[m + n] = out.get(m + n, 0.0) + c * d
             return out
+        case t.Co(fn="div", args=(a, b)) if _closed(b):
+            inverse = t.Co(b.labels, fn="div", args=(t.Const((), 1.0), b))
+            return {m + (inverse,): c for m, c in _expand(a, op, ctx).items()}
         case t.Fac():
             return {(): ctx.factor(op)}
         case t.Const() if isinstance(value := y.resolve(ctx), (int, float)):
@@ -404,8 +460,9 @@ def _broadcast(x, move, op):
     sort = move.ix.axis.sort
     if sort not in x.gram:
         return x
+    _even(x, op)
     if sum(lab.sort == sort for lab in move.labels) > 1:
-        raise NotImplementedError(f"{op.output.name}: no moment law for copies along one of several {sort} axes")
+        raise FirstStepRefused(f"{op.output.name}: no moment law for copies along one of several {sort} axes")
     return Law(x.rms, {**x.gram, sort: Gram(1.0)})
 
 
@@ -428,13 +485,18 @@ def _polynomial(y, op, read, ctx) -> Law | None:
         rest = tuple(k for k in keys if k not in fixed)
         folded[rest] = folded.get(rest, 0.0) + c * math.prod(entries[k][0] for k in keys if k in fixed)
     poly = {m: c for m, c in folded.items() if c}
-    if len(poly) == 1 and len(m := next(iter(poly))) == 1 and m[0] not in entries:
+    used = {k for m in poly for k in m}
+    tables = {k: table for k in used - entries.keys() if (table := _table(atoms[k], op, ctx)) is not None}
+    if len(poly) == 1 and len(m := next(iter(poly))) == 1 and m[0] not in entries and m[0] not in tables:
         law = read(atoms[m[0]])
         return law if Fraction(poly[m]) == 1 else law.scaled(poly[m])     # exactly one: the input's law and notes
-    laws = {k: read(atoms[k]) for m in poly for k in m if k not in entries}
+    laws = {k: read(atoms[k]) for m in poly for k in m if k not in entries and k not in tables}
+    if tables or any(law.coords for law in laws.values()) or any(
+            c * math.prod(entries[k][0] for k in m) for m, c in poly.items() if not set(m) & laws.keys()):
+        return _uneven(poly, atoms, entries, tables, laws, op)
     sorts = set.intersection(*(set(law.gram) for law in laws.values())) if laws else {t.POSITION}
     if t.POSITION not in sorts:
-        raise NotImplementedError(f"{op.output.name}: no moment law for operands of different Gram sorts")
+        raise FirstStepRefused(f"{op.output.name}: no moment law for operands of different Gram sorts")
 
     def pair(m, n, sort):
         v = poly[m] * poly[n]
@@ -456,6 +518,143 @@ def _polynomial(y, op, read, ctx) -> Law | None:
     return Law(math.sqrt(power), {s: Gram(moment(s) / power if power > 0 else 0.0) for s in sorts})
 
 
+def _closed(y) -> bool:
+    """A fixed table: a term over constants alone, varying over some label (a buffer's selection may need the
+    runtime shapes, which a prediction does not have)."""
+    return bool(y.labels) and all(isinstance(x, t.Const) for x in t.walk(y) if not x.operands)
+
+
+def _table(atom, op, ctx):
+    """A fixed table's values as (keys, labels, array) over the labels it varies on; None for any other atom."""
+    import numpy as np
+    from .run import _Interpreter
+    if not _closed(atom):
+        return None
+    try:
+        value = _Interpreter(op, [], None, ctx).value(atom)
+    except (ValueError, RuntimeError) as error:
+        raise FirstStepRefused(f"{op.output.name}: no moment law for a table its labels do not lay out") from error
+    a = value.tensor.detach().cpu().double().numpy()
+    if any(n != 1 for _, n in value.axes) or not np.isfinite(a).all():
+        raise FirstStepRefused(f"{op.output.name}: no moment law for a table of packed axes or non-finite entries")
+    keys, labels = [], []
+    for lab, size in zip((lab for lab, _ in value.axes), a.shape):
+        if size == 1:
+            continue
+        key = t.POSITION if lab.sort == t.POSITION else lab.dim if lab.sort == t.FEATURE else None
+        if key is None or key in keys:
+            raise FirstStepRefused(f"{op.output.name}: no moment law for a table varying over {lab.name}")
+        keys.append(key)
+        labels.append(lab)
+    return tuple(keys), tuple(labels), a.squeeze(tuple(i for i, size in enumerate(a.shape) if size == 1))
+
+
+def _uneven(poly, atoms, entries, tables, laws, op) -> Law:
+    """`_polynomial` with per-coordinate moments: tables at their values, a read atom at its `Coords` (an even one at
+    mean zero), independent atoms' moments multiplied per coordinate. Only the position Gram."""
+    import numpy as np
+    named = {}          # each key's label: two labels on one key (an H and a W position table) are refused
+    for k, (keys, labels, _) in tables.items():
+        for key, lab in zip(keys, labels):
+            named.setdefault(key, lab)
+    for k, law in laws.items():
+        if set(law.gram) - {t.POSITION} or (law.coords and law.coords.scale is None):
+            raise FirstStepRefused(f"{op.output.name}: no moment law for uneven entries beside a key or entry axis, "
+                                   "or for an operand whose centred part is not one profiled field")
+        for key in law.coords.keys if law.coords else ():
+            labs = [lab for lab in atoms[k].labels if (t.POSITION if lab.sort == t.POSITION else lab.dim) == key]
+            if len(labs) != 1:
+                raise FirstStepRefused(f"{op.output.name}: no moment law for uneven entries over several axes")
+            named.setdefault(key, labs[0])
+    for k, a in atoms.items():
+        for lab in a.labels:
+            key = t.POSITION if lab.sort == t.POSITION else lab.dim
+            if key in named and lab != named[key]:
+                raise FirstStepRefused(f"{op.output.name}: no moment law for tables over two axes of one kind")
+    frame = list(named)
+
+    def embed(keys, a):
+        a = np.asarray(a, dtype=float)
+        if not keys:
+            return a.reshape((1,) * len(frame))
+        order = sorted(range(len(keys)), key=lambda i: frame.index(keys[i]))
+        shape = [1] * len(frame)
+        b = a.transpose(order)
+        for i, j in enumerate(sorted(frame.index(key) for key in keys)):
+            shape[j] = b.shape[i]
+        return b.reshape(shape)
+
+    stats = {}      # per atom: mean, second, centred scale (None: a fixed entry's own), cosine
+    for k, (keys, _, a) in tables.items():
+        a = embed(keys, a)
+        stats[k] = (a, a * a, a * 0.0, 0.0)
+    for k, law in laws.items():
+        c = law.coords
+        stats[k] = ((embed(c.keys, c.mean), embed(c.keys, c.second), embed(c.keys, c.scale), c.kappa) if c else
+                    (np.zeros(()), np.full((), law.rms ** 2), np.full((), law.rms), law.gram[t.POSITION].rho))
+    try:
+        full = np.broadcast_shapes(*(v.shape for st in stats.values() for v in st[:3]), (1,) * len(frame))
+    except ValueError as error:
+        raise FirstStepRefused(f"{op.output.name}: no moment law for tables of different extents") from error
+    pos = frame.index(t.POSITION) if t.POSITION in frame else None
+
+    def avg(f, g):
+        """The mean of f(c) g(c') over coordinate pairs at two positions, the rest shared."""
+        f, g = np.broadcast_to(f, full), np.broadcast_to(g, full)
+        if pos is None or full[pos] == 1:
+            return float((f * g).mean())
+        n = full[pos]
+        return float(((f.sum(pos) * g.sum(pos) - (f * g).sum(pos)) / (n * (n - 1))).mean())
+
+    def cross(k):
+        """Atom k's moment at two positions as separable terms (weight, f(c), g(c'))."""
+        if k in entries:
+            mean, second = entries[k]
+            one = np.ones(())
+            varies = any(lab.sort == t.POSITION for lab in atoms[k].labels)
+            return [(1.0, mean * one, mean * one)] if varies else [(second, one, one)]
+        mu, _, sd, kappa = stats[k]
+        return [(1.0, mu, mu), (kappa, sd, sd)]
+
+    def mean_of(m):
+        return math.prod((entries[k][0] if k in entries else stats[k][0] for k in m), start=np.ones(()))
+
+    def second_of(k):
+        return entries[k][1] if k in entries else stats[k][1]
+    mean = sum((c * mean_of(m) for m, c in poly.items()), start=np.zeros(()))
+    second, pairs = np.zeros(()), 0.0
+    for m, c in poly.items():
+        for n, d in poly.items():
+            both, left, right = set(m) & set(n), set(m) - set(n), set(n) - set(m)
+            second = second + c * d * math.prod((second_of(k) for k in both), start=mean_of(left) * mean_of(right))
+            terms = [(c * d, mean_of(left), mean_of(right))]
+            for k in both:
+                terms = [(w * v, f * a, g * b) for w, f, g in terms for v, a, b in cross(k)]
+            pairs += sum(w * avg(f, g) for w, f, g in terms if w)
+    mean, second = np.broadcast_to(mean, full), np.broadcast_to(second, full)
+    power = float(second.mean())
+    gram = {t.POSITION: Gram(pairs / power if power > 0 else 0.0)}
+    if not mean.any() and np.allclose(second, power, rtol=1e-12, atol=0.0):
+        return Law(math.sqrt(power), gram)
+    random = set(laws) | {k for k, (mu, sq) in entries.items() if sq != mu * mu}
+    carriers = {k for m in poly for k in set(m) & random}
+    scale, kappa = np.zeros(full), 0.0
+    if len(carriers) > 1 or carriers - set(laws):
+        scale = None                    # not one profiled field: a product or sum of several random factors
+    elif carriers:
+        k, = carriers
+        factor = sum((c * mean_of(set(m) - {k}) for m, c in poly.items() if k in m), start=np.zeros(()))
+        scale, kappa = np.broadcast_to(factor * stats[k][2], full), stats[k][3]
+    return Law(math.sqrt(power), gram, coords=Coords(tuple(frame), mean, second, scale, kappa))
+
+
+def _even(law, op) -> Law:
+    """A law read at even, mean-zero entries, which this reader assumes."""
+    if law.coords is not None:
+        raise FirstStepRefused(f"{op.output.name}: no moment law for this read of uneven or nonzero-mean entries")
+    return law
+
+
 def evaluate(out, op, xs, ctx) -> Law:
     from . import selection, scan, structure
     from .rec import moments
@@ -464,7 +663,7 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Input):
             x = xs[y.index]
             if any(l.sort == t.KEY for l in y.labels) and not any(l.sort == t.POSITION for l in y.labels):
-                return replace(x, gram={t.KEY: x.gram[t.POSITION]})
+                return replace(_even(x, op), gram={t.KEY: x.gram[t.POSITION]})
             return x
         if isinstance(y, t.Buf) or isinstance(y, t.Const) and not isinstance(y.resolve(ctx), (int, float)):
             raise FirstStepRefused(f"{op.output.name}: fixed table statistics are not derived")
@@ -474,26 +673,29 @@ def evaluate(out, op, xs, ctx) -> Law:
             return read(y.step if isinstance(y, t.Fold) else y.arg)
         if isinstance(y, t.Move) and len(y.args) == 1 and (isinstance(y.ix, (t.Radix, t.Aff)) or (
                 isinstance(y.ix, t.Gat) and isinstance(y.ix.ids, (slice, int)))):   # distinct entries: their mean cosine
-            return opaque(read(y.args[0]).moments)
+            return opaque(_even(read(y.args[0]), op).moments)
         if isinstance(y, t.Ein):
             return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
             if r := radial(y):
-                return _normalised(r, op, read(r.source), ctx)
+                return _normalised(r, op, _even(read(r.source), op), ctx)
             if (r := radial(y, t.Term)) and None not in r.dims:      # a computed source: no row law
-                return _normalised(r, op, read(r.source), ctx, ctx.numel(r.dims) // r.square.groups)
+                return _normalised(r, op, _even(read(r.source), op), ctx, ctx.numel(r.dims) // r.square.groups)
             if structure.activation(y):
-                x = read(y.args[0])
+                x = _even(read(y.args[0]), op)
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
             if (parts := selection.parts(y)) and selection.matches(None, parts):
-                return _selected(parts, op, read, ctx)
+                return _selected(parts, op, lambda z: _even(read(z), op), ctx)
         if (law := _polynomial(y, op, read, ctx)) is not None:
             return law
+        if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:
+            law = _clt(y.labels, (y.arg,), y.over, op, read, ctx)
+            return law.scaled(1 / ctx.numel(tuple(lab.dim for lab in y.over))) if y.how == "mean" else law
         if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
-            return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
-        raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
+            return opaque(moments(y, transition, op, [_even(x, op).moments for x in xs], ctx))
+        raise FirstStepRefused(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
 
 

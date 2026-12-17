@@ -95,7 +95,7 @@ class ShortConv(Primitive):
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
 
     builders = ("shortconv",)
-    surface = Surface("tensor_engine.primitives.shortconv:short_conv", tensors=("x",), param=("weight", "name"),
+    surface = Surface("tensor_engine.primitives.shortconv.short_conv", tensors=("x",), param=("weight", "name"),
                       dims=(("kernel", -1),),
                       leading=("batch", "pos"))
 
@@ -162,13 +162,6 @@ class ShortConv(Primitive):
         x = xs[0]
         reach = least(x.size_in("rms"), x.size_in("max"))
         return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        reached, nonzero = step.nonzero(0).clone(), step.nonzero(0)
-        for j in range(1, step.w_shape[-1]):
-            reached[:, j:] |= nonzero[:, :-j]
-        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def defn(self, op):
